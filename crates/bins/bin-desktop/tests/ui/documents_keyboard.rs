@@ -1100,3 +1100,48 @@ fn u_undoes_an_accepted_filing_and_ctrl_r_files_it_again(app: &mut TestAppContex
     assert_eq!(stored(&mut ui), filed);
     assert_eq!(ui.documents().inbox_rows, inbox - 1);
 }
+
+#[gpui::test]
+fn a_pasted_picker_query_filters_and_is_drawn_without_a_control_character(
+    app: &mut TestAppContext,
+) {
+    let mut ui = on_documents(app);
+    ui.press("l");
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("zzzq\u{7}\n".to_string()));
+    ui.press("ctrl-v");
+    assert_eq!(ui.documents().picker.expect("open").query, "zzzq");
+    assert!(ui.is_drawn("link-picker-query-text"));
+}
+
+#[gpui::test]
+fn a_pasted_path_fills_the_add_form_and_a_pasted_total_the_facts_form(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    ui.press("a");
+    ui.cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+        "/tmp/pasted-policy.pdf".to_string(),
+    ));
+    ui.press("ctrl-v");
+    assert_eq!(
+        ui.dialog_value("path").as_deref(),
+        Some("/tmp/pasted-policy.pdf")
+    );
+    assert_eq!(
+        ui.dialog_value("document_title").as_deref(),
+        Some("pasted-policy"),
+        "the title follows the pasted path"
+    );
+    assert!(ui.is_drawn("document-path-text"));
+    ui.press("escape");
+
+    ui.press("i");
+    focus_row(&mut ui, STRONG_RECEIPT);
+    ui.press("e");
+    assert_eq!(ui.documents().dialog, Some("facts"));
+    ui.press("ctrl-a");
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("Coles\n".to_string()));
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("merchant").as_deref(), Some("Coles"));
+    assert!(ui.is_drawn("facts-merchant-text"));
+}

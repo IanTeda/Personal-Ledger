@@ -11,7 +11,7 @@ use lib_viper::view::TextFieldView;
 
 use super::document_form::with_error;
 use crate::dialog;
-use crate::form::dialog_fields::{label, text_field, two_up};
+use crate::form::dialog_fields::{editable_text_field, label, two_up};
 use crate::form::select_field::{self, SelectFieldProps};
 use crate::form::viper::{drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
@@ -56,6 +56,14 @@ impl DialogView for FactsFormPresenter {
     fn hints(view: &FactsFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// Whichever of the Merchant, Date and Total has focus.
+    fn text_field(view: &FactsFormViewModel) -> Option<TextFieldView> {
+        [&view.merchant, &view.date, &view.total]
+            .into_iter()
+            .find(|field| field.focused)
+            .cloned()
+    }
 }
 
 /// A click on a field focuses it; the type select's toggles its list.
@@ -69,13 +77,11 @@ fn click_field(field: FactsField) -> FactsFormEvent {
 
 fn render(view: &FactsFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &App) -> AnyElement {
     let text = |id: &'static str, field: &TextFieldView, which: FactsField| {
-        text_field(
+        editable_text_field(
             id,
             label(field.label.clone()),
-            &field.text,
-            &field.placeholder,
-            field.focused,
-            actions.send(click_field(which)),
+            field,
+            actions.text_edits(Some(FactsFormEvent::Focus(which))),
             cx,
         )
     };

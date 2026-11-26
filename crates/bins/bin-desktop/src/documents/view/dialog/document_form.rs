@@ -12,7 +12,7 @@ use lib_shell::Hint;
 use lib_viper::view::{SelectList, TextFieldView};
 
 use crate::dialog;
-use crate::form::dialog_fields::{label, text_field, two_up};
+use crate::form::dialog_fields::{editable_text_field, label, two_up};
 use crate::form::select_field::{self, SelectFieldProps};
 use crate::form::viper::{drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
@@ -71,6 +71,20 @@ impl DialogView for DocumentFormPresenter {
     fn hints(view: &DocumentFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// Whichever text field has focus: the Path, Title, Date or Key date.
+    fn text_field(view: &DocumentFormViewModel) -> Option<TextFieldView> {
+        [
+            view.path.as_ref(),
+            Some(&view.title),
+            Some(&view.date),
+            view.key_date.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|field| field.focused)
+        .cloned()
+    }
 }
 
 /// A click on a text field or the reminder focuses it; the reminder's also flips it.
@@ -90,13 +104,11 @@ fn render(
     cx: &App,
 ) -> AnyElement {
     let text = |id: &'static str, field: &TextFieldView, which: DocumentField| {
-        text_field(
+        editable_text_field(
             id,
             label(field.label.clone()),
-            &field.text,
-            &field.placeholder,
-            field.focused,
-            actions.send_all(click_field(which)),
+            field,
+            actions.text_edits(Some(DocumentFormEvent::Focus(which))),
             cx,
         )
     };

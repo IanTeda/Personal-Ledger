@@ -11,9 +11,9 @@ use lib_documents::presenter::{
     DocumentTypeField, NAME_MAX, TypeFormEvent, TypeFormPresenter, TypeFormViewModel,
 };
 use lib_shell::Hint;
-use lib_viper::view::SelectView;
+use lib_viper::view::{SelectView, TextFieldView};
 
-use crate::form::fields::{field_label, segmented_labelled, text_field};
+use crate::form::fields::{editable_text_field, field_label, segmented_labelled};
 use crate::form::viper::chosen_label;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{dialog, theme::color};
@@ -51,6 +51,11 @@ impl DialogView for TypeFormPresenter {
     fn hints(view: &TypeFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The Name, while it has focus.
+    fn text_field(view: &TypeFormViewModel) -> Option<TextFieldView> {
+        view.name.focused.then(|| view.name.clone())
+    }
 }
 
 fn render(view: &TypeFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
@@ -65,13 +70,11 @@ fn render(view: &TypeFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     }
     fields.push(
         div()
-            .child(text_field(
+            .child(editable_text_field(
                 name_id,
                 view.name.label.clone(),
-                &view.name.text,
-                &view.name.placeholder,
-                view.name.focused,
-                actions.send(TypeFormEvent::Focus(DocumentTypeField::Name)),
+                &view.name,
+                actions.text_edits(Some(TypeFormEvent::Focus(DocumentTypeField::Name))),
                 cx,
             ))
             .child(match &view.name_error {

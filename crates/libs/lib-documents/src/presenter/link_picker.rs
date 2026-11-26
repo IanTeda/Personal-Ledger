@@ -20,7 +20,8 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::view::Hint;
+use lib_viper::text_field::TextField;
+use lib_viper::view::{Hint, TextFieldView};
 
 use super::DialogPorts;
 use super::document_form::document;
@@ -163,8 +164,8 @@ pub struct LinkPickerViewModel {
     pub purpose: Purpose,
     /// Why it is open: Link, File or Follow.
     pub title: String,
-    pub query: String,
-    pub placeholder: String,
+    /// The query box, with its caret and selection; its placeholder shows while it is empty.
+    pub query: TextFieldView,
     /// The kind filter's tabs; following has none.
     pub kinds: Option<Vec<KindTab>>,
     /// The applied kind filter's label.
@@ -193,7 +194,7 @@ pub struct LinkPickerPresenter {
     /// The date Transactions are ranked against: the document date in the Library, the extracted
     /// date in the Inbox.
     anchor: NaiveDate,
-    query: String,
+    query: TextField,
     kind: KindFilter,
     selected: usize,
     /// The Document Type a File pick files under, prefilled from the Extracted Facts.
@@ -221,7 +222,7 @@ impl LinkPickerPresenter {
             types,
             current: document.links,
             anchor,
-            query: String::new(),
+            query: TextField::single_line("").accepting(|c| !c.is_control()),
             kind: KindFilter::All,
             selected: 0,
             doc_type,
@@ -244,15 +245,16 @@ impl LinkPickerPresenter {
                     forward: input == DialogInput::Right,
                 }
             }
-            DialogInput::Char(ch) if !ch.is_control() => {
-                LinkPickerEvent::Query(format!("{}{ch}", self.query))
+            input => {
+                if let Some(edit) = input.text_edit() {
+                    let before = self.query.text().to_owned();
+                    self.query.edit(edit);
+                    if self.query.text() != before {
+                        self.selected = 0;
+                    }
+                }
+                return;
             }
-            DialogInput::Backspace => {
-                let mut query = self.query.clone();
-                query.pop();
-                LinkPickerEvent::Query(query)
-            }
-            _ => return,
         };
         self.handle(event, router);
     }
@@ -355,7 +357,7 @@ impl LinkPickerPresenter {
                 .collect();
         }
 
-        let needle = self.query.trim().to_lowercase();
+        let needle = self.query.text().trim().to_lowercase();
         let mut out: Vec<PickerRowView> = Vec::new();
         if matches!(self.purpose, Purpose::File(_)) {
             out.push(PickerRowView {
@@ -584,7 +586,7 @@ impl Presenter for LinkPickerPresenter {
         match event {
             LinkPickerEvent::Input(input) => self.input(input, router),
             LinkPickerEvent::Query(text) => {
-                self.query = text;
+                self.query.set_text(text);
                 self.selected = 0;
             }
             LinkPickerEvent::CycleKind => {
@@ -622,9 +624,10 @@ impl Presenter for LinkPickerPresenter {
         LinkPickerViewModel {
             hints: self.hints(),
             purpose: self.purpose,
-            title,
-            query: self.query.clone(),
-            placeholder: msg::documents_dialog_picker_placeholder(),
+            title: title.clone(),
+            query: self
+                .query
+                .view(title, msg::documents_dialog_picker_placeholder(), true),
             kinds: (!matches!(self.purpose, Purpose::Follow(_))).then(|| {
                 KindFilter::ALL
                     .iter()
@@ -917,8 +920,26 @@ mod tests {
         }
         picker.send(LinkPickerEvent::Input(DialogInput::Backspace));
         picker.send(LinkPickerEvent::Input(DialogInput::Char('\n')));
-        assert_eq!(picker.presenter.view_model().query, "tel");
+        assert_eq!(picker.presenter.view_model().query.text, "tel");
         assert_eq!(picker.presenter.view_model().selected, 0);
+    }
+
+    #[test]
+    fn a_paste_drops_control_characters_and_replaces_a_selection_in_the_query() {
+        use lib_viper::text_field::TextEdit;
+
+        let mut picker = picker(Purpose::Link, POLICY);
+        let text = |edit| LinkPickerEvent::Input(DialogInput::Text(edit));
+
+        picker.send(text(TextEdit::Paste(" tel\u{7}\n".into())));
+        assert_eq!(picker.presenter.view_model().query.text, "tel");
+
+        picker.send(text(TextEdit::SelectAll));
+        picker.send(text(TextEdit::Paste("ins".into())));
+        let view = picker.presenter.view_model();
+        assert_eq!(view.query.text, "ins", "the paste replaced the selection");
+        assert_eq!(view.query.caret, 3);
+        assert_eq!(view.selected, 0);
     }
 
     #[test]

@@ -18,6 +18,8 @@ use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectView, TextFieldView, count};
 
+use lib_viper::text_field::TextField;
+
 use super::tracks_label;
 use crate::interactor::{AddDocumentType, EditDocumentType};
 use crate::msg;
@@ -125,7 +127,7 @@ pub struct TypeFormPresenter {
     ports: SharedRepository,
     keys: DialogKeys,
     editing: Option<Editing>,
-    name: String,
+    name: TextField,
     tracks_date: Option<TracksDate>,
     remind: Option<RemindLead>,
     financial_year: bool,
@@ -146,7 +148,7 @@ impl TypeFormPresenter {
             ports,
             keys,
             editing: None,
-            name: String::new(),
+            name: TextField::single_line(""),
             tracks_date: None,
             remind: None,
             financial_year: false,
@@ -162,7 +164,7 @@ impl TypeFormPresenter {
         let types = ports.borrow().document_types();
         let row = get(&types, id)?;
         let mut form = Self::add(ports, keys);
-        form.name = row.name.clone();
+        form.name = TextField::single_line(row.name.clone());
         form.tracks_date = row.tracks_date;
         form.remind = row.remind;
         form.financial_year = row.financial_year;
@@ -188,7 +190,7 @@ impl Presenter for TypeFormPresenter {
         match event {
             TypeFormEvent::Input(input) => self.input(input, router),
             TypeFormEvent::Name(text) => {
-                self.name = text;
+                self.name.set_text(text);
                 self.touched = true;
             }
             TypeFormEvent::TracksDate(option) => {
@@ -236,9 +238,8 @@ impl Presenter for TypeFormPresenter {
             usage: self.editing.as_ref().map(|editing| {
                 msg::documents_types_edit_usage(i64::from(editing.files), i64::from(self.dated))
             }),
-            name: TextFieldView::new(
+            name: self.name.view(
                 msg::documents_types_field_name(),
-                self.name.clone(),
                 msg::documents_types_field_name_placeholder(),
                 self.focused == DocumentTypeField::Name,
             ),
@@ -334,22 +335,21 @@ impl TypeFormPresenter {
             DialogInput::Char(' ') if self.focused == DocumentTypeField::FinancialYear => {
                 self.financial_year = !self.financial_year;
             }
-            DialogInput::Char(ch) if on_name => {
-                self.name.push(ch);
-                self.touched = true;
-            }
-            DialogInput::Backspace if on_name => {
-                self.name.pop();
-                self.touched = true;
-            }
             // A control swallows typing, and the arrows step nothing here.
+            input if on_name => {
+                if let Some(edit) = input.text_edit() {
+                    let before = self.name.text().to_owned();
+                    self.name.edit(edit);
+                    self.touched |= self.name.text() != before;
+                }
+            }
             _ => {}
         }
     }
 
     fn name_error(&self) -> Option<NameError> {
         let own_id = self.editing.as_ref().map(|editing| editing.id);
-        check_name(&self.types, &self.name, own_id).err()
+        check_name(&self.types, self.name.text(), own_id).err()
     }
 
     /// Remind is inert, and so disabled, while no date is tracked.
@@ -403,7 +403,7 @@ impl TypeFormPresenter {
 
     fn draft(&self) -> DocumentTypeDraft {
         DocumentTypeDraft {
-            name: self.name.trim().to_string(),
+            name: self.name.text().trim().to_string(),
             tracks_date: self.tracks_date,
             remind: self.remind,
             financial_year: self.financial_year,
@@ -622,6 +622,21 @@ mod tests {
         let view = form.view();
         assert_eq!(view.name.text, "Warty");
         assert_eq!(view.tracks_date.chosen, Some(None));
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_edit_the_name() {
+        use lib_viper::text_field::TextEdit;
+
+        let (mut form, _) = Form::add();
+        form.press(DialogInput::Text(TextEdit::Paste(" Warranty\n".into())));
+        assert_eq!(form.view().name.text, "Warranty");
+
+        form.press(DialogInput::Text(TextEdit::SelectAll));
+        form.press(DialogInput::Text(TextEdit::Paste("Manual".into())));
+        let view = form.view();
+        assert_eq!(view.name.text, "Manual");
+        assert_eq!(view.name.caret, 6);
     }
 
     #[test]

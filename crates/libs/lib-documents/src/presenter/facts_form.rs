@@ -11,6 +11,7 @@ use lib_locale::format::{
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -86,9 +87,9 @@ pub struct FactsFormPresenter {
     id: DocumentId,
     title: String,
     types: Vec<DocumentTypeRow>,
-    merchant: String,
-    date: String,
-    total: String,
+    merchant: TextField,
+    date: TextField,
+    total: TextField,
     doc_type: DocumentType,
     focused: FactsField,
     /// The Document type's list.
@@ -110,15 +111,19 @@ impl FactsFormPresenter {
             title: document.title,
             doc_type: facts.doc_type.unwrap_or(DocumentType(fallback_id(&types))),
             types,
-            merchant: facts.merchant.unwrap_or_default(),
-            date: facts
-                .date
-                .map(|date| format_date_input(date, ports.date_style))
-                .unwrap_or_default(),
-            total: facts
-                .total
-                .map(|total| total.0.abs().with_scale(2).to_string())
-                .unwrap_or_default(),
+            merchant: TextField::single_line(facts.merchant.unwrap_or_default()),
+            date: TextField::single_line(
+                facts
+                    .date
+                    .map(|date| format_date_input(date, ports.date_style))
+                    .unwrap_or_default(),
+            ),
+            total: TextField::single_line(
+                facts
+                    .total
+                    .map(|total| total.0.abs().with_scale(2).to_string())
+                    .unwrap_or_default(),
+            ),
             focused: FactsField::Merchant,
             list: SelectList::default(),
             ports,
@@ -146,22 +151,16 @@ impl FactsFormPresenter {
                 }
             }
             (DialogInput::Select, _) => self.confirm(router),
-            (DialogInput::Char(ch), field) => {
-                if let Some(text) = self.text_mut(field) {
-                    text.push(ch);
+            (input, field) => {
+                if let (Some(edit), Some(text)) = (input.text_edit(), self.text_mut(field)) {
+                    text.edit(edit);
                 }
             }
-            (DialogInput::Backspace, field) => {
-                if let Some(text) = self.text_mut(field) {
-                    text.pop();
-                }
-            }
-            _ => {}
         }
     }
 
     /// The text `field` types into; the Type select has none.
-    fn text_mut(&mut self, field: FactsField) -> Option<&mut String> {
+    fn text_mut(&mut self, field: FactsField) -> Option<&mut TextField> {
         match field {
             FactsField::Merchant => Some(&mut self.merchant),
             FactsField::Date => Some(&mut self.date),
@@ -202,7 +201,7 @@ impl FactsFormPresenter {
     }
 
     fn parse_date(&self) -> Result<Option<NaiveDate>, DateInputError> {
-        parse_optional_date(&self.date, self.ports.today, self.ports.date_style)
+        parse_optional_date(self.date.text(), self.ports.today, self.ports.date_style)
     }
 
     /// The Message for a date that doesn't parse.
@@ -211,13 +210,13 @@ impl FactsFormPresenter {
     }
 
     fn total_unreadable(&self) -> bool {
-        !self.total.trim().is_empty() && parse_total(&self.total).is_none()
+        !self.total.text().trim().is_empty() && parse_total(self.total.text()).is_none()
     }
 
     /// The form's values as Extracted Facts, or `None` while a field can't be read.
     fn facts(&self) -> Option<ExtractedFacts> {
-        let merchant = self.merchant.trim();
-        let total = self.total.trim();
+        let merchant = self.merchant.text().trim();
+        let total = self.total.text().trim();
         Some(ExtractedFacts {
             merchant: (!merchant.is_empty()).then(|| merchant.to_string()),
             date: self.parse_date().ok()?,
@@ -273,9 +272,9 @@ impl Presenter for FactsFormPresenter {
     fn handle(&mut self, event: FactsFormEvent, router: &mut Self::Router<'_>) {
         match event {
             FactsFormEvent::Input(input) => self.input(input, router),
-            FactsFormEvent::Merchant(text) => self.merchant = text,
-            FactsFormEvent::Date(text) => self.date = text,
-            FactsFormEvent::Total(text) => self.total = text,
+            FactsFormEvent::Merchant(text) => self.merchant.set_text(text),
+            FactsFormEvent::Date(text) => self.date.set_text(text),
+            FactsFormEvent::Total(text) => self.total.set_text(text),
             FactsFormEvent::Type(kind) => {
                 self.list.close();
                 self.focused = FactsField::Type;
@@ -305,13 +304,8 @@ impl Presenter for FactsFormPresenter {
         let total_error = self
             .total_unreadable()
             .then(msg::documents_dialog_error_total);
-        let text = |label: String, text: &str, field: FactsField| {
-            TextFieldView::new(
-                label,
-                text.to_string(),
-                String::new(),
-                self.focused == field,
-            )
+        let text = |label: String, text: &TextField, field: FactsField| {
+            text.view(label, String::new(), self.focused == field)
         };
         FactsFormViewModel {
             hints: self.hints(),
@@ -522,6 +516,34 @@ mod tests {
         assert_eq!(view.total.text, "212.400");
         input(&mut presenter, &mut router, DialogInput::PreviousField);
         assert_eq!(presenter.view_model().focused, FactsField::Total);
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_edit_the_focused_text_field() {
+        use lib_viper::text_field::TextEdit;
+
+        let (mut presenter, _, mut router, _) = facts();
+        let text = |edit| DialogInput::Text(edit);
+        input(&mut presenter, &mut router, text(TextEdit::SelectAll));
+        input(
+            &mut presenter,
+            &mut router,
+            text(TextEdit::Paste(" Coles\n".into())),
+        );
+        let view = presenter.view_model().merchant;
+        assert_eq!(view.text, "Coles");
+        assert_eq!(view.caret, 5);
+
+        input(&mut presenter, &mut router, DialogInput::NextField);
+        input(&mut presenter, &mut router, DialogInput::NextField);
+        input(&mut presenter, &mut router, text(TextEdit::SelectAll));
+        input(
+            &mut presenter,
+            &mut router,
+            text(TextEdit::Paste("12.50".into())),
+        );
+        assert_eq!(presenter.view_model().total.text, "12.50");
+        assert_eq!(presenter.view_model().merchant.text, "Coles");
     }
 
     #[test]

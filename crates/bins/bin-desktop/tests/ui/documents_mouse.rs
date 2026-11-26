@@ -409,6 +409,8 @@ fn the_edit_dialogs_fields_and_save_take_clicks(app: &mut TestAppContext) {
 
     ui.click("document-date");
     ui.click("document-title");
+    // The click placed the caret where it landed; the typing goes at the end.
+    ui.press("end");
     type_text(&mut ui, " 2");
     ui.click("edit-document-confirm");
 

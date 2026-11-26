@@ -11,9 +11,11 @@ use lib_documents::presenter::{
     LinkPickerEvent, LinkPickerPresenter, LinkPickerViewModel, PickerRowView, Purpose,
 };
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use crate::dialog;
 use crate::documents::view::snapshot::PickerSnapshot;
+use crate::form::text_box::editable;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks};
 use crate::theme::color;
 
@@ -49,6 +51,11 @@ impl DialogView for LinkPickerPresenter {
     fn hints(view: &LinkPickerViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The query, which holds the typing whatever the highlight.
+    fn text_field(view: &LinkPickerViewModel) -> Option<TextFieldView> {
+        Some(view.query.clone())
+    }
 }
 
 /// Rows drawn at once; the list scrolls past this, the palette's own capped-window idiom.
@@ -58,7 +65,7 @@ const VISIBLE_ROWS: usize = 9;
 pub(crate) fn snapshot(view: &LinkPickerViewModel) -> PickerSnapshot {
     PickerSnapshot {
         kind: view.kind.clone(),
-        query: view.query.clone(),
+        query: view.query.text.clone(),
         selected: view.selected,
         rows: view
             .rows
@@ -101,15 +108,17 @@ fn render(view: &LinkPickerViewModel, actions: &Clicks, cx: &App) -> AnyElement 
         .text_size(px(15.0))
         .text_color(color::foreground(cx))
         .child(div().text_color(color::muted(cx)).child(view.title.clone()))
-        .child(div().flex_1().child(if view.query.is_empty() {
+        .child(editable(
             div()
-                .font_weight(gpui::FontWeight::NORMAL)
-                .text_color(color::faint_text(cx))
-                .child(view.placeholder.clone())
-        } else {
-            div().child(view.query.clone())
-        }))
-        .child(div().w(px(8.0)).h(px(17.0)).bg(color::cursor(cx)));
+                .id("link-picker-query")
+                .flex_1()
+                .min_w(px(0.0))
+                .debug_selector(|| "link-picker-query".to_string()),
+            "link-picker-query",
+            &view.query,
+            actions.text_edits(None),
+            cx,
+        ));
 
     let kinds = view.kinds.as_ref().map(|kinds| {
         div()

@@ -22,6 +22,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -144,14 +145,14 @@ pub struct DocumentFormPresenter {
     /// The Document an Edit saves, `None` on Add.
     editing: Option<DocumentId>,
     types: Vec<DocumentTypeRow>,
-    path: String,
-    title: String,
+    path: TextField,
+    title: TextField,
     /// Whether the Title has been typed in, which stops it following the file name.
     title_typed: bool,
     doc_type: DocumentType,
-    date: String,
+    date: TextField,
     key_kind: Option<KeyDateKind>,
-    key_date: String,
+    key_date: TextField,
     reminder: bool,
     focused: DocumentField,
     /// The focused select's list; it closes whenever focus leaves.
@@ -179,13 +180,13 @@ impl DocumentFormPresenter {
             ports,
             editing: None,
             types,
-            path: String::new(),
-            title: String::new(),
+            path: TextField::single_line(""),
+            title: TextField::single_line(""),
             title_typed: false,
             doc_type,
-            date,
+            date: TextField::single_line(date),
             key_kind: None,
-            key_date: String::new(),
+            key_date: TextField::single_line(""),
             reminder: false,
             focused: DocumentField::Path,
             list: SelectList::default(),
@@ -199,15 +200,16 @@ impl DocumentFormPresenter {
         let style = form.ports.date_style;
         let key = document.key_date.as_ref();
         form.editing = Some(id);
-        form.path = document.path.to_string_lossy().into_owned();
-        form.title = document.title.clone();
+        form.path = TextField::single_line(document.path.to_string_lossy());
+        form.title = TextField::single_line(document.title.clone());
         form.title_typed = true;
         form.doc_type = document.doc_type;
-        form.date = format_date_input(document.date, style);
+        form.date = TextField::single_line(format_date_input(document.date, style));
         form.key_kind = key.map(|key| key.kind);
-        form.key_date = key
-            .map(|key| format_date_input(key.date, style))
-            .unwrap_or_default();
+        form.key_date = TextField::single_line(
+            key.map(|key| format_date_input(key.date, style))
+                .unwrap_or_default(),
+        );
         form.reminder = key.is_some_and(|key| key.reminder);
         form.focused = DocumentField::Title;
         Some(form)
@@ -251,33 +253,37 @@ impl DocumentFormPresenter {
             (DialogInput::Char(' '), DocumentField::Reminder) => {
                 self.handle(DocumentFormEvent::ToggleReminder, router);
             }
-            (DialogInput::Char(ch), field) => self.edit_text(field, |text| text.push(ch)),
-            (DialogInput::Backspace, field) => {
-                self.edit_text(field, |text| {
-                    text.pop();
-                });
+            (input, field) => {
+                if let Some(edit) = input.text_edit() {
+                    self.edit_text(field, edit);
+                }
             }
-            _ => {}
         }
     }
 
     /// Edits the text field `field` types into, with the Title following the file name until it
     /// is typed over. A select or the reminder has no text to edit.
-    fn edit_text(&mut self, field: DocumentField, edit: impl FnOnce(&mut String)) {
+    fn edit_text(&mut self, field: DocumentField, edit: TextEdit) {
         match field {
             DocumentField::Path if self.editing.is_none() => {
-                edit(&mut self.path);
-                if !self.title_typed {
-                    self.title = default_title(Path::new(self.path.trim()));
-                }
+                self.path.edit(edit);
+                self.follow_path();
             }
             DocumentField::Title => {
-                edit(&mut self.title);
+                self.title.edit(edit);
                 self.title_typed = true;
             }
-            DocumentField::Date => edit(&mut self.date),
-            DocumentField::KeyDate if self.key_kind.is_some() => edit(&mut self.key_date),
+            DocumentField::Date => self.date.edit(edit),
+            DocumentField::KeyDate if self.key_kind.is_some() => self.key_date.edit(edit),
             _ => {}
+        }
+    }
+
+    /// The Title follows the Path's file name until it is typed over.
+    fn follow_path(&mut self) {
+        if !self.title_typed {
+            self.title
+                .set_text(default_title(Path::new(self.path.text().trim())));
         }
     }
 
@@ -375,29 +381,32 @@ impl DocumentFormPresenter {
     /// Every field's problem: Add's typed path checked against the Library and the disk, and the
     /// dates the parser rejects. A Key Date's date left blank is a problem with no words.
     fn problems(&self) -> Problems {
-        let typed = self.path.trim();
+        let typed = self.path.text().trim();
         let path = if self.editing.is_some() || typed.is_empty() {
             None
         } else {
             let documents = self.ports.documents.borrow().documents();
             check_path(&*self.ports.files, &documents, typed).err()
         };
-        let key_date = match (self.key_kind, self.parse(&self.key_date)) {
+        let key_date = match (self.key_kind, self.parse(self.key_date.text())) {
             (None, _) | (Some(_), Ok(Some(_))) => None,
             (Some(_), Ok(None)) => Some(String::new()),
             (Some(_), Err(error)) => Some(self.date_message(&error)),
         };
         Problems {
             path,
-            date: self.parse(&self.date).err().map(|e| self.date_message(&e)),
+            date: self
+                .parse(self.date.text())
+                .err()
+                .map(|e| self.date_message(&e)),
             key_date,
         }
     }
 
     fn can_save(&self, problems: &Problems) -> bool {
         problems.is_empty()
-            && !self.title.trim().is_empty()
-            && (self.editing.is_some() || !self.path.trim().is_empty())
+            && !self.title.text().trim().is_empty()
+            && (self.editing.is_some() || !self.path.text().trim().is_empty())
     }
 
     /// The Key Date, `None` when there is none or the chosen one is unreadable.
@@ -405,7 +414,7 @@ impl DocumentFormPresenter {
         let kind = self.key_kind?;
         Some(KeyDate {
             kind,
-            date: self.parse(&self.key_date).ok()??,
+            date: self.parse(self.key_date.text()).ok()??,
             reminder: self.reminder,
         })
     }
@@ -414,9 +423,9 @@ impl DocumentFormPresenter {
         if !self.can_save(&self.problems()) {
             return;
         }
-        let title = self.title.trim().to_string();
+        let title = self.title.text().trim().to_string();
         let date = self
-            .parse(&self.date)
+            .parse(self.date.text())
             .ok()
             .flatten()
             .unwrap_or(self.today());
@@ -440,7 +449,7 @@ impl DocumentFormPresenter {
             }),
             None => {
                 let files = &*self.ports.files;
-                let path = files.resolve(&self.path);
+                let path = files.resolve(self.path.text());
                 AddDocument(NewDocument {
                     bytes: files.size(&path).unwrap_or(0),
                     path,
@@ -514,17 +523,15 @@ impl Presenter for DocumentFormPresenter {
         match event {
             DocumentFormEvent::Input(input) => self.input(input, router),
             DocumentFormEvent::Path(text) => {
-                self.path = text;
-                if !self.title_typed {
-                    self.title = default_title(Path::new(self.path.trim()));
-                }
+                self.path.set_text(text);
+                self.follow_path();
             }
             DocumentFormEvent::Title(text) => {
-                self.title = text;
+                self.title.set_text(text);
                 self.title_typed = true;
             }
-            DocumentFormEvent::Date(text) => self.date = text,
-            DocumentFormEvent::KeyDate(text) => self.key_date = text,
+            DocumentFormEvent::Date(text) => self.date.set_text(text),
+            DocumentFormEvent::KeyDate(text) => self.key_date.set_text(text),
             DocumentFormEvent::Type(kind) => {
                 self.list.close();
                 self.focused = DocumentField::Type;
@@ -572,13 +579,8 @@ impl Presenter for DocumentFormPresenter {
                 msg::documents_dialog_add_submit(),
             )
         };
-        let text = |label: String, text: &str, field: DocumentField| {
-            TextFieldView::new(
-                label,
-                text.to_string(),
-                String::new(),
-                self.focused == field,
-            )
+        let text = |label: String, text: &TextField, field: DocumentField| {
+            text.view(label, String::new(), self.focused == field)
         };
         let key_shown = self.key_kind.is_some();
         DocumentFormViewModel {
@@ -602,7 +604,7 @@ impl Presenter for DocumentFormPresenter {
             path_error: problems.path.map(|problem| match problem {
                 Error::UnsupportedFile => msg::documents_dialog_error_unsupported(),
                 Error::AlreadyInLibrary(title) => msg::documents_dialog_error_already(&title),
-                Error::PathMissing => msg::documents_dialog_error_path_missing(self.path.trim()),
+                Error::PathMissing => msg::documents_dialog_error_path_missing(self.path.text().trim()),
                 error @ (Error::NotFound
                 | Error::AlreadyFiled
                 | Error::NoSuchTransaction
@@ -613,7 +615,7 @@ impl Presenter for DocumentFormPresenter {
                 | Error::Name(_)) => {
                     debug_assert!(false, "a typed path is never refused with {error:?}");
                     tracing::error!(error = ?error, "a typed path was refused with an error it never returns");
-                    msg::documents_dialog_error_path_missing(self.path.trim())
+                    msg::documents_dialog_error_path_missing(self.path.text().trim())
                 }
             }),
             title: text(
@@ -958,6 +960,24 @@ mod tests {
             "policy!",
             "typed over, the title no longer follows the path"
         );
+    }
+
+    #[test]
+    fn a_paste_fills_the_path_and_the_title_follows_and_a_selection_is_replaced() {
+        use lib_viper::text_field::TextEdit;
+
+        let mut form = add();
+        let text = |edit| DocumentFormEvent::Input(DialogInput::Text(edit));
+        form.send(text(TextEdit::Paste("/tmp/policy.pdf\n".into())));
+        let view = form.presenter.view_model();
+        assert_eq!(view.path.expect("add has a path").text, "/tmp/policy.pdf");
+        assert_eq!(view.title.text, "policy");
+
+        form.send(text(TextEdit::SelectAll));
+        form.send(text(TextEdit::Paste("/tmp/other.pdf".into())));
+        let view = form.presenter.view_model();
+        assert_eq!(view.path.expect("add has a path").text, "/tmp/other.pdf");
+        assert_eq!(view.title.text, "other");
     }
 
     #[test]

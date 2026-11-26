@@ -630,3 +630,20 @@ fn u_undoes_an_added_document_type_and_ctrl_r_redoes_it(app: &mut TestAppContext
         added
     );
 }
+
+#[gpui::test]
+fn a_pasted_name_fills_the_add_dialog_and_is_drawn(app: &mut TestAppContext) {
+    let mut ui = in_documents(app);
+
+    ui.press("n");
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(" leases\n".to_string()));
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("leases"));
+    assert!(ui.is_drawn("document-type-name-text"));
+    assert_eq!(
+        ui.dialog(),
+        Some("AddDocumentType"),
+        "a pasted newline never submits"
+    );
+}
