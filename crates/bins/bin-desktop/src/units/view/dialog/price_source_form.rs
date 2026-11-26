@@ -3,10 +3,12 @@
 //! or a built-in's endpoint as read-only facts. Updates and Authentication are segmented controls
 //! that `Left`/`Right` step while focused. The Presenter reads every key.
 //!
-//! The typed API key is the Presenter's, held as a secret, and the form draws it masked, with no
-//! way to reveal it: a Custom source's under Authentication, and CoinGecko's optional Demo key on
-//! its Edit Dialog. A saved key shows only as the field's placeholder, and Remove key clears it on
-//! Save. The Ledger keeps it encrypted (ADR-0043).
+//! The typed API key is the Presenter's, held as a secret, and the form draws it masked: a Custom
+//! source's under Authentication, and CoinGecko's optional Demo key on its Edit Dialog. The eye
+//! welded to the box's right side, a focus stop of its own, shows what was typed in monospace until
+//! focus leaves the box and its eye (#1477). A saved key shows only as the field's placeholder,
+//! never decrypted into the form, and Remove key clears it on Save. The Ledger keeps it encrypted
+//! (ADR-0043).
 //!
 //! Under the fields, with the Ledger's price feed, a Custom source's Symbol and Test with symbol,
 //! or a built-in's Test price source, then the last test's result and a Custom source's
@@ -18,16 +20,21 @@
 //! its history part. The body scrolls under a fixed header and footer, following the focused
 //! field, since a Custom source's form is taller than a Large window.
 
-use gpui::{AnyElement, App, ScrollHandle, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, ScrollHandle, SharedString, Stateful, div, prelude::*, px};
+use gpui_component::Sizable as _;
+use gpui_component::tooltip::Tooltip;
 use lib_shell::Hint;
 use lib_units::Updates;
 use lib_units::presenter::{
-    ApiKeyView, AuthChoice, HistoryFields, HistoryShape, PriceSourceField, PriceSourceFormEvent,
-    PriceSourceFormPresenter, PriceSourceFormViewModel, TestState, TestView,
+    ApiKeyView, AuthChoice, HistoryFields, HistoryShape, KeyEyeView, PriceSourceField,
+    PriceSourceFormEvent, PriceSourceFormPresenter, PriceSourceFormViewModel, TestState, TestView,
 };
+use lib_viper::dialog::DialogInput;
+use lib_viper::text_field::TextEdit;
 use lib_viper::view::{Choice, SecretView, SelectView, TextFieldView};
 
 use super::{help, refusal};
+use crate::assets::icon::DesktopIcon;
 use crate::form::caret;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
@@ -119,7 +126,10 @@ fn group_of(view: &PriceSourceFormViewModel, field: PriceSourceField) -> Option<
         PriceSourceField::Request => 2,
         PriceSourceField::PricePath => 3,
         PriceSourceField::Headers => 4,
-        PriceSourceField::Auth | PriceSourceField::KeyParam | PriceSourceField::ApiKey => 5,
+        PriceSourceField::Auth
+        | PriceSourceField::KeyParam
+        | PriceSourceField::ApiKey
+        | PriceSourceField::ShowKey => 5,
         PriceSourceField::RemoveKey => 5 + key_group,
         PriceSourceField::HistoryRequest
         | PriceSourceField::SeriesShape
@@ -173,32 +183,41 @@ fn text_box(
     actions: &Clicks,
     cx: &App,
 ) -> AnyElement {
-    let on_click = actions.send(PriceSourceFormEvent::Focus(which));
     div()
         .child(field_label(field.label.clone()))
-        .child(
-            div()
-                .id(id)
-                .debug_selector(move || id.to_string())
-                .cursor_pointer()
-                .w_full()
-                .py(px(8.0))
-                .px(px(10.0))
-                .border_1()
-                .border_color(if field.focused {
-                    color::accent(cx)
-                } else {
-                    color::border(cx)
-                })
-                .text_size(px(13.0))
-                .when(
-                    mono && !matches!(field.secret, Some(SecretView::Hidden { .. })),
-                    |this| this.font_family(MONOSPACE),
-                )
-                .on_click(move |_event, window, cx| on_click(window, cx))
-                .child(caret::field_text_at(field, cx)),
-        )
+        .child(input_box(id, field, which, mono, actions, cx).w_full())
         .into_any_element()
+}
+
+/// The box itself, under [`text_box`]'s label or beside the API key's eye.
+fn input_box(
+    id: &'static str,
+    field: &TextFieldView,
+    which: PriceSourceField,
+    mono: bool,
+    actions: &Clicks,
+    cx: &App,
+) -> Stateful<gpui::Div> {
+    let on_click = actions.send(PriceSourceFormEvent::Focus(which));
+    div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .cursor_pointer()
+        .py(px(8.0))
+        .px(px(10.0))
+        .border_1()
+        .border_color(if field.focused {
+            color::accent(cx)
+        } else {
+            color::border(cx)
+        })
+        .text_size(px(13.0))
+        .when(
+            mono && !matches!(field.secret, Some(SecretView::Hidden { .. })),
+            |this| this.font_family(MONOSPACE),
+        )
+        .on_click(move |_event, window, cx| on_click(window, cx))
+        .child(caret::field_text_at(field, cx))
 }
 
 fn render(
@@ -464,17 +483,29 @@ fn history_section(history: &HistoryFields, actions: &Clicks, cx: &App) -> AnyEl
         .into_any_element()
 }
 
-/// The API key field, masked, its placeholder saying a saved key is kept. Off, it takes no click and
-/// draws faint, its note saying why.
+/// The API key field, masked, its placeholder saying a saved key is kept, with the eye welded to
+/// its right side. Off, it takes no click and draws faint, its note saying why.
 fn key_box(api_key: &ApiKeyView, actions: &Clicks, cx: &App) -> AnyElement {
-    let field = text_box(
-        "price-source-api-key",
-        &api_key.field,
-        PriceSourceField::ApiKey,
-        true,
-        actions,
-        cx,
-    );
+    let field = div()
+        .child(field_label(api_key.field.label.clone()))
+        .child(
+            div()
+                .flex()
+                .child(
+                    input_box(
+                        "price-source-api-key",
+                        &api_key.field,
+                        PriceSourceField::ApiKey,
+                        true,
+                        actions,
+                        cx,
+                    )
+                    .flex_1()
+                    .min_w(px(0.0)),
+                )
+                .child(key_eye(&api_key.eye, actions, cx)),
+        )
+        .into_any_element();
     if api_key.enabled {
         return field;
     }
@@ -483,6 +514,55 @@ fn key_box(api_key: &ApiKeyView, actions: &Clicks, cx: &App) -> AnyElement {
         .opacity(0.45)
         .occlude()
         .child(field)
+        .into_any_element()
+}
+
+/// The eye's square segment, sharing the box's border: an eye while the key is hidden, and filled
+/// with an eye-off while it is shown. A click focuses it and shows or hides the key.
+fn key_eye(eye: &KeyEyeView, actions: &Clicks, cx: &App) -> AnyElement {
+    let on_click = actions.send_all(vec![
+        PriceSourceFormEvent::Focus(PriceSourceField::ShowKey),
+        PriceSourceFormEvent::Input(DialogInput::Text(TextEdit::Reveal)),
+    ]);
+    let (icon, ink, ground) = if eye.shown {
+        (
+            DesktopIcon::HideSecret,
+            color::background(cx),
+            Some(color::foreground(cx)),
+        )
+    } else if eye.focused {
+        (DesktopIcon::ShowSecret, color::foreground(cx), None)
+    } else {
+        (DesktopIcon::ShowSecret, color::muted(cx), None)
+    };
+    let (hover_ink, hover) = (color::foreground(cx), color::hover(cx));
+    let label = SharedString::from(eye.label.clone());
+    div()
+        .id("price-source-show-key")
+        .debug_selector(|| "price-source-show-key".to_string())
+        .flex_none()
+        .w(px(36.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .border_t_1()
+        .border_r_1()
+        .border_b_1()
+        .border_color(color::border(cx))
+        .when(eye.focused, |this| {
+            this.border_l_1()
+                .ml(px(-1.0))
+                .border_color(color::accent(cx))
+        })
+        .when_some(ground, |this, ground| this.bg(ground))
+        .when(!eye.shown, |this| {
+            this.hover(move |style| style.bg(hover).text_color(hover_ink))
+        })
+        .text_color(ink)
+        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+        .on_click(move |_event, window, cx| on_click(window, cx))
+        .child(icon.icon().with_size(px(16.0)))
         .into_any_element()
 }
 
@@ -901,6 +981,20 @@ fn readback(view: &PriceSourceFormViewModel) -> Vec<(&'static str, String)> {
                     );
                     Some(format!("{start}..{end}"))
                 })
+                .unwrap_or_default(),
+        ),
+        (
+            "api_key_shown",
+            view.api_key
+                .as_ref()
+                .map(|key| key.eye.shown.to_string())
+                .unwrap_or_default(),
+        ),
+        (
+            "show_key",
+            view.api_key
+                .as_ref()
+                .map(|key| key.eye.label.clone())
                 .unwrap_or_default(),
         ),
         (

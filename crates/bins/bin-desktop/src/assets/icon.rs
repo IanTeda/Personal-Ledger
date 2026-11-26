@@ -62,6 +62,9 @@ pub enum DesktopIcon {
     SettingsDataBackup,
     SettingsTracing,
     SettingsAbout,
+    /// The API key box's eye while the key is hidden, and while shown.
+    ShowSecret,
+    HideSecret,
 }
 
 impl DesktopIcon {
@@ -106,6 +109,8 @@ impl DesktopIcon {
             Self::SettingsDataBackup => "icons/database.svg",
             Self::SettingsTracing => "icons/square-terminal.svg",
             Self::SettingsAbout => "icons/info.svg",
+            Self::ShowSecret => "icons/eye.svg",
+            Self::HideSecret => "icons/eye-off.svg",
         }
     }
 

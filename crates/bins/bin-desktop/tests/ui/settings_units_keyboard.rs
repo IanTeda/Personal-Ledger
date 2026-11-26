@@ -555,7 +555,8 @@ fn a_saved_key_shows_only_as_the_placeholder_and_remove_key_clears_it_on_save(
         Some("Key saved · leave blank to keep it")
     );
     assert_eq!(ui.dialog_value("remove_key").as_deref(), Some("Remove key"));
-    ui.press("tab tab tab tab tab tab tab tab tab");
+    // Past the key box and its eye.
+    ui.press("tab tab tab tab tab tab tab tab tab tab");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("RemoveKey"));
     ui.press("enter");
     assert_eq!(
@@ -2915,4 +2916,41 @@ fn ctrl_v_with_no_text_field_focused_does_what_it_did(app: &mut TestAppContext) 
     ui.press("tab ctrl-v left");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Updates"));
     assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
+}
+
+#[gpui::test]
+fn space_on_the_eye_shows_the_typed_key_to_copy_and_tab_away_hides_it(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    type_word(&mut ui, "secret");
+    ui.press("tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ShowKey"));
+    assert_eq!(
+        ui.status().map(|status| status.hints[0].clone()),
+        Some(("space".to_string(), "show key".to_string()))
+    );
+    assert_eq!(ui.dialog_value("show_key").as_deref(), Some("Show API key"));
+
+    ui.press("space");
+    assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("true"));
+    assert_eq!(ui.dialog_value("api_key").as_deref(), Some("secret"));
+    assert_eq!(ui.dialog_value("show_key").as_deref(), Some("Hide API key"));
+    assert_eq!(
+        ui.dialog(),
+        Some("EditBuiltInPriceSource"),
+        "space saves nothing"
+    );
+
+    seed_clipboard(&mut ui, "before");
+    ui.press("shift-tab ctrl-a ctrl-c");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
+    assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("true"));
+    assert_eq!(clipboard(&mut ui).as_deref(), Some("secret"));
+
+    ui.press("tab tab");
+    assert_ne!(ui.dialog_value("field").as_deref(), Some("ShowKey"));
+    assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("false"));
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some(dots(6).as_str())
+    );
 }

@@ -917,6 +917,35 @@ fn clicking_coingeckos_key_field_takes_a_demo_key_and_remove_key_clears_it(
 }
 
 #[gpui::test]
+fn clicking_the_eye_shows_the_typed_key_and_clicking_it_again_hides_it(app: &mut TestAppContext) {
+    let mut ui = on_units(app);
+    let row = source_row(&mut ui, "CoinGecko");
+    ui.double_click(&row);
+    ui.click("price-source-api-key");
+    ui.press("d e m o");
+
+    ui.click("price-source-show-key");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ShowKey"));
+    assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("true"));
+    assert_eq!(ui.dialog_value("api_key").as_deref(), Some("demo"));
+
+    ui.click("price-source-show-key");
+    assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("false"));
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some("\u{2022}\u{2022}\u{2022}\u{2022}")
+    );
+
+    ui.click("price-source-show-key");
+    ui.click("edit-built-in-source-name");
+    assert_eq!(
+        ui.dialog_value("api_key_shown").as_deref(),
+        Some("false"),
+        "a click elsewhere hides it"
+    );
+}
+
+#[gpui::test]
 fn clicking_coingeckos_key_link_opens_its_developer_dashboard(app: &mut TestAppContext) {
     let mut ui = on_units(app);
     let row = source_row(&mut ui, "CoinGecko");

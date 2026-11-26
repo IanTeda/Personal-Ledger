@@ -74,6 +74,9 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("database"),
     icon!("square-terminal"),
     icon!("info"),
+    // The API key box's eye, which shows or hides the typed key (#1477).
+    icon!("eye"),
+    icon!("eye-off"),
 ];
 
 pub struct Assets;

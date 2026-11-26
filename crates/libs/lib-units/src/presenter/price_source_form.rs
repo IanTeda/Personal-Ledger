@@ -72,6 +72,8 @@ pub enum PriceSourceField {
     Auth,
     KeyParam,
     ApiKey,
+    /// The eye welded to the API key box, which shows or hides what was typed in it.
+    ShowKey,
     /// The Remove key button beside the API key, while a saved key can be removed.
     RemoveKey,
     /// A Custom source's optional history request, with `{from}`/`{to}` or `{from_unix}`/
@@ -93,7 +95,7 @@ pub enum PriceSourceField {
 }
 
 impl PriceSourceField {
-    const CUSTOM_ORDER: [Self; 18] = [
+    const CUSTOM_ORDER: [Self; 19] = [
         Self::Name,
         Self::Updates,
         Self::Address,
@@ -103,6 +105,7 @@ impl PriceSourceField {
         Self::Auth,
         Self::KeyParam,
         Self::ApiKey,
+        Self::ShowKey,
         Self::RemoveKey,
         Self::HistoryRequest,
         Self::SeriesShape,
@@ -113,10 +116,11 @@ impl PriceSourceField {
         Self::Test,
         Self::Response,
     ];
-    const BUILT_IN_ORDER: [Self; 5] = [
+    const BUILT_IN_ORDER: [Self; 6] = [
         Self::Name,
         Self::Updates,
         Self::ApiKey,
+        Self::ShowKey,
         Self::RemoveKey,
         Self::Test,
     ];
@@ -203,6 +207,7 @@ impl PriceSourceFormViewModel {
             PriceSourceField::Updates
             | PriceSourceField::Auth
             | PriceSourceField::ApiKey
+            | PriceSourceField::ShowKey
             | PriceSourceField::RemoveKey
             | PriceSourceField::SeriesShape
             | PriceSourceField::Test
@@ -253,6 +258,8 @@ pub struct ApiKeyView {
     pub field: TextFieldView,
     /// Off on a Ledger whose keys another device's API key secret saved: it takes no typing.
     pub enabled: bool,
+    /// The eye welded to the box, while the key is writable here.
+    pub eye: KeyEyeView,
     /// Remove key's label, while there is a saved key to remove.
     pub remove: Option<String>,
     pub remove_focused: bool,
@@ -260,6 +267,16 @@ pub struct ApiKeyView {
     pub note: String,
     /// How to get a built-in source's key, while the key is writable here.
     pub help: Option<KeyHelpView>,
+}
+
+/// The eye beside the API key box. Shown, the box draws only what was typed in this Dialog: a
+/// saved key is never decrypted into the form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyEyeView {
+    /// *Show API key* or *Hide API key*, its label and tooltip.
+    pub label: String,
+    pub shown: bool,
+    pub focused: bool,
 }
 
 /// A built-in source's steps to get its API key, and a link to the provider's page for them.
@@ -467,36 +484,13 @@ impl Presenter for PriceSourceFormPresenter {
     type Router<'r> = dyn DialogRouter<UnitsOutcome> + 'r;
 
     fn handle(&mut self, event: PriceSourceFormEvent, router: &mut Self::Router<'_>) {
-        match event {
-            PriceSourceFormEvent::Input(input) => self.input(input, router),
-            PriceSourceFormEvent::Text(field, text) => {
-                if let Some(slot) = self.text_mut(field) {
-                    *slot = text;
-                }
-            }
-            PriceSourceFormEvent::ApiKey(key) => {
-                if self.focusable(PriceSourceField::ApiKey) {
-                    self.api_key = TextField::hidden(key);
-                }
-            }
-            PriceSourceFormEvent::RemoveKey => self.remove_key(),
-            PriceSourceFormEvent::Updates(updates) => self.updates = updates,
-            PriceSourceFormEvent::Auth(auth) if self.is_custom() => self.set_auth(auth),
-            PriceSourceFormEvent::Auth(_) => {}
-            PriceSourceFormEvent::Shape(shape) if self.is_custom() => self.shape = shape,
-            PriceSourceFormEvent::Shape(_) => {}
-            PriceSourceFormEvent::Step(delta) => self.step_focused(delta),
-            PriceSourceFormEvent::NextField => self.cycle_focus(false),
-            PriceSourceFormEvent::PrevField => self.cycle_focus(true),
-            PriceSourceFormEvent::Focus(field) => {
-                if self.focusable(field) {
-                    self.focused = field;
-                }
-            }
-            PriceSourceFormEvent::Test => self.run_test(),
-            PriceSourceFormEvent::ToggleResponse => self.toggle_response(),
-            PriceSourceFormEvent::Confirm => self.save(router),
-            PriceSourceFormEvent::Cancel => router.close(None),
+        self.handle_event(event, router);
+        // A shown key never outlives focus on the box and its eye (ADR-0063).
+        if !matches!(
+            self.focused,
+            PriceSourceField::ApiKey | PriceSourceField::ShowKey
+        ) {
+            self.api_key.hide();
         }
     }
 
@@ -628,7 +622,7 @@ impl Presenter for PriceSourceFormPresenter {
                 destructive: false,
                 hints: super::form_hints(),
             },
-            hints: super::dialog_legend(&self.keys, &super::form_hints()),
+            hints: self.hints(),
             name: text(
                 lib_locale::msg::column_name(),
                 &self.name,
@@ -681,12 +675,61 @@ impl DialogPresenter for PriceSourceFormPresenter {
 }
 
 impl PriceSourceFormPresenter {
+    /// `event`, before [`Presenter::handle`] hides a shown key that lost focus.
+    fn handle_event(
+        &mut self,
+        event: PriceSourceFormEvent,
+        router: &mut dyn DialogRouter<UnitsOutcome>,
+    ) {
+        match event {
+            PriceSourceFormEvent::Input(input) => self.input(input, router),
+            PriceSourceFormEvent::Text(field, text) => {
+                if let Some(slot) = self.text_mut(field) {
+                    *slot = text;
+                }
+            }
+            PriceSourceFormEvent::ApiKey(key) => {
+                if self.focusable(PriceSourceField::ApiKey) {
+                    self.api_key = TextField::hidden(key);
+                }
+            }
+            PriceSourceFormEvent::RemoveKey => self.remove_key(),
+            PriceSourceFormEvent::Updates(updates) => self.updates = updates,
+            PriceSourceFormEvent::Auth(auth) if self.is_custom() => self.set_auth(auth),
+            PriceSourceFormEvent::Auth(_) => {}
+            PriceSourceFormEvent::Shape(shape) if self.is_custom() => self.shape = shape,
+            PriceSourceFormEvent::Shape(_) => {}
+            PriceSourceFormEvent::Step(delta) => self.step_focused(delta),
+            // The TUI draws no eye, so its field keys pass over it.
+            PriceSourceFormEvent::NextField => self.cycle_focus_past_eye(false),
+            PriceSourceFormEvent::PrevField => self.cycle_focus_past_eye(true),
+            PriceSourceFormEvent::Focus(field) => {
+                if self.focusable(field) {
+                    self.focused = field;
+                }
+            }
+            PriceSourceFormEvent::Test => self.run_test(),
+            PriceSourceFormEvent::ToggleResponse => self.toggle_response(),
+            PriceSourceFormEvent::Confirm => self.save(router),
+            PriceSourceFormEvent::Cancel => {
+                self.api_key.hide();
+                router.close(None);
+            }
+        }
+    }
+
     /// Reads `input` for the focused field, as the Desktop sends it.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<UnitsOutcome>) {
         match (input, self.focused) {
             (DialogInput::NextField, _) => self.cycle_focus(false),
             (DialogInput::PreviousField, _) => self.cycle_focus(true),
             (DialogInput::Select, PriceSourceField::RemoveKey) => self.remove_key(),
+            (
+                DialogInput::Select
+                | DialogInput::Char(' ')
+                | DialogInput::Text(TextEdit::Insert(' ') | TextEdit::Reveal),
+                PriceSourceField::ShowKey,
+            ) => self.api_key.edit(TextEdit::Reveal),
             (DialogInput::Select, PriceSourceField::Symbol | PriceSourceField::Test) => {
                 self.run_test();
             }
@@ -733,6 +776,23 @@ impl PriceSourceFormPresenter {
             .map_or("", |key| key.expose_secret().trim())
     }
 
+    /// The Dialog's legend, led while the eye has focus by what its `space` does.
+    fn hints(&self) -> Vec<Hint> {
+        let mut hints = Vec::new();
+        if self.focused == PriceSourceField::ShowKey {
+            hints.push(Hint::new(
+                "space",
+                if self.api_key.is_hidden() {
+                    msg::units_price_source_hint_show_key()
+                } else {
+                    msg::units_price_source_hint_hide_key()
+                },
+            ));
+        }
+        hints.extend(super::dialog_legend(&self.keys, &super::form_hints()));
+        hints
+    }
+
     /// `delta` on the focused control, stopping at either end.
     fn step_focused(&mut self, delta: isize) {
         match self.focused {
@@ -757,6 +817,12 @@ impl PriceSourceFormPresenter {
 
     fn cycle_focus(&mut self, backward: bool) {
         self.focused = cycle(self.order(), self.focused, backward, |f| self.focusable(f));
+    }
+
+    fn cycle_focus_past_eye(&mut self, backward: bool) {
+        self.focused = cycle(self.order(), self.focused, backward, |f| {
+            f != PriceSourceField::ShowKey && self.focusable(f)
+        });
     }
 
     fn is_custom(&self) -> bool {
@@ -796,7 +862,7 @@ impl PriceSourceFormPresenter {
         }
         match field {
             PriceSourceField::KeyParam => self.auth == AuthChoice::ApiKey,
-            PriceSourceField::ApiKey => self.keyed(),
+            PriceSourceField::ApiKey | PriceSourceField::ShowKey => self.keyed(),
             PriceSourceField::RemoveKey => self.keyed() && self.key_kept(),
             PriceSourceField::Symbol | PriceSourceField::Test => self.test.is_some(),
             PriceSourceField::Response => self.response().is_some(),
@@ -814,7 +880,9 @@ impl PriceSourceFormPresenter {
             && (self.keys_writable
                 || !matches!(
                     field,
-                    PriceSourceField::ApiKey | PriceSourceField::RemoveKey
+                    PriceSourceField::ApiKey
+                        | PriceSourceField::ShowKey
+                        | PriceSourceField::RemoveKey
                 ))
     }
 
@@ -866,6 +934,15 @@ impl PriceSourceFormPresenter {
                 self.focused == PriceSourceField::ApiKey,
             ),
             enabled: self.keys_writable,
+            eye: KeyEyeView {
+                label: if self.api_key.is_hidden() {
+                    msg::units_price_source_show_key()
+                } else {
+                    msg::units_price_source_hide_key()
+                },
+                shown: !self.api_key.is_hidden(),
+                focused: self.focused == PriceSourceField::ShowKey,
+            },
             remove: self
                 .focusable(PriceSourceField::RemoveKey)
                 .then(msg::units_price_source_remove_key),
@@ -907,6 +984,7 @@ impl PriceSourceFormPresenter {
             PriceSourceField::HistoryPricePath => &mut self.history_price_path,
             PriceSourceField::Symbol => &mut self.symbol,
             PriceSourceField::ApiKey
+            | PriceSourceField::ShowKey
             | PriceSourceField::RemoveKey
             | PriceSourceField::Test
             | PriceSourceField::Response
@@ -1303,6 +1381,7 @@ impl PriceSourceFormPresenter {
         };
         self.refusal = match saved {
             Ok(key_stored) => {
+                self.api_key.hide();
                 router.close(Some(UnitsOutcome::SourceSaved { name, key_stored }));
                 None
             }
@@ -1380,6 +1459,7 @@ mod tests {
     use crate::protocols::PriceSourceKeys as _;
     use crate::{BuiltInOverride, COINGECKO, CustomSource, MANUAL_ENTRY, PriceSourceRecord};
     use lib_toast::Notice;
+    use lib_viper::view::SecretView;
 
     fn send(
         form: &mut PriceSourceFormPresenter,
@@ -1700,7 +1780,8 @@ mod tests {
             [
                 PriceSourceField::Name,
                 PriceSourceField::Updates,
-                PriceSourceField::ApiKey
+                PriceSourceField::ApiKey,
+                PriceSourceField::ShowKey
             ],
             "and its optional Demo key"
         );
@@ -1874,7 +1955,8 @@ mod tests {
             [
                 PriceSourceField::Name,
                 PriceSourceField::Updates,
-                PriceSourceField::ApiKey
+                PriceSourceField::ApiKey,
+                PriceSourceField::ShowKey
             ]
         );
         let key = view.api_key.expect("CoinGecko takes a key");
@@ -2208,6 +2290,241 @@ mod tests {
         );
 
         assert_eq!(form.view_model().name.text, "CoinGecko!");
+    }
+
+    /// CoinGecko's Edit form over a saved key, so Remove key shows, its key field focused.
+    fn coingecko_over_a_saved_key() -> PriceSourceFormPresenter {
+        let (_, mut form) = coingecko_key_focused();
+        let mut events = type_key("CG-saved");
+        events.push(PriceSourceFormEvent::Input(DialogInput::Submit));
+        send(&mut form, events);
+        let mut form =
+            PriceSourceFormPresenter::edit(form.ports.clone(), COINGECKO, DialogKeys::default())
+                .unwrap();
+        send(
+            &mut form,
+            vec![PriceSourceFormEvent::Focus(PriceSourceField::ApiKey)],
+        );
+        form
+    }
+
+    fn input(input: DialogInput) -> PriceSourceFormEvent {
+        PriceSourceFormEvent::Input(input)
+    }
+
+    fn eye(form: &PriceSourceFormPresenter) -> KeyEyeView {
+        form.view_model().api_key.expect("a keyed source").eye
+    }
+
+    fn shown(form: &PriceSourceFormPresenter) -> bool {
+        key_field(form).secret == Some(SecretView::Shown)
+    }
+
+    #[test]
+    fn tab_runs_from_the_key_box_to_its_eye_then_remove_key() {
+        let mut form = coingecko_over_a_saved_key();
+        let fields = form.view_model().fields;
+        let at = fields
+            .iter()
+            .position(|field| *field == PriceSourceField::ApiKey)
+            .unwrap();
+        assert_eq!(
+            fields[at..at + 3],
+            [
+                PriceSourceField::ApiKey,
+                PriceSourceField::ShowKey,
+                PriceSourceField::RemoveKey
+            ]
+        );
+
+        send(&mut form, vec![input(DialogInput::NextField)]);
+        assert_eq!(form.view_model().focused, PriceSourceField::ShowKey);
+        assert!(eye(&form).focused);
+        assert!(!key_field(&form).focused);
+        send(&mut form, vec![input(DialogInput::NextField)]);
+        assert_eq!(form.view_model().focused, PriceSourceField::RemoveKey);
+        send(&mut form, vec![input(DialogInput::PreviousField)]);
+        assert_eq!(form.view_model().focused, PriceSourceField::ShowKey);
+    }
+
+    #[test]
+    fn space_or_enter_on_the_eye_shows_the_typed_key_and_a_shown_key_cuts() {
+        let (ports, mut form) = coingecko_key_focused();
+        let mut events = type_key("CG1");
+        events.push(input(DialogInput::NextField));
+        events.push(input(DialogInput::Char(' ')));
+        send(&mut form, events);
+
+        assert!(shown(&form));
+        assert!(eye(&form).shown);
+        assert_eq!(key_field(&form).text, "CG1");
+        assert_eq!(key_field(&form).drawn(), "CG1");
+
+        send(&mut form, vec![input(DialogInput::Select)]);
+        assert!(!shown(&form), "Enter hides it again");
+        assert_eq!(key_field(&form).text, "");
+        assert_eq!(form.view_model().focused, PriceSourceField::ShowKey);
+
+        send(
+            &mut form,
+            vec![
+                input(DialogInput::Select),
+                input(DialogInput::PreviousField),
+                edit(TextEdit::SelectAll),
+                edit(TextEdit::Cut),
+            ],
+        );
+        assert_eq!(key_field(&form).drawn(), "", "a shown key cuts");
+        type_and_save(&ports, &mut form, "CG2");
+    }
+
+    /// Types `text` into the focused key box and saves, checking what Save stored.
+    fn type_and_save(
+        ports: &Rc<RefCell<InMemoryPorts>>,
+        form: &mut PriceSourceFormPresenter,
+        text: &str,
+    ) {
+        send(form, type_key(text));
+        assert_eq!(saved_key(ports, form), text);
+    }
+
+    #[test]
+    fn a_click_on_the_eye_shows_the_key_and_another_hides_it() {
+        let (_, mut form) = coingecko_key_focused();
+        let click = || {
+            vec![
+                PriceSourceFormEvent::Focus(PriceSourceField::ShowKey),
+                edit(TextEdit::Reveal),
+            ]
+        };
+        let mut events = type_key("CG1");
+        events.push(PriceSourceFormEvent::Focus(PriceSourceField::Name));
+        events.extend(click());
+        send(&mut form, events);
+        assert!(shown(&form));
+        assert_eq!(form.view_model().focused, PriceSourceField::ShowKey);
+
+        send(&mut form, click());
+        assert!(!shown(&form));
+    }
+
+    #[test]
+    fn moving_between_the_key_box_and_its_eye_keeps_the_key_shown() {
+        let (_, mut form) = coingecko_key_focused();
+        let mut events = type_key("CG1");
+        events.push(input(DialogInput::NextField));
+        events.push(input(DialogInput::Char(' ')));
+        events.push(input(DialogInput::PreviousField));
+        send(&mut form, events);
+        assert!(shown(&form), "back on the box");
+        assert_eq!(key_field(&form).text, "CG1");
+
+        send(
+            &mut form,
+            vec![PriceSourceFormEvent::Focus(PriceSourceField::ShowKey)],
+        );
+        assert!(shown(&form), "clicked onto the eye");
+    }
+
+    #[test]
+    fn leaving_the_key_box_and_its_eye_hides_the_key_again() {
+        let mut form = coingecko_over_a_saved_key();
+        let show = vec![
+            PriceSourceFormEvent::Focus(PriceSourceField::ShowKey),
+            input(DialogInput::Char(' ')),
+        ];
+        for (leave, to) in [
+            (input(DialogInput::NextField), PriceSourceField::RemoveKey),
+            (
+                PriceSourceFormEvent::Focus(PriceSourceField::Name),
+                PriceSourceField::Name,
+            ),
+        ] {
+            send(&mut form, show.clone());
+            assert!(eye(&form).shown);
+            send(&mut form, vec![leave]);
+            assert_eq!(form.view_model().focused, to);
+            assert!(!eye(&form).shown, "hidden on leaving for {to:?}");
+        }
+
+        send(
+            &mut form,
+            vec![
+                PriceSourceFormEvent::Focus(PriceSourceField::ApiKey),
+                input(DialogInput::NextField),
+                input(DialogInput::Char(' ')),
+                input(DialogInput::PreviousField),
+                input(DialogInput::PreviousField),
+            ],
+        );
+        assert_eq!(form.view_model().focused, PriceSourceField::Updates);
+        assert!(!eye(&form).shown, "Shift+Tab past the box hides it");
+    }
+
+    #[test]
+    fn closing_the_dialog_hides_the_key_and_every_opening_starts_hidden() {
+        let (ports, mut form) = coingecko_key_focused();
+        let mut events = type_key("CG1");
+        events.push(input(DialogInput::NextField));
+        events.push(input(DialogInput::Char(' ')));
+        events.push(PriceSourceFormEvent::Cancel);
+        send(&mut form, events);
+        assert!(!shown(&form), "hidden on Cancel");
+
+        send(
+            &mut form,
+            vec![input(DialogInput::Char(' ')), PriceSourceFormEvent::Confirm],
+        );
+        assert!(!shown(&form), "hidden on Save");
+        assert_eq!(ports.borrow().keys.exposed()[&COINGECKO], "CG1");
+
+        let reopened =
+            PriceSourceFormPresenter::edit(form.ports.clone(), COINGECKO, DialogKeys::default())
+                .unwrap();
+        assert!(!eye(&reopened).shown);
+    }
+
+    #[test]
+    fn showing_over_a_saved_key_with_nothing_typed_changes_only_the_eye() {
+        let mut form = coingecko_over_a_saved_key();
+        send(
+            &mut form,
+            vec![input(DialogInput::NextField), input(DialogInput::Char(' '))],
+        );
+
+        assert!(eye(&form).shown);
+        let field = key_field(&form);
+        assert_eq!(
+            field.text, "",
+            "the saved key is never decrypted into the form"
+        );
+        assert_eq!(field.drawn(), "");
+        assert_eq!(field.placeholder, "Key saved · leave blank to keep it");
+    }
+
+    #[test]
+    fn the_focused_eye_leads_the_legend_with_space_and_names_what_it_does() {
+        let (_, mut form) = coingecko_key_focused();
+        let first = |form: &PriceSourceFormPresenter| form.view_model().hints[0].clone();
+        assert_ne!(first(&form).chord, "space", "not while the box is focused");
+        assert_eq!(eye(&form).label, "Show API key");
+
+        send(&mut form, vec![input(DialogInput::NextField)]);
+        assert_eq!(first(&form), Hint::new("space", "show key"));
+        assert_eq!(eye(&form).label, "Show API key");
+
+        send(&mut form, vec![input(DialogInput::Char(' '))]);
+        assert_eq!(first(&form), Hint::new("space", "hide key"));
+        assert_eq!(eye(&form).label, "Hide API key");
+    }
+
+    #[test]
+    fn the_tuis_field_keys_pass_over_the_eye_it_does_not_draw() {
+        let (_, mut form) = coingecko_key_focused();
+        send(&mut form, vec![PriceSourceFormEvent::NextField]);
+        assert_ne!(form.view_model().focused, PriceSourceField::ShowKey);
+        send(&mut form, vec![PriceSourceFormEvent::PrevField]);
+        assert_eq!(form.view_model().focused, PriceSourceField::ApiKey);
     }
 
     /// Test with symbol and Test price source, through a fake transport.
