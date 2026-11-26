@@ -10,7 +10,7 @@ use lib_viper::view::{DialogFrame, Hint, count};
 use crate::msg;
 use crate::protocols::DocumentsOutcome;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AcceptAllEvent {
     /// A Dialog keymap command or a typed key: `select` and `submit` confirm, and every other
     /// key does nothing.

@@ -5238,7 +5238,9 @@ version = "0.1.0"
 dependencies = [
  "lib_core",
  "lib_toast",
+ "secrecy",
  "thiserror 2.0.20",
+ "unicode-segmentation",
 ]
 
 [[package]]

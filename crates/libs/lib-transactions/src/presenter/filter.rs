@@ -501,11 +501,8 @@ impl FilterPresenter {
     }
 
     pub fn view_model(&self) -> FilterViewModel {
-        let text = |label: String, text: &str, placeholder: String, field| TextFieldView {
-            label,
-            text: text.to_string(),
-            placeholder,
-            focused: self.focused == field,
+        let text = |label: String, text: &str, placeholder: String, field| {
+            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
         };
         let from_error = self.parse(&self.from).err().map(|e| self.date_message(&e));
         let to_error = self.parse(&self.to).err().map(|e| self.date_message(&e));

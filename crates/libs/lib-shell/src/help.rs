@@ -60,7 +60,7 @@ impl HelpPresenter {
 }
 
 /// What the Help card takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HelpEvent {
     /// A Dialog command or typed key: `?` and `Enter` close the card, every other key is left to
     /// the Shell.
@@ -297,7 +297,7 @@ mod tests {
             let mut help = open(&KeyBindingConfig::default(), None);
             let mut router = Closing::default();
 
-            help.handle(HelpEvent::Input(input), &mut router);
+            help.handle(HelpEvent::Input(input.clone()), &mut router);
 
             assert_eq!(router.closed, [Some(())], "{input:?}");
         }

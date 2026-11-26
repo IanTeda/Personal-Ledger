@@ -236,12 +236,12 @@ impl Presenter for TypeFormPresenter {
             usage: self.editing.as_ref().map(|editing| {
                 msg::documents_types_edit_usage(i64::from(editing.files), i64::from(self.dated))
             }),
-            name: TextFieldView {
-                label: msg::documents_types_field_name(),
-                text: self.name.clone(),
-                placeholder: msg::documents_types_field_name_placeholder(),
-                focused: self.focused == DocumentTypeField::Name,
-            },
+            name: TextFieldView::new(
+                msg::documents_types_field_name(),
+                self.name.clone(),
+                msg::documents_types_field_name_placeholder(),
+                self.focused == DocumentTypeField::Name,
+            ),
             name_hint: msg::documents_types_field_name_hint(max),
             name_error: name_error
                 .filter(|_| self.touched)

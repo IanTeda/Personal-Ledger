@@ -149,11 +149,13 @@ impl Presenter for DeleteInstitutionPresenter {
             accounts,
             more,
             hint,
-            confirm: (!refused).then(|| TextFieldView {
-                label: msg::institutions_delete_confirm_label(&self.name),
-                text: self.confirm_text.clone(),
-                placeholder: self.name.clone(),
-                focused: true,
+            confirm: (!refused).then(|| {
+                TextFieldView::new(
+                    msg::institutions_delete_confirm_label(&self.name),
+                    self.confirm_text.clone(),
+                    self.name.clone(),
+                    true,
+                )
             }),
             hints: self.hints(),
         }

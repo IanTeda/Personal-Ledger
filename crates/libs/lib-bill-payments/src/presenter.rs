@@ -473,11 +473,13 @@ impl Presenter for PayPresenter {
 
     fn view_model(&self) -> PayViewModel {
         let direct = self.mode == PayMode::Direct;
-        let text = |label: String, text: &str, placeholder: String, field| TextFieldView {
-            label,
-            text: text.to_string(),
-            placeholder,
-            focused: direct && self.focused == field,
+        let text = |label: String, text: &str, placeholder: String, field| {
+            TextFieldView::new(
+                label,
+                text.to_string(),
+                placeholder,
+                direct && self.focused == field,
+            )
         };
         PayViewModel {
             frame: DialogFrame {

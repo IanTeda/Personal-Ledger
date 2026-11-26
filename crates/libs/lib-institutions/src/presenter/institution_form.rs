@@ -261,12 +261,12 @@ impl Presenter for InstitutionFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView {
-                label: msg::institutions_name_label(),
-                text: self.name.clone(),
-                placeholder: msg::institutions_name_placeholder(),
-                focused: self.focused == InstitutionField::Name,
-            },
+            name: TextFieldView::new(
+                msg::institutions_name_label(),
+                self.name.clone(),
+                msg::institutions_name_placeholder(),
+                self.focused == InstitutionField::Name,
+            ),
             usual_unit: SelectView {
                 label: msg::institutions_usual_unit_label(),
                 options: self.units.clone(),
@@ -339,7 +339,7 @@ impl InstitutionFormPresenter {
 
     /// Reads `input` for the focused field.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<InstitutionsOutcome>) {
-        match (input, self.focused) {
+        match (input.clone(), self.focused) {
             (DialogInput::NextField | DialogInput::PreviousField, _) => {
                 // Leaving the select commits an open list's highlight, as a click elsewhere would.
                 if let Some(unit) = self.unit_list.commit(&self.units) {

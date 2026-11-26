@@ -215,7 +215,7 @@ impl DocumentFormPresenter {
 
     /// What `input` means on the focused field.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<DocumentsOutcome>) {
-        match (input, self.focused) {
+        match (input.clone(), self.focused) {
             (DialogInput::NextField, _) => self.cycle_focus(false),
             (DialogInput::PreviousField, _) => self.cycle_focus(true),
             (DialogInput::Submit, _) => self.confirm(router),
@@ -572,11 +572,13 @@ impl Presenter for DocumentFormPresenter {
                 msg::documents_dialog_add_submit(),
             )
         };
-        let text = |label: String, text: &str, field: DocumentField| TextFieldView {
-            label,
-            text: text.to_string(),
-            placeholder: String::new(),
-            focused: self.focused == field,
+        let text = |label: String, text: &str, field: DocumentField| {
+            TextFieldView::new(
+                label,
+                text.to_string(),
+                String::new(),
+                self.focused == field,
+            )
         };
         let key_shown = self.key_kind.is_some();
         DocumentFormViewModel {

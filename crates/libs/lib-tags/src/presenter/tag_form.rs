@@ -227,12 +227,12 @@ impl Presenter for TagFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView {
-                label: lib_locale::msg::column_name(),
-                text: self.name.clone(),
-                placeholder: msg::tags_name_placeholder(),
-                focused: self.focused == TagField::Name,
-            },
+            name: TextFieldView::new(
+                lib_locale::msg::column_name(),
+                self.name.clone(),
+                msg::tags_name_placeholder(),
+                self.focused == TagField::Name,
+            ),
             name_error: self.name_problem().map(|error| name_error_text(&error)),
             colour: ColourField {
                 label: msg::tags_field_colour(),
@@ -244,12 +244,12 @@ impl Presenter for TagFormPresenter {
                     .collect(),
                 picked: self.picked(),
                 row_focused: self.focused == TagField::Swatches,
-                hex: TextFieldView {
-                    label: msg::tags_field_colour(),
-                    text: self.hex.clone(),
-                    placeholder: msg::tags_hex_placeholder(),
-                    focused: self.focused == TagField::Hex,
-                },
+                hex: TextFieldView::new(
+                    msg::tags_field_colour(),
+                    self.hex.clone(),
+                    msg::tags_hex_placeholder(),
+                    self.focused == TagField::Hex,
+                ),
                 preview: colour.clone().ok().flatten(),
                 error: colour.is_err().then(msg::tags_error_hex),
             },
@@ -298,7 +298,7 @@ impl TagFormPresenter {
             DialogInput::NextField => self.cycle(false),
             DialogInput::PreviousField => self.cycle(true),
             DialogInput::Select | DialogInput::Submit => self.save(router),
-            DialogInput::SelectNext | DialogInput::SelectPrevious => {}
+            DialogInput::SelectNext | DialogInput::SelectPrevious | DialogInput::Text(_) => {}
             DialogInput::Left | DialogInput::Right => {
                 if self.focused == TagField::Swatches {
                     self.step_pick(input == DialogInput::Right);
@@ -499,7 +499,7 @@ mod tests {
     fn input(form: &mut TagFormPresenter, inputs: &[DialogInput]) -> Vec<RouterCall> {
         send(
             form,
-            inputs.iter().copied().map(TagFormEvent::Input).collect(),
+            inputs.iter().cloned().map(TagFormEvent::Input).collect(),
         )
     }
 

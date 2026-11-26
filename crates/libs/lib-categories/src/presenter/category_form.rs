@@ -358,7 +358,7 @@ impl CategoryFormPresenter {
     /// the arrows step the select and switch Type; the field keys move focus, wrapping and
     /// committing an open list's highlight.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<CategoriesOutcome>) {
-        match (input, self.focused) {
+        match (input.clone(), self.focused) {
             (DialogInput::NextField | DialogInput::PreviousField, _) => {
                 // Leaving the select commits an open list's highlight, as a click on it would.
                 if let Some(id) = self.parent_list.commit(&self.parents) {
@@ -511,12 +511,12 @@ impl CategoryFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView {
-                label: lib_locale::msg::column_name(),
-                text: self.name.clone(),
-                placeholder: msg::categories_name_placeholder(),
-                focused: self.focused == CategoryField::Name,
-            },
+            name: TextFieldView::new(
+                lib_locale::msg::column_name(),
+                self.name.clone(),
+                msg::categories_name_placeholder(),
+                self.focused == CategoryField::Name,
+            ),
             name_error: self.name_taken().then(msg::categories_name_taken),
             parent: SelectView {
                 label: msg::categories_field_parent(),
@@ -541,12 +541,12 @@ impl CategoryFormPresenter {
             name_read_only: self.fixed(),
             parent_read_only: self.fixed(),
             budget: BudgetField {
-                field: TextFieldView {
-                    label: msg::categories_field_monthly_budget(),
-                    text: self.budget.clone(),
-                    placeholder: msg::categories_budget_placeholder(),
-                    focused: self.focused == CategoryField::Budget,
-                },
+                field: TextFieldView::new(
+                    msg::categories_field_monthly_budget(),
+                    self.budget.clone(),
+                    msg::categories_budget_placeholder(),
+                    self.focused == CategoryField::Budget,
+                ),
                 read_only: self.read_only_budget(),
             },
             optional: msg::categories_field_optional(),
@@ -811,7 +811,7 @@ mod tests {
             form,
             inputs
                 .iter()
-                .map(|i| CategoryFormEvent::Input(*i))
+                .map(|i| CategoryFormEvent::Input(i.clone()))
                 .collect(),
         )
     }

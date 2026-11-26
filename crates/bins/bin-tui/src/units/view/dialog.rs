@@ -789,12 +789,12 @@ mod tests {
     #[test]
     fn a_long_body_scrolls_to_its_focused_item_only_once_it_falls_below() {
         let field = |focused| {
-            Item::Text(TextFieldView {
-                label: String::new(),
-                text: String::new(),
-                placeholder: String::new(),
+            Item::Text(TextFieldView::new(
+                String::new(),
+                String::new(),
+                String::new(),
                 focused,
-            })
+            ))
         };
         let items = [
             field(false),

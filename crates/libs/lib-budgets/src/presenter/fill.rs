@@ -18,7 +18,7 @@ use crate::interactor::Fill;
 use crate::protocols::{BudgetsOutcome, SharedPorts};
 use crate::{FillPreview, FillSource, fill_preview, msg};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FillEvent {
     /// A Dialog keymap command or a typed key: `j`/`k` and the arrows pick the source; `select`
     /// and `submit` fill, once there is something to fill.

@@ -348,7 +348,7 @@ impl Deleting {
             DialogInput::Backspace => {
                 self.confirm_text.pop();
             }
-            DialogInput::Left | DialogInput::Right => {}
+            DialogInput::Left | DialogInput::Right | DialogInput::Text(_) => {}
         }
         None
     }
@@ -791,8 +791,8 @@ mod tests {
     }
 
     fn input(dialog: &mut Dialog, inputs: &[DialogInput]) {
-        for &input in inputs {
-            dialog.send(DeleteUnitEvent::Input(input));
+        for input in inputs {
+            dialog.send(DeleteUnitEvent::Input(input.clone()));
         }
     }
 

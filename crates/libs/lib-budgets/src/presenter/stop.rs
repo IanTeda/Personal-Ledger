@@ -20,7 +20,7 @@ use crate::{applied, msg};
 /// How many months From offers, the current one first.
 const MONTHS: usize = 2;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StopEvent {
     /// A Dialog keymap command or a typed key: the arrows and `j`/`k` pick the month, `Space`
     /// opens or commits its list, and `select` commits an open list, otherwise confirms; `submit`

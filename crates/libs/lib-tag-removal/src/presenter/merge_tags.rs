@@ -464,7 +464,7 @@ mod tests {
     fn press(dialog: &mut MergeTagsPresenter, inputs: &[DialogInput]) -> Vec<RouterCall> {
         let mut router = RecordingRouter::default();
         for input in inputs {
-            dialog.handle(MergeTagsEvent::Input(*input), &mut router);
+            dialog.handle(MergeTagsEvent::Input(input.clone()), &mut router);
         }
         router.calls
     }

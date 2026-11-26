@@ -177,12 +177,12 @@ impl DeleteCategoryPresenter {
             },
             warning: msg::categories_delete_warning(count(self.splits)),
             reference: msg::categories_delete_reference(count(self.budgets)),
-            confirm: TextFieldView {
-                label: msg::categories_delete_confirm_label(&self.name),
-                text: self.confirm_text.clone(),
-                placeholder: self.name.clone(),
-                focused: true,
-            },
+            confirm: TextFieldView::new(
+                msg::categories_delete_confirm_label(&self.name),
+                self.confirm_text.clone(),
+                self.name.clone(),
+                true,
+            ),
             refusal: self.refusal.clone(),
             hints: self.hints(),
         }

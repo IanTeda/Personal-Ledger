@@ -21,7 +21,7 @@ pub enum ClearLogsOutcome {
 }
 
 /// What the Clear logs Dialog takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClearLogsEvent {
     /// A Dialog command or typed key: `Enter` confirms, and the Dialog has no field to type into.
     Input(DialogInput),

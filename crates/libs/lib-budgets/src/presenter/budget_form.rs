@@ -321,7 +321,7 @@ impl BudgetFormPresenter {
 
     /// What `input` means on the focused field.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<BudgetsOutcome>) {
-        match (input, self.focused) {
+        match (input.clone(), self.focused) {
             (DialogInput::NextField, _) => self.cycle(false),
             (DialogInput::PreviousField, _) => self.cycle(true),
             (DialogInput::Submit, _) => self.submit(router),
@@ -627,12 +627,12 @@ impl Presenter for BudgetFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView {
-                label: msg::budgets_new_field_name(),
-                text: self.name.clone(),
-                placeholder: msg::budgets_new_name_placeholder(),
-                focused: focused == BudgetField::Name,
-            },
+            name: TextFieldView::new(
+                msg::budgets_new_field_name(),
+                self.name.clone(),
+                msg::budgets_new_name_placeholder(),
+                focused == BudgetField::Name,
+            ),
             unit: SelectView {
                 label: lib_locale::msg::column_unit(),
                 options: self.unit_choices(),

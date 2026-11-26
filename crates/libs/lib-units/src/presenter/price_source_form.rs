@@ -498,11 +498,8 @@ impl Presenter for PriceSourceFormPresenter {
     }
 
     fn view_model(&self) -> PriceSourceFormViewModel {
-        let text = |label, text: &str, placeholder, field| TextFieldView {
-            label,
-            text: text.to_string(),
-            placeholder,
-            focused: self.focused == field,
+        let text = |label, text: &str, placeholder, field| {
+            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
         };
         let (title, submit) = match self.mode {
             Mode::AddCustom => (
@@ -842,16 +839,16 @@ impl PriceSourceFormPresenter {
             _ => None,
         };
         ApiKeyView {
-            field: TextFieldView {
-                label: msg::units_price_source_field_api_key(),
-                text: "\u{2022}".repeat(self.api_key.expose_secret().chars().count()),
-                placeholder: if self.key_kept() {
+            field: TextFieldView::new(
+                msg::units_price_source_field_api_key(),
+                "\u{2022}".repeat(self.api_key.expose_secret().chars().count()),
+                if self.key_kept() {
                     msg::units_price_source_key_saved_placeholder()
                 } else {
                     String::new()
                 },
-                focused: self.focused == PriceSourceField::ApiKey,
-            },
+                self.focused == PriceSourceField::ApiKey,
+            ),
             enabled: self.keys_writable,
             remove: self
                 .focusable(PriceSourceField::RemoveKey)
@@ -1236,11 +1233,13 @@ impl PriceSourceFormPresenter {
             button,
             enabled: matches!(readiness, Readiness::Ready(_)),
             focused: self.focused == PriceSourceField::Test,
-            symbol: self.is_custom().then(|| TextFieldView {
-                label: msg::units_price_source_field_symbol(),
-                text: self.symbol.clone(),
-                placeholder: msg::units_price_source_symbol_placeholder(),
-                focused: self.focused == PriceSourceField::Symbol,
+            symbol: self.is_custom().then(|| {
+                TextFieldView::new(
+                    msg::units_price_source_field_symbol(),
+                    self.symbol.clone(),
+                    msg::units_price_source_symbol_placeholder(),
+                    self.focused == PriceSourceField::Symbol,
+                )
             }),
             help,
             result,

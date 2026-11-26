@@ -250,6 +250,7 @@ fn date_field(
         text: value,
         placeholder,
         focused,
+        ..
     } = field;
     let focused = *focused;
     let border = if error.is_some() {

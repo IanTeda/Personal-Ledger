@@ -264,7 +264,7 @@ impl LimitFormPresenter {
 
     /// What `input` means on the focused field.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<BudgetsOutcome>) {
-        match (input, self.focused) {
+        match (input.clone(), self.focused) {
             (DialogInput::NextField, _) => self.cycle(false),
             (DialogInput::PreviousField, _) => self.cycle(true),
             (DialogInput::Submit, _) => self.submit(router),
@@ -613,12 +613,12 @@ impl Presenter for LimitFormPresenter {
             }),
             no_categories: (pick && self.categories.is_empty())
                 .then(msg::budgets_limit_no_categories),
-            amount: TextFieldView {
-                label: msg::budgets_limit_field_amount(),
-                text: self.amount.clone(),
-                placeholder: "0.00".to_string(),
-                focused: option(LimitField::Amount),
-            },
+            amount: TextFieldView::new(
+                msg::budgets_limit_field_amount(),
+                self.amount.clone(),
+                "0.00".to_string(),
+                option(LimitField::Amount),
+            ),
             amount_error: (!self.amount.trim().is_empty() && self.amount_money().is_none())
                 .then(msg::budgets_limit_error_amount),
             starting: SelectView {

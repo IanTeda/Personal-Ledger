@@ -15,7 +15,11 @@ doctest = false
 test-support = ["lib_core/test-support"]
 
 [dependencies]
+# A hidden text field's text (ADR-0063).
+secrecy = { workspace = true }
 thiserror = { workspace = true }
+# A text field's caret steps by grapheme cluster and its word moves by UAX #29 word (ADR-0063).
+unicode-segmentation = "1.13"
 ## -- Internal Dependencies --
 lib_core = { path = "../lib-core" }
 lib_toast = { path = "../lib-toast" }

@@ -103,12 +103,12 @@ impl Presenter for DeletePriceSourcePresenter {
             warning: msg::units_price_source_delete_warning(units),
             fallback: (!self.codes.is_empty())
                 .then(|| msg::units_price_source_delete_fallback(units, &self.codes.join(", "))),
-            confirm: TextFieldView {
-                label: msg::units_price_source_delete_confirm_label(&self.name),
-                text: self.confirm_text.clone(),
-                placeholder: self.name.clone(),
-                focused: true,
-            },
+            confirm: TextFieldView::new(
+                msg::units_price_source_delete_confirm_label(&self.name),
+                self.confirm_text.clone(),
+                self.name.clone(),
+                true,
+            ),
             refusal: self.refusal.clone(),
         }
     }

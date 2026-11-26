@@ -69,12 +69,12 @@ impl DeleteUnitViewModel {
                 destructive: true,
                 hints,
             },
-            confirm: Some(TextFieldView {
-                label: msg::units_delete_confirm_label(code),
-                text: confirm_text.to_owned(),
-                placeholder: code.to_owned(),
-                focused: true,
-            }),
+            confirm: Some(TextFieldView::new(
+                msg::units_delete_confirm_label(code),
+                confirm_text.to_owned(),
+                code.to_owned(),
+                true,
+            )),
             new_base: (!candidates.is_empty()).then(|| NewBaseView {
                 select: SelectView {
                     label: msg::units_delete_new_base_label(),

@@ -9,7 +9,7 @@ use lib_viper::view::{DialogFrame, Hint};
 use crate::msg;
 use crate::protocols::DocumentTypesOutcome;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DefaultNoticeEvent {
     /// A Dialog command or typed key: `select` and `submit` close it, and nothing else does
     /// anything.

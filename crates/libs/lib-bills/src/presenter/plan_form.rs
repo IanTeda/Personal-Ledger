@@ -343,7 +343,7 @@ impl PlanFormPresenter {
 
     /// What `input` means on the focused field.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<BillsOutcome>) {
-        match (input, self.focused) {
+        match (input.clone(), self.focused) {
             (DialogInput::NextField, _) => self.move_focus(false),
             (DialogInput::PreviousField, _) => self.move_focus(true),
             (DialogInput::Submit, _) => self.confirm(router),
@@ -374,7 +374,8 @@ impl PlanFormPresenter {
                 DialogInput::SelectNext
                 | DialogInput::SelectPrevious
                 | DialogInput::Left
-                | DialogInput::Right,
+                | DialogInput::Right
+                | DialogInput::Text(_),
                 _,
             ) => {}
         }
@@ -807,11 +808,8 @@ impl Presenter for PlanFormPresenter {
     }
 
     fn view_model(&self) -> PlanFormViewModel {
-        let text = |label: String, text: &str, placeholder: String, field| TextFieldView {
-            label,
-            text: text.to_string(),
-            placeholder,
-            focused: self.focused == field,
+        let text = |label: String, text: &str, placeholder: String, field| {
+            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
         };
         let select = |field| self.focused == field;
         let errors = self.errors();

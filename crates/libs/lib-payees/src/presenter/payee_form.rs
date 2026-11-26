@@ -260,12 +260,12 @@ impl Presenter for PayeeFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView {
-                label: lib_locale::msg::column_name(),
-                text: self.name.clone(),
-                placeholder: msg::payees_name_placeholder(),
-                focused: self.focused == PayeeField::Name,
-            },
+            name: TextFieldView::new(
+                lib_locale::msg::column_name(),
+                self.name.clone(),
+                msg::payees_name_placeholder(),
+                self.focused == PayeeField::Name,
+            ),
             name_error: match self.clean_name() {
                 Err(Error::NameRequired) | Ok(_) => None,
                 Err(error) => Some(refusal_text(&error)),
@@ -279,12 +279,12 @@ impl Presenter for PayeeFormPresenter {
             default_category_list: self.list,
             rules: self.rules.clone(),
             no_rules: msg::payees_no_rules(),
-            rule_input: TextFieldView {
-                label: msg::payees_field_match_rules(),
-                text: self.rule_input.clone(),
+            rule_input: TextFieldView::new(
+                msg::payees_field_match_rules(),
+                self.rule_input.clone(),
                 placeholder,
-                focused: self.focused == PayeeField::Rule,
-            },
+                self.focused == PayeeField::Rule,
+            ),
             rule_add: msg::payees_rule_add("+"),
             rule_error: self.error.as_ref().map(refusal_text),
             callout,
@@ -329,7 +329,7 @@ impl DialogPresenter for PayeeFormPresenter {
 impl PayeeFormPresenter {
     /// What `input` means on the focused field.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<PayeesOutcome>) {
-        match (input, self.focused) {
+        match (input.clone(), self.focused) {
             (DialogInput::NextField, _) => self.move_focus(1),
             (DialogInput::PreviousField, _) => self.move_focus(PayeeField::ORDER.len() - 1),
             (DialogInput::Submit, _) => self.save(router),
@@ -359,7 +359,8 @@ impl PayeeFormPresenter {
                 self.error = None;
             }
             (DialogInput::SelectNext | DialogInput::SelectPrevious, _)
-            | (DialogInput::Left | DialogInput::Right, _) => {}
+            | (DialogInput::Left | DialogInput::Right, _)
+            | (DialogInput::Text(_), _) => {}
         }
     }
 

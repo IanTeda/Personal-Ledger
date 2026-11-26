@@ -2,7 +2,8 @@
 //! (`docs/development/viper-architecture.md`): the Presenter contract each Presenter keeps
 //! (`presenter`, ADR-0056), a module's keymap, the field, select and Dialog views its view models
 //! are built from, the input, Router and keys a module Dialog's Presenter takes, and the Display
-//! Preferences a Presenter draws with.
+//! Preferences a Presenter draws with, and the text-field model every text field edits through
+//! (`text_field`, ADR-0063).
 //!
 //! Its own crate rather than part of the first feature crate that needed them (`lib-units`), so
 //! the next module imports them instead of copying them, and no feature crate depends on another
@@ -15,6 +16,7 @@ pub mod dialog;
 pub mod display;
 pub mod keymap;
 pub mod presenter;
+pub mod text_field;
 pub mod view;
 
 pub use error::{Error, Result};

@@ -470,11 +470,8 @@ impl Presenter for CreateLedgerPresenter {
     }
 
     fn view_model(&self) -> CreateLedgerViewModel {
-        let text = |label: String, text: &str, placeholder: String, field| TextFieldView {
-            label,
-            text: text.to_string(),
-            placeholder,
-            focused: self.focused == field,
+        let text = |label: String, text: &str, placeholder: String, field| {
+            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
         };
         let total = LedgerStage::ALL.len().to_string();
         let ledger_name_error = self.ledger_name_error();

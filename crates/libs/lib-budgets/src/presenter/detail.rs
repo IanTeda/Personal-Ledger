@@ -21,7 +21,7 @@ use crate::{CategoryDetail, Rollover, category_detail, msg};
 /// The Transactions listed before the `+ N more` row.
 pub const LISTED: usize = 5;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DetailEvent {
     /// A Dialog keymap command or a typed key: `j`/`k` and the arrows move the cursor, `t` and
     /// `select` hand off to Transactions and `e` opens Edit budget.

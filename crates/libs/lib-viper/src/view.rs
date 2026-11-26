@@ -1,10 +1,17 @@
 //! The pieces a Presenter builds a form or Dialog's view model from, as plain data a View only
-//! draws. A text field's caret isn't here: it is the View's, as widget mechanics of its toolkit.
-//! A select's open list and highlight are, as [`SelectList`], for a Dialog whose Presenter takes
-//! [`DialogInput`]s and so must know whether its select is open.
+//! draws. A text field's caret and selection are here too, from its [`TextField`] (ADR-0063), so
+//! the View draws them where the model put them rather than keeping its own. A select's open
+//! list and highlight are, as [`SelectList`], for a Dialog whose Presenter takes [`DialogInput`]s
+//! and so must know whether its select is open.
+
+use std::borrow::Cow;
+use std::ops::Range;
 
 use crate::dialog::DialogInput;
 use crate::keymap::Keymap;
+use crate::text_field::DOT;
+#[cfg(doc)]
+use crate::text_field::TextField;
 
 /// One option of a select or segmented control: the value it sets and the text it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,13 +20,69 @@ pub struct Choice<T> {
     pub label: String,
 }
 
-/// A text field as drawn: its label, what it holds, its placeholder and whether it has focus.
+/// A text field as drawn: its label, what it holds, its placeholder, whether it has focus, and
+/// its caret and selection as byte offsets into [`Self::drawn`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextFieldView {
     pub label: String,
+    /// The text, empty while a hidden field is hidden.
     pub text: String,
     pub placeholder: String,
     pub focused: bool,
+    pub caret: usize,
+    /// The selection's other end; equal to `caret` with nothing selected.
+    pub anchor: usize,
+    /// Whether a hidden field shows its text, `None` for any other field.
+    pub secret: Option<SecretView>,
+}
+
+/// A hidden field's state as drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecretView {
+    Shown,
+    /// Only the text's length in graphemes, one [`DOT`] each, so the View never holds the text.
+    Hidden {
+        len: usize,
+    },
+}
+
+impl TextFieldView {
+    /// A field with the caret after its last character and nothing selected: a Presenter that
+    /// holds its text as a `String` rather than a [`TextField`].
+    pub fn new(label: String, text: String, placeholder: String, focused: bool) -> Self {
+        let caret = text.len();
+        Self {
+            label,
+            text,
+            placeholder,
+            focused,
+            caret,
+            anchor: caret,
+            secret: None,
+        }
+    }
+
+    /// The text the View draws, which the caret and selection index: a hidden field's dots.
+    pub fn drawn(&self) -> Cow<'_, str> {
+        match self.secret {
+            Some(SecretView::Hidden { len }) => Cow::Owned(DOT.to_string().repeat(len)),
+            _ => Cow::Borrowed(&self.text),
+        }
+    }
+
+    /// The selected range of [`Self::drawn`], `None` with nothing selected.
+    pub fn selection(&self) -> Option<Range<usize>> {
+        (self.caret != self.anchor)
+            .then(|| self.caret.min(self.anchor)..self.caret.max(self.anchor))
+    }
+
+    /// The selected text, as a copy takes it: `None` with nothing selected or while hidden.
+    pub fn selected_text(&self) -> Option<&str> {
+        if matches!(self.secret, Some(SecretView::Hidden { .. })) {
+            return None;
+        }
+        self.selection().and_then(|range| self.text.get(range))
+    }
 }
 
 /// A select or segmented control as drawn: its label, options, the value chosen and whether it

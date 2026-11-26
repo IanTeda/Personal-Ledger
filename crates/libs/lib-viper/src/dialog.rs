@@ -17,13 +17,14 @@ use crate::keymap::{
     BACK, BACK_DEFAULT, Binding, GO_INTO, GO_UP, KeyBindingConfig, Keymap, LIST_NEXT,
     LIST_PREVIOUS, NEXT_FIELD, PREVIOUS_FIELD, SELECT, SELECT_NEXT, SELECT_PREVIOUS, SUBMIT,
 };
+use crate::text_field::TextEdit;
 use crate::view::{DialogHint, Hint};
 
 /// One input a module Dialog's Presenter takes: a Dialog keymap command other than `back`, or a key
 /// typed into the focused field. What it means is the Presenter's call, from its focused field and
 /// whether its select is open: `Select` opens a closed select, picks from an open one, and
 /// otherwise confirms only a valid form; `Submit` confirms a valid form from any field.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DialogInput {
     Select,
     NextField,
@@ -38,6 +39,29 @@ pub enum DialogInput {
     /// A printable character, typed without a modifier.
     Char(char),
     Backspace,
+    /// An edit to the focused text field (ADR-0063). `Char` and `Backspace` stay beside it until
+    /// every text field is on a `TextField` (#1486).
+    Text(TextEdit),
+}
+
+impl DialogInput {
+    /// The edit this input makes to a focused text field: typing is an insert, `Backspace` a
+    /// backspace, `Text` its own edit; `None` for an input that edits no text.
+    pub fn text_edit(&self) -> Option<TextEdit> {
+        match self {
+            Self::Char(c) => Some(TextEdit::Insert(*c)),
+            Self::Backspace => Some(TextEdit::Backspace),
+            Self::Text(edit) => Some(edit.clone()),
+            Self::Select
+            | Self::NextField
+            | Self::PreviousField
+            | Self::SelectNext
+            | Self::SelectPrevious
+            | Self::Submit
+            | Self::Left
+            | Self::Right => None,
+        }
+    }
 }
 
 /// A key the Dialog keymap binds, as the open Dialog receives it.
@@ -284,6 +308,36 @@ mod tests {
 
         assert_eq!(router.closed, [Some("saved"), None]);
         assert_eq!(router.notices, [Notice::Status("saved".to_string())]);
+    }
+
+    #[test]
+    fn typing_backspace_and_a_text_edit_are_edits_and_nothing_else_is() {
+        use crate::text_field::TextEdit;
+
+        assert_eq!(
+            DialogInput::Char('a').text_edit(),
+            Some(TextEdit::Insert('a'))
+        );
+        assert_eq!(
+            DialogInput::Backspace.text_edit(),
+            Some(TextEdit::Backspace)
+        );
+        assert_eq!(
+            DialogInput::Text(TextEdit::Paste("key".to_string())).text_edit(),
+            Some(TextEdit::Paste("key".to_string()))
+        );
+        for input in [
+            DialogInput::Select,
+            DialogInput::NextField,
+            DialogInput::PreviousField,
+            DialogInput::SelectNext,
+            DialogInput::SelectPrevious,
+            DialogInput::Submit,
+            DialogInput::Left,
+            DialogInput::Right,
+        ] {
+            assert_eq!(input.text_edit(), None, "{input:?}");
+        }
     }
 
     #[test]

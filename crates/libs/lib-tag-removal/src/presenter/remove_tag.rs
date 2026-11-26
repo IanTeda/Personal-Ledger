@@ -110,11 +110,13 @@ impl Presenter for RemoveTagPresenter {
             } else {
                 msg::tags_remove_used(name, count(self.transactions))
             },
-            confirm: (self.transactions > 0).then(|| TextFieldView {
-                label: msg::tags_remove_confirm_label(name),
-                text: self.confirm_text.clone(),
-                placeholder: self.name.clone(),
-                focused: true,
+            confirm: (self.transactions > 0).then(|| {
+                TextFieldView::new(
+                    msg::tags_remove_confirm_label(name),
+                    self.confirm_text.clone(),
+                    self.name.clone(),
+                    true,
+                )
             }),
             refusal: self.refusal.clone(),
             hints: vec![

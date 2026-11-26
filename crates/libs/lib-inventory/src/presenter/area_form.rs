@@ -147,12 +147,12 @@ impl Presenter for AreaFormPresenter {
                 hints: Vec::new(),
             },
             hints: self.hints(),
-            name: TextFieldView {
-                label: msg::inventory_area_field_name(),
-                text: self.name.clone(),
-                placeholder: msg::inventory_area_field_name_placeholder(),
-                focused: true,
-            },
+            name: TextFieldView::new(
+                msg::inventory_area_field_name(),
+                self.name.clone(),
+                msg::inventory_area_field_name_placeholder(),
+                true,
+            ),
             name_error: self
                 .problem()
                 .filter(|_| self.touched)

@@ -172,11 +172,13 @@ impl Presenter for DeletePayeePresenter {
             action: self.action,
             warning,
             callout,
-            confirm: destructive.then(|| TextFieldView {
-                label: msg::payees_delete_confirm_label(name),
-                text: self.confirm_text.clone(),
-                placeholder: self.name.clone(),
-                focused: true,
+            confirm: destructive.then(|| {
+                TextFieldView::new(
+                    msg::payees_delete_confirm_label(name),
+                    self.confirm_text.clone(),
+                    self.name.clone(),
+                    true,
+                )
             }),
             refusal: self.refusal.clone(),
             hints: self.hints(),

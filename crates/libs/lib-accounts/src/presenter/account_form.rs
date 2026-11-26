@@ -525,12 +525,12 @@ impl AccountFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView {
-                label: lib_locale::msg::column_name(),
-                text: self.name.clone(),
-                placeholder: msg::accounts_name_placeholder(),
-                focused: focus(AccountField::Name),
-            },
+            name: TextFieldView::new(
+                lib_locale::msg::column_name(),
+                self.name.clone(),
+                msg::accounts_name_placeholder(),
+                focus(AccountField::Name),
+            ),
             institution: SelectView {
                 label: lib_locale::msg::column_institution(),
                 options: self.institutions.clone(),
@@ -550,21 +550,21 @@ impl AccountFormPresenter {
                 focused: focus(AccountField::Unit),
             },
             unit_read_only: self.editing.as_ref().map(|editing| editing.unit.clone()),
-            opening_balance: TextFieldView {
-                label: msg::accounts_field_opening_balance(),
-                text: self.opening_balance.clone(),
-                placeholder: msg::accounts_balance_placeholder(),
-                focused: focus(AccountField::OpeningBalance),
-            },
+            opening_balance: TextFieldView::new(
+                msg::accounts_field_opening_balance(),
+                self.opening_balance.clone(),
+                msg::accounts_balance_placeholder(),
+                focus(AccountField::OpeningBalance),
+            ),
             balance_read_only: self.editing.as_ref().map(|editing| {
                 format_amount(&editing.balance, balance_style(editing.precision)).text
             }),
-            account_number: TextFieldView {
-                label: msg::accounts_field_number(),
-                text: self.account_number.clone(),
-                placeholder: msg::accounts_number_placeholder(),
-                focused: focus(AccountField::AccountNumber),
-            },
+            account_number: TextFieldView::new(
+                msg::accounts_field_number(),
+                self.account_number.clone(),
+                msg::accounts_number_placeholder(),
+                focus(AccountField::AccountNumber),
+            ),
             list: self.list,
             usage: self.editing.as_ref().map(|editing| editing.usage.clone()),
             error: self.error.map(refusal_text),
@@ -773,7 +773,7 @@ mod tests {
             form,
             inputs
                 .iter()
-                .copied()
+                .cloned()
                 .map(AccountFormEvent::Input)
                 .collect(),
         )

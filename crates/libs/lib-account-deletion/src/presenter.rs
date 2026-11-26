@@ -140,12 +140,12 @@ impl Presenter for DeleteAccountPresenter {
                 count(self.usage.budgets),
             ),
             blocked: (self.plans > 0).then(|| msg::account_deletion_bill_plans(count(self.plans))),
-            confirm: TextFieldView {
-                label: msg::account_deletion_confirm_label(name),
-                text: self.confirm_text.clone(),
-                placeholder: self.name.clone(),
-                focused: true,
-            },
+            confirm: TextFieldView::new(
+                msg::account_deletion_confirm_label(name),
+                self.confirm_text.clone(),
+                self.name.clone(),
+                true,
+            ),
             usage: self.usage,
             refusal: self.refusal.clone(),
             hints: self.hints(),

@@ -50,7 +50,7 @@ impl ToastHistoryPresenter {
 }
 
 /// What the Toast history card takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToastHistoryEvent {
     /// A Dialog command or typed key: every one is left to the Shell, so none does anything.
     Input(DialogInput),

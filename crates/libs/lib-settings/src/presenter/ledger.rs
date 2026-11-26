@@ -416,12 +416,12 @@ impl LedgerPresenter {
     fn text_view(&self, field: LedgerField, label: String, placeholder: String) -> LedgerTextView {
         let edit = self.edit.as_ref().filter(|edit| edit.field == field);
         LedgerTextView {
-            field: TextFieldView {
+            field: TextFieldView::new(
                 label,
-                text: edit.map_or_else(|| self.stored_text(field), |edit| edit.draft.clone()),
+                edit.map_or_else(|| self.stored_text(field), |edit| edit.draft.clone()),
                 placeholder,
-                focused: self.has_focus(field),
-            },
+                self.has_focus(field),
+            ),
             editing: edit.is_some(),
             refused: edit.is_some_and(|edit| edit.refused),
         }

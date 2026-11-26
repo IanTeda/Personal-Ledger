@@ -18,7 +18,7 @@ use crate::protocols::{BudgetsOutcome, SharedPorts};
 use crate::{Budget, health, msg};
 
 /// What the Switcher is told.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SwitcherEvent {
     /// A Dialog keymap command or a typed key: the list's own letters (`j`/`k`, `/`, `n`), or the
     /// search's text while it has the keys; `select` and `submit` open the highlighted Budget.

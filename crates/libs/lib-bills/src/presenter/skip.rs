@@ -12,7 +12,7 @@ use crate::interactor::SkipBill;
 use crate::protocols::{BillsOutcome, SharedPorts};
 use crate::{EntryId, Recurrence, msg};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SkipEvent {
     /// A Dialog keymap command or a typed key: `select` and `submit` confirm, the rest do nothing
     /// since the Dialog has no field.
@@ -160,7 +160,7 @@ mod tests {
                 .expect("the Plan is there");
             let mut router = RecordingRouter::default();
 
-            skip.handle(SkipEvent::Input(input), &mut router);
+            skip.handle(SkipEvent::Input(input.clone()), &mut router);
 
             assert_eq!(
                 router.routed,

@@ -143,11 +143,8 @@ impl Presenter for SetPricePresenter {
     }
 
     fn view_model(&self) -> SetPriceViewModel {
-        let text = |label, text: &str, placeholder, field| TextFieldView {
-            label,
-            text: text.to_string(),
-            placeholder,
-            focused: self.focused == field,
+        let text = |label, text: &str, placeholder, field| {
+            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
         };
         let week_help = match self.day() {
             Ok(day) => msg::units_set_price_week_of(&format_date(WeeklyPrice::week_of(day), None)),

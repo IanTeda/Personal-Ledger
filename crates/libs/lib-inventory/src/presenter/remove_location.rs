@@ -123,11 +123,13 @@ impl Presenter for RemoveLocationPresenter {
             } else {
                 msg::inventory_remove_plain(name)
             },
-            confirm: holds_something.then(|| TextFieldView {
-                label: msg::inventory_remove_confirm_label(name),
-                text: self.confirm_text.clone(),
-                placeholder: self.name.clone(),
-                focused: true,
+            confirm: holds_something.then(|| {
+                TextFieldView::new(
+                    msg::inventory_remove_confirm_label(name),
+                    self.confirm_text.clone(),
+                    self.name.clone(),
+                    true,
+                )
             }),
             refusal: self.refusal.clone(),
         }

@@ -307,11 +307,8 @@ impl Presenter for UnitFormPresenter {
     }
 
     fn view_model(&self) -> UnitFormViewModel {
-        let text = |label, text: &str, placeholder, field| TextFieldView {
-            label,
-            text: text.to_string(),
-            placeholder,
-            focused: self.focused == field,
+        let text = |label, text: &str, placeholder, field| {
+            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
         };
         let fetching = !self.is_manual();
         let (title, submit) = match self.editing {

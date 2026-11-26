@@ -19,7 +19,7 @@ use crate::protocols::{BudgetsOutcome, ManageAction, SharedPorts};
 use crate::{Budget, Error, applied, msg};
 
 /// What Manage budgets is told.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ManageEvent {
     /// A Dialog keymap command or a typed key: the row cursor (`j`/`k`) and each action's letter;
     /// `select` and `submit` open the cursor's Budget.

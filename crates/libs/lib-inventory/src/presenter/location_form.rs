@@ -234,12 +234,12 @@ impl Presenter for LocationFormPresenter {
                 hints: Vec::new(),
             },
             hints: self.hints(),
-            name: TextFieldView {
-                label: msg::inventory_field_name(),
-                text: self.name.clone(),
-                placeholder: msg::inventory_field_name_placeholder(),
-                focused: self.focused == LocationField::Name,
-            },
+            name: TextFieldView::new(
+                msg::inventory_field_name(),
+                self.name.clone(),
+                msg::inventory_field_name_placeholder(),
+                self.focused == LocationField::Name,
+            ),
             name_error: match problem {
                 Some(Problem::Name(error)) if self.touched => Some(location_name_error_text(error)),
                 _ => None,
