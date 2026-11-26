@@ -9,4 +9,5 @@ pub mod fields;
 pub mod select;
 pub mod select_field;
 pub mod swatch;
+pub(crate) mod text_box;
 pub(crate) mod viper;

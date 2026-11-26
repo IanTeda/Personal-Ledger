@@ -1001,3 +1001,265 @@ fn scroll_form_down(ui: &mut Harness<'_>) {
     let body = ui.bounds("price-source-body").center();
     ui.scroll_at(body, gpui::point(gpui::px(0.0), gpui::px(-400.0)));
 }
+
+/// Opens CoinGecko's Edit Dialog and types `keys` (a `press` sequence) into its API key box,
+/// leaving the box focused and the key hidden.
+fn coingecko_key_typed<'a>(app: &'a mut TestAppContext, keys: &str) -> Harness<'a> {
+    let mut ui = on_units(app);
+    let row = source_row(&mut ui, "CoinGecko");
+    ui.double_click(&row);
+    ui.click("price-source-api-key");
+    ui.press(keys);
+    ui
+}
+
+/// As [`coingecko_key_typed`], with the key shown by the eye and the box focused again, so the
+/// drawn text is the key itself.
+fn coingecko_key_shown<'a>(app: &'a mut TestAppContext, keys: &str) -> Harness<'a> {
+    let mut ui = coingecko_key_typed(app, keys);
+    ui.click("price-source-show-key");
+    ui.click("price-source-api-key");
+    assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("true"));
+    ui
+}
+
+/// The point just right of the boundary before drawn character `index` of the API key box, on
+/// its text's row: where a click puts the caret at `index`. The x is the box's drawn text shaped
+/// at its 13px size, so it follows the window's text system rather than a hard-coded width.
+fn key_point(ui: &mut Harness<'_>, index: usize) -> gpui::Point<gpui::Pixels> {
+    let text = ui.bounds("price-source-api-key-text");
+    let drawn = ui.dialog_value("api_key").unwrap_or_default();
+    let offset = drawn
+        .char_indices()
+        .nth(index)
+        .map_or(drawn.len(), |(at, _)| at);
+    let x = ui.cx.update(|window, _| {
+        let run = window.text_style().to_run(drawn.len());
+        window
+            .text_system()
+            .shape_line(drawn.clone().into(), gpui::px(13.0), &[run], None)
+            .x_for_index(offset)
+    });
+    gpui::point(text.origin.x + x + gpui::px(1.0), text.center().y)
+}
+
+/// A left press at `position` with `modifiers`, reporting `click_count`, then its release.
+fn press_at(
+    ui: &mut Harness<'_>,
+    position: gpui::Point<gpui::Pixels>,
+    modifiers: gpui::Modifiers,
+    click_count: usize,
+) {
+    ui.cx.simulate_event(gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left,
+        position,
+        modifiers,
+        click_count,
+        first_mouse: false,
+    });
+    ui.cx.simulate_event(gpui::MouseUpEvent {
+        button: gpui::MouseButton::Left,
+        position,
+        modifiers,
+        click_count,
+    });
+    ui.cx.run_until_parked();
+}
+
+/// A left drag from `from` to `to`, the button held through the move.
+fn drag(ui: &mut Harness<'_>, from: gpui::Point<gpui::Pixels>, to: gpui::Point<gpui::Pixels>) {
+    let none = gpui::Modifiers::none();
+    ui.cx
+        .simulate_mouse_down(from, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_move(to, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_up(to, gpui::MouseButton::Left, none);
+    ui.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_click_in_the_key_box_places_the_caret_there(app: &mut TestAppContext) {
+    let mut ui = coingecko_key_typed(app, "d e m o");
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("4"));
+
+    let at = key_point(&mut ui, 2);
+    press_at(&mut ui, at, gpui::Modifiers::none(), 1);
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("2"));
+    assert_eq!(ui.dialog_value("api_key_selection").as_deref(), Some(""));
+}
+
+#[gpui::test]
+fn a_click_on_the_unfocused_key_box_focuses_it_with_the_caret_at_the_click(
+    app: &mut TestAppContext,
+) {
+    let mut ui = coingecko_key_typed(app, "d e m o");
+    ui.click("edit-built-in-source-name");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Name"));
+
+    let at = key_point(&mut ui, 1);
+    press_at(&mut ui, at, gpui::Modifiers::none(), 1);
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("1"));
+}
+
+#[gpui::test]
+fn a_drag_in_the_key_box_selects_what_it_crosses(app: &mut TestAppContext) {
+    let mut ui = coingecko_key_typed(app, "d e m o");
+    let (from, to) = (key_point(&mut ui, 1), key_point(&mut ui, 3));
+    drag(&mut ui, from, to);
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("1..3")
+    );
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("3"));
+}
+
+#[gpui::test]
+fn a_drag_past_the_key_boxs_edges_selects_to_the_end_and_the_start(app: &mut TestAppContext) {
+    let mut ui = coingecko_key_typed(app, "d e m o");
+    let from = key_point(&mut ui, 1);
+    let text = ui.bounds("price-source-api-key-text");
+    let past_end = gpui::point(
+        text.right() + gpui::px(200.0),
+        text.bottom() + gpui::px(80.0),
+    );
+    drag(&mut ui, from, past_end);
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("1..4"),
+        "the drag kept going outside the box"
+    );
+
+    let from = key_point(&mut ui, 2);
+    let past_start = gpui::point(text.left() - gpui::px(60.0), text.top() - gpui::px(40.0));
+    drag(&mut ui, from, past_start);
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("0..2")
+    );
+}
+
+#[gpui::test]
+fn a_shift_click_in_the_key_box_extends_the_selection(app: &mut TestAppContext) {
+    let mut ui = coingecko_key_typed(app, "d e m o");
+    let at = key_point(&mut ui, 1);
+    press_at(&mut ui, at, gpui::Modifiers::none(), 1);
+    let to = key_point(&mut ui, 3);
+    press_at(&mut ui, to, gpui::Modifiers::shift(), 1);
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("1..3")
+    );
+}
+
+#[gpui::test]
+fn a_double_click_selects_a_word_of_a_shown_key_and_all_of_a_hidden_one(app: &mut TestAppContext) {
+    let mut ui = coingecko_key_shown(app, "a b space c d");
+    let at = key_point(&mut ui, 4);
+    press_at(&mut ui, at, gpui::Modifiers::none(), 1);
+    press_at(&mut ui, at, gpui::Modifiers::none(), 2);
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("3..5")
+    );
+
+    ui.click("price-source-show-key");
+    ui.click("price-source-api-key");
+    assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("false"));
+    let at = key_point(&mut ui, 4);
+    press_at(&mut ui, at, gpui::Modifiers::none(), 1);
+    press_at(&mut ui, at, gpui::Modifiers::none(), 2);
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("0..5"),
+        "a hidden key is one word"
+    );
+}
+
+#[gpui::test]
+fn a_triple_click_in_the_key_box_selects_all_of_it(app: &mut TestAppContext) {
+    let mut ui = coingecko_key_shown(app, "a b space c d");
+    let at = key_point(&mut ui, 1);
+    for click_count in 1..=3 {
+        press_at(&mut ui, at, gpui::Modifiers::none(), click_count);
+    }
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("0..5")
+    );
+}
+
+/// The Linux primary selection's text, as another app's middle-click would paste it.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn primary(ui: &mut Harness<'_>) -> Option<String> {
+    ui.cx
+        .update(|_, cx| cx.read_from_primary())
+        .and_then(|item| item.text())
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn set_primary(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .update(|_, cx| cx.write_to_primary(gpui::ClipboardItem::new_string(text.to_string())));
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[gpui::test]
+fn selecting_a_shown_key_writes_the_primary_selection(app: &mut TestAppContext) {
+    let mut ui = coingecko_key_shown(app, "d e m o");
+    set_primary(&mut ui, "before");
+    let (from, to) = (key_point(&mut ui, 0), key_point(&mut ui, 2));
+    drag(&mut ui, from, to);
+    assert_eq!(primary(&mut ui).as_deref(), Some("de"));
+
+    ui.press("ctrl-a");
+    assert_eq!(
+        primary(&mut ui).as_deref(),
+        Some("demo"),
+        "a keyboard selection writes it too"
+    );
+
+    ui.press("right");
+    assert_eq!(
+        primary(&mut ui).as_deref(),
+        Some("demo"),
+        "clearing the selection leaves it"
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[gpui::test]
+fn selecting_a_hidden_key_leaves_the_primary_selection(app: &mut TestAppContext) {
+    let mut ui = coingecko_key_typed(app, "d e m o");
+    set_primary(&mut ui, "before");
+    let (from, to) = (key_point(&mut ui, 0), key_point(&mut ui, 2));
+    drag(&mut ui, from, to);
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("0..2")
+    );
+    ui.press("ctrl-a");
+    assert_eq!(primary(&mut ui).as_deref(), Some("before"));
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[gpui::test]
+fn a_middle_click_pastes_the_primary_selection_at_the_click(app: &mut TestAppContext) {
+    let mut ui = coingecko_key_shown(app, "d e m o");
+    ui.press("ctrl-a");
+    set_primary(&mut ui, "XY");
+
+    let at = key_point(&mut ui, 2);
+    let none = gpui::Modifiers::none();
+    ui.cx
+        .simulate_mouse_down(at, gpui::MouseButton::Middle, none);
+    ui.cx.simulate_mouse_up(at, gpui::MouseButton::Middle, none);
+    ui.cx.run_until_parked();
+
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some("deXYmo"),
+        "the selection was cleared, not replaced"
+    );
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("4"));
+}

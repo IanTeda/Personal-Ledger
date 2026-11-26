@@ -36,6 +36,7 @@ use lib_viper::view::{Choice, SecretView, SelectView, TextFieldView};
 use super::{help, refusal};
 use crate::assets::icon::DesktopIcon;
 use crate::form::caret;
+use crate::form::text_box::editable;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
@@ -189,7 +190,8 @@ fn text_box(
         .into_any_element()
 }
 
-/// The box itself, under [`text_box`]'s label or beside the API key's eye.
+/// The box itself, under [`text_box`]'s label: a click focuses it. The fields still held as a
+/// `String` take no caret from the mouse until they move onto a `TextField` (#1486).
 fn input_box(
     id: &'static str,
     field: &TextFieldView,
@@ -199,10 +201,38 @@ fn input_box(
     cx: &App,
 ) -> Stateful<gpui::Div> {
     let on_click = actions.send(PriceSourceFormEvent::Focus(which));
+    box_frame(id, field, mono, cx)
+        .cursor_pointer()
+        .on_click(move |_event, window, cx| on_click(window, cx))
+        .child(caret::field_text_at(field, cx))
+}
+
+/// The API key box beside its eye, on the shared text box View: a press focuses it and places
+/// the caret or selects. Off, it takes no press.
+fn key_input_box(api_key: &ApiKeyView, actions: &Clicks, cx: &App) -> Stateful<gpui::Div> {
+    const ID: &str = "price-source-api-key";
+    let frame = box_frame(ID, &api_key.field, true, cx);
+    if !api_key.enabled {
+        return frame.child(caret::field_text_at(&api_key.field, cx));
+    }
+    let on_edits = actions.choose(|edits: Vec<TextEdit>| {
+        std::iter::once(PriceSourceFormEvent::Focus(PriceSourceField::ApiKey))
+            .chain(
+                edits
+                    .into_iter()
+                    .map(|edit| PriceSourceFormEvent::Input(DialogInput::Text(edit))),
+            )
+            .collect()
+    });
+    editable(frame, ID, &api_key.field, on_edits, cx)
+}
+
+/// A text box's border, padding and font, accent-bordered while focused, monospace for the
+/// endpoint's parts and a shown key.
+fn box_frame(id: &'static str, field: &TextFieldView, mono: bool, cx: &App) -> Stateful<gpui::Div> {
     div()
         .id(id)
         .debug_selector(move || id.to_string())
-        .cursor_pointer()
         .py(px(8.0))
         .px(px(10.0))
         .border_1()
@@ -216,8 +246,6 @@ fn input_box(
             mono && !matches!(field.secret, Some(SecretView::Hidden { .. })),
             |this| this.font_family(MONOSPACE),
         )
-        .on_click(move |_event, window, cx| on_click(window, cx))
-        .child(caret::field_text_at(field, cx))
 }
 
 fn render(
@@ -491,18 +519,7 @@ fn key_box(api_key: &ApiKeyView, actions: &Clicks, cx: &App) -> AnyElement {
         .child(
             div()
                 .flex()
-                .child(
-                    input_box(
-                        "price-source-api-key",
-                        &api_key.field,
-                        PriceSourceField::ApiKey,
-                        true,
-                        actions,
-                        cx,
-                    )
-                    .flex_1()
-                    .min_w(px(0.0)),
-                )
+                .child(key_input_box(api_key, actions, cx).flex_1().min_w(px(0.0)))
                 .child(key_eye(&api_key.eye, actions, cx)),
         )
         .into_any_element();

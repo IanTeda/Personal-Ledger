@@ -162,7 +162,7 @@ impl<P: DialogView> AnyHosted for Entity<ModuleDialog<P>> {
     fn command(&self, command: DialogCommand, cx: &mut App) {
         self.update(cx, |dialog, cx| {
             if let Some(input) = command.input() {
-                dialog.handle(P::input_event(input), cx);
+                dialog.input([P::input_event(input)], cx);
             }
             cx.notify();
         });
@@ -172,7 +172,7 @@ impl<P: DialogView> AnyHosted for Entity<ModuleDialog<P>> {
         // A key the keymap left unbound (`tab` once `next_field` moves) is no command here.
         if let Some(input) = typed_input(key) {
             self.update(cx, |dialog, cx| {
-                dialog.handle(P::input_event(input), cx);
+                dialog.input([P::input_event(input)], cx);
                 cx.notify();
             });
         }
@@ -180,7 +180,7 @@ impl<P: DialogView> AnyHosted for Entity<ModuleDialog<P>> {
 
     fn edit(&self, edit: TextEdit, cx: &mut App) {
         self.update(cx, |dialog, cx| {
-            dialog.handle(P::input_event(DialogInput::Text(edit)), cx);
+            dialog.input([P::input_event(DialogInput::Text(edit))], cx);
             cx.notify();
         });
     }
@@ -202,7 +202,7 @@ impl<P: DialogView> AnyHosted for Entity<ModuleDialog<P>> {
 
     fn back(&self, cx: &mut App) -> bool {
         self.update(cx, |dialog, cx| {
-            let closed = dialog.handle(P::back_event(), cx);
+            let closed = dialog.input([P::back_event()], cx);
             cx.notify();
             closed
         })
@@ -233,6 +233,21 @@ impl<P: DialogView> AnyHosted for Entity<ModuleDialog<P>> {
 
     fn on_closed(&self, closed: Box<dyn Fn(&mut App)>, cx: &mut App) -> Subscription {
         cx.subscribe(self, move |_, _: &DialogClosed, cx| closed(cx))
+    }
+}
+
+/// Writes `after`'s selected text to the primary selection when the input changed which text is
+/// selected: `None` for a hidden field or nothing selected, so neither writes.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn write_primary(before: Option<&TextFieldView>, after: Option<&TextFieldView>, cx: &App) {
+    let Some(text) = after.and_then(TextFieldView::selected_text) else {
+        return;
+    };
+    fn selected(field: Option<&TextFieldView>) -> Option<(&str, std::ops::Range<usize>)> {
+        field.and_then(|field| Some((field.label.as_str(), field.selection()?)))
+    }
+    if selected(before) != selected(after) {
+        cx.write_to_primary(gpui::ClipboardItem::new_string(text.to_string()));
     }
 }
 
@@ -423,6 +438,31 @@ impl<P: DialogView> ModuleDialog<P> {
         &mut self.widgets
     }
 
+    /// Hands `events` to the Presenter as one input, stopping at the one that closes the Dialog,
+    /// and returns whether one did. On Linux and FreeBSD, an input that leaves a shown text field
+    /// with a new, non-empty selection writes it to the primary selection; a hidden field never
+    /// does, and clearing a selection leaves it, as GTK does.
+    fn input(
+        &mut self,
+        events: impl IntoIterator<Item = P::Event>,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let before = P::text_field(&self.presenter.view_model());
+        for event in events {
+            if self.handle(event, cx) {
+                return true;
+            }
+        }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        write_primary(
+            before.as_ref(),
+            P::text_field(&self.presenter.view_model()).as_ref(),
+            cx,
+        );
+        false
+    }
+
     /// Hands `event` to the Presenter. Once it has closed the Dialog, hands a confirm's outcome
     /// to the page and tells the host, returning `true`.
     fn handle(&mut self, event: P::Event, cx: &mut Context<'_, Self>) -> bool {
@@ -527,11 +567,7 @@ fn deliver<P: DialogView>(this: &WeakEntity<ModuleDialog<P>>, events: Vec<P::Eve
     crate::input::send(cx, |cx| {
         // A Dialog that has closed takes no click.
         let _ = this.update(cx, |dialog, cx| {
-            for event in events {
-                if dialog.handle(event, cx) {
-                    break;
-                }
-            }
+            dialog.input(events, cx);
             cx.notify();
         });
     });
