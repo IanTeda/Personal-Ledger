@@ -659,21 +659,27 @@ The built-in defaults are:
 
 While a Dialog is open, its keys are the Dialog keymap, which takes `select` and `back` from the table above and adds these:
 
-| Command           | Default key      |
-| ----------------- | ---------------- |
-| `next_field`      | `tab`            |
-| `previous_field`  | `shift+tab`      |
-| `select_next`     | `down`, `ctrl+n` |
-| `select_previous` | `up`, `ctrl+p`   |
-| `submit`          | `ctrl+enter`     |
-| `list_next`       | `j`              |
-| `list_previous`   | `k`              |
-| `go_into`         | `l`              |
-| `go_up`           | `h`, `backspace` |
+| Command           | Default key                                         |
+| ----------------- | --------------------------------------------------- |
+| `next_field`      | `tab`                                               |
+| `previous_field`  | `shift+tab`                                         |
+| `select_next`     | `down`, `ctrl+n`                                    |
+| `select_previous` | `up`, `ctrl+p`                                      |
+| `submit`          | `ctrl+enter`                                        |
+| `list_next`       | `j`                                                 |
+| `list_previous`   | `k`                                                 |
+| `go_into`         | `l`                                                 |
+| `go_up`           | `h`, `backspace`                                    |
+| `paste`           | `ctrl+v`, `ctrl+shift+v`, `shift+insert`, `super+v` |
+| `copy`            | `ctrl+c`, `ctrl+insert`, `super+c`                  |
+| `cut`             | `ctrl+x`, `shift+delete`, `super+x`                 |
+| `select_all`      | `ctrl+a`, `super+a`                                 |
 
 `select` opens a closed list, picks from an open one, and otherwise confirms the Dialog once its form is valid; `submit` confirms a valid form from any field; `back` closes an open list first, otherwise cancels the Dialog. On the Desktop the module Dialogs read this keymap, and so does the Transactions filter popover; a Dialog not yet on a module keeps its fixed keys until it moves. Rebinding `select_next` or `select_previous` replaces both of its keys with the one you give. `list_next` and `list_previous` step a list only in a Dialog that is showing one right then (the Pay Dialog's Match list, and the Budgets Switcher, Manage, Detail, Fill and Stop Dialogs); in any other Dialog or field the key types, and those Dialogs' legends show the chords in effect. Rebind them to a key those Dialogs don't use for an action of their own: on `n`, say, the Budgets Switcher's New no longer opens. The popover has one command of its own, `transactions.reset_filters` (`ctrl+r`), which puts its draft back to the defaults, and its status-line legend shows the chords in effect.
 
 `go_into` and `go_up` are the folder picker's own steps (the Data folder picker, in both Clients): into the folder under the cursor, and up to its parent. In every other Dialog, field and the palette the keys type. Rebinding `go_up` replaces both of its keys with the one you give.
+
+`paste`, `copy`, `cut` and `select_all` work in a Desktop text box that has focus; with none focused each key does what it did before. `super+` is the platform key, Cmd on macOS; on Omarchy, Super+V and its kin arrive as their Ctrl chords. Rebinding one of them replaces all of its keys with the one you give. A paste into a one-line box drops line breaks and tabs and trims spaces from both ends. Copy and cut with nothing selected do nothing, and while the Price source API key is hidden they leave the clipboard alone and say so on the status line. So far only the API key box takes them; the other boxes follow. A focused text box also takes fixed keys, which can't be rebound: `left` and `right` move the caret, `home` and `end` go to the start and end, `shift` with any of them selects, `backspace` and `delete` delete behind and ahead, and `ctrl+left`, `ctrl+right`, `ctrl+backspace` and `ctrl+delete` move or delete a word (`alt` in place of `ctrl` on macOS), `shift` with the word moves selecting. The `?` Help card lists them.
 
 The Desktop's command palette reads the Dialog keymap too, though it isn't a Dialog: `select_next` and `select_previous` move the selection, `next_field` completes the selected command's name, `select` runs it and `back` closes the palette, and any other key types into it. It adds one command of its own, `history_back` (`ctrl+r`), which recalls the commands run before, newest first, and its footer shows the chords in effect.
 

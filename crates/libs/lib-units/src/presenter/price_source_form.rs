@@ -20,8 +20,10 @@
 //! it for the last 14 days once the price passes, and shows how many points came back.
 
 use lib_core::{Clock, PriceSourceId, UnitId};
+use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectView, TextFieldView, count};
 use secrecy::{ExposeSecret as _, SecretString};
 
@@ -346,8 +348,9 @@ pub struct PriceSourceFormPresenter {
     series_path: String,
     date_path: String,
     history_price_path: String,
-    /// Typed over any saved key, stored on Save only when not blank.
-    api_key: SecretString,
+    /// Typed over any saved key, stored on Save only when not blank: a hidden field, so the View
+    /// draws only its dots and a copy never reads it (ADR-0063).
+    api_key: TextField,
     /// What the Ledger held for the source's key when the form opened.
     saved_key: KeyState,
     /// Remove key was pressed: the saved key goes on Save.
@@ -389,7 +392,7 @@ impl PriceSourceFormPresenter {
             series_path: String::new(),
             date_path: String::new(),
             history_price_path: String::new(),
-            api_key: SecretString::default(),
+            api_key: TextField::hidden(SecretString::default()),
             saved_key: KeyState::NotSet,
             remove_key: false,
             keys_writable,
@@ -473,7 +476,7 @@ impl Presenter for PriceSourceFormPresenter {
             }
             PriceSourceFormEvent::ApiKey(key) => {
                 if self.focusable(PriceSourceField::ApiKey) {
-                    self.api_key = key;
+                    self.api_key = TextField::hidden(key);
                 }
             }
             PriceSourceFormEvent::RemoveKey => self.remove_key(),
@@ -691,29 +694,43 @@ impl PriceSourceFormPresenter {
             (DialogInput::Select | DialogInput::Submit, _) => self.save(router),
             (DialogInput::Left, _) => self.step_focused(-1),
             (DialogInput::Right, _) => self.step_focused(1),
-            (DialogInput::Char(ch), PriceSourceField::ApiKey) => {
-                let mut key = self.api_key.expose_secret().to_string();
-                key.push(ch);
-                self.api_key = SecretString::from(key);
+            (input, PriceSourceField::ApiKey) => {
+                if let Some(edit) = input.text_edit() {
+                    self.edit_key(edit, router);
+                }
             }
-            (DialogInput::Backspace, PriceSourceField::ApiKey) => {
-                let mut key = self.api_key.expose_secret().to_string();
-                key.pop();
-                self.api_key = SecretString::from(key);
-            }
-            // A control swallows typing, so it never reaches a text field.
-            (DialogInput::Char(ch), field) => {
+            // A control swallows typing, so it never reaches a text field. The fields still held
+            // as a `String` take typing and Backspace alone until they move onto a `TextField`
+            // (#1486).
+            (DialogInput::Char(ch) | DialogInput::Text(TextEdit::Insert(ch)), field) => {
                 if let Some(text) = self.text_mut(field) {
                     text.push(ch);
                 }
             }
-            (DialogInput::Backspace, field) => {
+            (DialogInput::Backspace | DialogInput::Text(TextEdit::Backspace), field) => {
                 if let Some(text) = self.text_mut(field) {
                     text.pop();
                 }
             }
             _ => {}
         }
+    }
+
+    /// `edit` to the API key. A hidden key refuses a cut, and the Client sends a copy of one as a
+    /// cut too, so the one refusal says why for both.
+    fn edit_key(&mut self, edit: TextEdit, router: &mut dyn DialogRouter<UnitsOutcome>) {
+        if edit == TextEdit::Cut && self.api_key.is_hidden() {
+            router.notify(Notice::Status(msg::units_price_source_key_hidden_copy()));
+            return;
+        }
+        self.api_key.edit(edit);
+    }
+
+    /// The typed key, trimmed: what Save stores and a test sends.
+    fn typed_key(&self) -> &str {
+        self.api_key
+            .secret()
+            .map_or("", |key| key.expose_secret().trim())
     }
 
     /// `delta` on the focused control, stopping at either end.
@@ -814,7 +831,7 @@ impl PriceSourceFormPresenter {
             return;
         }
         self.remove_key = true;
-        self.api_key = SecretString::default();
+        self.api_key.set_text("");
         self.focused = PriceSourceField::ApiKey;
     }
 
@@ -839,9 +856,8 @@ impl PriceSourceFormPresenter {
             _ => None,
         };
         ApiKeyView {
-            field: TextFieldView::new(
+            field: self.api_key.view(
                 msg::units_price_source_field_api_key(),
-                "\u{2022}".repeat(self.api_key.expose_secret().chars().count()),
                 if self.key_kept() {
                     msg::units_price_source_key_saved_placeholder()
                 } else {
@@ -862,7 +878,7 @@ impl PriceSourceFormPresenter {
     /// What Save does to the key: none taken removes any saved one (a Custom source switched to
     /// no authentication), typed text replaces it, Remove key removes it, and blank keeps it.
     fn key_change(&self) -> KeyChange {
-        let typed = self.api_key.expose_secret().trim();
+        let typed = self.typed_key();
         if !self.keyed() {
             KeyChange::Remove
         } else if !typed.is_empty() && self.keys_writable {
@@ -934,7 +950,7 @@ impl PriceSourceFormPresenter {
             AuthChoice::ApiKey => {
                 matches!(self.mode, Mode::EditCustom(_))
                     || !self.keys_writable
-                    || !self.api_key.expose_secret().trim().is_empty()
+                    || !self.typed_key().is_empty()
             }
         }
     }
@@ -1045,7 +1061,7 @@ impl PriceSourceFormPresenter {
 
     /// The key a test sends: the typed one, else the stored one unless Remove key was pressed.
     fn test_key(&self) -> Option<SecretString> {
-        let typed = self.api_key.expose_secret().trim();
+        let typed = self.typed_key();
         if !typed.is_empty() {
             return Some(SecretString::from(typed.to_string()));
         }
@@ -1106,9 +1122,10 @@ impl PriceSourceFormPresenter {
             return Readiness::Off(TestOff::NeedsKey);
         }
         let quote_code = self.unit_code(quote);
-        let unsaved = self.opened.as_ref().is_some_and(|opened| {
-            *opened != self.snapshot() || !self.api_key.expose_secret().trim().is_empty()
-        });
+        let unsaved = self
+            .opened
+            .as_ref()
+            .is_some_and(|opened| *opened != self.snapshot() || !self.typed_key().is_empty());
         Readiness::Ready(Box::new(TestPriceSource {
             source,
             source_name: self.source_name(),
@@ -1362,6 +1379,7 @@ mod tests {
     use crate::fake::{InMemoryPorts, RecordingRouter, RouterCall};
     use crate::protocols::PriceSourceKeys as _;
     use crate::{BuiltInOverride, COINGECKO, CustomSource, MANUAL_ENTRY, PriceSourceRecord};
+    use lib_toast::Notice;
 
     fn send(
         form: &mut PriceSourceFormPresenter,
@@ -1615,7 +1633,7 @@ mod tests {
                 PriceSourceFormEvent::Confirm,
             ],
         );
-        assert_eq!(form.view_model().api_key.unwrap().field.text, "••••••");
+        assert_eq!(form.view_model().api_key.unwrap().field.drawn(), "••••••");
         let saved = custom_records(&ports.borrow());
         assert_eq!(
             ports
@@ -2067,6 +2085,129 @@ mod tests {
             saved[0].endpoint.auth,
             PriceSourceAuth::ApiKey { .. }
         ));
+    }
+
+    /// CoinGecko's Edit form with its key field focused.
+    fn coingecko_key_focused() -> (Rc<RefCell<InMemoryPorts>>, PriceSourceFormPresenter) {
+        let (ports, shared) = sample();
+        let mut form =
+            PriceSourceFormPresenter::edit(shared, COINGECKO, DialogKeys::default()).unwrap();
+        send(
+            &mut form,
+            vec![PriceSourceFormEvent::Focus(PriceSourceField::ApiKey)],
+        );
+        (ports, form)
+    }
+
+    fn edit(edit: TextEdit) -> PriceSourceFormEvent {
+        PriceSourceFormEvent::Input(DialogInput::Text(edit))
+    }
+
+    fn type_key(text: &str) -> Vec<PriceSourceFormEvent> {
+        text.chars()
+            .map(|ch| PriceSourceFormEvent::Input(DialogInput::Char(ch)))
+            .collect()
+    }
+
+    fn key_field(form: &PriceSourceFormPresenter) -> TextFieldView {
+        form.view_model().api_key.expect("a keyed source").field
+    }
+
+    fn saved_key(
+        ports: &Rc<RefCell<InMemoryPorts>>,
+        form: &mut PriceSourceFormPresenter,
+    ) -> String {
+        send(form, vec![PriceSourceFormEvent::Input(DialogInput::Submit)]);
+        ports.borrow().keys.exposed()[&COINGECKO].clone()
+    }
+
+    const DOT: &str = "\u{2022}";
+
+    #[test]
+    fn the_key_types_at_a_caret_drawn_among_its_dots() {
+        let (ports, mut form) = coingecko_key_focused();
+        let mut events = type_key("CG1");
+        events.push(edit(TextEdit::Left { extend: false }));
+        events.extend(type_key("x"));
+        send(&mut form, events);
+
+        let field = key_field(&form);
+        assert_eq!(field.text, "", "the key never reaches the view model");
+        assert_eq!(field.drawn(), DOT.repeat(4));
+        assert_eq!(field.caret, 3 * DOT.len(), "after the inserted x");
+        send(&mut form, vec![edit(TextEdit::Left { extend: true })]);
+        assert_eq!(
+            key_field(&form).selection(),
+            Some(2 * DOT.len()..3 * DOT.len())
+        );
+        assert_eq!(saved_key(&ports, &mut form), "CGx1");
+    }
+
+    #[test]
+    fn a_pasted_key_arrives_without_its_trailing_newline_and_spaces() {
+        let (ports, mut form) = coingecko_key_focused();
+        send(
+            &mut form,
+            vec![edit(TextEdit::Paste("  CG-demo \n".into()))],
+        );
+
+        assert_eq!(key_field(&form).drawn(), DOT.repeat(7));
+        assert_eq!(saved_key(&ports, &mut form), "CG-demo");
+    }
+
+    #[test]
+    fn select_all_then_a_paste_replaces_the_whole_key() {
+        let (ports, mut form) = coingecko_key_focused();
+        let mut events = type_key("old");
+        events.push(edit(TextEdit::SelectAll));
+        events.push(edit(TextEdit::Paste("CG-new".into())));
+        send(&mut form, events);
+
+        assert_eq!(saved_key(&ports, &mut form), "CG-new");
+    }
+
+    #[test]
+    fn a_word_delete_over_a_hidden_key_clears_it_to_the_start() {
+        let (_, mut form) = coingecko_key_focused();
+        let mut events = type_key("CG-ab_cd.ef");
+        events.push(edit(TextEdit::DeleteWordBack));
+        send(&mut form, events);
+
+        assert_eq!(key_field(&form).drawn(), "");
+    }
+
+    #[test]
+    fn a_cut_of_a_hidden_key_is_refused_on_the_status_line_and_keeps_the_key() {
+        let (ports, mut form) = coingecko_key_focused();
+        let mut events = type_key("CG1");
+        events.push(edit(TextEdit::SelectAll));
+        events.push(edit(TextEdit::Cut));
+        let calls = send(&mut form, events);
+
+        assert_eq!(
+            calls,
+            [RouterCall::Notice(Notice::Status(
+                "The API key is hidden: show it to copy or cut.".to_string()
+            ))]
+        );
+        assert_eq!(key_field(&form).drawn(), DOT.repeat(3));
+        assert_eq!(saved_key(&ports, &mut form), "CG1");
+    }
+
+    #[test]
+    fn a_text_edit_in_a_field_still_typed_as_a_string_is_ignored() {
+        let (_, mut form) = coingecko_key_focused();
+        send(
+            &mut form,
+            vec![
+                PriceSourceFormEvent::Focus(PriceSourceField::Name),
+                edit(TextEdit::SelectAll),
+                edit(TextEdit::Paste("Gecko".into())),
+                PriceSourceFormEvent::Input(DialogInput::Text(TextEdit::Insert('!'))),
+            ],
+        );
+
+        assert_eq!(form.view_model().name.text, "CoinGecko!");
     }
 
     /// Test with symbol and Test price source, through a fake transport.

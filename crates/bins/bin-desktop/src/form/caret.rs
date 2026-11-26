@@ -113,3 +113,54 @@ pub(crate) fn with_caret(
         (true, false) => row.child(text).child(caret(cx)),
     }
 }
+
+/// A text box's contents from its view model (ADR-0063): the text it draws (a hidden field's
+/// dots) with the caret where the model put it and the selection in the selected row's colours.
+/// Empty, it draws as [`field_text`] does.
+pub(crate) fn field_text_at(field: &lib_viper::view::TextFieldView, cx: &App) -> Div {
+    let drawn = field.drawn();
+    if drawn.is_empty() {
+        return field_text("", &field.placeholder, field.focused, cx);
+    }
+    let len = drawn.len();
+    let at = |offset: usize| {
+        if drawn.is_char_boundary(offset) {
+            offset.min(len)
+        } else {
+            len
+        }
+    };
+    let (start, end) = field
+        .selection()
+        .map_or((at(field.caret), at(field.caret)), |range| {
+            (at(range.start), at(range.end))
+        });
+    let piece = |range: std::ops::Range<usize>| {
+        div()
+            .flex_none()
+            .whitespace_nowrap()
+            .child(SharedString::from(drawn[range].to_string()))
+    };
+    let mut row = div()
+        .flex()
+        .items_center()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .text_color(color::foreground(cx));
+    row = row.child(piece(0..start));
+    let caret_at_start = at(field.caret) == start;
+    if field.focused && caret_at_start {
+        row = row.child(caret(cx));
+    }
+    if start < end {
+        row = row.child(
+            piece(start..end)
+                .bg(color::selection_background(cx))
+                .text_color(color::selection_text(cx)),
+        );
+        if field.focused && !caret_at_start {
+            row = row.child(caret(cx));
+        }
+    }
+    row.child(piece(end..len))
+}

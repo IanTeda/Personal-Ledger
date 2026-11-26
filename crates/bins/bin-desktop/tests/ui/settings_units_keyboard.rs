@@ -2785,3 +2785,134 @@ fn a_custom_source_backfills_from_either_shape_and_one_without_a_history_request
     );
     assert!(ui.is_drawn("units-history-backfill"));
 }
+
+/// CoinGecko's Edit price source Dialog, its Demo key box focused.
+fn on_coingeckos_key(app: &mut TestAppContext) -> Harness<'_> {
+    let mut ui = on_units_at(app, WindowSize::XLarge);
+    ui.press("tab");
+    for _ in 0..5 {
+        if selected(&mut ui) == "CoinGecko" {
+            break;
+        }
+        ui.press("j");
+    }
+    ui.press("e tab tab");
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
+    ui
+}
+
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
+
+fn clipboard(ui: &mut Harness<'_>) -> Option<String> {
+    ui.cx.read_from_clipboard().and_then(|item| item.text())
+}
+
+fn dots(count: usize) -> String {
+    "\u{2022}".repeat(count)
+}
+
+#[gpui::test]
+fn each_paste_chord_pastes_the_clipboard_into_the_hidden_key_box(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    seed_clipboard(&mut ui, "CG");
+    for (chord, count) in [
+        ("ctrl-v", 2),
+        ("ctrl-shift-v", 4),
+        ("shift-insert", 6),
+        ("super-v", 8),
+    ] {
+        ui.press(chord);
+        assert_eq!(
+            ui.dialog_value("api_key").as_deref(),
+            Some(dots(count).as_str()),
+            "{chord} pastes, drawn as dots"
+        );
+    }
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Saved"));
+}
+
+#[gpui::test]
+fn a_pasted_trailing_newline_is_dropped_and_does_not_save_the_dialog(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    seed_clipboard(&mut ui, " CG-demo\n");
+    ui.press("ctrl-v");
+
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"), "still open");
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some(dots(7).as_str())
+    );
+}
+
+#[gpui::test]
+fn a_copy_of_the_hidden_key_leaves_the_clipboard_and_says_why(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    type_word(&mut ui, "secret");
+    seed_clipboard(&mut ui, "before");
+
+    ui.press("ctrl-a");
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("0..6")
+    );
+    ui.press("ctrl-c");
+    assert_eq!(clipboard(&mut ui).as_deref(), Some("before"));
+    assert_eq!(
+        status_message(&mut ui).as_deref(),
+        Some("The API key is hidden: show it to copy or cut.")
+    );
+    ui.press("ctrl-x");
+    assert_eq!(clipboard(&mut ui).as_deref(), Some("before"));
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some(dots(6).as_str()),
+        "a refused cut keeps the key"
+    );
+}
+
+#[gpui::test]
+fn left_right_and_shift_left_move_the_caret_and_select_among_the_dots(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    type_word(&mut ui, "abc");
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("3"));
+
+    ui.press("left left");
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("1"));
+    ui.press("right");
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("2"));
+    ui.press("shift-left");
+    assert_eq!(
+        ui.dialog_value("api_key_selection").as_deref(),
+        Some("1..2")
+    );
+    ui.press("home");
+    assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("0"));
+    assert_eq!(ui.dialog_value("api_key_selection").as_deref(), Some(""));
+    ui.press("delete");
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some(dots(2).as_str())
+    );
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
+}
+
+#[gpui::test]
+fn ctrl_v_with_no_text_field_focused_does_what_it_did(app: &mut TestAppContext) {
+    let mut ui = on_coingeckos_key(app);
+    seed_clipboard(&mut ui, "pasted");
+    ui.press("shift-tab shift-tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Name"));
+
+    ui.press("ctrl-v ctrl-a ctrl-c");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("CoinGecko"));
+    assert_eq!(clipboard(&mut ui).as_deref(), Some("pasted"));
+    ui.press("tab ctrl-v left");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Updates"));
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
+}

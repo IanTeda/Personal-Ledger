@@ -31,7 +31,8 @@ use lib_shell::DialogCommand;
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::presenter::DialogPresenter;
-use lib_viper::view::DialogFrame;
+use lib_viper::text_field::TextEdit;
+use lib_viper::view::{DialogFrame, TextFieldView};
 
 use crate::dialog::OnClick;
 use crate::form::select_field::OnOptionClick;
@@ -145,6 +146,8 @@ pub type HelpRouter = HostRouter<()>;
 trait AnyHosted {
     fn command(&self, command: DialogCommand, cx: &mut App);
     fn typed(&self, key: DialogKey, cx: &mut App);
+    fn edit(&self, edit: TextEdit, cx: &mut App);
+    fn text_field(&self, cx: &App) -> Option<TextFieldView>;
     fn close_open_select(&self, cx: &mut App) -> bool;
     fn steps_list(&self, cx: &App) -> bool;
     fn back(&self, cx: &mut App) -> bool;
@@ -173,6 +176,17 @@ impl<P: DialogView> AnyHosted for Entity<ModuleDialog<P>> {
                 cx.notify();
             });
         }
+    }
+
+    fn edit(&self, edit: TextEdit, cx: &mut App) {
+        self.update(cx, |dialog, cx| {
+            dialog.handle(P::input_event(DialogInput::Text(edit)), cx);
+            cx.notify();
+        });
+    }
+
+    fn text_field(&self, cx: &App) -> Option<TextFieldView> {
+        P::text_field(&self.read(cx).presenter.view_model())
     }
 
     fn close_open_select(&self, cx: &mut App) -> bool {
@@ -260,6 +274,18 @@ impl DialogHandle {
         self.0.typed(key, cx);
     }
 
+    /// An edit to the focused text field, which only a Dialog with [`Self::text_field`] takes.
+    pub fn edit(&self, edit: TextEdit, cx: &mut App) {
+        self.0.edit(edit, cx);
+    }
+
+    /// The focused text field held on a `TextField`, as drawn: what a copy reads its selection
+    /// from, and whether the caret keys and clipboard commands are the field's. `None` with no
+    /// such field focused, when every key does what it did before.
+    pub fn text_field(&self, cx: &App) -> Option<TextFieldView> {
+        self.0.text_field(cx)
+    }
+
     pub fn close_open_select(&self, cx: &mut App) -> bool {
         self.0.close_open_select(cx)
     }
@@ -327,6 +353,13 @@ pub trait DialogView: DialogPresenter + Sized + 'static {
     /// The status line's hints while the Dialog is open: its view model's, which its Presenter
     /// built from the `DialogKeys` it was handed at open.
     fn hints(view: &Self::ViewModel) -> Vec<Hint>;
+
+    /// The focused text field, while its Presenter holds it on a `TextField` (ADR-0063), so the
+    /// caret keys and the clipboard reach it. `None` for a Dialog whose fields are still typed as
+    /// a `String` (#1486), whose keys stay as they were.
+    fn text_field(_view: &Self::ViewModel) -> Option<TextFieldView> {
+        None
+    }
 }
 
 /// `values` between the Dialog's title and whether it would confirm, as every Dialog reads back.

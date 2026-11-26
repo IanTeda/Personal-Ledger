@@ -408,6 +408,11 @@ pub const LIST_PREVIOUS: &str = "list_previous";
 /// field they type.
 pub const GO_INTO: &str = "go_into";
 pub const GO_UP: &str = "go_up";
+/// A focused text field's clipboard commands and select all (#1476), each on several keys.
+pub const PASTE: &str = "paste";
+pub const COPY: &str = "copy";
+pub const CUT: &str = "cut";
+pub const SELECT_ALL: &str = "select_all";
 
 /// The list step's two chords as a hint shows them, `j/k` by default, read from a Dialog `keymap`.
 pub fn list_step_chords<E: Clone>(keymap: &Keymap<E>) -> String {

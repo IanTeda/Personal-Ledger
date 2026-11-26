@@ -15,6 +15,19 @@ help-shortcut-close = Close overlay
 help-shortcut-undo = Undo
 help-shortcut-redo = Redo
 
+## The Help card's text box keys: the rebindable clipboard commands and the fixed caret keys.
+help-text-heading = Text box keys
+help-text-paste = Paste
+help-text-copy = Copy
+help-text-cut = Cut
+help-text-select-all = Select all
+help-text-caret = Move the caret
+help-text-select = Select
+help-text-ends = Start / end
+help-text-delete = Delete forward
+help-text-word = Move by word
+help-text-delete-word = Delete a word
+
 ## The status line when `u` or `ctrl+r` finds an empty History (`lib_shell::ShellPresenter`).
 status-nothing-to-undo = Nothing to undo
 status-nothing-to-redo = Nothing to redo

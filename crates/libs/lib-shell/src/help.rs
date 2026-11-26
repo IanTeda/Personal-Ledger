@@ -8,8 +8,9 @@
 //! shows it, so the jump list reads the same labels.
 
 use lib_locale::msg;
+use lib_viper::dialog::DialogCommand;
 use lib_viper::dialog::{DialogInput, DialogRouter};
-use lib_viper::keymap::{BACK, Keymap, MOVE_DOWN, MOVE_UP, SELECT};
+use lib_viper::keymap::{BACK, COPY, CUT, Keymap, MOVE_DOWN, MOVE_UP, PASTE, SELECT, SELECT_ALL};
 use lib_viper::presenter::{DialogPresenter, Presenter};
 
 use crate::keymap::{GLOBAL_BINDINGS, HELP, OPEN_COMMAND_POPUP, REDO, ShellCommand, UNDO};
@@ -33,6 +34,9 @@ pub struct HelpViewModel {
     pub globals: Vec<(String, String)>,
     /// The View the card opened over adds its own keys; `None` for one that adds none.
     pub group: Option<HelpGroup>,
+    /// A text box's keys: the Dialog keymap's clipboard commands and select all as bound now,
+    /// then the fixed caret keys.
+    pub text_keys: HelpGroup,
 }
 
 /// The Help Dialog's Presenter.
@@ -42,10 +46,11 @@ pub struct HelpPresenter {
 }
 
 impl HelpPresenter {
-    /// Opens over a View, wording every shortcut from `keymap` now. `noun_label` is the Client's
-    /// name for a Noun, a Message the Shell doesn't own.
+    /// Opens over a View, wording every shortcut from `keymap` and `dialog_keymap` now.
+    /// `noun_label` is the Client's name for a Noun, a Message the Shell doesn't own.
     pub fn open(
         keymap: &Keymap<ShellCommand>,
+        dialog_keymap: &Keymap<DialogCommand>,
         noun_label: fn(Noun) -> String,
         group: Option<HelpGroup>,
     ) -> Self {
@@ -54,6 +59,7 @@ impl HelpPresenter {
                 jumps: jump_shortcuts(keymap, noun_label),
                 globals: global_shortcuts(keymap),
                 group: group.filter(|group| !group.keys.is_empty()),
+                text_keys: text_keys(dialog_keymap),
             },
         }
     }
@@ -144,6 +150,35 @@ fn global_shortcuts(keymap: &Keymap<ShellCommand>) -> Vec<(String, String)> {
     ]
 }
 
+/// A text box's keys, as `(action, keys)`: each clipboard command's first chord as bound now, then
+/// the caret keys, which are fixed. The word chords are Alt on macOS, Ctrl elsewhere.
+fn text_keys(dialog_keymap: &Keymap<DialogCommand>) -> HelpGroup {
+    let key = |command| dialog_keymap.hint_chord(command).to_string();
+    let word = if cfg!(target_os = "macos") {
+        "alt"
+    } else {
+        "ctrl"
+    };
+    HelpGroup {
+        heading: msg::help_text_heading(),
+        keys: vec![
+            (msg::help_text_paste(), key(PASTE)),
+            (msg::help_text_copy(), key(COPY)),
+            (msg::help_text_cut(), key(CUT)),
+            (msg::help_text_select_all(), key(SELECT_ALL)),
+            (msg::help_text_caret(), "left/right".to_string()),
+            (msg::help_text_select(), "shift+left/right".to_string()),
+            (msg::help_text_ends(), "home/end".to_string()),
+            (msg::help_text_delete(), "delete".to_string()),
+            (msg::help_text_word(), format!("{word}+left/right")),
+            (
+                msg::help_text_delete_word(),
+                format!("{word}+backspace/delete"),
+            ),
+        ],
+    }
+}
+
 /// The chord `command` is bound to, empty when `[keybindings]` unbinds it.
 fn bound(keymap: &Keymap<ShellCommand>, command: &str) -> String {
     keymap.hint_chord(command).to_string()
@@ -155,6 +190,7 @@ mod tests {
     use lib_toast::{Notice, Notify};
 
     use super::*;
+    use crate::dialog::dialog_keymap;
     use crate::keymap::global_keymap;
 
     /// A Router recording how the Dialog closed.
@@ -185,7 +221,22 @@ mod tests {
     }
 
     fn open(config: &KeyBindingConfig, group: Option<HelpGroup>) -> HelpPresenter {
-        HelpPresenter::open(&global_keymap(config), name, group)
+        HelpPresenter::open(&global_keymap(config), &dialog_keymap(config), name, group)
+    }
+
+    #[test]
+    fn the_text_box_keys_list_the_clipboard_commands_as_bound_and_the_caret_keys() {
+        let keys = open(&KeyBindingConfig::overriding(PASTE, "alt+p"), None)
+            .view_model()
+            .text_keys
+            .keys;
+
+        assert!(keys.contains(&("Paste".to_string(), "alt+p".to_string())));
+        assert!(keys.contains(&("Copy".to_string(), "ctrl+c".to_string())));
+        assert!(keys.contains(&("Cut".to_string(), "ctrl+x".to_string())));
+        assert!(keys.contains(&("Select all".to_string(), "ctrl+a".to_string())));
+        assert!(keys.contains(&("Move the caret".to_string(), "left/right".to_string())));
+        assert!(keys.contains(&("Delete forward".to_string(), "delete".to_string())));
     }
 
     #[test]

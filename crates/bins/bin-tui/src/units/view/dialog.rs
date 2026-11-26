@@ -528,7 +528,8 @@ enum FormKey {
 }
 
 /// The form key a Dialog keymap command means, or `None` for a list step: no Units Dialog steps a
-/// list, so its letters type into the focused text field instead.
+/// list, so its letters type into the focused text field instead. The TUI has no clipboard
+/// commands yet (#1467), so their chords type nothing, as before they were bound.
 fn form_key(command: DialogCommand) -> Option<FormKey> {
     Some(match command {
         DialogCommand::Back => FormKey::Cancel,
@@ -540,7 +541,11 @@ fn form_key(command: DialogCommand) -> Option<FormKey> {
         DialogCommand::ListNext
         | DialogCommand::ListPrevious
         | DialogCommand::GoInto
-        | DialogCommand::GoUp => return None,
+        | DialogCommand::GoUp
+        | DialogCommand::Paste
+        | DialogCommand::Copy
+        | DialogCommand::Cut
+        | DialogCommand::SelectAll => return None,
     })
 }
 
@@ -654,13 +659,16 @@ fn item_line<'a>(item: &'a Item, c: &Colours) -> Line<'a> {
     };
     match item {
         Item::Text(field) => {
-            let value = if field.text.is_empty() {
-                Span::styled(field.placeholder.as_str(), c.muted())
+            // A hidden field (the API key) draws its dots.
+            let drawn = field.drawn();
+            let empty = drawn.is_empty();
+            let value = if empty {
+                Span::styled(field.placeholder.clone(), c.muted())
             } else {
-                Span::raw(field.text.as_str())
+                Span::raw(drawn.into_owned())
             };
             let mut spans = vec![label(&field.label, field.focused)];
-            if field.focused && field.text.is_empty() {
+            if field.focused && empty {
                 // The caret sits before the placeholder, which typing replaces.
                 spans.push(Span::styled(" ", c.cursor()));
                 spans.push(value);

@@ -23,3 +23,18 @@ fn help_opens_with_question_mark_and_escape_closes_it(app: &mut TestAppContext) 
     assert_eq!(mode(&mut ui), InputMode::Normal);
     assert_eq!(ui.noun(), Noun::Dashboard);
 }
+
+#[gpui::test]
+fn help_lists_the_text_box_keys(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    ui.press("?");
+    assert_eq!(
+        ui.dialog_value("text_keys").as_deref(),
+        Some(
+            "Paste ctrl+v | Copy ctrl+c | Cut ctrl+x | Select all ctrl+a | Move the caret \
+             left/right | Select shift+left/right | Start / end home/end | Delete forward delete \
+             | Move by word ctrl+left/right | Delete a word ctrl+backspace/delete"
+        )
+    );
+}

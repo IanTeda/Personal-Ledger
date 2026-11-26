@@ -3,13 +3,15 @@
 
 use std::time::Duration;
 
-use gpui::{Context, KeyDownEvent, Keystroke};
+use gpui::{App, ClipboardItem, Context, KeyDownEvent, Keystroke};
 use lib_shell::{DialogCommand, ExplorerOutcome, ShellCommand, ShellInput, ShellKey};
 use lib_toast::ToastKind;
+use lib_viper::text_field::TextEdit;
+use lib_viper::view::{SecretView, TextFieldView};
 
 use super::Root;
 use crate::input::{self, KeyRoute, Offered};
-use crate::navigation::chord::chord;
+use crate::navigation::chord::{chord, dialog_chord};
 use crate::shell::view::dialog_entity::DialogHandle;
 use crate::shell::view::page_handle::PageKey;
 use crate::{
@@ -164,24 +166,110 @@ impl Root {
         cx: &mut Context<'_, Self>,
     ) {
         let command =
-            chord(keystroke).and_then(|chord| self.presenter.dialog_keymap().event(&chord));
-        input::send(cx, |cx| match command {
-            Some(DialogCommand::Back) => {
-                if !dialog.close_open_select(cx) && dialog.back(cx) {
-                    self.close_dialog();
-                }
-            }
-            // The list step is a letter: a step only in a Dialog stepping a list, else typing.
-            Some(command)
-                if command.is_folder_step()
-                    || (command.is_list_step() && !dialog.steps_list(cx)) =>
+            dialog_chord(keystroke).and_then(|chord| self.presenter.dialog_keymap().event(&chord));
+        input::send(cx, |cx| {
+            if let Some(field) = dialog.text_field(cx)
+                && text_key(dialog, &field, command, keystroke, cx)
             {
-                dialog.typed(dialog_key(keystroke), cx);
+                return;
             }
-            Some(command) => dialog.command(command, cx),
-            None => dialog.typed(dialog_key(keystroke), cx),
+            match command {
+                Some(DialogCommand::Back) => {
+                    if !dialog.close_open_select(cx) && dialog.back(cx) {
+                        self.close_dialog();
+                    }
+                }
+                // The list step is a letter: a step only in a Dialog stepping a list, else typing.
+                Some(command)
+                    if command.is_folder_step()
+                        || (command.is_list_step() && !dialog.steps_list(cx)) =>
+                {
+                    dialog.typed(dialog_key(keystroke), cx);
+                }
+                Some(command) if command.is_text_command() => {
+                    dialog.typed(dialog_key(keystroke), cx);
+                }
+                Some(command) => dialog.command(command, cx),
+                None => dialog.typed(dialog_key(keystroke), cx),
+            }
         });
     }
+}
+
+/// A key while a text field held on a `TextField` has focus (ADR-0063): the clipboard commands
+/// and select all, then the fixed caret keys, each before the key could type. The bin alone
+/// touches the clipboard: a paste sends the clipboard's text, a copy writes the selected text
+/// with no Presenter round trip, and a cut copies, then deletes. Copy and cut with nothing
+/// selected do nothing. A hidden field's view holds no text to copy, so a copy or cut of one
+/// sends the cut its field refuses, and the Presenter says why on the status line. Whether the
+/// field took the key; one it doesn't goes on as before.
+fn text_key(
+    dialog: &DialogHandle,
+    field: &TextFieldView,
+    command: Option<DialogCommand>,
+    keystroke: &Keystroke,
+    cx: &mut App,
+) -> bool {
+    let hidden = matches!(field.secret, Some(SecretView::Hidden { .. }));
+    match command {
+        Some(DialogCommand::Paste) => {
+            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                dialog.edit(TextEdit::Paste(text), cx);
+            }
+        }
+        Some(command @ (DialogCommand::Copy | DialogCommand::Cut)) => {
+            if field.selection().is_none() {
+                return true;
+            }
+            if hidden {
+                dialog.edit(TextEdit::Cut, cx);
+                return true;
+            }
+            if let Some(text) = field.selected_text() {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+                if command == DialogCommand::Cut {
+                    dialog.edit(TextEdit::Cut, cx);
+                }
+            }
+        }
+        Some(DialogCommand::SelectAll) => dialog.edit(TextEdit::SelectAll, cx),
+        // A key the Dialog keymap binds to anything else is that command's, even a caret key.
+        Some(command) if !(command.is_folder_step() || command.is_list_step()) => return false,
+        _ => match caret_edit(keystroke) {
+            Some(edit) => dialog.edit(edit, cx),
+            None => return false,
+        },
+    }
+    true
+}
+
+/// The fixed caret keys a focused text field takes: ←/→ and Home/End, Shift extending, Backspace
+/// and Delete, and the word chords, Ctrl on Linux and Windows and Alt on macOS. Not rebindable,
+/// so the universal text grammar always works.
+fn caret_edit(keystroke: &Keystroke) -> Option<TextEdit> {
+    let modifiers = &keystroke.modifiers;
+    let (word_key, other_key) = if cfg!(target_os = "macos") {
+        (modifiers.alt, modifiers.control)
+    } else {
+        (modifiers.control, modifiers.alt)
+    };
+    if other_key || modifiers.platform || modifiers.function {
+        return None;
+    }
+    let extend = modifiers.shift;
+    Some(match (keystroke.key.as_str(), word_key) {
+        ("left", false) => TextEdit::Left { extend },
+        ("right", false) => TextEdit::Right { extend },
+        ("left", true) => TextEdit::WordLeft { extend },
+        ("right", true) => TextEdit::WordRight { extend },
+        ("home", false) => TextEdit::LineStart { extend },
+        ("end", false) => TextEdit::LineEnd { extend },
+        ("backspace", false) => TextEdit::Backspace,
+        ("backspace", true) if !extend => TextEdit::DeleteWordBack,
+        ("delete", false) if !extend => TextEdit::Delete,
+        ("delete", true) if !extend => TextEdit::DeleteWordForward,
+        _ => return None,
+    })
 }
 
 /// One keystroke on its way through the key route, with the Shell it acts on.

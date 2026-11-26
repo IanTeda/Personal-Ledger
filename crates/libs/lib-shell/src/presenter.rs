@@ -862,7 +862,8 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
         match command {
             ShellCommand::Help => {
                 let group = router.help_group(noun);
-                let help = HelpPresenter::open(&self.keymap, self.noun_label, group);
+                let help =
+                    HelpPresenter::open(&self.keymap, &self.dialog_keymap, self.noun_label, group);
                 self.host(ShellDialog::Help(help), router);
             }
             ShellCommand::Command => self.open_palette(),

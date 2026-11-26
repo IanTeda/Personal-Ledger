@@ -39,6 +39,19 @@ pub(crate) fn chord(keystroke: &Keystroke) -> Option<String> {
     Some(chord)
 }
 
+/// `keystroke` as the Dialog keymap names it: [`chord`], and a Super (Cmd) chord as `super+v`,
+/// which only the Dialog keymap binds (its clipboard commands). Every other keymap leaves a
+/// Super chord unnamed, so it reaches nothing there.
+pub(crate) fn dialog_chord(keystroke: &Keystroke) -> Option<String> {
+    let modifiers = &keystroke.modifiers;
+    if modifiers.platform && !modifiers.function && !modifiers.control && !modifiers.alt {
+        let mut plain = keystroke.clone();
+        plain.modifiers.platform = false;
+        return chord(&plain).map(|chord| format!("super+{chord}"));
+    }
+    chord(keystroke)
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::Modifiers;
@@ -51,6 +64,28 @@ mod tests {
             key: key.to_string(),
             key_char: None,
         }
+    }
+
+    #[test]
+    fn only_the_dialog_chord_names_a_super_chord() {
+        let platform = Modifiers {
+            platform: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(chord(&keystroke("v", platform)), None);
+        assert_eq!(
+            dialog_chord(&keystroke("v", platform)).as_deref(),
+            Some("super+v")
+        );
+        let ctrl_shift = Modifiers {
+            control: true,
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(
+            dialog_chord(&keystroke("v", ctrl_shift)).as_deref(),
+            Some("ctrl+shift+v")
+        );
     }
 
     #[test]

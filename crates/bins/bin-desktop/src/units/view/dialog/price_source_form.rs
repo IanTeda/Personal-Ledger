@@ -25,7 +25,7 @@ use lib_units::presenter::{
     ApiKeyView, AuthChoice, HistoryFields, HistoryShape, PriceSourceField, PriceSourceFormEvent,
     PriceSourceFormPresenter, PriceSourceFormViewModel, TestState, TestView,
 };
-use lib_viper::view::{Choice, SelectView, TextFieldView};
+use lib_viper::view::{Choice, SecretView, SelectView, TextFieldView};
 
 use super::{help, refusal};
 use crate::form::caret;
@@ -96,6 +96,15 @@ impl DialogView for PriceSourceFormPresenter {
     fn hints(view: &PriceSourceFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The API key box, the one field held on a `TextField` so far, while it is focused and
+    /// writable here.
+    fn text_field(view: &PriceSourceFormViewModel) -> Option<TextFieldView> {
+        view.api_key
+            .as_ref()
+            .filter(|key| key.enabled && key.field.focused)
+            .map(|key| key.field.clone())
+    }
 }
 
 /// Which of a Custom source's body groups, in [`render_custom`]'s order, draws `field`; `None`
@@ -154,7 +163,8 @@ fn segmented<T: Copy + PartialEq + 'static>(
 }
 
 /// A label above a clickable box, accent-bordered with a blinking caret while focused, and
-/// monospace for the endpoint's parts.
+/// monospace for the endpoint's parts. The caret and any selection stand where the view model
+/// puts them; a hidden key's dots draw in the box's usual font.
 fn text_box(
     id: &'static str,
     field: &TextFieldView,
@@ -181,14 +191,12 @@ fn text_box(
                     color::border(cx)
                 })
                 .text_size(px(13.0))
-                .when(mono, |this| this.font_family(MONOSPACE))
+                .when(
+                    mono && !matches!(field.secret, Some(SecretView::Hidden { .. })),
+                    |this| this.font_family(MONOSPACE),
+                )
                 .on_click(move |_event, window, cx| on_click(window, cx))
-                .child(caret::field_text(
-                    &field.text,
-                    &field.placeholder,
-                    field.focused,
-                    cx,
-                )),
+                .child(caret::field_text_at(field, cx)),
         )
         .into_any_element()
 }
@@ -815,6 +823,15 @@ fn fact_block(view: &PriceSourceFormViewModel, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// How many drawn characters (a hidden key's dots) come before byte `offset`, as a test counts
+/// the caret's place.
+fn drawn_chars(field: &TextFieldView, offset: usize) -> usize {
+    field
+        .drawn()
+        .get(..offset)
+        .map_or(0, |before| before.chars().count())
+}
+
 fn readback(view: &PriceSourceFormViewModel) -> Vec<(&'static str, String)> {
     let endpoint = view.endpoint.as_ref();
     let text =
@@ -858,7 +875,34 @@ fn readback(view: &PriceSourceFormViewModel) -> Vec<(&'static str, String)> {
             "history_price_path",
             text(endpoint.map(|e| &e.history.price_path)),
         ),
-        ("api_key", text(view.api_key.as_ref().map(|key| &key.field))),
+        (
+            "api_key",
+            view.api_key
+                .as_ref()
+                .map(|key| key.field.drawn().into_owned())
+                .unwrap_or_default(),
+        ),
+        (
+            "api_key_caret",
+            view.api_key
+                .as_ref()
+                .map(|key| drawn_chars(&key.field, key.field.caret).to_string())
+                .unwrap_or_default(),
+        ),
+        (
+            "api_key_selection",
+            view.api_key
+                .as_ref()
+                .and_then(|key| {
+                    let range = key.field.selection()?;
+                    let (start, end) = (
+                        drawn_chars(&key.field, range.start),
+                        drawn_chars(&key.field, range.end),
+                    );
+                    Some(format!("{start}..{end}"))
+                })
+                .unwrap_or_default(),
+        ),
         (
             "api_key_placeholder",
             view.api_key

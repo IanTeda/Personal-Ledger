@@ -50,6 +50,15 @@ impl DialogView for HelpPresenter {
                     .unwrap_or_default(),
             ),
             ("jumps", view.jumps.len().to_string()),
+            (
+                "text_keys",
+                view.text_keys
+                    .keys
+                    .iter()
+                    .map(|(action, keys)| format!("{action} {keys}"))
+                    .collect::<Vec<_>>()
+                    .join(" | "),
+            ),
         ]
     }
 
@@ -316,6 +325,16 @@ fn shortcuts_column(model: &HelpViewModel, cx: &App) -> impl IntoElement {
                         .collect(),
                 ))
         })
+        .child(rule(cx))
+        .child(kicker(model.text_keys.heading.clone(), cx))
+        .child(two_columns(
+            model
+                .text_keys
+                .keys
+                .iter()
+                .map(|(label, keys)| shortcut(label, keys, cx))
+                .collect(),
+        ))
 }
 
 fn footer(on_close: OnClose, cx: &App) -> impl IntoElement {

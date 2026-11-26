@@ -169,3 +169,42 @@ fn a_ledger_opens_under_the_display_preferences(app: &mut TestAppContext) {
 
     assert_iso(&dates(&mut ui));
 }
+
+#[gpui::test]
+fn a_rebind_of_paste_replaces_all_its_keys_in_a_text_field(app: &mut TestAppContext) {
+    use bin_desktop::shell::router::SettingsUnitsSnapshot;
+
+    let mut ui = Harness::new(app);
+    ui.rebind(&KeyBindingConfig::overriding(
+        lib_viper::keymap::PASTE,
+        "alt+p",
+    ));
+    ui.press("g s j j j j j l tab");
+    for _ in 0..5 {
+        let on_coingecko = ui
+            .settings::<SettingsUnitsSnapshot>()
+            .price_sources
+            .iter()
+            .any(|source| source.selected && source.name == "CoinGecko");
+        if on_coingecko {
+            break;
+        }
+        ui.press("j");
+    }
+    ui.press("e tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("CG".to_string()));
+
+    ui.press("ctrl-v shift-insert super-v");
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some(""),
+        "the defaults no longer paste"
+    );
+    ui.press("alt-p");
+    assert_eq!(
+        ui.dialog_value("api_key").as_deref(),
+        Some("\u{2022}\u{2022}")
+    );
+}

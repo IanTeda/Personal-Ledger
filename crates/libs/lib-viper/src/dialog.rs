@@ -14,8 +14,9 @@ use lib_toast::Notify;
 
 use crate::keymap::join_chords;
 use crate::keymap::{
-    BACK, BACK_DEFAULT, Binding, GO_INTO, GO_UP, KeyBindingConfig, Keymap, LIST_NEXT,
-    LIST_PREVIOUS, NEXT_FIELD, PREVIOUS_FIELD, SELECT, SELECT_NEXT, SELECT_PREVIOUS, SUBMIT,
+    BACK, BACK_DEFAULT, Binding, COPY, CUT, GO_INTO, GO_UP, KeyBindingConfig, Keymap, LIST_NEXT,
+    LIST_PREVIOUS, NEXT_FIELD, PASTE, PREVIOUS_FIELD, SELECT, SELECT_ALL, SELECT_NEXT,
+    SELECT_PREVIOUS, SUBMIT,
 };
 use crate::text_field::TextEdit;
 use crate::view::{DialogHint, Hint};
@@ -81,6 +82,13 @@ pub enum DialogCommand {
     GoInto,
     /// The folder picker's step up to the parent folder, typing everywhere else.
     GoUp,
+    /// The clipboard and select all, for a focused text field: the host reads or writes the
+    /// clipboard and sends the field its [`TextEdit`]. With no text field focused the key does what
+    /// it did before these commands were bound.
+    Paste,
+    Copy,
+    Cut,
+    SelectAll,
 }
 
 /// The Dialog keymap's commands with their default keys.
@@ -102,6 +110,21 @@ pub const DIALOG_BINDINGS: &[Binding<DialogCommand>] = &[
     Binding::hidden(GO_INTO, "l", DialogCommand::GoInto),
     Binding::hidden(GO_UP, "h", DialogCommand::GoUp),
     Binding::hidden(GO_UP, "backspace", DialogCommand::GoUp),
+    // Several keys each: the platform's chord, the terminal's and the classic Insert and Delete
+    // chords, and Super for Cmd on macOS and Omarchy's Super (#1461). Rebinding a command replaces
+    // them all, as for `select_next`.
+    Binding::hidden(PASTE, "ctrl+v", DialogCommand::Paste),
+    Binding::hidden(PASTE, "ctrl+shift+v", DialogCommand::Paste),
+    Binding::hidden(PASTE, "shift+insert", DialogCommand::Paste),
+    Binding::hidden(PASTE, "super+v", DialogCommand::Paste),
+    Binding::hidden(COPY, "ctrl+c", DialogCommand::Copy),
+    Binding::hidden(COPY, "ctrl+insert", DialogCommand::Copy),
+    Binding::hidden(COPY, "super+c", DialogCommand::Copy),
+    Binding::hidden(CUT, "ctrl+x", DialogCommand::Cut),
+    Binding::hidden(CUT, "shift+delete", DialogCommand::Cut),
+    Binding::hidden(CUT, "super+x", DialogCommand::Cut),
+    Binding::hidden(SELECT_ALL, "ctrl+a", DialogCommand::SelectAll),
+    Binding::hidden(SELECT_ALL, "super+a", DialogCommand::SelectAll),
 ];
 
 impl DialogCommand {
@@ -116,8 +139,19 @@ impl DialogCommand {
             Self::SelectNext | Self::ListNext => Some(DialogInput::SelectNext),
             Self::SelectPrevious | Self::ListPrevious => Some(DialogInput::SelectPrevious),
             Self::Submit => Some(DialogInput::Submit),
-            Self::Back | Self::GoInto | Self::GoUp => None,
+            Self::Back
+            | Self::GoInto
+            | Self::GoUp
+            | Self::Paste
+            | Self::Copy
+            | Self::Cut
+            | Self::SelectAll => None,
         }
+    }
+
+    /// A clipboard command or select all, which only a focused text field takes.
+    pub fn is_text_command(self) -> bool {
+        matches!(self, Self::Paste | Self::Copy | Self::Cut | Self::SelectAll)
     }
 
     /// A list Dialog's row step, which a Dialog or field not stepping a list takes as typing.
@@ -359,6 +393,18 @@ mod tests {
             ("l", DialogCommand::GoInto),
             ("h", DialogCommand::GoUp),
             ("backspace", DialogCommand::GoUp),
+            ("ctrl+v", DialogCommand::Paste),
+            ("ctrl+shift+v", DialogCommand::Paste),
+            ("shift+insert", DialogCommand::Paste),
+            ("super+v", DialogCommand::Paste),
+            ("ctrl+c", DialogCommand::Copy),
+            ("ctrl+insert", DialogCommand::Copy),
+            ("super+c", DialogCommand::Copy),
+            ("ctrl+x", DialogCommand::Cut),
+            ("shift+delete", DialogCommand::Cut),
+            ("super+x", DialogCommand::Cut),
+            ("ctrl+a", DialogCommand::SelectAll),
+            ("super+a", DialogCommand::SelectAll),
         ] {
             assert_eq!(keymap.event(chord), Some(command), "{chord}");
         }
@@ -403,6 +449,28 @@ mod tests {
             Some(DialogInput::PreviousField)
         );
         assert_eq!(DialogCommand::Submit.input(), Some(DialogInput::Submit));
+    }
+
+    #[test]
+    fn the_clipboard_commands_are_the_hosts_and_a_rebind_replaces_all_of_a_commands_keys() {
+        for command in [
+            DialogCommand::Paste,
+            DialogCommand::Copy,
+            DialogCommand::Cut,
+            DialogCommand::SelectAll,
+        ] {
+            assert_eq!(command.input(), None, "{command:?} is the host's");
+            assert!(command.is_text_command(), "{command:?}");
+        }
+        assert!(!DialogCommand::Select.is_text_command());
+
+        let keymap = dialog_keymap(&KeyBindingConfig::overriding(PASTE, "alt+p"));
+
+        assert_eq!(keymap.event("alt+p"), Some(DialogCommand::Paste));
+        for chord in ["ctrl+v", "ctrl+shift+v", "shift+insert", "super+v"] {
+            assert_eq!(keymap.event(chord), None, "{chord} no longer binds");
+        }
+        assert_eq!(keymap.event("ctrl+c"), Some(DialogCommand::Copy));
     }
 
     #[test]

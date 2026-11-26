@@ -370,6 +370,7 @@ units-price-source-coingecko-key-steps = To get a free Demo key, sign up at Coin
 units-price-source-coingecko-key-link = Open CoinGecko's Developer Dashboard
 units-price-source-key-saved-placeholder = Key saved · leave blank to keep it
 units-price-source-key-locked = This Ledger's API keys were saved with another device's API key secret. Copy that secret into this device's settings to change keys here.
+units-price-source-key-hidden-copy = The API key is hidden: show it to copy or cut.
 units-price-source-remove-key = Remove key
 units-price-source-updates-every-15-minutes = Every 15 min
 units-price-source-updates-hourly = Hourly
