@@ -8,11 +8,12 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_budgets::presenter::{LimitField, LimitFormEvent, LimitFormPresenter, LimitFormViewModel};
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use super::{picker, segmented};
 use crate::dialog;
 use crate::form::colour_field::error_line;
-use crate::form::dialog_fields::{label, text_field};
+use crate::form::dialog_fields::{editable_text_field, label};
 use crate::form::select_field::{self, SelectFieldProps};
 use crate::form::viper::{drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
@@ -49,6 +50,11 @@ impl DialogView for LimitFormPresenter {
 
     fn hints(view: &LimitFormViewModel) -> Vec<Hint> {
         view.hints.clone()
+    }
+
+    /// The Amount, while it has focus: the one box held on a `TextField`.
+    fn text_field(view: &LimitFormViewModel) -> Option<TextFieldView> {
+        view.amount.focused.then(|| view.amount.clone())
     }
 }
 
@@ -111,13 +117,11 @@ fn render(view: &LimitFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
     }
     fields.push(
         div()
-            .child(text_field(
+            .child(editable_text_field(
                 "budgets-limit-amount",
                 label(view.amount.label.clone()),
-                &view.amount.text,
-                &view.amount.placeholder,
-                view.amount.focused,
-                actions.send(LimitFormEvent::Focus(LimitField::Amount)),
+                &view.amount,
+                actions.text_edits(Some(LimitFormEvent::Focus(LimitField::Amount))),
                 cx,
             ))
             .children(view.amount_error.clone().map(|text| error_line(text, cx)))

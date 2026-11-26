@@ -7,9 +7,10 @@ use gpui::{AnyElement, App, BoxShadow, Pixels, SharedString, div, point, prelude
 use lib_budgets::presenter::{SwitcherEvent, SwitcherPresenter, SwitcherRow, SwitcherViewModel};
 use lib_locale::format::upper;
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use crate::dialog::OnClick;
-use crate::form::caret;
+use crate::form::text_box::editable;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks};
 use crate::theme::color;
 
@@ -60,12 +61,17 @@ impl DialogView for SwitcherPresenter {
         vec![
             ("Budgets", names),
             ("Selected", selected),
-            ("Search", view.search.clone()),
+            ("Search", view.search.text.clone()),
         ]
     }
 
     fn hints(view: &SwitcherViewModel) -> Vec<Hint> {
         view.hints.clone()
+    }
+
+    /// The search, while it has the keys: the one box held on a `TextField`.
+    fn text_field(view: &SwitcherViewModel) -> Option<TextFieldView> {
+        view.searching.then(|| view.search.clone())
     }
 }
 
@@ -181,41 +187,32 @@ fn footer_button(
 }
 
 fn render(view: &SwitcherViewModel, left: Pixels, clicks: &Clicks, cx: &App) -> AnyElement {
-    let on_search = clicks.send(SwitcherEvent::Search);
+    let on_search = clicks.text_edits(Some(SwitcherEvent::Search));
     let on_cancel = clicks.send(SwitcherEvent::Cancel);
     let on_new = clicks.send(SwitcherEvent::New);
     let on_manage = clicks.send(SwitcherEvent::Manage);
     let app: &App = cx;
 
-    let search_colour = if view.search_empty {
-        color::faint_text(app)
-    } else {
-        color::foreground(app)
-    };
-    let search = div().px(px(14.0)).py(px(12.0)).child(
-        div()
-            .id("budgets-switcher-search")
-            .debug_selector(|| "budgets-switcher-search".to_string())
-            .cursor_pointer()
-            .w_full()
-            .py(px(8.0))
-            .px(px(10.0))
-            .border_1()
-            .border_color(if view.searching {
-                color::accent(app)
-            } else {
-                color::border(app)
-            })
-            .text_size(px(13.0))
-            .text_color(search_colour)
-            .on_click(move |_event, window, cx| on_search(window, cx))
-            .child(caret::with_caret(
-                view.search.clone(),
-                view.searching,
-                view.search_empty,
-                app,
-            )),
-    );
+    let frame = div()
+        .id("budgets-switcher-search")
+        .debug_selector(|| "budgets-switcher-search".to_string())
+        .w_full()
+        .py(px(8.0))
+        .px(px(10.0))
+        .border_1()
+        .border_color(if view.searching {
+            color::accent(app)
+        } else {
+            color::border(app)
+        })
+        .text_size(px(13.0));
+    let search = div().px(px(14.0)).py(px(12.0)).child(editable(
+        frame,
+        "budgets-switcher-search",
+        &view.search,
+        on_search,
+        app,
+    ));
 
     let mut list: Vec<AnyElement> = Vec::new();
     if let Some(none) = &view.none {

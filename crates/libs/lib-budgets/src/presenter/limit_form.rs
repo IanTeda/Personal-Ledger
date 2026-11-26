@@ -17,6 +17,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -131,7 +132,7 @@ pub struct LimitFormPresenter {
     /// The unbudgeted leaf Expense Categories by path in tree order, as the Dialog opened.
     categories: Vec<(CategoryId, String)>,
     months: Vec<Period>,
-    amount: String,
+    amount: TextField,
     starting: Period,
     span: Span,
     rollover: Rollover,
@@ -183,10 +184,12 @@ impl LimitFormPresenter {
                 current
             };
             let found = applied(found.chain(category), form.starting);
-            form.amount = found
-                .as_ref()
-                .map(|found| found.amount.0.to_string())
-                .unwrap_or_default();
+            form.amount.set_text(
+                found
+                    .as_ref()
+                    .map(|found| found.amount.0.to_string())
+                    .unwrap_or_default(),
+            );
             form.rollover = found.map(|found| found.rollover).unwrap_or_default();
             form.focused = LimitField::Amount;
         } else if form.categories.iter().any(|(id, _)| *id == category) {
@@ -239,7 +242,7 @@ impl LimitFormPresenter {
             months: std::iter::successors(Some(current), |month| Some(month.next()))
                 .take(START_MONTHS)
                 .collect(),
-            amount: String::new(),
+            amount: TextField::single_line("").accepting(|ch| ch.is_ascii_digit() || ch == '.'),
             starting: current,
             span: Span::Onward,
             rollover: Rollover::None,
@@ -289,17 +292,23 @@ impl LimitFormPresenter {
                     self.pick_starting(month);
                 }
             }
-            (DialogInput::Char(ch), LimitField::Amount)
-                if ch.is_ascii_digit() || (ch == '.' && !self.amount.contains('.')) =>
-            {
-                self.amount.push(ch);
-                self.error = None;
-            }
-            (DialogInput::Backspace, LimitField::Amount) => {
-                self.amount.pop();
-                self.error = None;
+            (input, LimitField::Amount) => {
+                if let Some(edit) = input.text_edit() {
+                    self.edit_amount(edit);
+                    self.error = None;
+                }
             }
             _ => {}
+        }
+    }
+
+    /// One edit to the Amount: digits and one decimal point, so an edit that would leave a second
+    /// point (a typed one, or a paste with two) is refused whole.
+    fn edit_amount(&mut self, edit: TextEdit) {
+        let before = self.amount.clone();
+        self.amount.edit(edit);
+        if self.amount.text().matches('.').count() > 1 {
+            self.amount = before;
         }
     }
 
@@ -403,6 +412,7 @@ impl LimitFormPresenter {
     /// The typed amount to the cent; 0.00 is a real Budget Amount.
     fn amount_money(&self) -> Option<Money> {
         self.amount
+            .text()
             .trim()
             .parse::<BigDecimal>()
             .ok()
@@ -542,7 +552,7 @@ impl Presenter for LimitFormPresenter {
         match event {
             LimitFormEvent::Input(input) => self.input(input, router),
             LimitFormEvent::Amount(text) => {
-                self.amount = text;
+                self.amount.set_text(text);
                 self.error = None;
             }
             LimitFormEvent::Category(id) => {
@@ -613,13 +623,12 @@ impl Presenter for LimitFormPresenter {
             }),
             no_categories: (pick && self.categories.is_empty())
                 .then(msg::budgets_limit_no_categories),
-            amount: TextFieldView::new(
+            amount: self.amount.view(
                 msg::budgets_limit_field_amount(),
-                self.amount.clone(),
                 "0.00".to_string(),
                 option(LimitField::Amount),
             ),
-            amount_error: (!self.amount.trim().is_empty() && self.amount_money().is_none())
+            amount_error: (!self.amount.text().trim().is_empty() && self.amount_money().is_none())
                 .then(msg::budgets_limit_error_amount),
             starting: SelectView {
                 label: msg::budgets_limit_field_starting(),
@@ -1077,5 +1086,28 @@ mod tests {
         form.send(LimitFormEvent::ToggleList(LimitField::Starting));
         form.send(LimitFormEvent::CloseList);
         assert!(!form.view().list.is_open());
+    }
+
+    #[test]
+    fn a_paste_keeps_only_what_the_amount_accepts_and_a_selection_replace_edits_it() {
+        let mut form = Form::edit();
+        let text = |edit| LimitFormEvent::Input(DialogInput::Text(edit));
+        form.send(LimitFormEvent::Amount(String::new()));
+
+        form.send(text(TextEdit::Paste("1,234.5x".into())));
+        assert_eq!(form.view().amount.text, "1234.5");
+
+        form.send(text(TextEdit::Paste("6.7".into())));
+        assert_eq!(
+            form.view().amount.text,
+            "1234.5",
+            "a paste with a second point is refused"
+        );
+
+        form.send(text(TextEdit::SelectAll));
+        form.send(text(TextEdit::Paste(" 70 ".into())));
+        let amount = form.view().amount;
+        assert_eq!(amount.text, "70");
+        assert_eq!(amount.caret, 2);
     }
 }

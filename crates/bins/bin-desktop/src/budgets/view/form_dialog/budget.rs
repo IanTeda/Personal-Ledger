@@ -12,11 +12,12 @@ use lib_budgets::presenter::{
 };
 use lib_locale::format::upper;
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use super::{help, picker, segmented};
 use crate::dialog;
 use crate::form::colour_field::error_line;
-use crate::form::dialog_fields::{label, text_field, two_up};
+use crate::form::dialog_fields::{editable_text_field, label, two_up};
 use crate::form::select_field::{self, SelectFieldProps};
 use crate::form::viper::{drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
@@ -53,6 +54,11 @@ impl DialogView for BudgetFormPresenter {
 
     fn hints(view: &BudgetFormViewModel) -> Vec<Hint> {
         view.hints.clone()
+    }
+
+    /// The Name, while it has focus: the one box held on a `TextField`.
+    fn text_field(view: &BudgetFormViewModel) -> Option<TextFieldView> {
+        view.name.focused.then(|| view.name.clone())
     }
 }
 
@@ -204,13 +210,11 @@ fn render(
             div()
                 .flex_1()
                 .min_w(px(0.0))
-                .child(text_field(
+                .child(editable_text_field(
                     "budgets-new-name",
                     label(view.name.label.clone()),
-                    &view.name.text,
-                    &view.name.placeholder,
-                    view.name.focused,
-                    actions.send(BudgetFormEvent::Focus(BudgetField::Name)),
+                    &view.name,
+                    actions.text_edits(Some(BudgetFormEvent::Focus(BudgetField::Name))),
                     cx,
                 ))
                 .into_any_element(),

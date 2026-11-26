@@ -708,3 +708,52 @@ fn u_undoes_a_new_budget_and_ctrl_r_creates_it_again(app: &mut TestAppContext) {
     assert_eq!(stored(&mut ui), created);
     assert!(budget_names(&mut ui).contains(&"trip".to_string()));
 }
+
+#[gpui::test]
+fn a_pasted_limit_amount_keeps_only_digits_and_one_point_and_is_drawn(app: &mut TestAppContext) {
+    let mut ui = on_budgets(app);
+    ui.press("j e");
+    assert_eq!(ui.budgets().dialog.as_deref(), Some("EditLimit"));
+    ui.press("ctrl-a backspace");
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("1,234.5x".to_string()));
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("amount").as_deref(), Some("1234.5"));
+    assert!(ui.is_drawn("budgets-limit-amount-text"));
+}
+
+#[gpui::test]
+fn a_pasted_budget_name_is_drawn_in_the_new_budget_dialog(app: &mut TestAppContext) {
+    let mut ui = on_budgets(app);
+    ui.press("n");
+    assert_eq!(ui.budgets().dialog.as_deref(), Some("Budget"));
+    ui.cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+        " Trip to Perth\n".to_string(),
+    ));
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Trip to Perth"));
+    assert!(ui.is_drawn("budgets-new-name-text"));
+    assert_eq!(
+        ui.budgets().dialog.as_deref(),
+        Some("Budget"),
+        "a pasted newline never submits"
+    );
+}
+
+#[gpui::test]
+fn a_pasted_switcher_search_narrows_the_list_and_is_drawn(app: &mut TestAppContext) {
+    let mut ui = on_budgets(app);
+    ui.press("shift-b");
+    ui.press("/");
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("pers".to_string()));
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("Search").as_deref(), Some("pers"));
+    assert!(ui.is_drawn("budgets-switcher-search-text"));
+    let names = ui.budgets().switcher_names.expect("the switcher is open");
+    assert!(
+        names
+            .iter()
+            .all(|name| name.to_lowercase().contains("pers"))
+    );
+}

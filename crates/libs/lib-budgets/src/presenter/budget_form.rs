@@ -17,6 +17,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -147,7 +148,7 @@ pub struct BudgetFormPresenter {
     editing: Option<BudgetId>,
     /// The Budget the title (edit) or Copy (create) names.
     source_name: String,
-    name: String,
+    name: TextField,
     unit: Option<UnitId>,
     /// The on-budget Accounts, in no particular order.
     account_ids: Vec<AccountId>,
@@ -192,7 +193,7 @@ impl BudgetFormPresenter {
                 .as_ref()
                 .map(|budget| budget.name.clone())
                 .unwrap_or_default(),
-            name: String::new(),
+            name: TextField::single_line(""),
             unit,
             account_ids: Vec::new(),
             account_cursor: 0,
@@ -235,7 +236,7 @@ impl BudgetFormPresenter {
             clock,
             editing: Some(budget.id),
             source_name: budget.name.clone(),
-            name: budget.name.clone(),
+            name: TextField::single_line(budget.name.clone()),
             unit: Some(budget.unit),
             account_ids: budget.account_ids.clone(),
             account_cursor: 0,
@@ -348,13 +349,11 @@ impl BudgetFormPresenter {
             (DialogInput::Right, BudgetField::Accounts | BudgetField::StartFrom) => {
                 self.step(true);
             }
-            (DialogInput::Char(ch), BudgetField::Name) => {
-                self.name.push(ch);
-                self.error = None;
-            }
-            (DialogInput::Backspace, BudgetField::Name) => {
-                self.name.pop();
-                self.error = None;
+            (input, BudgetField::Name) => {
+                if let Some(edit) = input.text_edit() {
+                    self.name.edit(edit);
+                    self.error = None;
+                }
             }
             _ => {}
         }
@@ -465,7 +464,7 @@ impl BudgetFormPresenter {
         if !DialogPresenter::can_confirm(self) {
             return;
         }
-        let name = self.name.trim().to_string();
+        let name = self.name.text().trim().to_string();
         let today = self.clock.today();
         let done = {
             let mut ports = self.ports.borrow_mut();
@@ -543,7 +542,7 @@ impl Presenter for BudgetFormPresenter {
         match event {
             BudgetFormEvent::Input(input) => self.input(input, router),
             BudgetFormEvent::Name(text) => {
-                self.name = text;
+                self.name.set_text(text);
                 self.error = None;
             }
             BudgetFormEvent::Unit(unit) => {
@@ -627,9 +626,8 @@ impl Presenter for BudgetFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView::new(
+            name: self.name.view(
                 msg::budgets_new_field_name(),
-                self.name.clone(),
                 msg::budgets_new_name_placeholder(),
                 focused == BudgetField::Name,
             ),
@@ -730,7 +728,7 @@ impl DialogPresenter for BudgetFormPresenter {
 
     /// A Budget needs a name, a Unit and at least one on-budget Account.
     fn can_confirm(&self) -> bool {
-        !self.name.trim().is_empty() && self.unit.is_some() && !self.account_ids.is_empty()
+        !self.name.text().trim().is_empty() && self.unit.is_some() && !self.account_ids.is_empty()
     }
 
     fn close_open_select(&mut self) -> bool {
@@ -744,6 +742,7 @@ mod tests {
     use crate::PERSONAL_SPENDING_ID;
     use crate::fake::{RecordingRouter, Routed};
     use crate::presenter::test_support::{sample, today};
+    use lib_viper::text_field::TextEdit;
 
     struct Form {
         ports: std::rc::Rc<std::cell::RefCell<crate::fake::InMemoryPorts>>,
@@ -1076,6 +1075,29 @@ mod tests {
         assert_eq!(
             form.view().start.expect("create").chosen,
             Some(StartChoice::Empty)
+        );
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_edit_the_name_through_text_edits() {
+        let mut form = Form::new();
+        let text = |edit| BudgetFormEvent::Input(DialogInput::Text(edit));
+
+        form.send(text(TextEdit::Paste("  Trip to Perth\n".into())));
+        assert_eq!(form.view().name.text, "Trip to Perth");
+
+        form.send(text(TextEdit::WordLeft { extend: true }));
+        form.send(text(TextEdit::Paste("Hobart".into())));
+        let name = form.view().name;
+        assert_eq!(name.text, "Trip to Hobart");
+        assert_eq!(name.caret, 14);
+
+        form.send(BudgetFormEvent::Input(DialogInput::NextField));
+        form.send(text(TextEdit::Paste("zz".into())));
+        assert_eq!(
+            form.view().name.text,
+            "Trip to Hobart",
+            "another field swallows a paste"
         );
     }
 }

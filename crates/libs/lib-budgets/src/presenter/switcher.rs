@@ -11,7 +11,8 @@ use lib_locale::format::format_date;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::view::Hint;
+use lib_viper::text_field::TextField;
+use lib_viper::view::{Hint, TextFieldView};
 
 use super::{method_label, money};
 use crate::protocols::{BudgetsOutcome, SharedPorts};
@@ -30,8 +31,6 @@ pub enum SwitcherEvent {
     Search,
     /// The first `Esc` while searching: the keys go back to the list.
     LeaveSearch,
-    Type(char),
-    Backspace,
     /// `Enter`: opens the highlighted Budget.
     Choose,
     /// A click on a row.
@@ -46,9 +45,9 @@ pub enum SwitcherEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SwitcherViewModel {
-    /// The search field's text, or its placeholder while empty.
-    pub search: String,
-    pub search_empty: bool,
+    /// The search field: its text, caret and selection, and the placeholder it shows while empty;
+    /// focused while the search has the keys.
+    pub search: TextFieldView,
     pub searching: bool,
     /// The rows matching the search, active first.
     pub rows: Vec<SwitcherRow>,
@@ -86,7 +85,7 @@ pub struct SwitcherPresenter {
     date_style: Option<DateStyle>,
     /// The Budget the page shows.
     current: BudgetId,
-    query: String,
+    query: TextField,
     searching: bool,
     /// The highlight, a position in the rows matching the query.
     selected: usize,
@@ -108,7 +107,7 @@ impl SwitcherPresenter {
             clock,
             date_style,
             current,
-            query: String::new(),
+            query: TextField::single_line(""),
             searching: false,
             selected: 0,
             keys,
@@ -128,7 +127,7 @@ impl SwitcherPresenter {
 
     /// Every Budget whose name contains the query whatever its case, active first.
     fn matching(&self) -> Vec<Budget> {
-        let query = self.query.trim().to_lowercase();
+        let query = self.query.text().trim().to_lowercase();
         let budgets = self.ports.borrow().budgets().budgets();
         let (archived, active): (Vec<Budget>, Vec<Budget>) =
             budgets.into_iter().partition(Budget::is_archived);
@@ -146,8 +145,13 @@ impl SwitcherPresenter {
             DialogInput::SelectNext => SwitcherEvent::Down,
             DialogInput::SelectPrevious => SwitcherEvent::Up,
             DialogInput::Select | DialogInput::Submit => SwitcherEvent::Choose,
-            DialogInput::Backspace if self.searching => SwitcherEvent::Backspace,
-            DialogInput::Char(c) if self.searching => SwitcherEvent::Type(c),
+            input if self.searching && input.text_edit().is_some() => {
+                if let Some(edit) = input.text_edit() {
+                    self.query.edit(edit);
+                    self.selected = 0;
+                }
+                return;
+            }
             DialogInput::Char('/') => SwitcherEvent::Search,
             DialogInput::Char('n') => SwitcherEvent::New,
             _ => return,
@@ -207,18 +211,6 @@ impl Presenter for SwitcherPresenter {
             }
             SwitcherEvent::Search => self.searching = true,
             SwitcherEvent::LeaveSearch => self.searching = false,
-            SwitcherEvent::Type(c) => {
-                if self.searching && !c.is_control() {
-                    self.query.push(c);
-                    self.selected = 0;
-                }
-            }
-            SwitcherEvent::Backspace => {
-                if self.searching {
-                    self.query.pop();
-                    self.selected = 0;
-                }
-            }
             SwitcherEvent::Choose => {
                 let matching = self.matching();
                 let chosen = matching.get(self.selected.min(matching.len().saturating_sub(1)));
@@ -255,12 +247,11 @@ impl Presenter for SwitcherPresenter {
             })
             .collect();
         SwitcherViewModel {
-            search: if self.query.is_empty() {
-                msg::budgets_switcher_search()
-            } else {
-                self.query.clone()
-            },
-            search_empty: self.query.is_empty(),
+            search: self.query.view(
+                String::new(),
+                msg::budgets_switcher_search(),
+                self.searching,
+            ),
             searching: self.searching,
             selected: (!rows.is_empty()).then(|| self.selected.min(rows.len() - 1)),
             archived_from: rows.iter().position(|row| row.archived_on.is_some()),
@@ -312,6 +303,7 @@ mod tests {
     use crate::PERSONAL_SPENDING_ID;
     use crate::fake::{RecordingRouter, Routed};
     use crate::presenter::test_support::{sample, today};
+    use lib_viper::text_field::TextEdit;
 
     fn switcher() -> (SwitcherPresenter, RecordingRouter) {
         let (_, shared) = sample();
@@ -376,7 +368,7 @@ mod tests {
         let (mut switcher, mut router) = switcher();
         let all = switcher.view_model().rows.len();
 
-        switcher.handle(SwitcherEvent::Type('z'), &mut router);
+        input(&mut switcher, &mut router, DialogInput::Char('z'));
         assert_eq!(
             switcher.view_model().rows.len(),
             all,
@@ -385,11 +377,11 @@ mod tests {
 
         switcher.handle(SwitcherEvent::Search, &mut router);
         for c in "pers".chars() {
-            switcher.handle(SwitcherEvent::Type(c), &mut router);
+            input(&mut switcher, &mut router, DialogInput::Char(c));
         }
         let view = switcher.view_model();
         assert!(view.searching);
-        assert_eq!(view.search, "pers");
+        assert_eq!(view.search.text, "pers");
         assert!(
             view.rows
                 .iter()
@@ -397,7 +389,7 @@ mod tests {
         );
 
         for c in "qqq".chars() {
-            switcher.handle(SwitcherEvent::Type(c), &mut router);
+            input(&mut switcher, &mut router, DialogInput::Char(c));
         }
         assert_eq!(
             switcher.view_model().none.as_deref(),
@@ -465,12 +457,12 @@ mod tests {
         input(&mut switcher, &mut router, DialogInput::Char('n'));
         input(&mut switcher, &mut router, DialogInput::Char('j'));
         assert_eq!(
-            switcher.view_model().search,
+            switcher.view_model().search.text,
             "nj",
             "the search takes the letters"
         );
         input(&mut switcher, &mut router, DialogInput::Backspace);
-        assert_eq!(switcher.view_model().search, "n");
+        assert_eq!(switcher.view_model().search.text, "n");
         assert!(router.routed.is_empty());
 
         switcher.handle(SwitcherEvent::LeaveSearch, &mut router);
@@ -493,5 +485,48 @@ mod tests {
 
         assert_eq!(switcher.view_model(), before);
         assert!(router.routed.is_empty());
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_edit_the_search_through_text_edits() {
+        let (mut switcher, mut router) = switcher();
+        let text = |edit| DialogInput::Text(edit);
+
+        input(
+            &mut switcher,
+            &mut router,
+            text(TextEdit::Paste("ignored".into())),
+        );
+        assert_eq!(
+            switcher.view_model().search.text,
+            "",
+            "the list has the keys"
+        );
+
+        switcher.handle(SwitcherEvent::Search, &mut router);
+        input(
+            &mut switcher,
+            &mut router,
+            text(TextEdit::Paste(" pers\n".into())),
+        );
+        assert_eq!(switcher.view_model().search.text, "pers");
+        assert!(
+            switcher
+                .view_model()
+                .rows
+                .iter()
+                .all(|row| row.name.to_lowercase().contains("pers"))
+        );
+
+        input(&mut switcher, &mut router, text(TextEdit::SelectAll));
+        input(
+            &mut switcher,
+            &mut router,
+            text(TextEdit::Paste("qqq".into())),
+        );
+        let view = switcher.view_model();
+        assert_eq!(view.search.text, "qqq");
+        assert_eq!(view.search.caret, 3);
+        assert!(view.rows.is_empty());
     }
 }
