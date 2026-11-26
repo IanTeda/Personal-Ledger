@@ -8,6 +8,7 @@
 use lib_core::UnitId;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectView, TextFieldView, count};
 
 use super::{UnitChange, UnitsOutcome, uses_text};
@@ -45,12 +46,12 @@ pub struct DeleteUnitViewModel {
 
 impl DeleteUnitViewModel {
     /// The Dialog while Unit `code` can still be deleted: the destructive frame, which confirms once
-    /// `confirm_text` [`confirms_delete`], the confirmation field, and the New base unit select
+    /// `confirm`'s text [`confirms_delete`], the confirmation field, and the New base unit select
     /// offering `candidates` on `new_base` when there are any, which is only for the base Unit.
     /// `lib-unit-deletion`'s Dialog draws its Unit through this too.
     pub fn deleting(
         code: &str,
-        confirm_text: &str,
+        confirm: &TextField,
         candidates: &[Choice<UnitId>],
         new_base: Option<UnitId>,
         refusal: Option<String>,
@@ -65,13 +66,12 @@ impl DeleteUnitViewModel {
             frame: DialogFrame {
                 title: msg::units_delete_title(code),
                 submit: msg::units_delete_submit(),
-                can_confirm: confirms_delete(confirm_text, code),
+                can_confirm: confirms_delete(confirm.text(), code),
                 destructive: true,
                 hints,
             },
-            confirm: Some(TextFieldView::new(
+            confirm: Some(confirm.view(
                 msg::units_delete_confirm_label(code),
-                confirm_text.to_owned(),
                 code.to_owned(),
                 true,
             )),
@@ -112,7 +112,7 @@ pub struct DeleteUnitPresenter {
     keys: DialogKeys,
     id: UnitId,
     code: String,
-    confirm_text: String,
+    confirm: TextField,
     /// The active Units that could take over as base, labelled; empty unless the Unit was the base
     /// when the Dialog opened.
     candidates: Vec<Choice<UnitId>>,
@@ -156,7 +156,7 @@ impl DeleteUnitPresenter {
             keys,
             id,
             code,
-            confirm_text: String::new(),
+            confirm: TextField::single_line(""),
             candidates,
             new_base,
             in_use,
@@ -178,15 +178,14 @@ impl Presenter for DeleteUnitPresenter {
                     self.handle(DeleteUnitEvent::Confirm, router)
                 }
                 // Deactivating has no confirmation field to type into.
-                DialogInput::Char(ch) if self.in_use.is_none() => {
-                    self.confirm_text.extend(ch.to_uppercase());
-                }
-                DialogInput::Backspace if self.in_use.is_none() => {
-                    self.confirm_text.pop();
+                input if self.in_use.is_none() => {
+                    if let Some(edit) = input.text_edit() {
+                        self.confirm.edit(upper_case(edit));
+                    }
                 }
                 _ => {}
             },
-            DeleteUnitEvent::ConfirmText(text) => self.confirm_text = text.to_uppercase(),
+            DeleteUnitEvent::ConfirmText(text) => self.confirm.set_text(text.to_uppercase()),
             DeleteUnitEvent::NewBase(id) => {
                 if self.candidates.iter().any(|choice| choice.value == id) {
                     self.new_base = Some(id);
@@ -225,7 +224,7 @@ impl Presenter for DeleteUnitPresenter {
             },
             None => DeleteUnitViewModel::deleting(
                 code,
-                &self.confirm_text,
+                &self.confirm,
                 &self.candidates,
                 self.new_base,
                 self.refusal.clone(),
@@ -254,14 +253,14 @@ impl DialogPresenter for DeleteUnitPresenter {
     fn can_confirm(&self) -> bool {
         match self.in_use {
             Some(_) => !self.is_base,
-            None => confirms_delete(&self.confirm_text, &self.code),
+            None => confirms_delete(self.confirm.text(), &self.code),
         }
     }
 }
 
 impl DeleteUnitPresenter {
     fn delete(&mut self, router: &mut dyn DialogRouter<UnitsOutcome>) {
-        if !confirms_delete(&self.confirm_text, &self.code) {
+        if !confirms_delete(self.confirm.text(), &self.code) {
             return;
         }
         let deleted = {
@@ -327,6 +326,23 @@ pub fn active_unit_choices(units: &[UnitRow], except: UnitId) -> Vec<Choice<Unit
         .collect()
 }
 
+/// `edit` with what it types or pastes in upper case: a Unit's code is upper case, so its field
+/// and the confirmation typing one back show what will be saved or matched. A letter whose capital
+/// is longer than one character (`ß`) goes in as a paste of it.
+pub fn upper_case(edit: TextEdit) -> TextEdit {
+    match edit {
+        TextEdit::Insert(ch) => {
+            let mut upper = ch.to_uppercase();
+            match (upper.next(), upper.len()) {
+                (Some(first), 0) => TextEdit::Insert(first),
+                _ => TextEdit::Paste(ch.to_uppercase().collect()),
+            }
+        }
+        TextEdit::Paste(text) => TextEdit::Paste(text.to_uppercase()),
+        edit => edit,
+    }
+}
+
 /// Whether `typed` confirms deleting Unit `code`: it must match exactly, case and all.
 pub fn confirms_delete(typed: &str, code: &str) -> bool {
     typed == code
@@ -355,6 +371,7 @@ mod tests {
     use super::*;
     use crate::UnitRepository as _;
     use crate::fake::{RecordingRouter, RouterCall};
+    use lib_viper::text_field::TextEdit;
 
     fn send(dialog: &mut DeleteUnitPresenter, events: Vec<DeleteUnitEvent>) -> Vec<RouterCall> {
         let mut router = RecordingRouter::default();
@@ -720,5 +737,54 @@ mod tests {
             .view_model();
         assert!(view.in_use.is_some(), "BTC deactivates");
         assert_eq!(hints(&view.frame), pairs(&[("back", "cancel")]));
+    }
+
+    #[test]
+    fn a_pasted_code_types_as_it_reads_and_turns_delete_on_but_a_near_miss_does_not() {
+        let (_, shared) = sample();
+        let mut dialog =
+            DeleteUnitPresenter::new(shared, UnitId::SEED_BTC, DialogKeys::default()).unwrap();
+        let text = |edit| DeleteUnitEvent::Input(DialogInput::Text(edit));
+        let confirm = |dialog: &DeleteUnitPresenter| dialog.view_model().confirm.unwrap();
+
+        send(&mut dialog, vec![text(TextEdit::Paste(" btx\n".into()))]);
+        assert_eq!(confirm(&dialog).text, "BTX", "upper case, as typing is");
+        assert!(!dialog.can_confirm(), "a near miss");
+
+        send(
+            &mut dialog,
+            vec![
+                text(TextEdit::Left { extend: true }),
+                text(TextEdit::Insert('c')),
+            ],
+        );
+        assert_eq!(confirm(&dialog).text, "BTC", "the selection replaced");
+        assert!(dialog.can_confirm());
+
+        send(
+            &mut dialog,
+            vec![
+                text(TextEdit::SelectAll),
+                text(TextEdit::Paste("btc".into())),
+            ],
+        );
+        assert_eq!(confirm(&dialog).text, "BTC");
+        assert_eq!(confirm(&dialog).caret, 3);
+        assert!(dialog.can_confirm());
+    }
+
+    #[test]
+    fn an_upper_cased_edit_types_and_pastes_capitals_and_leaves_every_other_edit_alone() {
+        assert_eq!(upper_case(TextEdit::Insert('a')), TextEdit::Insert('A'));
+        assert_eq!(
+            upper_case(TextEdit::Insert('\u{df}')),
+            TextEdit::Paste("SS".into()),
+            "ß has a two-letter capital"
+        );
+        assert_eq!(
+            upper_case(TextEdit::Paste("vas.ax".into())),
+            TextEdit::Paste("VAS.AX".into())
+        );
+        assert_eq!(upper_case(TextEdit::Backspace), TextEdit::Backspace);
     }
 }

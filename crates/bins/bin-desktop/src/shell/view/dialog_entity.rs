@@ -538,6 +538,26 @@ impl<P: DialogView> ModuleDialogClicks<P> {
         })
     }
 
+    /// A text box's mouse edits (ADR-0063), each sent as the Presenter's `DialogInput::Text`, after
+    /// `focus`, the event that focuses the box, so a press on an unfocused box focuses it and
+    /// places the caret in one input. `None` for a box that always has focus.
+    pub fn text_edits(&self, focus: Option<P::Event>) -> crate::form::text_box::OnTextEdits
+    where
+        P::Event: Clone,
+    {
+        self.choose(move |edits: Vec<TextEdit>| {
+            focus
+                .clone()
+                .into_iter()
+                .chain(
+                    edits
+                        .into_iter()
+                        .map(|edit| P::input_event(DialogInput::Text(edit))),
+                )
+                .collect()
+        })
+    }
+
     /// A click on row `index` of a list (an open select, a swatch row), sending the events
     /// `events` builds from it.
     pub fn option(&self, events: impl Fn(usize) -> Vec<P::Event> + 'static) -> OnOptionClick {

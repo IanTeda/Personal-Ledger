@@ -12,19 +12,17 @@
 //! host's Router; a confirmed outcome is handed to the Units page, and the host closes on
 //! [`DialogClosed`].
 
-use std::rc::Rc;
-
-use gpui::{AnyElement, App, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_core::UnitId;
 use lib_shell::Hint;
 use lib_unit_deletion::presenter::{
     DeleteUnitEvent, DeleteUnitPresenter, DeleteUnitViewModel, UsualUnitSelect,
 };
 use lib_units::presenter::NewBaseView;
-use lib_viper::view::SelectList;
+use lib_viper::view::{SelectList, TextFieldView};
 
 use crate::dialog;
-use crate::form::fields::text_field;
+use crate::form::fields::editable_text_field;
 use crate::form::select::SelectState;
 use crate::form::select_field::{self, SelectFieldProps};
 use crate::form::viper::{chosen_label, drawn, labels};
@@ -144,6 +142,12 @@ impl DialogView for DeleteUnitPresenter {
 
     fn hints(view: &DeleteUnitViewModel) -> Vec<Hint> {
         view.hints.clone()
+    }
+
+    /// The typed-back code, which holds the typing whichever select has focus; none once it
+    /// deactivates.
+    fn text_field(view: &DeleteUnitViewModel) -> Option<TextFieldView> {
+        view.unit.confirm.clone()
     }
 }
 
@@ -313,13 +317,11 @@ fn render(
     }
     if let Some(confirm) = &unit.confirm {
         body.push(
-            text_field(
+            editable_text_field(
                 "delete-unit-confirm-input",
                 confirm.label.clone(),
-                &confirm.text,
-                &confirm.placeholder,
-                confirm.focused,
-                Rc::new(|_window: &mut Window, _cx: &mut App| {}),
+                confirm,
+                actions.text_edits(None),
                 cx,
             )
             .into_any_element(),

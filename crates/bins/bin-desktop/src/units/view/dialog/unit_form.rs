@@ -9,12 +9,12 @@ use lib_units::presenter::{UnitField, UnitFormEvent, UnitFormPresenter, UnitForm
 use lib_viper::view::{SelectList, SelectView, TextFieldView};
 
 use super::{drawn, help, refusal, test_not_built};
-use crate::form::caret;
+use crate::form::text_box::editable;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
     form::{
-        dialog_fields::{StepperClicks, label, stepper_field, text_field, two_up},
+        dialog_fields::{editable_stepper_field, editable_text_field, label, two_up},
         select_field::{self, SelectFieldProps},
     },
     theme::color,
@@ -55,6 +55,20 @@ impl DialogView for UnitFormPresenter {
 
     fn hints(view: &UnitFormViewModel) -> Vec<Hint> {
         view.hints.clone()
+    }
+
+    /// The focused text field: Code, Name, Precision or Symbol, each held on a `TextField`.
+    fn text_field(view: &UnitFormViewModel) -> Option<TextFieldView> {
+        [
+            Some(&view.code),
+            Some(&view.name),
+            Some(&view.precision),
+            view.symbol.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|field| field.focused)
+        .cloned()
     }
 }
 
@@ -125,13 +139,11 @@ fn render(
     let ids = if view.usage.is_some() { EDIT } else { ADD };
     let [kind_scroll, source_scroll, quote_scroll] = scrolls;
     let text = |id: &'static str, field: &TextFieldView, unit_field: UnitField| {
-        text_field(
+        editable_text_field(
             id,
             label(field.label.clone()),
-            &field.text,
-            &field.placeholder,
-            field.focused,
-            actions.send(UnitFormEvent::Focus(unit_field)),
+            field,
+            actions.text_edits(Some(UnitFormEvent::Focus(unit_field))),
             cx,
         )
     };
@@ -159,17 +171,13 @@ fn render(
         div()
             .child(two_up([
                 text(ids.name, &view.name, UnitField::Name),
-                stepper_field(
+                editable_stepper_field(
                     ids.precision,
                     label(view.precision.label.clone()),
-                    &view.precision.text,
-                    &view.precision.placeholder,
-                    view.precision.focused,
-                    StepperClicks {
-                        on_click: actions.send(UnitFormEvent::Focus(UnitField::Precision)),
-                        on_up: actions.send(UnitFormEvent::StepPrecision(PrecisionStep::Up)),
-                        on_down: actions.send(UnitFormEvent::StepPrecision(PrecisionStep::Down)),
-                    },
+                    &view.precision,
+                    actions.text_edits(Some(UnitFormEvent::Focus(UnitField::Precision))),
+                    actions.send(UnitFormEvent::StepPrecision(PrecisionStep::Up)),
+                    actions.send(UnitFormEvent::StepPrecision(PrecisionStep::Down)),
                     cx,
                 ),
             ]))
@@ -309,33 +317,24 @@ fn group_label(text: String, cx: &App) -> AnyElement {
 
 /// The Symbol text box, in monospace: it holds the source's own id for the Unit.
 fn symbol_field(id: &'static str, field: &TextFieldView, actions: &Clicks, cx: &App) -> AnyElement {
-    let on_click = actions.send(UnitFormEvent::Focus(UnitField::Symbol));
+    let on_edits = actions.text_edits(Some(UnitFormEvent::Focus(UnitField::Symbol)));
+    let frame = div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .w_full()
+        .py(px(8.0))
+        .px(px(10.0))
+        .border_1()
+        .border_color(if field.focused {
+            color::accent(cx)
+        } else {
+            color::border(cx)
+        })
+        .font_family(MONOSPACE)
+        .text_size(px(13.0));
     div()
         .child(label(field.label.clone()))
-        .child(
-            div()
-                .id(id)
-                .debug_selector(move || id.to_string())
-                .cursor_pointer()
-                .w_full()
-                .py(px(8.0))
-                .px(px(10.0))
-                .border_1()
-                .border_color(if field.focused {
-                    color::accent(cx)
-                } else {
-                    color::border(cx)
-                })
-                .font_family(MONOSPACE)
-                .text_size(px(13.0))
-                .on_click(move |_event, window, cx| on_click(window, cx))
-                .child(caret::field_text(
-                    &field.text,
-                    &field.placeholder,
-                    field.focused,
-                    cx,
-                )),
-        )
+        .child(editable(frame, id, field, on_edits, cx))
         .into_any_element()
 }
 

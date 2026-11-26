@@ -4,7 +4,10 @@
 
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 
+use lib_viper::view::TextFieldView;
+
 use super::caret;
+use super::text_box::{OnTextEdits, editable};
 use gpui_component::Sizable as _;
 
 use crate::assets::icon::DesktopIcon;
@@ -83,6 +86,28 @@ pub(crate) fn text_field(
         .into_any_element()
 }
 
+/// [`text_field`] for a box held on a `TextField` (ADR-0063): the caret and selection where the
+/// model puts them, and the mouse's edits through the shared text box View, `on_edits` sending the
+/// box's focus first.
+pub(crate) fn editable_text_field(
+    id: &'static str,
+    label: AnyElement,
+    field: &TextFieldView,
+    on_edits: OnTextEdits,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .child(label)
+        .child(editable(
+            text_box(id, field.focused, cx),
+            id,
+            field,
+            on_edits,
+            cx,
+        ))
+        .into_any_element()
+}
+
 /// What a number field's clicks send: a click on its box, and on its up and down arrows.
 pub(crate) struct StepperClicks {
     pub on_click: dialog::OnClick,
@@ -107,6 +132,27 @@ pub(crate) fn stepper_field(
         on_up,
         on_down,
     } = clicks;
+    div()
+        .child(label)
+        .child(
+            text_box(id, focused, cx)
+                .flex()
+                .items_center()
+                .justify_between()
+                .on_click(move |_event, window, cx| on_click(window, cx))
+                .child(caret::field_text(value, placeholder, focused, cx))
+                .child(stepper_arrows(id, on_up, on_down, cx)),
+        )
+        .into_any_element()
+}
+
+/// A stepper's up and down arrows, stacked at its box's right edge, `<id>-up` and `<id>-down`.
+fn stepper_arrows(
+    id: &'static str,
+    on_up: dialog::OnClick,
+    on_down: dialog::OnClick,
+    cx: &App,
+) -> gpui::Div {
     let (muted, ink) = (color::muted(cx), color::foreground(cx));
     let arrow = |which: &'static str, icon: DesktopIcon, on_click: dialog::OnClick| {
         let arrow_id = format!("{id}-{which}");
@@ -128,24 +174,40 @@ pub(crate) fn stepper_field(
             .child(icon.icon().with_size(px(14.0)))
     };
     div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        // Into the box's padding, so the two arrows keep it a text box's height.
+        .my(px(-6.0))
+        .child(arrow("up", DesktopIcon::ChevronUp, on_up))
+        .child(arrow("down", DesktopIcon::ChevronDown, on_down))
+}
+
+/// [`stepper_field`] for a box held on a `TextField`: its text edits by the mouse as
+/// [`editable_text_field`]'s does, its arrows still step it.
+pub(crate) fn editable_stepper_field(
+    id: &'static str,
+    label: AnyElement,
+    field: &TextFieldView,
+    on_edits: OnTextEdits,
+    on_up: dialog::OnClick,
+    on_down: dialog::OnClick,
+    cx: &App,
+) -> AnyElement {
+    let frame = text_box(id, field.focused, cx)
+        .flex()
+        .items_center()
+        .justify_between();
+    let text = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .id(SharedString::from(format!("{id}-box")));
+    div()
         .child(label)
         .child(
-            text_box(id, focused, cx)
-                .flex()
-                .items_center()
-                .justify_between()
-                .on_click(move |_event, window, cx| on_click(window, cx))
-                .child(caret::field_text(value, placeholder, focused, cx))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_none()
-                        // Into the box's padding, so the two arrows keep it a text box's height.
-                        .my(px(-6.0))
-                        .child(arrow("up", DesktopIcon::ChevronUp, on_up))
-                        .child(arrow("down", DesktopIcon::ChevronDown, on_down)),
-                ),
+            frame
+                .child(editable(text, id, field, on_edits, cx))
+                .child(stepper_arrows(id, on_up, on_down, cx)),
         )
         .into_any_element()
 }

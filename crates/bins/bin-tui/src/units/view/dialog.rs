@@ -46,9 +46,9 @@ const LABEL_WIDTH: u16 = 18;
 const FOOTER_SEPARATOR: &str = " \u{b7} ";
 
 /// The open Units Dialog: its Presenter, and for the Price Source form the API key typed so far.
-/// The Price Source form's Presenter, the largest by far, is boxed so every Dialog isn't its size.
+/// The two form Presenters, the largest by far, are boxed so every Dialog isn't their size.
 pub enum Dialog {
-    UnitForm(UnitFormPresenter),
+    UnitForm(Box<UnitFormPresenter>),
     DeleteUnit(DeleteUnitPresenter),
     SetBaseUnit(SetBaseUnitPresenter),
     SetPrice(SetPricePresenter),
@@ -94,8 +94,10 @@ impl Dialog {
         // The TUI's footer reads its own hints from the keymap, so the Presenters' stay empty.
         let keys = DialogKeys::default();
         Some(match which {
-            Which::AddUnit => Self::UnitForm(UnitFormPresenter::add(ports, keys)),
-            Which::EditUnit(id) => Self::UnitForm(UnitFormPresenter::edit(ports, id, keys)?),
+            Which::AddUnit => Self::UnitForm(Box::new(UnitFormPresenter::add(ports, keys))),
+            Which::EditUnit(id) => {
+                Self::UnitForm(Box::new(UnitFormPresenter::edit(ports, id, keys)?))
+            }
             Which::DeleteUnit(id) => Self::DeleteUnit(DeleteUnitPresenter::new(ports, id, keys)?),
             Which::SetBaseUnit => Self::SetBaseUnit(SetBaseUnitPresenter::new(ports, keys)),
             Which::SetPrice(id) => {

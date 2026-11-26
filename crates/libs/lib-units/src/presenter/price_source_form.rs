@@ -352,19 +352,19 @@ pub struct PriceSourceFormPresenter {
     ports: SharedPorts,
     keys: DialogKeys,
     mode: Mode,
-    name: String,
+    name: TextField,
     updates: Updates,
-    address: String,
-    request: String,
-    price_path: String,
-    headers: String,
+    address: TextField,
+    request: TextField,
+    price_path: TextField,
+    headers: TextField,
     auth: AuthChoice,
-    key_param: String,
-    history_request: String,
+    key_param: TextField,
+    history_request: TextField,
     shape: HistoryShape,
-    series_path: String,
-    date_path: String,
-    history_price_path: String,
+    series_path: TextField,
+    date_path: TextField,
+    history_price_path: TextField,
     /// Typed over any saved key, stored on Save only when not blank: a hidden field, so the View
     /// draws only its dots and a copy never reads it (ADR-0063).
     api_key: TextField,
@@ -381,7 +381,7 @@ pub struct PriceSourceFormPresenter {
     refusal: Option<String>,
     /// The test through the Client's fetching; `None` offers no test.
     test: Option<PriceSourceTest>,
-    symbol: String,
+    symbol: TextField,
     /// An edited Custom source as stored.
     opened: Option<Opened>,
 }
@@ -396,19 +396,19 @@ impl PriceSourceFormPresenter {
             ports,
             keys,
             mode: Mode::AddCustom,
-            name: String::new(),
+            name: TextField::single_line(""),
             updates: Updates::Daily,
-            address: String::new(),
-            request: String::new(),
-            price_path: String::new(),
-            headers: String::new(),
+            address: TextField::single_line(""),
+            request: TextField::single_line(""),
+            price_path: TextField::single_line(""),
+            headers: TextField::single_line(""),
             auth: AuthChoice::None,
-            key_param: String::new(),
-            history_request: String::new(),
+            key_param: TextField::single_line(""),
+            history_request: TextField::single_line(""),
             shape: HistoryShape::Points,
-            series_path: String::new(),
-            date_path: String::new(),
-            history_price_path: String::new(),
+            series_path: TextField::single_line(""),
+            date_path: TextField::single_line(""),
+            history_price_path: TextField::single_line(""),
             api_key: TextField::hidden(SecretString::default()),
             saved_key: KeyState::NotSet,
             remove_key: false,
@@ -417,7 +417,7 @@ impl PriceSourceFormPresenter {
             focused: PriceSourceField::Name,
             refusal: None,
             test: None,
-            symbol: String::new(),
+            symbol: TextField::single_line(""),
             opened: None,
         }
     }
@@ -438,7 +438,7 @@ impl PriceSourceFormPresenter {
         let ports = ports.borrow();
         let catalogue = ports.source_catalogue();
         let source = catalogue.source(id)?;
-        form.name = source.name.to_string();
+        form.name.set_text(source.name.to_string());
         form.updates = source.updates;
         form.saved_key = ports.keys().key_state(id);
         match source.origin {
@@ -447,23 +447,24 @@ impl PriceSourceFormPresenter {
             SourceOrigin::Custom(custom) => {
                 let endpoint = &custom.endpoint;
                 form.mode = Mode::EditCustom(id);
-                form.address = endpoint.address.to_string();
-                form.request = endpoint.request.to_string();
-                form.price_path = endpoint.price_path.to_string();
-                form.headers = headers_text(&endpoint.headers);
+                form.address.set_text(endpoint.address.to_string());
+                form.request.set_text(endpoint.request.to_string());
+                form.price_path.set_text(endpoint.price_path.to_string());
+                form.headers.set_text(headers_text(&endpoint.headers));
                 if let PriceSourceAuth::ApiKey {
                     placement, name, ..
                 } = &endpoint.auth
                 {
                     form.auth = AuthChoice::ApiKey;
-                    form.key_param = name.to_string();
+                    form.key_param.set_text(name.to_string());
                     form.placement = *placement;
                 }
                 if let Some(history) = endpoint.history.as_deref() {
-                    form.history_request = history.request.to_string();
-                    form.series_path = history.series_path.to_string();
-                    form.date_path = history.date_path.to_string();
-                    form.history_price_path = history.price_path.to_string();
+                    form.history_request.set_text(history.request.to_string());
+                    form.series_path.set_text(history.series_path.to_string());
+                    form.date_path.set_text(history.date_path.to_string());
+                    form.history_price_path
+                        .set_text(history.price_path.to_string());
                     // A Custom source never holds the columns shape, which the form doesn't offer.
                     form.shape = match history.shape {
                         SeriesShape::Keyed => HistoryShape::Keyed,
@@ -495,8 +496,8 @@ impl Presenter for PriceSourceFormPresenter {
     }
 
     fn view_model(&self) -> PriceSourceFormViewModel {
-        let text = |label, text: &str, placeholder, field| {
-            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
+        let text = |label, text: &TextField, placeholder, field| {
+            text.view(label, placeholder, self.focused == field)
         };
         let (title, submit) = match self.mode {
             Mode::AddCustom => (
@@ -504,7 +505,7 @@ impl Presenter for PriceSourceFormPresenter {
                 msg::units_price_source_add_submit(),
             ),
             Mode::EditCustom(_) | Mode::EditBuiltIn(_) => (
-                msg::units_price_source_edit_title(&self.name),
+                msg::units_price_source_edit_title(self.name.text()),
                 msg::units_price_source_edit_submit(),
             ),
         };
@@ -685,7 +686,7 @@ impl PriceSourceFormPresenter {
             PriceSourceFormEvent::Input(input) => self.input(input, router),
             PriceSourceFormEvent::Text(field, text) => {
                 if let Some(slot) = self.text_mut(field) {
-                    *slot = text;
+                    slot.set_text(text);
                 }
             }
             PriceSourceFormEvent::ApiKey(key) => {
@@ -724,12 +725,15 @@ impl PriceSourceFormPresenter {
             (DialogInput::NextField, _) => self.cycle_focus(false),
             (DialogInput::PreviousField, _) => self.cycle_focus(true),
             (DialogInput::Select, PriceSourceField::RemoveKey) => self.remove_key(),
-            (
-                DialogInput::Select
-                | DialogInput::Char(' ')
-                | DialogInput::Text(TextEdit::Insert(' ') | TextEdit::Reveal),
-                PriceSourceField::ShowKey,
-            ) => self.api_key.edit(TextEdit::Reveal),
+            (input, PriceSourceField::ShowKey)
+                if input == DialogInput::Select
+                    || matches!(
+                        input.text_edit(),
+                        Some(TextEdit::Insert(' ') | TextEdit::Reveal)
+                    ) =>
+            {
+                self.api_key.edit(TextEdit::Reveal);
+            }
             (DialogInput::Select, PriceSourceField::Symbol | PriceSourceField::Test) => {
                 self.run_test();
             }
@@ -742,20 +746,14 @@ impl PriceSourceFormPresenter {
                     self.edit_key(edit, router);
                 }
             }
-            // A control swallows typing, so it never reaches a text field. The fields still held
-            // as a `String` take typing and Backspace alone until they move onto a `TextField`
-            // (#1486).
-            (DialogInput::Char(ch) | DialogInput::Text(TextEdit::Insert(ch)), field) => {
-                if let Some(text) = self.text_mut(field) {
-                    text.push(ch);
+            // A control swallows typing, so it never reaches a text field.
+            (input, field) => {
+                if let Some(edit) = input.text_edit()
+                    && let Some(text) = self.text_mut(field)
+                {
+                    text.edit(edit);
                 }
             }
-            (DialogInput::Backspace | DialogInput::Text(TextEdit::Backspace), field) => {
-                if let Some(text) = self.text_mut(field) {
-                    text.pop();
-                }
-            }
-            _ => {}
         }
     }
 
@@ -967,7 +965,7 @@ impl PriceSourceFormPresenter {
         }
     }
 
-    fn text_mut(&mut self, field: PriceSourceField) -> Option<&mut String> {
+    fn text_mut(&mut self, field: PriceSourceField) -> Option<&mut TextField> {
         if !self.shows(field) {
             return None;
         }
@@ -999,7 +997,7 @@ impl PriceSourceFormPresenter {
     /// The History section's first field left blank that its request needs: the Close path, and
     /// on a list of points the Date path. `None` with no history request, or none missing.
     fn history_needs(&self) -> Option<PriceSourceField> {
-        let blank = |text: &String| text.trim().is_empty();
+        let blank = |text: &TextField| text.text().trim().is_empty();
         if blank(&self.history_request) {
             return None;
         }
@@ -1013,7 +1011,7 @@ impl PriceSourceFormPresenter {
     /// Headers well formed, any history request's paths, and with API key authentication the Key
     /// parameter and, on a new source on a Ledger this device can write keys to, the key itself.
     fn is_valid(&self) -> bool {
-        let filled = |text: &String| !text.trim().is_empty();
+        let filled = |text: &TextField| !text.text().trim().is_empty();
         if !filled(&self.name) {
             return false;
         }
@@ -1037,7 +1035,7 @@ impl PriceSourceFormPresenter {
     /// fix: its Address, Request and Price path, the Key parameter with API key authentication,
     /// well formed Headers and any history request's paths.
     fn endpoint_problem(&self) -> Option<TestOff> {
-        let blank = |text: &String| text.trim().is_empty();
+        let blank = |text: &TextField| text.text().trim().is_empty();
         let mut needed = vec![
             (PriceSourceField::Address, &self.address),
             (PriceSourceField::Request, &self.request),
@@ -1049,7 +1047,7 @@ impl PriceSourceFormPresenter {
         if let Some((field, _)) = needed.into_iter().find(|(_, text)| blank(text)) {
             return Some(TestOff::NeedsField(field));
         }
-        if parse_headers(&self.headers).is_none() {
+        if parse_headers(self.headers.text()).is_none() {
             return Some(TestOff::FixField(PriceSourceField::Headers));
         }
         self.history_needs().map(TestOff::NeedsField)
@@ -1059,7 +1057,7 @@ impl PriceSourceFormPresenter {
     /// source as opened.
     fn snapshot(&self) -> Opened {
         Opened {
-            name: self.name.clone(),
+            name: self.name.text().to_string(),
             updates: self.updates,
             endpoint: self.endpoint(),
         }
@@ -1067,7 +1065,7 @@ impl PriceSourceFormPresenter {
 
     /// The endpoint the fields describe. The API key is not part of it.
     fn endpoint(&self) -> Endpoint {
-        let trimmed = |text: &String| text.trim().to_string().into();
+        let trimmed = |text: &TextField| text.text().trim().to_string().into();
         Endpoint {
             address: trimmed(&self.address),
             request: trimmed(&self.request),
@@ -1081,7 +1079,9 @@ impl PriceSourceFormPresenter {
                 },
             },
             // Saving checks they parse first.
-            headers: parse_headers(&self.headers).unwrap_or_default().into(),
+            headers: parse_headers(self.headers.text())
+                .unwrap_or_default()
+                .into(),
             batch: None,
             history: self.history_endpoint().map(HistoryRef::from),
         }
@@ -1089,12 +1089,12 @@ impl PriceSourceFormPresenter {
 
     /// The history request the History section describes, `None` while its request is blank.
     fn history_endpoint(&self) -> Option<HistoryEndpoint> {
-        let request = self.history_request.trim();
+        let request = self.history_request.text().trim();
         (!request.is_empty()).then(|| HistoryEndpoint {
             request: request.to_string().into(),
-            series_path: self.series_path.trim().to_string().into(),
-            date_path: self.date_path.trim().to_string().into(),
-            price_path: self.history_price_path.trim().to_string().into(),
+            series_path: self.series_path.text().trim().to_string().into(),
+            date_path: self.date_path.text().trim().to_string().into(),
+            price_path: self.history_price_path.text().trim().to_string().into(),
             shape: match self.shape {
                 HistoryShape::Points => SeriesShape::Points,
                 HistoryShape::Keyed => SeriesShape::Keyed,
@@ -1159,7 +1159,7 @@ impl PriceSourceFormPresenter {
             return Readiness::Off(TestOff::Testing);
         }
         let ports = self.ports.borrow();
-        let blank = |text: &String| text.trim().is_empty();
+        let blank = |text: &TextField| text.text().trim().is_empty();
         let (source, endpoint, symbol, quote) = match self.mode {
             Mode::EditBuiltIn(id) => {
                 let Some(built_in) = crate::built_in(id) else {
@@ -1189,7 +1189,7 @@ impl PriceSourceFormPresenter {
                 (
                     source,
                     self.endpoint(),
-                    self.symbol.trim().to_string(),
+                    self.symbol.text().trim().to_string(),
                     ports.base_unit().base_unit(),
                 )
             }
@@ -1228,9 +1228,9 @@ impl PriceSourceFormPresenter {
 
     /// The name a failure's detail gives the source: its Name, or its Address while that is blank.
     fn source_name(&self) -> String {
-        let name = self.name.trim();
+        let name = self.name.text().trim();
         if name.is_empty() {
-            self.address.trim().to_string()
+            self.address.text().trim().to_string()
         } else {
             name.to_string()
         }
@@ -1305,7 +1305,7 @@ impl PriceSourceFormPresenter {
                 ready_help()
             }
             Readiness::Off(TestOff::NoUnits) => {
-                msg::units_price_source_test_no_units(self.name.trim())
+                msg::units_price_source_test_no_units(self.name.text().trim())
             }
             Readiness::Off(TestOff::NeedsField(field)) => {
                 msg::units_price_source_test_needs_field(&label(*field))
@@ -1329,9 +1329,8 @@ impl PriceSourceFormPresenter {
             enabled: matches!(readiness, Readiness::Ready(_)),
             focused: self.focused == PriceSourceField::Test,
             symbol: self.is_custom().then(|| {
-                TextFieldView::new(
+                self.symbol.view(
                     msg::units_price_source_field_symbol(),
-                    self.symbol.clone(),
                     msg::units_price_source_symbol_placeholder(),
                     self.focused == PriceSourceField::Symbol,
                 )
@@ -1348,7 +1347,7 @@ impl PriceSourceFormPresenter {
         if !self.is_valid() {
             return;
         }
-        let name = self.name.trim().to_string();
+        let name = self.name.text().trim().to_string();
         let change = self.key_change();
         let saved = {
             let mut ports = self.ports.borrow_mut();
@@ -2277,19 +2276,34 @@ mod tests {
     }
 
     #[test]
-    fn a_text_edit_in_a_field_still_typed_as_a_string_is_ignored() {
+    fn a_paste_replaces_the_selection_in_every_text_field_and_drops_a_trailing_newline() {
         let (_, mut form) = coingecko_key_focused();
         send(
             &mut form,
             vec![
                 PriceSourceFormEvent::Focus(PriceSourceField::Name),
                 edit(TextEdit::SelectAll),
-                edit(TextEdit::Paste("Gecko".into())),
-                PriceSourceFormEvent::Input(DialogInput::Text(TextEdit::Insert('!'))),
+                edit(TextEdit::Paste("Gecko\n".into())),
+                edit(TextEdit::Insert('!')),
             ],
         );
+        let name = form.view_model().name;
+        assert_eq!(name.text, "Gecko!");
+        assert_eq!(name.caret, 6);
 
-        assert_eq!(form.view_model().name.text, "CoinGecko!");
+        let (_, shared) = sample();
+        let mut custom = PriceSourceFormPresenter::add(shared, DialogKeys::default());
+        send(
+            &mut custom,
+            vec![
+                PriceSourceFormEvent::Focus(PriceSourceField::PricePath),
+                edit(TextEdit::Paste("/data/close".into())),
+                edit(TextEdit::WordLeft { extend: true }),
+                edit(TextEdit::Paste("price ".into())),
+            ],
+        );
+        let endpoint = custom.view_model().endpoint.expect("a Custom form");
+        assert_eq!(endpoint.price_path.text, "/data/price", "close replaced");
     }
 
     /// CoinGecko's Edit form over a saved key, so Remove key shows, its key field focused.
@@ -2573,6 +2587,31 @@ mod tests {
 
         fn test_view(form: &PriceSourceFormPresenter) -> TestView {
             form.view_model().test.expect("the form tests")
+        }
+
+        #[test]
+        fn a_pasted_symbol_reaches_the_test_and_replaces_its_selection() {
+            let on = prices();
+            let mut form = on.add();
+            send(&mut form, filled());
+            send(
+                &mut form,
+                vec![
+                    PriceSourceFormEvent::Focus(PriceSourceField::Symbol),
+                    edit(TextEdit::Paste(" VAS.AX\n".into())),
+                    edit(TextEdit::Left { extend: true }),
+                    edit(TextEdit::Left { extend: true }),
+                    edit(TextEdit::Paste("US".into())),
+                ],
+            );
+
+            let symbol = test_view(&form).symbol.expect("a Custom form's symbol");
+            assert_eq!(symbol.text, "VAS.US");
+            assert_eq!(symbol.caret, 6);
+            assert!(
+                test_view(&form).enabled,
+                "the pasted symbol is ready to test"
+            );
         }
 
         #[test]

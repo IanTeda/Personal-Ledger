@@ -2,15 +2,14 @@
 //! which fall back to Manual entry, and the source's name typed back before the confirm enables.
 //! The Presenter reads every key.
 
-use std::rc::Rc;
-
-use gpui::{AnyElement, App, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_shell::Hint;
 use lib_units::presenter::{DeletePriceSourcePresenter, DeletePriceSourceViewModel};
+use lib_viper::view::TextFieldView;
 
 use super::refusal;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
-use crate::{dialog, form::fields::text_field};
+use crate::{dialog, form::fields::editable_text_field};
 
 /// The open Dialog's clicks.
 type Clicks = ModuleDialogClicks<DeletePriceSourcePresenter>;
@@ -40,6 +39,11 @@ impl DialogView for DeletePriceSourcePresenter {
     fn hints(view: &DeletePriceSourceViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The typed-back name, the only field, always focused.
+    fn text_field(view: &DeletePriceSourceViewModel) -> Option<TextFieldView> {
+        Some(view.confirm.clone())
+    }
 }
 
 fn render(view: &DeletePriceSourceViewModel, actions: &Clicks, cx: &App) -> AnyElement {
@@ -56,13 +60,11 @@ fn render(view: &DeletePriceSourceViewModel, actions: &Clicks, cx: &App) -> AnyE
             .into_any_element()
     }));
     fields.push(
-        text_field(
+        editable_text_field(
             "delete-price-source-confirm-input",
             view.confirm.label.clone(),
-            &view.confirm.text,
-            &view.confirm.placeholder,
-            view.confirm.focused,
-            Rc::new(|_window: &mut Window, _cx: &mut App| {}),
+            &view.confirm,
+            actions.text_edits(None),
             cx,
         )
         .into_any_element(),

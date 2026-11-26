@@ -4,6 +4,7 @@
 use lib_core::PriceSourceId;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::{UnitsOutcome, linked_codes};
@@ -42,7 +43,7 @@ pub struct DeletePriceSourcePresenter {
     name: String,
     /// The Units it prices, copied when the Dialog opens.
     codes: Vec<String>,
-    confirm_text: String,
+    confirm: TextField,
     refusal: Option<String>,
 }
 
@@ -62,7 +63,7 @@ impl DeletePriceSourcePresenter {
             id,
             name,
             codes,
-            confirm_text: String::new(),
+            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -75,15 +76,15 @@ impl Presenter for DeletePriceSourcePresenter {
 
     fn handle(&mut self, event: DeletePriceSourceEvent, router: &mut Self::Router<'_>) {
         match event {
-            DeletePriceSourceEvent::Input(input) => match input {
-                DialogInput::Select | DialogInput::Submit => self.save(router),
-                DialogInput::Char(ch) => self.confirm_text.push(ch),
-                DialogInput::Backspace => {
-                    self.confirm_text.pop();
+            DeletePriceSourceEvent::Input(DialogInput::Select | DialogInput::Submit) => {
+                self.save(router);
+            }
+            DeletePriceSourceEvent::Input(input) => {
+                if let Some(edit) = input.text_edit() {
+                    self.confirm.edit(edit);
                 }
-                _ => {}
-            },
-            DeletePriceSourceEvent::ConfirmText(text) => self.confirm_text = text,
+            }
+            DeletePriceSourceEvent::ConfirmText(text) => self.confirm.set_text(text),
             DeletePriceSourceEvent::Confirm => self.save(router),
             DeletePriceSourceEvent::Cancel => router.close(None),
         }
@@ -95,7 +96,7 @@ impl Presenter for DeletePriceSourcePresenter {
             frame: DialogFrame {
                 title: msg::units_price_source_delete_title(&self.name),
                 submit: msg::units_price_source_delete_submit(),
-                can_confirm: self.confirm_text == self.name,
+                can_confirm: self.confirms(),
                 destructive: true,
                 hints: vec![super::cancel_hint()],
             },
@@ -103,9 +104,8 @@ impl Presenter for DeletePriceSourcePresenter {
             warning: msg::units_price_source_delete_warning(units),
             fallback: (!self.codes.is_empty())
                 .then(|| msg::units_price_source_delete_fallback(units, &self.codes.join(", "))),
-            confirm: TextFieldView::new(
+            confirm: self.confirm.view(
                 msg::units_price_source_delete_confirm_label(&self.name),
-                self.confirm_text.clone(),
                 self.name.clone(),
                 true,
             ),
@@ -130,14 +130,18 @@ impl DialogPresenter for DeletePriceSourcePresenter {
     }
 
     fn can_confirm(&self) -> bool {
-        self.confirm_text == self.name
+        self.confirms()
     }
 }
 
 impl DeletePriceSourcePresenter {
-    /// The typed name must match exactly, case and all, as Delete unit's code does.
+    /// The typed or pasted name must match exactly, case and all, as Delete unit's code does.
+    fn confirms(&self) -> bool {
+        self.confirm.text() == self.name
+    }
+
     fn save(&mut self, router: &mut dyn DialogRouter<UnitsOutcome>) {
-        if self.confirm_text != self.name {
+        if !self.confirms() {
             return;
         }
         let deleted = {
@@ -181,6 +185,7 @@ mod tests {
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::interactor::AddPriceSource;
     use crate::{COINGECKO, MANUAL_ENTRY, Updates};
+    use lib_viper::text_field::TextEdit;
 
     fn send(
         dialog: &mut DeletePriceSourcePresenter,
@@ -313,5 +318,48 @@ mod tests {
                 moved: 0,
             }))]
         );
+    }
+
+    #[test]
+    fn a_pasted_name_turns_delete_on_and_a_near_miss_or_a_replaced_selection_does_not() {
+        let (ports, shared) = sample();
+        let source = AddPriceSource {
+            name: "Broker".into(),
+            endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
+            updates: Updates::Daily,
+        }
+        .run(&mut ports.borrow_mut().price_sources);
+        let mut dialog =
+            DeletePriceSourcePresenter::new(shared, source.id, DialogKeys::default()).unwrap();
+        let text = |edit| DeletePriceSourceEvent::Input(DialogInput::Text(edit));
+
+        send(&mut dialog, vec![text(TextEdit::Paste("broker\n".into()))]);
+        assert_eq!(dialog.view_model().confirm.text, "broker");
+        assert!(!dialog.can_confirm(), "capitals count");
+
+        send(
+            &mut dialog,
+            vec![
+                text(TextEdit::SelectAll),
+                text(TextEdit::Paste(" Broker ".into())),
+            ],
+        );
+        let view = dialog.view_model();
+        assert_eq!(
+            view.confirm.text, "Broker",
+            "the paste replaced the selection"
+        );
+        assert_eq!(view.confirm.caret, 6);
+        assert!(dialog.can_confirm());
+
+        send(
+            &mut dialog,
+            vec![
+                text(TextEdit::Left { extend: true }),
+                text(TextEdit::Insert('x')),
+            ],
+        );
+        assert_eq!(dialog.view_model().confirm.text, "Brokex");
+        assert!(!dialog.can_confirm());
     }
 }

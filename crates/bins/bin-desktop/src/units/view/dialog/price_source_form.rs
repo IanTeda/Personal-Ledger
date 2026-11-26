@@ -40,7 +40,7 @@ use crate::form::text_box::editable;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
-    form::fields::{field_label, segmented_labelled, text_field},
+    form::fields::{editable_text_field, field_label, segmented_labelled},
     theme::color,
 };
 
@@ -105,13 +105,17 @@ impl DialogView for PriceSourceFormPresenter {
         view.hints.clone()
     }
 
-    /// The API key box, the one field held on a `TextField` so far, while it is focused and
+    /// The focused text field, every one held on a `TextField`: the API key only while it is
     /// writable here.
     fn text_field(view: &PriceSourceFormViewModel) -> Option<TextFieldView> {
-        view.api_key
-            .as_ref()
-            .filter(|key| key.enabled && key.field.focused)
-            .map(|key| key.field.clone())
+        if view.focused == PriceSourceField::ApiKey {
+            return view
+                .api_key
+                .as_ref()
+                .filter(|key| key.enabled && key.field.focused)
+                .map(|key| key.field.clone());
+        }
+        view.text_field(view.focused).cloned()
     }
 }
 
@@ -190,8 +194,8 @@ fn text_box(
         .into_any_element()
 }
 
-/// The box itself, under [`text_box`]'s label: a click focuses it. The fields still held as a
-/// `String` take no caret from the mouse until they move onto a `TextField` (#1486).
+/// The box itself, under [`text_box`]'s label, on the shared text box View: a press focuses it
+/// and places the caret or selects.
 fn input_box(
     id: &'static str,
     field: &TextFieldView,
@@ -200,11 +204,8 @@ fn input_box(
     actions: &Clicks,
     cx: &App,
 ) -> Stateful<gpui::Div> {
-    let on_click = actions.send(PriceSourceFormEvent::Focus(which));
-    box_frame(id, field, mono, cx)
-        .cursor_pointer()
-        .on_click(move |_event, window, cx| on_click(window, cx))
-        .child(caret::field_text_at(field, cx))
+    let on_edits = actions.text_edits(Some(PriceSourceFormEvent::Focus(which)));
+    editable(box_frame(id, field, mono, cx), id, field, on_edits, cx)
 }
 
 /// The API key box beside its eye, on the shared text box View: a press focuses it and places
@@ -215,15 +216,7 @@ fn key_input_box(api_key: &ApiKeyView, actions: &Clicks, cx: &App) -> Stateful<g
     if !api_key.enabled {
         return frame.child(caret::field_text_at(&api_key.field, cx));
     }
-    let on_edits = actions.choose(|edits: Vec<TextEdit>| {
-        std::iter::once(PriceSourceFormEvent::Focus(PriceSourceField::ApiKey))
-            .chain(
-                edits
-                    .into_iter()
-                    .map(|edit| PriceSourceFormEvent::Input(DialogInput::Text(edit))),
-            )
-            .collect()
-    });
+    let on_edits = actions.text_edits(Some(PriceSourceFormEvent::Focus(PriceSourceField::ApiKey)));
     editable(frame, ID, &api_key.field, on_edits, cx)
 }
 
@@ -389,13 +382,11 @@ fn render_built_in(
 ) -> AnyElement {
     let mut fields = vec![
         div()
-            .child(text_field(
+            .child(editable_text_field(
                 "edit-built-in-source-name",
                 view.name.label.clone(),
-                &view.name.text,
-                &view.name.placeholder,
-                view.name.focused,
-                actions.send(PriceSourceFormEvent::Focus(PriceSourceField::Name)),
+                &view.name,
+                actions.text_edits(Some(PriceSourceFormEvent::Focus(PriceSourceField::Name))),
                 cx,
             ))
             .child(help(view.name_help.clone(), cx))

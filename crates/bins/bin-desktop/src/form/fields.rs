@@ -6,8 +6,10 @@
 use std::rc::Rc;
 
 use gpui::{App, SharedString, Window, div, prelude::*, px};
+use lib_viper::view::TextFieldView;
 
 use super::caret;
+use super::text_box::{OnTextEdits, editable};
 use crate::{dialog, theme::color};
 
 /// A segmented control row's own click handler, generic over which enum it selects.
@@ -57,6 +59,34 @@ pub(crate) fn text_field(
             .on_click(move |_event, window, cx| on_click(window, cx))
             .child(caret::field_text(value, placeholder, focused, cx)),
     )
+}
+
+/// [`text_field`] for a box held on a `TextField` (ADR-0063): the caret and selection where the
+/// model puts them, and the mouse's edits through the shared text box View, `on_edits` sending the
+/// box's focus first.
+pub(crate) fn editable_text_field(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    field: &TextFieldView,
+    on_edits: OnTextEdits,
+    cx: &App,
+) -> impl IntoElement {
+    let frame = div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .w_full()
+        .py(px(8.0))
+        .px(px(10.0))
+        .border_1()
+        .border_color(if field.focused {
+            color::accent(cx)
+        } else {
+            color::border(cx)
+        })
+        .text_size(px(13.0));
+    div()
+        .child(field_label(label))
+        .child(editable(frame, id, field, on_edits, cx))
 }
 
 /// `.seg`/`.seg-opt`: a bordered, radius-0 pill row, each option separated by a 1px rule, the

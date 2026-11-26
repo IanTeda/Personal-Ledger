@@ -22,11 +22,12 @@ use lib_core::{InstitutionId, UnitId};
 use lib_units::presenter::{
     DeleteUnitEvent as UnitsDeleteEvent, DeleteUnitPresenter as UnitsDeletePresenter,
     DeleteUnitViewModel as UnitsDeleteViewModel, UnitChange, UnitsOutcome, active_unit_choices,
-    confirms_delete, delete_refusal, dialog_legend,
+    confirms_delete, delete_refusal, dialog_legend, upper_case,
 };
 use lib_units::{SharedPorts, UnitUse};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{Choice, Hint, SelectList, SelectMove, SelectView, count};
 
 use crate::error::Error;
@@ -107,7 +108,7 @@ struct Deleting {
     deletion: SharedUnitDeletion,
     id: UnitId,
     code: String,
-    confirm_text: String,
+    confirm: TextField,
     /// The active Units that could take over as base, labelled; empty unless the Unit was the base
     /// when the Dialog opened.
     candidates: Vec<Choice<UnitId>>,
@@ -187,7 +188,7 @@ impl DeleteUnitPresenter {
                 deletion,
                 id,
                 code,
-                confirm_text: String::new(),
+                confirm: TextField::single_line(""),
                 new_base: candidates.first().map(|choice| choice.value),
                 candidates,
                 named,
@@ -267,7 +268,7 @@ impl DialogPresenter for DeleteUnitPresenter {
     fn can_confirm(&self) -> bool {
         match &self.mode {
             Mode::Deactivate(dialog) => dialog.can_confirm(),
-            Mode::Delete(dialog) => confirms_delete(&dialog.confirm_text, &dialog.code),
+            Mode::Delete(dialog) => confirms_delete(dialog.confirm.text(), &dialog.code),
         }
     }
 
@@ -295,7 +296,7 @@ impl Deleting {
     ) -> Option<UnitsDeletePresenter> {
         match event {
             DeleteUnitEvent::Input(input) => return self.input(input, router),
-            DeleteUnitEvent::ConfirmText(text) => self.confirm_text = text.to_uppercase(),
+            DeleteUnitEvent::ConfirmText(text) => self.confirm.set_text(text.to_uppercase()),
             DeleteUnitEvent::NewBase(id) => {
                 self.list.close();
                 if self.candidates.iter().any(|choice| choice.value == id) {
@@ -343,12 +344,12 @@ impl Deleting {
             DialogInput::Select | DialogInput::SelectNext | DialogInput::SelectPrevious => {
                 self.select_input(input);
             }
-            // The code is upper case, so the confirmation types as it reads.
-            DialogInput::Char(ch) => self.confirm_text.extend(ch.to_uppercase()),
-            DialogInput::Backspace => {
-                self.confirm_text.pop();
+            // The code is upper case, so the confirmation types and pastes as it reads.
+            input => {
+                if let Some(edit) = input.text_edit() {
+                    self.confirm.edit(upper_case(edit));
+                }
             }
-            DialogInput::Left | DialogInput::Right | DialogInput::Text(_) => {}
         }
         None
     }
@@ -413,7 +414,7 @@ impl Deleting {
         let code = self.code.as_str();
         let unit = UnitsDeleteViewModel::deleting(
             code,
-            &self.confirm_text,
+            &self.confirm,
             &self.candidates,
             self.new_base,
             self.refusal.clone(),
@@ -447,7 +448,7 @@ impl Deleting {
         &mut self,
         router: &mut dyn DialogRouter<UnitsOutcome>,
     ) -> Option<UnitsDeletePresenter> {
-        if !confirms_delete(&self.confirm_text, &self.code) {
+        if !confirms_delete(self.confirm.text(), &self.code) {
             return None;
         }
         // The usage is copied out before the write: a Client may share one store between `ports`
@@ -498,6 +499,8 @@ mod tests {
     use lib_institutions::InstitutionRepository as _;
     use lib_units::UnitRepository as _;
     use lib_units::fake::{InMemoryPorts, RecordingRouter, RouterCall};
+
+    use lib_viper::text_field::TextEdit;
 
     use super::*;
     use crate::fake::InMemoryUnitDeletion;
@@ -851,6 +854,37 @@ mod tests {
         input(&mut dialog, &[DialogInput::Select]);
 
         dialog.closed_deleting("BTC");
+    }
+
+    #[test]
+    fn a_pasted_code_turns_delete_on_and_a_near_miss_or_replaced_selection_does_not() {
+        let mut dialog = Dialog::open(BTC);
+        let text = |edit| DialogInput::Text(edit);
+        let confirm = |dialog: &Dialog| dialog.view().unit.confirm.expect("deleting");
+
+        input(&mut dialog, &[text(TextEdit::Paste("bt\n".into()))]);
+        assert_eq!(confirm(&dialog).text, "BT");
+        assert!(!dialog.view().unit.frame.can_confirm, "a near miss");
+
+        input(
+            &mut dialog,
+            &[
+                text(TextEdit::SelectAll),
+                text(TextEdit::Paste(" btc ".into())),
+            ],
+        );
+        assert_eq!(confirm(&dialog).text, "BTC", "upper case, as typing is");
+        assert!(dialog.view().unit.frame.can_confirm);
+
+        input(
+            &mut dialog,
+            &[
+                text(TextEdit::Left { extend: true }),
+                text(TextEdit::Insert('x')),
+            ],
+        );
+        assert_eq!(confirm(&dialog).text, "BTX", "the selection replaced");
+        assert!(!dialog.view().unit.frame.can_confirm);
     }
 
     #[test]

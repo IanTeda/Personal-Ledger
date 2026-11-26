@@ -11,6 +11,7 @@ use lib_locale::format::{
 };
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView};
 
 use super::{UnitsOutcome, cycle};
@@ -72,8 +73,8 @@ pub struct SetPricePresenter {
     /// The quote Unit's code and Precision, read when the Dialog opens; `None` when it is gone,
     /// which leaves the close as typed.
     quote: Option<(String, Precision)>,
-    week: String,
-    close: String,
+    week: TextField,
+    close: TextField,
     focused: SetPriceField,
     refusal: Option<String>,
 }
@@ -103,8 +104,8 @@ impl SetPricePresenter {
             id,
             code,
             quote,
-            week: format_date_input(today, None),
-            close: String::new(),
+            week: TextField::single_line(format_date_input(today, None)),
+            close: TextField::single_line(""),
             focused: SetPriceField::Close,
             refusal: None,
         })
@@ -124,14 +125,14 @@ impl Presenter for SetPricePresenter {
                     self.focused = cycle(&SetPriceField::ORDER, self.focused, backward, |_| true);
                 }
                 DialogInput::Select | DialogInput::Submit => self.save(router),
-                DialogInput::Char(ch) => self.focused_text().push(ch),
-                DialogInput::Backspace => {
-                    self.focused_text().pop();
+                input => {
+                    if let Some(edit) = input.text_edit() {
+                        self.focused_text().edit(edit);
+                    }
                 }
-                _ => {}
             },
-            SetPriceEvent::Week(text) => self.week = text,
-            SetPriceEvent::Close(text) => self.close = text,
+            SetPriceEvent::Week(text) => self.week.set_text(text),
+            SetPriceEvent::Close(text) => self.close.set_text(text),
             SetPriceEvent::NextField | SetPriceEvent::PrevField => {
                 let backward = event == SetPriceEvent::PrevField;
                 self.focused = cycle(&SetPriceField::ORDER, self.focused, backward, |_| true);
@@ -143,8 +144,8 @@ impl Presenter for SetPricePresenter {
     }
 
     fn view_model(&self) -> SetPriceViewModel {
-        let text = |label, text: &str, placeholder, field| {
-            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
+        let text = |label, text: &TextField, placeholder, field| {
+            text.view(label, placeholder, self.focused == field)
         };
         let week_help = match self.day() {
             Ok(day) => msg::units_set_price_week_of(&format_date(WeeklyPrice::week_of(day), None)),
@@ -210,7 +211,7 @@ impl DialogPresenter for SetPricePresenter {
 }
 
 impl SetPricePresenter {
-    fn focused_text(&mut self) -> &mut String {
+    fn focused_text(&mut self) -> &mut TextField {
         match self.focused {
             SetPriceField::Week => &mut self.week,
             SetPriceField::Close => &mut self.close,
@@ -227,13 +228,13 @@ impl SetPricePresenter {
 
     /// The typed day, or why it can't be read; the view model turns the error into its Message.
     fn day(&self) -> Result<NaiveDate, DateInputError> {
-        parse_date_with(&self.week, self.clock.today(), &Self::date_options())
+        parse_date_with(self.week.text(), self.clock.today(), &Self::date_options())
     }
 
     /// The typed close, padded to the quote Unit's Precision; never rounded, so places finer than
     /// it are kept as typed. `None` until it is a positive amount.
     fn price(&self) -> Option<Money> {
-        let mut close = parse_positive_amount(&self.close)?;
+        let mut close = parse_positive_amount(self.close.text())?;
         if let Some((_, precision)) = &self.quote
             && close.0.fractional_digit_count() < i64::from(precision.get())
         {
@@ -288,6 +289,7 @@ mod tests {
     use super::*;
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::protocols::UnitRepository as _;
+    use lib_viper::text_field::TextEdit;
 
     fn send(dialog: &mut SetPricePresenter, events: Vec<SetPriceEvent>) -> Vec<RouterCall> {
         let mut router = RecordingRouter::default();
@@ -529,5 +531,41 @@ mod tests {
             calls.as_slice(),
             [RouterCall::CloseDialog(Some(_))]
         ));
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_edit_the_focused_field_through_text_edits() {
+        let (_, shared) = sample();
+        let mut dialog = vas(shared);
+        let text = |edit| SetPriceEvent::Input(DialogInput::Text(edit));
+
+        send(
+            &mut dialog,
+            vec![text(TextEdit::Paste(" 12.50\t\n".into()))],
+        );
+        assert_eq!(dialog.view_model().close.text, "12.50");
+
+        send(
+            &mut dialog,
+            vec![
+                text(TextEdit::WordLeft { extend: true }),
+                text(TextEdit::Paste("9.75".into())),
+            ],
+        );
+        let close = dialog.view_model().close;
+        assert_eq!(close.text, "9.75", "12.50 is one word, replaced");
+        assert_eq!(close.caret, 4);
+
+        send(
+            &mut dialog,
+            vec![
+                SetPriceEvent::Focus(SetPriceField::Week),
+                text(TextEdit::SelectAll),
+                text(TextEdit::Paste("2026-10-28".into())),
+            ],
+        );
+        let view = dialog.view_model();
+        assert_eq!(view.week.text, "2026-10-28");
+        assert_eq!(view.close.text, "9.75", "the other field is untouched");
     }
 }

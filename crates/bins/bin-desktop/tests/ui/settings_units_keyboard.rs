@@ -2907,13 +2907,12 @@ fn left_right_and_shift_left_move_the_caret_and_select_among_the_dots(app: &mut 
 fn ctrl_v_with_no_text_field_focused_does_what_it_did(app: &mut TestAppContext) {
     let mut ui = on_coingeckos_key(app);
     seed_clipboard(&mut ui, "pasted");
-    ui.press("shift-tab shift-tab");
-    assert_eq!(ui.dialog_value("field").as_deref(), Some("Name"));
+    ui.press("shift-tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Updates"));
 
-    ui.press("ctrl-v ctrl-a ctrl-c");
+    ui.press("ctrl-v ctrl-a ctrl-c left");
     assert_eq!(ui.dialog_value("name").as_deref(), Some("CoinGecko"));
     assert_eq!(clipboard(&mut ui).as_deref(), Some("pasted"));
-    ui.press("tab ctrl-v left");
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Updates"));
     assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
 }
@@ -2953,4 +2952,96 @@ fn space_on_the_eye_shows_the_typed_key_to_copy_and_tab_away_hides_it(app: &mut 
         ui.dialog_value("api_key").as_deref(),
         Some(dots(6).as_str())
     );
+}
+
+#[gpui::test]
+fn a_pasted_code_types_upper_case_and_precision_drops_what_isnt_a_digit(app: &mut TestAppContext) {
+    let mut ui = on_units(app);
+    ui.press("n");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Code"));
+    seed_clipboard(&mut ui, " eth\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("code").as_deref(), Some("ETH"));
+
+    ui.press("tab tab");
+    seed_clipboard(&mut ui, "Ether");
+    ui.press("ctrl-v shift-left shift-left");
+    seed_clipboard(&mut ui, "ereum");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Ethereum"));
+
+    ui.press("tab ctrl-a");
+    seed_clipboard(&mut ui, "12a");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("precision").as_deref(), Some("12"));
+    assert_eq!(ui.dialog(), Some("AddUnit"), "a paste never submits");
+}
+
+#[gpui::test]
+fn a_pasted_code_turns_delete_unit_on_and_a_near_miss_does_not(app: &mut TestAppContext) {
+    let mut ui = on_units_unused(app);
+    ui.press("j d");
+    assert_eq!(ui.dialog(), Some("DeleteUnit"));
+    seed_clipboard(&mut ui, "btx");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("confirm").as_deref(), Some("BTX"));
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("false"));
+
+    ui.press("ctrl-a");
+    seed_clipboard(&mut ui, "btc");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("confirm").as_deref(), Some("BTC"));
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(ui.unit_codes(), ["AUD", "VAS"]);
+}
+
+#[gpui::test]
+fn a_pasted_name_turns_delete_price_source_on_capitals_included(app: &mut TestAppContext) {
+    let mut ui = on_units(app);
+    ui.press("tab n");
+    type_word(&mut ui, "Broker");
+    ui.press("tab tab");
+    type_word(&mut ui, "h");
+    ui.press("tab");
+    type_word(&mut ui, "r");
+    ui.press("tab");
+    type_word(&mut ui, "p");
+    ui.press("enter");
+    ui.press("G");
+    for _ in 0..5 {
+        if selected(&mut ui) == "Broker" {
+            break;
+        }
+        ui.press("k");
+    }
+    ui.press("d");
+    assert_eq!(ui.dialog(), Some("DeletePriceSource"));
+
+    seed_clipboard(&mut ui, "broker");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("confirm").as_deref(), Some("broker"));
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("false"));
+    ui.press("ctrl-a");
+    seed_clipboard(&mut ui, "Broker\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    assert_ne!(selected(&mut ui), "Broker");
+}
+
+#[gpui::test]
+fn a_paste_into_a_custom_sources_address_draws_with_the_caret_after_it(app: &mut TestAppContext) {
+    let mut ui = on_units(app);
+    ui.press("tab n tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Address"));
+    seed_clipboard(&mut ui, "https://example.com\n");
+    ui.press("ctrl-v");
+    assert_eq!(
+        ui.dialog_value("address").as_deref(),
+        Some("https://example.com")
+    );
+    assert!(ui.is_drawn("price-source-address-text"));
 }

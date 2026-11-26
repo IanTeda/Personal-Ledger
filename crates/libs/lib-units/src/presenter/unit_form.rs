@@ -10,11 +10,12 @@ use lib_core::{PriceSourceId, UnitId, UnitKind};
 use lib_locale::Label as _;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
 
-use super::{UnitChange, UnitsOutcome, cycle, unique_label, uses_text};
+use super::{UnitChange, UnitsOutcome, cycle, unique_label, upper_case, uses_text};
 use crate::interactor::{AddUnit, EditUnit};
 use crate::protocols::SharedPorts;
 use crate::{Error, MANUAL_ENTRY, Precision, PrecisionStep, PriceLink, UnitUse, msg};
@@ -124,15 +125,15 @@ pub struct UnitFormPresenter {
     keys: DialogKeys,
     /// The Unit an Edit rewrites; `None` for Add.
     editing: Option<UnitId>,
-    code: String,
-    name: String,
+    code: TextField,
+    name: TextField,
     kind: UnitKind,
-    /// The Precision as typed, so a half-typed one shows as it is.
-    precision: String,
+    /// The Precision as typed, so a half-typed one shows as it is: digits only.
+    precision: TextField,
     /// Whether a person has typed a Precision, which stops Add following Type.
     precision_typed: bool,
     source: PriceSourceId,
-    symbol: String,
+    symbol: TextField,
     quote: Option<UnitId>,
     focused: UnitField,
     /// The focused select's list; only one is ever open.
@@ -166,12 +167,12 @@ impl UnitFormPresenter {
             .then_some(unit.link.quote);
         form.quote = quote.or_else(|| form.base());
         form.editing = Some(id);
-        form.code = unit.code;
-        form.name = unit.name;
+        form.code.set_text(unit.code);
+        form.name.set_text(unit.name);
         form.kind = unit.kind;
-        form.precision = unit.precision.to_string();
+        form.precision.set_text(unit.precision.to_string());
         form.source = unit.link.source_id;
-        form.symbol = unit.link.symbol;
+        form.symbol.set_text(unit.link.symbol);
         form.usage = Some(form.ports.borrow().usage().unit_usage(id));
         Some(form)
     }
@@ -224,13 +225,14 @@ impl UnitFormPresenter {
             ports,
             keys,
             editing: None,
-            code: String::new(),
-            name: String::new(),
+            code: TextField::single_line(""),
+            name: TextField::single_line(""),
             kind: UnitKind::default(),
-            precision: Precision::of_kind(UnitKind::default()).to_string(),
+            precision: TextField::single_line(Precision::of_kind(UnitKind::default()).to_string())
+                .accepting(|ch| ch.is_ascii_digit()),
             precision_typed: false,
             source: MANUAL_ENTRY,
-            symbol: String::new(),
+            symbol: TextField::single_line(""),
             quote: None,
             focused: UnitField::default(),
             list: SelectList::default(),
@@ -276,11 +278,11 @@ impl Presenter for UnitFormPresenter {
             UnitFormEvent::Input(input) => self.input(input, router),
             UnitFormEvent::ToggleList(field) => self.toggle_list(field),
             UnitFormEvent::CloseList => {}
-            UnitFormEvent::Code(text) => self.code = text.to_uppercase(),
-            UnitFormEvent::Name(text) => self.name = text,
-            UnitFormEvent::Symbol(text) => self.symbol = text,
+            UnitFormEvent::Code(text) => self.code.set_text(text.to_uppercase()),
+            UnitFormEvent::Name(text) => self.name.set_text(text),
+            UnitFormEvent::Symbol(text) => self.symbol.set_text(text),
             UnitFormEvent::Precision(text) => {
-                self.precision = text;
+                self.precision.set_text(text);
                 self.precision_typed = true;
             }
             UnitFormEvent::StepPrecision(step) => {
@@ -307,12 +309,15 @@ impl Presenter for UnitFormPresenter {
     }
 
     fn view_model(&self) -> UnitFormViewModel {
-        let text = |label, text: &str, placeholder, field| {
-            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
+        let text = |label, text: &TextField, placeholder, field| {
+            text.view(label, placeholder, self.focused == field)
         };
         let fetching = !self.is_manual();
         let (title, submit) = match self.editing {
-            Some(_) => (msg::units_edit_title(&self.code), msg::units_edit_submit()),
+            Some(_) => (
+                msg::units_edit_title(self.code.text()),
+                msg::units_edit_submit(),
+            ),
             None => (msg::units_add_title(), msg::units_add_submit()),
         };
         UnitFormViewModel {
@@ -458,30 +463,26 @@ impl UnitFormPresenter {
             DialogInput::SelectNext if self.focused == UnitField::Precision => {
                 self.step_precision(PrecisionStep::Down);
             }
-            DialogInput::Char(ch) => {
+            input => {
+                let Some(edit) = input.text_edit() else {
+                    return;
+                };
                 // A Unit's code is upper case, so the Code field shows what will be saved.
-                let upper = self.focused == UnitField::Code;
+                let edit = if self.focused == UnitField::Code {
+                    upper_case(edit)
+                } else {
+                    edit
+                };
                 if let Some(text) = self.text_mut() {
-                    if upper {
-                        text.extend(ch.to_uppercase());
-                    } else {
-                        text.push(ch);
-                    }
+                    text.edit(edit);
                 }
                 self.typed();
             }
-            DialogInput::Backspace => {
-                if let Some(text) = self.text_mut() {
-                    text.pop();
-                }
-                self.typed();
-            }
-            _ => {}
         }
     }
 
     /// The focused text field's text.
-    fn text_mut(&mut self) -> Option<&mut String> {
+    fn text_mut(&mut self) -> Option<&mut TextField> {
         match self.focused {
             UnitField::Code => Some(&mut self.code),
             UnitField::Name => Some(&mut self.name),
@@ -501,8 +502,8 @@ impl UnitFormPresenter {
     /// Steps the Precision a place, from the Type's when what is typed is no number. A stepped
     /// Precision is a chosen one, so Add stops following Type, as it does for a typed one.
     fn step_precision(&mut self, step: PrecisionStep) {
-        self.precision =
-            Precision::step(&self.precision, step, Precision::of_kind(self.kind)).to_string();
+        let stepped = Precision::step(self.precision.text(), step, Precision::of_kind(self.kind));
+        self.precision.set_text(stepped.to_string());
         self.precision_typed = true;
     }
 
@@ -536,7 +537,8 @@ impl UnitFormPresenter {
     fn pick_kind(&mut self, kind: UnitKind) {
         self.kind = kind;
         if self.editing.is_none() && !self.precision_typed {
-            self.precision = Precision::of_kind(kind).to_string();
+            self.precision
+                .set_text(Precision::of_kind(kind).to_string());
         }
         self.sync_source();
     }
@@ -619,9 +621,9 @@ impl UnitFormPresenter {
     /// Code, Name and a Precision in range are required, and a source that fetches needs a Unit to
     /// quote in. Type always has a value, so it never blocks.
     fn is_valid(&self) -> bool {
-        !self.code.trim().is_empty()
-            && !self.name.trim().is_empty()
-            && Precision::parse(&self.precision).is_some()
+        !self.code.text().trim().is_empty()
+            && !self.name.text().trim().is_empty()
+            && Precision::parse(self.precision.text()).is_some()
             && (self.is_manual() || self.quote.is_some())
     }
 
@@ -634,20 +636,21 @@ impl UnitFormPresenter {
         } else {
             PriceLink {
                 source_id: self.source,
-                symbol: self.symbol.trim().to_string(),
+                symbol: self.symbol.text().trim().to_string(),
                 quote,
             }
         }
     }
 
     fn save(&mut self, router: &mut dyn DialogRouter<UnitsOutcome>) {
-        let Some(precision) = Precision::parse(&self.precision).filter(|_| self.is_valid()) else {
+        let Some(precision) = Precision::parse(self.precision.text()).filter(|_| self.is_valid())
+        else {
             return;
         };
         let id = self.editing.unwrap_or_else(UnitId::new);
         let (code, name, kind, link) = (
-            self.code.clone(),
-            self.name.clone(),
+            self.code.text().to_string(),
+            self.name.text().to_string(),
             self.kind,
             self.link(id),
         );
@@ -722,6 +725,7 @@ mod tests {
     use super::*;
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::{COINGECKO, FRANKFURTER, YAHOO_FINANCE};
+    use lib_viper::text_field::TextEdit;
 
     fn send(form: &mut UnitFormPresenter, events: Vec<UnitFormEvent>) -> Vec<RouterCall> {
         let mut router = RecordingRouter::default();
@@ -1253,5 +1257,49 @@ mod tests {
         let view = form.view_model();
         assert!(!view.list.is_open());
         assert_ne!(view.kind.chosen, before);
+    }
+
+    #[test]
+    fn precision_takes_only_digits_from_a_paste_and_typing() {
+        let (_, ports) = sample();
+        let mut form = UnitFormPresenter::add(ports, DialogKeys::default());
+        let text = |edit| UnitFormEvent::Input(DialogInput::Text(edit));
+        send(
+            &mut form,
+            vec![
+                UnitFormEvent::Focus(UnitField::Precision),
+                text(TextEdit::SelectAll),
+                text(TextEdit::Paste("12a".into())),
+                text(TextEdit::Insert('x')),
+            ],
+        );
+
+        assert_eq!(form.view_model().precision.text, "12");
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_reach_each_text_field_the_code_upper_case() {
+        let (_, ports) = sample();
+        let mut form = UnitFormPresenter::add(ports, DialogKeys::default());
+        let text = |edit| UnitFormEvent::Input(DialogInput::Text(edit));
+        send(
+            &mut form,
+            vec![
+                text(TextEdit::Paste(" vas.ax\n".into())),
+                text(TextEdit::Left { extend: true }),
+                text(TextEdit::Left { extend: true }),
+                text(TextEdit::Paste("us".into())),
+                UnitFormEvent::Focus(UnitField::Name),
+                text(TextEdit::Paste("Vanguard Aus".into())),
+                text(TextEdit::WordLeft { extend: true }),
+                text(TextEdit::Insert('A')),
+            ],
+        );
+
+        let view = form.view_model();
+        assert_eq!(view.code.text, "VAS.US", "pasted upper case, AX replaced");
+        assert_eq!(view.code.caret, 6);
+        assert_eq!(view.name.text, "Vanguard A");
+        assert_eq!(view.name.caret, 10);
     }
 }

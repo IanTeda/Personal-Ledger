@@ -262,3 +262,28 @@ fn a_failed_daily_request_says_why_in_place_with_no_toast(app: &mut TestAppConte
     let toasts = ui.toasts();
     assert!(toasts.visible.is_empty() && toasts.history.is_empty());
 }
+
+#[gpui::test]
+fn a_pasted_close_is_drawn_in_set_price_and_sets_the_price(app: &mut TestAppContext) {
+    let mut ui = on_btc(app);
+    ui.press("j enter p");
+    assert_eq!(ui.dialog(), Some("SetPrice"));
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Close"));
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(" 42.50\n".to_string()));
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("close").as_deref(), Some("42.50"));
+    assert!(ui.is_drawn("set-price-close-text"));
+    assert_eq!(
+        ui.dialog(),
+        Some("SetPrice"),
+        "a pasted newline never submits"
+    );
+
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    let prices = ui
+        .settings::<Option<UnitPricesSnapshot>>()
+        .expect("the prices view stays open");
+    assert_eq!(prices.rows[0].close, "42.50");
+}

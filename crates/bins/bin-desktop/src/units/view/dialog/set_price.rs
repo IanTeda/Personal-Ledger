@@ -10,7 +10,7 @@ use super::{help, refusal};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
-    form::dialog_fields::{label, text_field},
+    form::dialog_fields::{editable_text_field, label},
 };
 
 /// The open Dialog's clicks.
@@ -40,17 +40,23 @@ impl DialogView for SetPricePresenter {
     fn hints(view: &SetPriceViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// Week or Close, whichever has focus: both are held on a `TextField`.
+    fn text_field(view: &SetPriceViewModel) -> Option<TextFieldView> {
+        [&view.week, &view.close]
+            .into_iter()
+            .find(|field| field.focused)
+            .cloned()
+    }
 }
 
 fn render(view: &SetPriceViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let text = |id: &'static str, field: &TextFieldView, which: SetPriceField| {
-        text_field(
+        editable_text_field(
             id,
             label(field.label.clone()),
-            &field.text,
-            &field.placeholder,
-            field.focused,
-            actions.send(SetPriceEvent::Focus(which)),
+            field,
+            actions.text_edits(Some(SetPriceEvent::Focus(which))),
             cx,
         )
     };
