@@ -689,7 +689,8 @@ impl PagePresenter for LedgerPresenter {
         }
         Some(match key {
             TextKey::Char(ch) if !ch.is_control() => LedgerEvent::Type(ch),
-            TextKey::Char(_) => return None,
+            // The editor still types into a `String` (#1486).
+            TextKey::Char(_) | TextKey::Text(_) => return None,
             TextKey::Backspace => LedgerEvent::Backspace,
             TextKey::Enter { .. } => LedgerEvent::Save(None),
             TextKey::Tab { shift } => {

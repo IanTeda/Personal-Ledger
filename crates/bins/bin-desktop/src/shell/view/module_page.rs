@@ -22,11 +22,13 @@ use gpui::{Render, Subscription, Window};
 use lib_database::Domain;
 use lib_viper::keymap::SEARCH;
 use lib_viper::presenter::{PageMode, PagePresenter, TextKey};
+use lib_viper::text_field::TextEdit;
 
 use super::page_clicks::{PageClicks, PresenterPage};
 use super::page_handle::PageKey;
 use super::statusline::PageStatus;
 use crate::announcer::{Announcer, LedgerChanged, notify_on};
+use crate::form::text_box::OnTextEdits;
 use crate::navigation::chord::chord;
 use crate::settings::SettingsPage;
 use crate::settings::pages::PageRowClicked;
@@ -477,6 +479,42 @@ impl<P: PageView> ModulePage<P> {
         true
     }
 
+    /// Edits to the focused text field ([`PagePresenter::text_field`]) as one input, after
+    /// `focus`, the event that focuses the field, so a press on an unfocused box focuses it and
+    /// places the caret together. Each edit is the Presenter's [`TextKey::Text`] event, read after
+    /// the one before it is handled; a page that takes no text edit sends nothing. Whether any
+    /// event was sent.
+    pub fn text_edits(
+        &mut self,
+        focus: Option<P::Event>,
+        edits: Vec<TextEdit>,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let focus = focus.filter(|event| self.presenter.takes(event));
+        if focus.is_none() && self.presenter.text_field().is_none() {
+            return false;
+        }
+        let (followed, sent) = crate::input::join_or_send(cx, |cx| {
+            let mut followed = Vec::new();
+            let mut sent = false;
+            if let Some(event) = focus {
+                followed.extend(self.handle(event, cx));
+                sent = true;
+            }
+            for edit in edits {
+                if let Some(event) = self.presenter.typed(TextKey::Text(edit)) {
+                    followed.extend(self.handle(event, cx));
+                    sent = true;
+                }
+            }
+            (followed, sent)
+        });
+        for event in followed {
+            cx.emit(event);
+        }
+        sent
+    }
+
     /// A printable key in Normal mode that no keymap took: the event
     /// [`PagePresenter::starts_typing`] starts an edit with, as one input. A modified chord types
     /// nothing, so is never offered.
@@ -550,7 +588,12 @@ impl<P: PageView> ModulePage<P> {
     /// Presenter entered or left and follows the handle in the widget state, then redraws. Inside
     /// an input already, as [`Self::send`] or a Dialog's confirm. Returns what
     /// [`PageView::after`] asks of the Shell, for the caller to tell it.
+    ///
+    /// On Linux and FreeBSD a handle that leaves the focused text field with a new, non-empty
+    /// selection writes it to the primary selection, as the Dialog host does.
     fn handle(&mut self, event: P::Event, cx: &mut Context<'_, Self>) -> Option<ViewEvent> {
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let field = self.presenter.text_field();
         let mode = self.presenter.mode();
         let before = self.presenter.before(&event, &self.widgets);
         let Self {
@@ -567,6 +610,12 @@ impl<P: PageView> ModulePage<P> {
             });
         }
         let followed = self.presenter.after(before, &self.setup, &mut self.widgets);
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        crate::form::text_box::write_primary(
+            field.as_ref(),
+            self.presenter.text_field().as_ref(),
+            cx,
+        );
         cx.notify();
         followed
     }
@@ -621,6 +670,19 @@ impl<P: PageView> Render for ModulePage<P> {
             widgets: &mut self.widgets,
         };
         P::render(&view, page, window, cx)
+    }
+}
+
+impl<P: PageView> PageClicks<ModulePage<P>> {
+    /// A text box's mouse edits (ADR-0063), sent as one input after `focus`, the event that
+    /// focuses the box: [`ModulePage::text_edits`]. The page twin of the Dialog's `text_edits`.
+    pub fn text_edits(&self, focus: Option<P::Event>) -> OnTextEdits {
+        let page = self.page();
+        std::rc::Rc::new(move |edits, _window, cx| {
+            let focus = focus.clone();
+            // A page that has gone takes no click.
+            let _ = page.update(cx, |page, cx| page.text_edits(focus, edits, cx));
+        })
     }
 }
 

@@ -159,6 +159,95 @@ fn slash_searches_the_library(app: &mut TestAppContext) {
     assert_eq!(ui.documents().library_rows, all);
 }
 
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
+
+#[gpui::test]
+fn a_paste_into_the_search_draws_the_query_and_narrows_the_list(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    let all = ui.documents().library_rows;
+    seed_clipboard(&mut ui, "amex");
+
+    ui.press("/ ctrl-v");
+
+    let pasted = ui.documents();
+    assert_eq!(pasted.query, "amex");
+    assert_eq!(pasted.query_caret, 4);
+    assert!(
+        pasted.library_rows < all,
+        "the paste narrows as typing does"
+    );
+    ui.press("enter");
+    assert_eq!(
+        ui.documents().query,
+        "amex",
+        "`enter` keeps the pasted query"
+    );
+    ui.press("escape");
+    assert_eq!(ui.documents().query, "");
+}
+
+#[gpui::test]
+fn the_arrows_move_the_caret_inside_the_search(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+
+    ui.press("/ a m e x left left");
+    assert_eq!(ui.documents().query_caret, 2);
+    ui.press("z");
+    assert_eq!(ui.documents().query, "amzex", "typing goes in at the caret");
+    ui.press("right shift-left");
+    let selected = ui.documents();
+    assert_eq!(selected.query_caret, 3);
+    assert_eq!(selected.query_selection, Some(3..4));
+}
+
+#[gpui::test]
+fn select_all_then_a_paste_replaces_the_search(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    seed_clipboard(&mut ui, "passport");
+
+    ui.press("/ a m e x ctrl-a ctrl-v");
+
+    let replaced = ui.documents();
+    assert_eq!(replaced.query, "passport");
+    assert_eq!(replaced.library_rows, 1);
+    assert_eq!(mode(&mut ui), InputMode::Search);
+}
+
+#[gpui::test]
+fn a_copy_and_cut_of_the_search_selection_reach_the_clipboard(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    seed_clipboard(&mut ui, "before");
+
+    ui.press("/ a m e x ctrl-c");
+    let clipboard = |ui: &mut Harness<'_>| ui.cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(
+        clipboard(&mut ui).as_deref(),
+        Some("before"),
+        "nothing selected copies nothing"
+    );
+
+    ui.press("shift-left shift-left ctrl-x");
+    assert_eq!(clipboard(&mut ui).as_deref(), Some("ex"));
+    assert_eq!(ui.documents().query, "am");
+}
+
+#[gpui::test]
+fn clipboard_chords_outside_the_search_do_nothing_on_the_page(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    seed_clipboard(&mut ui, "amex");
+    let before = ui.documents();
+
+    ui.press("ctrl-v ctrl-a");
+
+    assert_eq!(mode(&mut ui), InputMode::Normal);
+    let after = ui.documents();
+    assert_eq!(after.query, "");
+    assert_eq!(after.library_rows, before.library_rows);
+}
+
 #[gpui::test]
 fn esc_in_search_clears_the_query(app: &mut TestAppContext) {
     let mut ui = on_documents(app);

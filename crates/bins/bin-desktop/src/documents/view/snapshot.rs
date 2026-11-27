@@ -22,6 +22,10 @@ pub struct DocumentsSnapshot {
     pub sort: &'static str,
     pub index_focused: bool,
     pub query: String,
+    /// The Search box's caret and selection, byte offsets into the query; `None` with nothing
+    /// selected.
+    pub query_caret: usize,
+    pub query_selection: Option<std::ops::Range<usize>>,
     /// The file name of the Document the selection is on.
     pub selected_file: Option<String>,
     /// How many Links the selected Document has.
@@ -64,12 +68,15 @@ impl DocumentsPage {
         let presenter = self.presenter();
         let (mode, scope, sort) = presenter.persisted();
         let selected = presenter.selected_document();
+        let library_query = self.view_model().library.map(|library| library.query);
         DocumentsSnapshot {
             mode: mode.id(),
             scope: scope.id(),
             sort: sort.id(),
             index_focused: presenter.focus() == DocumentsFocus::Index,
             query: presenter.query().to_string(),
+            query_caret: library_query.as_ref().map_or(0, |query| query.caret),
+            query_selection: library_query.as_ref().and_then(|query| query.selection()),
             selected_file: selected.as_ref().map(Document::file_name),
             selected_links: selected.as_ref().map_or(0, |document| document.links.len()),
             selected_chips: presenter.selected_chips(),

@@ -20,7 +20,8 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::display::PageDisplay;
 use lib_viper::keymap::{EDIT, KeyBound, Keymap, MOVE_DOWN, MOVE_UP, SEARCH, SELECT};
 use lib_viper::presenter::{PageMode, PagePresenter, Presenter, TextKey};
-use lib_viper::view::{Hint, count};
+use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::view::{Hint, TextFieldView, count};
 
 use super::inbox::{self, InboxDetailView, InboxRowView};
 use super::library::{self, DetailView, Lookups, RailRow, RowView, link_name, size_text};
@@ -110,6 +111,9 @@ pub enum DocumentsPageEvent {
     StartSearch,
     SearchType(char),
     SearchBackspace,
+    /// An edit to the Search's query: a paste, a cut, select all, the caret and word keys, the
+    /// mouse.
+    SearchEdit(TextEdit),
     /// `enter` in the Search: the text kept, back to the rows.
     KeepSearch,
     /// `esc`: the Search, then a kept Search's text, then the list back to the index.
@@ -195,7 +199,8 @@ impl PageLabels {
 /// The Library's list and detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryViewModel {
-    pub query: String,
+    /// The Search box, with its caret and selection; its placeholder shows while it is empty.
+    pub query: TextFieldView,
     pub searching: bool,
     pub sort: LibrarySort,
     /// "12 of 140 · 3 to review".
@@ -279,7 +284,8 @@ pub struct DocumentsPagePresenter {
     mode: DocumentsMode,
     scope: LibraryScope,
     sort: LibrarySort,
-    query: String,
+    /// The Search's query, refusing control characters, so a paste narrows as typing does.
+    query: TextField,
     searching: bool,
     focus: DocumentsFocus,
     /// The Library's selected row and the Inbox's focused one, each a position in its rows,
@@ -314,7 +320,7 @@ impl DocumentsPagePresenter {
             mode: DocumentsMode::default(),
             scope: LibraryScope::default(),
             sort: LibrarySort::default(),
-            query: String::new(),
+            query: TextField::single_line("").accepting(|c| !c.is_control()),
             searching: false,
             focus: DocumentsFocus::default(),
             selected: 0,
@@ -348,7 +354,7 @@ impl DocumentsPagePresenter {
     }
 
     pub fn query(&self) -> &str {
-        &self.query
+        self.query.text()
     }
 
     /// The day the page is worked out on.
@@ -464,7 +470,7 @@ impl DocumentsPagePresenter {
             types,
             documents,
             self.scope(),
-            &self.query,
+            self.query.text(),
             self.sort,
             self.clock.today(),
             self.fy_start(),
@@ -538,12 +544,34 @@ impl DocumentsPagePresenter {
         }
     }
 
+    /// An edit to the query while the Search is open; a change puts the selection back on the
+    /// first row, as typing does.
+    fn edit_search(&mut self, edit: TextEdit) {
+        if !self.searching {
+            return;
+        }
+        let before = self.query.text().to_owned();
+        self.query.edit(edit);
+        if self.query.text() != before {
+            self.selected = 0;
+        }
+    }
+
+    /// The Search box as drawn, focused while the Search is open.
+    fn search_field(&self) -> TextFieldView {
+        self.query.view(
+            lib_locale::msg::hint_search(),
+            msg::documents_search_placeholder(),
+            self.searching,
+        )
+    }
+
     /// `esc`, innermost first: the Search (its text cleared), then a kept Search's text, then
     /// the list back to the index.
     fn back(&mut self) {
         if self.searching || !self.query.is_empty() {
             self.searching = false;
-            self.query.clear();
+            self.query.set_text("");
             self.selected = 0;
         } else if self.focus == DocumentsFocus::List {
             self.focus = DocumentsFocus::Index;
@@ -562,7 +590,7 @@ impl DocumentsPagePresenter {
         }
         self.set_mode(DocumentsMode::Library);
         self.focus = DocumentsFocus::List;
-        self.query.clear();
+        self.query.set_text("");
         self.searching = false;
         self.selected = self
             .library_rows(&types, &documents)
@@ -1069,18 +1097,9 @@ impl Presenter for DocumentsPagePresenter {
                     self.searching = true;
                 }
             }
-            DocumentsPageEvent::SearchType(ch) => {
-                if self.searching {
-                    self.query.push(ch);
-                    self.selected = 0;
-                }
-            }
-            DocumentsPageEvent::SearchBackspace => {
-                if self.searching {
-                    self.query.pop();
-                    self.selected = 0;
-                }
-            }
+            DocumentsPageEvent::SearchType(ch) => self.edit_search(TextEdit::Insert(ch)),
+            DocumentsPageEvent::SearchBackspace => self.edit_search(TextEdit::Backspace),
+            DocumentsPageEvent::SearchEdit(edit) => self.edit_search(edit),
             DocumentsPageEvent::KeepSearch => self.searching = false,
             DocumentsPageEvent::Back => self.back(),
             DocumentsPageEvent::Drop(paths) => self.drop_files(paths, router),
@@ -1110,9 +1129,9 @@ impl Presenter for DocumentsPagePresenter {
         let library = (self.mode == DocumentsMode::Library).then(|| {
             let rows = self.library_rows(&types, &documents);
             let selected = self.selected.min(rows.len().saturating_sub(1));
-            let searched = !self.query.trim().is_empty();
+            let searched = !self.query.text().trim().is_empty();
             LibraryViewModel {
-                query: self.query.clone(),
+                query: self.search_field(),
                 searching: self.searching,
                 sort: self.sort,
                 count_line: msg::documents_count_line(
@@ -1271,6 +1290,7 @@ impl PagePresenter for DocumentsPagePresenter {
             TextKey::Char(ch) if !ch.is_control() => Some(DocumentsPageEvent::SearchType(ch)),
             TextKey::Backspace => Some(DocumentsPageEvent::SearchBackspace),
             TextKey::Enter { .. } => Some(DocumentsPageEvent::KeepSearch),
+            TextKey::Text(edit) => Some(DocumentsPageEvent::SearchEdit(edit)),
             TextKey::Char(_) | TextKey::Tab { .. } => None,
         }
     }
@@ -1278,6 +1298,11 @@ impl PagePresenter for DocumentsPagePresenter {
     /// The Library's Search is the page's Search mode.
     fn mode(&self) -> Option<PageMode> {
         self.searching.then_some(PageMode::Search)
+    }
+
+    /// The Search box while the Search is open.
+    fn text_field(&self) -> Option<TextFieldView> {
+        self.searching.then(|| self.search_field())
     }
 }
 
@@ -1584,6 +1609,56 @@ mod tests {
         page.send(DocumentsPageEvent::ShowInbox);
         page.send(DocumentsPageEvent::StartSearch);
         assert!(!page.presenter.searching(), "the Inbox has no Search");
+    }
+
+    #[test]
+    fn a_paste_narrows_the_search_drops_control_characters_and_replaces_a_selection() {
+        use lib_viper::text_field::TextEdit;
+
+        let mut page = page();
+        let all = page.library().rows.len();
+        assert_eq!(
+            page.presenter.text_field(),
+            None,
+            "no field is focused until the Search opens"
+        );
+        let edit = |page: &Page, edit| {
+            page.presenter
+                .typed(TextKey::Text(edit))
+                .expect("the Search takes a text edit")
+        };
+
+        page.send(DocumentsPageEvent::StartSearch);
+        let paste = edit(&page, TextEdit::Paste("pass\u{7}port".into()));
+        page.send(paste);
+        assert_eq!(page.presenter.query(), "passport", "the bell is dropped");
+        assert_eq!(
+            page.library().rows.len(),
+            1,
+            "the paste narrows as typing does"
+        );
+        let field = page.presenter.text_field().expect("the Search is focused");
+        assert_eq!(field.text, "passport");
+        assert_eq!(field.caret, "passport".len());
+
+        let all_text = edit(&page, TextEdit::SelectAll);
+        page.send(all_text);
+        let replace = edit(&page, TextEdit::Paste("zzzqx".into()));
+        page.send(replace);
+        assert_eq!(
+            page.presenter.query(),
+            "zzzqx",
+            "the paste replaced the selection"
+        );
+        assert!(page.library().rows.is_empty());
+
+        page.send(DocumentsPageEvent::Back);
+        assert_eq!(page.presenter.query(), "");
+        assert_eq!(page.library().rows.len(), all);
+        assert_eq!(
+            page.presenter.typed(TextKey::Text(TextEdit::SelectAll)),
+            None
+        );
     }
 
     #[test]

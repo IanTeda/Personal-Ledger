@@ -480,7 +480,8 @@ impl PagePresenter for TransactionsPagePresenter {
             return match key {
                 TextKey::Char(ch) => Some(TransactionsPageEvent::Filter(FilterEvent::Type(ch))),
                 TextKey::Backspace => Some(TransactionsPageEvent::Filter(FilterEvent::Backspace)),
-                TextKey::Enter { .. } | TextKey::Tab { .. } => None,
+                // The popover's fields still type into a `String` (#1486).
+                TextKey::Enter { .. } | TextKey::Tab { .. } | TextKey::Text(_) => None,
             };
         }
         if !self.searching {
@@ -490,7 +491,7 @@ impl PagePresenter for TransactionsPagePresenter {
             TextKey::Char(ch) if !ch.is_control() => Some(TransactionsPageEvent::SearchType(ch)),
             TextKey::Backspace => Some(TransactionsPageEvent::SearchBackspace),
             TextKey::Enter { .. } => Some(TransactionsPageEvent::KeepSearch),
-            TextKey::Char(_) | TextKey::Tab { .. } => None,
+            TextKey::Char(_) | TextKey::Tab { .. } | TextKey::Text(_) => None,
         }
     }
 

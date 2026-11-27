@@ -12,7 +12,7 @@
 use super::common;
 use bin_desktop::shell::router::{SettingsAccountsSnapshot, SettingsPayeesSnapshot};
 
-use bin_desktop::navigation::nav::Noun;
+use bin_desktop::navigation::nav::{InputMode, Noun};
 use common::Harness;
 use gpui::TestAppContext;
 use lib_documents::DocumentType;
@@ -548,4 +548,67 @@ fn a_drag_across_the_paths_selects_from_line_to_line(app: &mut TestAppContext) {
     ui.cx.run_until_parked();
     assert_eq!(ui.dialog_value("paths_selection").as_deref(), Some("5..24"));
     assert_eq!(ui.dialog_value("paths_caret").as_deref(), Some("24"));
+}
+
+/// The point just right of the boundary before character `index` of the Search's query, on its
+/// text's row: where a click puts the caret at `index`. The x is the query shaped at the box's
+/// 12.5px size, so it follows the window's text system rather than a hard-coded width.
+fn search_point(ui: &mut Harness<'_>, index: usize) -> gpui::Point<gpui::Pixels> {
+    let text = ui.bounds("documents-search-text");
+    let query = ui.documents().query;
+    let x = ui.cx.update(|window, _| {
+        let run = window.text_style().to_run(query.len());
+        window
+            .text_system()
+            .shape_line(query.clone().into(), gpui::px(12.5), &[run], None)
+            .x_for_index(index)
+    });
+    gpui::point(text.origin.x + x + gpui::px(1.0), text.center().y)
+}
+
+/// A left press at `position` and its release.
+fn press_at(ui: &mut Harness<'_>, position: gpui::Point<gpui::Pixels>) {
+    let none = gpui::Modifiers::none();
+    ui.cx
+        .simulate_mouse_down(position, gpui::MouseButton::Left, none);
+    ui.cx
+        .simulate_mouse_up(position, gpui::MouseButton::Left, none);
+    ui.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_click_in_the_search_box_opens_the_search_and_places_the_caret(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+
+    ui.click("documents-search");
+    assert_eq!(ui.read(|shell| shell.nav().mode()), InputMode::Search);
+    ui.press("a m e x");
+    assert_eq!(ui.documents().query_caret, 4);
+
+    let at = search_point(&mut ui, 2);
+    press_at(&mut ui, at);
+    let placed = ui.documents();
+    assert_eq!(placed.query_caret, 2);
+    assert_eq!(placed.query_selection, None);
+    ui.press("z");
+    assert_eq!(ui.documents().query, "amzex", "typing goes in at the click");
+}
+
+#[gpui::test]
+fn a_drag_in_the_search_box_selects_what_it_crosses(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    ui.click("documents-search");
+    ui.press("a m e x");
+
+    let (from, to) = (search_point(&mut ui, 1), search_point(&mut ui, 3));
+    let none = gpui::Modifiers::none();
+    ui.cx
+        .simulate_mouse_down(from, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_move(to, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_up(to, gpui::MouseButton::Left, none);
+    ui.cx.run_until_parked();
+
+    let dragged = ui.documents();
+    assert_eq!(dragged.query_selection, Some(1..3));
+    assert_eq!(dragged.query_caret, 3);
 }

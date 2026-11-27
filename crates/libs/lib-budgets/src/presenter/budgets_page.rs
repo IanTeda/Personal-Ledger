@@ -640,6 +640,8 @@ impl PagePresenter for BudgetsPagePresenter {
                 span: Span::Onward,
                 step: if shift { -1 } else { 1 },
             },
+            // The Plan cell still types into a `String` (#1486).
+            TextKey::Text(_) => return None,
         };
         Some(BudgetsPageEvent::Plan(event))
     }

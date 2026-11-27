@@ -27,7 +27,7 @@ use lib_documents::presenter::{
 };
 use lib_locale::format::upper;
 
-use crate::form::caret;
+use crate::form::text_box::editable;
 use crate::{
     dialog::OnClick,
     documents::{DocumentsMode, LibrarySort, RailEntry},
@@ -349,28 +349,20 @@ fn toolbar(
         .py(px(10.0))
         .border_b(px(1.0))
         .border_color(color::border(cx))
-        .child(search_box(view, clicks, library, cx))
+        .child(search_box(clicks, library, cx))
         .child(sort_control(view, clicks, library, cx))
 }
 
-/// The search input (30px, 12.5px): the placeholder, or the text so far with a caret and an accent
-/// border while search mode is active.
+/// The search input (30px, 12.5px): the placeholder, or the query with its caret and selection
+/// and an accent border while search mode is active. A press on it opens the Search and places
+/// the caret in one input (`form::text_box`).
 fn search_box(
-    view: &DocumentsPageViewModel,
     clicks: &PageClicks<DocumentsPage>,
     library: &LibraryViewModel,
     cx: &App,
 ) -> impl IntoElement {
-    let text = if library.query.is_empty() && !library.searching {
-        caret::with_caret(view.labels.search_placeholder.clone(), false, false, cx)
-            .text_color(color::faint_text(cx))
-    } else {
-        caret::with_caret(library.query.clone(), library.searching, false, cx)
-            .text_color(color::foreground(cx))
-    };
-    div()
+    let frame = div()
         .id("documents-search")
-        .cursor_pointer()
         .flex_1()
         .min_w(px(0.0))
         .flex()
@@ -384,8 +376,15 @@ fn search_box(
             color::border(cx)
         })
         .text_size(px(12.5))
-        .on_click(clicks.send(DocumentsPageEvent::StartSearch))
-        .child(text)
+        .debug_selector(|| "documents-search".to_string());
+    let focus = (!library.searching).then_some(DocumentsPageEvent::StartSearch);
+    editable(
+        frame,
+        "documents-search",
+        &library.query,
+        clicks.text_edits(focus),
+        cx,
+    )
 }
 
 fn sort_control(

@@ -302,3 +302,22 @@ fn middle_click(
 ) -> Stateful<Div> {
     frame
 }
+
+/// Writes `after`'s selected text to the primary selection when the input changed which text is
+/// selected: `None` for a hidden field or nothing selected, so neither writes.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub(crate) fn write_primary(
+    before: Option<&TextFieldView>,
+    after: Option<&TextFieldView>,
+    cx: &App,
+) {
+    let Some(text) = after.and_then(TextFieldView::selected_text) else {
+        return;
+    };
+    fn selected(field: Option<&TextFieldView>) -> Option<(&str, Range<usize>)> {
+        field.and_then(|field| Some((field.label.as_str(), field.selection()?)))
+    }
+    if selected(before) != selected(after) {
+        cx.write_to_primary(gpui::ClipboardItem::new_string(text.to_string()));
+    }
+}

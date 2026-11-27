@@ -57,6 +57,11 @@ impl<P: 'static> PageClicks<P> {
         }
     }
 
+    /// The page, for a click a page type builds beyond these (a text box's edits).
+    pub(crate) fn page(&self) -> WeakEntity<P> {
+        self.page.clone()
+    }
+
     /// A handler, for any gpui event `G`, that sends `event`.
     pub fn send<E, G>(&self, event: E) -> impl Fn(&G, &mut Window, &mut App) + 'static
     where

@@ -169,7 +169,13 @@ impl Root {
             dialog_chord(keystroke).and_then(|chord| self.presenter.dialog_keymap().event(&chord));
         input::send(cx, |cx| {
             if let Some(field) = dialog.text_field(cx)
-                && text_key(dialog, &field, command, keystroke, cx)
+                && text_key(
+                    &|edit, cx| dialog.edit(edit, cx),
+                    &field,
+                    command,
+                    keystroke,
+                    cx,
+                )
             {
                 return;
             }
@@ -202,9 +208,10 @@ impl Root {
 /// with no Presenter round trip, and a cut copies, then deletes. Copy and cut with nothing
 /// selected do nothing. A hidden field's view holds no text to copy, so a copy or cut of one
 /// sends the cut its field refuses, and the Presenter says why on the status line. Whether the
-/// field took the key; one it doesn't goes on as before.
+/// field took the key; one it doesn't goes on as before. A Dialog's field and a page mode's take
+/// their keys the one way, each edit sent to its own host.
 fn text_key(
-    dialog: &DialogHandle,
+    send: &dyn Fn(TextEdit, &mut App),
     field: &TextFieldView,
     command: Option<DialogCommand>,
     keystroke: &Keystroke,
@@ -216,13 +223,13 @@ fn text_key(
     if field.multi_line
         && let Some(edit) = line_edit(keystroke)
     {
-        dialog.edit(edit, cx);
+        send(edit, cx);
         return true;
     }
     match command {
         Some(DialogCommand::Paste) => {
             if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                dialog.edit(TextEdit::Paste(text), cx);
+                send(TextEdit::Paste(text), cx);
             }
         }
         Some(command @ (DialogCommand::Copy | DialogCommand::Cut)) => {
@@ -230,21 +237,21 @@ fn text_key(
                 return true;
             }
             if hidden {
-                dialog.edit(TextEdit::Cut, cx);
+                send(TextEdit::Cut, cx);
                 return true;
             }
             if let Some(text) = field.selected_text() {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
                 if command == DialogCommand::Cut {
-                    dialog.edit(TextEdit::Cut, cx);
+                    send(TextEdit::Cut, cx);
                 }
             }
         }
-        Some(DialogCommand::SelectAll) => dialog.edit(TextEdit::SelectAll, cx),
+        Some(DialogCommand::SelectAll) => send(TextEdit::SelectAll, cx),
         // A key the Dialog keymap binds to anything else is that command's, even a caret key.
         Some(command) if !(command.is_folder_step() || command.is_list_step()) => return false,
         _ => match caret_edit(keystroke) {
-            Some(edit) => dialog.edit(edit, cx),
+            Some(edit) => send(edit, cx),
             None => return false,
         },
     }
@@ -353,6 +360,25 @@ impl KeyRoute for Keys<'_, '_> {
                 shell.close_popups_and_exit_mode();
             }
             return Some(true);
+        }
+        // A text field the page's mode edits on a `TextField` takes the clipboard commands and
+        // the caret keys first, as a Dialog's does; the Dialog keymap names the clipboard's keys.
+        if shell.view_owns_mode()
+            && let Some(page) = shell.active_page(self.cx)
+            && let Some(field) = page.text_field(self.cx)
+        {
+            let command = dialog_chord(self.keystroke)
+                .and_then(|chord| shell.presenter.dialog_keymap().event(&chord));
+            let keystroke = self.keystroke;
+            if text_key(
+                &|edit, cx| page.text_edit(edit, cx),
+                &field,
+                command,
+                keystroke,
+                self.cx,
+            ) {
+                return Some(true);
+            }
         }
         // What the View leaves in its own mode is swallowed, as is every key in a mode no View
         // entered: Command mode with neither the palette nor the explorer open has nothing to type

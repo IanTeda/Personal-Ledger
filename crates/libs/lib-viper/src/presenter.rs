@@ -15,6 +15,8 @@
 use crate::dialog::{DialogInput, DialogRouter};
 use crate::display::PageDisplay;
 use crate::keymap::{KeyBindingConfig, KeyBound, Keymap};
+use crate::text_field::TextEdit;
+use crate::view::TextFieldView;
 
 /// A Presenter: it takes its events through [`Self::handle`], asking for navigation through the
 /// Router it is lent for that call, and builds a plain-data view model through
@@ -105,11 +107,18 @@ pub trait PagePresenter: Presenter<Event: Clone> {
     fn mode(&self) -> Option<PageMode> {
         None
     }
+
+    /// The focused text field, while the page's mode edits one held on a `TextField` (ADR-0063),
+    /// so a Client sends it the clipboard and the caret keys as [`TextKey::Text`]. `None` for a
+    /// page whose mode still types into a `String` (#1486), whose keys stay as they were.
+    fn text_field(&self) -> Option<TextFieldView> {
+        None
+    }
 }
 
-/// A key typed into a page's mode, free of any toolkit: a character, or one of the keys a text
-/// edit reads. A Client turns its own keystrokes into these.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A key typed into a page's mode, free of any toolkit: a character, one of the keys a text edit
+/// reads, or an edit to the focused text field. A Client turns its own keystrokes into these.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TextKey {
     /// A printable character, typed without Ctrl.
     Char(char),
@@ -120,6 +129,10 @@ pub enum TextKey {
     Tab {
         shift: bool,
     },
+    /// An edit to the field [`PagePresenter::text_field`] names, as a Dialog takes
+    /// `DialogInput::Text`: the clipboard, select all, the caret and word keys and the mouse. A
+    /// page with no such field ignores it.
+    Text(TextEdit),
 }
 
 /// A mode a page enters for something of its own, which the Client hands the page's keys to.

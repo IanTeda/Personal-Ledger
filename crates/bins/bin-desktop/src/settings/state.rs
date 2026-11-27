@@ -40,6 +40,8 @@ use lib_settings::{
 use lib_viper::display::PageDisplay;
 use lib_viper::keymap::KeyBindingConfig;
 use lib_viper::presenter::Presenter;
+use lib_viper::text_field::TextEdit;
+use lib_viper::view::TextFieldView;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -700,6 +702,25 @@ impl PageHandle for Entity<SettingsView> {
 
     fn escape(&self, cx: &mut App) -> bool {
         self.update(cx, |view, cx| view.escape(cx))
+    }
+
+    /// The open page's, while no mode of the frame's is open: a mode the page entered edits it.
+    fn text_field(&self, cx: &App) -> Option<TextFieldView> {
+        let view = self.read(cx);
+        if view.frame.mode().is_some() {
+            return None;
+        }
+        view.focused_page().and_then(|page| page.text_field(cx))
+    }
+
+    fn text_edit(&self, edit: TextEdit, cx: &mut App) {
+        self.update(cx, |view, cx| {
+            if view.frame.mode().is_none()
+                && let Some(page) = view.focused_page()
+            {
+                page.text_edit(edit, cx);
+            }
+        });
     }
 
     fn start_search(&self, cx: &mut App) -> bool {

@@ -118,6 +118,22 @@ fn slash_searches_live_and_enter_keeps_the_text(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_paste_in_the_search_that_holds_no_text_field_types_nothing(app: &mut TestAppContext) {
+    let mut ui = on_transactions(app);
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("kura".to_string()));
+
+    ui.press("/ k ctrl-v left");
+
+    assert_eq!(
+        ui.transactions().search,
+        "k",
+        "the Search still types into a String"
+    );
+    assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Search);
+}
+
+#[gpui::test]
 fn backspace_widens_the_search_and_escape_clears_it(app: &mut TestAppContext) {
     let mut ui = on_transactions(app);
     let all = ui.transactions().visible;

@@ -20,6 +20,8 @@ use std::rc::Rc;
 use gpui::{AnyElement, AnyView, App, Context, Entity, EventEmitter, Keystroke, Subscription};
 use lib_viper::display::PageDisplay;
 use lib_viper::keymap::{KeyBindingConfig, KeyBound, Keymap, Palette};
+use lib_viper::text_field::TextEdit;
+use lib_viper::view::TextFieldView;
 
 use super::module_page::{ModulePage, PageCue, PageLayout, PageView};
 use super::statusline::PageStatus;
@@ -137,6 +139,14 @@ pub trait PageHandle {
     fn mode_key(&self, keystroke: &Keystroke, cx: &mut App) -> bool;
     /// `Esc`: closes what the page has open. Whether it consumed the key.
     fn escape(&self, cx: &mut App) -> bool;
+    /// The focused text field in the page's mode, held on a `TextField`, as drawn: what a copy
+    /// reads its selection from, and whether the caret keys and clipboard commands are the
+    /// field's. `None` with no such field focused, when every key does what it did before.
+    fn text_field(&self, _cx: &App) -> Option<TextFieldView> {
+        None
+    }
+    /// An edit to the focused text field, as one input; a page without one ignores it.
+    fn text_edit(&self, _edit: TextEdit, _cx: &mut App) {}
     /// A printable key in Normal mode that no keymap took, which may start an edit in place
     /// (`PagePresenter::starts_typing`). Whether the page took it; none does by default.
     fn leftover_key(&self, _keystroke: &Keystroke, _cx: &mut App) -> bool {
@@ -195,6 +205,16 @@ impl<P: PageView> PageHandle for Entity<ModulePage<P>> {
 
     fn start_search(&self, cx: &mut App) -> bool {
         self.update(cx, |page, cx| page.start_search(cx))
+    }
+
+    fn text_field(&self, cx: &App) -> Option<TextFieldView> {
+        self.read(cx).presenter().text_field()
+    }
+
+    fn text_edit(&self, edit: TextEdit, cx: &mut App) {
+        self.update(cx, |page, cx| {
+            page.text_edits(None, vec![edit], cx);
+        });
     }
 
     fn leftover_key(&self, keystroke: &Keystroke, cx: &mut App) -> bool {
