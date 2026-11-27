@@ -22,7 +22,9 @@ use lib_shell::{
     EntryKind, ExplorerFilter, ExplorerFilters, ExplorerMode, ExplorerViewModel, FolderEntry,
 };
 
+use crate::form::text_box::{OnTextEdits, editable};
 use crate::{assets::icon::DesktopIcon, msg, theme::color};
+use lib_viper::view::TextFieldView;
 
 pub use lib_shell::explorer::{display_name, under_home};
 
@@ -125,7 +127,8 @@ pub type OnOpen = Rc<dyn Fn(&mut Window, &mut App)>;
 /// The floating dialog itself: `position: absolute`, centred at [`TOP_OFFSET`] from the window's
 /// top edge -- the same centring technique as `shell::view::palette::render`'s own doc explains
 /// (`gpui` has no CSS-style transform to recentre a percentage position). `scroll_handle` keeps
-/// the row list's scroll, which `Root` puts back at the top on each new folder.
+/// the row list's scroll, which `Root` puts back at the top on each new folder. `on_file_name_edits`
+/// takes the mouse's edits to `:new`'s File name (`form::text_box`).
 #[expect(
     clippy::too_many_arguments,
     reason = "one handler per affordance, as the palette and rails take theirs"
@@ -138,6 +141,7 @@ pub fn render(
     on_filter_toggle: OnFilterToggle,
     on_cancel: OnCancel,
     on_open: OnOpen,
+    on_file_name_edits: OnTextEdits,
     cx: &App,
 ) -> gpui::AnyElement {
     let entries = &explorer.entries;
@@ -196,6 +200,7 @@ pub fn render(
                         &explorer.file_name,
                         explorer.name_taken.clone(),
                         &explorer.folder,
+                        on_file_name_edits,
                         cx,
                     ))
                 })
@@ -421,12 +426,20 @@ fn row(
 /// 1e·new's File name field under the listing, focused: the typed name, the caret and the
 /// `.pldb` Create adds, and under it the inline refusal when `taken` names a file already in
 /// `folder`, with the field's border in the refusal's colour.
+/// `:new`'s File name: its label, the box with its caret and selection, which the mouse edits
+/// (`explorer-file-name-input`), the `.pldb` Create adds, and a clash refused inline.
 fn file_name_field(
-    file_name: &str,
+    file_name: &TextFieldView,
     taken: Option<String>,
     folder: &Path,
+    on_edits: OnTextEdits,
     cx: &App,
 ) -> impl IntoElement {
+    let input = div()
+        .id("explorer-file-name-input")
+        .debug_selector(|| "explorer-file-name-input".to_string())
+        .flex_1()
+        .min_w(px(0.0));
     let refused = taken.is_some();
     let border = if refused {
         color::negative_text(cx)
@@ -460,9 +473,13 @@ fn file_name_field(
                 .border(px(2.0))
                 .border_color(border)
                 .text_color(color::foreground(cx))
-                .child(file_name.to_string())
-                .child(div().w(px(2.0)).h(px(15.0)).bg(color::cursor(cx)))
-                .child(div().flex_1())
+                .child(editable(
+                    input,
+                    "explorer-file-name-input",
+                    file_name,
+                    on_edits,
+                    cx,
+                ))
                 // The extension Create adds, as the file is named: not prose, so not a Message.
                 .child(div().text_color(color::faint_text(cx)).child(".pldb")),
         )

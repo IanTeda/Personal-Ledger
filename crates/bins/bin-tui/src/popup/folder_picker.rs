@@ -109,7 +109,7 @@ impl FolderPickerPopup {
         };
         let outcome = self
             .presenter
-            .key(&chord, None, &self.keymap, self.folders.as_ref());
+            .key(&chord, &self.keymap, self.folders.as_ref());
         Self::outcome(outcome)
     }
 

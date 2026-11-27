@@ -19,7 +19,8 @@ use lib_list_cursor::{HALF_PAGE, Step};
 use lib_locale::msg;
 use lib_toast::{Display, Notice, Toast, ToastKind, Toasts};
 use lib_viper::keymap::Keymap;
-use lib_viper::view::Hint;
+use lib_viper::text_field::TextEdit;
+use lib_viper::view::{Hint, TextFieldView};
 
 use std::path::{Path, PathBuf};
 
@@ -279,18 +280,17 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
         self.palette.history()
     }
 
-    /// A key while the palette is open, `chord` as `[keybindings]` writes it and `typed` the
-    /// character it types, if any. Closing it leaves Command mode; a Command chosen is run
-    /// ([`Self::run_palette`]). Whether it changed anything.
+    /// A key while the palette is open, `chord` as `[keybindings]` writes it. Closing it leaves
+    /// Command mode; a Command chosen is run ([`Self::run_palette`]). Whether it changed anything:
+    /// a key it doesn't take is the Client's to type into the input ([`Self::text_edit`]).
     pub fn palette_key<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
         &mut self,
         chord: &str,
-        typed: Option<char>,
         router: &mut R,
     ) -> bool {
         match self
             .palette
-            .key(chord, typed, &self.palette_keymap, &self.dialog_keymap)
+            .key(chord, &self.palette_keymap, &self.dialog_keymap)
         {
             PaletteOutcome::Ignored => false,
             PaletteOutcome::Changed => true,
@@ -303,6 +303,25 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
                 true
             }
         }
+    }
+
+    /// The Shell's focused text field: the open palette's input, else the `:new` explorer's File
+    /// name, `None` with neither open. The Client sends it the clipboard, the caret keys and
+    /// typing as [`Self::text_edit`]s before it offers the palette or explorer the key.
+    pub fn text_field(&self) -> Option<TextFieldView> {
+        self.palette
+            .text_field()
+            .or_else(|| self.explorer.file_name_field())
+    }
+
+    /// One edit to the Shell's focused text field ([`Self::text_field`]): the palette's input, or
+    /// `:new`'s File name, checked against the folder browsed through the Router's folders.
+    /// Whether a field took it.
+    pub fn text_edit<R: ShellRouter + ?Sized>(&mut self, edit: TextEdit, router: &mut R) -> bool {
+        if self.palette.is_open() {
+            return !matches!(self.palette.edit(edit), PaletteOutcome::Ignored);
+        }
+        self.explorer.edit_name(edit, router.folders()) != ExplorerOutcome::Ignored
     }
 
     /// Runs a palette Command, chosen in the palette or clicked elsewhere (the no Ledger open
@@ -421,12 +440,11 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
     pub fn explorer_key<R: ShellRouter + ?Sized>(
         &mut self,
         chord: &str,
-        typed: Option<char>,
         router: &mut R,
     ) -> ExplorerOutcome {
         let outcome = self
             .explorer
-            .key(chord, typed, &self.dialog_keymap, router.folders());
+            .key(chord, &self.dialog_keymap, router.folders());
         self.explorer_outcome(outcome, router)
     }
 
@@ -1216,7 +1234,7 @@ mod tests {
         );
 
         assert_eq!(
-            shell.explorer_key("esc", None, &mut router),
+            shell.explorer_key("esc", &mut router),
             ExplorerOutcome::Closed
         );
 
@@ -1229,12 +1247,12 @@ mod tests {
         let (mut shell, mut router) = exploring(ExplorerMode::New);
         shell.navigate(NavInput::Show(Noun::Settings));
         for ch in "teda".chars() {
-            shell.explorer_key("", Some(ch), &mut router);
+            shell.text_edit(TextEdit::Insert(ch), &mut router);
         }
         router.opens = opens;
         router.routed.clear();
         assert!(matches!(
-            shell.explorer_key("enter", None, &mut router),
+            shell.explorer_key("enter", &mut router),
             ExplorerOutcome::Chosen(_)
         ));
         (shell, router)
@@ -1303,10 +1321,10 @@ mod tests {
     #[test]
     fn use_sets_the_data_folder_and_returns_to_the_view_it_came_from() {
         let (mut shell, mut router) = picking_from_bills(true);
-        shell.explorer_key("l", None, &mut router);
+        shell.explorer_key("l", &mut router);
 
         assert_eq!(
-            shell.explorer_key("ctrl+enter", None, &mut router),
+            shell.explorer_key("ctrl+enter", &mut router),
             ExplorerOutcome::FolderPicked(PathBuf::from("/ledgers/finance"))
         );
 
@@ -1330,8 +1348,8 @@ mod tests {
     fn a_data_folder_not_in_effect_leaves_where_the_explorer_starts() {
         let (mut shell, mut router) = picking_from_bills(true);
         router.data_folder_applies = false;
-        shell.explorer_key("l", None, &mut router);
-        shell.explorer_key("ctrl+enter", None, &mut router);
+        shell.explorer_key("l", &mut router);
+        shell.explorer_key("ctrl+enter", &mut router);
 
         shell.open_explorer(ExplorerMode::Open, &router.folders);
 
@@ -1344,10 +1362,10 @@ mod tests {
     #[test]
     fn cancelling_the_folder_picker_changes_nothing_and_returns_to_the_view() {
         let (mut shell, mut router) = picking_from_bills(false);
-        shell.explorer_key("l", None, &mut router);
+        shell.explorer_key("l", &mut router);
 
         assert_eq!(
-            shell.explorer_key("esc", None, &mut router),
+            shell.explorer_key("esc", &mut router),
             ExplorerOutcome::Closed
         );
 
@@ -1360,7 +1378,7 @@ mod tests {
     fn the_explorers_filters_outlive_each_opening() {
         let (mut shell, mut router) = exploring(ExplorerMode::Open);
         shell.explorer_toggle_filter(ExplorerFilter::PldbOnly);
-        shell.explorer_key("esc", None, &mut router);
+        shell.explorer_key("esc", &mut router);
 
         shell.open_explorer(ExplorerMode::Open, &router.folders);
 
@@ -1996,7 +2014,7 @@ mod tests {
 
     /// Runs the palette's one Command with `enter`.
     fn run_on(shell: &mut Shell, router: &mut RecordingRouter) {
-        assert!(shell.palette_key("enter", None, router));
+        assert!(shell.palette_key("enter", router));
         assert!(!shell.palette_open());
     }
 

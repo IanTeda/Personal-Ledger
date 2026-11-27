@@ -11,14 +11,19 @@
 //!
 //! Its keys are the Dialog keymap's, though the palette is not a Dialog: select next and previous
 //! move the selection, next field completes the selected name, select runs it and back closes.
-//! [`HISTORY_BACK`] is the one key of its own. A key neither binds is typed, `backspace` included;
-//! a list step is a letter, so it types too; a Dialog command the palette has no use for (submit,
-//! previous field) does nothing.
+//! [`HISTORY_BACK`] is the one key of its own. A Dialog command the palette has no use for (submit,
+//! previous field) does nothing, and a key neither binds is no key of the palette's.
+//!
+//! The input is a single-line [`TextField`] (ADR-0063): the Client sends it typing, the clipboard,
+//! the caret and word keys and the mouse as [`TextEdit`]s ([`PalettePresenter::edit`]), a list
+//! step's letter included, before it offers the palette the key.
 
 use std::ops::Range;
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_viper::keymap::{BACK, Binding, Keymap, NEXT_FIELD, SELECT, SELECT_NEXT, SELECT_PREVIOUS};
+use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::view::TextFieldView;
 
 use crate::dialog::DialogCommand;
 use crate::explorer::ExplorerMode;
@@ -99,7 +104,8 @@ pub struct PaletteKeys {
 /// What the palette draws.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaletteViewModel {
-    pub input: String,
+    /// The input, with its caret and selection.
+    pub input: TextFieldView,
     pub rows: Vec<PaletteRow>,
     /// The selected entry's index in `rows`, for the Client to keep it scrolled into view.
     pub selected_row: Option<usize>,
@@ -173,13 +179,24 @@ pub enum PaletteOutcome<E> {
 }
 
 /// One opening of the palette.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Session {
-    input: String,
+    input: TextField,
     /// Index into the matches, clamped there.
     selected: usize,
-    /// How far the history walk has gone, `None` before its first step. Any edit resets it.
+    /// How far the history walk has gone, `None` before its first step. Any edit changing the
+    /// text resets it.
     history_cursor: Option<usize>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self {
+            input: TextField::single_line(""),
+            selected: 0,
+            history_cursor: None,
+        }
+    }
 }
 
 /// The palette's Presenter.
@@ -230,15 +247,39 @@ impl<E: Clone> PalettePresenter<E> {
 
     /// The input typed so far, `None` while closed.
     pub fn input(&self) -> Option<&str> {
-        self.session.as_ref().map(|session| session.input.as_str())
+        self.session.as_ref().map(|session| session.input.text())
     }
 
-    /// Resolves `chord` through the palette's keymap, then the Dialog keymap; a key neither binds
-    /// is typed: `backspace` deletes, and `typed` is the character the key types, if any.
+    /// The input as its text field draws it, `None` while closed. It has no label or placeholder
+    /// of its own: the Client draws the palette's `:` beside it.
+    pub fn text_field(&self) -> Option<TextFieldView> {
+        self.session
+            .as_ref()
+            .map(|session| session.input.view(String::new(), String::new(), true))
+    }
+
+    /// One edit to the input: typing, the clipboard, the caret and word keys, the mouse. Only an
+    /// edit that changes the text puts the selection back on the first match and ends a history
+    /// walk; a caret move or a selection leaves the selected Command where it is.
+    pub fn edit(&mut self, edit: TextEdit) -> PaletteOutcome<E> {
+        let Some(session) = self.session.as_mut() else {
+            return PaletteOutcome::Ignored;
+        };
+        let before = session.input.text().to_owned();
+        session.input.edit(edit);
+        if session.input.text() != before {
+            session.selected = 0;
+            session.history_cursor = None;
+        }
+        PaletteOutcome::Changed
+    }
+
+    /// Resolves `chord` through the palette's keymap, then the Dialog keymap. A key neither binds,
+    /// a list step's letter included, is not the palette's: the Client types it into the input
+    /// ([`Self::edit`]).
     pub fn key(
         &mut self,
         chord: &str,
-        typed: Option<char>,
         keymap: &Keymap<PaletteCommand>,
         dialog_keymap: &Keymap<DialogCommand>,
     ) -> PaletteOutcome<E> {
@@ -257,16 +298,7 @@ impl<E: Clone> PalettePresenter<E> {
             Some(DialogCommand::SelectNext) => self.move_selection(1),
             Some(DialogCommand::SelectPrevious) => self.move_selection(-1),
             Some(DialogCommand::NextField) => self.complete(),
-            Some(command) if !command.is_list_step() && !command.is_folder_step() => {
-                PaletteOutcome::Ignored
-            }
-            _ if chord == "backspace" => self.edit(|input| {
-                input.pop();
-            }),
-            _ => match typed {
-                Some(ch) => self.edit(|input| input.push(ch)),
-                None => PaletteOutcome::Ignored,
-            },
+            _ => PaletteOutcome::Ignored,
         }
     }
 
@@ -277,10 +309,11 @@ impl<E: Clone> PalettePresenter<E> {
         dialog_keymap: &Keymap<DialogCommand>,
     ) -> Option<PaletteViewModel> {
         let session = self.session.as_ref()?;
-        let matches = self.matches(&session.input);
+        let input = session.input.text();
+        let matches = self.matches(input);
         let selected = session.selected.min(matches.len().saturating_sub(1));
-        let query = self.split(&session.input).0.to_lowercase();
-        let at_rest = session.input.is_empty();
+        let query = self.split(input).0.to_lowercase();
+        let at_rest = input.is_empty();
 
         let mut rows = Vec::with_capacity(matches.len() * 2);
         let mut selected_row = None;
@@ -304,7 +337,7 @@ impl<E: Clone> PalettePresenter<E> {
 
         let chord = |command| dialog_keymap.hint_chord(command).to_string();
         Some(PaletteViewModel {
-            input: session.input.clone(),
+            input: session.input.view(String::new(), String::new(), true),
             match_count: matches.len(),
             total: self.entries.len(),
             rows,
@@ -373,15 +406,18 @@ impl<E: Clone> PalettePresenter<E> {
 
     fn selected(&self) -> Option<&PaletteEntry<E>> {
         let session = self.session.as_ref()?;
-        self.matches(&session.input).get(session.selected).copied()
+        self.matches(session.input.text())
+            .get(session.selected)
+            .copied()
     }
 
-    /// Changes the input, putting the selection back on the first match and ending a history walk.
-    fn edit(&mut self, change: impl FnOnce(&mut String)) -> PaletteOutcome<E> {
+    /// Replaces the input, the caret at its end and nothing selected, putting the selection back
+    /// on the first match and ending a history walk.
+    fn replace_input(&mut self, text: String) -> PaletteOutcome<E> {
         let Some(session) = self.session.as_mut() else {
             return PaletteOutcome::Ignored;
         };
-        change(&mut session.input);
+        session.input.set_text(text);
         session.selected = 0;
         session.history_cursor = None;
         PaletteOutcome::Changed
@@ -392,7 +428,7 @@ impl<E: Clone> PalettePresenter<E> {
         let count = self
             .session
             .as_ref()
-            .map_or(0, |session| self.matches(&session.input).len());
+            .map_or(0, |session| self.matches(session.input.text()).len());
         let Some(session) = self.session.as_mut() else {
             return PaletteOutcome::Ignored;
         };
@@ -411,13 +447,12 @@ impl<E: Clone> PalettePresenter<E> {
             return PaletteOutcome::Ignored;
         };
         let argument = self.argument();
-        self.edit(|input| {
-            *input = name.to_string();
-            if takes_argument {
-                input.push(' ');
-                input.push_str(&argument);
-            }
-        })
+        let mut input = name.to_string();
+        if takes_argument {
+            input.push(' ');
+            input.push_str(&argument);
+        }
+        self.replace_input(input)
     }
 
     /// Recalls the next older Command run into the input: the newest first, clamped at the oldest.
@@ -432,7 +467,7 @@ impl<E: Clone> PalettePresenter<E> {
             .history_cursor
             .map_or(0, |index| (index + 1).min(self.history.len() - 1));
         session.history_cursor = Some(next);
-        session.input = self.history[next].clone();
+        session.input.set_text(self.history[next].clone());
         session.selected = 0;
         PaletteOutcome::Changed
     }
@@ -559,9 +594,10 @@ mod tests {
         shell
     }
 
-    /// Presses each space-separated chord, a single character typing itself. Returns what the
-    /// last did to the palette, read back from what the Shell ran: a Command it ran through the
-    /// Router, or else whether the palette changed and is still open.
+    /// Presses each space-separated chord as a Client routes it: a caret key is the input's
+    /// edit, any other is offered to the palette, and one it doesn't take that types a character
+    /// types it. Returns what the last did to the palette, read back from what the Shell ran: a
+    /// Command it ran through the Router, or else whether the palette changed and is still open.
     fn press(shell: &mut Shell, chords: &str) -> PaletteOutcome<&'static str> {
         let mut outcome = PaletteOutcome::Ignored;
         for chord in chords.split(' ') {
@@ -570,8 +606,21 @@ mod tests {
                 _ if chord.chars().count() == 1 => chord.chars().next(),
                 _ => None,
             };
+            let caret = match chord {
+                "backspace" => Some(TextEdit::Backspace),
+                "left" => Some(TextEdit::Left { extend: false }),
+                "right" => Some(TextEdit::Right { extend: false }),
+                _ => None,
+            };
             let mut router = RecordingRouter::default();
-            let changed = shell.palette_key(chord, typed, &mut router);
+            let changed = match caret {
+                Some(edit) => shell.text_edit(edit, &mut router),
+                None => {
+                    shell.palette_key(chord, &mut router)
+                        || typed
+                            .is_some_and(|ch| shell.text_edit(TextEdit::Insert(ch), &mut router))
+                }
+            };
             outcome = match router.routed.pop() {
                 Some(Routed::RanEffect(run)) => PaletteOutcome::Run(run),
                 _ if !changed => PaletteOutcome::Ignored,
@@ -585,12 +634,7 @@ mod tests {
     /// Types `text` a character at a time.
     fn type_text(shell: &mut Shell, text: &str) {
         for ch in text.chars() {
-            let chord = if ch == ' ' {
-                "space".to_string()
-            } else {
-                ch.to_string()
-            };
-            shell.palette_key(&chord, Some(ch), &mut RecordingRouter::default());
+            shell.text_edit(TextEdit::Insert(ch), &mut RecordingRouter::default());
         }
     }
 
@@ -611,7 +655,7 @@ mod tests {
     }
 
     fn input(shell: &Shell) -> String {
-        model(shell).input
+        model(shell).input.text
     }
 
     fn names(shell: &Shell) -> Vec<&'static str> {
@@ -693,7 +737,7 @@ mod tests {
     fn a_key_typing_nothing_and_a_dialog_command_the_palette_has_no_use_for_do_nothing() {
         let mut shell = typed("a");
 
-        for chord in ["ctrl+x", "ctrl+enter", "shift+tab", "left"] {
+        for chord in ["ctrl+x", "ctrl+enter", "shift+tab"] {
             assert_eq!(press(&mut shell, chord), PaletteOutcome::Ignored, "{chord}");
         }
         assert_eq!(input(&shell), "a");
@@ -821,6 +865,104 @@ mod tests {
         type_text(&mut shell, "o");
 
         assert_eq!(selected(&shell), Some("accounts"));
+    }
+
+    fn edit(shell: &mut Shell, edit: TextEdit) {
+        shell.text_edit(edit, &mut RecordingRouter::default());
+    }
+
+    #[test]
+    fn a_pasted_command_runs_on_enter_as_a_typed_one_does() {
+        let mut shell = opened();
+
+        edit(&mut shell, TextEdit::Paste("  budgets\n".to_string()));
+        assert_eq!(input(&shell), "budgets", "cleaned as any single-line paste");
+        assert_eq!(selected(&shell), Some("budgets"));
+
+        assert_eq!(
+            press(&mut shell, "enter"),
+            PaletteOutcome::Run(PaletteRun {
+                name: "budgets",
+                effect: "budgets",
+                argument: String::new(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_paste_puts_the_selection_on_the_first_match_and_ends_a_history_walk() {
+        let mut shell = shell();
+        run(&mut shell, "reports");
+        run(&mut shell, "budgets");
+        shell.open_palette();
+        press(&mut shell, "ctrl+r ctrl+r");
+        assert_eq!(input(&shell), "reports");
+
+        edit(&mut shell, TextEdit::SelectAll);
+        edit(&mut shell, TextEdit::Paste("acc".to_string()));
+        press(&mut shell, "down down");
+        edit(&mut shell, TextEdit::Paste("o".to_string()));
+        assert_eq!(input(&shell), "acco");
+        assert_eq!(selected(&shell), Some("accounts"));
+
+        edit(&mut shell, TextEdit::SelectAll);
+        edit(&mut shell, TextEdit::Paste("x".to_string()));
+        press(&mut shell, "ctrl+r");
+        assert_eq!(input(&shell), "budgets", "the walk starts again");
+    }
+
+    #[test]
+    fn a_paste_replaces_the_selected_text() {
+        let mut shell = typed("budgets");
+        edit(&mut shell, TextEdit::WordLeft { extend: true });
+
+        edit(&mut shell, TextEdit::Paste("reports".to_string()));
+
+        assert_eq!(input(&shell), "reports");
+        let field = model(&shell).input;
+        assert_eq!(field.caret, "reports".len());
+        assert_eq!(field.selection(), None);
+    }
+
+    #[test]
+    fn left_and_right_move_the_caret_without_moving_the_selected_command() {
+        let mut shell = typed("acc");
+        press(&mut shell, "down");
+        assert_eq!(selected(&shell), Some("accounts new"));
+
+        press(&mut shell, "left left");
+        assert_eq!(model(&shell).input.caret, 1);
+        assert_eq!(selected(&shell), Some("accounts new"));
+        edit(&mut shell, TextEdit::SelectAll);
+        assert_eq!(selected(&shell), Some("accounts new"), "a selection too");
+        press(&mut shell, "right");
+        assert_eq!(selected(&shell), Some("accounts new"));
+
+        press(&mut shell, "left z");
+        assert_eq!(input(&shell), "aczc", "typing goes in at the caret");
+        assert_eq!(selected(&shell), None, "and refilters");
+    }
+
+    #[test]
+    fn tab_and_history_back_leave_the_caret_at_the_end_with_nothing_selected() {
+        let mut shell = typed("bud");
+        press(&mut shell, "left left");
+
+        press(&mut shell, "tab");
+        let field = model(&shell).input;
+        assert_eq!(field.text, "budgets");
+        assert_eq!(field.caret, "budgets".len());
+        assert_eq!(field.selection(), None);
+
+        run(&mut shell, "reports");
+        shell.open_palette();
+        type_text(&mut shell, "xy");
+        edit(&mut shell, TextEdit::SelectAll);
+        press(&mut shell, "ctrl+r");
+        let field = model(&shell).input;
+        assert_eq!(field.text, "reports");
+        assert_eq!(field.caret, "reports".len());
+        assert_eq!(field.selection(), None);
     }
 
     #[test]

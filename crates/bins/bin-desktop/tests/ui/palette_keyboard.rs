@@ -703,3 +703,49 @@ fn units_fetch_all_is_listed_unbound_and_fetches_every_fetching_source(app: &mut
         transport.urls()
     );
 }
+
+#[gpui::test]
+fn a_pasted_command_is_drawn_and_runs_on_enter_as_a_typed_one_does(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+    ui.cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+        " transactions\n".to_string(),
+    ));
+
+    ui.press("ctrl-v");
+    let pasted = palette(&mut ui).expect("open");
+    assert_eq!(
+        pasted.input, "transactions",
+        "cleaned as a single-line paste"
+    );
+    assert_eq!(pasted.selected, Some("transactions"), "on the first match");
+    assert!(ui.is_drawn("palette-input-text"), "the input's text drawn");
+
+    ui.press("enter");
+    assert_eq!(ui.noun(), Noun::Transactions);
+    assert_eq!(palette(&mut ui), None);
+}
+
+#[gpui::test]
+fn left_and_right_move_the_palettes_caret_and_leave_the_selected_command(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+    ui.press("b u d down");
+    let stepped = palette(&mut ui).expect("open").selected;
+
+    ui.press("left left");
+    let moved = palette(&mut ui).expect("open");
+    assert_eq!(moved.input_caret, 1);
+    assert_eq!(moved.selected, stepped, "a caret move keeps the selection");
+    ui.press("right");
+    assert_eq!(palette(&mut ui).expect("open").input_caret, 2);
+
+    ui.press("tab");
+    let completed = palette(&mut ui).expect("open");
+    assert_eq!(
+        completed.input_caret,
+        completed.input.len(),
+        "Tab: at the end"
+    );
+    assert_eq!(completed.input_selection, None);
+}

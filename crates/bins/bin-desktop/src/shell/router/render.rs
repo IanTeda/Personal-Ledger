@@ -159,6 +159,18 @@ impl Render for Root {
                 entity.update(cx, |shell, cx| shell.handle_explorer_open(cx));
             })
         };
+        // The palette's input and `:new`'s File name: the mouse's edits to whichever is open.
+        let on_shell_text_edits: crate::form::text_box::OnTextEdits = {
+            let entity = entity.clone();
+            Rc::new(move |edits, window, cx| {
+                let window_size = WindowSize::of(window);
+                entity.update(cx, |shell, cx| {
+                    if shell.shell_text_edits(edits, window_size, cx) {
+                        cx.notify();
+                    }
+                });
+            })
+        };
         // The rail's badges, as the Shell's Presenter last read them; with no Ledger open it holds
         // none, so the rail has no badges.
         let rail_counts = self.presenter.view_model().rail_counts.unwrap_or_default();
@@ -289,6 +301,7 @@ impl Render for Root {
                     &palette,
                     &self.state.palette_scroll,
                     window.viewport_size().width,
+                    on_shell_text_edits.clone(),
                     cx,
                 )
             }))
@@ -301,6 +314,7 @@ impl Render for Root {
                     on_explorer_filter_toggle,
                     on_explorer_cancel,
                     on_explorer_open,
+                    on_shell_text_edits,
                     cx,
                 )
             }))

@@ -1030,3 +1030,38 @@ fn a_paste_into_the_create_ledger_dialog_upper_cases_the_code_and_keeps_digits_i
     assert_eq!(ui.dialog_value("stage").as_deref(), Some("Ledger"));
     assert_eq!(ui.dialog_value("ledger_name").as_deref(), Some("Family"));
 }
+
+#[gpui::test]
+fn a_pasted_file_name_already_in_the_folder_is_refused_inline_as_a_typed_one_is(
+    app: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    std::fs::write(dir.path().join("teda.pldb"), "someone's file").expect("a writable file");
+    let mut ui = Harness::without_ledger(app);
+    ui.browse_from(dir.path());
+    ui.press(": n e w enter");
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(" teda\n".to_string()));
+
+    ui.press("ctrl-v");
+
+    assert_eq!(
+        file_name_field(&mut ui),
+        Some(("teda".to_string(), Some("teda.pldb".to_string()))),
+        "cleaned as a single-line paste, and refused inline"
+    );
+    assert!(
+        ui.is_drawn("explorer-file-name-input-text"),
+        "the name drawn"
+    );
+    assert!(ui.is_drawn("explorer-name-taken"));
+
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("family".to_string()));
+    ui.press("ctrl-a ctrl-v");
+    assert_eq!(
+        file_name_field(&mut ui),
+        Some(("family".to_string(), None)),
+        "the paste replaced the selection and the name is free"
+    );
+}

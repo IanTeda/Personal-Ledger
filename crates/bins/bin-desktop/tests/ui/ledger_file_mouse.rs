@@ -736,3 +736,79 @@ fn clicking_the_ledger_fields_creates_with_them(app: &mut TestAppContext) {
         ("Home", Some("Emma"), 4)
     );
 }
+
+/// The point just right of the boundary before character `index` of `:new`'s File name, on its
+/// text's row: where a click puts the caret at `index`. The x is the name shaped in the Shell's
+/// body type, so it follows the window's text system rather than a hard-coded width.
+fn file_name_point(ui: &mut Harness<'_>, index: usize) -> gpui::Point<gpui::Pixels> {
+    use bin_desktop::theme::type_scale;
+
+    let text = ui.bounds("explorer-file-name-input-text");
+    let name = file_name(ui).text;
+    let x = ui.cx.update(|window, _| {
+        let mut style = window.text_style();
+        style.font_family = type_scale::FONT_FAMILY.into();
+        let run = style.to_run(name.len());
+        window
+            .text_system()
+            .shape_line(name.clone().into(), type_scale::BODY, &[run], None)
+            .x_for_index(index)
+    });
+    gpui::point(text.origin.x + x + gpui::px(1.0), text.center().y)
+}
+
+/// `:new`'s File name as drawn, with its caret and selection.
+fn file_name(ui: &mut Harness<'_>) -> lib_viper::view::TextFieldView {
+    ui.read(|shell| shell.explorer_snapshot())
+        .expect("the explorer is open")
+        .file_name
+}
+
+/// `:new`'s explorer, with `teda` typed into its File name.
+fn naming_teda<'a>(app: &'a mut TestAppContext, dir: &tempfile::TempDir) -> Harness<'a> {
+    let mut ui = Harness::without_ledger(app);
+    ui.browse_from(dir.path());
+    ui.press(": n e w enter");
+    ui.press("t e d a");
+    ui
+}
+
+#[gpui::test]
+fn a_click_in_the_file_name_places_the_caret(app: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let mut ui = naming_teda(app, &dir);
+
+    let at = file_name_point(&mut ui, 2);
+    let none = gpui::Modifiers::none();
+    ui.cx.simulate_mouse_down(at, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_up(at, gpui::MouseButton::Left, none);
+    ui.cx.run_until_parked();
+
+    let placed = file_name(&mut ui);
+    assert_eq!(placed.caret, 2);
+    assert_eq!(placed.selection(), None);
+    ui.press("x");
+    assert_eq!(
+        file_name(&mut ui).text,
+        "texda",
+        "typing goes in at the click"
+    );
+}
+
+#[gpui::test]
+fn a_drag_in_the_file_name_selects_what_it_crosses(app: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let mut ui = naming_teda(app, &dir);
+
+    let (from, to) = (file_name_point(&mut ui, 1), file_name_point(&mut ui, 3));
+    let none = gpui::Modifiers::none();
+    ui.cx
+        .simulate_mouse_down(from, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_move(to, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_up(to, gpui::MouseButton::Left, none);
+    ui.cx.run_until_parked();
+
+    let dragged = file_name(&mut ui);
+    assert_eq!(dragged.selection(), Some(1..3));
+    assert_eq!(dragged.caret, 3);
+}

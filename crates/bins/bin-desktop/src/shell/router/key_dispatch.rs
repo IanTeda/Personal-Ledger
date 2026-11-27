@@ -1,6 +1,7 @@
 //! Keystroke dispatch of `Root`: the steps of the one key route (`crate::input::route_key`) over
 //! the Shell's state, and the handlers they reach. An `impl Root` block for the concern.
 
+use std::cell::RefCell;
 use std::time::Duration;
 
 use gpui::{App, ClipboardItem, Context, KeyDownEvent, Keystroke};
@@ -35,7 +36,7 @@ impl Root {
     pub(super) fn command_echo(&self) -> Option<(String, String)> {
         if let Some(palette) = self.presenter.palette() {
             Some((
-                palette.input,
+                palette.input.text,
                 crate::msg::desktop_status_close_command_window(&palette.keys.close),
             ))
         } else if let Some(explorer) = self.presenter.explorer() {
@@ -111,21 +112,32 @@ impl Root {
         self.nav().focus() == FocusZone::View && self.nav().mode() == InputMode::Normal
     }
 
-    /// A key while the palette is open, as one input: its Presenter resolves it through the
-    /// Dialog keymap and its own `history_back`, types any key neither binds, and runs the Command
-    /// it closes on through the root Router. The palette takes every key, so a key it gives no
-    /// meaning to goes no further. The row list is kept scrolled onto the selected row.
+    /// A key while the palette is open, as one input: its input takes the clipboard commands and
+    /// the caret keys first (`text_key`), then its Presenter resolves the key through the Dialog
+    /// keymap and its own `history_back`, running the Command it closes on through the root
+    /// Router, and a key neither binds types into the input. The palette takes every key, so a
+    /// key it gives no meaning to goes no further.
     fn handle_palette_key(
         &mut self,
         keystroke: &Keystroke,
         window_size: WindowSize,
         cx: &mut Context<'_, Self>,
     ) -> bool {
+        if let Some(taken) = self.shell_text_key(keystroke, window_size, cx) {
+            return taken;
+        }
         let chord = chord(keystroke).unwrap_or_default();
         let typed = typed_char(keystroke);
         let changed = self.send_with_router(window_size, cx, |presenter, router| {
-            presenter.palette_key(&chord, typed, router)
+            presenter.palette_key(&chord, router)
+                || typed.is_some_and(|ch| presenter.text_edit(TextEdit::Insert(ch), router))
         });
+        self.keep_palette_scroll();
+        changed
+    }
+
+    /// Keeps the palette's row list scrolled onto the selected row.
+    fn keep_palette_scroll(&mut self) {
         if let Some(row) = self
             .presenter
             .palette()
@@ -133,12 +145,70 @@ impl Root {
         {
             self.state.palette_scroll.scroll_to_item(row);
         }
+    }
+
+    /// A key for the Shell's own text field (the palette's input or `:new`'s File name), as a
+    /// Dialog's field takes it (`text_key`): `None` with no field open or for a key it leaves,
+    /// which goes on to the palette or explorer. Whether it changed anything otherwise.
+    fn shell_text_key(
+        &mut self,
+        keystroke: &Keystroke,
+        window_size: WindowSize,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<bool> {
+        let field = self.presenter.text_field()?;
+        let command =
+            dialog_chord(keystroke).and_then(|chord| self.presenter.dialog_keymap().event(&chord));
+        // `text_key` reads the clipboard and sends its edits while the Shell is borrowed, so they
+        // are gathered and sent to the Shell's Presenter after.
+        let edits = RefCell::new(Vec::new());
+        let taken = text_key(
+            &|edit, _| edits.borrow_mut().push(edit),
+            &field,
+            command,
+            keystroke,
+            cx,
+        );
+        taken.then(|| self.shell_text_edits(edits.into_inner(), window_size, cx))
+    }
+
+    /// Edits to the Shell's own text field, from its keys or the mouse on its box, as one input.
+    /// On Linux and FreeBSD a new, non-empty selection is written to the primary selection, as a
+    /// Dialog's field does. Whether any edit was sent: a copy sends none.
+    pub(super) fn shell_text_edits(
+        &mut self,
+        edits: Vec<TextEdit>,
+        window_size: WindowSize,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        if edits.is_empty() {
+            return false;
+        }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let before = self.presenter.text_field();
+        let changed = self.send_with_router(window_size, cx, |presenter, router| {
+            // Every edit goes, so a press's placing and selecting both land.
+            let mut changed = false;
+            for edit in edits {
+                changed |= presenter.text_edit(edit, router);
+            }
+            changed
+        });
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        crate::form::text_box::write_primary(
+            before.as_ref(),
+            self.presenter.text_field().as_ref(),
+            cx,
+        );
+        self.keep_palette_scroll();
         changed
     }
 
-    /// A key while the file explorer is open, as one input: its Presenter resolves it through the
-    /// Dialog keymap, `back` closing it, and in `:new` types any key the keymap doesn't bind into
-    /// the File name, select creating the file through the root Router, as Create does. `:open`'s
+    /// A key while the file explorer is open, as one input: in `:new` the File name takes the
+    /// clipboard commands and the caret keys first (`text_key`), then its Presenter resolves the
+    /// key through the Dialog keymap, `back` closing it, and in `:new` a key the keymap doesn't
+    /// bind types into the File name, select creating the file through the root Router, as Create
+    /// does. `:open`'s
     /// explorer picks a file by mouse alone; `:data`'s walks folders by key and picks with submit,
     /// the root Router writing the Data folder. The explorer takes every key, so a key it gives no
     /// meaning to goes no further.
@@ -148,12 +218,19 @@ impl Root {
         window_size: WindowSize,
         cx: &mut Context<'_, Self>,
     ) -> bool {
+        if let Some(taken) = self.shell_text_key(keystroke, window_size, cx) {
+            return taken;
+        }
         let chord = chord(keystroke).unwrap_or_default();
         let typed = typed_char(keystroke);
-        let outcome = self.send_with_router(window_size, cx, |presenter, router| {
-            presenter.explorer_key(&chord, typed, router)
-        });
-        outcome != ExplorerOutcome::Ignored
+        self.send_with_router(window_size, cx, |presenter, router| {
+            match presenter.explorer_key(&chord, router) {
+                ExplorerOutcome::Ignored => {
+                    typed.is_some_and(|ch| presenter.text_edit(TextEdit::Insert(ch), router))
+                }
+                _ => true,
+            }
+        })
     }
 
     /// A key while a module's Dialog is open, as one input: resolved through the Dialog keymap,

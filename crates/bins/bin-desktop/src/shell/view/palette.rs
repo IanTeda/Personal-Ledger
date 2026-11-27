@@ -6,7 +6,9 @@
 
 use gpui::{App, BoxShadow, div, point, prelude::*, px};
 use lib_shell::{PaletteEntryRow, PaletteKeys, PaletteRow, PaletteViewModel};
+use lib_viper::view::TextFieldView;
 
+use crate::form::text_box::{OnTextEdits, editable};
 use crate::{shell::view::window_size, theme::color};
 
 /// Fixed width. Narrower than the "1d" spec's own `820px` -- another deliberate override (see
@@ -38,11 +40,13 @@ const MAX_ROWS_HEIGHT: gpui::Pixels = px(448.0);
 /// The floating overlay: `position: absolute`, centred at [`TOP_OFFSET`] from the window's top
 /// edge (the "1d" spec's `left: 50%; transform: translateX(-50%)`, achieved here with a full-width
 /// absolute row that centres its one child, since `gpui` has no transform to recentre).
-/// `scroll_handle` is the row list's, which `Root` keeps on the selected row.
+/// `scroll_handle` is the row list's, which `Root` keeps on the selected row; `on_edits` takes the
+/// mouse's edits to the input (`form::text_box`).
 pub fn render(
     model: &PaletteViewModel,
     scroll_handle: &gpui::ScrollHandle,
     viewport_width: gpui::Pixels,
+    on_edits: OnTextEdits,
     cx: &App,
 ) -> gpui::AnyElement {
     let rendered_rows = model.rows.iter().map(|row| match row {
@@ -75,7 +79,13 @@ pub fn render(
                     blur_radius: px(32.0),
                     spread_radius: px(0.0),
                 }])
-                .child(input_row(&model.input, model.match_count, model.total, cx))
+                .child(input_row(
+                    &model.input,
+                    model.match_count,
+                    model.total,
+                    on_edits,
+                    cx,
+                ))
                 .child(div().h(px(2.0)).bg(color::foreground(cx)))
                 .child(
                     div()
@@ -106,9 +116,21 @@ fn domain_header(domain: &str, cx: &App) -> impl IntoElement {
         .child(lib_locale::format::upper(domain))
 }
 
-/// The "1d" spec's input row: leading `:` (matching the key that opens it; the spec draws `>`), the live query with a block caret, right-aligned
-/// match count.
-fn input_row(input: &str, match_count: usize, total: usize, cx: &App) -> impl IntoElement {
+/// The "1d" spec's input row: leading `:` (matching the key that opens it; the spec draws `>`),
+/// the live query with its caret and selection, which the mouse edits (`palette-input`), and the
+/// right-aligned match count.
+fn input_row(
+    input: &TextFieldView,
+    match_count: usize,
+    total: usize,
+    on_edits: OnTextEdits,
+    cx: &App,
+) -> impl IntoElement {
+    let frame = div()
+        .id("palette-input")
+        .debug_selector(|| "palette-input".to_string())
+        .flex_1()
+        .min_w(px(0.0));
     div()
         .flex()
         .items_center()
@@ -119,8 +141,7 @@ fn input_row(input: &str, match_count: usize, total: usize, cx: &App) -> impl In
         .text_size(px(15.0))
         .text_color(color::foreground(cx))
         .child(":")
-        .child(div().flex_1().child(input.to_string()))
-        .child(div().w(px(8.0)).h(px(17.0)).bg(color::cursor(cx)))
+        .child(editable(frame, "palette-input", input, on_edits, cx))
         .child(
             div()
                 .font_weight(gpui::FontWeight::NORMAL)

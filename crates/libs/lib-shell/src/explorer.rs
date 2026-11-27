@@ -18,8 +18,10 @@
 //! file: files are listed for what's there, inert, and the `.pldb`-only filter doesn't apply.
 //!
 //! Its keys are the Dialog keymap's, though the explorer is not a Dialog: back closes, and in
-//! `:new` select creates the file and a key the keymap doesn't bind is typed into the File name,
-//! `backspace` included. `:open` picks its file by mouse alone, so it takes no other key. The
+//! `:new` select creates the file. `:new`'s File name is a single-line [`TextField`] (ADR-0063):
+//! the Client sends it typing, the clipboard, the caret and word keys and the mouse as
+//! [`TextEdit`]s ([`ExplorerPresenter::edit_name`]) before it offers the explorer the key. `:open`
+//! picks its file by mouse alone, so it takes no other key. The
 //! folder picker walks by keys too: its list steps move a cursor over the folders, select or `l`
 //! goes into the one under it, `h` or `backspace` goes up, and submit picks the folder browsed.
 
@@ -28,6 +30,8 @@ use std::time::SystemTime;
 
 use lib_list_cursor::Step;
 use lib_viper::keymap::{BACK, Keymap};
+use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::view::TextFieldView;
 
 use crate::Result;
 use crate::dialog::DialogCommand;
@@ -169,8 +173,8 @@ pub struct ExplorerViewModel {
     pub filters: ExplorerFilters,
     /// Where each opening starts, the Data folder, which the folder picker's header names.
     pub current: Option<PathBuf>,
-    /// `:new`'s File name, as typed.
-    pub file_name: String,
+    /// `:new`'s File name, with its caret and selection.
+    pub file_name: TextFieldView,
     /// The file `:new`'s name clashes with in the folder browsed, refused inline.
     pub name_taken: Option<String>,
     /// Whether Open or Create has a file to act on.
@@ -188,7 +192,7 @@ struct Session {
     /// it again.
     listing: Vec<FolderEntry>,
     selected: Option<PathBuf>,
-    file_name: String,
+    file_name: TextField,
     /// The file `file_name` clashes with, checked as the name or the folder changes.
     taken: Option<String>,
 }
@@ -252,7 +256,7 @@ impl ExplorerPresenter {
             folder,
             listing: Vec::new(),
             selected: None,
-            file_name: String::new(),
+            file_name: TextField::single_line(""),
             taken: None,
         };
         session.list(listing);
@@ -363,13 +367,40 @@ impl ExplorerPresenter {
         }
     }
 
-    /// Resolves `chord` through the Dialog keymap: back closes; in `:new` select creates and a
-    /// key the keymap doesn't bind is typed, `backspace` deleting and `typed` the character the
-    /// key types, if any. A list step is a letter, so it types too.
+    /// `:new`'s File name as its text field draws it, `None` in any other mode or while closed.
+    /// It has no label or placeholder of its own: the Client draws the field's label above it.
+    pub fn file_name_field(&self) -> Option<TextFieldView> {
+        self.session
+            .as_ref()
+            .filter(|session| session.mode == ExplorerMode::New)
+            .map(Session::file_name_view)
+    }
+
+    /// One edit to `:new`'s File name: typing, the clipboard, the caret and word keys, the mouse.
+    /// An edit that changes the text checks the name against the folder browsed again, a paste
+    /// as typing. Ignored in any other mode.
+    pub fn edit_name(&mut self, edit: TextEdit, folders: &dyn LedgerFolders) -> ExplorerOutcome {
+        let Some(session) = self
+            .session
+            .as_mut()
+            .filter(|session| session.mode == ExplorerMode::New)
+        else {
+            return ExplorerOutcome::Ignored;
+        };
+        let before = session.file_name.text().to_owned();
+        session.file_name.edit(edit);
+        if session.file_name.text() != before {
+            session.check_name(folders);
+        }
+        ExplorerOutcome::Changed
+    }
+
+    /// Resolves `chord` through the Dialog keymap: back closes, and in `:new` select creates. A
+    /// key the keymap doesn't bind, or binds to a step, is not the explorer's in `:new`: the Client
+    /// types it into the File name ([`Self::edit_name`]).
     pub fn key(
         &mut self,
         chord: &str,
-        typed: Option<char>,
         dialog_keymap: &Keymap<DialogCommand>,
         folders: &dyn LedgerFolders,
     ) -> ExplorerOutcome {
@@ -388,22 +419,7 @@ impl ExplorerPresenter {
         }
         match command {
             Some(DialogCommand::Select) => self.confirm(),
-            Some(command) if !command.is_list_step() && !command.is_folder_step() => {
-                ExplorerOutcome::Ignored
-            }
-            _ if chord == "backspace" => {
-                session.file_name.pop();
-                session.check_name(folders);
-                ExplorerOutcome::Changed
-            }
-            _ => match typed {
-                Some(ch) => {
-                    session.file_name.push(ch);
-                    session.check_name(folders);
-                    ExplorerOutcome::Changed
-                }
-                None => ExplorerOutcome::Ignored,
-            },
+            _ => ExplorerOutcome::Ignored,
         }
     }
 
@@ -443,7 +459,7 @@ impl ExplorerPresenter {
             selected: session.selected.clone(),
             filters: self.filters,
             current: self.start.clone(),
-            file_name: session.file_name.clone(),
+            file_name: session.file_name_view(),
             name_taken: session.taken.clone(),
             can_confirm: session.mode == ExplorerMode::PickFolder || session.target().is_some(),
             close_key: dialog_keymap.hint_chord(BACK).to_string(),
@@ -452,6 +468,10 @@ impl ExplorerPresenter {
 }
 
 impl Session {
+    fn file_name_view(&self) -> TextFieldView {
+        self.file_name.view(String::new(), String::new(), true)
+    }
+
     /// Browses `folder`, dropping the selection. A folder that can't be read lists nothing: there
     /// is nothing the person can do about it here but browse elsewhere.
     fn browse(&mut self, folder: PathBuf, filters: ExplorerFilters, folders: &dyn LedgerFolders) {
@@ -574,7 +594,7 @@ impl Session {
     /// end in it. `None` for a blank name, or one that isn't a single file name (`..`, or one
     /// holding a separator), since Create makes the file in the folder browsed and nowhere else.
     fn new_file_path(&self) -> Option<PathBuf> {
-        let name = self.file_name.trim();
+        let name = self.file_name.text().trim();
         let mut components = Path::new(name).components();
         let single = matches!(
             (components.next(), components.next()),
@@ -684,32 +704,37 @@ mod tests {
             .collect()
     }
 
+    /// Presses `chord` as a Client routes it: `backspace` is the File name's edit, any other key
+    /// is offered to the explorer, and one it doesn't take that types a character types it.
     fn press(
         explorer: &mut ExplorerPresenter,
         chord: &str,
         folders: &FakeLedgerFolders,
     ) -> ExplorerOutcome {
-        let typed = (chord.chars().count() == 1).then(|| chord.chars().next().unwrap_or(' '));
-        explorer.key(
-            chord,
-            typed,
-            &dialog_keymap(&KeyBindingConfig::default()),
-            folders,
-        )
+        if chord == "backspace" && explorer.mode() == Some(ExplorerMode::New) {
+            return explorer.edit_name(TextEdit::Backspace, folders);
+        }
+        let outcome = explorer.key(chord, &dialog_keymap(&KeyBindingConfig::default()), folders);
+        let mut chars = chord.chars();
+        match (outcome, chars.next(), chars.next()) {
+            (ExplorerOutcome::Ignored, Some(ch), None) => {
+                explorer.edit_name(TextEdit::Insert(ch), folders)
+            }
+            (outcome, _, _) => outcome,
+        }
     }
 
     /// A `:new` explorer at the root with `name` typed into its File name.
     fn naming(name: &str, folders: &FakeLedgerFolders) -> ExplorerPresenter {
         let mut explorer = opened(ExplorerMode::New, folders);
         for ch in name.chars() {
-            explorer.key(
-                "",
-                Some(ch),
-                &dialog_keymap(&KeyBindingConfig::default()),
-                folders,
-            );
+            explorer.edit_name(TextEdit::Insert(ch), folders);
         }
         explorer
+    }
+
+    fn file_name(explorer: &ExplorerPresenter) -> String {
+        model(explorer).file_name.text
     }
 
     fn empty_root() -> FakeLedgerFolders {
@@ -1018,7 +1043,7 @@ mod tests {
             press(&mut explorer, "a", &folders),
             ExplorerOutcome::Ignored
         );
-        assert_eq!(model(&explorer).file_name, "");
+        assert_eq!(file_name(&explorer), "");
     }
 
     #[test]
@@ -1026,7 +1051,7 @@ mod tests {
         let folders = empty_root();
         let mut explorer = naming("teda-2027", &folders);
 
-        assert_eq!(model(&explorer).file_name, "teda-2027");
+        assert_eq!(file_name(&explorer), "teda-2027");
         assert_eq!(
             press(&mut explorer, "enter", &folders),
             ExplorerOutcome::Chosen(ExplorerChoice {
@@ -1044,7 +1069,7 @@ mod tests {
         press(&mut explorer, "j", &folders);
         press(&mut explorer, "k", &folders);
 
-        assert_eq!(model(&explorer).file_name, "jk");
+        assert_eq!(file_name(&explorer), "jk");
     }
 
     #[test]
@@ -1108,11 +1133,68 @@ mod tests {
         press(&mut explorer, "backspace", &folders);
         press(&mut explorer, "a", &folders);
 
-        assert_eq!(model(&explorer).file_name, "teda");
+        assert_eq!(file_name(&explorer), "teda");
         for _ in 0..5 {
             press(&mut explorer, "backspace", &folders);
         }
-        assert_eq!(model(&explorer).file_name, "", "nothing left to delete");
+        assert_eq!(file_name(&explorer), "", "nothing left to delete");
+    }
+
+    #[test]
+    fn a_pasted_name_already_in_the_folder_is_refused_as_a_typed_one_is() {
+        let folders = empty_root().file(root().join("teda.pldb"));
+        let mut explorer = naming("", &folders);
+
+        explorer.edit_name(TextEdit::Paste(" teda\n".to_string()), &folders);
+
+        assert_eq!(
+            file_name(&explorer),
+            "teda",
+            "cleaned as any single-line paste"
+        );
+        assert_eq!(model(&explorer).name_taken, Some("teda.pldb".to_string()));
+        assert!(!model(&explorer).can_confirm);
+    }
+
+    #[test]
+    fn a_paste_over_a_selection_replaces_it_and_checks_the_name_again() {
+        let folders = empty_root().file(root().join("teda.pldb"));
+        let mut explorer = naming("teda", &folders);
+        assert!(model(&explorer).name_taken.is_some());
+
+        explorer.edit_name(TextEdit::SelectAll, &folders);
+        assert_eq!(
+            model(&explorer).file_name.selection(),
+            Some(0.."teda".len())
+        );
+        assert!(
+            model(&explorer).name_taken.is_some(),
+            "a selection changes no text"
+        );
+        explorer.edit_name(TextEdit::Paste("family".to_string()), &folders);
+
+        assert_eq!(file_name(&explorer), "family");
+        assert_eq!(model(&explorer).name_taken, None);
+        assert_eq!(
+            explorer.confirm(),
+            ExplorerOutcome::Chosen(ExplorerChoice {
+                mode: ExplorerMode::New,
+                path: root().join("family.pldb"),
+            })
+        );
+    }
+
+    #[test]
+    fn only_new_has_a_file_name_field() {
+        let folders = empty_root();
+        let mut open = opened(ExplorerMode::Open, &folders);
+
+        assert_eq!(open.file_name_field(), None);
+        assert_eq!(
+            open.edit_name(TextEdit::Insert('a'), &folders),
+            ExplorerOutcome::Ignored
+        );
+        assert!(naming("", &folders).file_name_field().is_some());
     }
 
     #[test]

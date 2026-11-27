@@ -10,6 +10,10 @@ use crate::shell::router::Root;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaletteSnapshot {
     pub input: String,
+    /// The input's caret, a byte offset into it.
+    pub input_caret: usize,
+    /// The input's selected range, `None` with nothing selected.
+    pub input_selection: Option<std::ops::Range<usize>>,
     pub matches: Vec<&'static str>,
     /// Each match's key column, as drawn (`—` while unbound).
     pub keys: Vec<String>,
@@ -30,7 +34,9 @@ impl Root {
             })
             .collect();
         Some(PaletteSnapshot {
-            input: model.input,
+            input_caret: model.input.caret,
+            input_selection: model.input.selection(),
+            input: model.input.text,
             matches: entries.iter().map(|entry| entry.name).collect(),
             keys: entries.iter().map(|entry| entry.key.clone()).collect(),
             selected: entries

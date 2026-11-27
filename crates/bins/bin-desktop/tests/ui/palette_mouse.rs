@@ -1,5 +1,6 @@
 //! The command palette opened with the mouse. Palette result rows have no click handler, so the
-//! only mouse entry is the status line's `:` hint; running a result is a keyboard flow.
+//! only mouse entry is the status line's `:` hint; running a result is a keyboard flow. The input
+//! takes the mouse as every text box does: a click places the caret and a drag selects.
 
 use super::common;
 use lib_core::configuration::KeyBindingConfig;
@@ -66,4 +67,68 @@ fn a_module_command_runs_from_a_palette_opened_by_click(app: &mut TestAppContext
 
     assert_eq!(ui.noun(), Noun::Settings);
     assert_eq!(ui.dialog(), Some("MergeTags"));
+}
+
+/// The point just right of the boundary before character `index` of the palette's input, on its
+/// text's row: where a click puts the caret at `index`. The x is the input shaped as the row draws
+/// it, extra-bold at 15px, so it follows the window's text system rather than a hard-coded width.
+fn input_point(ui: &mut Harness<'_>, index: usize) -> gpui::Point<gpui::Pixels> {
+    let text = ui.bounds("palette-input-text");
+    let input = ui
+        .read(|s| s.palette_snapshot())
+        .map(|palette| palette.input)
+        .unwrap_or_default();
+    let x = ui.cx.update(|window, _| {
+        let mut style = window.text_style();
+        style.font_family = bin_desktop::theme::type_scale::FONT_FAMILY.into();
+        style.font_weight = gpui::FontWeight::EXTRA_BOLD;
+        let run = style.to_run(input.len());
+        window
+            .text_system()
+            .shape_line(input.clone().into(), gpui::px(15.0), &[run], None)
+            .x_for_index(index)
+    });
+    gpui::point(text.origin.x + x + gpui::px(1.0), text.center().y)
+}
+
+#[gpui::test]
+fn a_click_in_the_palettes_input_places_the_caret(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(": b u d");
+
+    let at = input_point(&mut ui, 1);
+    let none = gpui::Modifiers::none();
+    ui.cx.simulate_mouse_down(at, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_up(at, gpui::MouseButton::Left, none);
+    ui.cx.run_until_parked();
+
+    let placed = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(placed.input_caret, 1);
+    assert_eq!(placed.input_selection, None);
+    ui.press("i");
+    assert_eq!(
+        ui.read(|s| s.palette_snapshot())
+            .map(|palette| palette.input),
+        Some("biud".to_string()),
+        "typing goes in at the click"
+    );
+}
+
+#[gpui::test]
+fn a_drag_in_the_palettes_input_selects_what_it_crosses(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(": b u d g e t s");
+
+    let (from, to) = (input_point(&mut ui, 1), input_point(&mut ui, 4));
+    let none = gpui::Modifiers::none();
+    ui.cx
+        .simulate_mouse_down(from, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_move(to, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_up(to, gpui::MouseButton::Left, none);
+    ui.cx.run_until_parked();
+
+    let dragged = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(dragged.input_selection, Some(1..4));
+    assert_eq!(dragged.input_caret, 4);
+    assert_eq!(dragged.input, "budgets", "a selection changes no text");
 }

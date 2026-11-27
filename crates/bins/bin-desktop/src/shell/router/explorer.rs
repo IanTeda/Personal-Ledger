@@ -117,7 +117,7 @@ impl Root {
         self.presenter
             .explorer()
             .filter(|explorer| explorer.mode == ExplorerMode::New)
-            .map(|explorer| (explorer.file_name, explorer.name_taken))
+            .map(|explorer| (explorer.file_name.text, explorer.name_taken))
     }
 }
 
