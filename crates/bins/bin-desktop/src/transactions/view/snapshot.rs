@@ -28,6 +28,11 @@ pub struct TransactionsSnapshot {
     /// The CATEGORY cell of every visible row, parallel to `payees`.
     pub categories: Vec<String>,
     pub search: String,
+    /// The Search box's caret and selection, byte offsets into the query.
+    pub search_caret: usize,
+    pub search_selection: Option<std::ops::Range<usize>>,
+    /// The popover's focused text box's text; `None` on a select, the Status control or closed.
+    pub filter_text: Option<String>,
     pub chips: Vec<ChipSnapshot>,
     /// The `clear filters` link is showing (a filter differs from the default).
     pub filters_changed: bool,
@@ -51,7 +56,18 @@ impl TransactionsPage {
             selected: view.selected,
             payees: view.rows.iter().map(|row| row.payee.clone()).collect(),
             categories: view.rows.iter().map(|row| row.category.clone()).collect(),
-            search: view.search.clone(),
+            search: view.search.text.clone(),
+            search_caret: view.search.caret,
+            search_selection: view.search.selection(),
+            filter_text: filter
+                .and_then(|view| match view.focused {
+                    FilterField::Payee => Some(&view.payee),
+                    FilterField::Tag => Some(&view.tag),
+                    FilterField::From => Some(&view.from),
+                    FilterField::To => Some(&view.to),
+                    _ => None,
+                })
+                .map(|field| field.text.clone()),
             chips: view
                 .chips
                 .iter()

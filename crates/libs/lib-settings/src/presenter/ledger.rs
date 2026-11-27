@@ -21,6 +21,7 @@ use lib_list_cursor::Step;
 use lib_toast::Notice;
 use lib_viper::keymap::{KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_UP, SELECT};
 use lib_viper::presenter::{PageMode, PagePresenter, Presenter, TextKey};
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{Choice, Hint, SelectView, TextFieldView};
 
 use lib_locale::format::format_count;
@@ -49,7 +50,7 @@ impl LedgerField {
 }
 
 /// What Settings › Ledger is told and the person asks of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerEvent {
     /// `j`/`k`: the field below or above, or an open list's highlight, stopping at the ends.
     Step(Step),
@@ -72,6 +73,8 @@ pub enum LedgerEvent {
     /// A character typed into the draft.
     Type(char),
     Backspace,
+    /// An edit to the draft: a paste, a cut, select all, the caret and word keys, the mouse.
+    Edit(TextEdit),
     /// `enter` or `tab` while editing: saves the draft, then on `tab` moves the focus by the step.
     Save(Option<Step>),
     /// Whether the page, not Settings' index, has the keyboard, told as the frame draws the page,
@@ -152,10 +155,10 @@ impl LedgerViewModel {
 }
 
 /// The text field being typed into.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct TextEdit {
+#[derive(Debug, Clone)]
+struct Editing {
     field: LedgerField,
-    draft: String,
+    draft: TextField,
     refused: bool,
 }
 
@@ -194,7 +197,7 @@ pub struct LedgerPresenter {
     keys: Keys,
     page_focused: bool,
     focus: LedgerField,
-    edit: Option<TextEdit>,
+    edit: Option<Editing>,
     list: Option<OpenList>,
 }
 
@@ -271,9 +274,14 @@ impl LedgerPresenter {
     fn open_field(&mut self, field: LedgerField, seed: Option<char>) {
         self.focus = field;
         if field.is_text() {
-            let mut draft = self.stored_text(field);
-            draft.extend(seed);
-            self.edit = Some(TextEdit {
+            let mut draft =
+                TextField::single_line(self.stored_text(field)).accepting(|c| !c.is_control());
+            // A typed character replaces what is stored: the text starts selected under it.
+            if let Some(ch) = seed {
+                draft.edit(TextEdit::SelectAll);
+                draft.edit(TextEdit::Insert(ch));
+            }
+            self.edit = Some(Editing {
                 field,
                 draft,
                 refused: false,
@@ -283,6 +291,14 @@ impl LedgerPresenter {
                 field,
                 highlight: self.chosen_index(field),
             });
+        }
+    }
+
+    /// An edit to the open draft, which clears a refusal.
+    fn edit_draft(&mut self, edit: TextEdit) {
+        if let Some(open) = &mut self.edit {
+            open.draft.edit(edit);
+            open.refused = false;
         }
     }
 
@@ -304,7 +320,7 @@ impl LedgerPresenter {
             return true;
         };
         match edit.field {
-            LedgerField::Name => match LedgerName::new(&edit.draft) {
+            LedgerField::Name => match LedgerName::new(edit.draft.text()) {
                 Ok(name) => {
                     if name != self.units.ledger_name() {
                         let changed = changed(&msg::settings_ledger_name(), name.as_str());
@@ -319,7 +335,7 @@ impl LedgerPresenter {
                     };
                     router.notify(Notice::Status(refusal));
                     if !leaving {
-                        self.edit = Some(TextEdit {
+                        self.edit = Some(Editing {
                             refused: true,
                             ..edit
                         });
@@ -328,7 +344,7 @@ impl LedgerPresenter {
                 }
             },
             LedgerField::Owner => {
-                let owner = Owner::new(&edit.draft);
+                let owner = Owner::new(edit.draft.text());
                 if owner != self.units.ledger_owner() {
                     let changed = match &owner {
                         Some(owner) => changed(&msg::settings_ledger_owner(), owner.as_str()),
@@ -416,12 +432,15 @@ impl LedgerPresenter {
     fn text_view(&self, field: LedgerField, label: String, placeholder: String) -> LedgerTextView {
         let edit = self.edit.as_ref().filter(|edit| edit.field == field);
         LedgerTextView {
-            field: TextFieldView::new(
-                label,
-                edit.map_or_else(|| self.stored_text(field), |edit| edit.draft.clone()),
-                placeholder,
-                self.has_focus(field),
-            ),
+            field: match edit {
+                Some(edit) => edit.draft.view(label, placeholder, self.has_focus(field)),
+                None => TextFieldView::new(
+                    label,
+                    self.stored_text(field),
+                    placeholder,
+                    self.has_focus(field),
+                ),
+            },
             editing: edit.is_some(),
             refused: edit.is_some_and(|edit| edit.refused),
         }
@@ -526,16 +545,12 @@ impl Presenter for LedgerPresenter {
             LedgerEvent::StartTyping(ch) => self.open_field(self.focus, Some(ch)),
             LedgerEvent::Type(ch) => {
                 if let Some(edit) = &mut self.edit {
-                    edit.draft.push(ch);
+                    edit.draft.edit(TextEdit::Insert(ch));
                     edit.refused = false;
                 }
             }
-            LedgerEvent::Backspace => {
-                if let Some(edit) = &mut self.edit {
-                    edit.draft.pop();
-                    edit.refused = false;
-                }
-            }
+            LedgerEvent::Backspace => self.edit_draft(TextEdit::Backspace),
+            LedgerEvent::Edit(text) => self.edit_draft(text),
             LedgerEvent::Save(then) => {
                 if self.save(false, router)
                     && let Some(step) = then
@@ -641,9 +656,10 @@ impl Presenter for LedgerPresenter {
                     && self.list.is_none()
                     && self.focus.is_text()
             }
-            LedgerEvent::Type(_) | LedgerEvent::Backspace | LedgerEvent::Save(_) => {
-                self.edit.is_some()
-            }
+            LedgerEvent::Type(_)
+            | LedgerEvent::Backspace
+            | LedgerEvent::Edit(_)
+            | LedgerEvent::Save(_) => self.edit.is_some(),
             LedgerEvent::Cancel => self.edit.is_some() || self.list.is_some(),
             LedgerEvent::Press(_)
             | LedgerEvent::ChooseBaseUnit(_)
@@ -689,8 +705,8 @@ impl PagePresenter for LedgerPresenter {
         }
         Some(match key {
             TextKey::Char(ch) if !ch.is_control() => LedgerEvent::Type(ch),
-            // The editor still types into a `String` (#1486).
-            TextKey::Char(_) | TextKey::Text(_) => return None,
+            TextKey::Char(_) => return None,
+            TextKey::Text(edit) => LedgerEvent::Edit(edit),
             TextKey::Backspace => LedgerEvent::Backspace,
             TextKey::Enter { .. } => LedgerEvent::Save(None),
             TextKey::Tab { shift } => {
@@ -703,6 +719,20 @@ impl PagePresenter for LedgerPresenter {
     fn starts_typing(&self, ch: char) -> Option<LedgerEvent> {
         let event = LedgerEvent::StartTyping(ch);
         (!ch.is_control() && self.takes(&event)).then_some(event)
+    }
+
+    /// The text field being typed into.
+    fn text_field(&self) -> Option<TextFieldView> {
+        let field = self.edit.as_ref()?.field;
+        let view = match field {
+            LedgerField::Owner => self.text_view(
+                field,
+                msg::settings_ledger_owner(),
+                msg::settings_ledger_owner_none(),
+            ),
+            _ => self.text_view(field, msg::settings_ledger_name(), String::new()),
+        };
+        Some(view.field)
     }
 
     /// A text field being typed into is the page's Insert mode. An open list is not a mode: its
@@ -774,7 +804,7 @@ mod tests {
     fn send(presenter: &mut LedgerPresenter, events: &[LedgerEvent]) -> Vec<Routed> {
         let mut router = RecordingRouter::default();
         for event in events {
-            presenter.handle(*event, &mut router);
+            presenter.handle(event.clone(), &mut router);
         }
         router.routed
     }
@@ -830,9 +860,15 @@ mod tests {
 
         send(&mut presenter, &[LedgerEvent::Step(Step::Prev)]);
         assert_eq!(focused(&presenter), ["name"]);
-        send(&mut presenter, &[LedgerEvent::Step(Step::Next); 2]);
+        send(
+            &mut presenter,
+            &[const { LedgerEvent::Step(Step::Next) }; 2],
+        );
         assert_eq!(focused(&presenter), ["financial year"]);
-        let routed = send(&mut presenter, &[LedgerEvent::Step(Step::Next); 3]);
+        let routed = send(
+            &mut presenter,
+            &[const { LedgerEvent::Step(Step::Next) }; 3],
+        );
         assert_eq!(focused(&presenter), ["base unit"]);
         assert!(routed.is_empty(), "walking writes nothing");
         assert_eq!(
@@ -861,7 +897,7 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_character_starts_the_edit_after_the_stored_text() {
+    fn a_typed_character_starts_the_edit_holding_only_that_character() {
         let units = InMemoryLedgerUnits::sample();
         let mut presenter = presenter(&units);
         send(&mut presenter, &[LedgerEvent::Step(Step::Next)]);
@@ -871,7 +907,8 @@ mod tests {
 
         assert_eq!(
             units.ledger_owner().map(|o| o.to_string()).as_deref(),
-            Some("Sam Sample!")
+            Some("!"),
+            "the character replaces the stored text"
         );
         send(&mut presenter, &[LedgerEvent::Step(Step::Next)]);
         assert_eq!(
@@ -879,6 +916,35 @@ mod tests {
             None,
             "a select starts no edit"
         );
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_through_the_text_edit_input_and_enter_saves() {
+        let units = InMemoryLedgerUnits::sample();
+        let mut presenter = presenter(&units);
+        send(&mut presenter, &[LedgerEvent::Step(Step::Next)]);
+        assert_eq!(presenter.text_field(), None, "no field is open");
+        send(&mut presenter, &[LedgerEvent::Open]);
+        let field = presenter.text_field().expect("the Owner is open");
+        assert_eq!(field.text, "Sam Sample");
+
+        let edit = |presenter: &LedgerPresenter, edit| {
+            presenter
+                .typed(TextKey::Text(edit))
+                .expect("the editor takes a text edit")
+        };
+        let select_all = edit(&presenter, TextEdit::SelectAll);
+        let paste = edit(&presenter, TextEdit::Paste("Pat\nPaste\u{7}".into()));
+        send(&mut presenter, &[select_all, paste]);
+        assert_eq!(
+            presenter.text_field().map(|field| field.text),
+            Some("PatPaste".to_string()),
+            "the selection is replaced and control characters are dropped"
+        );
+
+        let routed = send(&mut presenter, &[LedgerEvent::Save(None)]);
+        assert_eq!(routed, [changed("Owner changed to PatPaste")]);
+        assert_eq!(presenter.text_field(), None);
     }
 
     #[test]
@@ -1004,13 +1070,19 @@ mod tests {
     fn the_financial_year_list_moves_without_saving_and_saves_as_it_collapses() {
         let units = InMemoryLedgerUnits::sample();
         let mut presenter = presenter(&units);
-        send(&mut presenter, &[LedgerEvent::Step(Step::Next); 2]);
+        send(
+            &mut presenter,
+            &[const { LedgerEvent::Step(Step::Next) }; 2],
+        );
 
         send(&mut presenter, &[LedgerEvent::Open]);
         let view = presenter.view_model().financial_year;
         assert_eq!(view.highlight, Some(6), "the list opens on July");
         assert_eq!(view.select.options[0].label, "January");
-        let routed = send(&mut presenter, &[LedgerEvent::Step(Step::Next); 3]);
+        let routed = send(
+            &mut presenter,
+            &[const { LedgerEvent::Step(Step::Next) }; 3],
+        );
         assert!(routed.is_empty());
         assert_eq!(
             units.ledger_financial_year_start(),
@@ -1030,7 +1102,10 @@ mod tests {
     fn esc_collapses_a_list_unsaved_and_a_click_away_saves_its_highlight() {
         let units = InMemoryLedgerUnits::sample();
         let mut presenter = presenter(&units);
-        send(&mut presenter, &[LedgerEvent::Step(Step::Next); 2]);
+        send(
+            &mut presenter,
+            &[const { LedgerEvent::Step(Step::Next) }; 2],
+        );
 
         let routed = send(
             &mut presenter,
@@ -1095,7 +1170,10 @@ mod tests {
     fn the_base_unit_list_saves_its_highlight_as_it_collapses() {
         let units = InMemoryLedgerUnits::sample();
         let mut presenter = presenter(&units);
-        send(&mut presenter, &[LedgerEvent::Step(Step::Next); 3]);
+        send(
+            &mut presenter,
+            &[const { LedgerEvent::Step(Step::Next) }; 3],
+        );
 
         let routed = send(
             &mut presenter,

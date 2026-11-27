@@ -74,6 +74,7 @@ transactions-hint-open = open
 transactions-hint-edit = edit
 transactions-hint-add = add
 transactions-hint-search = search
+transactions-search-placeholder = / search payee or memo
 transactions-hint-filter = filter
 transactions-hint-apply = apply
 transactions-hint-reset = reset

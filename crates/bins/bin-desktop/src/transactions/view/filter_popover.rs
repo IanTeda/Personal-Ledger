@@ -24,13 +24,12 @@ use lib_transactions::presenter::{
 use lib_viper::view::{SelectList, TextFieldView};
 
 use super::page::TransactionsPage;
-use crate::form::caret;
 use crate::{
-    dialog,
     form::fields::{OnSegmentClick, segmented_control},
     form::{
-        dialog_fields::{label, text_field, two_up},
+        dialog_fields::{editable_text_field, label, two_up},
         select_field::{self, SelectFieldProps},
+        text_box::{OnTextEdits, editable},
         viper::{drawn, labels},
     },
     shell::view::page_clicks::PageClicks,
@@ -82,6 +81,10 @@ pub fn render(
     let (account_options, category_options) = (labels(&view.account), labels(&view.category));
     let can_apply = view.frame.can_confirm;
     let click = |field: FilterField| clicks.click(filter(FilterEvent::Focus(field)));
+    // A press on a text box focuses it, if it isn't, and places the caret in the one input.
+    let edits = |field: FilterField, focused: bool| {
+        clicks.text_edits((!focused).then(|| filter(FilterEvent::Focus(field))))
+    };
     // An option's index is its place in the select's options, as `select_labels` lists them.
     let accounts: Vec<_> = view.account.options.iter().map(|o| o.value).collect();
     let categories: Vec<_> = view.category.options.iter().map(|o| o.value).collect();
@@ -162,22 +165,18 @@ pub fn render(
                     },
                     cx,
                 ))
-                .child(text_field(
+                .child(editable_text_field(
                     "filter-payee",
                     label(view.payee.label.clone()),
-                    &view.payee.text,
-                    &view.payee.placeholder,
-                    view.payee.focused,
-                    click(FilterField::Payee),
+                    &view.payee,
+                    edits(FilterField::Payee, view.payee.focused),
                     cx,
                 ))
-                .child(text_field(
+                .child(editable_text_field(
                     "filter-tag",
                     label(view.tag.label.clone()),
-                    &view.tag.text,
-                    &view.tag.placeholder,
-                    view.tag.focused,
-                    click(FilterField::Tag),
+                    &view.tag,
+                    edits(FilterField::Tag, view.tag.focused),
                     cx,
                 ))
                 .child(two_up([
@@ -185,14 +184,14 @@ pub fn render(
                         "filter-from",
                         &view.from,
                         view.from_error.clone(),
-                        click(FilterField::From),
+                        edits(FilterField::From, view.from.focused),
                         cx,
                     ),
                     date_field(
                         "filter-to",
                         &view.to,
                         view.to_error.clone(),
-                        click(FilterField::To),
+                        edits(FilterField::To, view.to.focused),
                         cx,
                     ),
                 ]))
@@ -242,42 +241,30 @@ fn date_field(
     id: &'static str,
     field: &TextFieldView,
     error: Option<String>,
-    on_click: dialog::OnClick,
+    on_edits: OnTextEdits,
     cx: &App,
 ) -> AnyElement {
-    let TextFieldView {
-        label: title,
-        text: value,
-        placeholder,
-        focused,
-        ..
-    } = field;
-    let focused = *focused;
     let border = if error.is_some() {
         color::negative(cx)
-    } else if focused {
+    } else if field.focused {
         color::accent(cx)
     } else {
         color::border(cx)
     };
+    let frame = div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .w_full()
+        .py(px(8.0))
+        .px(px(10.0))
+        .border_1()
+        .border_color(border)
+        .text_size(px(13.0));
     div()
         .flex_1()
         .min_w(px(0.0))
-        .child(label(title.clone()))
-        .child(
-            div()
-                .id(id)
-                .debug_selector(move || id.to_string())
-                .cursor_pointer()
-                .w_full()
-                .py(px(8.0))
-                .px(px(10.0))
-                .border_1()
-                .border_color(border)
-                .text_size(px(13.0))
-                .on_click(move |_event, window, cx| on_click(window, cx))
-                .child(caret::field_text(value, placeholder, focused, cx)),
-        )
+        .child(label(field.label.clone()))
+        .child(editable(frame, id, field, on_edits, cx))
         .children(error.map(|message| {
             div()
                 .mt(px(4.0))

@@ -26,6 +26,7 @@ use lib_locale::format::{
 };
 use lib_viper::dialog::DialogInput;
 use lib_viper::keymap::{BACK, Keymap, NEXT_FIELD, SELECT};
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{
     Choice, DialogFrame, DialogHint, Hint, SelectList, SelectMove, SelectView, TextFieldView,
     legend,
@@ -97,6 +98,9 @@ pub enum FilterEvent {
     /// Status control and opens or commits a select's list instead.
     Type(char),
     Backspace,
+    /// An edit to the focused text field: a paste, a cut, select all, the caret and word keys, the
+    /// mouse. Nothing on a select or the Status control.
+    Edit(TextEdit),
     Reset,
     Apply,
     Cancel,
@@ -149,15 +153,15 @@ pub struct FilterPresenter {
     /// through the draft until the Account select is changed or the draft reset.
     account_ids: Vec<AccountId>,
     category: Option<CategoryId>,
-    payee: String,
+    payee: TextField,
     /// The Payees page's hand-off id, kept while `payee` reads its name.
     payee_id: Option<PayeeId>,
-    tag: String,
+    tag: TextField,
     /// The Tags page's hand-off id, kept while `tag` reads its name.
     tag_id: Option<TagId>,
     /// The From and To text as typed.
-    from: String,
-    to: String,
+    from: TextField,
+    to: TextField,
     status: StatusFilter,
     focused: FilterField,
     /// The focused select's list.
@@ -219,12 +223,12 @@ impl FilterPresenter {
             account: None,
             account_ids: Vec::new(),
             category: None,
-            payee: String::new(),
+            payee: text_box(""),
             payee_id: None,
-            tag: String::new(),
+            tag: text_box(""),
             tag_id: None,
-            from: String::new(),
-            to: String::new(),
+            from: text_box(""),
+            to: text_box(""),
             status: StatusFilter::All,
             focused: chip.map(ChipField::field).unwrap_or_default(),
             list: SelectList::default(),
@@ -243,15 +247,17 @@ impl FilterPresenter {
         self.account = filters.account;
         self.account_ids.clone_from(&filters.account_ids);
         self.category = filters.category;
-        self.payee = payee;
+        self.payee = text_box(payee);
         self.payee_id = payee_id;
-        self.tag = tag;
+        self.tag = text_box(tag);
         self.tag_id = tag_id;
-        self.from = filters
-            .from
-            .map(|date| format_date_input(date, self.date_style))
-            .unwrap_or_default();
-        self.to = self.to_text(filters.to);
+        self.from = text_box(
+            filters
+                .from
+                .map(|date| format_date_input(date, self.date_style))
+                .unwrap_or_default(),
+        );
+        self.to = text_box(self.to_text(filters.to));
         self.status = filters.status;
     }
 
@@ -268,16 +274,18 @@ impl FilterPresenter {
     /// in the old style and shown in the new, so a day-first date isn't read month-first. Text
     /// that isn't a date yet is left as typed.
     pub fn set_date_style(&mut self, date_style: Option<DateStyle>) {
-        let from = self.parse(&self.from);
-        let to = self.parse(&self.to);
+        let from = self.parse(self.from.text());
+        let to = self.parse(self.to.text());
         self.date_style = date_style;
         if let Ok(from) = from {
-            self.from = from
-                .map(|date| format_date_input(date, date_style))
-                .unwrap_or_default();
+            self.from.set_text(
+                from.map(|date| format_date_input(date, date_style))
+                    .unwrap_or_default(),
+            );
         }
         if let Ok(to) = to {
-            self.to = self.to_text(to);
+            let text = self.to_text(to);
+            self.to.set_text(text);
         }
     }
 
@@ -353,18 +361,9 @@ impl FilterPresenter {
             FilterEvent::Type(' ') if self.focused.is_select() => {
                 self.select_input(DialogInput::Select);
             }
-            FilterEvent::Type(ch) => {
-                if let Some(text) = self.text_mut()
-                    && !ch.is_control()
-                {
-                    text.push(ch);
-                }
-            }
-            FilterEvent::Backspace => {
-                if let Some(text) = self.text_mut() {
-                    text.pop();
-                }
-            }
+            FilterEvent::Type(ch) => self.edit_text(TextEdit::Insert(ch)),
+            FilterEvent::Backspace => self.edit_text(TextEdit::Backspace),
+            FilterEvent::Edit(edit) => self.edit_text(edit),
             FilterEvent::Reset => {
                 self.list.close();
                 self.fill(&TransactionFilters::defaults(self.today));
@@ -444,8 +443,28 @@ impl FilterPresenter {
         }
     }
 
+    /// An edit to the focused text field, which refuses control characters; nothing on a select or
+    /// the Status control.
+    fn edit_text(&mut self, edit: TextEdit) {
+        if let Some(field) = self.text_mut() {
+            field.edit(edit);
+        }
+    }
+
+    /// The focused text field as drawn, `None` while a select or the Status control has focus.
+    pub fn text_field(&self) -> Option<TextFieldView> {
+        let view = self.view_model();
+        match self.focused {
+            FilterField::Payee => Some(view.payee),
+            FilterField::Tag => Some(view.tag),
+            FilterField::From => Some(view.from),
+            FilterField::To => Some(view.to),
+            _ => None,
+        }
+    }
+
     /// The focused field's text, when it is a text field.
-    fn text_mut(&mut self) -> Option<&mut String> {
+    fn text_mut(&mut self) -> Option<&mut TextField> {
         match self.focused {
             FilterField::Payee => Some(&mut self.payee),
             FilterField::Tag => Some(&mut self.tag),
@@ -468,8 +487,11 @@ impl FilterPresenter {
 
     /// The filters the draft describes, or `None` while a date doesn't parse.
     fn filters(&self) -> Option<TransactionFilters> {
-        let (payee, payee_id) = resolve(&self.payee, named(&self.choices.payees, self.payee_id));
-        let (tag, tag_id) = resolve(&self.tag, named(&self.choices.tags, self.tag_id));
+        let (payee, payee_id) = resolve(
+            self.payee.text(),
+            named(&self.choices.payees, self.payee_id),
+        );
+        let (tag, tag_id) = resolve(self.tag.text(), named(&self.choices.tags, self.tag_id));
         Some(TransactionFilters {
             account: self.account,
             account_ids: self.account_ids.clone(),
@@ -478,8 +500,8 @@ impl FilterPresenter {
             payee_id,
             tag,
             tag_id,
-            from: self.parse(&self.from).ok()?,
-            to: self.parse(&self.to).ok()?,
+            from: self.parse(self.from.text()).ok()?,
+            to: self.parse(self.to.text()).ok()?,
             status: self.status,
         })
     }
@@ -501,11 +523,17 @@ impl FilterPresenter {
     }
 
     pub fn view_model(&self) -> FilterViewModel {
-        let text = |label: String, text: &str, placeholder: String, field| {
-            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
+        let text = |label: String, text: &TextField, placeholder: String, field| {
+            text.view(label, placeholder, self.focused == field)
         };
-        let from_error = self.parse(&self.from).err().map(|e| self.date_message(&e));
-        let to_error = self.parse(&self.to).err().map(|e| self.date_message(&e));
+        let from_error = self
+            .parse(self.from.text())
+            .err()
+            .map(|e| self.date_message(&e));
+        let to_error = self
+            .parse(self.to.text())
+            .err()
+            .map(|e| self.date_message(&e));
         FilterViewModel {
             frame: DialogFrame {
                 title: msg::transactions_filter_title(),
@@ -742,6 +770,12 @@ fn date_label(
 
 /// The value `delta` places from `current` in `values`, wrapping; the first when `current` is
 /// missing from them.
+/// A popover text box: a single line refusing control characters, so a paste goes through the
+/// typing rule.
+fn text_box(text: impl Into<String>) -> TextField {
+    TextField::single_line(text).accepting(|c| !c.is_control())
+}
+
 fn stepped<T: Copy + PartialEq>(values: &[T], current: T, delta: isize) -> T {
     let Some(index) = values.iter().position(|value| *value == current) else {
         return values.first().copied().unwrap_or(current);

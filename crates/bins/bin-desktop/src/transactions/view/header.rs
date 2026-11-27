@@ -10,7 +10,7 @@
 use gpui_component::Sizable as _;
 
 use crate::assets::icon::DesktopIcon;
-use crate::form::caret;
+use crate::form::text_box::editable;
 use crate::navigation::nav::NounLabel;
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -21,6 +21,7 @@ use gpui::{
 use lib_transactions::presenter::{
     ChipField, ChipView, TransactionsPageEvent, TransactionsPageViewModel,
 };
+use lib_viper::view::TextFieldView;
 
 use super::page::TransactionsPage;
 use crate::{navigation::nav::Noun, shell::view::page_clicks::PageClicks, theme::color};
@@ -68,12 +69,7 @@ pub fn render(
                     ))
                 })
                 .child(div().flex_1())
-                .child(search_box(
-                    &view.search,
-                    view.searching,
-                    clicks.send(TransactionsPageEvent::StartSearch),
-                    cx,
-                )),
+                .child(search_box(&view.search, view.searching, clicks, cx)),
         )
         .into_any_element()
 }
@@ -234,29 +230,17 @@ fn clear_link(
 }
 
 /// The right-aligned search box (28px tall, 12px): the `/ search payee or memo` placeholder, or the
-/// text typed so far, with a caret and an accent border while search mode is active.
+/// query with its caret and selection and an accent border while search mode is active. A press on
+/// it opens the Search and places the caret in one input (`form::text_box`).
 fn search_box(
-    search: &str,
+    search: &TextFieldView,
     searching: bool,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    clicks: &PageClicks<TransactionsPage>,
     cx: &App,
 ) -> impl IntoElement {
-    let text = if search.is_empty() && !searching {
-        caret::with_caret(
-            crate::msg::desktop_transactions_search_placeholder(),
-            false,
-            false,
-            cx,
-        )
-        .text_color(color::faint_text(cx))
-    } else {
-        caret::with_caret(search.to_string(), searching, false, cx)
-            .text_color(color::foreground(cx))
-    };
-    div()
+    let frame = div()
         .id("transactions-search")
         .debug_selector(|| "transactions-search".to_string())
-        .cursor_pointer()
         .flex_none()
         .flex()
         .items_center()
@@ -269,7 +253,13 @@ fn search_box(
         } else {
             color::border(cx)
         })
-        .text_size(px(12.0))
-        .on_click(on_click)
-        .child(text)
+        .text_size(px(12.0));
+    let focus = (!searching).then_some(TransactionsPageEvent::StartSearch);
+    editable(
+        frame,
+        "transactions-search",
+        search,
+        clicks.text_edits(focus),
+        cx,
+    )
 }

@@ -331,3 +331,77 @@ fn each_click_is_one_input_that_commits_once(app: &mut TestAppContext) {
     }
     assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Search);
 }
+
+/// The point just right of the boundary before character `index` of `text`, drawn at `size` in
+/// the box `selector`: where a click puts the caret at `index`.
+fn caret_point(
+    ui: &mut Harness<'_>,
+    selector: &'static str,
+    text: &str,
+    size: f32,
+    index: usize,
+) -> gpui::Point<gpui::Pixels> {
+    let bounds = ui.bounds(selector);
+    let x = ui.cx.update(|window, _| {
+        let run = window.text_style().to_run(text.len());
+        window
+            .text_system()
+            .shape_line(text.to_string().into(), px(size), &[run], None)
+            .x_for_index(index)
+    });
+    point(bounds.origin.x + x + px(1.0), bounds.center().y)
+}
+
+fn press_at(ui: &mut Harness<'_>, position: gpui::Point<gpui::Pixels>) {
+    let none = gpui::Modifiers::none();
+    ui.cx
+        .simulate_mouse_down(position, gpui::MouseButton::Left, none);
+    ui.cx
+        .simulate_mouse_up(position, gpui::MouseButton::Left, none);
+    ui.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_click_in_the_search_box_places_the_caret_and_a_drag_selects(app: &mut TestAppContext) {
+    let mut ui = on_transactions(app);
+    ui.click("transactions-search");
+    ui.press("k u r a");
+
+    let at = caret_point(&mut ui, "transactions-search-text", "kura", 12.0, 2);
+    press_at(&mut ui, at);
+    let placed = ui.transactions();
+    assert_eq!(placed.search_caret, 2);
+    assert_eq!(placed.search_selection, None);
+    ui.press("z");
+    assert_eq!(
+        ui.transactions().search,
+        "kuzra",
+        "typing goes in at the click"
+    );
+
+    let from = caret_point(&mut ui, "transactions-search-text", "kuzra", 12.0, 1);
+    let to = caret_point(&mut ui, "transactions-search-text", "kuzra", 12.0, 3);
+    let none = gpui::Modifiers::none();
+    ui.cx
+        .simulate_mouse_down(from, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_move(to, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_up(to, gpui::MouseButton::Left, none);
+    ui.cx.run_until_parked();
+    assert_eq!(ui.transactions().search_selection, Some(1..3));
+}
+
+#[gpui::test]
+fn a_click_in_a_popover_text_box_focuses_it_and_places_the_caret(app: &mut TestAppContext) {
+    let mut ui = on_transactions(app);
+    ui.press("f tab tab k u r a");
+    assert_eq!(ui.transactions().filter_focus.as_deref(), Some("Payee"));
+
+    ui.click("filter-to");
+    assert_eq!(ui.transactions().filter_focus.as_deref(), Some("To"));
+    ui.click("filter-payee");
+    assert_eq!(ui.transactions().filter_focus.as_deref(), Some("Payee"));
+    let at = caret_point(&mut ui, "filter-payee-text", "kura", 13.0, 2);
+    press_at(&mut ui, at);
+    ui.press("z");
+    assert_eq!(ui.transactions().filter_text.as_deref(), Some("kuzra"));
+}

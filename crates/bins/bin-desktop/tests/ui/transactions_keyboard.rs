@@ -117,20 +117,106 @@ fn slash_searches_live_and_enter_keeps_the_text(app: &mut TestAppContext) {
     assert_eq!(ui.transactions().visible, found.visible);
 }
 
-#[gpui::test]
-fn a_paste_in_the_search_that_holds_no_text_field_types_nothing(app: &mut TestAppContext) {
-    let mut ui = on_transactions(app);
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
     ui.cx
-        .write_to_clipboard(gpui::ClipboardItem::new_string("kura".to_string()));
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
 
-    ui.press("/ k ctrl-v left");
+#[gpui::test]
+fn a_paste_into_the_search_narrows_the_list_and_enter_keeps_the_query(app: &mut TestAppContext) {
+    let mut ui = on_transactions(app);
+    let all = ui.transactions().visible;
+    seed_clipboard(&mut ui, "kura");
 
+    ui.press("/ ctrl-v");
+
+    let pasted = ui.transactions();
+    assert_eq!(pasted.search, "kura");
+    assert_eq!(pasted.search_caret, 4);
+    assert!(
+        pasted.visible > 0 && pasted.visible < all,
+        "the paste narrows"
+    );
+    ui.press("enter");
+    assert_eq!(ui.transactions().search, "kura", "`enter` keeps the query");
+    assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Normal);
+}
+
+#[gpui::test]
+fn the_arrows_and_select_all_edit_the_search_at_the_caret(app: &mut TestAppContext) {
+    let mut ui = on_transactions(app);
+    seed_clipboard(&mut ui, "kura");
+
+    ui.press("/ k u r a left left");
+    assert_eq!(ui.transactions().search_caret, 2);
+    ui.press("z");
     assert_eq!(
         ui.transactions().search,
-        "k",
-        "the Search still types into a String"
+        "kuzra",
+        "typing goes in at the caret"
     );
-    assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Search);
+    ui.press("shift-left");
+    assert_eq!(ui.transactions().search_selection, Some(2..3));
+    ui.press("ctrl-a ctrl-v");
+    assert_eq!(
+        ui.transactions().search,
+        "kura",
+        "the paste replaced the selection"
+    );
+}
+
+#[gpui::test]
+fn clipboard_chords_outside_the_search_do_nothing_on_the_page(app: &mut TestAppContext) {
+    let mut ui = on_transactions(app);
+    seed_clipboard(&mut ui, "kura");
+    let before = ui.transactions();
+
+    ui.press("ctrl-v ctrl-a");
+
+    let after = ui.transactions();
+    assert_eq!(after.search, "");
+    assert_eq!(after.visible, before.visible);
+    assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Normal);
+}
+
+#[gpui::test]
+fn a_paste_into_the_filter_popover_draws_there_and_enter_applies_it(app: &mut TestAppContext) {
+    let mut ui = on_transactions(app);
+    let all = ui.transactions().visible;
+    seed_clipboard(&mut ui, "Kura");
+
+    ui.press("f tab tab ctrl-v");
+
+    let open = ui.transactions();
+    assert!(open.filter_open);
+    assert_eq!(open.filter_focus.as_deref(), Some("Payee"));
+    assert_eq!(open.filter_text.as_deref(), Some("Kura"));
+    assert_eq!(open.visible, all, "the draft filters nothing yet");
+    assert_eq!(open.search, "", "the paste did not reach the Search");
+
+    ui.press("ctrl-a");
+    seed_clipboard(&mut ui, "Kur");
+    ui.press("ctrl-v");
+    assert_eq!(ui.transactions().filter_text.as_deref(), Some("Kur"));
+
+    ui.press("enter");
+    let page = ui.transactions();
+    assert!(!page.filter_open);
+    assert!(page.visible > 0 && page.visible < all);
+    assert!(page.payees.iter().all(|payee| payee.contains("Kura")));
+}
+
+#[gpui::test]
+fn a_paste_on_a_filter_select_does_nothing(app: &mut TestAppContext) {
+    let mut ui = on_transactions(app);
+    seed_clipboard(&mut ui, "Kura");
+
+    ui.press("f ctrl-v");
+
+    let page = ui.transactions();
+    assert_eq!(page.filter_focus.as_deref(), Some("Account"));
+    assert_eq!(page.filter_text, None);
+    assert!(page.filter_open);
 }
 
 #[gpui::test]

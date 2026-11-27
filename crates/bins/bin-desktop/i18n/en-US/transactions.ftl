@@ -9,7 +9,6 @@ desktop-transactions-add =
     .button = add transaction
 
 desktop-transactions-clear-filters = clear filters
-desktop-transactions-search-placeholder = / search payee or memo
 
 ## The table.
 

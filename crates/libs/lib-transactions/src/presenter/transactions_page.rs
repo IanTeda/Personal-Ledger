@@ -39,7 +39,8 @@ use lib_viper::keymap::{
     EDIT, KeyBindingConfig, KeyBound, Keymap, MOVE_DOWN, MOVE_UP, NEW, SEARCH, SELECT,
 };
 use lib_viper::presenter::{PageMode, PagePresenter, Presenter, TextKey};
-use lib_viper::view::{Hint, count};
+use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::view::{Hint, TextFieldView, count};
 
 use super::filter::{
     ChipField, ChipView, FilterEvent, FilterOutcome, FilterPresenter, FilterViewModel,
@@ -77,6 +78,9 @@ pub enum TransactionsPageEvent {
     /// A character typed into the open Search, and `Backspace` on it.
     SearchType(char),
     SearchBackspace,
+    /// An edit to the Search's query: a paste, a cut, select all, the caret and word keys, the
+    /// mouse.
+    SearchEdit(TextEdit),
     /// `Enter` in the Search: leaves it, keeping the text.
     KeepSearch,
     /// `Esc` in the Search: leaves it, emptying the text.
@@ -155,7 +159,8 @@ pub struct TransactionsPageViewModel {
     pub chips: Vec<ChipView>,
     /// A filter differs from the default, so **clear filters** has something to do.
     pub filters_changed: bool,
-    pub search: String,
+    /// The Search box, with its caret and selection; its placeholder shows while it is empty.
+    pub search: TextFieldView,
     /// The Search is open, so the box shows a caret.
     pub searching: bool,
     pub rows: Vec<RowView>,
@@ -193,7 +198,8 @@ pub struct TransactionsPagePresenter {
     /// How far a half-page move steps.
     half_page: usize,
     filters: TransactionFilters,
-    search: String,
+    /// The Search's query, refusing control characters, so a paste narrows as typing does.
+    search: TextField,
     searching: bool,
     /// The filter popover, `Some` while it is open.
     filter: Option<FilterPresenter>,
@@ -216,7 +222,7 @@ impl TransactionsPagePresenter {
             selected: 0,
             half_page: lib_list_cursor::HALF_PAGE,
             filters,
-            search: String::new(),
+            search: TextField::single_line("").accepting(|c| !c.is_control()),
             searching: false,
             filter: None,
             date_style: None,
@@ -256,7 +262,7 @@ impl TransactionsPagePresenter {
     /// The table filtered to `filters` from its first row, with no Search or draft left over.
     fn show_filtered(&mut self, filters: TransactionFilters) {
         self.filters = filters;
-        self.search.clear();
+        self.search.set_text("");
         self.searching = false;
         self.filter = None;
         self.selected = 0;
@@ -281,7 +287,7 @@ impl TransactionsPagePresenter {
         self.show_filtered(filters);
         let ports = self.ports.borrow();
         let transactions = newest_first(&*ports);
-        self.selected = query(&*ports, &transactions, &self.filters, &self.search)
+        self.selected = query(&*ports, &transactions, &self.filters, self.search.text())
             .rows
             .iter()
             .position(|row| row.transaction.id == id)
@@ -292,7 +298,7 @@ impl TransactionsPagePresenter {
     fn row_count(&self) -> usize {
         let ports = self.ports.borrow();
         let transactions = newest_first(&*ports);
-        query(&*ports, &transactions, &self.filters, &self.search)
+        query(&*ports, &transactions, &self.filters, self.search.text())
             .rows
             .len()
     }
@@ -368,21 +374,12 @@ impl Presenter for TransactionsPagePresenter {
                 self.selected = 0;
             }
             TransactionsPageEvent::StartSearch => self.searching = true,
-            TransactionsPageEvent::SearchType(ch) => {
-                if self.searching && !ch.is_control() {
-                    self.search.push(ch);
-                    self.selected = 0;
-                }
-            }
-            TransactionsPageEvent::SearchBackspace => {
-                if self.searching {
-                    self.search.pop();
-                    self.selected = 0;
-                }
-            }
+            TransactionsPageEvent::SearchType(ch) => self.edit_search(TextEdit::Insert(ch)),
+            TransactionsPageEvent::SearchBackspace => self.edit_search(TextEdit::Backspace),
+            TransactionsPageEvent::SearchEdit(edit) => self.edit_search(edit),
             TransactionsPageEvent::KeepSearch => self.searching = false,
             TransactionsPageEvent::ClearSearch => {
-                self.search.clear();
+                self.search.set_text("");
                 self.searching = false;
                 self.selected = 0;
             }
@@ -398,14 +395,14 @@ impl Presenter for TransactionsPagePresenter {
     fn view_model(&self) -> TransactionsPageViewModel {
         let ports = self.ports.borrow();
         let transactions = newest_first(&*ports);
-        let visible = query(&*ports, &transactions, &self.filters, &self.search);
+        let visible = query(&*ports, &transactions, &self.filters, self.search.text());
         let rows = rows(&*ports, &visible, self.date_style, self.glyphs);
         let today = self.clock.today();
         TransactionsPageViewModel {
             count_line: count_line(&transactions),
             chips: FilterPresenter::chips(&*ports, &self.filters, today, self.date_style),
             filters_changed: !self.filters.is_default(today),
-            search: self.search.clone(),
+            search: self.search_field(),
             searching: self.searching,
             selected: self.selected.min(rows.len().saturating_sub(1)),
             footer: footer(&*ports, &visible, &self.filters),
@@ -480,8 +477,8 @@ impl PagePresenter for TransactionsPagePresenter {
             return match key {
                 TextKey::Char(ch) => Some(TransactionsPageEvent::Filter(FilterEvent::Type(ch))),
                 TextKey::Backspace => Some(TransactionsPageEvent::Filter(FilterEvent::Backspace)),
-                // The popover's fields still type into a `String` (#1486).
-                TextKey::Enter { .. } | TextKey::Tab { .. } | TextKey::Text(_) => None,
+                TextKey::Text(edit) => Some(TransactionsPageEvent::Filter(FilterEvent::Edit(edit))),
+                TextKey::Enter { .. } | TextKey::Tab { .. } => None,
             };
         }
         if !self.searching {
@@ -491,7 +488,17 @@ impl PagePresenter for TransactionsPagePresenter {
             TextKey::Char(ch) if !ch.is_control() => Some(TransactionsPageEvent::SearchType(ch)),
             TextKey::Backspace => Some(TransactionsPageEvent::SearchBackspace),
             TextKey::Enter { .. } => Some(TransactionsPageEvent::KeepSearch),
-            TextKey::Char(_) | TextKey::Tab { .. } | TextKey::Text(_) => None,
+            TextKey::Text(edit) => Some(TransactionsPageEvent::SearchEdit(edit)),
+            TextKey::Char(_) | TextKey::Tab { .. } => None,
+        }
+    }
+
+    /// The focused text field: the popover's focused text box while it is open, else the Search
+    /// box while the Search is open.
+    fn text_field(&self) -> Option<TextFieldView> {
+        match &self.filter {
+            Some(filter) => filter.text_field(),
+            None => self.searching.then(|| self.search_field()),
         }
     }
 
@@ -508,6 +515,28 @@ impl PagePresenter for TransactionsPagePresenter {
 }
 
 impl TransactionsPagePresenter {
+    /// An edit to the query while the Search is open; a change puts the selection back on the
+    /// first row, as typing does.
+    fn edit_search(&mut self, edit: TextEdit) {
+        if !self.searching {
+            return;
+        }
+        let before = self.search.text().to_owned();
+        self.search.edit(edit);
+        if self.search.text() != before {
+            self.selected = 0;
+        }
+    }
+
+    /// The Search box as drawn, focused while the Search is open.
+    fn search_field(&self) -> TextFieldView {
+        self.search.view(
+            lib_locale::msg::hint_search(),
+            msg::transactions_search_placeholder(),
+            self.searching,
+        )
+    }
+
     /// The page's legend, its chords read from the keymap so an override shows.
     fn page_hints(&self) -> Vec<Hint> {
         let chord = |command: &str| self.keymap.hint_chord(command);
@@ -711,6 +740,7 @@ mod tests {
     use crate::presenter::test_support::*;
     use lib_core::UnitRef;
     use lib_viper::keymap::{BACK, NEXT_FIELD};
+    use lib_viper::text_field::TextEdit;
 
     const SHOP: TransactionId = TransactionId::seed(1);
     const RENT: TransactionId = TransactionId::seed(2);
@@ -913,7 +943,76 @@ mod tests {
         page.send(TransactionsPageEvent::SearchBackspace);
         page.search("rent");
         assert_eq!(page.ids(), [RENT], "and a description");
-        assert_eq!(page.view().search, "rent");
+        assert_eq!(page.view().search.text, "rent");
+    }
+
+    #[test]
+    fn a_paste_narrows_the_search_drops_control_characters_and_replaces_a_selection() {
+        let mut page = Page::new();
+        assert_eq!(page.presenter.text_field(), None, "the Search is closed");
+        page.send(TransactionsPageEvent::StartSearch);
+        let edit = |page: &Page, edit| {
+            page.presenter
+                .typed(TextKey::Text(edit))
+                .expect("the Search takes a text edit")
+        };
+
+        let paste = edit(&page, TextEdit::Paste("re\u{7}nt".into()));
+        page.send(paste);
+        assert_eq!(page.view().search.text, "rent", "the bell is dropped");
+        assert_eq!(page.ids(), [RENT], "the paste narrows as typing does");
+        let field = page.presenter.text_field().expect("the Search is focused");
+        assert_eq!(field.caret, 4);
+
+        let select_all = edit(&page, TextEdit::SelectAll);
+        page.send(select_all);
+        let replace = edit(&page, TextEdit::Paste("wool".into()));
+        page.send(replace);
+        assert_eq!(page.view().search.text, "wool", "the selection is replaced");
+
+        page.send(TransactionsPageEvent::ClearSearch);
+        assert_eq!(page.view().search.text, "");
+        assert_eq!(
+            page.presenter.typed(TextKey::Text(TextEdit::SelectAll)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_in_the_filter_popover_s_focused_text_field() {
+        let mut page = Page::new();
+        page.send(TransactionsPageEvent::OpenFilter(None));
+        page.send(TransactionsPageEvent::Filter(FilterEvent::Focus(
+            FilterField::Payee,
+        )));
+        let edit = |page: &Page, edit| {
+            page.presenter
+                .typed(TextKey::Text(edit))
+                .expect("the popover takes a text edit")
+        };
+
+        let paste = edit(&page, TextEdit::Paste("wo\u{7}ol".into()));
+        page.send(paste);
+        let field = page.presenter.text_field().expect("the Payee is focused");
+        assert_eq!(field.text, "wool");
+        let select_all = edit(&page, TextEdit::SelectAll);
+        page.send(select_all);
+        let replace = edit(&page, TextEdit::Paste("wool".into()));
+        page.send(replace);
+        assert_eq!(
+            page.presenter.text_field().map(|field| field.text),
+            Some("wool".to_string())
+        );
+
+        page.send(TransactionsPageEvent::Filter(FilterEvent::Focus(
+            FilterField::Account,
+        )));
+        assert_eq!(page.presenter.text_field(), None, "a select has no text");
+        page.send(TransactionsPageEvent::Filter(FilterEvent::Focus(
+            FilterField::Payee,
+        )));
+        page.send(TransactionsPageEvent::Filter(FilterEvent::Apply));
+        assert_eq!(page.ids(), [SHOP, TRIP], "the pasted Payee applies");
     }
 
     #[test]
@@ -994,7 +1093,7 @@ mod tests {
         page.send(TransactionsPageEvent::RevealTransaction(LAST_YEAR));
 
         let view = page.view();
-        assert_eq!(view.search, "", "the Search is cleared");
+        assert_eq!(view.search.text, "", "the Search is cleared");
         assert_eq!(page.selected_id(), LAST_YEAR);
         assert_eq!(page.ids(), [SHOP, RENT, TRIP, REFUND, LAST_YEAR]);
         assert!(view.chips[4].active, "the date chip shows the wider range");
@@ -1027,7 +1126,7 @@ mod tests {
 
         let view = page.view();
         assert_eq!(view.selected, 0);
-        assert_eq!(view.search, "");
+        assert_eq!(view.search.text, "");
         assert!(view.filter.is_none());
         assert_eq!(page.ids(), [SHOP, RENT, REFUND]);
     }
@@ -1189,7 +1288,7 @@ mod tests {
         assert_eq!(page.ids(), [RENT]);
         page.send(TransactionsPageEvent::SearchType('x'));
         assert_eq!(
-            page.view().search,
+            page.view().search.text,
             "rent",
             "a closed Search takes no typing"
         );
@@ -1198,11 +1297,11 @@ mod tests {
         page.send(TransactionsPageEvent::Entered);
         let view = page.view();
         assert!(!view.searching, "a Search left open closes on entering");
-        assert_eq!(view.search, "rent");
+        assert_eq!(view.search.text, "rent");
 
         page.send(TransactionsPageEvent::StartSearch);
         page.send(TransactionsPageEvent::ClearSearch);
-        assert_eq!(page.view().search, "");
+        assert_eq!(page.view().search.text, "");
         assert_eq!(page.ids().len(), 4);
     }
 
@@ -1351,7 +1450,7 @@ mod tests {
 
         let view = page.view();
         assert!(!view.searching, "the popover took the Search's place");
-        assert_eq!(view.search, "rent");
+        assert_eq!(view.search.text, "rent");
         assert_eq!(page.ids(), [RENT]);
     }
 

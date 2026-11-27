@@ -227,10 +227,7 @@ fn a_typed_key_on_a_text_field_starts_its_edit_and_esc_discards_it(app: &mut Tes
     ui.press("x");
     let page = ledger(&mut ui);
     assert!(page.editing);
-    assert_eq!(
-        page.owner, "Sam Samplex",
-        "the key is the draft's first new character"
-    );
+    assert_eq!(page.owner, "x", "the field holds only the typed character");
     assert_eq!(mode(&mut ui), InputMode::Insert);
 
     ui.press("escape");
@@ -242,6 +239,37 @@ fn a_typed_key_on_a_text_field_starts_its_edit_and_esc_discards_it(app: &mut Tes
         ui.settings_frame().page_focused,
         "the first esc only discards"
     );
+}
+
+#[gpui::test]
+fn a_paste_into_the_field_being_edited_draws_it_and_enter_saves_it(app: &mut TestAppContext) {
+    let mut ui = on_ledger(app);
+    ui.cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+        "Teda household".to_string(),
+    ));
+    ui.press("l enter ctrl-a ctrl-v");
+
+    let page = ledger(&mut ui);
+    assert!(page.editing);
+    assert_eq!(
+        page.name, "Teda household",
+        "the paste replaced the selection"
+    );
+    assert_eq!(mode(&mut ui), InputMode::Insert);
+
+    let before = ui.commits();
+    ui.press("enter");
+    let saved = ledger(&mut ui);
+    assert_eq!(saved.name, "Teda household");
+    assert!(!saved.editing);
+    assert_eq!(ui.commits(), before + 1, "the save is one input");
+}
+
+#[gpui::test]
+fn the_caret_keys_edit_the_name_at_the_caret(app: &mut TestAppContext) {
+    let mut ui = on_ledger(app);
+    ui.press("l enter left left z");
+    assert_eq!(ledger(&mut ui).name, "Sample Ledgzer");
 }
 
 #[gpui::test]

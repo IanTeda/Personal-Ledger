@@ -11,11 +11,11 @@ use lib_settings::presenter::{
 };
 
 use super::{LedgerPage, LedgerWidgets};
-use crate::form::caret;
 use crate::form::fields::field_label;
 use crate::form::select::SelectState;
 use crate::form::select_field::{self, SelectFieldProps};
-use crate::shell::view::page_clicks::PageClicks;
+use crate::form::text_box::{OnTextEdits, editable};
+use crate::shell::view::page_clicks::{PageClicks, PresenterPage};
 use crate::theme::color;
 
 /// The page drawn from `model`.
@@ -89,13 +89,9 @@ fn text_field(
 ) -> impl IntoElement {
     let editing = view.editing;
     let view_field = &view.field;
-    let text = if view_field.text.is_empty() && !editing {
-        caret::with_caret(view_field.placeholder.clone(), false, false, cx)
-            .text_color(color::faint_text(cx))
-    } else {
-        caret::with_caret(view_field.text.clone(), editing, false, cx)
-            .text_color(color::foreground(cx))
-    };
+    // The caret and selection draw only while the draft is open, not on the field the walk is on.
+    let mut shown = view_field.clone();
+    shown.focused = editing;
     let border = if view.refused {
         color::negative(cx)
     } else if view_field.focused {
@@ -103,28 +99,32 @@ fn text_field(
     } else {
         color::border(cx)
     };
-    div().child(field_label(view_field.label.clone())).child(
-        div()
-            .id(id)
-            .debug_selector(move || id.to_string())
-            .cursor_text()
-            .w_full()
-            .min_h(px(34.0))
-            .py(px(8.0))
-            .px(px(10.0))
-            .border_1()
-            .border_color(border)
-            .bg(color::background(cx))
-            .text_size(px(13.0))
-            .on_click({
-                let press = pressed(clicks, LedgerEvent::Press(field));
-                move |_event, window, cx| {
-                    press(window, cx);
-                    cx.stop_propagation();
-                }
-            })
-            .child(text),
-    )
+    let frame = div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .w_full()
+        .min_h(px(34.0))
+        .py(px(8.0))
+        .px(px(10.0))
+        .border_1()
+        .border_color(border)
+        .bg(color::background(cx))
+        .text_size(px(13.0))
+        // A click on the box reaches no click-away behind it.
+        .on_click(|_event, _window, cx| cx.stop_propagation());
+    // A press on a closed field opens its edit and places the caret in one input, then lets the
+    // page take the keyboard, as a click on any field does.
+    let focus = (!editing).then_some(LedgerEvent::Press(field));
+    let page = clicks.page();
+    let on_edits: OnTextEdits = std::rc::Rc::new(move |edits, _window, cx| {
+        let _ = page.update(cx, |page, cx| {
+            page.text_edits(focus.clone(), edits, cx);
+            page.row_clicked(cx);
+        });
+    });
+    div()
+        .child(field_label(view_field.label.clone()))
+        .child(editable(frame, id, &shown, on_edits, cx))
 }
 
 /// The *Financial year starts* select: the twelve months, the chosen one shown.
