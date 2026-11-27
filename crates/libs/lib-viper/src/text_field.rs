@@ -128,14 +128,6 @@ enum Content {
     },
 }
 
-/// The rule typing and a paste go through: one that judges a character alone, or one that judges
-/// it against the text on either side of where it goes.
-#[derive(Clone, Copy)]
-enum Accept {
-    Char(fn(char) -> bool),
-    Text(fn(&str, &str, char) -> bool),
-}
-
 /// The decimal amount rule: digits, and a point only when the text, `before` and `after` where
 /// it goes, has none.
 pub fn decimal_amount(before: &str, after: &str, c: char) -> bool {
@@ -158,7 +150,7 @@ pub struct TextField {
     content: Content,
     multi_line: bool,
     /// The rule typing and a paste both go through.
-    accept: Option<Accept>,
+    accept: Option<fn(&str, &str, char) -> bool>,
     caret: usize,
     /// The selection's other end; equal to `caret` with nothing selected.
     anchor: usize,
@@ -197,22 +189,14 @@ impl TextField {
         Self::new(Content::Hidden { text, shown: false }, false)
     }
 
-    /// This field, taking only the characters `rule` accepts from typing and pastes. The text it
-    /// already holds is not filtered.
-    #[must_use]
-    pub fn accepting(mut self, rule: fn(char) -> bool) -> Self {
-        self.accept = Some(Accept::Char(rule));
-        self
-    }
-
     /// This field, judging each typed or pasted character with `rule` against the text on either
     /// side of where it goes: `before` it, the text ahead of the selection being replaced with
     /// the characters of this edit already kept, and `after` it, the text behind the selection. A
     /// refused character drops and the rest of a paste is kept, so a rule such as "one decimal
     /// point" can be written once. The text it already holds is not filtered.
     #[must_use]
-    pub fn accepting_text(mut self, rule: fn(&str, &str, char) -> bool) -> Self {
-        self.accept = Some(Accept::Text(rule));
+    pub fn accepting(mut self, rule: fn(&str, &str, char) -> bool) -> Self {
+        self.accept = Some(rule);
         self
     }
 
@@ -401,8 +385,8 @@ impl TextField {
 
     /// The characters of `typed` the field keeps. A text rule judges each against the text
     /// ahead of the selection with the ones kept before it, and the text behind the selection;
-    /// the text ahead is copied only for a text rule, so a hidden field's secret is never copied
-    /// for a per-character one.
+    /// the text ahead is copied only when the field has a rule, so a hidden field, which has none,
+    /// never copies its secret.
     fn kept(&self, typed: &str) -> String {
         let range = self.selection().unwrap_or(self.caret..self.caret);
         let raw = self.raw();
@@ -414,10 +398,7 @@ impl TextField {
             let accepted = !line_break
                 && match self.accept {
                     None => true,
-                    Some(Accept::Char(rule)) => rule(c),
-                    Some(Accept::Text(rule)) => {
-                        rule(ahead.get_or_insert_with(|| before.to_string()), after, c)
-                    }
+                    Some(rule) => rule(ahead.get_or_insert_with(|| before.to_string()), after, c),
                 };
             if accepted {
                 kept.push(c);
@@ -860,7 +841,7 @@ mod tests {
 
     #[test]
     fn an_accept_rule_filters_typing_and_pastes() {
-        let mut field = TextField::single_line("").accepting(|c| c.is_ascii_digit());
+        let mut field = TextField::single_line("").accepting(|_, _, c| c.is_ascii_digit());
         field.edit(TextEdit::Paste("12a".to_string()));
         assert_eq!(field.text(), "12");
         field.edit(TextEdit::Insert('x'));
@@ -870,7 +851,7 @@ mod tests {
 
     #[test]
     fn a_paste_with_nothing_accepted_leaves_the_selection() {
-        let mut field = TextField::single_line("12").accepting(|c| c.is_ascii_digit());
+        let mut field = TextField::single_line("12").accepting(|_, _, c| c.is_ascii_digit());
         field.edit(TextEdit::SelectAll);
         field.edit(TextEdit::Paste(" ab ".to_string()));
         assert_eq!(shown(&field), "[12]|");
@@ -878,21 +859,21 @@ mod tests {
 
     #[test]
     fn a_decimal_field_drops_a_second_point_from_a_paste() {
-        let mut field = TextField::single_line("").accepting_text(decimal_amount);
+        let mut field = TextField::single_line("").accepting(decimal_amount);
         field.edit(TextEdit::Paste("1.2.3".to_string()));
         assert_eq!(shown(&field), "1.23|");
     }
 
     #[test]
     fn a_second_point_typed_inside_a_decimal_changes_nothing() {
-        let mut field = TextField::single_line("12.5").accepting_text(decimal_amount);
+        let mut field = TextField::single_line("12.5").accepting(decimal_amount);
         edits(&mut field, [LEFT, LEFT, LEFT, TextEdit::Insert('.')]);
         assert_eq!(shown(&field), "1|2.5");
     }
 
     #[test]
     fn a_paste_over_the_selected_point_may_bring_a_new_one() {
-        let mut field = TextField::single_line("12.5").accepting_text(decimal_amount);
+        let mut field = TextField::single_line("12.5").accepting(decimal_amount);
         edits(&mut field, [SHIFT_LEFT, SHIFT_LEFT]);
         field.edit(TextEdit::Paste("3.4.5".to_string()));
         assert_eq!(shown(&field), "123.45|");
@@ -900,7 +881,7 @@ mod tests {
 
     #[test]
     fn the_signed_rule_takes_a_minus_only_at_the_start() {
-        let mut field = TextField::single_line("12").accepting_text(signed_decimal_amount);
+        let mut field = TextField::single_line("12").accepting(signed_decimal_amount);
         field.edit(TextEdit::Insert('-'));
         assert_eq!(shown(&field), "12|");
         field.edit(TextEdit::TextStart { extend: false });
@@ -913,7 +894,7 @@ mod tests {
 
     #[test]
     fn replace_text_puts_the_whole_text_through_the_rule() {
-        let mut field = TextField::single_line("9").accepting_text(decimal_amount);
+        let mut field = TextField::single_line("9").accepting(decimal_amount);
         field.replace_text("1.2.3x");
         assert_eq!(shown(&field), "1.23|");
         field.replace_text("x");
@@ -922,7 +903,7 @@ mod tests {
 
     #[test]
     fn the_signed_rule_keeps_one_minus() {
-        let mut field = TextField::single_line("").accepting_text(signed_decimal_amount);
+        let mut field = TextField::single_line("").accepting(signed_decimal_amount);
         field.edit(TextEdit::Paste("--1-2".to_string()));
         assert_eq!(shown(&field), "-12|");
         field.set_text("");

@@ -216,7 +216,7 @@ impl PlanFormPresenter {
             payee: None,
             choices,
             name: TextField::single_line(""),
-            amount: TextField::single_line("").accepting_text(decimal_amount),
+            amount: TextField::single_line("").accepting(decimal_amount),
             amount_kind: AmountKind::Fixed,
             recurrence: Recurrence::Monthly,
             first_due: TextField::single_line(lib_locale::msg::date_word_today()),
@@ -263,7 +263,7 @@ impl PlanFormPresenter {
             choices,
             name: TextField::single_line(plan.name),
             amount: TextField::single_line(plan.planned_amount.0.to_string())
-                .accepting_text(decimal_amount),
+                .accepting(decimal_amount),
             amount_kind: plan.amount_kind,
             recurrence: plan.recurrence,
             first_due: TextField::single_line(format_date_input(plan.first_due, date_style)),
@@ -690,7 +690,7 @@ impl FieldErrors {
 
 /// The attention lead's box holding `text`, which takes digits only, typed or pasted.
 fn lead_field(text: impl Into<String>) -> TextField {
-    TextField::single_line(text).accepting(|ch| ch.is_ascii_digit())
+    TextField::single_line(text).accepting(|_, _, ch| ch.is_ascii_digit())
 }
 
 /// A refused Save. The form's own checks catch most of these first; what's left is a choice the

@@ -320,7 +320,7 @@ impl DocumentsPagePresenter {
             mode: DocumentsMode::default(),
             scope: LibraryScope::default(),
             sort: LibrarySort::default(),
-            query: TextField::single_line("").accepting(|c| !c.is_control()),
+            query: TextField::single_line("").accepting(|_, _, c| !c.is_control()),
             searching: false,
             focus: DocumentsFocus::default(),
             selected: 0,

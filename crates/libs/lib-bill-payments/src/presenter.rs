@@ -245,8 +245,7 @@ impl PayPresenter {
             opened,
             choice,
             focused: PayField::Amount,
-            amount: TextField::single_line(planned_amount.0.to_string())
-                .accepting_text(decimal_amount),
+            amount: TextField::single_line(planned_amount.0.to_string()).accepting(decimal_amount),
             date: TextField::single_line(format_date_input(clock.today(), date_style)),
             refusal: None,
             clock,

@@ -773,7 +773,7 @@ fn date_label(
 /// A popover text box: a single line refusing control characters, so a paste goes through the
 /// typing rule.
 fn text_box(text: impl Into<String>) -> TextField {
-    TextField::single_line(text).accepting(|c| !c.is_control())
+    TextField::single_line(text).accepting(|_, _, c| !c.is_control())
 }
 
 fn stepped<T: Copy + PartialEq>(values: &[T], current: T, delta: isize) -> T {

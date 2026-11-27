@@ -391,7 +391,7 @@ impl PlanEdit {
     pub fn new(category_id: CategoryId, month: Period, current: Option<&Money>) -> Self {
         let mut field =
             TextField::single_line(current.map(|money| money.0.to_string()).unwrap_or_default())
-                .accepting_text(decimal_amount);
+                .accepting(decimal_amount);
         field.edit(TextEdit::SelectAll);
         Self {
             category_id,

@@ -215,7 +215,7 @@ impl CreateLedgerPresenter {
             name: TextField::single_line(base.name),
             kind: base.kind,
             precision: TextField::single_line(base.precision.to_string())
-                .accepting(|ch| ch.is_ascii_digit()),
+                .accepting(|_, _, ch| ch.is_ascii_digit()),
             precision_typed: false,
             focused: LedgerField::default(),
             list: SelectList::default(),

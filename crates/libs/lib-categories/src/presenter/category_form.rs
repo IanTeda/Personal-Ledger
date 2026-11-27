@@ -366,7 +366,7 @@ impl DialogPresenter for CategoryFormPresenter {
 
 /// The Monthly budget box holding `text`, taking only an amount's characters, typed or pasted.
 fn budget_field(text: impl Into<String>) -> TextField {
-    TextField::single_line(text).accepting_text(decimal_amount)
+    TextField::single_line(text).accepting(decimal_amount)
 }
 
 impl CategoryFormPresenter {

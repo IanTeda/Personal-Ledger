@@ -119,7 +119,7 @@ impl ImportPresenter {
 }
 
 /// A paste keeps its newlines but drops any other control character, as typing does.
-fn path_character(c: char) -> bool {
+fn path_character(_: &str, _: &str, c: char) -> bool {
     c == '\n' || !c.is_control()
 }
 

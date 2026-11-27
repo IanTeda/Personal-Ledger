@@ -242,7 +242,7 @@ impl LimitFormPresenter {
             months: std::iter::successors(Some(current), |month| Some(month.next()))
                 .take(START_MONTHS)
                 .collect(),
-            amount: TextField::single_line("").accepting_text(decimal_amount),
+            amount: TextField::single_line("").accepting(decimal_amount),
             starting: current,
             span: Span::Onward,
             rollover: Rollover::None,

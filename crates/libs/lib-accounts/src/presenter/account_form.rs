@@ -218,7 +218,7 @@ impl AccountFormPresenter {
             account_type: AccountType::Bank,
             unit,
             unit_picked: false,
-            opening_balance: TextField::single_line("").accepting_text(signed_decimal_amount),
+            opening_balance: TextField::single_line("").accepting(signed_decimal_amount),
             account_number: TextField::single_line(""),
             focused: AccountField::Name,
             list: SelectList::default(),

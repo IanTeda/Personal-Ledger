@@ -124,7 +124,7 @@ impl FactsFormPresenter {
                     .map(|total| total.0.abs().with_scale(2).to_string())
                     .unwrap_or_default(),
             )
-            .accepting_text(decimal_amount),
+            .accepting(decimal_amount),
             focused: FactsField::Merchant,
             list: SelectList::default(),
             ports,

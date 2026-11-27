@@ -229,7 +229,7 @@ impl UnitFormPresenter {
             name: TextField::single_line(""),
             kind: UnitKind::default(),
             precision: TextField::single_line(Precision::of_kind(UnitKind::default()).to_string())
-                .accepting(|ch| ch.is_ascii_digit()),
+                .accepting(|_, _, ch| ch.is_ascii_digit()),
             precision_typed: false,
             source: MANUAL_ENTRY,
             symbol: TextField::single_line(""),
