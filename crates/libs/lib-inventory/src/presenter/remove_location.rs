@@ -13,6 +13,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::location_refusal_text;
@@ -58,7 +59,7 @@ pub struct RemoveLocationPresenter {
     areas: usize,
     items: usize,
     documents: usize,
-    confirm_text: String,
+    confirm: TextField,
     refusal: Option<String>,
 }
 
@@ -81,7 +82,7 @@ impl RemoveLocationPresenter {
             areas: location.areas.len(),
             items: rows.location_items(id),
             documents: usage.location_usage(id).documents,
-            confirm_text: String::new(),
+            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -95,7 +96,7 @@ impl Presenter for RemoveLocationPresenter {
     fn handle(&mut self, event: RemoveLocationEvent, router: &mut Self::Router<'_>) {
         match event {
             RemoveLocationEvent::Input(input) => self.input(input, router),
-            RemoveLocationEvent::ConfirmText(text) => self.confirm_text = text,
+            RemoveLocationEvent::ConfirmText(text) => self.confirm.set_text(text),
             RemoveLocationEvent::Confirm => self.save(router),
             RemoveLocationEvent::Cancel => router.close(None),
         }
@@ -124,9 +125,8 @@ impl Presenter for RemoveLocationPresenter {
                 msg::inventory_remove_plain(name)
             },
             confirm: holds_something.then(|| {
-                TextFieldView::new(
+                self.confirm.view(
                     msg::inventory_remove_confirm_label(name),
-                    self.confirm_text.clone(),
                     self.name.clone(),
                     true,
                 )
@@ -153,7 +153,7 @@ impl DialogPresenter for RemoveLocationPresenter {
 
     fn can_confirm(&self) -> bool {
         // Always for an empty Location, else once the name is typed exactly.
-        !self.holds_something() || self.confirm_text == self.name
+        !self.holds_something() || self.confirm.text() == self.name
     }
 }
 
@@ -174,9 +174,10 @@ impl RemoveLocationPresenter {
         let typed_back = self.holds_something();
         match input {
             DialogInput::Select | DialogInput::Submit => self.save(router),
-            DialogInput::Char(ch) if typed_back => self.confirm_text.push(ch),
-            DialogInput::Backspace if typed_back => {
-                self.confirm_text.pop();
+            input if typed_back => {
+                if let Some(edit) = input.text_edit() {
+                    self.confirm.edit(edit);
+                }
             }
             _ => {}
         }
@@ -441,6 +442,32 @@ mod tests {
             dialog.router.take().last(),
             Some(RouterCall::CloseDialog(Some(_)))
         ));
+    }
+
+    #[test]
+    fn a_pasted_name_turns_remove_on_and_a_replaced_selection_turns_it_off() {
+        use lib_viper::text_field::TextEdit;
+        let mut dialog = Dialog::on(0);
+        let text = |edit| DialogInput::Text(edit);
+
+        dialog.press(text(TextEdit::Paste("12 Elm St contents\n".into())));
+        let view = dialog.presenter.view_model();
+        assert_eq!(view.confirm.expect("asked").text, "12 Elm St contents");
+        assert!(view.frame.can_confirm);
+
+        dialog.press(text(TextEdit::Left { extend: true }));
+        dialog.press(text(TextEdit::Insert('x')));
+        let view = dialog.presenter.view_model();
+        assert_eq!(view.confirm.expect("asked").text, "12 Elm St contentx");
+        assert!(!view.frame.can_confirm);
+    }
+
+    #[test]
+    fn an_empty_location_takes_a_paste_no_more_than_typing() {
+        use lib_viper::text_field::TextEdit;
+        let mut dialog = Dialog::emptied(0);
+        dialog.press(DialogInput::Text(TextEdit::Paste("x".into())));
+        assert_eq!(dialog.presenter.view_model().confirm, None);
     }
 
     #[test]

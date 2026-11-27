@@ -21,6 +21,7 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView, count,
 };
@@ -114,10 +115,10 @@ pub struct PayeeFormPresenter {
     keys: DialogKeys,
     editing: Option<Editing>,
     categories: Vec<Choice<Option<CategoryId>>>,
-    name: String,
+    name: TextField,
     category: Option<CategoryId>,
     rules: Vec<String>,
-    rule_input: String,
+    rule_input: TextField,
     focused: PayeeField,
     /// The Default category's list.
     list: SelectList,
@@ -134,10 +135,10 @@ impl PayeeFormPresenter {
             keys,
             editing: None,
             categories,
-            name: String::new(),
+            name: TextField::single_line(""),
             category: None,
             rules: Vec::new(),
-            rule_input: String::new(),
+            rule_input: TextField::single_line(""),
             focused: PayeeField::Name,
             list: SelectList::default(),
             error: None,
@@ -158,7 +159,7 @@ impl PayeeFormPresenter {
         form.category = payee
             .default_category
             .filter(|chosen| form.categories.iter().any(|c| c.value == Some(*chosen)));
-        form.name = payee.name.clone();
+        form.name = TextField::single_line(payee.name.clone());
         form.rules = payee.aliases;
         form.editing = Some(Editing {
             id,
@@ -191,11 +192,11 @@ impl Presenter for PayeeFormPresenter {
         match event {
             PayeeFormEvent::Input(input) => self.input(input, router),
             PayeeFormEvent::Name(text) => {
-                self.name = text;
+                self.name.set_text(text);
                 self.error = None;
             }
             PayeeFormEvent::RuleInput(text) => {
-                self.rule_input = text;
+                self.rule_input.set_text(text);
                 self.error = None;
             }
             PayeeFormEvent::Category(id) => {
@@ -260,9 +261,8 @@ impl Presenter for PayeeFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView::new(
+            name: self.name.view(
                 lib_locale::msg::column_name(),
-                self.name.clone(),
                 msg::payees_name_placeholder(),
                 self.focused == PayeeField::Name,
             ),
@@ -279,9 +279,8 @@ impl Presenter for PayeeFormPresenter {
             default_category_list: self.list,
             rules: self.rules.clone(),
             no_rules: msg::payees_no_rules(),
-            rule_input: TextFieldView::new(
+            rule_input: self.rule_input.view(
                 msg::payees_field_match_rules(),
-                self.rule_input.clone(),
                 placeholder,
                 self.focused == PayeeField::Rule,
             ),
@@ -345,22 +344,19 @@ impl PayeeFormPresenter {
             (DialogInput::Select, PayeeField::Rule) if !self.rule_input.is_empty() => {
                 self.add_rule();
             }
-            (DialogInput::Backspace, PayeeField::Rule) if self.rule_input.is_empty() => {
+            (input, PayeeField::Rule)
+                if input.text_edit() == Some(TextEdit::Backspace) && self.rule_input.is_empty() =>
+            {
                 self.rules.pop();
                 self.error = None;
             }
             (DialogInput::Select, _) => self.save(router),
-            (DialogInput::Char(ch), field) => {
-                self.text_mut(field).push(ch);
-                self.error = None;
+            (input, field) => {
+                if let Some(edit) = input.text_edit() {
+                    self.text_mut(field).edit(edit);
+                    self.error = None;
+                }
             }
-            (DialogInput::Backspace, field) => {
-                self.text_mut(field).pop();
-                self.error = None;
-            }
-            (DialogInput::SelectNext | DialogInput::SelectPrevious, _)
-            | (DialogInput::Left | DialogInput::Right, _)
-            | (DialogInput::Text(_), _) => {}
         }
     }
 
@@ -376,7 +372,7 @@ impl PayeeFormPresenter {
     }
 
     /// The text field `field` types into; the select has none, so it never reaches here.
-    fn text_mut(&mut self, field: PayeeField) -> &mut String {
+    fn text_mut(&mut self, field: PayeeField) -> &mut TextField {
         match field {
             PayeeField::Rule => &mut self.rule_input,
             PayeeField::Name | PayeeField::DefaultCategory => &mut self.name,
@@ -400,14 +396,14 @@ impl PayeeFormPresenter {
 
     fn clean_name(&self) -> crate::Result<String> {
         let payees = self.ports.borrow().payees().payees();
-        clean_name(&payees, self.own_id(), &self.name)
+        clean_name(&payees, self.own_id(), self.name.text())
     }
 
     /// Turns the rule input into a chip: normalised, ignored when blank or already a chip, and
     /// refused, kept in the input, when another Payee owns it.
     fn add_rule(&mut self) {
-        let Some(rule) = normalise_alias(&self.rule_input) else {
-            self.rule_input.clear();
+        let Some(rule) = normalise_alias(self.rule_input.text()) else {
+            self.rule_input.set_text("");
             return;
         };
         let payees = self.ports.borrow().payees().payees();
@@ -421,7 +417,7 @@ impl PayeeFormPresenter {
         if !self.rules.contains(&rule) {
             self.rules.push(rule);
         }
-        self.rule_input.clear();
+        self.rule_input.set_text("");
         self.error = None;
     }
 
@@ -430,7 +426,7 @@ impl PayeeFormPresenter {
             return;
         }
         let draft = PayeeDraft {
-            name: self.name.clone(),
+            name: self.name.text().to_owned(),
             default_category: self.category,
             aliases: self.rules.clone(),
         };
@@ -840,5 +836,59 @@ mod tests {
             .map(|hint| format!("{} {}", hint.chord, hint.action))
             .collect();
         assert_eq!(legend, ["esc cancel", "enter confirm", "tab next field"]);
+    }
+
+    #[test]
+    fn a_paste_fills_the_focused_text_field_and_replaces_a_selection_but_not_on_the_select() {
+        use lib_viper::text_field::TextEdit;
+        let (_, shared) = sample();
+        let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
+        let text = |edit| input(DialogInput::Text(edit));
+
+        send(&mut form, vec![text(TextEdit::Paste("Aldi\n".into()))]);
+        assert_eq!(form.view_model().name.text, "Aldi");
+        send(
+            &mut form,
+            vec![
+                text(TextEdit::SelectAll),
+                text(TextEdit::Paste("IGA".into())),
+            ],
+        );
+        assert_eq!(form.view_model().name.text, "IGA");
+
+        send(
+            &mut form,
+            vec![TAB, TAB, text(TextEdit::Paste("iga x".into()))],
+        );
+        let view = form.view_model();
+        assert_eq!(view.rule_input.text, "iga x");
+        assert_eq!(view.name.text, "IGA");
+
+        send(
+            &mut form,
+            vec![SHIFT_TAB, text(TextEdit::Paste("zz".into()))],
+        );
+        let view = form.view_model();
+        assert_eq!(
+            (view.name.text.as_str(), view.rule_input.text.as_str()),
+            ("IGA", "iga x")
+        );
+    }
+
+    #[test]
+    fn a_text_backspace_in_the_empty_rule_input_takes_the_last_chip_back() {
+        use lib_viper::text_field::TextEdit;
+        let (_, shared) = sample();
+        let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
+
+        send(
+            &mut form,
+            vec![rule("aussie"), PayeeFormEvent::AddRule, rule("")],
+        );
+        send(
+            &mut form,
+            vec![input(DialogInput::Text(TextEdit::Backspace))],
+        );
+        assert!(form.view_model().rules.is_empty());
     }
 }

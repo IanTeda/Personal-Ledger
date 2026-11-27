@@ -12,6 +12,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use crate::Error;
@@ -70,7 +71,7 @@ pub struct DeleteInstitutionPresenter {
     id: InstitutionId,
     name: String,
     state: State,
-    confirm_text: String,
+    confirm: TextField,
 }
 
 impl DeleteInstitutionPresenter {
@@ -94,7 +95,7 @@ impl DeleteInstitutionPresenter {
             } else {
                 State::Unused
             },
-            confirm_text: String::new(),
+            confirm: TextField::single_line(""),
         })
     }
 }
@@ -109,7 +110,7 @@ impl Presenter for DeleteInstitutionPresenter {
             DeleteInstitutionEvent::Input(input) => self.input(input, router),
             DeleteInstitutionEvent::ConfirmText(text) => {
                 if matches!(self.state, State::Unused) {
-                    self.confirm_text = text;
+                    self.confirm.set_text(text);
                 }
             }
             DeleteInstitutionEvent::Confirm => self.save(router),
@@ -150,9 +151,8 @@ impl Presenter for DeleteInstitutionPresenter {
             more,
             hint,
             confirm: (!refused).then(|| {
-                TextFieldView::new(
+                self.confirm.view(
                     msg::institutions_delete_confirm_label(&self.name),
-                    self.confirm_text.clone(),
                     self.name.clone(),
                     true,
                 )
@@ -179,7 +179,7 @@ impl DialogPresenter for DeleteInstitutionPresenter {
 
     /// The typed name must match exactly, case and all; a refusal never confirms.
     fn can_confirm(&self) -> bool {
-        matches!(self.state, State::Unused) && self.confirm_text == self.name
+        matches!(self.state, State::Unused) && self.confirm.text() == self.name
     }
 }
 
@@ -201,11 +201,10 @@ impl DeleteInstitutionPresenter {
         match input {
             DialogInput::Select => self.save(router),
             DialogInput::Submit if self.can_confirm() => self.save(router),
-            DialogInput::Char(ch) if matches!(self.state, State::Unused) => {
-                self.confirm_text.push(ch);
-            }
-            DialogInput::Backspace if matches!(self.state, State::Unused) => {
-                self.confirm_text.pop();
+            input if matches!(self.state, State::Unused) => {
+                if let Some(edit) = input.text_edit() {
+                    self.confirm.edit(edit);
+                }
             }
             _ => {}
         }
@@ -361,6 +360,46 @@ mod tests {
             dialog.press(DialogInput::Select),
             [RouterCall::CloseDialog(None)]
         );
+    }
+
+    #[test]
+    fn a_pasted_name_turns_delete_on_and_a_replaced_selection_turns_it_off() {
+        use lib_viper::text_field::TextEdit;
+        let mut dialog = Dialog::open(InstitutionId::SEED_AMEX);
+        let text = |edit| DialogInput::Text(edit);
+
+        dialog.press(text(TextEdit::Paste("American Express\n".into())));
+        assert_eq!(
+            dialog.view().confirm.expect("asked").text,
+            "American Express"
+        );
+        assert!(dialog.view().frame.can_confirm);
+
+        dialog.press(text(TextEdit::Left { extend: true }));
+        dialog.press(text(TextEdit::Insert('x')));
+        assert_eq!(
+            dialog.view().confirm.expect("asked").text,
+            "American Expresx"
+        );
+        assert!(!dialog.view().frame.can_confirm);
+    }
+
+    #[test]
+    fn a_refusal_takes_no_paste() {
+        use lib_viper::text_field::TextEdit;
+        let (ports, shared) = sample();
+        ports
+            .borrow_mut()
+            .usage
+            .accounts
+            .insert(InstitutionId::SEED_AMEX, vec!["Visa".to_string()]);
+        let mut dialog = Dialog::on(ports, shared, InstitutionId::SEED_AMEX);
+
+        dialog.press(DialogInput::Text(TextEdit::Paste(
+            "American Express".into(),
+        )));
+        assert_eq!(dialog.view().confirm, None);
+        assert!(!dialog.view().frame.can_confirm);
     }
 
     #[test]

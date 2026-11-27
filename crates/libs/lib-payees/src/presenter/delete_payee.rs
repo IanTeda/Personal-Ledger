@@ -17,6 +17,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::refusal_text;
@@ -83,7 +84,7 @@ pub struct DeletePayeePresenter {
     rules: usize,
     uses: PayeeUse,
     action: DeleteAction,
-    confirm_text: String,
+    confirm: TextField,
     refusal: Option<String>,
 }
 
@@ -103,7 +104,7 @@ impl DeletePayeePresenter {
             name: payee.name,
             rules: payee.aliases.len(),
             uses,
-            confirm_text: String::new(),
+            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -119,15 +120,14 @@ impl Presenter for DeletePayeePresenter {
             DeletePayeeEvent::Input(DialogInput::Select | DialogInput::Submit)
             | DeletePayeeEvent::Confirm => self.save(router),
             // Reactivating has no typed-back name to type into.
-            DeletePayeeEvent::Input(DialogInput::Char(ch)) if self.action.is_destructive() => {
-                self.confirm_text.push(ch);
-            }
-            DeletePayeeEvent::Input(DialogInput::Backspace) => {
-                self.confirm_text.pop();
+            DeletePayeeEvent::Input(input) if self.action.is_destructive() => {
+                if let Some(edit) = input.text_edit() {
+                    self.confirm.edit(edit);
+                }
             }
             // One field, and no select.
             DeletePayeeEvent::Input(_) => {}
-            DeletePayeeEvent::ConfirmText(text) => self.confirm_text = text,
+            DeletePayeeEvent::ConfirmText(text) => self.confirm.set_text(text),
             DeletePayeeEvent::Cancel => router.close(None),
         }
     }
@@ -173,9 +173,8 @@ impl Presenter for DeletePayeePresenter {
             warning,
             callout,
             confirm: destructive.then(|| {
-                TextFieldView::new(
+                self.confirm.view(
                     msg::payees_delete_confirm_label(name),
-                    self.confirm_text.clone(),
                     self.name.clone(),
                     true,
                 )
@@ -204,7 +203,7 @@ impl DialogPresenter for DeletePayeePresenter {
     /// The typed name must match exactly, case and all, for a destructive action: the view
     /// model's `frame.can_confirm`, without building the rest of it.
     fn can_confirm(&self) -> bool {
-        !self.action.is_destructive() || self.confirm_text == self.name
+        !self.action.is_destructive() || self.confirm.text() == self.name
     }
 }
 
@@ -578,6 +577,47 @@ mod tests {
             send(&mut reactivate, vec![submit])[1],
             toast("Reactivated payee Don Quijote")
         );
+    }
+
+    #[test]
+    fn a_pasted_name_turns_delete_on_and_a_replaced_selection_turns_it_off() {
+        use lib_viper::text_field::TextEdit;
+        let (_, shared) = sample();
+        let mut dialog =
+            DeletePayeePresenter::new(shared, NETFLIX, DialogKeys::default()).expect("sample");
+        let text = |edit| DeletePayeeEvent::Input(DialogInput::Text(edit));
+
+        send(&mut dialog, vec![text(TextEdit::Paste("Netflix\n".into()))]);
+        assert_eq!(dialog.view_model().confirm.expect("asked").text, "Netflix");
+        assert!(dialog.can_confirm());
+
+        send(
+            &mut dialog,
+            vec![
+                text(TextEdit::Left { extend: true }),
+                text(TextEdit::Insert('z')),
+            ],
+        );
+        assert_eq!(dialog.view_model().confirm.expect("asked").text, "Netfliz");
+        assert!(!dialog.can_confirm());
+    }
+
+    #[test]
+    fn a_reactivation_has_no_box_to_paste_into() {
+        use lib_viper::text_field::TextEdit;
+        let (ports, shared) = sample();
+        ports.borrow_mut().usage.uses.insert(DON_QUIJOTE, used(1));
+        let mut dialog =
+            DeletePayeePresenter::new(shared, DON_QUIJOTE, DialogKeys::default()).expect("sample");
+
+        send(
+            &mut dialog,
+            vec![DeletePayeeEvent::Input(DialogInput::Text(TextEdit::Paste(
+                "Don Quijote".into(),
+            )))],
+        );
+        assert_eq!(dialog.view_model().confirm, None);
+        assert!(dialog.can_confirm(), "reactivating asks for nothing typed");
     }
 
     #[test]

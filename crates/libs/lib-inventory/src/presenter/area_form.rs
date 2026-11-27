@@ -12,6 +12,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{DialogFrame, Hint, TextFieldView};
 
 use super::{area_name_error_text, area_refusal_text};
@@ -54,7 +55,7 @@ pub struct AreaFormPresenter {
     location_name: String,
     /// The Area an Edit saves; `None` on Add.
     editing: Option<AreaId>,
-    name: String,
+    name: TextField,
     /// Whether the name has been typed in, which is when its error starts to show.
     touched: bool,
     refusal: Option<String>,
@@ -75,7 +76,7 @@ impl AreaFormPresenter {
             location,
             location_name: found.name,
             editing: None,
-            name: String::new(),
+            name: TextField::single_line(""),
             touched: false,
             refusal: None,
         })
@@ -91,7 +92,7 @@ impl AreaFormPresenter {
             location: location.id,
             location_name: location.name.clone(),
             editing: Some(area),
-            name: found.name.clone(),
+            name: TextField::single_line(found.name.clone()),
             touched: false,
             refusal: None,
         })
@@ -107,19 +108,16 @@ impl Presenter for AreaFormPresenter {
         match event {
             AreaFormEvent::Input(input) => match input {
                 DialogInput::Select | DialogInput::Submit => self.save(router),
-                DialogInput::Char(ch) => {
-                    let mut name = self.name.clone();
-                    name.push(ch);
-                    self.set_name(name);
+                input => {
+                    if let Some(edit) = input.text_edit() {
+                        self.edit_name(edit);
+                    }
                 }
-                DialogInput::Backspace => {
-                    let mut name = self.name.clone();
-                    name.pop();
-                    self.set_name(name);
-                }
-                _ => {}
             },
-            AreaFormEvent::Name(text) => self.set_name(text),
+            AreaFormEvent::Name(text) => {
+                self.name.set_text(text);
+                self.touched();
+            }
             AreaFormEvent::Confirm => self.save(router),
             AreaFormEvent::Cancel => router.close(None),
         }
@@ -147,9 +145,8 @@ impl Presenter for AreaFormPresenter {
                 hints: Vec::new(),
             },
             hints: self.hints(),
-            name: TextFieldView::new(
+            name: self.name.view(
                 msg::inventory_area_field_name(),
-                self.name.clone(),
                 msg::inventory_area_field_name_placeholder(),
                 true,
             ),
@@ -194,8 +191,12 @@ impl AreaFormPresenter {
         ]
     }
 
-    fn set_name(&mut self, text: String) {
-        self.name = text;
+    fn edit_name(&mut self, edit: TextEdit) {
+        self.name.edit(edit);
+        self.touched();
+    }
+
+    fn touched(&mut self) {
         self.touched = true;
         self.refusal = None;
     }
@@ -206,13 +207,13 @@ impl AreaFormPresenter {
         if !self.can_confirm() {
             return;
         }
-        let name = self.name.trim().to_string();
+        let name = self.name.text().trim().to_string();
         let saved = {
             let mut inventory = self.inventory.borrow_mut();
             match self.editing {
                 Some(area) => EditArea {
                     area,
-                    name: self.name.clone(),
+                    name: self.name.text().to_owned(),
                 }
                 .run(&mut *inventory)
                 .map(|()| {
@@ -224,7 +225,7 @@ impl AreaFormPresenter {
                 }),
                 None => AddArea {
                     location: self.location,
-                    name: self.name.clone(),
+                    name: self.name.text().to_owned(),
                 }
                 .run(&mut *inventory)
                 .map(|area| {
@@ -263,8 +264,10 @@ impl AreaFormPresenter {
             items: Vec::new(),
         };
         let result = match self.editing {
-            Some(area) => scratch.edit_area(area, &self.name),
-            None => scratch.add_area(self.location, &self.name).map(|_| ()),
+            Some(area) => scratch.edit_area(area, self.name.text()),
+            None => scratch
+                .add_area(self.location, self.name.text())
+                .map(|_| ()),
         };
         if let Err(Error::Name(error)) = result {
             Some(error)
@@ -495,5 +498,21 @@ mod tests {
             calls.as_slice(),
             [_changed, _toast, RouterCall::CloseDialog(Some(_))]
         ));
+    }
+
+    #[test]
+    fn a_paste_fills_the_name_and_replaces_a_selection() {
+        let mut form = Form::add();
+        let text = |edit| AreaFormEvent::Input(DialogInput::Text(edit));
+
+        form.send(text(TextEdit::Paste("Attic\n".into())));
+        assert_eq!(form.view().name.text, "Attic");
+        assert!(form.view().frame.can_confirm);
+
+        form.send(text(TextEdit::SelectAll));
+        form.send(text(TextEdit::Paste("Loft".into())));
+        let view = form.view();
+        assert_eq!(view.name.text, "Loft");
+        assert_eq!(view.name.caret, 4);
     }
 }

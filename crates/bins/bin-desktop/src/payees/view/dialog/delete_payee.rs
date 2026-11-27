@@ -3,11 +3,13 @@
 //! into (#283). The typed-back name holds every typed key; reactivating has no field, and drops the
 //! red frame.
 
-use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_payees::presenter::{DeletePayeePresenter, DeletePayeeViewModel};
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use super::rules_field::error_line;
+use crate::form::fields::editable_text_field;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{dialog, theme::color};
 
@@ -42,16 +44,26 @@ impl DialogView for DeletePayeePresenter {
     fn hints(view: &DeletePayeeViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The typed-back name, which a refusal or a reactivation doesn't have.
+    fn text_field(view: &DeletePayeeViewModel) -> Option<TextFieldView> {
+        view.confirm.clone()
+    }
 }
 
 fn render(view: &DeletePayeeViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let destructive = view.frame.destructive;
     let mut fields = vec![warning(view), callout(view, cx)];
-    fields.extend(
-        view.confirm
-            .as_ref()
-            .map(|confirm| confirm_field(&confirm.label, &confirm.text, &confirm.placeholder, cx)),
-    );
+    fields.extend(view.confirm.as_ref().map(|confirm| {
+        editable_text_field(
+            "delete-payee-confirm-input",
+            confirm.label.clone(),
+            confirm,
+            actions.text_edits(None),
+            cx,
+        )
+        .into_any_element()
+    }));
     fields.extend(view.refusal.clone().map(|text| error_line(text, cx)));
 
     let card = div()
@@ -108,37 +120,6 @@ fn callout(view: &DeletePayeeViewModel, cx: &App) -> AnyElement {
         .text_size(px(11.5))
         .text_color(color::muted(cx))
         .child(text)
-        .into_any_element()
-}
-
-/// The typed-back name, its placeholder the name itself.
-fn confirm_field(label: &str, text: &str, placeholder: &str, cx: &App) -> AnyElement {
-    let (shown, text_color) = if text.is_empty() {
-        (placeholder.to_string(), color::muted(cx))
-    } else {
-        (text.to_string(), color::foreground(cx))
-    };
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(6.0))
-        .child(
-            div()
-                .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                .text_size(px(12.0))
-                .child(label.to_string()),
-        )
-        .child(
-            div()
-                .w_full()
-                .py(px(8.0))
-                .px(px(10.0))
-                .border_1()
-                .border_color(color::border(cx))
-                .text_size(px(13.0))
-                .text_color(text_color)
-                .child(SharedString::from(shown)),
-        )
         .into_any_element()
 }
 

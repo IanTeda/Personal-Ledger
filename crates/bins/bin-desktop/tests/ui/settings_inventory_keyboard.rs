@@ -777,3 +777,60 @@ fn u_undoes_an_added_location_and_ctrl_r_redoes_it(app: &mut TestAppContext) {
         added
     );
 }
+
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
+
+#[gpui::test]
+fn a_pasted_name_turns_remove_location_on_and_a_near_miss_does_not(app: &mut TestAppContext) {
+    let mut ui = in_inventory(app);
+
+    ui.press("x");
+    assert_eq!(ui.dialog(), Some("RemoveLocation"));
+    seed_clipboard(&mut ui, "12 elm st contents\n");
+    ui.press("ctrl-v");
+    assert_eq!(
+        ui.dialog_value("confirm").as_deref(),
+        Some("12 elm st contents")
+    );
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("false"));
+    assert!(ui.is_drawn("remove-location-confirm-input-text"));
+
+    ui.press("ctrl-a");
+    seed_clipboard(&mut ui, "12 Elm St contents");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    let page = ui.settings::<SettingsInventorySnapshot>();
+    assert_eq!(
+        page.inventory_rows.first().map(String::as_str),
+        Some(STORAGE)
+    );
+}
+
+#[gpui::test]
+fn a_paste_fills_the_add_location_name_and_never_submits(app: &mut TestAppContext) {
+    let mut ui = in_inventory(app);
+
+    ui.press("n");
+    assert_eq!(ui.dialog(), Some("AddLocation"));
+    seed_clipboard(&mut ui, "Beach house\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Beach house"));
+    assert_eq!(ui.dialog(), Some("AddLocation"));
+}
+
+#[gpui::test]
+fn a_paste_fills_the_add_area_name(app: &mut TestAppContext) {
+    let mut ui = on_first_area(app);
+
+    ui.press("a");
+    assert_eq!(ui.dialog(), Some("AddArea"));
+    seed_clipboard(&mut ui, "Attic\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Attic"));
+    assert_eq!(ui.dialog(), Some("AddArea"));
+}

@@ -16,6 +16,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -109,7 +110,7 @@ pub struct LocationFormPresenter {
     /// The fiat Units, copied in when the Dialog opened.
     choices: Vec<UnitRef>,
     editing: Option<Editing>,
-    name: String,
+    name: TextField,
     unit: Option<UnitId>,
     focused: LocationField,
     unit_list: SelectList,
@@ -136,7 +137,7 @@ impl LocationFormPresenter {
             inventory: inventory.clone(),
             choices,
             editing: None,
-            name: String::new(),
+            name: TextField::single_line(""),
             unit,
             focused: LocationField::Name,
             unit_list: SelectList::default(),
@@ -168,7 +169,7 @@ impl LocationFormPresenter {
                 kept: LocationDraft::from(&location),
                 fixed_unit: msg::inventory_field_unit_fixed(&code.to_uppercase()),
             }),
-            name: location.name,
+            name: TextField::single_line(location.name),
             focused: LocationField::Name,
             unit_list: SelectList::default(),
             touched: false,
@@ -185,7 +186,10 @@ impl Presenter for LocationFormPresenter {
     fn handle(&mut self, event: LocationFormEvent, router: &mut Self::Router<'_>) {
         match event {
             LocationFormEvent::Input(input) => self.input(input, router),
-            LocationFormEvent::Name(text) => self.set_name(text),
+            LocationFormEvent::Name(text) => {
+                self.name.set_text(text);
+                self.touched();
+            }
             LocationFormEvent::Unit(id) => {
                 self.unit_list.close();
                 self.pick(id);
@@ -234,9 +238,8 @@ impl Presenter for LocationFormPresenter {
                 hints: Vec::new(),
             },
             hints: self.hints(),
-            name: TextFieldView::new(
+            name: self.name.view(
                 msg::inventory_field_name(),
-                self.name.clone(),
                 msg::inventory_field_name_placeholder(),
                 self.focused == LocationField::Name,
             ),
@@ -332,22 +335,20 @@ impl LocationFormPresenter {
                     self.pick(id);
                 }
             }
-            DialogInput::Char(ch) => {
-                let mut name = self.name.clone();
-                name.push(ch);
-                self.set_name(name);
+            input => {
+                if let Some(edit) = input.text_edit() {
+                    self.edit_name(edit);
+                }
             }
-            DialogInput::Backspace => {
-                let mut name = self.name.clone();
-                name.pop();
-                self.set_name(name);
-            }
-            _ => {}
         }
     }
 
-    fn set_name(&mut self, text: String) {
-        self.name = text;
+    fn edit_name(&mut self, edit: TextEdit) {
+        self.name.edit(edit);
+        self.touched();
+    }
+
+    fn touched(&mut self) {
         self.touched = true;
         self.refusal = None;
     }
@@ -376,14 +377,14 @@ impl LocationFormPresenter {
         if !self.can_confirm() {
             return;
         }
-        let name = self.name.trim().to_string();
+        let name = self.name.text().trim().to_string();
         let saved = {
             let mut inventory = self.inventory.borrow_mut();
             match &self.editing {
                 Some(editing) => EditLocation {
                     id: editing.id,
                     draft: LocationDraft {
-                        name: self.name.clone(),
+                        name: self.name.text().to_owned(),
                         ..editing.kept.clone()
                     },
                 }
@@ -398,7 +399,7 @@ impl LocationFormPresenter {
                 None => match self.unit {
                     Some(unit) => AddLocation {
                         draft: LocationDraft {
-                            name: self.name.clone(),
+                            name: self.name.text().to_owned(),
                             ..LocationDraft::default()
                         },
                         unit,
@@ -465,7 +466,7 @@ impl LocationFormPresenter {
             items: Vec::new(),
         };
         let draft = LocationDraft {
-            name: self.name.clone(),
+            name: self.name.text().to_owned(),
             ..LocationDraft::default()
         };
         let result = match &self.editing {
@@ -856,5 +857,22 @@ mod tests {
             ),
             ["esc cancel", "enter confirm"]
         );
+    }
+
+    #[test]
+    fn a_paste_fills_the_name_and_replaces_a_selection_but_not_on_the_unit() {
+        let mut form = Form::add();
+        let text = |edit| DialogInput::Text(edit);
+
+        form.press(text(TextEdit::Paste("Beach\nhouse".into())));
+        assert_eq!(form.view().name.text, "Beachhouse");
+
+        form.press(text(TextEdit::SelectAll));
+        form.press(text(TextEdit::Paste("Bach".into())));
+        assert_eq!(form.view().name.text, "Bach");
+
+        form.press(DialogInput::NextField);
+        form.press(text(TextEdit::Paste("zz".into())));
+        assert_eq!(form.view().name.text, "Bach");
     }
 }

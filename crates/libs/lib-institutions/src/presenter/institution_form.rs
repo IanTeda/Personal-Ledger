@@ -15,6 +15,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -144,7 +145,7 @@ pub struct InstitutionFormPresenter {
     keys: DialogKeys,
     /// The Institution being edited, `None` when adding.
     editing: Option<InstitutionId>,
-    name: String,
+    name: TextField,
     /// The label's parts in stored order. A part that is no chip is kept as it was, so Edit never
     /// drops or reorders what it cannot show.
     products: Vec<String>,
@@ -167,7 +168,7 @@ impl InstitutionFormPresenter {
             ports,
             keys,
             editing: None,
-            name: String::new(),
+            name: TextField::single_line(""),
             products: vec![InstitutionProduct::Savings.canonical().to_string()],
             usual_unit: None,
             units,
@@ -192,7 +193,7 @@ impl InstitutionFormPresenter {
             ports,
             keys,
             editing: Some(id),
-            name: institution.name,
+            name: TextField::single_line(institution.name),
             products,
             usual_unit: institution.usual_unit,
             units,
@@ -211,7 +212,7 @@ impl Presenter for InstitutionFormPresenter {
     fn handle(&mut self, event: InstitutionFormEvent, router: &mut Self::Router<'_>) {
         match event {
             InstitutionFormEvent::Input(input) => self.input(input, router),
-            InstitutionFormEvent::Name(text) => self.name = text,
+            InstitutionFormEvent::Name(text) => self.name.set_text(text),
             InstitutionFormEvent::UsualUnit(unit) => {
                 self.unit_list.close();
                 self.pick(unit);
@@ -261,9 +262,8 @@ impl Presenter for InstitutionFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView::new(
+            name: self.name.view(
                 msg::institutions_name_label(),
-                self.name.clone(),
                 msg::institutions_name_placeholder(),
                 self.focused == InstitutionField::Name,
             ),
@@ -278,7 +278,7 @@ impl Presenter for InstitutionFormPresenter {
             name_error: self
                 .refusal
                 .as_ref()
-                .filter(|(refused, _)| *refused == self.name)
+                .filter(|(refused, _)| refused == self.name.text())
                 .map(|(_, refusal)| refusal_text(refusal)),
             products_label: msg::institutions_products(),
             products: InstitutionProduct::ALL
@@ -312,7 +312,7 @@ impl DialogPresenter for InstitutionFormPresenter {
 
     /// A name and at least one Product: both required.
     fn can_confirm(&self) -> bool {
-        !self.name.trim().is_empty() && !self.products.is_empty()
+        !self.name.text().trim().is_empty() && !self.products.is_empty()
     }
 
     /// Closes the Usual unit's open list without picking: the host's `back`.
@@ -362,11 +362,11 @@ impl InstitutionFormPresenter {
                     self.pick(unit);
                 }
             }
-            (DialogInput::Char(ch), InstitutionField::Name) => self.name.push(ch),
-            (DialogInput::Backspace, InstitutionField::Name) => {
-                self.name.pop();
+            (input, InstitutionField::Name) => {
+                if let Some(edit) = input.text_edit() {
+                    self.name.edit(edit);
+                }
             }
-            (_, InstitutionField::Name) => {}
         }
     }
 
@@ -382,7 +382,7 @@ impl InstitutionFormPresenter {
             return;
         }
         let draft = InstitutionDraft {
-            name: self.name.clone(),
+            name: self.name.text().to_owned(),
             products: self.products.join(PRODUCTS_SEPARATOR),
             usual_unit: self.usual_unit,
         };
@@ -414,7 +414,7 @@ impl InstitutionFormPresenter {
                     next: None,
                 }));
             }
-            Err(refusal) => self.refusal = Some((self.name.clone(), refusal)),
+            Err(refusal) => self.refusal = Some((self.name.text().to_owned(), refusal)),
         }
     }
 }
@@ -986,5 +986,24 @@ mod tests {
             .map(|hint| format!("{} {}", hint.chord, hint.action))
             .collect();
         assert_eq!(legend, ["esc cancel", "enter confirm", "tab next field"]);
+    }
+
+    #[test]
+    fn a_paste_fills_the_name_and_replaces_a_selection_but_not_on_the_select() {
+        use lib_viper::text_field::TextEdit;
+        let mut form = Form::new();
+        let text = |edit| DialogInput::Text(edit);
+
+        form.press(text(TextEdit::Paste("ANZ\n".into())));
+        assert_eq!(form.view().name.text, "ANZ");
+
+        form.press(text(TextEdit::SelectAll));
+        form.press(text(TextEdit::Paste("Westpac".into())));
+        assert_eq!(form.view().name.text, "Westpac");
+        assert_eq!(form.view().name.caret, 7);
+
+        form.press(DialogInput::NextField);
+        form.press(text(TextEdit::Paste("xyz".into())));
+        assert_eq!(form.view().name.text, "Westpac");
     }
 }

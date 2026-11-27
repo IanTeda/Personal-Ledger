@@ -3,14 +3,13 @@
 //! back, which holds every typed key.
 
 use gpui::{AnyElement, App, div, prelude::*, px};
-use lib_inventory::presenter::{
-    RemoveLocationEvent, RemoveLocationPresenter, RemoveLocationViewModel,
-};
+use lib_inventory::presenter::{RemoveLocationPresenter, RemoveLocationViewModel};
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use crate::dialog;
 use crate::form::colour_field::error_line;
-use crate::form::fields::text_field;
+use crate::form::fields::editable_text_field;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 
 /// The open Dialog's clicks.
@@ -47,6 +46,11 @@ impl DialogView for RemoveLocationPresenter {
     fn hints(view: &RemoveLocationViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The typed-back name, when the Location holds anything.
+    fn text_field(view: &RemoveLocationViewModel) -> Option<TextFieldView> {
+        view.confirm.clone()
+    }
 }
 
 fn render(view: &RemoveLocationViewModel, actions: &Clicks, cx: &App) -> AnyElement {
@@ -58,13 +62,11 @@ fn render(view: &RemoveLocationViewModel, actions: &Clicks, cx: &App) -> AnyElem
             .into_any_element(),
     ];
     body.extend(view.confirm.as_ref().map(|field| {
-        text_field(
+        editable_text_field(
             "remove-location-confirm-input",
             field.label.clone(),
-            &field.text,
-            &field.placeholder,
-            field.focused,
-            actions.send_all(Vec::<RemoveLocationEvent>::new()),
+            field,
+            actions.text_edits(None),
             cx,
         )
         .into_any_element()

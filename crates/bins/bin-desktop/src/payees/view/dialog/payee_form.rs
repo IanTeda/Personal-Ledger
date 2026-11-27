@@ -8,6 +8,7 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_payees::presenter::{PayeeField, PayeeFormEvent, PayeeFormPresenter, PayeeFormViewModel};
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use super::rules_field;
 use crate::form::viper::{chosen_label, drawn, labels};
@@ -15,7 +16,7 @@ use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
     form::{
-        dialog_fields::{label, text_field},
+        dialog_fields::{editable_text_field, label},
         select_field::{self, SelectFieldProps},
     },
     theme::color,
@@ -58,6 +59,14 @@ impl DialogView for PayeeFormPresenter {
     fn hints(view: &PayeeFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The Name or the rule input, whichever has focus; the Default category is a select.
+    fn text_field(view: &PayeeFormViewModel) -> Option<TextFieldView> {
+        [&view.name, &view.rule_input]
+            .into_iter()
+            .find(|field| field.focused)
+            .cloned()
+    }
 }
 
 /// The form, its Default category list's window scrolled from `scroll`, which this draw moves to
@@ -76,7 +85,6 @@ fn render(view: &PayeeFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
         ("add-payee-name", "add-payee-category")
     };
     let options = labels(&view.default_category);
-    let on_field = |field: PayeeField| actions.send(PayeeFormEvent::Focus(field));
     // A click on row `index` of the open list picks its Category.
     let categories: Vec<_> = view
         .default_category
@@ -97,13 +105,11 @@ fn render(view: &PayeeFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
         .child(dialog::header(view.frame.title.clone(), false, cx))
         .child(dialog::body([
             div()
-                .child(text_field(
+                .child(editable_text_field(
                     name_id,
                     label(view.name.label.clone()),
-                    &view.name.text,
-                    &view.name.placeholder,
-                    view.name.focused,
-                    on_field(PayeeField::Name),
+                    &view.name,
+                    actions.text_edits(Some(PayeeFormEvent::Focus(PayeeField::Name))),
                     cx,
                 ))
                 .children(
@@ -133,11 +139,9 @@ fn render(view: &PayeeFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
                     view.rule_input.label.clone(),
                     &view.rules,
                     view.no_rules.clone(),
-                    &view.rule_input.text,
-                    view.rule_input.placeholder.clone(),
+                    &view.rule_input,
                     view.rule_add.clone(),
-                    view.rule_input.focused,
-                    on_field(PayeeField::Rule),
+                    actions.text_edits(Some(PayeeFormEvent::Focus(PayeeField::Rule))),
                     actions.send(PayeeFormEvent::AddRule),
                     actions.option(|index| vec![PayeeFormEvent::RemoveRule(index)]),
                     cx,

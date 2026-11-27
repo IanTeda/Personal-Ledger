@@ -678,3 +678,49 @@ fn u_undoes_an_added_payee_and_ctrl_r_redoes_it(app: &mut TestAppContext) {
     ui.press("ctrl-r");
     assert_eq!(ui.settings::<SettingsPayeesSnapshot>().payee_names, added);
 }
+
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
+
+#[gpui::test]
+fn a_pasted_name_turns_delete_payee_on(app: &mut TestAppContext) {
+    let mut ui = in_payees(app);
+    ui.press("n z o o enter");
+
+    ui.press("d");
+    assert_eq!(ui.dialog(), Some("DeletePayee"));
+    seed_clipboard(&mut ui, "Zoo");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("confirm").as_deref(), Some("Zoo"));
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("false"));
+    assert!(ui.is_drawn("delete-payee-confirm-input-text"));
+
+    ui.press("ctrl-a");
+    seed_clipboard(&mut ui, "zoo\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(last_toast(&mut ui).as_deref(), Some("Deleted payee zoo"));
+}
+
+#[gpui::test]
+fn a_paste_fills_the_name_and_the_rule_input_and_never_submits(app: &mut TestAppContext) {
+    let mut ui = in_payees(app);
+    ui.press("n");
+    seed_clipboard(&mut ui, "Aldi\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Aldi"));
+
+    ui.press("tab tab");
+    seed_clipboard(&mut ui, "aldi stores");
+    ui.press("ctrl-v");
+    assert_eq!(
+        ui.dialog_value("rule_input").as_deref(),
+        Some("aldi stores")
+    );
+    assert_eq!(ui.dialog(), Some("AddPayee"));
+    assert!(ui.is_drawn("add-payee-rule-input-text"));
+}

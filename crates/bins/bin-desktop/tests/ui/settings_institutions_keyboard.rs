@@ -644,3 +644,50 @@ fn u_undoes_a_deleted_institution_back_into_its_place(app: &mut TestAppContext) 
         "alpha is back before beta"
     );
 }
+
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
+
+#[gpui::test]
+fn a_pasted_name_turns_delete_institution_on_capitals_included(app: &mut TestAppContext) {
+    let mut ui = in_institutions(app);
+    ui.press("shift-g d");
+    assert_eq!(ui.dialog(), Some("DeleteInstitution"));
+
+    seed_clipboard(&mut ui, "superannuation fund");
+    ui.press("ctrl-v");
+    assert_eq!(
+        ui.dialog_value("confirm").as_deref(),
+        Some("superannuation fund")
+    );
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("false"));
+    assert!(ui.is_drawn("delete-institution-confirm-input-text"));
+
+    ui.press("ctrl-a");
+    seed_clipboard(&mut ui, "Superannuation Fund\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    let page = ui.settings::<SettingsInstitutionsSnapshot>();
+    assert!(
+        page.institutions
+            .iter()
+            .all(|row| row.0 != "Superannuation Fund")
+    );
+}
+
+#[gpui::test]
+fn a_paste_replaces_the_selected_name_in_the_add_form_and_never_submits(app: &mut TestAppContext) {
+    let mut ui = in_institutions(app);
+    ui.press("n");
+    seed_clipboard(&mut ui, "Bendigo\n");
+    ui.press("ctrl-v ctrl-a");
+    seed_clipboard(&mut ui, "Bank X");
+    ui.press("ctrl-v");
+
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Bank X"));
+    assert_eq!(ui.dialog(), Some("AddInstitution"));
+}

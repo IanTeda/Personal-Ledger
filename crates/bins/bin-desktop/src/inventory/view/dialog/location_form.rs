@@ -10,11 +10,12 @@ use lib_inventory::presenter::{
     LocationField, LocationFormEvent, LocationFormPresenter, LocationFormViewModel,
 };
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use super::note;
 use crate::dialog;
 use crate::form::colour_field::error_line;
-use crate::form::fields::text_field;
+use crate::form::fields::editable_text_field;
 use crate::form::select_field::{self, SelectFieldProps};
 use crate::form::viper::{drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
@@ -51,6 +52,11 @@ impl DialogView for LocationFormPresenter {
     fn hints(view: &LocationFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The Name while it has focus, the only text field.
+    fn text_field(view: &LocationFormViewModel) -> Option<TextFieldView> {
+        Some(view.name.clone()).filter(|name| name.focused)
+    }
 }
 
 fn render(
@@ -77,13 +83,11 @@ fn render(
     let name_error = view.name_error.clone().map(|text| note(text, true, cx));
     let fields: Vec<AnyElement> = vec![
         div()
-            .child(text_field(
+            .child(editable_text_field(
                 "location-name",
                 view.name.label.clone(),
-                &view.name.text,
-                &view.name.placeholder,
-                view.name.focused,
-                actions.send(LocationFormEvent::Focus(LocationField::Name)),
+                &view.name,
+                actions.text_edits(Some(LocationFormEvent::Focus(LocationField::Name))),
                 cx,
             ))
             .children(name_error)

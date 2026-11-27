@@ -17,13 +17,14 @@ use lib_institutions::presenter::{
     InstitutionField, InstitutionFormEvent, InstitutionFormPresenter, InstitutionFormViewModel,
 };
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use crate::form::viper::{chosen_label, drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
     form::colour_field::error_line,
-    form::fields::{field_label, text_field},
+    form::fields::{editable_text_field, field_label},
     form::select_field::{self, SelectFieldProps},
     theme::color,
 };
@@ -65,6 +66,11 @@ impl DialogView for InstitutionFormPresenter {
     fn hints(view: &InstitutionFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The Name while it has focus, the only text field.
+    fn text_field(view: &InstitutionFormViewModel) -> Option<TextFieldView> {
+        Some(view.name.clone()).filter(|name| name.focused)
+    }
 }
 
 fn render(
@@ -96,14 +102,13 @@ fn render(
         .child(dialog::body([
             div()
                 .child(
-                    text_field(
+                    editable_text_field(
                         "add-institution-name",
                         view.name.label.clone(),
-                        &view.name.text,
-                        &view.name.placeholder,
-                        view.name.focused,
-                        // A click on the name focuses it, closing the list.
-                        actions.send(InstitutionFormEvent::Focus(InstitutionField::Name)),
+                        &view.name,
+                        // A press on the name focuses it, closing the list.
+                        actions
+                            .text_edits(Some(InstitutionFormEvent::Focus(InstitutionField::Name))),
                         cx,
                     )
                     .into_any_element(),

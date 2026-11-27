@@ -2,11 +2,12 @@
 //! whose error shows once it has been typed in, and the note on which Location the Area is in.
 
 use gpui::{AnyElement, App, SharedString, div, prelude::*};
-use lib_inventory::presenter::{AreaFormEvent, AreaFormPresenter, AreaFormViewModel};
+use lib_inventory::presenter::{AreaFormPresenter, AreaFormViewModel};
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use super::note;
-use crate::form::fields::text_field;
+use crate::form::fields::editable_text_field;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{dialog, form::colour_field::error_line};
 
@@ -38,6 +39,11 @@ impl DialogView for AreaFormPresenter {
     fn hints(view: &AreaFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The Name, the only field, always focused.
+    fn text_field(view: &AreaFormViewModel) -> Option<TextFieldView> {
+        Some(view.name.clone())
+    }
 }
 
 fn render(view: &AreaFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
@@ -47,20 +53,16 @@ fn render(view: &AreaFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     } else {
         "add-area"
     };
-    // The one field is already focused: a click only repaints.
-    let on_name_click = actions.send_all(Vec::<AreaFormEvent>::new());
     let shown = match &view.name_error {
         Some(error) => note(error.clone(), true, cx).into_any_element(),
         None => note(view.note.clone(), false, cx).into_any_element(),
     };
     let body = div()
-        .child(text_field(
+        .child(editable_text_field(
             "area-name",
             view.name.label.clone(),
-            &view.name.text,
-            &view.name.placeholder,
-            view.name.focused,
-            on_name_click,
+            &view.name,
+            actions.text_edits(None),
             cx,
         ))
         .child(shown)

@@ -5,8 +5,10 @@
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 use lib_institutions::presenter::{DeleteInstitutionPresenter, DeleteInstitutionViewModel};
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use crate::dialog;
+use crate::form::fields::editable_text_field;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::theme::color;
 
@@ -41,6 +43,11 @@ impl DialogView for DeleteInstitutionPresenter {
 
     fn hints(view: &DeleteInstitutionViewModel) -> Vec<Hint> {
         view.hints.clone()
+    }
+
+    /// The typed-back name, which a refusal or a reactivation doesn't have.
+    fn text_field(view: &DeleteInstitutionViewModel) -> Option<TextFieldView> {
+        view.confirm.clone()
     }
 }
 
@@ -77,12 +84,16 @@ fn render_view(view: &DeleteInstitutionViewModel, actions: &Clicks, cx: &App) ->
             .map(|hint| dialog::info_panel(hint, cx).into_any_element()),
     );
     if let Some(confirm) = &view.confirm {
-        fields.push(confirm_field(
-            &confirm.label,
-            &confirm.text,
-            &confirm.placeholder,
-            cx,
-        ));
+        fields.push(
+            editable_text_field(
+                "delete-institution-confirm-input",
+                confirm.label.clone(),
+                confirm,
+                actions.text_edits(None),
+                cx,
+            )
+            .into_any_element(),
+        );
     }
     let buttons = match view.confirm {
         Some(_) => vec![
@@ -149,36 +160,5 @@ fn accounts_list(view: &DeleteInstitutionViewModel, cx: &App) -> AnyElement {
                 .text_color(color::muted(cx))
                 .child(more)
         }))
-        .into_any_element()
-}
-
-/// The typed-back name, its placeholder the name itself.
-fn confirm_field(label: &str, text: &str, placeholder: &str, cx: &App) -> AnyElement {
-    let (shown, text_color) = if text.is_empty() {
-        (placeholder.to_string(), color::muted(cx))
-    } else {
-        (text.to_string(), color::foreground(cx))
-    };
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(6.0))
-        .child(
-            div()
-                .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                .text_size(px(12.0))
-                .child(label.to_string()),
-        )
-        .child(
-            div()
-                .w_full()
-                .py(px(8.0))
-                .px(px(10.0))
-                .border_1()
-                .border_color(color::border(cx))
-                .text_size(px(13.0))
-                .text_color(text_color)
-                .child(SharedString::from(shown)),
-        )
         .into_any_element()
 }

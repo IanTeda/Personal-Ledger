@@ -4,7 +4,9 @@
 
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 
-use crate::form::caret;
+use lib_viper::view::TextFieldView;
+
+use crate::form::text_box::{OnTextEdits, editable};
 use crate::shell::view::dialog_entity::OnChoose;
 use crate::{dialog, form::dialog_fields, theme::color};
 
@@ -21,11 +23,9 @@ pub(super) fn render(
     label: String,
     rules: &[String],
     no_rules: String,
-    input: &str,
-    placeholder: String,
+    input: &TextFieldView,
     add: String,
-    focused: bool,
-    on_input_click: dialog::OnClick,
+    on_input_edits: OnTextEdits,
     on_add_click: dialog::OnClick,
     on_remove_rule: OnChoose<usize>,
     cx: &App,
@@ -67,26 +67,27 @@ pub(super) fn render(
             div()
                 .flex()
                 .gap(px(6.0))
-                .child(
+                .child(editable(
                     div()
                         .id(SharedString::from(format!("{id}-rule-input")))
                         .debug_selector(move || format!("{id}-rule-input"))
-                        .cursor_pointer()
                         .flex_1()
                         .min_w(px(0.0))
                         .py(px(8.0))
                         .px(px(10.0))
                         .border_1()
-                        .border_color(if focused {
+                        .border_color(if input.focused {
                             color::accent(cx)
                         } else {
                             color::border(cx)
                         })
                         .font_family(MONOSPACE)
-                        .text_size(px(12.5))
-                        .on_click(move |_event, window, cx| on_input_click(window, cx))
-                        .child(caret::field_text(input, &placeholder, focused, cx)),
-                )
+                        .text_size(px(12.5)),
+                    rule_input_id(id),
+                    input,
+                    on_input_edits,
+                    cx,
+                ))
                 .child(
                     div()
                         .id(SharedString::from(format!("{id}-rule-add")))
@@ -105,6 +106,14 @@ pub(super) fn render(
                 ),
         )
         .into_any_element()
+}
+
+/// The rule input's id as the text box View tags it; the Add and Edit Dialogs each have their own.
+fn rule_input_id(id: &'static str) -> &'static str {
+    match id {
+        "edit-payee" => "edit-payee-rule-input",
+        _ => "add-payee-rule-input",
+    }
 }
 
 /// `.tag-accent`, monospace 11.5px, `padding:3px 8px`, with a trailing `✕`.
