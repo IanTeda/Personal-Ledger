@@ -14,6 +14,7 @@ use lib_budgets::presenter::{
 use lib_locale::format::upper;
 
 use super::page::BudgetsPage;
+use crate::form::text_box::editable;
 use crate::shell::view::page_clicks::PageClicks;
 use crate::theme::color;
 
@@ -145,18 +146,26 @@ fn render_cell(
         .flex_none()
         .py(px(4.0))
         .px(px(6.0))
-        .text_align(gpui::TextAlign::Right)
-        .cursor_pointer()
-        .on_click(on_click);
-    if cell.editing {
-        return base
+        .text_align(gpui::TextAlign::Right);
+    if let (true, Some(field)) = (cell.editing, &cell.field) {
+        // The open cell is a text box: a press places the caret, as it does in a Dialog's, so
+        // it takes no cell click.
+        let frame = base
             .border_2()
             .border_color(color::accent(cx))
-            .font_weight(gpui::FontWeight::EXTRA_BOLD)
-            .child(format!("{}\u{258f}", cell.text))
-            .into_any_element();
+            .font_weight(gpui::FontWeight::EXTRA_BOLD);
+        return editable(
+            frame,
+            "budgets-plan-edit",
+            field,
+            clicks.text_edits(None),
+            cx,
+        )
+        .into_any_element();
     }
-    base.border_2()
+    base.cursor_pointer()
+        .on_click(on_click)
+        .border_2()
         .border_color(gpui::transparent_black())
         .when(cell.own_record, |this| {
             this.font_weight(gpui::FontWeight::EXTRA_BOLD)

@@ -757,3 +757,42 @@ fn a_pasted_switcher_search_narrows_the_list_and_is_drawn(app: &mut TestAppConte
             .all(|name| name.to_lowercase().contains("pers"))
     );
 }
+
+#[gpui::test]
+fn a_paste_into_an_open_plan_cell_replaces_its_selected_amount_and_enter_saves_it(
+    app: &mut TestAppContext,
+) {
+    let mut ui = on_budgets(app);
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("1,234.5x".to_string()));
+
+    ui.press("2 j l l i");
+    let opened = ui.budgets();
+    let draft = opened.plan_edit.clone().expect("the cell is open");
+    assert_eq!(
+        opened.plan_selection,
+        (!draft.is_empty()).then_some(0..draft.len()),
+        "the prefilled amount starts selected"
+    );
+    ui.press("ctrl-v");
+    let pasted = ui.budgets();
+    assert_eq!(pasted.plan_edit.as_deref(), Some("1234.5"));
+    assert_eq!(pasted.plan_caret, 6);
+    ui.press("enter");
+    assert_eq!(ui.budgets().plan_edit, None);
+    assert_eq!(mode(&mut ui), InputMode::Normal);
+}
+
+#[gpui::test]
+fn the_arrows_move_the_caret_inside_an_open_plan_cell(app: &mut TestAppContext) {
+    let mut ui = on_budgets(app);
+
+    ui.press("2 j l l i 9 0 0 left left");
+    let moved = ui.budgets();
+    assert_eq!(moved.plan_caret, 1);
+    assert_eq!(moved.plan_selection, None);
+    ui.press("5");
+    assert_eq!(ui.budgets().plan_edit.as_deref(), Some("9500"));
+    ui.press("right shift-right");
+    assert_eq!(ui.budgets().plan_selection, Some(3..4));
+}

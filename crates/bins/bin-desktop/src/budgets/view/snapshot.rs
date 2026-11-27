@@ -4,6 +4,7 @@
 
 use lib_budgets::{BudgetReads, period_figures};
 use lib_core::CategoryId;
+use lib_viper::presenter::PagePresenter;
 
 use super::page::BudgetsPage;
 
@@ -36,6 +37,9 @@ pub struct BudgetsSnapshot {
     pub plan_cursor: (usize, usize),
     /// The Plan cell being typed into, as its draft text.
     pub plan_edit: Option<String>,
+    /// The open cell's caret and selection, byte offsets into its draft.
+    pub plan_caret: usize,
+    pub plan_selection: Option<std::ops::Range<usize>>,
     pub history_end: (i32, u32),
     /// `Switcher`, `Budget`, `Manage`, `Detail`, `EditLimit`, `Fill` or `Stop`.
     pub dialog: Option<String>,
@@ -99,6 +103,7 @@ impl BudgetsPage {
             presenter.plan_start(),
             presenter.history_end(),
         );
+        let plan_field = presenter.text_field();
         BudgetsSnapshot {
             tab: format!("{:?}", presenter.tab()),
             budget,
@@ -108,6 +113,8 @@ impl BudgetsPage {
             plan_start: (plan_start.year, plan_start.month),
             plan_cursor: presenter.plan_cursor(),
             plan_edit: presenter.plan_draft().map(str::to_string),
+            plan_caret: plan_field.as_ref().map_or(0, |field| field.caret),
+            plan_selection: plan_field.as_ref().and_then(|field| field.selection()),
             history_end: (history_end.year, history_end.month),
             dialog: None,
             limit_amount: None,

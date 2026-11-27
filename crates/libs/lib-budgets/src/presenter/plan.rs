@@ -11,7 +11,8 @@ use chrono::NaiveDate;
 use lib_core::{CategoryId, Period};
 use lib_list_cursor::Step;
 use lib_locale::format::format_month;
-use lib_viper::view::count;
+use lib_viper::text_field::TextEdit;
+use lib_viper::view::{TextFieldView, count};
 
 use super::budgets_page::BudgetsPagePresenter;
 use super::{EMPTY_CELL, money, range_label};
@@ -23,7 +24,7 @@ use crate::{
 };
 
 /// What the Plan tab is told.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanEvent {
     /// `[`/`]` and the nav's arrows: the range a month back or on.
     PreviousRange,
@@ -49,6 +50,8 @@ pub enum PlanEvent {
     /// A character typed into the cell.
     Type(char),
     Backspace,
+    /// An edit to the cell: a paste, a cut, select all, the caret and word keys, the mouse.
+    Edit(TextEdit),
     /// `enter` (Onward), `shift+enter` (Month-only) or `tab`/`shift+tab`, which save and move on
     /// to the next (`step` 1) or previous (-1) month's cell.
     Save {
@@ -60,7 +63,7 @@ pub enum PlanEvent {
 }
 
 /// The tab's own state.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(super) struct PlanState {
     /// The grid's first month; it shows six from here.
     pub start: Period,
@@ -127,6 +130,8 @@ pub struct PlanCellView {
     pub closed: bool,
     pub cursor: bool,
     pub editing: bool,
+    /// The cell as a text box, with its caret and selection, while `editing`.
+    pub field: Option<TextFieldView>,
 }
 
 /// A footer line: its label and one figure per month, each flagged when it is over.
@@ -179,12 +184,17 @@ impl BudgetsPagePresenter {
             }
             PlanEvent::Type(c) => {
                 if let Some(edit) = self.plan.edit.as_mut() {
-                    edit.type_char(c);
+                    edit.edit(TextEdit::Insert(c));
                 }
             }
             PlanEvent::Backspace => {
                 if let Some(edit) = self.plan.edit.as_mut() {
-                    edit.backspace();
+                    edit.edit(TextEdit::Backspace);
+                }
+            }
+            PlanEvent::Edit(text) => {
+                if let Some(edit) = self.plan.edit.as_mut() {
+                    edit.edit(text);
                 }
             }
             PlanEvent::Save { span, step } => self.commit_plan_edit(span, step),
@@ -292,7 +302,7 @@ impl BudgetsPagePresenter {
         let Some(edit) = self.plan.edit.take() else {
             return;
         };
-        let saved = self.save_cell(edit.category_id, edit.month, span, &edit.text);
+        let saved = self.save_cell(edit.category_id, edit.month, span, edit.text());
         if saved == Err(crate::Error::InvalidAmount) {
             self.plan.edit = Some(edit);
             return;
@@ -410,12 +420,15 @@ impl BudgetsPagePresenter {
                                                     .as_ref()
                                                     .map_or_else(|| EMPTY_CELL.to_string(), money)
                                             },
-                                            |edit| edit.text.clone(),
+                                            |edit| edit.text().to_string(),
                                         ),
                                         own_record: cell.own_record,
                                         closed: cell.closed,
                                         cursor: cursor == (at, column),
                                         editing: editing.is_some(),
+                                        field: editing.map(|edit| {
+                                            edit.view(msg::budgets_limit_field_amount())
+                                        }),
                                     }
                                 })
                                 .collect(),
@@ -425,6 +438,7 @@ impl BudgetsPagePresenter {
                                 closed: false,
                                 cursor: cursor == (at, PLAN_ROLLOVER_COLUMN),
                                 editing: false,
+                                field: None,
                             },
                         }
                     })

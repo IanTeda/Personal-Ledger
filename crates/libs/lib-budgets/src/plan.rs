@@ -4,6 +4,8 @@ use bigdecimal::{BigDecimal, RoundingMode, Signed};
 use chrono::NaiveDate;
 use lib_core::CategoryRef;
 use lib_core::{CategoryId, CategoryTypes, Money, Period};
+use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::view::TextFieldView;
 
 use super::figures::{SpentIndex, expense_leaves};
 use super::protocols::{BudgetCategories, BudgetReads};
@@ -375,47 +377,51 @@ pub fn plan(budget: &Budget, reads: &dyn BudgetReads, start: Period, today: Naiv
     }
 }
 
-/// The cell being typed into. The first key replaces the prefilled amount, as in a spreadsheet;
-/// after that keys edit it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The cell being typed into, on a single-line `TextField` that takes digits and one decimal
+/// point. The prefilled amount starts selected, so a typed digit or a paste replaces it and
+/// Backspace clears it, as in a spreadsheet; ←/→ collapse the selection to edit inside it.
+#[derive(Debug, Clone)]
 pub struct PlanEdit {
     pub category_id: CategoryId,
     pub month: Period,
-    pub text: String,
-    fresh: bool,
+    field: TextField,
 }
 
 impl PlanEdit {
     pub fn new(category_id: CategoryId, month: Period, current: Option<&Money>) -> Self {
+        let mut field =
+            TextField::single_line(current.map(|money| money.0.to_string()).unwrap_or_default())
+                .accepting(|c| c.is_ascii_digit() || c == '.');
+        field.edit(TextEdit::SelectAll);
         Self {
             category_id,
             month,
-            text: current.map(|money| money.0.to_string()).unwrap_or_default(),
-            fresh: true,
+            field,
         }
     }
 
-    /// Digits and one decimal point; anything else is ignored.
-    pub fn type_char(&mut self, c: char) {
-        if !(c.is_ascii_digit() || c == '.') {
-            return;
-        }
-        if self.fresh {
-            self.text.clear();
-            self.fresh = false;
-        }
-        if c == '.' && self.text.contains('.') {
-            return;
-        }
-        self.text.push(c);
+    /// The draft amount.
+    pub fn text(&self) -> &str {
+        self.field.text()
     }
 
-    pub fn backspace(&mut self) {
-        if self.fresh {
-            self.text.clear();
-            self.fresh = false;
-        } else {
-            self.text.pop();
+    /// The field, as drawn and focused.
+    pub fn view(&self, label: String) -> TextFieldView {
+        self.field.view(label, "0.00".to_string(), true)
+    }
+
+    /// Replaces the draft, as a Client's test or a refill does.
+    pub fn set_text(&mut self, text: &str) {
+        self.field.set_text(text);
+    }
+
+    /// One edit. The rule keeps digits and points, and an edit that would leave a second point (a
+    /// typed one, or a paste with two) is refused whole.
+    pub fn edit(&mut self, edit: TextEdit) {
+        let before = self.field.clone();
+        self.field.edit(edit);
+        if self.field.text().matches('.').count() > 1 {
+            self.field = before;
         }
     }
 }
@@ -598,26 +604,63 @@ mod tests {
         );
     }
 
+    fn opened() -> PlanEdit {
+        PlanEdit::new(CategoryId::seed(1), sep(), Some(&money("250.00")))
+    }
+
+    fn typed(edit: &mut PlanEdit, text: &str) {
+        for c in text.chars() {
+            edit.edit(TextEdit::Insert(c));
+        }
+    }
+
+    #[test]
+    fn opening_a_cell_selects_its_amount() {
+        let edit = opened();
+        let view = edit.view("Amount".to_string());
+        assert_eq!(edit.text(), "250.00");
+        assert_eq!(view.selected_text(), Some("250.00"));
+    }
+
     #[test]
     fn the_first_key_replaces_the_prefilled_amount_and_later_keys_edit_it() {
-        let mut edit = PlanEdit::new(CategoryId::seed(1), sep(), Some(&money("250.00")));
-        assert_eq!(edit.text, "250.00");
-        edit.type_char('3');
-        edit.type_char('x');
-        edit.type_char('0');
-        edit.type_char('.');
-        edit.type_char('.');
-        edit.type_char('5');
-        assert_eq!(edit.text, "30.5");
-        edit.backspace();
-        assert_eq!(edit.text, "30.");
+        let mut edit = opened();
+        typed(&mut edit, "3x0..5");
+        assert_eq!(edit.text(), "30.5");
+        edit.edit(TextEdit::Backspace);
+        assert_eq!(edit.text(), "30.");
     }
 
     #[test]
     fn backspace_on_a_prefilled_cell_clears_it_at_once() {
-        let mut edit = PlanEdit::new(CategoryId::seed(1), sep(), Some(&money("250.00")));
-        edit.backspace();
-        assert_eq!(edit.text, "");
+        let mut edit = opened();
+        edit.edit(TextEdit::Backspace);
+        assert_eq!(edit.text(), "");
+    }
+
+    #[test]
+    fn a_paste_replaces_the_selection_and_keeps_only_what_the_rule_accepts() {
+        let mut edit = opened();
+        edit.edit(TextEdit::Paste("1,234.5x".into()));
+        assert_eq!(edit.text(), "1234.5");
+        edit.edit(TextEdit::Paste("1.2".into()));
+        assert_eq!(
+            edit.text(),
+            "1234.5",
+            "a second point refuses the paste whole"
+        );
+    }
+
+    #[test]
+    fn an_arrow_collapses_the_selection_so_a_digit_appends() {
+        let mut edit = opened();
+        edit.edit(TextEdit::Right { extend: false });
+        typed(&mut edit, "7");
+        assert_eq!(edit.text(), "250.007");
+        let mut edit = opened();
+        edit.edit(TextEdit::Left { extend: false });
+        typed(&mut edit, "7");
+        assert_eq!(edit.text(), "7250.00");
     }
 
     #[test]

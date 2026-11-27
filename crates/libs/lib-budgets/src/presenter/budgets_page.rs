@@ -20,7 +20,7 @@ use lib_toast::Notice;
 use lib_viper::display::PageDisplay;
 use lib_viper::keymap::{EDIT, KeyBound, Keymap, MOVE_DOWN, MOVE_UP, SELECT};
 use lib_viper::presenter::{PageMode, PagePresenter, Presenter, TextKey};
-use lib_viper::view::Hint;
+use lib_viper::view::{Hint, TextFieldView};
 
 use super::history::{HistoryEvent, HistoryState, HistoryViewModel};
 use super::plan::{PlanEvent, PlanState, PlanViewModel};
@@ -262,7 +262,7 @@ impl BudgetsPagePresenter {
 
     /// The Plan cell being typed into, as its draft text.
     pub fn plan_draft(&self) -> Option<&str> {
-        self.plan.edit.as_ref().map(|edit| edit.text.as_str())
+        self.plan.edit.as_ref().map(|edit| edit.text())
     }
 
     /// The History range's last month.
@@ -413,7 +413,10 @@ impl Presenter for BudgetsPagePresenter {
         if !matches!(
             event,
             BudgetsPageEvent::Plan(
-                PlanEvent::Type(_) | PlanEvent::Backspace | PlanEvent::Save { .. }
+                PlanEvent::Type(_)
+                    | PlanEvent::Backspace
+                    | PlanEvent::Edit(_)
+                    | PlanEvent::Save { .. }
             )
         ) {
             self.plan.edit = None;
@@ -640,8 +643,7 @@ impl PagePresenter for BudgetsPagePresenter {
                 span: Span::Onward,
                 step: if shift { -1 } else { 1 },
             },
-            // The Plan cell still types into a `String` (#1486).
-            TextKey::Text(_) => return None,
+            TextKey::Text(edit) => PlanEvent::Edit(edit),
         };
         Some(BudgetsPageEvent::Plan(event))
     }
@@ -652,6 +654,14 @@ impl PagePresenter for BudgetsPagePresenter {
             .tab()
             .filter(|tab| *tab != self.tab)
             .map(BudgetsPageEvent::ShowTab)
+    }
+
+    /// The Plan cell being typed into, as a text box.
+    fn text_field(&self) -> Option<TextFieldView> {
+        self.plan
+            .edit
+            .as_ref()
+            .map(|edit| edit.view(msg::budgets_limit_field_amount()))
     }
 
     /// A Plan cell being typed into is the page's Insert mode.
@@ -994,13 +1004,48 @@ mod tests {
     }
 
     #[test]
+    fn a_paste_into_the_plan_cell_replaces_its_selected_amount_and_enter_saves_it() {
+        use lib_viper::text_field::TextEdit;
+
+        let mut page = Page::new();
+        page.send(BudgetsPageEvent::ShowTab(BudgetsTab::Plan));
+        assert_eq!(page.presenter.text_field(), None, "no cell is open");
+        page.send(BudgetsPageEvent::Plan(PlanEvent::ClickCell(0, 2)));
+        let category = page.presenter.plan_row_category(0).expect("a row");
+        let field = page.presenter.text_field().expect("the cell is a text box");
+        assert_eq!(field.selected_text(), Some(field.text.as_str()));
+        let edit = |edit| {
+            page.presenter
+                .typed(TextKey::Text(edit))
+                .expect("the cell takes a text edit")
+        };
+        let paste = edit(TextEdit::Paste("1,234.5x".into()));
+        page.send(paste);
+        assert_eq!(page.presenter.plan_draft(), Some("1234.5"));
+        let enter = page
+            .presenter
+            .typed(TextKey::Enter { shift: false })
+            .expect("enter saves");
+        page.send(enter);
+        assert!(!page.presenter.editing());
+        assert_eq!(
+            applied(
+                page.budget(PERSONAL_SPENDING_ID).chain(category),
+                Period::of(today())
+            )
+            .map(|applied| applied.amount),
+            Some(crate::cents_money(123_450))
+        );
+    }
+
+    #[test]
     fn text_that_isnt_an_amount_keeps_the_cell_open() {
         let mut page = Page::new();
         page.send(BudgetsPageEvent::ShowTab(BudgetsTab::Plan));
         page.send(BudgetsPageEvent::Plan(PlanEvent::ClickCell(0, 2)));
         assert!(page.presenter.editing());
         if let Some(edit) = page.presenter.plan.edit.as_mut() {
-            edit.text = "x".to_string();
+            edit.set_text("x");
         }
 
         page.send(BudgetsPageEvent::Plan(PlanEvent::Save {
