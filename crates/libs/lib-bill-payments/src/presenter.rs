@@ -26,7 +26,7 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::text_field::{TextEdit, TextField, decimal_amount};
 use lib_viper::view::{Choice, DialogFrame, Hint, TextFieldView};
 
 use crate::Error;
@@ -246,7 +246,7 @@ impl PayPresenter {
             choice,
             focused: PayField::Amount,
             amount: TextField::single_line(planned_amount.0.to_string())
-                .accepting(decimal_character),
+                .accepting_text(decimal_amount),
             date: TextField::single_line(format_date_input(clock.today(), date_style)),
             refusal: None,
             clock,
@@ -289,7 +289,6 @@ impl PayPresenter {
             }
             (PayMode::Direct, DialogInput::Text(edit)) => {
                 self.focused_text().edit(edit);
-                self.keep_amount_decimal();
             }
             // Match takes no typing, and the rest move nothing on either panel.
             _ => {}
@@ -318,17 +317,6 @@ impl PayPresenter {
         match self.focused {
             PayField::Amount => &mut self.amount,
             PayField::Date => &mut self.date,
-        }
-    }
-
-    /// Keeps the amount to a decimal's characters after a typed or pasted edit: digits, and only
-    /// the first point.
-    fn keep_amount_decimal(&mut self) {
-        if self.focused == PayField::Amount {
-            let kept = decimal_characters(self.amount.text());
-            if kept != self.amount.text() {
-                self.amount.set_text(kept);
-            }
         }
     }
 
@@ -440,22 +428,6 @@ impl PayPresenter {
     }
 }
 
-/// A character a decimal amount can hold: a digit or a point.
-fn decimal_character(ch: char) -> bool {
-    ch.is_ascii_digit() || ch == '.'
-}
-
-/// `text` with only a decimal's characters: digits and the first point.
-fn decimal_characters(text: &str) -> String {
-    let mut kept = String::new();
-    for ch in text.chars() {
-        if ch.is_ascii_digit() || (ch == '.' && !kept.contains('.')) {
-            kept.push(ch);
-        }
-    }
-    kept
-}
-
 /// A refused confirm. The panel's own checks catch a bad amount first, so what's left is an entry
 /// settled, superseded or gone under the Dialog, or a candidate no longer one.
 fn refusal_text(refusal: &Error) -> String {
@@ -498,7 +470,11 @@ impl Presenter for PayPresenter {
             PayEvent::Input(input) => self.input(input, router),
             PayEvent::Mode(mode) => self.mode = mode,
             PayEvent::Choose(choice) => self.choose(choice),
-            PayEvent::Amount(text) => self.amount.set_text(decimal_characters(&text)),
+            // The whole amount goes through the field's rule, as a paste over all of it would.
+            PayEvent::Amount(text) => {
+                self.amount.set_text("");
+                self.amount.edit(TextEdit::Paste(text));
+            }
             PayEvent::Date(text) => self.date.set_text(text),
             PayEvent::Focus(field) => self.focused = field,
             PayEvent::Confirm => self.confirm(router),
@@ -1071,6 +1047,16 @@ mod tests {
         dialog.send(text(TextEdit::SelectAll));
         dialog.send(text(TextEdit::Paste("$1a2.3.4\n".into())));
         assert_eq!(dialog.view().amount.text, "12.34", "a decimal's characters");
+
+        dialog.send(text(TextEdit::SelectAll));
+        dialog.send(text(TextEdit::Paste("1.2.3".into())));
+        let amount = dialog.view().amount;
+        assert_eq!(amount.text, "1.23", "a second point dropped, the rest kept");
+        assert_eq!(
+            (amount.caret, amount.anchor),
+            (4, 4),
+            "the caret after the paste"
+        );
 
         dialog.send(PayEvent::Input(DialogInput::NextField));
         dialog.send(text(TextEdit::SelectAll));

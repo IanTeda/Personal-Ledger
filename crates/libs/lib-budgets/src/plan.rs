@@ -4,7 +4,7 @@ use bigdecimal::{BigDecimal, RoundingMode, Signed};
 use chrono::NaiveDate;
 use lib_core::CategoryRef;
 use lib_core::{CategoryId, CategoryTypes, Money, Period};
-use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::text_field::{TextEdit, TextField, decimal_amount};
 use lib_viper::view::TextFieldView;
 
 use super::figures::{SpentIndex, expense_leaves};
@@ -391,7 +391,7 @@ impl PlanEdit {
     pub fn new(category_id: CategoryId, month: Period, current: Option<&Money>) -> Self {
         let mut field =
             TextField::single_line(current.map(|money| money.0.to_string()).unwrap_or_default())
-                .accepting(|c| c.is_ascii_digit() || c == '.');
+                .accepting_text(decimal_amount);
         field.edit(TextEdit::SelectAll);
         Self {
             category_id,
@@ -415,14 +415,10 @@ impl PlanEdit {
         self.field.set_text(text);
     }
 
-    /// One edit. The rule keeps digits and points, and an edit that would leave a second point (a
-    /// typed one, or a paste with two) is refused whole.
+    /// One edit, through the field's decimal rule: a second point typed changes nothing, and one
+    /// in a paste drops while the rest is kept.
     pub fn edit(&mut self, edit: TextEdit) {
-        let before = self.field.clone();
         self.field.edit(edit);
-        if self.field.text().matches('.').count() > 1 {
-            self.field = before;
-        }
     }
 }
 
@@ -646,8 +642,18 @@ mod tests {
         edit.edit(TextEdit::Paste("1.2".into()));
         assert_eq!(
             edit.text(),
-            "1234.5",
-            "a second point refuses the paste whole"
+            "1234.512",
+            "a second point drops and the rest is kept"
+        );
+
+        edit.edit(TextEdit::SelectAll);
+        edit.edit(TextEdit::Paste("1.2.3".into()));
+        let view = edit.view("Amount".to_string());
+        assert_eq!(edit.text(), "1.23");
+        assert_eq!(
+            (view.caret, view.anchor),
+            (4, 4),
+            "the caret after the paste"
         );
     }
 

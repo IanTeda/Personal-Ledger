@@ -17,7 +17,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::text_field::{TextEdit, TextField, decimal_amount};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -242,7 +242,7 @@ impl LimitFormPresenter {
             months: std::iter::successors(Some(current), |month| Some(month.next()))
                 .take(START_MONTHS)
                 .collect(),
-            amount: TextField::single_line("").accepting(|ch| ch.is_ascii_digit() || ch == '.'),
+            amount: TextField::single_line("").accepting_text(decimal_amount),
             starting: current,
             span: Span::Onward,
             rollover: Rollover::None,
@@ -293,20 +293,10 @@ impl LimitFormPresenter {
                 }
             }
             (DialogInput::Text(edit), LimitField::Amount) => {
-                self.edit_amount(edit);
+                self.amount.edit(edit);
                 self.error = None;
             }
             _ => {}
-        }
-    }
-
-    /// One edit to the Amount: digits and one decimal point, so an edit that would leave a second
-    /// point (a typed one, or a paste with two) is refused whole.
-    fn edit_amount(&mut self, edit: TextEdit) {
-        let before = self.amount.clone();
-        self.amount.edit(edit);
-        if self.amount.text().matches('.').count() > 1 {
-            self.amount = before;
         }
     }
 
@@ -549,8 +539,10 @@ impl Presenter for LimitFormPresenter {
     fn handle(&mut self, event: LimitFormEvent, router: &mut Self::Router<'_>) {
         match event {
             LimitFormEvent::Input(input) => self.input(input, router),
+            // The whole amount goes through the field's rule, as a paste over all of it would.
             LimitFormEvent::Amount(text) => {
-                self.amount.set_text(text);
+                self.amount.set_text("");
+                self.amount.edit(TextEdit::Paste(text));
                 self.error = None;
             }
             LimitFormEvent::Category(id) => {
@@ -818,17 +810,18 @@ mod tests {
     fn an_unreadable_amount_shows_its_error_and_blocks_confirm() {
         let mut form = Form::edit();
 
-        form.send(LimitFormEvent::Amount("12x".into()));
+        form.send(LimitFormEvent::Amount(".".into()));
         assert_eq!(
             form.view().amount_error.as_deref(),
             Some("Enter an amount of 0.00 or more.")
         );
         assert!(!form.view().frame.can_confirm);
 
-        form.send(LimitFormEvent::Amount("-5".into()));
-        assert!(
-            !form.view().frame.can_confirm,
-            "a negative amount is refused"
+        form.send(LimitFormEvent::Amount("-5x".into()));
+        assert_eq!(
+            form.view().amount.text,
+            "5",
+            "the whole amount goes through the field's rule"
         );
 
         form.send(LimitFormEvent::Amount(String::new()));
@@ -1106,8 +1099,18 @@ mod tests {
         form.send(text(TextEdit::Paste("6.7".into())));
         assert_eq!(
             form.view().amount.text,
-            "1234.5",
-            "a paste with a second point is refused"
+            "1234.567",
+            "a paste drops a second point and keeps the rest"
+        );
+
+        form.send(text(TextEdit::SelectAll));
+        form.send(text(TextEdit::Paste("1.2.3".into())));
+        let amount = form.view().amount;
+        assert_eq!(amount.text, "1.23");
+        assert_eq!(
+            (amount.caret, amount.anchor),
+            (4, 4),
+            "the caret after the paste"
         );
 
         form.send(text(TextEdit::SelectAll));

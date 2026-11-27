@@ -27,7 +27,7 @@ use lib_locale::format::{
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::text_field::{TextEdit, TextField, decimal_amount};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -216,7 +216,7 @@ impl PlanFormPresenter {
             payee: None,
             choices,
             name: TextField::single_line(""),
-            amount: TextField::single_line("").accepting(decimal_character),
+            amount: TextField::single_line("").accepting_text(decimal_amount),
             amount_kind: AmountKind::Fixed,
             recurrence: Recurrence::Monthly,
             first_due: TextField::single_line(lib_locale::msg::date_word_today()),
@@ -263,7 +263,7 @@ impl PlanFormPresenter {
             choices,
             name: TextField::single_line(plan.name),
             amount: TextField::single_line(plan.planned_amount.0.to_string())
-                .accepting(decimal_character),
+                .accepting_text(decimal_amount),
             amount_kind: plan.amount_kind,
             recurrence: plan.recurrence,
             first_due: TextField::single_line(format_date_input(plan.first_due, date_style)),
@@ -368,7 +368,6 @@ impl PlanFormPresenter {
                     && let Some(text) = self.text_mut(field)
                 {
                     text.edit(edit);
-                    self.filter(field);
                 }
             }
         }
@@ -413,17 +412,6 @@ impl PlanFormPresenter {
             PlanField::EndsOn if self.shows(PlanField::EndsOn) => Some(&mut self.ends_on),
             PlanField::AttentionLead => Some(&mut self.lead),
             _ => None,
-        }
-    }
-
-    /// Keeps the amount a decimal after an edit, typed or pasted: its characters are digits and
-    /// points, and only the first point stays. The lead's digits-only rule is its box's own.
-    fn filter(&mut self, field: PlanField) {
-        if field == PlanField::Amount {
-            let kept = decimal_characters(self.amount.text());
-            if kept != self.amount.text() {
-                self.amount.set_text(kept);
-            }
         }
     }
 
@@ -700,25 +688,9 @@ impl FieldErrors {
     }
 }
 
-/// A character a decimal amount can hold: a digit or a point.
-fn decimal_character(ch: char) -> bool {
-    ch.is_ascii_digit() || ch == '.'
-}
-
 /// The attention lead's box holding `text`, which takes digits only, typed or pasted.
 fn lead_field(text: impl Into<String>) -> TextField {
     TextField::single_line(text).accepting(|ch| ch.is_ascii_digit())
-}
-
-/// The characters a decimal amount takes: digits, and one point.
-fn decimal_characters(text: &str) -> String {
-    let mut kept = String::new();
-    for ch in text.chars() {
-        if ch.is_ascii_digit() || (ch == '.' && !kept.contains('.')) {
-            kept.push(ch);
-        }
-    }
-    kept
 }
 
 /// A refused Save. The form's own checks catch most of these first; what's left is a choice the
@@ -755,7 +727,11 @@ impl Presenter for PlanFormPresenter {
         match event {
             PlanFormEvent::Input(input) => self.input(input, router),
             PlanFormEvent::Name(text) => self.name.set_text(text),
-            PlanFormEvent::Amount(text) => self.amount.set_text(decimal_characters(&text)),
+            // The whole amount goes through the field's rule, as a paste over all of it would.
+            PlanFormEvent::Amount(text) => {
+                self.amount.set_text("");
+                self.amount.edit(TextEdit::Paste(text));
+            }
             PlanFormEvent::FirstDue(text) => self.first_due.set_text(text),
             PlanFormEvent::EndsOn(text) => self.ends_on.set_text(text),
             PlanFormEvent::Lead(text) => {
@@ -1325,6 +1301,15 @@ mod tests {
         form.send(text(TextEdit::SelectAll));
         form.send(text(TextEdit::Paste("45".into())));
         assert_eq!(form.view().amount.text, "45", "the selection replaced");
+        form.send(text(TextEdit::SelectAll));
+        form.send(text(TextEdit::Paste("1.2.3".into())));
+        let amount = form.view().amount;
+        assert_eq!(amount.text, "1.23", "a second point dropped, the rest kept");
+        assert_eq!(
+            (amount.caret, amount.anchor),
+            (4, 4),
+            "the caret after the paste"
+        );
 
         form.send(PlanFormEvent::Focus(PlanField::AttentionLead));
         form.send(text(TextEdit::Paste("3 days".into())));

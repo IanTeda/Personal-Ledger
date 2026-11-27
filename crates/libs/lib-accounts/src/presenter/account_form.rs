@@ -27,7 +27,7 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::text_field::{TextEdit, TextField, signed_decimal_amount};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView, count,
 };
@@ -218,8 +218,7 @@ impl AccountFormPresenter {
             account_type: AccountType::Bank,
             unit,
             unit_picked: false,
-            opening_balance: TextField::single_line("")
-                .accepting(|ch| ch.is_ascii_digit() || ch == '.' || ch == '-'),
+            opening_balance: TextField::single_line("").accepting_text(signed_decimal_amount),
             account_number: TextField::single_line(""),
             focused: AccountField::Name,
             list: SelectList::default(),
@@ -474,8 +473,9 @@ impl AccountFormPresenter {
             AccountField::Name => self.name.edit(edit),
             AccountField::OpeningBalance => {
                 if self.editing.is_none() {
-                    // The rule is on the whole amount, so an edit that breaks it, a typed
-                    // character or a paste, leaves the field as it was.
+                    // The field's rule drops a second `.` or `-` and keeps the rest, but it can't
+                    // see where a `-` goes, so an edit leaving one past the start leaves the field
+                    // as it was.
                     let before = self.opening_balance.clone();
                     self.opening_balance.edit(edit);
                     if !accepts_balance_text(self.opening_balance.text()) {
@@ -488,9 +488,16 @@ impl AccountFormPresenter {
         }
     }
 
+    /// The whole balance, through the field's rule as a paste over all of it would be, and then
+    /// the whole-amount check its edits get.
     fn set_balance(&mut self, text: String) {
-        if self.editing.is_none() && accepts_balance_text(&text) {
-            self.opening_balance.set_text(text);
+        if self.editing.is_none() {
+            let mut balance = self.opening_balance.clone();
+            balance.set_text("");
+            balance.edit(TextEdit::Paste(text));
+            if accepts_balance_text(balance.text()) {
+                self.opening_balance = balance;
+            }
         }
     }
 
@@ -873,8 +880,28 @@ mod tests {
         press(&mut form, &[text(TextEdit::Paste("1.2".into()))]);
         assert_eq!(
             form.view_model().opening_balance.text,
-            "12.50",
-            "a second . refused"
+            "12.5012",
+            "a second . dropped, the rest kept"
+        );
+        press(
+            &mut form,
+            &[
+                text(TextEdit::SelectAll),
+                text(TextEdit::Paste("-1.2.3".into())),
+            ],
+        );
+        let balance = form.view_model().opening_balance;
+        assert_eq!(balance.text, "-1.23", "one . and one leading -");
+        assert_eq!(
+            (balance.caret, balance.anchor),
+            (5, 5),
+            "the caret after the paste"
+        );
+        press(&mut form, &[text(TextEdit::Paste("-".into()))]);
+        assert_eq!(
+            form.view_model().opening_balance.text,
+            "-1.23",
+            "a second - dropped"
         );
         press(
             &mut form,
@@ -1250,9 +1277,15 @@ mod tests {
     fn the_opening_balance_only_takes_what_can_be_part_of_a_decimal_amount() {
         let (_, shared) = sample();
         let mut form = add(shared);
-        for text in ["1a", "1.2.3", "1-", "--1", "x"] {
+        for (text, kept) in [
+            ("1a", "1"),
+            ("1.2.3", "1.23"),
+            ("1-", "12"),
+            ("--1", "-1"),
+            ("x", ""),
+        ] {
             send(&mut form, vec![balance("12"), balance(text)]);
-            assert_eq!(form.view_model().opening_balance.text, "12", "{text}");
+            assert_eq!(form.view_model().opening_balance.text, kept, "{text}");
         }
         send(&mut form, vec![balance("-12.50")]);
         assert_eq!(form.view_model().opening_balance.text, "-12.50");
