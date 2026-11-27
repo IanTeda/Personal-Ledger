@@ -6,7 +6,6 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_documents::presenter::{ImportPresenter, ImportViewModel};
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use super::document_form::error_line;
 use crate::dialog;
@@ -50,11 +49,6 @@ impl DialogView for ImportPresenter {
 
     fn hints(view: &ImportViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The paths box, which always has focus.
-    fn text_field(view: &ImportViewModel) -> Option<TextFieldView> {
-        Some(view.paths.clone())
     }
 }
 

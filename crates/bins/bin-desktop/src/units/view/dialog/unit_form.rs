@@ -56,20 +56,6 @@ impl DialogView for UnitFormPresenter {
     fn hints(view: &UnitFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
-
-    /// The focused text field: Code, Name, Precision or Symbol, each held on a `TextField`.
-    fn text_field(view: &UnitFormViewModel) -> Option<TextFieldView> {
-        [
-            Some(&view.code),
-            Some(&view.name),
-            Some(&view.precision),
-            view.symbol.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        .find(|field| field.focused)
-        .cloned()
-    }
 }
 
 fn focused(view: &UnitFormViewModel, field: UnitField) -> bool {

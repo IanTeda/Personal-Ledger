@@ -231,17 +231,12 @@ impl Presenter for PayeeFormPresenter {
     }
 
     fn view_model(&self) -> PayeeFormViewModel {
-        let (title, submit, placeholder) = match &self.editing {
+        let (title, submit) = match &self.editing {
             Some(editing) => (
                 msg::payees_edit_title(&editing.name),
                 msg::payees_edit_submit(),
-                msg::payees_edit_rule_placeholder(),
             ),
-            None => (
-                msg::payees_add_title(),
-                msg::payees_add_submit(),
-                msg::payees_rule_placeholder(),
-            ),
+            None => (msg::payees_add_title(), msg::payees_add_submit()),
         };
         let callout = match &self.editing {
             Some(editing) if editing.splits > 0 => Callout {
@@ -261,11 +256,7 @@ impl Presenter for PayeeFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: self.name.view(
-                lib_locale::msg::column_name(),
-                msg::payees_name_placeholder(),
-                self.focused == PayeeField::Name,
-            ),
+            name: self.name_view(),
             name_error: match self.clean_name() {
                 Err(Error::NameRequired) | Ok(_) => None,
                 Err(error) => Some(refusal_text(&error)),
@@ -279,11 +270,7 @@ impl Presenter for PayeeFormPresenter {
             default_category_list: self.list,
             rules: self.rules.clone(),
             no_rules: msg::payees_no_rules(),
-            rule_input: self.rule_input.view(
-                msg::payees_field_match_rules(),
-                placeholder,
-                self.focused == PayeeField::Rule,
-            ),
+            rule_input: self.rule_view(),
             rule_add: msg::payees_rule_add("+"),
             rule_error: self.error.as_ref().map(refusal_text),
             callout,
@@ -323,9 +310,39 @@ impl DialogPresenter for PayeeFormPresenter {
         }
         open
     }
+
+    /// The name or the match-rule input, whichever is focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        match self.focused {
+            PayeeField::Name => Some(self.name_view()),
+            PayeeField::Rule => Some(self.rule_view()),
+            PayeeField::DefaultCategory => None,
+        }
+    }
 }
 
 impl PayeeFormPresenter {
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            lib_locale::msg::column_name(),
+            msg::payees_name_placeholder(),
+            self.focused == PayeeField::Name,
+        )
+    }
+
+    fn rule_view(&self) -> TextFieldView {
+        let placeholder = if self.editing.is_some() {
+            msg::payees_edit_rule_placeholder()
+        } else {
+            msg::payees_rule_placeholder()
+        };
+        self.rule_input.view(
+            msg::payees_field_match_rules(),
+            placeholder,
+            self.focused == PayeeField::Rule,
+        )
+    }
+
     /// What `input` means on the focused field.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<PayeesOutcome>) {
         match (input.clone(), self.focused) {
@@ -498,6 +515,29 @@ mod tests {
     const DOWN: PayeeFormEvent = PayeeFormEvent::Input(DialogInput::SelectNext);
     const UP: PayeeFormEvent = PayeeFormEvent::Input(DialogInput::SelectPrevious);
     const BACKSPACE: PayeeFormEvent = PayeeFormEvent::Input(DialogInput::Text(TextEdit::Backspace));
+
+    #[test]
+    fn its_text_field_follows_the_focus_between_the_name_and_the_rule_input() {
+        let (_, shared) = sample();
+        let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
+        let label = |form: &PayeeFormPresenter| form.text_field().map(|field| field.label);
+
+        send(&mut form, vec![name("Aldi")]);
+        assert_eq!(label(&form).as_deref(), Some("Name"));
+        assert_eq!(
+            form.text_field().map(|field| field.text).as_deref(),
+            Some("Aldi")
+        );
+        send(&mut form, vec![TAB]);
+        assert_eq!(label(&form), None, "the Default category is a select");
+        send(&mut form, vec![TAB, rule("ALDI")]);
+        let field = form.text_field().expect("the rule input is focused");
+        assert_eq!(
+            (field.label.as_str(), field.text.as_str()),
+            ("Match rules", "ALDI")
+        );
+        assert!(field.focused);
+    }
 
     #[test]
     fn a_taken_name_shows_under_the_field_and_a_blank_one_only_waits() {

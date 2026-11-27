@@ -607,27 +607,17 @@ impl Presenter for LinkPickerPresenter {
 
     fn view_model(&self) -> LinkPickerViewModel {
         let rows = self.rows();
-        let (title, footer) = match self.purpose {
-            Purpose::Link(_) => (
-                msg::documents_dialog_picker_title_link(),
-                msg::documents_dialog_picker_hint_toggle(),
-            ),
-            Purpose::File(_) => (
-                msg::documents_dialog_picker_title_file(),
-                msg::documents_dialog_picker_hint_pick(),
-            ),
-            Purpose::Follow(_) => (
-                msg::documents_dialog_picker_title_follow(),
-                msg::documents_dialog_picker_hint_follow(),
-            ),
+        let footer = match self.purpose {
+            Purpose::Link(_) => msg::documents_dialog_picker_hint_toggle(),
+            Purpose::File(_) => msg::documents_dialog_picker_hint_pick(),
+            Purpose::Follow(_) => msg::documents_dialog_picker_hint_follow(),
         };
+        let query = self.query_view();
         LinkPickerViewModel {
             hints: self.hints(),
             purpose: self.purpose,
-            title: title.clone(),
-            query: self
-                .query
-                .view(title, msg::documents_dialog_picker_placeholder(), true),
+            title: query.label.clone(),
+            query,
             kinds: (!matches!(self.purpose, Purpose::Follow(_))).then(|| {
                 KindFilter::ALL
                     .iter()
@@ -668,6 +658,24 @@ impl DialogPresenter for LinkPickerPresenter {
 
     fn can_confirm(&self) -> bool {
         true
+    }
+
+    /// The query, which always holds the typing.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.query_view())
+    }
+}
+
+impl LinkPickerPresenter {
+    /// The query, labelled with the picker's title for what it picks.
+    fn query_view(&self) -> TextFieldView {
+        let title = match self.purpose {
+            Purpose::Link(_) => msg::documents_dialog_picker_title_link(),
+            Purpose::File(_) => msg::documents_dialog_picker_title_file(),
+            Purpose::Follow(_) => msg::documents_dialog_picker_title_follow(),
+        };
+        self.query
+            .view(title, msg::documents_dialog_picker_placeholder(), true)
     }
 }
 
@@ -910,6 +918,33 @@ mod tests {
             [DocumentsCall::CloseDialog(Some(DocumentsOutcome::Follow(
                 current[1]
             )))]
+        );
+    }
+
+    #[test]
+    fn its_text_field_is_the_query_labelled_for_what_it_picks() {
+        let mut link = picker(Purpose::Link, POLICY);
+        let field = link.presenter.text_field().expect("the query is focused");
+        assert_eq!(field.label, "Link");
+        assert!(field.focused);
+        link.send(LinkPickerEvent::Input(DialogInput::Text(TextEdit::Insert(
+            't',
+        ))));
+        assert_eq!(
+            link.presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("t")
+        );
+        let follow = picker(Purpose::Follow, POLICY);
+        assert_eq!(
+            follow
+                .presenter
+                .text_field()
+                .map(|field| field.label)
+                .as_deref(),
+            Some("Follow")
         );
     }
 

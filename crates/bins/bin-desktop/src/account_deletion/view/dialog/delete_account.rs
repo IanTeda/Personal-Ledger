@@ -10,7 +10,6 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_account_deletion::presenter::{DeleteAccountPresenter, DeleteAccountViewModel};
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use crate::dialog;
 use crate::form::dialog_fields::editable_text_field;
@@ -57,11 +56,6 @@ impl DialogView for DeleteAccountPresenter {
 
     fn hints(view: &DeleteAccountViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The typed-back name, the only field, always focused.
-    fn text_field(view: &DeleteAccountViewModel) -> Option<TextFieldView> {
-        Some(view.confirm.clone())
     }
 }
 

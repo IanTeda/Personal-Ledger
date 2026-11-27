@@ -12,7 +12,6 @@ use lib_bill_payments::presenter::{
     MatchChoice, PayEvent, PayField, PayMode, PayPresenter, PayViewModel,
 };
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use crate::dialog;
 use crate::form::dialog_fields::{editable_text_field, label, two_up};
@@ -86,15 +85,6 @@ impl DialogView for PayPresenter {
 
     fn hints(view: &PayViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// Amount or Date, whichever has focus on the Pay it directly panel: both are held on a
-    /// `TextField`, and neither is focused on the Match panel.
-    fn text_field(view: &PayViewModel) -> Option<TextFieldView> {
-        [&view.amount, &view.date]
-            .into_iter()
-            .find(|field| field.focused)
-            .cloned()
     }
 }
 

@@ -386,6 +386,16 @@ impl DialogPresenter for AccountFormPresenter {
         }
         open
     }
+
+    /// The focused field, when it is a text field.
+    fn text_field(&self) -> Option<TextFieldView> {
+        match self.focused {
+            AccountField::Name => Some(self.name_view()),
+            AccountField::OpeningBalance => Some(self.opening_balance_view()),
+            AccountField::AccountNumber => Some(self.account_number_view()),
+            AccountField::Institution | AccountField::Type | AccountField::Unit => None,
+        }
+    }
 }
 
 impl AccountFormPresenter {
@@ -541,11 +551,7 @@ impl AccountFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: self.name.view(
-                lib_locale::msg::column_name(),
-                msg::accounts_name_placeholder(),
-                focus(AccountField::Name),
-            ),
+            name: self.name_view(),
             institution: SelectView {
                 label: lib_locale::msg::column_institution(),
                 options: self.institutions.clone(),
@@ -565,19 +571,11 @@ impl AccountFormPresenter {
                 focused: focus(AccountField::Unit),
             },
             unit_read_only: self.editing.as_ref().map(|editing| editing.unit.clone()),
-            opening_balance: self.opening_balance.view(
-                msg::accounts_field_opening_balance(),
-                msg::accounts_balance_placeholder(),
-                focus(AccountField::OpeningBalance),
-            ),
+            opening_balance: self.opening_balance_view(),
             balance_read_only: self.editing.as_ref().map(|editing| {
                 format_amount(&editing.balance, balance_style(editing.precision)).text
             }),
-            account_number: self.account_number.view(
-                msg::accounts_field_number(),
-                msg::accounts_number_placeholder(),
-                focus(AccountField::AccountNumber),
-            ),
+            account_number: self.account_number_view(),
             list: self.list,
             usage: self.editing.as_ref().map(|editing| editing.usage.clone()),
             error: self.error.map(refusal_text),
@@ -585,6 +583,30 @@ impl AccountFormPresenter {
             focused: self.focused,
             hints: self.hints(),
         }
+    }
+
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            lib_locale::msg::column_name(),
+            msg::accounts_name_placeholder(),
+            self.focused == AccountField::Name,
+        )
+    }
+
+    fn opening_balance_view(&self) -> TextFieldView {
+        self.opening_balance.view(
+            msg::accounts_field_opening_balance(),
+            msg::accounts_balance_placeholder(),
+            self.focused == AccountField::OpeningBalance,
+        )
+    }
+
+    fn account_number_view(&self) -> TextFieldView {
+        self.account_number.view(
+            msg::accounts_field_number(),
+            msg::accounts_number_placeholder(),
+            self.focused == AccountField::AccountNumber,
+        )
     }
 
     /// Cancel, confirm and the next field, from the Dialog keys.
@@ -808,6 +830,35 @@ mod tests {
 
     fn add(shared: SharedPorts) -> AccountFormPresenter {
         AccountFormPresenter::add(shared, "", today(), DialogKeys::default())
+    }
+
+    #[test]
+    fn its_text_field_follows_the_focus_through_the_text_fields() {
+        let (_, shared) = sample();
+        let mut form = add(shared);
+        let label = |form: &AccountFormPresenter| form.text_field().map(|field| field.label);
+        send(&mut form, vec![name("Wallet")]);
+        assert_eq!(label(&form).as_deref(), Some("Name"));
+        send(&mut form, vec![AccountFormEvent::Focus(AccountField::Type)]);
+        assert_eq!(label(&form), None, "the Type is a select");
+        send(
+            &mut form,
+            vec![
+                AccountFormEvent::Focus(AccountField::OpeningBalance),
+                balance("-12"),
+            ],
+        );
+        let field = form.text_field().expect("the opening balance is focused");
+        assert_eq!(
+            (field.label.as_str(), field.text.as_str()),
+            ("Opening balance", "-12")
+        );
+        assert!(field.focused);
+        send(
+            &mut form,
+            vec![AccountFormEvent::Focus(AccountField::AccountNumber)],
+        );
+        assert_eq!(label(&form).as_deref(), Some("Account number"));
     }
 
     #[test]

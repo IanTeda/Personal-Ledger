@@ -70,11 +70,7 @@ impl DeleteUnitViewModel {
                 destructive: true,
                 hints,
             },
-            confirm: Some(confirm.view(
-                msg::units_delete_confirm_label(code),
-                code.to_owned(),
-                true,
-            )),
+            confirm: Some(confirm_view(code, confirm)),
             new_base: (!candidates.is_empty()).then(|| NewBaseView {
                 select: SelectView {
                     label: msg::units_delete_new_base_label(),
@@ -254,6 +250,14 @@ impl DialogPresenter for DeleteUnitPresenter {
             None => confirms_delete(self.confirm.text(), &self.code),
         }
     }
+
+    /// The typed-back code, the only text field and always focused, while the Unit can still be
+    /// deleted; deactivating types nothing.
+    fn text_field(&self) -> Option<TextFieldView> {
+        self.in_use
+            .is_none()
+            .then(|| confirm_view(&self.code, &self.confirm))
+    }
 }
 
 impl DeleteUnitPresenter {
@@ -341,6 +345,11 @@ pub fn upper_case(edit: TextEdit) -> TextEdit {
     }
 }
 
+/// The typed-back code as drawn, which a Unit's delete always focuses.
+fn confirm_view(code: &str, confirm: &TextField) -> TextFieldView {
+    confirm.view(msg::units_delete_confirm_label(code), code.to_owned(), true)
+}
+
 /// Whether `typed` confirms deleting Unit `code`: it must match exactly, case and all.
 pub fn confirms_delete(typed: &str, code: &str) -> bool {
     typed == code
@@ -422,6 +431,33 @@ mod tests {
             }))]
         );
         assert!(ports.borrow().units.unit(UnitId::SEED_BTC).is_none());
+    }
+
+    #[test]
+    fn its_text_field_is_the_typed_back_code_until_the_unit_deactivates() {
+        let (ports, shared) = sample();
+        let mut dialog =
+            DeleteUnitPresenter::new(shared.clone(), UnitId::SEED_BTC, DialogKeys::default())
+                .unwrap();
+        let field = dialog.text_field().expect("deleting types the code back");
+        assert_eq!(field.label, "Type BTC to confirm");
+        assert!(field.focused);
+        send(&mut dialog, vec![DeleteUnitEvent::ConfirmText("bt".into())]);
+        assert_eq!(
+            dialog.text_field().map(|field| field.text).as_deref(),
+            Some("BT")
+        );
+
+        ports.borrow_mut().usage.uses.insert(
+            UnitId::SEED_BTC,
+            UnitUse {
+                accounts: 1,
+                ..UnitUse::default()
+            },
+        );
+        let deactivate =
+            DeleteUnitPresenter::new(shared, UnitId::SEED_BTC, DialogKeys::default()).unwrap();
+        assert_eq!(deactivate.text_field(), None, "deactivating types nothing");
     }
 
     #[test]

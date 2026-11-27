@@ -10,7 +10,6 @@ use lib_inventory::presenter::{
     LocationField, LocationFormEvent, LocationFormPresenter, LocationFormViewModel,
 };
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use super::note;
 use crate::dialog;
@@ -51,11 +50,6 @@ impl DialogView for LocationFormPresenter {
 
     fn hints(view: &LocationFormViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The Name while it has focus, the only text field.
-    fn text_field(view: &LocationFormViewModel) -> Option<TextFieldView> {
-        Some(view.name.clone()).filter(|name| name.focused)
     }
 }
 

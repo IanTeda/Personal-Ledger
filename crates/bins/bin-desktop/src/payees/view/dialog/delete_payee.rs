@@ -6,7 +6,6 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_payees::presenter::{DeletePayeePresenter, DeletePayeeViewModel};
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use super::rules_field::error_line;
 use crate::form::fields::editable_text_field;
@@ -43,11 +42,6 @@ impl DialogView for DeletePayeePresenter {
 
     fn hints(view: &DeletePayeeViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The typed-back name, which a refusal or a reactivation doesn't have.
-    fn text_field(view: &DeletePayeeViewModel) -> Option<TextFieldView> {
-        view.confirm.clone()
     }
 }
 

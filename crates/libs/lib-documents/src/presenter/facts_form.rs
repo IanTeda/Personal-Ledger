@@ -306,9 +306,6 @@ impl Presenter for FactsFormPresenter {
         let total_error = self
             .total_unreadable()
             .then(msg::documents_dialog_error_total);
-        let text = |label: String, text: &TextField, field: FactsField| {
-            text.view(label, String::new(), self.focused == field)
-        };
         FactsFormViewModel {
             hints: self.hints(),
             frame: DialogFrame {
@@ -318,19 +315,11 @@ impl Presenter for FactsFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            merchant: text(
-                msg::documents_fact_merchant(),
-                &self.merchant,
-                FactsField::Merchant,
-            ),
-            date: text(
-                msg::documents_dialog_field_date(),
-                &self.date,
-                FactsField::Date,
-            ),
+            merchant: self.merchant_view(),
+            date: self.date_view(),
             // A date the parser can't place but gives no hint for is left unsaid.
             date_error: date_error.filter(|hint| !hint.is_empty()),
-            total: text(msg::documents_fact_total(), &self.total, FactsField::Total),
+            total: self.total_view(),
             total_error,
             doc_type: SelectView {
                 label: msg::documents_dialog_field_type(),
@@ -372,6 +361,42 @@ impl DialogPresenter for FactsFormPresenter {
         }
         open
     }
+
+    /// The focused field, unless it is the type select.
+    fn text_field(&self) -> Option<TextFieldView> {
+        match self.focused {
+            FactsField::Merchant => Some(self.merchant_view()),
+            FactsField::Date => Some(self.date_view()),
+            FactsField::Total => Some(self.total_view()),
+            FactsField::Type => None,
+        }
+    }
+}
+
+impl FactsFormPresenter {
+    fn merchant_view(&self) -> TextFieldView {
+        self.merchant.view(
+            msg::documents_fact_merchant(),
+            String::new(),
+            self.focused == FactsField::Merchant,
+        )
+    }
+
+    fn date_view(&self) -> TextFieldView {
+        self.date.view(
+            msg::documents_dialog_field_date(),
+            String::new(),
+            self.focused == FactsField::Date,
+        )
+    }
+
+    fn total_view(&self) -> TextFieldView {
+        self.total.view(
+            msg::documents_fact_total(),
+            String::new(),
+            self.focused == FactsField::Total,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -400,6 +425,22 @@ mod tests {
             RecordingDocumentsRouter::default(),
             id,
         )
+    }
+
+    #[test]
+    fn its_text_field_follows_the_focus_and_the_type_select_has_none() {
+        let (mut presenter, _, mut router, _) = facts();
+        let label =
+            |presenter: &FactsFormPresenter| presenter.text_field().map(|field| field.label);
+        assert_eq!(label(&presenter).as_deref(), Some("Merchant"));
+        presenter.handle(FactsFormEvent::Focus(FactsField::Date), &mut router);
+        assert_eq!(label(&presenter).as_deref(), Some("Document date"));
+        presenter.handle(FactsFormEvent::Focus(FactsField::Total), &mut router);
+        let field = presenter.text_field().expect("the total is focused");
+        assert_eq!(field.label, "Total");
+        assert!(field.focused);
+        presenter.handle(FactsFormEvent::Focus(FactsField::Type), &mut router);
+        assert_eq!(label(&presenter), None);
     }
 
     #[test]

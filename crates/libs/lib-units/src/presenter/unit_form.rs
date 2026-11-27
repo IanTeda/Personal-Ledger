@@ -309,9 +309,6 @@ impl Presenter for UnitFormPresenter {
     }
 
     fn view_model(&self) -> UnitFormViewModel {
-        let text = |label, text: &TextField, placeholder, field| {
-            text.view(label, placeholder, self.focused == field)
-        };
         let fetching = !self.is_manual();
         let (title, submit) = match self.editing {
             Some(_) => (
@@ -329,12 +326,7 @@ impl Presenter for UnitFormPresenter {
                 hints: super::form_hints(),
             },
             hints: super::dialog_legend(&self.keys, &super::form_hints()),
-            code: text(
-                lib_locale::msg::column_code(),
-                &self.code,
-                msg::units_code_placeholder(),
-                UnitField::Code,
-            ),
+            code: self.code_view(),
             kind: SelectView {
                 label: lib_locale::msg::column_type(),
                 options: UnitKind::all()
@@ -347,18 +339,8 @@ impl Presenter for UnitFormPresenter {
                 chosen: Some(self.kind),
                 focused: self.focused == UnitField::Type,
             },
-            name: text(
-                lib_locale::msg::column_name(),
-                &self.name,
-                msg::units_name_placeholder(),
-                UnitField::Name,
-            ),
-            precision: text(
-                msg::units_field_precision(),
-                &self.precision,
-                msg::units_precision_placeholder(&Precision::MAX.to_string()),
-                UnitField::Precision,
-            ),
+            name: self.name_view(),
+            precision: self.precision_view(),
             precision_help: msg::units_precision_help(),
             source_group: msg::units_group_source(),
             source: SelectView {
@@ -374,14 +356,7 @@ impl Presenter for UnitFormPresenter {
                 focused: self.focused == UnitField::Source,
             },
             source_help: msg::units_source_help(),
-            symbol: fetching.then(|| {
-                text(
-                    msg::units_field_symbol(),
-                    &self.symbol,
-                    msg::units_symbol_placeholder(),
-                    UnitField::Symbol,
-                )
-            }),
+            symbol: self.symbol_view(),
             symbol_help: fetching.then(|| msg::units_symbol_help(self.source_label())),
             quote: fetching.then(|| SelectView {
                 label: msg::units_field_quote(),
@@ -434,9 +409,55 @@ impl DialogPresenter for UnitFormPresenter {
         }
         open
     }
+
+    /// The focused field, when it is a text field the form shows.
+    fn text_field(&self) -> Option<TextFieldView> {
+        match self.focused {
+            UnitField::Code => Some(self.code_view()),
+            UnitField::Name => Some(self.name_view()),
+            UnitField::Precision => Some(self.precision_view()),
+            UnitField::Symbol => self.symbol_view(),
+            UnitField::Type | UnitField::Source | UnitField::Quote => None,
+        }
+    }
 }
 
 impl UnitFormPresenter {
+    fn code_view(&self) -> TextFieldView {
+        self.code.view(
+            lib_locale::msg::column_code(),
+            msg::units_code_placeholder(),
+            self.focused == UnitField::Code,
+        )
+    }
+
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            lib_locale::msg::column_name(),
+            msg::units_name_placeholder(),
+            self.focused == UnitField::Name,
+        )
+    }
+
+    fn precision_view(&self) -> TextFieldView {
+        self.precision.view(
+            msg::units_field_precision(),
+            msg::units_precision_placeholder(&Precision::MAX.to_string()),
+            self.focused == UnitField::Precision,
+        )
+    }
+
+    /// The symbol, shown only for a Unit whose price is fetched.
+    fn symbol_view(&self) -> Option<TextFieldView> {
+        (!self.is_manual()).then(|| {
+            self.symbol.view(
+                msg::units_field_symbol(),
+                msg::units_symbol_placeholder(),
+                self.focused == UnitField::Symbol,
+            )
+        })
+    }
+
     /// Reads `input` for the focused field, as the Desktop sends it.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<UnitsOutcome>) {
         let on_select = matches!(
@@ -765,6 +786,31 @@ mod tests {
             ]
         );
         assert!(!view.frame.can_confirm, "Code and Name are required");
+    }
+
+    #[test]
+    fn its_text_field_follows_the_focus_to_the_symbol_once_it_shows() {
+        let (_, ports) = sample();
+        let mut form = UnitFormPresenter::add(ports, DialogKeys::default());
+        let label = |form: &UnitFormPresenter| form.text_field().map(|field| field.label);
+
+        assert_eq!(label(&form).as_deref(), Some("Code"));
+        send(&mut form, vec![UnitFormEvent::Focus(UnitField::Type)]);
+        assert_eq!(label(&form), None, "the Type is a select");
+        send(&mut form, vec![UnitFormEvent::Focus(UnitField::Precision)]);
+        let field = form.text_field().expect("the precision is focused");
+        assert_eq!(field.label, "Precision");
+        assert!(field.focused);
+
+        send(
+            &mut form,
+            vec![
+                UnitFormEvent::Kind(UnitKind::Crypto),
+                UnitFormEvent::Source(COINGECKO),
+                UnitFormEvent::Focus(UnitField::Symbol),
+            ],
+        );
+        assert_eq!(label(&form).as_deref(), Some("Symbol"));
     }
 
     #[test]

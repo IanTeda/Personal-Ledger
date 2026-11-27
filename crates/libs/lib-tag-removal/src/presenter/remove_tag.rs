@@ -111,13 +111,7 @@ impl Presenter for RemoveTagPresenter {
             } else {
                 msg::tags_remove_used(name, count(self.transactions))
             },
-            confirm: (self.transactions > 0).then(|| {
-                self.confirm.view(
-                    msg::tags_remove_confirm_label(name),
-                    self.name.clone(),
-                    true,
-                )
-            }),
+            confirm: self.confirm_view(),
             refusal: self.refusal.clone(),
             hints: vec![
                 self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),
@@ -148,9 +142,24 @@ impl DialogPresenter for RemoveTagPresenter {
     fn can_confirm(&self) -> bool {
         self.transactions == 0 || self.confirm.text() == self.name
     }
+    /// The typed-back name, the only field and always focused, while the Dialog asks for it.
+    fn text_field(&self) -> Option<TextFieldView> {
+        self.confirm_view()
+    }
 }
 
 impl RemoveTagPresenter {
+    /// The typed-back name, asked for only of a Tag on Transactions.
+    fn confirm_view(&self) -> Option<TextFieldView> {
+        (self.transactions > 0).then(|| {
+            self.confirm.view(
+                msg::tags_remove_confirm_label(&self.name),
+                self.name.clone(),
+                true,
+            )
+        })
+    }
+
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<TagsOutcome>) {
         match input {
             DialogInput::Select | DialogInput::Submit => self.remove(router),
@@ -241,6 +250,31 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn its_text_field_is_the_typed_back_name_only_for_a_used_tag() {
+        let (rows, removal) = shared_world();
+        let mut used = RemoveTagPresenter::new(
+            removal.clone(),
+            &*rows.borrow(),
+            SHARED,
+            DialogKeys::default(),
+        )
+        .expect("a world Tag");
+        let unused =
+            RemoveTagPresenter::new(removal, &*rows.borrow(), ONE_OFF, DialogKeys::default())
+                .expect("a world Tag");
+
+        let field = used.text_field().expect("a used Tag asks for its name");
+        assert_eq!(field.label, "Type shared to confirm");
+        assert!(field.focused);
+        typed(&mut used, "sha");
+        assert_eq!(
+            used.text_field().map(|field| field.text).as_deref(),
+            Some("sha")
+        );
+        assert_eq!(unused.text_field(), None);
     }
 
     #[test]

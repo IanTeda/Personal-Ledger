@@ -172,13 +172,7 @@ impl Presenter for DeletePayeePresenter {
             action: self.action,
             warning,
             callout,
-            confirm: destructive.then(|| {
-                self.confirm.view(
-                    msg::payees_delete_confirm_label(name),
-                    self.name.clone(),
-                    true,
-                )
-            }),
+            confirm: self.confirm_view(),
             refusal: self.refusal.clone(),
             hints: self.hints(),
         }
@@ -205,9 +199,24 @@ impl DialogPresenter for DeletePayeePresenter {
     fn can_confirm(&self) -> bool {
         !self.action.is_destructive() || self.confirm.text() == self.name
     }
+    /// The typed-back name, the only field and always focused, while the Dialog asks for it.
+    fn text_field(&self) -> Option<TextFieldView> {
+        self.confirm_view()
+    }
 }
 
 impl DeletePayeePresenter {
+    /// The typed-back name, asked for only by a destructive action.
+    fn confirm_view(&self) -> Option<TextFieldView> {
+        self.action.is_destructive().then(|| {
+            self.confirm.view(
+                msg::payees_delete_confirm_label(&self.name),
+                self.name.clone(),
+                true,
+            )
+        })
+    }
+
     /// Cancel and confirm, from the Dialog keys.
     fn hints(&self) -> Vec<Hint> {
         vec![
@@ -345,6 +354,30 @@ mod tests {
             "reactivating needs no typed name"
         );
         assert!(DeletePayeePresenter::new(shared, PayeeId::new(), DialogKeys::default()).is_none());
+    }
+
+    #[test]
+    fn its_text_field_is_the_typed_back_name_only_while_it_asks_for_one() {
+        let (ports, shared) = sample();
+        ports.borrow_mut().usage.uses.insert(DON_QUIJOTE, used(1));
+        let mut delete = DeletePayeePresenter::new(shared.clone(), NETFLIX, DialogKeys::default())
+            .expect("a sample Payee");
+        let reactivate = DeletePayeePresenter::new(shared, DON_QUIJOTE, DialogKeys::default())
+            .expect("a sample Payee");
+
+        let field = delete.text_field().expect("deleting asks for the name");
+        assert_eq!(field.label, "Type Netflix to confirm");
+        assert!(field.focused);
+        send(&mut delete, vec![typed("Net")]);
+        assert_eq!(
+            delete.text_field().map(|field| field.text).as_deref(),
+            Some("Net")
+        );
+        assert_eq!(
+            reactivate.text_field(),
+            None,
+            "reactivating asks for nothing"
+        );
     }
 
     #[test]

@@ -141,11 +141,7 @@ impl Presenter for DeleteAccountPresenter {
                 count(self.usage.budgets),
             ),
             blocked: (self.plans > 0).then(|| msg::account_deletion_bill_plans(count(self.plans))),
-            confirm: self.confirm.view(
-                msg::account_deletion_confirm_label(name),
-                self.name.clone(),
-                true,
-            ),
+            confirm: self.confirm_view(),
             usage: self.usage,
             refusal: self.refusal.clone(),
             hints: self.hints(),
@@ -172,9 +168,22 @@ impl DialogPresenter for DeleteAccountPresenter {
     fn can_confirm(&self) -> bool {
         self.plans == 0 && self.confirm.text() == self.name
     }
+
+    /// The typed-back name, the only field and always focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.confirm_view())
+    }
 }
 
 impl DeleteAccountPresenter {
+    fn confirm_view(&self) -> TextFieldView {
+        self.confirm.view(
+            msg::account_deletion_confirm_label(&self.name),
+            self.name.clone(),
+            true,
+        )
+    }
+
     /// Cancel and confirm, from the Dialog keys.
     fn hints(&self) -> Vec<Hint> {
         vec![
@@ -379,6 +388,27 @@ mod tests {
 
         assert!(matches!(dialog.router.closed.as_slice(), [Some(_)]));
         assert!(dialog.deletion.borrow().accounts.account(WALLET).is_none());
+    }
+
+    #[test]
+    fn its_text_field_is_the_typed_back_name_as_typed() {
+        let mut dialog = Dialog::open(WALLET);
+
+        let field = dialog
+            .presenter
+            .text_field()
+            .expect("the typed-back name is focused");
+        assert_eq!(field.label, "Type Wallet to confirm");
+        assert!(field.focused);
+        dialog.typed("Wal");
+        assert_eq!(
+            dialog
+                .presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("Wal")
+        );
     }
 
     #[test]

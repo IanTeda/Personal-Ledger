@@ -4,7 +4,6 @@
 use gpui::{AnyElement, App, SharedString, div, prelude::*};
 use lib_inventory::presenter::{AreaFormPresenter, AreaFormViewModel};
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use super::note;
 use crate::form::fields::editable_text_field;
@@ -38,11 +37,6 @@ impl DialogView for AreaFormPresenter {
 
     fn hints(view: &AreaFormViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The Name, the only field, always focused.
-    fn text_field(view: &AreaFormViewModel) -> Option<TextFieldView> {
-        Some(view.name.clone())
     }
 }
 

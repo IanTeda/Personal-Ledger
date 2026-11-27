@@ -8,7 +8,6 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_budgets::presenter::{LimitField, LimitFormEvent, LimitFormPresenter, LimitFormViewModel};
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use super::{picker, segmented};
 use crate::dialog;
@@ -50,11 +49,6 @@ impl DialogView for LimitFormPresenter {
 
     fn hints(view: &LimitFormViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The Amount, while it has focus: the one box held on a `TextField`.
-    fn text_field(view: &LimitFormViewModel) -> Option<TextFieldView> {
-        view.amount.focused.then(|| view.amount.clone())
     }
 }
 

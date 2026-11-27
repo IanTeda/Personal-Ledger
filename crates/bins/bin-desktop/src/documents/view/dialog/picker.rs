@@ -11,7 +11,6 @@ use lib_documents::presenter::{
     LinkPickerEvent, LinkPickerPresenter, LinkPickerViewModel, PickerRowView, Purpose,
 };
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use crate::dialog;
 use crate::documents::view::snapshot::PickerSnapshot;
@@ -50,11 +49,6 @@ impl DialogView for LinkPickerPresenter {
 
     fn hints(view: &LinkPickerViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The query, which holds the typing whatever the highlight.
-    fn text_field(view: &LinkPickerViewModel) -> Option<TextFieldView> {
-        Some(view.query.clone())
     }
 }
 

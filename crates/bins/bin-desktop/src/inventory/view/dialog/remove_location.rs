@@ -5,7 +5,6 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_inventory::presenter::{RemoveLocationPresenter, RemoveLocationViewModel};
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use crate::dialog;
 use crate::form::colour_field::error_line;
@@ -45,11 +44,6 @@ impl DialogView for RemoveLocationPresenter {
 
     fn hints(view: &RemoveLocationViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The typed-back name, when the Location holds anything.
-    fn text_field(view: &RemoveLocationViewModel) -> Option<TextFieldView> {
-        view.confirm.clone()
     }
 }
 

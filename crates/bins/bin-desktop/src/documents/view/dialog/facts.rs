@@ -56,14 +56,6 @@ impl DialogView for FactsFormPresenter {
     fn hints(view: &FactsFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
-
-    /// Whichever of the Merchant, Date and Total has focus.
-    fn text_field(view: &FactsFormViewModel) -> Option<TextFieldView> {
-        [&view.merchant, &view.date, &view.total]
-            .into_iter()
-            .find(|field| field.focused)
-            .cloned()
-    }
 }
 
 /// A click on a field focuses it; the type select's toggles its list.

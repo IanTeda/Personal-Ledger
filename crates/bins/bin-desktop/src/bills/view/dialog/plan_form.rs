@@ -53,22 +53,6 @@ impl DialogView for PlanFormPresenter {
     fn hints(view: &PlanFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
-
-    /// The focused text field: Name, Amount, First due, Ends on or the lead, each held on a
-    /// `TextField`.
-    fn text_field(view: &PlanFormViewModel) -> Option<TextFieldView> {
-        [
-            Some(&view.name),
-            Some(&view.amount),
-            Some(&view.first_due),
-            view.ends_on.as_ref(),
-            Some(&view.lead),
-        ]
-        .into_iter()
-        .flatten()
-        .find(|field| field.focused)
-        .cloned()
-    }
 }
 
 /// The Dialog's width: 8c's, wider than the other Dialogs for its field count.

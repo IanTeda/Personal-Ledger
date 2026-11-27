@@ -124,13 +124,7 @@ impl Presenter for RemoveLocationPresenter {
             } else {
                 msg::inventory_remove_plain(name)
             },
-            confirm: holds_something.then(|| {
-                self.confirm.view(
-                    msg::inventory_remove_confirm_label(name),
-                    self.name.clone(),
-                    true,
-                )
-            }),
+            confirm: self.confirm_view(),
             refusal: self.refusal.clone(),
         }
     }
@@ -155,9 +149,24 @@ impl DialogPresenter for RemoveLocationPresenter {
         // Always for an empty Location, else once the name is typed exactly.
         !self.holds_something() || self.confirm.text() == self.name
     }
+    /// The typed-back name, the only field and always focused, while the Dialog asks for it.
+    fn text_field(&self) -> Option<TextFieldView> {
+        self.confirm_view()
+    }
 }
 
 impl RemoveLocationPresenter {
+    /// The typed-back name, asked for only of a Location that holds something.
+    fn confirm_view(&self) -> Option<TextFieldView> {
+        self.holds_something().then(|| {
+            self.confirm.view(
+                msg::inventory_remove_confirm_label(&self.name),
+                self.name.clone(),
+                true,
+            )
+        })
+    }
+
     /// Cancel and confirm, from the Dialog keys.
     fn hints(&self) -> Vec<Hint> {
         vec![
@@ -320,6 +329,27 @@ mod tests {
         assert!(!dialog.presenter.view_model().frame.can_confirm);
         dialog.typed("12 Elm St contents");
         assert!(dialog.presenter.view_model().frame.can_confirm);
+    }
+
+    #[test]
+    fn its_text_field_is_the_typed_back_name_only_for_a_location_with_contents() {
+        let mut dialog = Dialog::on(0);
+        let field = dialog
+            .presenter
+            .text_field()
+            .expect("a typed name is asked for");
+        assert_eq!(field.label, "Type 12 Elm St contents to confirm");
+        assert!(field.focused);
+        dialog.typed("12 Elm");
+        assert_eq!(
+            dialog
+                .presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("12 Elm")
+        );
+        assert_eq!(Dialog::emptied(2).presenter.text_field(), None);
     }
 
     #[test]

@@ -11,7 +11,6 @@ use lib_categories::presenter::{
 };
 use lib_core::CategoryTypes;
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use crate::form::viper::{chosen_label, drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
@@ -61,22 +60,6 @@ impl DialogView for CategoryFormPresenter {
 
     fn hints(view: &CategoryFormViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The focused text field, Name or Monthly budget, unless it is read-only: both are held on a
-    /// `TextField`.
-    fn text_field(view: &CategoryFormViewModel) -> Option<TextFieldView> {
-        let name = (!view.name_read_only).then_some(&view.name);
-        let budget = view
-            .budget
-            .read_only
-            .is_none()
-            .then_some(&view.budget.field);
-        [name, budget]
-            .into_iter()
-            .flatten()
-            .find(|field| field.focused)
-            .cloned()
     }
 }
 

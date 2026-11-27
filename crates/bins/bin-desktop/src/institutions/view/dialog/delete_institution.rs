@@ -5,7 +5,6 @@
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 use lib_institutions::presenter::{DeleteInstitutionPresenter, DeleteInstitutionViewModel};
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use crate::dialog;
 use crate::form::fields::editable_text_field;
@@ -43,11 +42,6 @@ impl DialogView for DeleteInstitutionPresenter {
 
     fn hints(view: &DeleteInstitutionViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The typed-back name, which a refusal or a reactivation doesn't have.
-    fn text_field(view: &DeleteInstitutionViewModel) -> Option<TextFieldView> {
-        view.confirm.clone()
     }
 }
 

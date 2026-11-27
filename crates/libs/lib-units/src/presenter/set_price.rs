@@ -144,20 +144,15 @@ impl Presenter for SetPricePresenter {
     }
 
     fn view_model(&self) -> SetPriceViewModel {
-        let text = |label, text: &TextField, placeholder, field| {
-            text.view(label, placeholder, self.focused == field)
-        };
         let week_help = match self.day() {
             Ok(day) => msg::units_set_price_week_of(&format_date(WeeklyPrice::week_of(day), None)),
             Err(error) => date_error_message(&error, self.clock.today(), &Self::date_options()),
         };
-        let zero = Money(0.into());
-        let (placeholder, close_help) = match &self.quote {
-            Some((code, precision)) => (
-                format_amount(&zero, AmountStyle::fixed(precision.places())).text,
-                msg::units_set_price_close_help(code, i64::from(precision.get())),
-            ),
-            None => (String::new(), String::new()),
+        let close_help = match &self.quote {
+            Some((code, precision)) => {
+                msg::units_set_price_close_help(code, i64::from(precision.get()))
+            }
+            None => String::new(),
         };
         SetPriceViewModel {
             frame: DialogFrame {
@@ -171,19 +166,9 @@ impl Presenter for SetPricePresenter {
                 &self.keys,
                 &[super::next_field_hint(), super::cancel_hint()],
             ),
-            week: text(
-                msg::units_set_price_field_week(),
-                &self.week,
-                format_date_input(self.clock.today(), None),
-                SetPriceField::Week,
-            ),
+            week: self.week_view(),
             week_help,
-            close: text(
-                msg::units_set_price_field_close(),
-                &self.close,
-                placeholder,
-                SetPriceField::Close,
-            ),
+            close: self.close_view(),
             close_help,
             refusal: self.refusal.clone(),
         }
@@ -208,9 +193,40 @@ impl DialogPresenter for SetPricePresenter {
     fn can_confirm(&self) -> bool {
         self.day().is_ok() && self.price().is_some()
     }
+
+    /// The week or the close, whichever is focused: both are text fields.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(match self.focused {
+            SetPriceField::Week => self.week_view(),
+            SetPriceField::Close => self.close_view(),
+        })
+    }
 }
 
 impl SetPricePresenter {
+    fn week_view(&self) -> TextFieldView {
+        self.week.view(
+            msg::units_set_price_field_week(),
+            format_date_input(self.clock.today(), None),
+            self.focused == SetPriceField::Week,
+        )
+    }
+
+    /// The close, its placeholder a zero in the quote Unit's places.
+    fn close_view(&self) -> TextFieldView {
+        let placeholder = self
+            .quote
+            .as_ref()
+            .map_or_else(String::new, |(_, precision)| {
+                format_amount(&Money(0.into()), AmountStyle::fixed(precision.places())).text
+            });
+        self.close.view(
+            msg::units_set_price_field_close(),
+            placeholder,
+            self.focused == SetPriceField::Close,
+        )
+    }
+
     fn focused_text(&mut self) -> &mut TextField {
         match self.focused {
             SetPriceField::Week => &mut self.week,
@@ -322,6 +338,26 @@ mod tests {
         assert_eq!(view.close_help, "In AUD, to 2 places.");
         assert!(view.close.focused && !view.week.focused);
         assert!(!view.frame.can_confirm, "no close yet");
+    }
+
+    #[test]
+    fn its_text_field_is_the_close_or_the_week_as_focus_moves() {
+        let (_, shared) = sample();
+        let mut dialog = vas(shared);
+        let field = dialog.text_field().expect("the close opens focused");
+        assert_eq!(
+            (field.label.as_str(), field.placeholder.as_str()),
+            ("Close", "0.00")
+        );
+        assert!(field.focused);
+
+        send(
+            &mut dialog,
+            vec![SetPriceEvent::Input(DialogInput::NextField)],
+        );
+        let field = dialog.text_field().expect("the week is a text field");
+        assert_eq!(field.label, "Week");
+        assert!(field.focused);
     }
 
     #[test]

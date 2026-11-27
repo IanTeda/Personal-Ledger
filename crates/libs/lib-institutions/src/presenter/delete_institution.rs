@@ -150,13 +150,7 @@ impl Presenter for DeleteInstitutionPresenter {
             accounts,
             more,
             hint,
-            confirm: (!refused).then(|| {
-                self.confirm.view(
-                    msg::institutions_delete_confirm_label(&self.name),
-                    self.name.clone(),
-                    true,
-                )
-            }),
+            confirm: self.confirm_view(),
             hints: self.hints(),
         }
     }
@@ -181,9 +175,24 @@ impl DialogPresenter for DeleteInstitutionPresenter {
     fn can_confirm(&self) -> bool {
         matches!(self.state, State::Unused) && self.confirm.text() == self.name
     }
+    /// The typed-back name, the only field and always focused, while the Dialog asks for it.
+    fn text_field(&self) -> Option<TextFieldView> {
+        self.confirm_view()
+    }
 }
 
 impl DeleteInstitutionPresenter {
+    /// The typed-back name, asked for only of an Institution no Account names.
+    fn confirm_view(&self) -> Option<TextFieldView> {
+        matches!(self.state, State::Unused).then(|| {
+            self.confirm.view(
+                msg::institutions_delete_confirm_label(&self.name),
+                self.name.clone(),
+                true,
+            )
+        })
+    }
+
     /// Cancel, and confirm while the name can be typed back.
     fn hints(&self) -> Vec<Hint> {
         let mut hints = vec![self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel())];
@@ -340,6 +349,35 @@ mod tests {
             calls.as_slice(),
             [_changed, _toast, RouterCall::CloseDialog(Some(_))]
         ));
+    }
+
+    #[test]
+    fn its_text_field_is_the_typed_back_name_only_while_it_may_delete() {
+        let mut dialog = Dialog::open(InstitutionId::SEED_AMEX);
+        let field = dialog
+            .presenter
+            .text_field()
+            .expect("deleting asks for the name");
+        assert_eq!(field.label, "Type American Express to confirm");
+        assert!(field.focused);
+        dialog.type_text("Amer");
+        assert_eq!(
+            dialog
+                .presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("Amer")
+        );
+
+        let (ports, shared) = sample();
+        ports
+            .borrow_mut()
+            .usage
+            .accounts
+            .insert(InstitutionId::SEED_AMEX, vec!["Visa".to_string()]);
+        let refused = Dialog::on(ports, shared, InstitutionId::SEED_AMEX);
+        assert_eq!(refused.presenter.text_field(), None);
     }
 
     #[test]

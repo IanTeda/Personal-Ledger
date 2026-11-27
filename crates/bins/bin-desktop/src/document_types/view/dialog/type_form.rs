@@ -11,7 +11,7 @@ use lib_documents::presenter::{
     DocumentTypeField, NAME_MAX, TypeFormEvent, TypeFormPresenter, TypeFormViewModel,
 };
 use lib_shell::Hint;
-use lib_viper::view::{SelectView, TextFieldView};
+use lib_viper::view::SelectView;
 
 use crate::form::fields::{editable_text_field, field_label, segmented_labelled};
 use crate::form::viper::chosen_label;
@@ -50,11 +50,6 @@ impl DialogView for TypeFormPresenter {
 
     fn hints(view: &TypeFormViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The Name, while it has focus.
-    fn text_field(view: &TypeFormViewModel) -> Option<TextFieldView> {
-        view.name.focused.then(|| view.name.clone())
     }
 }
 

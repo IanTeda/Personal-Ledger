@@ -579,9 +579,6 @@ impl Presenter for DocumentFormPresenter {
                 msg::documents_dialog_add_submit(),
             )
         };
-        let text = |label: String, text: &TextField, field: DocumentField| {
-            text.view(label, String::new(), self.focused == field)
-        };
         let key_shown = self.key_kind.is_some();
         DocumentFormViewModel {
             hints: self.hints(),
@@ -593,14 +590,7 @@ impl Presenter for DocumentFormPresenter {
                 hints: Vec::new(),
             },
             editing: self.editing.is_some(),
-            path: self.editing.is_none().then(|| TextFieldView {
-                placeholder: msg::documents_dialog_field_path_placeholder(),
-                ..text(
-                    msg::documents_dialog_field_path(),
-                    &self.path,
-                    DocumentField::Path,
-                )
-            }),
+            path: self.path_view(),
             path_error: problems.path.map(|problem| match problem {
                 Error::UnsupportedFile => msg::documents_dialog_error_unsupported(),
                 Error::AlreadyInLibrary(title) => msg::documents_dialog_error_already(&title),
@@ -618,22 +608,14 @@ impl Presenter for DocumentFormPresenter {
                     msg::documents_dialog_error_path_missing(self.path.text().trim())
                 }
             }),
-            title: text(
-                msg::documents_dialog_field_title(),
-                &self.title,
-                DocumentField::Title,
-            ),
+            title: self.title_view(),
             doc_type: SelectView {
                 label: msg::documents_dialog_field_type(),
                 options: self.type_choices(),
                 chosen: Some(self.doc_type),
                 focused: self.focused == DocumentField::Type,
             },
-            date: text(
-                msg::documents_dialog_field_date(),
-                &self.date,
-                DocumentField::Date,
-            ),
+            date: self.date_view(),
             date_error: problems.date,
             key_kind: SelectView {
                 label: msg::documents_dialog_field_key_kind(),
@@ -642,13 +624,7 @@ impl Presenter for DocumentFormPresenter {
                 focused: self.focused == DocumentField::KeyKind,
             },
             list: self.list,
-            key_date: key_shown.then(|| {
-                text(
-                    msg::documents_dialog_field_key_date(),
-                    &self.key_date,
-                    DocumentField::KeyDate,
-                )
-            }),
+            key_date: self.key_date_view(),
             // A Key Date still to be typed refuses Save but says nothing.
             key_date_error: problems.key_date.filter(|hint| !hint.is_empty()),
             reminder: key_shown.then(|| CheckboxView {
@@ -688,6 +664,57 @@ impl DialogPresenter for DocumentFormPresenter {
             self.list.close();
         }
         open
+    }
+
+    /// The focused field, when it is a text field the form shows.
+    fn text_field(&self) -> Option<TextFieldView> {
+        match self.focused {
+            DocumentField::Path => self.path_view(),
+            DocumentField::Title => Some(self.title_view()),
+            DocumentField::Date => Some(self.date_view()),
+            DocumentField::KeyDate => self.key_date_view(),
+            DocumentField::Type | DocumentField::KeyKind | DocumentField::Reminder => None,
+        }
+    }
+}
+
+impl DocumentFormPresenter {
+    /// The file path, which only an Add types.
+    fn path_view(&self) -> Option<TextFieldView> {
+        self.editing.is_none().then(|| {
+            self.path.view(
+                msg::documents_dialog_field_path(),
+                msg::documents_dialog_field_path_placeholder(),
+                self.focused == DocumentField::Path,
+            )
+        })
+    }
+
+    fn title_view(&self) -> TextFieldView {
+        self.title.view(
+            msg::documents_dialog_field_title(),
+            String::new(),
+            self.focused == DocumentField::Title,
+        )
+    }
+
+    fn date_view(&self) -> TextFieldView {
+        self.date.view(
+            msg::documents_dialog_field_date(),
+            String::new(),
+            self.focused == DocumentField::Date,
+        )
+    }
+
+    /// The Key Date, shown once a kind is chosen.
+    fn key_date_view(&self) -> Option<TextFieldView> {
+        self.key_kind.is_some().then(|| {
+            self.key_date.view(
+                msg::documents_dialog_field_key_date(),
+                String::new(),
+                self.focused == DocumentField::KeyDate,
+            )
+        })
     }
 }
 
@@ -730,6 +757,27 @@ mod tests {
         fn send(&mut self, event: DocumentFormEvent) {
             self.presenter.handle(event, &mut self.router);
         }
+    }
+
+    #[test]
+    fn its_text_field_follows_the_focus_through_the_text_fields_it_shows() {
+        let mut form = add();
+        let label = |form: &Form| form.presenter.text_field().map(|field| field.label);
+        assert_eq!(label(&form).as_deref(), Some("File path"));
+        form.send(DocumentFormEvent::Focus(DocumentField::Title));
+        form.send(DocumentFormEvent::Title("Rates".to_string()));
+        let field = form.presenter.text_field().expect("the title is focused");
+        assert_eq!(
+            (field.label.as_str(), field.text.as_str()),
+            ("Title", "Rates")
+        );
+        assert!(field.focused);
+        form.send(DocumentFormEvent::Focus(DocumentField::Type));
+        assert_eq!(label(&form), None, "the type is a select");
+
+        form.send(DocumentFormEvent::KeyKind(Some(KeyDateKind::Renews)));
+        form.send(DocumentFormEvent::Focus(DocumentField::KeyDate));
+        assert_eq!(label(&form).as_deref(), Some("Key date on"));
     }
 
     #[test]

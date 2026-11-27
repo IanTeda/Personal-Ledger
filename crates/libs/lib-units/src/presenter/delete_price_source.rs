@@ -104,11 +104,7 @@ impl Presenter for DeletePriceSourcePresenter {
             warning: msg::units_price_source_delete_warning(units),
             fallback: (!self.codes.is_empty())
                 .then(|| msg::units_price_source_delete_fallback(units, &self.codes.join(", "))),
-            confirm: self.confirm.view(
-                msg::units_price_source_delete_confirm_label(&self.name),
-                self.name.clone(),
-                true,
-            ),
+            confirm: self.confirm_view(),
             refusal: self.refusal.clone(),
         }
     }
@@ -132,9 +128,22 @@ impl DialogPresenter for DeletePriceSourcePresenter {
     fn can_confirm(&self) -> bool {
         self.confirms()
     }
+
+    /// The typed-back name, the only field and always focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.confirm_view())
+    }
 }
 
 impl DeletePriceSourcePresenter {
+    fn confirm_view(&self) -> TextFieldView {
+        self.confirm.view(
+            msg::units_price_source_delete_confirm_label(&self.name),
+            self.name.clone(),
+            true,
+        )
+    }
+
     /// The typed or pasted name must match exactly, case and all, as Delete unit's code does.
     fn confirms(&self) -> bool {
         self.confirm.text() == self.name
@@ -273,6 +282,25 @@ mod tests {
         assert_eq!(
             gone.view_model().refusal.as_deref(),
             Some("That price source was removed while the dialog was open.")
+        );
+    }
+
+    #[test]
+    fn its_text_field_is_the_typed_back_name_as_typed() {
+        let (_, shared) = sample();
+        let mut dialog =
+            DeletePriceSourcePresenter::new(shared, COINGECKO, DialogKeys::default()).unwrap();
+
+        let field = dialog.text_field().expect("the typed-back name is focused");
+        assert_eq!(field.label, "Type CoinGecko to confirm");
+        assert!(field.focused);
+        send(
+            &mut dialog,
+            vec![DeletePriceSourceEvent::ConfirmText("Coin".into())],
+        );
+        assert_eq!(
+            dialog.text_field().map(|field| field.text).as_deref(),
+            Some("Coin")
         );
     }
 

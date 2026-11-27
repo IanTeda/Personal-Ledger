@@ -122,6 +122,11 @@ impl DialogPresenter for DeleteCategoryPresenter {
     fn can_confirm(&self) -> bool {
         self.confirm.text() == self.name
     }
+
+    /// The typed-back name, the only field and always focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.confirm_view())
+    }
 }
 
 impl DeleteCategoryPresenter {
@@ -178,14 +183,18 @@ impl DeleteCategoryPresenter {
             },
             warning: msg::categories_delete_warning(count(self.splits)),
             reference: msg::categories_delete_reference(count(self.budgets)),
-            confirm: self.confirm.view(
-                msg::categories_delete_confirm_label(&self.name),
-                self.name.clone(),
-                true,
-            ),
+            confirm: self.confirm_view(),
             refusal: self.refusal.clone(),
             hints: self.hints(),
         }
+    }
+
+    fn confirm_view(&self) -> TextFieldView {
+        self.confirm.view(
+            msg::categories_delete_confirm_label(&self.name),
+            self.name.clone(),
+            true,
+        )
     }
 
     /// Cancel and confirm, from the Dialog keys.
@@ -295,6 +304,23 @@ mod tests {
         assert!(
             rows.borrow().transactions_using(GROCERIES).is_empty(),
             "its Splits moved"
+        );
+    }
+
+    #[test]
+    fn its_text_field_is_the_typed_back_name_as_typed() {
+        let (rows, deletion) = shared_world();
+        let mut dialog =
+            DeleteCategoryPresenter::new(deletion, &*rows.borrow(), RENT, DialogKeys::default())
+                .expect("a world Category");
+
+        let field = dialog.text_field().expect("the typed-back name is focused");
+        assert_eq!(field.label, "Type Rent to confirm");
+        assert!(field.focused);
+        typed(&mut dialog, "Re");
+        assert_eq!(
+            dialog.text_field().map(|field| field.text).as_deref(),
+            Some("Re")
         );
     }
 

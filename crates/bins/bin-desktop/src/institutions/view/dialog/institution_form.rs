@@ -17,7 +17,6 @@ use lib_institutions::presenter::{
     InstitutionField, InstitutionFormEvent, InstitutionFormPresenter, InstitutionFormViewModel,
 };
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use crate::form::viper::{chosen_label, drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
@@ -65,11 +64,6 @@ impl DialogView for InstitutionFormPresenter {
 
     fn hints(view: &InstitutionFormViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The Name while it has focus, the only text field.
-    fn text_field(view: &InstitutionFormViewModel) -> Option<TextFieldView> {
-        Some(view.name.clone()).filter(|name| name.focused)
     }
 }
 

@@ -12,7 +12,6 @@ use lib_budgets::presenter::{
 };
 use lib_locale::format::upper;
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use super::{help, picker, segmented};
 use crate::dialog;
@@ -54,11 +53,6 @@ impl DialogView for BudgetFormPresenter {
 
     fn hints(view: &BudgetFormViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The Name, while it has focus: the one box held on a `TextField`.
-    fn text_field(view: &BudgetFormViewModel) -> Option<TextFieldView> {
-        view.name.focused.then(|| view.name.clone())
     }
 }
 

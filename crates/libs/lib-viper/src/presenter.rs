@@ -184,6 +184,14 @@ pub trait DialogPresenter:
     fn steps_list(&self) -> bool {
         false
     }
+
+    /// The focused text field, while the Dialog holds it on a `TextField` (ADR-0063), as its view
+    /// model draws it, so a Client sends it the clipboard and the caret keys as
+    /// `DialogInput::Text` without building the whole view model. `None` means no text field is
+    /// focused: the twin of [`PagePresenter::text_field`].
+    fn text_field(&self) -> Option<TextFieldView> {
+        None
+    }
 }
 
 #[cfg(test)]

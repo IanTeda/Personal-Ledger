@@ -104,19 +104,6 @@ impl DialogView for PriceSourceFormPresenter {
     fn hints(view: &PriceSourceFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
-
-    /// The focused text field, every one held on a `TextField`: the API key only while it is
-    /// writable here.
-    fn text_field(view: &PriceSourceFormViewModel) -> Option<TextFieldView> {
-        if view.focused == PriceSourceField::ApiKey {
-            return view
-                .api_key
-                .as_ref()
-                .filter(|key| key.enabled && key.field.focused)
-                .map(|key| key.field.clone());
-        }
-        view.text_field(view.focused).cloned()
-    }
 }
 
 /// Which of a Custom source's body groups, in [`render_custom`]'s order, draws `field`; `None`

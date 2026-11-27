@@ -71,20 +71,6 @@ impl DialogView for DocumentFormPresenter {
     fn hints(view: &DocumentFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
-
-    /// Whichever text field has focus: the Path, Title, Date or Key date.
-    fn text_field(view: &DocumentFormViewModel) -> Option<TextFieldView> {
-        [
-            view.path.as_ref(),
-            Some(&view.title),
-            Some(&view.date),
-            view.key_date.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        .find(|field| field.focused)
-        .cloned()
-    }
 }
 
 /// A click on a text field or the reminder focuses it; the reminder's also flips it.

@@ -19,7 +19,7 @@ use lib_unit_deletion::presenter::{
     DeleteUnitEvent, DeleteUnitPresenter, DeleteUnitViewModel, UsualUnitSelect,
 };
 use lib_units::presenter::NewBaseView;
-use lib_viper::view::{SelectList, TextFieldView};
+use lib_viper::view::SelectList;
 
 use crate::dialog;
 use crate::form::fields::editable_text_field;
@@ -142,12 +142,6 @@ impl DialogView for DeleteUnitPresenter {
 
     fn hints(view: &DeleteUnitViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The typed-back code, which holds the typing whichever select has focus; none once it
-    /// deactivates.
-    fn text_field(view: &DeleteUnitViewModel) -> Option<TextFieldView> {
-        view.unit.confirm.clone()
     }
 }
 

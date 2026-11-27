@@ -231,11 +231,7 @@ impl Presenter for TagFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: self.name.view(
-                lib_locale::msg::column_name(),
-                msg::tags_name_placeholder(),
-                self.focused == TagField::Name,
-            ),
+            name: self.name_view(),
             name_error: self.name_problem().map(|error| name_error_text(&error)),
             colour: ColourField {
                 label: msg::tags_field_colour(),
@@ -247,11 +243,7 @@ impl Presenter for TagFormPresenter {
                     .collect(),
                 picked: self.picked(),
                 row_focused: self.focused == TagField::Swatches,
-                hex: self.hex.view(
-                    msg::tags_field_colour(),
-                    msg::tags_hex_placeholder(),
-                    self.focused == TagField::Hex,
-                ),
+                hex: self.hex_view(),
                 preview: colour.clone().ok().flatten(),
                 error: colour.is_err().then(msg::tags_error_hex),
             },
@@ -291,9 +283,34 @@ impl DialogPresenter for TagFormPresenter {
     fn can_confirm(&self) -> bool {
         self.problem().is_none() && self.colour().is_ok()
     }
+
+    /// The name or the hex field, whichever is focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        match self.focused {
+            TagField::Name => Some(self.name_view()),
+            TagField::Hex => Some(self.hex_view()),
+            TagField::Swatches | TagField::Active => None,
+        }
+    }
 }
 
 impl TagFormPresenter {
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            lib_locale::msg::column_name(),
+            msg::tags_name_placeholder(),
+            self.focused == TagField::Name,
+        )
+    }
+
+    fn hex_view(&self) -> TextFieldView {
+        self.hex.view(
+            msg::tags_field_colour(),
+            msg::tags_hex_placeholder(),
+            self.focused == TagField::Hex,
+        )
+    }
+
     /// Reads `input` for the focused field.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<TagsOutcome>) {
         match input {
@@ -526,6 +543,26 @@ mod tests {
 
     fn confirm(form: &mut TagFormPresenter) -> Vec<RouterCall> {
         send(form, vec![TagFormPresenter::confirm_event()])
+    }
+
+    #[test]
+    fn its_text_field_follows_the_focus_between_the_name_and_the_hex() {
+        let (_, shared) = sample();
+        let mut form = TagFormPresenter::add(shared, DialogKeys::default());
+        let label = |form: &TagFormPresenter| form.text_field().map(|field| field.label);
+
+        type_text(&mut form, "bali");
+        assert_eq!(label(&form).as_deref(), Some("Name"));
+        assert_eq!(
+            form.text_field().map(|field| field.text).as_deref(),
+            Some("bali")
+        );
+        send(&mut form, vec![TagFormEvent::Focus(TagField::Swatches)]);
+        assert_eq!(label(&form), None, "the swatches are no text field");
+        send(&mut form, vec![TagFormEvent::Focus(TagField::Hex)]);
+        let field = form.text_field().expect("the hex is focused");
+        assert_eq!(field.label, "Colour");
+        assert!(field.focused);
     }
 
     #[test]

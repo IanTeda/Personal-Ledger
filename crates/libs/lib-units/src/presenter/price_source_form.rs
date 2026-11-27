@@ -94,6 +94,65 @@ pub enum PriceSourceField {
     Response,
 }
 
+/// The [`PriceSourceField`]s that are plain text fields, so each draws from one table. The API
+/// key is not one: it is hidden, and its placeholder depends on a saved key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TextSlot {
+    Name,
+    Address,
+    Request,
+    PricePath,
+    Headers,
+    KeyParam,
+    HistoryRequest,
+    SeriesPath,
+    DatePath,
+    HistoryPricePath,
+    Symbol,
+}
+
+impl TextSlot {
+    fn of(field: PriceSourceField) -> Option<Self> {
+        Some(match field {
+            PriceSourceField::Name => Self::Name,
+            PriceSourceField::Address => Self::Address,
+            PriceSourceField::Request => Self::Request,
+            PriceSourceField::PricePath => Self::PricePath,
+            PriceSourceField::Headers => Self::Headers,
+            PriceSourceField::KeyParam => Self::KeyParam,
+            PriceSourceField::HistoryRequest => Self::HistoryRequest,
+            PriceSourceField::SeriesPath => Self::SeriesPath,
+            PriceSourceField::DatePath => Self::DatePath,
+            PriceSourceField::HistoryPricePath => Self::HistoryPricePath,
+            PriceSourceField::Symbol => Self::Symbol,
+            PriceSourceField::Updates
+            | PriceSourceField::Auth
+            | PriceSourceField::ApiKey
+            | PriceSourceField::ShowKey
+            | PriceSourceField::RemoveKey
+            | PriceSourceField::SeriesShape
+            | PriceSourceField::Test
+            | PriceSourceField::Response => return None,
+        })
+    }
+
+    fn field(self) -> PriceSourceField {
+        match self {
+            Self::Name => PriceSourceField::Name,
+            Self::Address => PriceSourceField::Address,
+            Self::Request => PriceSourceField::Request,
+            Self::PricePath => PriceSourceField::PricePath,
+            Self::Headers => PriceSourceField::Headers,
+            Self::KeyParam => PriceSourceField::KeyParam,
+            Self::HistoryRequest => PriceSourceField::HistoryRequest,
+            Self::SeriesPath => PriceSourceField::SeriesPath,
+            Self::DatePath => PriceSourceField::DatePath,
+            Self::HistoryPricePath => PriceSourceField::HistoryPricePath,
+            Self::Symbol => PriceSourceField::Symbol,
+        }
+    }
+}
+
 impl PriceSourceField {
     const CUSTOM_ORDER: [Self; 19] = [
         Self::Name,
@@ -496,9 +555,7 @@ impl Presenter for PriceSourceFormPresenter {
     }
 
     fn view_model(&self) -> PriceSourceFormViewModel {
-        let text = |label, text: &TextField, placeholder, field| {
-            text.view(label, placeholder, self.focused == field)
-        };
+        let text = |slot| self.slot_view(slot);
         let (title, submit) = match self.mode {
             Mode::AddCustom => (
                 msg::units_price_source_add_title(),
@@ -512,32 +569,12 @@ impl Presenter for PriceSourceFormPresenter {
         let keyed = self.auth == AuthChoice::ApiKey;
         let api_key = self.keyed().then(|| self.api_key_view());
         let endpoint = self.is_custom().then(|| EndpointFields {
-            address: text(
-                msg::units_price_source_field_address(),
-                &self.address,
-                msg::units_price_source_address_placeholder(),
-                PriceSourceField::Address,
-            ),
-            request: text(
-                msg::units_price_source_field_request(),
-                &self.request,
-                msg::units_price_source_request_placeholder(),
-                PriceSourceField::Request,
-            ),
+            address: text(TextSlot::Address),
+            request: text(TextSlot::Request),
             request_help: msg::units_price_source_request_help(),
-            price_path: text(
-                msg::units_price_source_field_price_path(),
-                &self.price_path,
-                msg::units_price_source_price_path_placeholder(),
-                PriceSourceField::PricePath,
-            ),
+            price_path: text(TextSlot::PricePath),
             price_path_help: msg::units_price_source_price_path_help(),
-            headers: text(
-                msg::units_price_source_field_headers(),
-                &self.headers,
-                msg::units_price_source_headers_placeholder(),
-                PriceSourceField::Headers,
-            ),
+            headers: text(TextSlot::Headers),
             headers_help: msg::units_price_source_headers_help(),
             auth: SelectView {
                 label: msg::units_price_source_field_auth(),
@@ -554,22 +591,10 @@ impl Presenter for PriceSourceFormPresenter {
                 chosen: Some(self.auth),
                 focused: self.focused == PriceSourceField::Auth,
             },
-            key_param: keyed.then(|| {
-                text(
-                    msg::units_price_source_field_key_param(),
-                    &self.key_param,
-                    msg::units_price_source_key_param_placeholder(),
-                    PriceSourceField::KeyParam,
-                )
-            }),
+            key_param: keyed.then(|| text(TextSlot::KeyParam)),
             history: HistoryFields {
                 heading: msg::units_price_source_history_heading(),
-                request: text(
-                    msg::units_price_source_field_history_request(),
-                    &self.history_request,
-                    msg::units_price_source_history_request_placeholder(),
-                    PriceSourceField::HistoryRequest,
-                ),
+                request: text(TextSlot::HistoryRequest),
                 request_help: msg::units_price_source_history_help(),
                 shape: SelectView {
                     label: msg::units_price_source_field_series_shape(),
@@ -586,25 +611,10 @@ impl Presenter for PriceSourceFormPresenter {
                     chosen: Some(self.shape),
                     focused: self.focused == PriceSourceField::SeriesShape,
                 },
-                series_path: text(
-                    msg::units_price_source_field_series_path(),
-                    &self.series_path,
-                    msg::units_price_source_series_path_placeholder(),
-                    PriceSourceField::SeriesPath,
-                ),
+                series_path: text(TextSlot::SeriesPath),
                 series_path_help: msg::units_price_source_series_path_help(),
-                date_path: text(
-                    msg::units_price_source_field_date_path(),
-                    &self.date_path,
-                    msg::units_price_source_date_path_placeholder(),
-                    PriceSourceField::DatePath,
-                ),
-                price_path: text(
-                    msg::units_price_source_field_history_price_path(),
-                    &self.history_price_path,
-                    msg::units_price_source_history_price_path_placeholder(),
-                    PriceSourceField::HistoryPricePath,
-                ),
+                date_path: text(TextSlot::DatePath),
+                price_path: text(TextSlot::HistoryPricePath),
                 point_paths_help: msg::units_price_source_point_paths_help(),
             },
         });
@@ -624,12 +634,7 @@ impl Presenter for PriceSourceFormPresenter {
                 hints: super::form_hints(),
             },
             hints: self.hints(),
-            name: text(
-                lib_locale::msg::column_name(),
-                &self.name,
-                msg::units_price_source_name_placeholder(),
-                PriceSourceField::Name,
-            ),
+            name: text(TextSlot::Name),
             name_help: msg::units_price_source_name_help(),
             updates: SelectView {
                 label: msg::units_price_source_field_updates(),
@@ -673,9 +678,106 @@ impl DialogPresenter for PriceSourceFormPresenter {
     fn can_confirm(&self) -> bool {
         self.is_valid()
     }
+
+    /// The focused text field while it shows, the API key's only while it takes typing here.
+    fn text_field(&self) -> Option<TextFieldView> {
+        if self.focused == PriceSourceField::ApiKey {
+            return (self.keyed() && self.keys_writable).then(|| self.api_key_field());
+        }
+        let slot = TextSlot::of(self.focused)?;
+        let shown = match slot {
+            TextSlot::Name => true,
+            TextSlot::Symbol => self.test.is_some() && self.is_custom(),
+            TextSlot::KeyParam => self.is_custom() && self.auth == AuthChoice::ApiKey,
+            TextSlot::Address
+            | TextSlot::Request
+            | TextSlot::PricePath
+            | TextSlot::Headers
+            | TextSlot::HistoryRequest
+            | TextSlot::SeriesPath
+            | TextSlot::DatePath
+            | TextSlot::HistoryPricePath => self.is_custom(),
+        };
+        shown.then(|| self.slot_view(slot))
+    }
 }
 
 impl PriceSourceFormPresenter {
+    /// `slot` as drawn, whether or not the form shows it.
+    fn slot_view(&self, slot: TextSlot) -> TextFieldView {
+        let (label, text, placeholder) = match slot {
+            TextSlot::Name => (
+                lib_locale::msg::column_name(),
+                &self.name,
+                msg::units_price_source_name_placeholder(),
+            ),
+            TextSlot::Address => (
+                msg::units_price_source_field_address(),
+                &self.address,
+                msg::units_price_source_address_placeholder(),
+            ),
+            TextSlot::Request => (
+                msg::units_price_source_field_request(),
+                &self.request,
+                msg::units_price_source_request_placeholder(),
+            ),
+            TextSlot::PricePath => (
+                msg::units_price_source_field_price_path(),
+                &self.price_path,
+                msg::units_price_source_price_path_placeholder(),
+            ),
+            TextSlot::Headers => (
+                msg::units_price_source_field_headers(),
+                &self.headers,
+                msg::units_price_source_headers_placeholder(),
+            ),
+            TextSlot::KeyParam => (
+                msg::units_price_source_field_key_param(),
+                &self.key_param,
+                msg::units_price_source_key_param_placeholder(),
+            ),
+            TextSlot::HistoryRequest => (
+                msg::units_price_source_field_history_request(),
+                &self.history_request,
+                msg::units_price_source_history_request_placeholder(),
+            ),
+            TextSlot::SeriesPath => (
+                msg::units_price_source_field_series_path(),
+                &self.series_path,
+                msg::units_price_source_series_path_placeholder(),
+            ),
+            TextSlot::DatePath => (
+                msg::units_price_source_field_date_path(),
+                &self.date_path,
+                msg::units_price_source_date_path_placeholder(),
+            ),
+            TextSlot::HistoryPricePath => (
+                msg::units_price_source_field_history_price_path(),
+                &self.history_price_path,
+                msg::units_price_source_history_price_path_placeholder(),
+            ),
+            TextSlot::Symbol => (
+                msg::units_price_source_field_symbol(),
+                &self.symbol,
+                msg::units_price_source_symbol_placeholder(),
+            ),
+        };
+        text.view(label, placeholder, self.focused == slot.field())
+    }
+
+    /// The masked API key, its placeholder saying a saved key is kept when nothing is typed.
+    fn api_key_field(&self) -> TextFieldView {
+        self.api_key.view(
+            msg::units_price_source_field_api_key(),
+            if self.key_kept() {
+                msg::units_price_source_key_saved_placeholder()
+            } else {
+                String::new()
+            },
+            self.focused == PriceSourceField::ApiKey,
+        )
+    }
+
     /// `event`, before [`Presenter::handle`] hides a shown key that lost focus.
     fn handle_event(
         &mut self,
@@ -922,15 +1024,7 @@ impl PriceSourceFormPresenter {
             _ => None,
         };
         ApiKeyView {
-            field: self.api_key.view(
-                msg::units_price_source_field_api_key(),
-                if self.key_kept() {
-                    msg::units_price_source_key_saved_placeholder()
-                } else {
-                    String::new()
-                },
-                self.focused == PriceSourceField::ApiKey,
-            ),
+            field: self.api_key_field(),
             enabled: self.keys_writable,
             eye: KeyEyeView {
                 label: if self.api_key.is_hidden() {
@@ -1328,13 +1422,7 @@ impl PriceSourceFormPresenter {
             button,
             enabled: matches!(readiness, Readiness::Ready(_)),
             focused: self.focused == PriceSourceField::Test,
-            symbol: self.is_custom().then(|| {
-                self.symbol.view(
-                    msg::units_price_source_field_symbol(),
-                    msg::units_price_source_symbol_placeholder(),
-                    self.focused == PriceSourceField::Symbol,
-                )
-            }),
+            symbol: self.is_custom().then(|| self.slot_view(TextSlot::Symbol)),
             help,
             result,
             note: msg::units_price_source_test_writes_nothing(),
@@ -2273,6 +2361,65 @@ mod tests {
         );
         assert_eq!(key_field(&form).drawn(), DOT.repeat(3));
         assert_eq!(saved_key(&ports, &mut form), "CG1");
+    }
+
+    /// The text field the form draws focused on `form`'s focused field: the API key's while it
+    /// takes typing, else the view model's own.
+    fn drawn_text_field(form: &PriceSourceFormPresenter) -> Option<TextFieldView> {
+        let view = form.view_model();
+        if view.focused == PriceSourceField::ApiKey {
+            return view
+                .api_key
+                .filter(|key| key.enabled && key.field.focused)
+                .map(|key| key.field);
+        }
+        view.text_field(view.focused).cloned()
+    }
+
+    #[test]
+    fn its_text_field_is_the_focused_one_as_drawn_on_every_field_of_both_forms() {
+        let (_, shared) = sample();
+        let mut custom = PriceSourceFormPresenter::add(shared, DialogKeys::default());
+        send(
+            &mut custom,
+            vec![PriceSourceFormEvent::Auth(AuthChoice::ApiKey)],
+        );
+        let (_, coingecko) = coingecko_key_focused();
+
+        for mut form in [custom, coingecko] {
+            let fields = form.view_model().fields;
+            assert!(fields.len() > 2, "both forms have fields past the name");
+            for field in fields {
+                send(&mut form, vec![PriceSourceFormEvent::Focus(field)]);
+                assert_eq!(form.text_field(), drawn_text_field(&form), "{field:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn its_text_field_names_the_focused_field_and_none_for_a_select() {
+        let (_, shared) = sample();
+        let mut form = PriceSourceFormPresenter::add(shared, DialogKeys::default());
+        let field = form.text_field().expect("the name opens focused");
+        assert_eq!(field.label, "Name");
+        assert!(field.focused);
+        send(
+            &mut form,
+            vec![PriceSourceFormEvent::Focus(PriceSourceField::Updates)],
+        );
+        assert_eq!(form.text_field(), None);
+        send(
+            &mut form,
+            vec![PriceSourceFormEvent::Focus(PriceSourceField::Address)],
+        );
+        assert_eq!(
+            form.text_field().map(|field| field.label).as_deref(),
+            Some("Address")
+        );
+
+        let (_, coingecko) = coingecko_key_focused();
+        let key = coingecko.text_field().expect("the API key is focused");
+        assert!(key.secret.is_some(), "the key is a hidden field");
     }
 
     #[test]

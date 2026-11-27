@@ -792,9 +792,6 @@ impl Presenter for PlanFormPresenter {
     }
 
     fn view_model(&self) -> PlanFormViewModel {
-        let text = |label: String, text: &TextField, placeholder: String, field| {
-            text.view(label, placeholder, self.focused == field)
-        };
         let select = |field| self.focused == field;
         let errors = self.errors();
         let (title, submit) = match &self.editing {
@@ -813,12 +810,7 @@ impl Presenter for PlanFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: text(
-                lib_locale::msg::column_name(),
-                &self.name,
-                msg::bills_plan_name_placeholder(),
-                PlanField::Name,
-            ),
+            name: self.name_view(),
             category: select_view(
                 msg::bills_plan_field_category(),
                 self.choices.categories.clone(),
@@ -852,12 +844,7 @@ impl Presenter for PlanFormPresenter {
                 Some(self.payee),
                 select(PlanField::Payee),
             ),
-            amount: text(
-                msg::bills_plan_field_amount(),
-                &self.amount,
-                msg::bills_plan_amount_placeholder(),
-                PlanField::Amount,
-            ),
+            amount: self.amount_view(),
             amount_error: errors.amount,
             amount_kind: select_view(
                 msg::bills_plan_field_amount_kind(),
@@ -880,28 +867,11 @@ impl Presenter for PlanFormPresenter {
                 Some(self.recurrence),
                 select(PlanField::Recurrence),
             ),
-            first_due: text(
-                msg::bills_plan_field_first_due(),
-                &self.first_due,
-                lib_locale::msg::date_word_today(),
-                PlanField::FirstDue,
-            ),
+            first_due: self.first_due_view(),
             first_due_error: errors.first_due,
-            ends_on: self.shows(PlanField::EndsOn).then(|| {
-                text(
-                    msg::bills_plan_field_ends_on(),
-                    &self.ends_on,
-                    msg::bills_plan_ends_on_placeholder(),
-                    PlanField::EndsOn,
-                )
-            }),
+            ends_on: self.ends_on_view(),
             ends_on_error: errors.ends_on,
-            lead: text(
-                msg::bills_plan_field_lead(),
-                &self.lead,
-                msg::bills_plan_lead_placeholder(),
-                PlanField::AttentionLead,
-            ),
+            lead: self.lead_view(),
             lead_explainer: msg::bills_plan_lead_explainer(),
             lead_error: errors.lead,
             active: self.editing.as_ref().map(|_| ActiveView {
@@ -948,6 +918,69 @@ impl DialogPresenter for PlanFormPresenter {
 
     fn close_open_select(&mut self) -> bool {
         self.list.close()
+    }
+
+    /// The focused field, when it is a text field the form shows.
+    fn text_field(&self) -> Option<TextFieldView> {
+        match self.focused {
+            PlanField::Name => Some(self.name_view()),
+            PlanField::Amount => Some(self.amount_view()),
+            PlanField::FirstDue => Some(self.first_due_view()),
+            PlanField::EndsOn => self.ends_on_view(),
+            PlanField::AttentionLead => Some(self.lead_view()),
+            PlanField::Category
+            | PlanField::Unit
+            | PlanField::Account
+            | PlanField::Payee
+            | PlanField::AmountKind
+            | PlanField::Recurrence
+            | PlanField::Active => None,
+        }
+    }
+}
+
+impl PlanFormPresenter {
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            lib_locale::msg::column_name(),
+            msg::bills_plan_name_placeholder(),
+            self.focused == PlanField::Name,
+        )
+    }
+
+    fn amount_view(&self) -> TextFieldView {
+        self.amount.view(
+            msg::bills_plan_field_amount(),
+            msg::bills_plan_amount_placeholder(),
+            self.focused == PlanField::Amount,
+        )
+    }
+
+    fn first_due_view(&self) -> TextFieldView {
+        self.first_due.view(
+            msg::bills_plan_field_first_due(),
+            lib_locale::msg::date_word_today(),
+            self.focused == PlanField::FirstDue,
+        )
+    }
+
+    /// Ends On, shown only for a Recurrence that can end.
+    fn ends_on_view(&self) -> Option<TextFieldView> {
+        self.shows(PlanField::EndsOn).then(|| {
+            self.ends_on.view(
+                msg::bills_plan_field_ends_on(),
+                msg::bills_plan_ends_on_placeholder(),
+                self.focused == PlanField::EndsOn,
+            )
+        })
+    }
+
+    fn lead_view(&self) -> TextFieldView {
+        self.lead.view(
+            msg::bills_plan_field_lead(),
+            msg::bills_plan_lead_placeholder(),
+            self.focused == PlanField::AttentionLead,
+        )
     }
 }
 
@@ -1033,6 +1066,31 @@ mod tests {
         fn view(&self) -> PlanFormViewModel {
             self.presenter.view_model()
         }
+    }
+
+    #[test]
+    fn its_text_field_follows_the_focus_and_ends_on_only_while_it_shows() {
+        let mut form = Form::add();
+        let label = |form: &Form| form.presenter.text_field().map(|field| field.label);
+        assert_eq!(label(&form).as_deref(), Some("Name"));
+        form.send(PlanFormEvent::Focus(PlanField::Category));
+        assert_eq!(label(&form), None, "the Category is a select");
+        form.send(PlanFormEvent::Focus(PlanField::Amount));
+        form.send(PlanFormEvent::Amount("80".into()));
+        let field = form.presenter.text_field().expect("the amount is focused");
+        assert_eq!(
+            (field.label.as_str(), field.text.as_str()),
+            ("Planned amount", "80")
+        );
+        assert!(field.focused);
+        form.send(PlanFormEvent::Focus(PlanField::AttentionLead));
+        assert_eq!(label(&form).as_deref(), Some("Attention lead"));
+
+        form.send(PlanFormEvent::Focus(PlanField::EndsOn));
+        assert_eq!(label(&form).as_deref(), Some("Ends on"));
+        form.send(PlanFormEvent::Recurrence(Recurrence::OneShot));
+        form.send(PlanFormEvent::Focus(PlanField::EndsOn));
+        assert_eq!(label(&form), None, "a one-shot Plan never ends");
     }
 
     #[test]

@@ -104,21 +104,6 @@ impl DialogView for CreateLedgerPresenter {
     fn hints(view: &CreateLedgerViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
-
-    /// The focused text field: Code, Name, Precision, Ledger name or Owner, each held on a
-    /// `TextField`.
-    fn text_field(view: &CreateLedgerViewModel) -> Option<TextFieldView> {
-        [
-            &view.code,
-            &view.name,
-            &view.precision,
-            &view.ledger_name,
-            &view.owner,
-        ]
-        .into_iter()
-        .find(|field| field.focused)
-        .cloned()
-    }
 }
 
 fn render(

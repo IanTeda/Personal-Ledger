@@ -43,11 +43,6 @@ impl DialogView for DeleteCategoryPresenter {
     fn hints(view: &DeleteCategoryViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
-
-    /// The typed-back name, the only field, always focused.
-    fn text_field(view: &DeleteCategoryViewModel) -> Option<TextFieldView> {
-        Some(view.confirm.clone())
-    }
 }
 
 fn render(view: &DeleteCategoryViewModel, actions: &Clicks, cx: &App) -> AnyElement {

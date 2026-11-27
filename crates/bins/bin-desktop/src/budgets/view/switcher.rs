@@ -7,7 +7,6 @@ use gpui::{AnyElement, App, BoxShadow, Pixels, SharedString, div, point, prelude
 use lib_budgets::presenter::{SwitcherEvent, SwitcherPresenter, SwitcherRow, SwitcherViewModel};
 use lib_locale::format::upper;
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use crate::dialog::OnClick;
 use crate::form::text_box::editable;
@@ -67,11 +66,6 @@ impl DialogView for SwitcherPresenter {
 
     fn hints(view: &SwitcherViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The search, while it has the keys: the one box held on a `TextField`.
-    fn text_field(view: &SwitcherViewModel) -> Option<TextFieldView> {
-        view.searching.then(|| view.search.clone())
     }
 }
 

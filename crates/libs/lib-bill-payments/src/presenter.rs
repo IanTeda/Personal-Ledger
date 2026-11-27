@@ -484,9 +484,6 @@ impl Presenter for PayPresenter {
 
     fn view_model(&self) -> PayViewModel {
         let direct = self.mode == PayMode::Direct;
-        let text = |label: String, text: &TextField, placeholder: String, field| {
-            text.view(label, placeholder, direct && self.focused == field)
-        };
         PayViewModel {
             frame: DialogFrame {
                 title: self.opened.title.clone(),
@@ -519,20 +516,10 @@ impl Presenter for PayPresenter {
             none_of_these: msg::bill_payments_pay_none_of_these(),
             choice: self.choice,
             match_notice: self.opened.match_notice.clone(),
-            amount: text(
-                msg::bill_payments_pay_field_amount(),
-                &self.amount,
-                msg::bill_payments_pay_amount_placeholder(),
-                PayField::Amount,
-            ),
+            amount: self.text_view(PayField::Amount),
             amount_error: (!self.amount.text().trim().is_empty() && self.amount_money().is_none())
                 .then(msg::bill_payments_pay_error_amount),
-            date: text(
-                msg::bill_payments_pay_field_date(),
-                &self.date,
-                lib_locale::msg::date_word_today(),
-                PayField::Date,
-            ),
+            date: self.text_view(PayField::Date),
             date_error: self.parse_date().err().map(|e| self.date_message(&e)),
             chips: self.opened.chips.clone(),
             direct_notice: msg::bill_payments_pay_direct_notice(),
@@ -572,6 +559,31 @@ impl DialogPresenter for PayPresenter {
     /// default) reaches it as a select step rather than typing.
     fn steps_list(&self) -> bool {
         self.mode == PayMode::Match
+    }
+
+    /// The focused field, which Pay it directly alone types into.
+    fn text_field(&self) -> Option<TextFieldView> {
+        (self.mode == PayMode::Direct).then(|| self.text_view(self.focused))
+    }
+}
+
+impl PayPresenter {
+    /// `field` as drawn, focused only on Pay it directly.
+    fn text_view(&self, field: PayField) -> TextFieldView {
+        let (label, text, placeholder) = match field {
+            PayField::Amount => (
+                msg::bill_payments_pay_field_amount(),
+                &self.amount,
+                msg::bill_payments_pay_amount_placeholder(),
+            ),
+            PayField::Date => (
+                msg::bill_payments_pay_field_date(),
+                &self.date,
+                lib_locale::msg::date_word_today(),
+            ),
+        };
+        let focused = self.mode == PayMode::Direct && self.focused == field;
+        text.view(label, placeholder, focused)
     }
 }
 
@@ -760,6 +772,29 @@ mod tests {
         dialog.send(PayEvent::Confirm);
         assert_eq!(dialog.view().mode, PayMode::Direct);
         assert!(dialog.router.closed.is_empty(), "switching closes nothing");
+    }
+
+    #[test]
+    fn its_text_field_is_the_focused_field_of_pay_it_directly_only() {
+        let mut dialog = Dialog::open();
+        let label = |dialog: &Dialog| dialog.presenter.text_field().map(|field| field.label);
+        assert_eq!(label(&dialog), None, "Match types into nothing");
+
+        dialog.send(PayEvent::Mode(PayMode::Direct));
+        dialog.send(PayEvent::Amount("12.50".into()));
+        let field = dialog
+            .presenter
+            .text_field()
+            .expect("the amount is focused");
+        assert_eq!(
+            (field.label.as_str(), field.text.as_str()),
+            ("Amount", "12.50")
+        );
+        assert!(field.focused);
+        dialog.send(PayEvent::Input(DialogInput::NextField));
+        assert_eq!(label(&dialog).as_deref(), Some("Date"));
+        dialog.send(PayEvent::Mode(PayMode::Match));
+        assert_eq!(label(&dialog), None);
     }
 
     #[test]

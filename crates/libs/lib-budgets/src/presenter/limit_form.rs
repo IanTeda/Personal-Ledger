@@ -613,11 +613,7 @@ impl Presenter for LimitFormPresenter {
             }),
             no_categories: (pick && self.categories.is_empty())
                 .then(msg::budgets_limit_no_categories),
-            amount: self.amount.view(
-                msg::budgets_limit_field_amount(),
-                "0.00".to_string(),
-                option(LimitField::Amount),
-            ),
+            amount: self.amount_view(),
             amount_error: (!self.amount.text().trim().is_empty() && self.amount_money().is_none())
                 .then(msg::budgets_limit_error_amount),
             starting: SelectView {
@@ -698,6 +694,21 @@ impl DialogPresenter for LimitFormPresenter {
     fn close_open_select(&mut self) -> bool {
         self.list.close()
     }
+
+    /// The amount, its only text field, while it is focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.amount_view()).filter(|field| field.focused)
+    }
+}
+
+impl LimitFormPresenter {
+    fn amount_view(&self) -> TextFieldView {
+        self.amount.view(
+            msg::budgets_limit_field_amount(),
+            "0.00".to_string(),
+            self.focused == LimitField::Amount,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -772,6 +783,38 @@ mod tests {
         fn view(&self) -> LimitFormViewModel {
             self.presenter.view_model()
         }
+    }
+
+    #[test]
+    fn its_text_field_is_the_amount_while_the_amount_is_focused() {
+        let mut form = Form::edit();
+        let field = form
+            .presenter
+            .text_field()
+            .expect("an edit opens on the amount");
+        assert_eq!(field.label, "Amount per month");
+        form.send(LimitFormEvent::Input(DialogInput::Text(
+            TextEdit::SelectAll,
+        )));
+        form.send(LimitFormEvent::Input(DialogInput::Text(TextEdit::Paste(
+            "12".into(),
+        ))));
+        assert_eq!(
+            form.presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("12")
+        );
+
+        form.send(LimitFormEvent::Focus(LimitField::Rollover));
+        assert_eq!(form.presenter.text_field(), None);
+        form.send(LimitFormEvent::Focus(LimitField::Amount));
+        assert!(
+            form.presenter
+                .text_field()
+                .is_some_and(|field| field.focused)
+        );
     }
 
     #[test]

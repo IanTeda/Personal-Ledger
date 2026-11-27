@@ -262,11 +262,7 @@ impl Presenter for InstitutionFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: self.name.view(
-                msg::institutions_name_label(),
-                msg::institutions_name_placeholder(),
-                self.focused == InstitutionField::Name,
-            ),
+            name: self.name_view(),
             usual_unit: SelectView {
                 label: msg::institutions_usual_unit_label(),
                 options: self.units.clone(),
@@ -323,9 +319,22 @@ impl DialogPresenter for InstitutionFormPresenter {
         }
         open
     }
+
+    /// The name, its only text field, while it is focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.name_view()).filter(|field| field.focused)
+    }
 }
 
 impl InstitutionFormPresenter {
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            msg::institutions_name_label(),
+            msg::institutions_name_placeholder(),
+            self.focused == InstitutionField::Name,
+        )
+    }
+
     /// Cancel, confirm and the next field, from the Dialog keys.
     fn hints(&self) -> Vec<Hint> {
         vec![
@@ -497,6 +506,30 @@ mod tests {
         fn type_name(&mut self, name: &str) {
             self.send(InstitutionFormEvent::Name(name.to_string()));
         }
+    }
+
+    #[test]
+    fn its_text_field_is_the_name_while_the_name_is_focused() {
+        let mut form = Form::new();
+        let field = form.presenter.text_field().expect("the name opens focused");
+        assert_eq!(field.label, "Institution name");
+        form.type_keys("ING");
+        assert_eq!(
+            form.presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("ING")
+        );
+
+        form.press(DialogInput::NextField);
+        assert_eq!(form.presenter.text_field(), None);
+        form.send(InstitutionFormEvent::Focus(InstitutionField::Name));
+        assert!(
+            form.presenter
+                .text_field()
+                .is_some_and(|field| field.focused)
+        );
     }
 
     #[test]

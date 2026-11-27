@@ -238,11 +238,7 @@ impl Presenter for TypeFormPresenter {
             usage: self.editing.as_ref().map(|editing| {
                 msg::documents_types_edit_usage(i64::from(editing.files), i64::from(self.dated))
             }),
-            name: self.name.view(
-                msg::documents_types_field_name(),
-                msg::documents_types_field_name_placeholder(),
-                self.focused == DocumentTypeField::Name,
-            ),
+            name: self.name_view(),
             name_hint: msg::documents_types_field_name_hint(max),
             name_error: name_error
                 .filter(|_| self.touched)
@@ -309,9 +305,22 @@ impl DialogPresenter for TypeFormPresenter {
     fn can_confirm(&self) -> bool {
         self.view_model().frame.can_confirm
     }
+
+    /// The name, its only text field, while it is focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.name_view()).filter(|field| field.focused)
+    }
 }
 
 impl TypeFormPresenter {
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            msg::documents_types_field_name(),
+            msg::documents_types_field_name_placeholder(),
+            self.focused == DocumentTypeField::Name,
+        )
+    }
+
     /// Cancel and confirm and the next field, from the Dialog keys.
     fn hints(&self) -> Vec<Hint> {
         vec![
@@ -520,6 +529,30 @@ mod tests {
         fn view(&self) -> TypeFormViewModel {
             self.presenter.view_model()
         }
+    }
+
+    #[test]
+    fn its_text_field_is_the_name_while_the_name_is_focused() {
+        let (mut form, _) = Form::add();
+        let field = form.presenter.text_field().expect("the name opens focused");
+        assert_eq!(field.label, "Name");
+        form.type_name("Warranty");
+        assert_eq!(
+            form.presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("Warranty")
+        );
+
+        form.send(TypeFormEvent::Focus(DocumentTypeField::TracksDate));
+        assert_eq!(form.presenter.text_field(), None);
+        form.send(TypeFormEvent::Focus(DocumentTypeField::Name));
+        assert!(
+            form.presenter
+                .text_field()
+                .is_some_and(|field| field.focused)
+        );
     }
 
     #[test]

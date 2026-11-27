@@ -10,7 +10,7 @@ use lib_accounts::presenter::{
     AccountField, AccountFormEvent, AccountFormPresenter, AccountFormViewModel,
 };
 use lib_shell::Hint;
-use lib_viper::view::{SelectList, TextFieldView};
+use lib_viper::view::SelectList;
 
 use crate::form::select_field::OnOptionClick;
 use crate::form::viper::{chosen_label, drawn, labels};
@@ -62,15 +62,6 @@ impl DialogView for AccountFormPresenter {
 
     fn hints(view: &AccountFormViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The focused text field: Name, Opening balance or Account number, each held on a
-    /// `TextField`.
-    fn text_field(view: &AccountFormViewModel) -> Option<TextFieldView> {
-        [&view.name, &view.opening_balance, &view.account_number]
-            .into_iter()
-            .find(|field| field.focused)
-            .cloned()
     }
 }
 

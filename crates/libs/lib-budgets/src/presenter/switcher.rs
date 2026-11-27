@@ -245,11 +245,7 @@ impl Presenter for SwitcherPresenter {
             })
             .collect();
         SwitcherViewModel {
-            search: self.query.view(
-                String::new(),
-                msg::budgets_switcher_search(),
-                self.searching,
-            ),
+            search: self.search_view(),
             searching: self.searching,
             selected: (!rows.is_empty()).then(|| self.selected.min(rows.len() - 1)),
             archived_from: rows.iter().position(|row| row.archived_on.is_some()),
@@ -293,6 +289,21 @@ impl DialogPresenter for SwitcherPresenter {
     fn steps_list(&self) -> bool {
         !self.searching
     }
+
+    /// The search, while it has the keys.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.search_view()).filter(|field| field.focused)
+    }
+}
+
+impl SwitcherPresenter {
+    fn search_view(&self) -> TextFieldView {
+        self.query.view(
+            String::new(),
+            msg::budgets_switcher_search(),
+            self.searching,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -315,6 +326,27 @@ mod tests {
             ),
             RecordingRouter::default(),
         )
+    }
+
+    #[test]
+    fn its_text_field_is_the_search_only_while_searching() {
+        let (mut switcher, mut router) = switcher();
+        assert_eq!(switcher.text_field(), None, "the list has the keys");
+
+        switcher.handle(SwitcherEvent::Search, &mut router);
+        let field = switcher.text_field().expect("the search has the keys");
+        assert_eq!(field.placeholder, "find a budget");
+        switcher.handle(
+            SwitcherEvent::Input(DialogInput::Text(TextEdit::Insert('h'))),
+            &mut router,
+        );
+        assert_eq!(
+            switcher.text_field().map(|field| field.text).as_deref(),
+            Some("h")
+        );
+
+        switcher.handle(SwitcherEvent::LeaveSearch, &mut router);
+        assert_eq!(switcher.text_field(), None);
     }
 
     #[test]

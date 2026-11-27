@@ -145,11 +145,7 @@ impl Presenter for AreaFormPresenter {
                 hints: Vec::new(),
             },
             hints: self.hints(),
-            name: self.name.view(
-                msg::inventory_area_field_name(),
-                msg::inventory_area_field_name_placeholder(),
-                true,
-            ),
+            name: self.name_view(),
             name_error: self
                 .problem()
                 .filter(|_| self.touched)
@@ -179,9 +175,22 @@ impl DialogPresenter for AreaFormPresenter {
     fn can_confirm(&self) -> bool {
         self.problem().is_none()
     }
+
+    /// The name, the form's only field and always focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.name_view())
+    }
 }
 
 impl AreaFormPresenter {
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            msg::inventory_area_field_name(),
+            msg::inventory_area_field_name_placeholder(),
+            true,
+        )
+    }
+
     /// Cancel and confirm, from the Dialog keys.
     fn hints(&self) -> Vec<Hint> {
         vec![
@@ -500,6 +509,22 @@ mod tests {
             calls.as_slice(),
             [_changed, _toast, RouterCall::CloseDialog(Some(_))]
         ));
+    }
+
+    #[test]
+    fn its_text_field_is_the_name_as_typed() {
+        let mut form = Form::add();
+        let field = form.presenter.text_field().expect("the name is focused");
+        assert_eq!(field.label, "Name");
+        assert!(field.focused);
+        form.type_name("Loft");
+        assert_eq!(
+            form.presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("Loft")
+        );
     }
 
     #[test]

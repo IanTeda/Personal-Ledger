@@ -186,11 +186,7 @@ impl Presenter for ImportPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            paths: self.paths.view(
-                msg::documents_dialog_field_paths(),
-                msg::documents_dialog_field_paths_placeholder(),
-                true,
-            ),
+            paths: self.paths_view(),
             notes: self.notes.clone(),
             note: msg::documents_dialog_import_note(),
         }
@@ -214,6 +210,21 @@ impl DialogPresenter for ImportPresenter {
 
     fn can_confirm(&self) -> bool {
         !self.lines().is_empty()
+    }
+
+    /// The paths, the Dialog's only field and always focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.paths_view())
+    }
+}
+
+impl ImportPresenter {
+    fn paths_view(&self) -> TextFieldView {
+        self.paths.view(
+            msg::documents_dialog_field_paths(),
+            msg::documents_dialog_field_paths_placeholder(),
+            true,
+        )
     }
 }
 
@@ -249,6 +260,19 @@ mod tests {
         presenter.handle(ImportEvent::Newline, &mut router);
         assert_eq!(presenter.view_model().paths.text, "/tmp/a.pdf\n");
         assert!(presenter.view_model().frame.can_confirm);
+    }
+
+    #[test]
+    fn its_text_field_is_the_paths_as_typed() {
+        let (mut presenter, _, mut router) = import();
+        let field = presenter.text_field().expect("the paths are focused");
+        assert_eq!(field.label, "File paths, one per line");
+        assert!(field.focused && field.multi_line);
+        presenter.handle(ImportEvent::Paths("/tmp/a.pdf".to_string()), &mut router);
+        assert_eq!(
+            presenter.text_field().map(|field| field.text).as_deref(),
+            Some("/tmp/a.pdf")
+        );
     }
 
     #[test]

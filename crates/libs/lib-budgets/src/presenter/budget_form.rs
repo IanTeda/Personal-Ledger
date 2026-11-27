@@ -624,11 +624,7 @@ impl Presenter for BudgetFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: self.name.view(
-                msg::budgets_new_field_name(),
-                msg::budgets_new_name_placeholder(),
-                focused == BudgetField::Name,
-            ),
+            name: self.name_view(),
             unit: SelectView {
                 label: lib_locale::msg::column_unit(),
                 options: self.unit_choices(),
@@ -732,6 +728,21 @@ impl DialogPresenter for BudgetFormPresenter {
     fn close_open_select(&mut self) -> bool {
         self.list.close()
     }
+
+    /// The name, its only text field, while it is focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.name_view()).filter(|field| field.focused)
+    }
+}
+
+impl BudgetFormPresenter {
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            msg::budgets_new_field_name(),
+            msg::budgets_new_name_placeholder(),
+            self.focused == BudgetField::Name,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -789,6 +800,30 @@ mod tests {
         fn budgets(&self) -> Vec<Budget> {
             self.ports.borrow().budgets.budgets.clone()
         }
+    }
+
+    #[test]
+    fn its_text_field_is_the_name_while_the_name_is_focused() {
+        let mut form = Form::new();
+        let field = form.presenter.text_field().expect("the name opens focused");
+        assert_eq!(field.label, "Name");
+        form.send(BudgetFormEvent::Name("Holiday".into()));
+        assert_eq!(
+            form.presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("Holiday")
+        );
+
+        form.send(BudgetFormEvent::Focus(BudgetField::Unit));
+        assert_eq!(form.presenter.text_field(), None);
+        form.send(BudgetFormEvent::Focus(BudgetField::Name));
+        assert!(
+            form.presenter
+                .text_field()
+                .is_some_and(|field| field.focused)
+        );
     }
 
     #[test]

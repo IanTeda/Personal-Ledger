@@ -28,7 +28,7 @@ use lib_units::{SharedPorts, UnitUse};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
 use lib_viper::text_field::TextField;
-use lib_viper::view::{Choice, Hint, SelectList, SelectMove, SelectView, count};
+use lib_viper::view::{Choice, Hint, SelectList, SelectMove, SelectView, TextFieldView, count};
 
 use crate::error::Error;
 use crate::interactor::{DeleteUnit, Replacement};
@@ -269,6 +269,18 @@ impl DialogPresenter for DeleteUnitPresenter {
         match &self.mode {
             Mode::Deactivate(dialog) => dialog.can_confirm(),
             Mode::Delete(dialog) => confirms_delete(dialog.confirm.text(), &dialog.code),
+        }
+    }
+
+    /// The typed-back code, which holds the typing while a select is focused too.
+    fn text_field(&self) -> Option<TextFieldView> {
+        match &self.mode {
+            Mode::Deactivate(dialog) => dialog.text_field(),
+            Mode::Delete(dialog) => Some(dialog.confirm.view(
+                lib_units::msg::units_delete_confirm_label(&dialog.code),
+                dialog.code.clone(),
+                true,
+            )),
         }
     }
 
@@ -829,6 +841,45 @@ mod tests {
         assert_eq!(dialog.view().focus, 0, "the field keys wrap");
         input(&mut dialog, &[DialogInput::PreviousField]);
         assert_eq!(dialog.view().focus, 1);
+    }
+
+    #[test]
+    fn its_text_field_is_the_typed_back_code_whichever_select_is_focused() {
+        let mut dialog = Dialog::open(BTC);
+        let field = dialog
+            .presenter
+            .text_field()
+            .expect("deleting types the code back");
+        assert_eq!(field.label, "Type BTC to confirm");
+        assert!(field.focused);
+        assert_eq!(
+            Some(field),
+            dialog.view().unit.confirm,
+            "as the Dialog draws it"
+        );
+
+        dialog.send(DeleteUnitEvent::ConfirmText("BT".into()));
+        input(&mut dialog, &[DialogInput::NextField]);
+        assert_eq!(dialog.view().focus, 1);
+        assert_eq!(
+            dialog
+                .presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("BT")
+        );
+
+        let uses = UnitUse {
+            accounts: 1,
+            ..UnitUse::default()
+        };
+        let deactivate = Dialog::open_on(world(), BTC, uses);
+        assert_eq!(
+            deactivate.presenter.text_field(),
+            None,
+            "deactivating types nothing"
+        );
     }
 
     #[test]

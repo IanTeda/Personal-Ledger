@@ -238,11 +238,7 @@ impl Presenter for LocationFormPresenter {
                 hints: Vec::new(),
             },
             hints: self.hints(),
-            name: self.name.view(
-                msg::inventory_field_name(),
-                msg::inventory_field_name_placeholder(),
-                self.focused == LocationField::Name,
-            ),
+            name: self.name_view(),
             name_error: match problem {
                 Some(Problem::Name(error)) if self.touched => Some(location_name_error_text(error)),
                 _ => None,
@@ -296,9 +292,22 @@ impl DialogPresenter for LocationFormPresenter {
         }
         open
     }
+
+    /// The name, its only text field, while it is focused.
+    fn text_field(&self) -> Option<TextFieldView> {
+        Some(self.name_view()).filter(|field| field.focused)
+    }
 }
 
 impl LocationFormPresenter {
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            msg::inventory_field_name(),
+            msg::inventory_field_name_placeholder(),
+            self.focused == LocationField::Name,
+        )
+    }
+
     /// Cancel and confirm, then the next field on Add, the only form with two.
     fn hints(&self) -> Vec<Hint> {
         let mut hints = vec![
@@ -559,6 +568,30 @@ mod tests {
                 .handle(LocationFormEvent::Confirm, &mut self.router);
             self.router.take()
         }
+    }
+
+    #[test]
+    fn its_text_field_is_the_name_while_the_name_is_focused() {
+        let mut form = Form::add();
+        let field = form.presenter.text_field().expect("the name opens focused");
+        assert_eq!(field.label, "Name");
+        form.send(LocationFormEvent::Name("Shed".into()));
+        assert_eq!(
+            form.presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("Shed")
+        );
+
+        form.press(DialogInput::NextField);
+        assert_eq!(form.presenter.text_field(), None);
+        form.send(LocationFormEvent::Focus(LocationField::Name));
+        assert!(
+            form.presenter
+                .text_field()
+                .is_some_and(|field| field.focused)
+        );
     }
 
     #[test]

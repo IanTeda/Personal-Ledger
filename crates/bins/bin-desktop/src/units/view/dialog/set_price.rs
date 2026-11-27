@@ -40,14 +40,6 @@ impl DialogView for SetPricePresenter {
     fn hints(view: &SetPriceViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
-
-    /// Week or Close, whichever has focus: both are held on a `TextField`.
-    fn text_field(view: &SetPriceViewModel) -> Option<TextFieldView> {
-        [&view.week, &view.close]
-            .into_iter()
-            .find(|field| field.focused)
-            .cloned()
-    }
 }
 
 fn render(view: &SetPriceViewModel, actions: &Clicks, cx: &App) -> AnyElement {

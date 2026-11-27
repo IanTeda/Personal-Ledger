@@ -8,7 +8,6 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_payees::presenter::{PayeeField, PayeeFormEvent, PayeeFormPresenter, PayeeFormViewModel};
 use lib_shell::Hint;
-use lib_viper::view::TextFieldView;
 
 use super::rules_field;
 use crate::form::viper::{chosen_label, drawn, labels};
@@ -58,14 +57,6 @@ impl DialogView for PayeeFormPresenter {
 
     fn hints(view: &PayeeFormViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The Name or the rule input, whichever has focus; the Default category is a select.
-    fn text_field(view: &PayeeFormViewModel) -> Option<TextFieldView> {
-        [&view.name, &view.rule_input]
-            .into_iter()
-            .find(|field| field.focused)
-            .cloned()
     }
 }
 

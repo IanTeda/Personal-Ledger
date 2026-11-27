@@ -5,7 +5,6 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_shell::Hint;
 use lib_units::presenter::{DeletePriceSourcePresenter, DeletePriceSourceViewModel};
-use lib_viper::view::TextFieldView;
 
 use super::refusal;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
@@ -38,11 +37,6 @@ impl DialogView for DeletePriceSourcePresenter {
 
     fn hints(view: &DeletePriceSourceViewModel) -> Vec<Hint> {
         view.hints.clone()
-    }
-
-    /// The typed-back name, the only field, always focused.
-    fn text_field(view: &DeletePriceSourceViewModel) -> Option<TextFieldView> {
-        Some(view.confirm.clone())
     }
 }
 

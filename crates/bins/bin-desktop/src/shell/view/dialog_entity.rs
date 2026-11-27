@@ -186,7 +186,7 @@ impl<P: DialogView> AnyHosted for Entity<ModuleDialog<P>> {
     }
 
     fn text_field(&self, cx: &App) -> Option<TextFieldView> {
-        P::text_field(&self.read(cx).presenter.view_model())
+        self.read(cx).presenter.text_field()
     }
 
     fn close_open_select(&self, cx: &mut App) -> bool {
@@ -353,12 +353,6 @@ pub trait DialogView: DialogPresenter + Sized + 'static {
     /// The status line's hints while the Dialog is open: its view model's, which its Presenter
     /// built from the `DialogKeys` it was handed at open.
     fn hints(view: &Self::ViewModel) -> Vec<Hint>;
-
-    /// The focused text field, while its Presenter holds it on a `TextField` (ADR-0063), so the
-    /// caret keys and the clipboard reach it. `None` means no text field is focused.
-    fn text_field(_view: &Self::ViewModel) -> Option<TextFieldView> {
-        None
-    }
 }
 
 /// `values` between the Dialog's title and whether it would confirm, as every Dialog reads back.
@@ -432,7 +426,7 @@ impl<P: DialogView> ModuleDialog<P> {
         cx: &mut Context<'_, Self>,
     ) -> bool {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let before = P::text_field(&self.presenter.view_model());
+        let before = self.presenter.text_field();
         for event in events {
             if self.handle(event, cx) {
                 return true;
@@ -441,7 +435,7 @@ impl<P: DialogView> ModuleDialog<P> {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         crate::form::text_box::write_primary(
             before.as_ref(),
-            P::text_field(&self.presenter.view_model()).as_ref(),
+            self.presenter.text_field().as_ref(),
             cx,
         );
         false

@@ -43,11 +43,6 @@ impl DialogView for RemoveTagPresenter {
     fn hints(view: &RemoveTagViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
-
-    /// The typed-back name of a used Tag, its only field, always focused; an unused Tag has none.
-    fn text_field(view: &RemoveTagViewModel) -> Option<TextFieldView> {
-        view.confirm.clone()
-    }
 }
 
 type Clicks = ModuleDialogClicks<RemoveTagPresenter>;

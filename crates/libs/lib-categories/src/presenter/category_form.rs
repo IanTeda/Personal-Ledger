@@ -352,6 +352,16 @@ impl DialogPresenter for CategoryFormPresenter {
         }
         open
     }
+
+    /// The focused field, when it is a text field that takes typing: a fixed Category's name and
+    /// a locked budget are read-only.
+    fn text_field(&self) -> Option<TextFieldView> {
+        match self.focused {
+            CategoryField::Name => (!self.fixed()).then(|| self.name_view()),
+            CategoryField::Budget => self.lock.is_none().then(|| self.budget_view()),
+            CategoryField::Parent | CategoryField::Type => None,
+        }
+    }
 }
 
 /// A Monthly budget's characters: digits and the decimal point.
@@ -365,6 +375,22 @@ fn budget_field(text: impl Into<String>) -> TextField {
 }
 
 impl CategoryFormPresenter {
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            lib_locale::msg::column_name(),
+            msg::categories_name_placeholder(),
+            self.focused == CategoryField::Name,
+        )
+    }
+
+    fn budget_view(&self) -> TextFieldView {
+        self.budget.view(
+            msg::categories_field_monthly_budget(),
+            msg::categories_budget_placeholder(),
+            self.focused == CategoryField::Budget,
+        )
+    }
+
     /// Reads a Dialog command or typed key for the focused field: `select` and `submit` confirm a
     /// valid form through its ports, except that `select` on the Parent category opens its list and
     /// picks from it; typing edits Name and Monthly budget and goes nowhere on the select or Type;
@@ -517,11 +543,7 @@ impl CategoryFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: self.name.view(
-                lib_locale::msg::column_name(),
-                msg::categories_name_placeholder(),
-                self.focused == CategoryField::Name,
-            ),
+            name: self.name_view(),
             name_error: self.name_taken().then(msg::categories_name_taken),
             parent: SelectView {
                 label: msg::categories_field_parent(),
@@ -546,11 +568,7 @@ impl CategoryFormPresenter {
             name_read_only: self.fixed(),
             parent_read_only: self.fixed(),
             budget: BudgetField {
-                field: self.budget.view(
-                    msg::categories_field_monthly_budget(),
-                    msg::categories_budget_placeholder(),
-                    self.focused == CategoryField::Budget,
-                ),
+                field: self.budget_view(),
                 read_only: self.read_only_budget(),
             },
             optional: msg::categories_field_optional(),
@@ -1611,6 +1629,54 @@ mod tests {
                 .expect("seeded");
 
         assert!(!labels(&form.view_model().parent).contains(&"Uncategorised".to_string()));
+    }
+
+    #[test]
+    fn its_text_field_follows_the_focus_and_skips_a_read_only_name_or_budget() {
+        let (_, shared) = sample();
+        let budget = ports(InMemoryCategoryBudget::default());
+        let mut form =
+            CategoryFormPresenter::add(shared.clone(), budget, None, DialogKeys::default());
+        let label = |form: &CategoryFormPresenter| form.text_field().map(|field| field.label);
+        send(&mut form, vec![name("Pets")]);
+        assert_eq!(label(&form).as_deref(), Some("Name"));
+        assert_eq!(
+            form.text_field().map(|field| field.text).as_deref(),
+            Some("Pets")
+        );
+        send(
+            &mut form,
+            vec![CategoryFormEvent::Focus(CategoryField::Parent)],
+        );
+        assert_eq!(label(&form), None, "the parent is a select");
+        send(
+            &mut form,
+            vec![CategoryFormEvent::Focus(CategoryField::Budget)],
+        );
+        let field = form.text_field().expect("the budget is focused");
+        assert_eq!(field.label, "Monthly budget");
+        assert!(field.focused);
+
+        let archived = ports(InMemoryCategoryBudget {
+            archived: Some("Personal spending".into()),
+            ..Default::default()
+        });
+        let mut locked = CategoryFormPresenter::add(shared, archived, None, DialogKeys::default());
+        send(
+            &mut locked,
+            vec![CategoryFormEvent::Focus(CategoryField::Budget)],
+        );
+        assert_eq!(label(&locked), None, "an archived budget is read-only");
+
+        let (uncategorised, shared) = sample_with_uncategorised();
+        let fixed = CategoryFormPresenter::edit(
+            shared,
+            ports(InMemoryCategoryBudget::default()),
+            uncategorised,
+            DialogKeys::default(),
+        )
+        .expect("added");
+        assert_eq!(label(&fixed), None, "Uncategorised's name is fixed");
     }
 
     #[test]

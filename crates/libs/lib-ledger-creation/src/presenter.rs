@@ -473,9 +473,6 @@ impl Presenter for CreateLedgerPresenter {
     }
 
     fn view_model(&self) -> CreateLedgerViewModel {
-        let text = |label: String, text: &TextField, placeholder: String, field| {
-            text.view(label, placeholder, self.focused == field)
-        };
         let total = LedgerStage::ALL.len().to_string();
         let ledger_name_error = self.ledger_name_error();
         let mut hints = vec![Hint::new(
@@ -510,12 +507,7 @@ impl Presenter for CreateLedgerPresenter {
                 .collect(),
             back: msg::ledger_creation_back(),
             hints,
-            code: text(
-                lib_locale::msg::column_code(),
-                &self.code,
-                lib_units::msg::units_code_placeholder(),
-                LedgerField::Code,
-            ),
+            code: self.code_view(),
             kind: SelectView {
                 label: lib_locale::msg::column_type(),
                 options: UnitKind::all()
@@ -528,35 +520,15 @@ impl Presenter for CreateLedgerPresenter {
                 chosen: Some(self.kind),
                 focused: self.focused == LedgerField::Type,
             },
-            name: text(
-                lib_locale::msg::column_name(),
-                &self.name,
-                lib_units::msg::units_name_placeholder(),
-                LedgerField::Name,
-            ),
-            precision: text(
-                lib_units::msg::units_field_precision(),
-                &self.precision,
-                lib_units::msg::units_precision_placeholder(&Precision::MAX.to_string()),
-                LedgerField::Precision,
-            ),
+            name: self.name_view(),
+            precision: self.precision_view(),
             precision_help: lib_units::msg::units_precision_help(),
             help: msg::ledger_creation_base_unit_help(),
             ledger_help: msg::ledger_creation_ledger_help(),
-            ledger_name: text(
-                msg::ledger_creation_field_ledger_name(),
-                &self.ledger_name,
-                lib_locale::msg::ledger_name_fallback(),
-                LedgerField::LedgerName,
-            ),
+            ledger_name: self.ledger_name_view(),
             ledger_name_help: msg::ledger_creation_ledger_name_help(),
             ledger_name_error,
-            owner: text(
-                msg::ledger_creation_field_owner(),
-                &self.owner,
-                String::new(),
-                LedgerField::Owner,
-            ),
+            owner: self.owner_view(),
             owner_help: msg::ledger_creation_owner_help(),
             financial_year: SelectView {
                 label: msg::ledger_creation_field_financial_year(),
@@ -604,6 +576,60 @@ impl DialogPresenter for CreateLedgerPresenter {
         let open = self.list.is_open();
         self.list.close();
         open
+    }
+
+    /// The focused field, when it is a text field.
+    fn text_field(&self) -> Option<TextFieldView> {
+        match self.focused {
+            LedgerField::Code => Some(self.code_view()),
+            LedgerField::Name => Some(self.name_view()),
+            LedgerField::Precision => Some(self.precision_view()),
+            LedgerField::LedgerName => Some(self.ledger_name_view()),
+            LedgerField::Owner => Some(self.owner_view()),
+            LedgerField::Type | LedgerField::FinancialYearStart => None,
+        }
+    }
+}
+
+impl CreateLedgerPresenter {
+    fn code_view(&self) -> TextFieldView {
+        self.code.view(
+            lib_locale::msg::column_code(),
+            lib_units::msg::units_code_placeholder(),
+            self.focused == LedgerField::Code,
+        )
+    }
+
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            lib_locale::msg::column_name(),
+            lib_units::msg::units_name_placeholder(),
+            self.focused == LedgerField::Name,
+        )
+    }
+
+    fn precision_view(&self) -> TextFieldView {
+        self.precision.view(
+            lib_units::msg::units_field_precision(),
+            lib_units::msg::units_precision_placeholder(&Precision::MAX.to_string()),
+            self.focused == LedgerField::Precision,
+        )
+    }
+
+    fn ledger_name_view(&self) -> TextFieldView {
+        self.ledger_name.view(
+            msg::ledger_creation_field_ledger_name(),
+            lib_locale::msg::ledger_name_fallback(),
+            self.focused == LedgerField::LedgerName,
+        )
+    }
+
+    fn owner_view(&self) -> TextFieldView {
+        self.owner.view(
+            msg::ledger_creation_field_owner(),
+            String::new(),
+            self.focused == LedgerField::Owner,
+        )
     }
 }
 
@@ -692,6 +718,40 @@ mod tests {
             assert_eq!(view.precision.text, "2");
             assert!(view.frame.can_confirm);
         }
+    }
+
+    #[test]
+    fn its_text_field_follows_the_focus_through_both_stages() {
+        let mut dialog = Dialog::new(Currency::Aud);
+        let label = |dialog: &Dialog| dialog.presenter.text_field().map(|field| field.label);
+        let field = dialog
+            .presenter
+            .text_field()
+            .expect("the code opens focused");
+        assert_eq!((field.label.as_str(), field.text.as_str()), ("Code", "AUD"));
+        assert!(field.focused);
+        dialog.send([CreateLedgerEvent::Focus(LedgerField::Type)]);
+        assert_eq!(label(&dialog), None, "the Type is a select");
+        dialog.send([CreateLedgerEvent::Focus(LedgerField::Precision)]);
+        assert_eq!(
+            dialog
+                .presenter
+                .text_field()
+                .map(|field| field.text)
+                .as_deref(),
+            Some("2"),
+            "the precision"
+        );
+
+        dialog.send([
+            CreateLedgerEvent::Step(LedgerStage::Ledger),
+            CreateLedgerEvent::Focus(LedgerField::LedgerName),
+        ]);
+        assert_eq!(label(&dialog).as_deref(), Some("Ledger name"));
+        dialog.send([CreateLedgerEvent::Focus(LedgerField::Owner)]);
+        assert_eq!(label(&dialog).as_deref(), Some("Owner"));
+        dialog.send([CreateLedgerEvent::Focus(LedgerField::FinancialYearStart)]);
+        assert_eq!(label(&dialog), None);
     }
 
     #[test]
