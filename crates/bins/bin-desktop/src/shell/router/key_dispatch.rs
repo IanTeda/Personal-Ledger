@@ -211,6 +211,14 @@ fn text_key(
     cx: &mut App,
 ) -> bool {
     let hidden = matches!(field.secret, Some(SecretView::Hidden { .. }));
+    // A multi-line box's line keys are its own whatever the Dialog keymap binds them to, as
+    // `up` and `down` step a select everywhere else.
+    if field.multi_line
+        && let Some(edit) = line_edit(keystroke)
+    {
+        dialog.edit(edit, cx);
+        return true;
+    }
     match command {
         Some(DialogCommand::Paste) => {
             if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
@@ -268,6 +276,33 @@ fn caret_edit(keystroke: &Keystroke) -> Option<TextEdit> {
         ("backspace", true) if !extend => TextEdit::DeleteWordBack,
         ("delete", false) if !extend => TextEdit::Delete,
         ("delete", true) if !extend => TextEdit::DeleteWordForward,
+        _ => return None,
+    })
+}
+
+/// The line keys a focused multi-line box takes: ↑/↓ a line, Shift extending, and to the
+/// text's start and end, Ctrl+Home/Ctrl+End on Linux and Windows and Cmd+↑/↓ on macOS. Not
+/// rebindable, like [`caret_edit`]'s.
+fn line_edit(keystroke: &Keystroke) -> Option<TextEdit> {
+    let modifiers = &keystroke.modifiers;
+    let extend = modifiers.shift;
+    if modifiers.alt || modifiers.function {
+        return None;
+    }
+    let plain = !modifiers.control && !modifiers.platform;
+    let mac = cfg!(target_os = "macos");
+    let to_edge = if mac {
+        modifiers.platform && !modifiers.control
+    } else {
+        modifiers.control && !modifiers.platform
+    };
+    Some(match keystroke.key.as_str() {
+        "up" if plain => TextEdit::LineUp { extend },
+        "down" if plain => TextEdit::LineDown { extend },
+        "up" if mac && to_edge => TextEdit::TextStart { extend },
+        "down" if mac && to_edge => TextEdit::TextEnd { extend },
+        "home" if !mac && to_edge => TextEdit::TextStart { extend },
+        "end" if !mac && to_edge => TextEdit::TextEnd { extend },
         _ => return None,
     })
 }

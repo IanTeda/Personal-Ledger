@@ -34,6 +34,9 @@ pub struct TextFieldView {
     pub anchor: usize,
     /// Whether a hidden field shows its text, `None` for any other field.
     pub secret: Option<SecretView>,
+    /// A box of several lines, which takes the line keys (up, down, the text's start and end)
+    /// and draws a row per line.
+    pub multi_line: bool,
 }
 
 /// A hidden field's state as drawn.
@@ -59,6 +62,7 @@ impl TextFieldView {
             caret,
             anchor: caret,
             secret: None,
+            multi_line: false,
         }
     }
 

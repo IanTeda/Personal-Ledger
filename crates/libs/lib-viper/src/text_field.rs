@@ -262,6 +262,7 @@ impl TextField {
             caret: self.drawn_offset(self.caret),
             anchor: self.drawn_offset(self.anchor),
             secret,
+            multi_line: self.multi_line,
         }
     }
 

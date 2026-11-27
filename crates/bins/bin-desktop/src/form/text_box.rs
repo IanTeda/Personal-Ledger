@@ -9,11 +9,16 @@
 //! button is held, even outside the box, and a point past either edge is the start or the end:
 //! there is no auto-scroll.
 //!
+//! A multi-line box draws a row per line and hit-tests by row, then by position along it: a
+//! point above the first row is on the first, one below the last on the last. Each row is
+//! tagged `<id>-line-<n>`.
+//!
 //! On Linux and FreeBSD a middle-click places the caret, clearing any selection without deleting
 //! it, then pastes the primary selection. Writing the primary selection is the Dialog host's, after
 //! each input (`shell/view/dialog_entity.rs`).
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
@@ -30,13 +35,33 @@ use super::caret;
 /// them, so a click on an unfocused box focuses it and places the caret in the same input.
 pub(crate) type OnTextEdits = Rc<dyn Fn(Vec<TextEdit>, &mut Window, &mut App)>;
 
-/// The drawn text as last laid out: where it starts and how it shaped, for a press to hit-test.
-struct DrawnText {
+/// One drawn line as last laid out: where it sits, how it shaped and where in the drawn text it
+/// starts, for a press to hit-test.
+struct DrawnRow {
     bounds: Bounds<Pixels>,
     line: ShapedLine,
+    start: usize,
 }
 
+/// Every drawn line, by row, as the last paint left them; a row not yet painted is `None`.
+#[derive(Default)]
+struct DrawnText(Vec<Option<DrawnRow>>);
+
 impl DrawnText {
+    /// The byte offset into the drawn text nearest `position`: on the row it falls in (the first
+    /// above them all, the last below), then along that row.
+    fn offset_at(&self, position: Point<Pixels>) -> Option<usize> {
+        let rows: Vec<&DrawnRow> = self.0.iter().flatten().collect();
+        let row = rows
+            .iter()
+            .rev()
+            .find(|row| row.bounds.top() <= position.y)
+            .or(rows.first())?;
+        Some(row.start + row.offset_at(position))
+    }
+}
+
+impl DrawnRow {
     /// The byte offset into the drawn text nearest `position`'s x: the start left of the text and
     /// the end right of it, whatever the y.
     fn offset_at(&self, position: Point<Pixels>) -> usize {
@@ -78,16 +103,15 @@ pub(crate) fn editable(
     cx: &App,
 ) -> Stateful<Div> {
     let drawn: SharedString = field.drawn().into_owned().into();
-    let layout: Rc<RefCell<Option<DrawnText>>> = Rc::default();
+    let lines = line_ranges(&drawn, field.multi_line);
+    let layout: Rc<RefCell<DrawnText>> = Rc::new(RefCell::new(DrawnText(
+        lines.iter().map(|_| None).collect(),
+    )));
 
     let press = {
         let (layout, on_edits) = (layout.clone(), on_edits.clone());
         move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
-            let Some(at) = layout
-                .borrow()
-                .as_ref()
-                .map(|t| t.offset_at(event.position))
-            else {
+            let Some(at) = layout.borrow().offset_at(event.position) else {
                 return;
             };
             let edits = match event.click_count {
@@ -106,38 +130,39 @@ pub(crate) fn editable(
         }
     };
 
-    let text = div()
-        .relative()
-        .min_w(px(0.0))
-        .debug_selector(move || format!("{id}-text"))
-        .child(caret::field_text_at(field, cx))
-        .child(
-            canvas(
-                {
-                    let drawn = drawn.clone();
-                    move |bounds, window, _cx| {
-                        let style = window.text_style();
-                        let font_size = style.font_size.to_pixels(window.rem_size());
-                        let run = style.to_run(drawn.len());
-                        let line = window
-                            .text_system()
-                            .shape_line(drawn, font_size, &[run], None);
-                        DrawnText { bounds, line }
-                    }
-                },
-                {
-                    let (layout, on_edits) = (layout.clone(), on_edits.clone());
-                    move |_bounds, text, window, _cx| {
-                        *layout.borrow_mut() = Some(text);
-                        follow_drag(id, layout, on_edits, window);
-                    }
-                },
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        );
+    let row = |index: usize, line: Range<usize>| {
+        let contents = if drawn.is_empty() {
+            caret::field_text_at(field, cx)
+        } else {
+            caret::line_at(field, &drawn, line.clone(), cx)
+        };
+        div()
+            .relative()
+            .min_w(px(0.0))
+            .child(contents)
+            .child(row_canvas(
+                id,
+                index,
+                drawn.clone(),
+                line,
+                layout.clone(),
+                on_edits.clone(),
+            ))
+    };
+    let text = if field.multi_line {
+        div()
+            .flex()
+            .flex_col()
+            .min_w(px(0.0))
+            .children(lines.iter().enumerate().map(|(index, line)| {
+                row(index, line.clone())
+                    .min_h(px(16.0))
+                    .debug_selector(move || format!("{id}-line-{index}"))
+            }))
+    } else {
+        row(0, 0..drawn.len())
+    }
+    .debug_selector(move || format!("{id}-text"));
 
     let frame = frame
         .cursor_text()
@@ -146,11 +171,69 @@ pub(crate) fn editable(
     middle_click(frame, layout, on_edits)
 }
 
+/// The ranges of `drawn` each row draws: one for a single-line box, a line each, between the
+/// line breaks, for a multi-line one.
+fn line_ranges(drawn: &str, multi_line: bool) -> Vec<Range<usize>> {
+    if !multi_line {
+        return std::iter::once(0..drawn.len()).collect();
+    }
+    let mut start = 0;
+    drawn
+        .split('\n')
+        .map(|line| {
+            let range = start..start + line.len();
+            start = range.end + 1;
+            range
+        })
+        .collect()
+}
+
+/// Shapes row `index`'s `line` of `drawn` as it lays out and keeps it for the presses to
+/// hit-test; the first row also follows a drag, once for the whole box.
+fn row_canvas(
+    id: &'static str,
+    index: usize,
+    drawn: SharedString,
+    line: Range<usize>,
+    layout: Rc<RefCell<DrawnText>>,
+    on_edits: OnTextEdits,
+) -> impl IntoElement {
+    let start = line.start;
+    canvas(
+        move |bounds, window, _cx| {
+            let text: SharedString = drawn[line].to_string().into();
+            let style = window.text_style();
+            let font_size = style.font_size.to_pixels(window.rem_size());
+            let run = style.to_run(text.len());
+            let line = window
+                .text_system()
+                .shape_line(text, font_size, &[run], None);
+            DrawnRow {
+                bounds,
+                line,
+                start,
+            }
+        },
+        move |_bounds, row, window, _cx| {
+            if let Some(slot) = layout.borrow_mut().0.get_mut(index) {
+                *slot = Some(row);
+            }
+            if index == 0 {
+                follow_drag(id, layout, on_edits, window);
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
 /// While a drag that began in box `id` holds the left button, each move places the caret's end
 /// at the pointer, inside the box or out; the release ends it.
 fn follow_drag(
     id: &'static str,
-    layout: Rc<RefCell<Option<DrawnText>>>,
+    layout: Rc<RefCell<DrawnText>>,
     on_edits: OnTextEdits,
     window: &mut Window,
 ) {
@@ -168,11 +251,7 @@ fn follow_drag(
             cx.set_global(TextDrag(None));
             return;
         }
-        let Some(at) = layout
-            .borrow()
-            .as_ref()
-            .map(|text| text.offset_at(event.position))
-        else {
+        let Some(at) = layout.borrow().offset_at(event.position) else {
             return;
         };
         if at == last {
@@ -198,15 +277,11 @@ fn follow_drag(
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn middle_click(
     frame: Stateful<Div>,
-    layout: Rc<RefCell<Option<DrawnText>>>,
+    layout: Rc<RefCell<DrawnText>>,
     on_edits: OnTextEdits,
 ) -> Stateful<Div> {
     frame.on_mouse_down(MouseButton::Middle, move |event, window, cx| {
-        let Some(at) = layout
-            .borrow()
-            .as_ref()
-            .map(|text| text.offset_at(event.position))
-        else {
+        let Some(at) = layout.borrow().offset_at(event.position) else {
             return;
         };
         let mut edits = vec![TextEdit::PlaceCaret { at, extend: false }];
@@ -222,7 +297,7 @@ fn middle_click(
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 fn middle_click(
     frame: Stateful<Div>,
-    _layout: Rc<RefCell<Option<DrawnText>>>,
+    _layout: Rc<RefCell<DrawnText>>,
     _on_edits: OnTextEdits,
 ) -> Stateful<Div> {
     frame

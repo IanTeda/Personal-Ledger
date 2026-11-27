@@ -6,7 +6,8 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SUBMIT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::view::{DialogFrame, Hint, count};
+use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::DialogPorts;
 use crate::interactor::ImportDocuments;
@@ -16,11 +17,12 @@ use crate::{ImportOutcome, Source, msg};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportEvent {
     /// A Dialog keymap command or a typed key: `select` (`Enter`) types a new line, `submit`
-    /// imports, a character or `Backspace` edits the paths, and `Tab` has nowhere to go.
+    /// imports, a typed character or a text edit edits the paths, and `Tab` has nowhere to go.
     Input(DialogInput),
     /// The paths' whole new text, as the View's input holds it.
     Paths(String),
-    /// `Enter`: a new line, unless the last is blank already.
+    /// `Enter`: a new line at the caret, unless the caret's line is blank already, so no path is
+    /// followed by two.
     Newline,
     Confirm,
     Cancel,
@@ -29,10 +31,8 @@ pub enum ImportEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportViewModel {
     pub frame: DialogFrame,
-    pub label: String,
-    /// The typed text, a path a line.
-    pub paths: String,
-    pub placeholder: String,
+    /// The multi-line box, a path a line, always focused.
+    pub paths: TextFieldView,
     /// Why each path of the last attempt, which imported none, failed.
     pub notes: Vec<String>,
     pub note: String,
@@ -44,7 +44,7 @@ pub struct ImportPresenter {
     /// The Dialog keymap's chords, which its hints show.
     keys: DialogKeys,
     ports: DialogPorts,
-    paths: String,
+    paths: TextField,
     notes: Vec<String>,
 }
 
@@ -54,7 +54,7 @@ impl ImportPresenter {
         Self {
             keys,
             ports,
-            paths: String::new(),
+            paths: TextField::multi_line("").accepting(path_character),
             notes: Vec::new(),
         }
     }
@@ -71,11 +71,21 @@ impl ImportPresenter {
     /// The non-blank typed lines.
     fn lines(&self) -> Vec<String> {
         self.paths
+            .text()
             .lines()
             .map(str::trim)
             .filter(|line| !line.is_empty())
             .map(str::to_string)
             .collect()
+    }
+
+    /// Whether the line the caret is on holds nothing, as an empty box's one line does.
+    fn caret_line_is_blank(&self) -> bool {
+        let text = self.paths.text();
+        let caret = self.paths.view(String::new(), String::new(), true).caret;
+        let start = text[..caret].rfind('\n').map_or(0, |at| at + 1);
+        let end = text[caret..].find('\n').map_or(text.len(), |at| caret + at);
+        text[start..end].trim().is_empty()
     }
 
     fn confirm(&mut self, router: &mut dyn DialogRouter<DocumentsOutcome>) {
@@ -108,6 +118,11 @@ impl ImportPresenter {
     }
 }
 
+/// A paste keeps its newlines but drops any other control character, as typing does.
+fn path_character(c: char) -> bool {
+    c == '\n' || !c.is_control()
+}
+
 /// Why each line of an import that didn't land didn't.
 fn import_notes(outcomes: &[ImportOutcome]) -> Vec<String> {
     outcomes
@@ -134,25 +149,26 @@ impl Presenter for ImportPresenter {
             ImportEvent::Input(input) => match input {
                 DialogInput::Select => self.handle(ImportEvent::Newline, router),
                 DialogInput::Submit => self.confirm(router),
-                DialogInput::Char(ch) if !ch.is_control() => {
-                    let mut paths = self.paths.clone();
-                    paths.push(ch);
-                    self.handle(ImportEvent::Paths(paths), router);
+                // A typed control character, `\n` included, is no path's: only `Enter` breaks
+                // a line, through `Newline`'s rule.
+                DialogInput::Char(ch) if ch.is_control() => {}
+                input => {
+                    if let Some(edit) = input.text_edit() {
+                        let before = self.paths.text().to_owned();
+                        self.paths.edit(edit);
+                        if self.paths.text() != before {
+                            self.notes.clear();
+                        }
+                    }
                 }
-                DialogInput::Backspace => {
-                    let mut paths = self.paths.clone();
-                    paths.pop();
-                    self.handle(ImportEvent::Paths(paths), router);
-                }
-                _ => {}
             },
             ImportEvent::Paths(text) => {
-                self.paths = text;
+                self.paths.set_text(text);
                 self.notes.clear();
             }
             ImportEvent::Newline => {
-                if !self.paths.is_empty() && !self.paths.ends_with('\n') {
-                    self.paths.push('\n');
+                if !self.caret_line_is_blank() {
+                    self.paths.edit(TextEdit::Insert('\n'));
                 }
             }
             ImportEvent::Confirm => self.confirm(router),
@@ -170,9 +186,11 @@ impl Presenter for ImportPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            label: msg::documents_dialog_field_paths(),
-            paths: self.paths.clone(),
-            placeholder: msg::documents_dialog_field_paths_placeholder(),
+            paths: self.paths.view(
+                msg::documents_dialog_field_paths(),
+                msg::documents_dialog_field_paths_placeholder(),
+                true,
+            ),
             notes: self.notes.clone(),
             note: msg::documents_dialog_import_note(),
         }
@@ -204,6 +222,7 @@ mod tests {
     use super::super::test_support::dialog_ports;
     use super::*;
     use crate::fake::{DocumentsCall, InMemoryFiles, RecordingDocumentsRouter};
+    use lib_viper::text_field::TextEdit;
 
     fn import() -> (ImportPresenter, DialogPorts, RecordingDocumentsRouter) {
         let ports = dialog_ports(
@@ -223,12 +242,12 @@ mod tests {
         let (mut presenter, _, mut router) = import();
         assert!(!presenter.view_model().frame.can_confirm);
         presenter.handle(ImportEvent::Newline, &mut router);
-        assert_eq!(presenter.view_model().paths, "", "no line to end yet");
+        assert_eq!(presenter.view_model().paths.text, "", "no line to end yet");
 
         presenter.handle(ImportEvent::Paths("/tmp/a.pdf".to_string()), &mut router);
         presenter.handle(ImportEvent::Newline, &mut router);
         presenter.handle(ImportEvent::Newline, &mut router);
-        assert_eq!(presenter.view_model().paths, "/tmp/a.pdf\n");
+        assert_eq!(presenter.view_model().paths.text, "/tmp/a.pdf\n");
         assert!(presenter.view_model().frame.can_confirm);
     }
 
@@ -287,6 +306,124 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_pasted_list_of_paths_keeps_its_lines() {
+        let (mut presenter, _, mut router) = import();
+        presenter.handle(
+            ImportEvent::Input(DialogInput::Text(TextEdit::Paste(
+                "/tmp/a.pdf\r\n/tmp/b.png\n".to_string(),
+            ))),
+            &mut router,
+        );
+
+        let paths = presenter.view_model().paths;
+        assert_eq!(paths.text, "/tmp/a.pdf\n/tmp/b.png\n");
+        assert!(paths.multi_line);
+        assert_eq!(paths.caret, paths.text.len());
+        assert!(presenter.view_model().frame.can_confirm);
+    }
+
+    #[test]
+    fn up_and_down_move_through_the_paths_keeping_the_column() {
+        let (mut presenter, _, mut router) = import();
+        let edit =
+            |presenter: &mut ImportPresenter, router: &mut RecordingDocumentsRouter, edit| {
+                presenter.handle(ImportEvent::Input(DialogInput::Text(edit)), router);
+            };
+        presenter.handle(
+            ImportEvent::Paths("/tmp/a.pdf\n/b\n/tmp/c.pdf".to_string()),
+            &mut router,
+        );
+        edit(
+            &mut presenter,
+            &mut router,
+            TextEdit::LineStart { extend: false },
+        );
+        for _ in 0..6 {
+            edit(
+                &mut presenter,
+                &mut router,
+                TextEdit::Right { extend: false },
+            );
+        }
+        assert_eq!(presenter.view_model().paths.caret, 20, "/tmp/c|.pdf");
+
+        edit(
+            &mut presenter,
+            &mut router,
+            TextEdit::LineUp { extend: false },
+        );
+        assert_eq!(
+            presenter.view_model().paths.caret,
+            13,
+            "the short line's end"
+        );
+        edit(
+            &mut presenter,
+            &mut router,
+            TextEdit::LineUp { extend: false },
+        );
+        assert_eq!(
+            presenter.view_model().paths.caret,
+            6,
+            "/tmp/a|.pdf, the column kept"
+        );
+        edit(
+            &mut presenter,
+            &mut router,
+            TextEdit::LineUp { extend: false },
+        );
+        assert_eq!(
+            presenter.view_model().paths.caret,
+            0,
+            "up from the first line"
+        );
+
+        edit(
+            &mut presenter,
+            &mut router,
+            TextEdit::LineDown { extend: true },
+        );
+        let paths = presenter.view_model().paths;
+        assert_eq!(
+            paths.selection(),
+            Some(0..13),
+            "shift extends, the column still kept"
+        );
+    }
+
+    #[test]
+    fn enter_adds_a_line_at_the_caret_unless_its_line_is_blank() {
+        let (mut presenter, _, mut router) = import();
+        presenter.handle(
+            ImportEvent::Paths("/tmp/a.pdf/tmp/b.png".to_string()),
+            &mut router,
+        );
+        for _ in 0.."/tmp/b.png".len() {
+            presenter.handle(
+                ImportEvent::Input(DialogInput::Text(TextEdit::Left { extend: false })),
+                &mut router,
+            );
+        }
+        presenter.handle(ImportEvent::Input(DialogInput::Select), &mut router);
+        let paths = presenter.view_model().paths;
+        assert_eq!(paths.text, "/tmp/a.pdf\n/tmp/b.png");
+        assert_eq!(paths.caret, 11, "the caret on the new line");
+
+        presenter.handle(
+            ImportEvent::Input(DialogInput::Text(TextEdit::TextEnd { extend: false })),
+            &mut router,
+        );
+        presenter.handle(ImportEvent::Input(DialogInput::Select), &mut router);
+        presenter.handle(ImportEvent::Input(DialogInput::Select), &mut router);
+        assert_eq!(
+            presenter.view_model().paths.text,
+            "/tmp/a.pdf\n/tmp/b.png\n",
+            "a blank last line takes no other"
+        );
+        assert!(router.take().is_empty(), "Enter never imports");
+    }
+
     fn type_into(
         presenter: &mut ImportPresenter,
         router: &mut RecordingDocumentsRouter,
@@ -307,7 +444,7 @@ mod tests {
         presenter.handle(ImportEvent::Input(DialogInput::Backspace), &mut router);
         presenter.handle(ImportEvent::Input(DialogInput::NextField), &mut router);
 
-        assert_eq!(presenter.view_model().paths, "/tmp/a.pdf\n/tmp/b.png");
+        assert_eq!(presenter.view_model().paths.text, "/tmp/a.pdf\n/tmp/b.png");
         assert!(
             router.take().is_empty(),
             "select types a line, it never imports"

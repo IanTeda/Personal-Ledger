@@ -491,3 +491,61 @@ fn the_inbox_detail_deletes_after_a_confirm_and_cancel_keeps_the_document(
     assert_eq!(page.inbox_rows, before - 1);
     assert_ne!(page.selected_file.as_deref(), Some(STRONG_RECEIPT));
 }
+
+/// Opens Import files and pastes `paths` into its box.
+fn import_pasted(ui: &mut Harness<'_>, paths: &str) {
+    ui.click("documents-import");
+    assert_eq!(ui.documents().dialog, Some("import"));
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(paths.to_string()));
+    ui.press("ctrl-v");
+}
+
+/// The point just right of the boundary before character `index` of line `line` of the Import
+/// box: where a click puts the caret there. The x is the line shaped at the box's 12.5px size, so
+/// it follows the window's text system rather than a hard-coded width.
+fn paths_point(ui: &mut Harness<'_>, line: usize, index: usize) -> gpui::Point<gpui::Pixels> {
+    let row = ui.bounds(&format!("documents-import-paths-line-{line}"));
+    let paths = ui.dialog_value("paths").unwrap_or_default();
+    let text = paths.split('\n').nth(line).unwrap_or_default().to_string();
+    let x = ui.cx.update(|window, _| {
+        let run = window.text_style().to_run(text.len());
+        window
+            .text_system()
+            .shape_line(text.into(), gpui::px(12.5), &[run], None)
+            .x_for_index(index)
+    });
+    gpui::point(row.origin.x + x + gpui::px(1.0), row.center().y)
+}
+
+#[gpui::test]
+fn a_click_on_the_second_path_puts_the_caret_there(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    // The second line starts at 11.
+    import_pasted(&mut ui, "/tmp/a.pdf\n/tmp/b.png\n/tmp/c.pdf");
+    let at = paths_point(&mut ui, 1, 4);
+    ui.cx.simulate_click(at, gpui::Modifiers::none());
+    assert_eq!(ui.dialog_value("paths_caret").as_deref(), Some("15"));
+    assert_eq!(ui.dialog_value("paths_selection").as_deref(), Some(""));
+
+    type_text(&mut ui, "X");
+    assert_eq!(
+        ui.dialog_value("paths").as_deref(),
+        Some("/tmp/a.pdf\n/tmpX/b.png\n/tmp/c.pdf")
+    );
+}
+
+#[gpui::test]
+fn a_drag_across_the_paths_selects_from_line_to_line(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    import_pasted(&mut ui, "/tmp/a.pdf\n/tmp/b.png\n/tmp/c.pdf");
+    let (from, to) = (paths_point(&mut ui, 0, 5), paths_point(&mut ui, 2, 2));
+    let none = gpui::Modifiers::none();
+    ui.cx
+        .simulate_mouse_down(from, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_move(to, gpui::MouseButton::Left, none);
+    ui.cx.simulate_mouse_up(to, gpui::MouseButton::Left, none);
+    ui.cx.run_until_parked();
+    assert_eq!(ui.dialog_value("paths_selection").as_deref(), Some("5..24"));
+    assert_eq!(ui.dialog_value("paths_caret").as_deref(), Some("24"));
+}

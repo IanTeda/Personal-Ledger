@@ -122,6 +122,18 @@ pub(crate) fn field_text_at(field: &lib_viper::view::TextFieldView, cx: &App) ->
     if drawn.is_empty() {
         return field_text("", &field.placeholder, field.focused, cx);
     }
+    line_at(field, &drawn, 0..drawn.len(), cx)
+}
+
+/// One line of a text box, `line` the range of `drawn` it holds (no line break): its part of the
+/// selection, and the caret if it is on this line. A selection that runs on past the line's break
+/// shows a sliver for it, so a selected blank line still reads as selected.
+pub(crate) fn line_at(
+    field: &lib_viper::view::TextFieldView,
+    drawn: &str,
+    line: std::ops::Range<usize>,
+    cx: &App,
+) -> Div {
     let len = drawn.len();
     let at = |offset: usize| {
         if drawn.is_char_boundary(offset) {
@@ -130,11 +142,17 @@ pub(crate) fn field_text_at(field: &lib_viper::view::TextFieldView, cx: &App) ->
             len
         }
     };
-    let (start, end) = field
+    let on_line = |offset: usize| offset.clamp(line.start, line.end);
+    let caret_at = at(field.caret);
+    let selection = field
         .selection()
-        .map_or((at(field.caret), at(field.caret)), |range| {
-            (at(range.start), at(range.end))
+        .map(|range| at(range.start)..at(range.end));
+    let (start, end) = selection
+        .as_ref()
+        .map_or((on_line(caret_at), on_line(caret_at)), |range| {
+            (on_line(range.start), on_line(range.end))
         });
+    let caret_here = field.focused && (line.start..=line.end).contains(&caret_at);
     let piece = |range: std::ops::Range<usize>| {
         div()
             .flex_none()
@@ -147,9 +165,9 @@ pub(crate) fn field_text_at(field: &lib_viper::view::TextFieldView, cx: &App) ->
         .min_w(px(0.0))
         .overflow_hidden()
         .text_color(color::foreground(cx));
-    row = row.child(piece(0..start));
-    let caret_at_start = at(field.caret) == start;
-    if field.focused && caret_at_start {
+    row = row.child(piece(line.start..start));
+    let caret_at_start = caret_here && caret_at == start;
+    if caret_at_start {
         row = row.child(caret(cx));
     }
     if start < end {
@@ -158,9 +176,23 @@ pub(crate) fn field_text_at(field: &lib_viper::view::TextFieldView, cx: &App) ->
                 .bg(color::selection_background(cx))
                 .text_color(color::selection_text(cx)),
         );
-        if field.focused && !caret_at_start {
-            row = row.child(caret(cx));
-        }
     }
-    row.child(piece(end..len))
+    if caret_here && !caret_at_start && caret_at == end {
+        row = row.child(caret(cx));
+    }
+    row = row.child(piece(end..line.end));
+    let break_selected = line.end < len
+        && selection
+            .as_ref()
+            .is_some_and(|range| range.start <= line.end && line.end < range.end);
+    if break_selected {
+        row = row.child(
+            div()
+                .flex_none()
+                .w(px(4.0))
+                .h(px(15.0))
+                .bg(color::selection_background(cx)),
+        );
+    }
+    row
 }

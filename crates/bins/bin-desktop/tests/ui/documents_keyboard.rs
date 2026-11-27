@@ -1145,3 +1145,93 @@ fn a_pasted_path_fills_the_add_form_and_a_pasted_total_the_facts_form(app: &mut 
     assert_eq!(ui.dialog_value("merchant").as_deref(), Some("Coles"));
     assert!(ui.is_drawn("facts-merchant-text"));
 }
+
+/// Opens Import files and pastes `paths` into its box.
+fn import_pasted(ui: &mut Harness<'_>, paths: &str) {
+    ui.press("I");
+    assert_eq!(ui.documents().dialog, Some("import"));
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(paths.to_string()));
+    ui.press("ctrl-v");
+}
+
+#[gpui::test]
+fn a_paste_of_several_paths_fills_a_line_each(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    import_pasted(&mut ui, "/tmp/a.pdf\r\n/tmp/b.png\n");
+    assert_eq!(
+        ui.dialog_value("paths").as_deref(),
+        Some("/tmp/a.pdf\n/tmp/b.png\n")
+    );
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
+    assert!(ui.is_drawn("documents-import-paths-text"));
+
+    ui.press("enter");
+    assert_eq!(
+        ui.dialog_value("paths").as_deref(),
+        Some("/tmp/a.pdf\n/tmp/b.png\n"),
+        "Enter on the blank last line adds no other"
+    );
+}
+
+#[gpui::test]
+fn up_and_down_move_through_the_paths_keeping_the_column(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    // Lines start at 0, 11 and 14.
+    import_pasted(&mut ui, "/tmp/a.pdf\n/b\n/tmp/c.pdf");
+    ui.press("home right right right right right right");
+    assert_eq!(ui.dialog_value("paths_caret").as_deref(), Some("20"));
+
+    ui.press("up");
+    assert_eq!(
+        ui.dialog_value("paths_caret").as_deref(),
+        Some("13"),
+        "the short line's end"
+    );
+    ui.press("up");
+    assert_eq!(
+        ui.dialog_value("paths_caret").as_deref(),
+        Some("6"),
+        "the column kept"
+    );
+    ui.press("down down");
+    assert_eq!(ui.dialog_value("paths_caret").as_deref(), Some("20"));
+    ui.press("down");
+    assert_eq!(
+        ui.dialog_value("paths_caret").as_deref(),
+        Some("24"),
+        "down on the last line goes to the end"
+    );
+    assert_eq!(ui.documents().dialog, Some("import"), "no select stepped");
+}
+
+#[gpui::test]
+fn ctrl_home_and_ctrl_end_go_to_the_whole_texts_edges(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    import_pasted(&mut ui, "/tmp/a.pdf\n/tmp/b.png");
+    ui.press("ctrl-home");
+    assert_eq!(ui.dialog_value("paths_caret").as_deref(), Some("0"));
+    ui.press("end");
+    assert_eq!(
+        ui.dialog_value("paths_caret").as_deref(),
+        Some("10"),
+        "End stays on the line"
+    );
+    ui.press("ctrl-end");
+    assert_eq!(ui.dialog_value("paths_caret").as_deref(), Some("21"));
+    ui.press("ctrl-shift-home");
+    assert_eq!(ui.dialog_value("paths_selection").as_deref(), Some("0..21"));
+}
+
+#[gpui::test]
+fn shift_up_selects_to_the_line_above(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    import_pasted(&mut ui, "/tmp/a.pdf\n/tmp/b.png");
+    ui.press("shift-up");
+    assert_eq!(
+        ui.dialog_value("paths_selection").as_deref(),
+        Some("10..21")
+    );
+    ui.press("ctrl-x");
+    assert_eq!(ui.dialog_value("paths").as_deref(), Some("/tmp/a.pdf"));
+}
