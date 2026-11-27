@@ -147,3 +147,32 @@ fn a_documents_payee_link_lands_on_the_selected_payee(app: &mut TestAppContext) 
     ui.click(&format!("settings-payees-edit-{}", PayeeId::seed(22)));
     assert_eq!(ui.dialog_value("name").as_deref(), Some("AAMI"));
 }
+
+/// A click in the Name box places the caret at the click: the next character typed lands there.
+#[gpui::test]
+fn a_click_in_the_name_box_places_the_caret_there(app: &mut TestAppContext) {
+    let mut ui = on_payees(app);
+    ui.click("settings-payees-add");
+    ui.click("add-payee-name");
+    ui.press("a b c d");
+    let at = ui.text_point("add-payee-name", "abcd", 2);
+    ui.press_at(at);
+    ui.press("x");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("abxcd"));
+}
+
+/// A drag in the Name box selects what it crosses: the next character typed replaces it.
+#[gpui::test]
+fn a_drag_in_the_name_box_selects_what_it_crosses(app: &mut TestAppContext) {
+    let mut ui = on_payees(app);
+    ui.click("settings-payees-add");
+    ui.click("add-payee-name");
+    ui.press("a b c d");
+    let (from, to) = (
+        ui.text_point("add-payee-name", "abcd", 1),
+        ui.text_point("add-payee-name", "abcd", 3),
+    );
+    ui.drag(from, to);
+    ui.press("x");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("axd"));
+}

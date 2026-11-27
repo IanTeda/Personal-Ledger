@@ -662,6 +662,53 @@ impl<'a> Harness<'a> {
             .unwrap_or_else(|| panic!("no element tagged `{selector}` was drawn"))
     }
 
+    /// The point just right of the boundary before character `index` of `drawn`, the text of the
+    /// 13px text box tagged `id`, on its text's row: where a click puts the caret at `index`. The
+    /// x is the text shaped by the window's text system, so no width is hard-coded.
+    pub fn text_point(&mut self, id: &str, drawn: &str, index: usize) -> Point<Pixels> {
+        let text = self.bounds(&format!("{id}-text"));
+        let offset = drawn
+            .char_indices()
+            .nth(index)
+            .map_or(drawn.len(), |(at, _)| at);
+        let x = self.cx.update(|window, _| {
+            let run = window.text_style().to_run(drawn.len());
+            window
+                .text_system()
+                .shape_line(drawn.to_string().into(), gpui::px(13.0), &[run], None)
+                .x_for_index(offset)
+        });
+        gpui::point(text.origin.x + x + gpui::px(1.0), text.center().y)
+    }
+
+    /// A single left press at `position`, then its release.
+    pub fn press_at(&mut self, position: Point<Pixels>) {
+        let modifiers = Modifiers::none();
+        self.cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        });
+        self.cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers,
+            click_count: 1,
+        });
+        self.cx.run_until_parked();
+    }
+
+    /// A left drag from `from` to `to`, the button held through the move.
+    pub fn drag(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
+        let none = Modifiers::none();
+        self.cx.simulate_mouse_down(from, MouseButton::Left, none);
+        self.cx.simulate_mouse_move(to, MouseButton::Left, none);
+        self.cx.simulate_mouse_up(to, MouseButton::Left, none);
+        self.cx.run_until_parked();
+    }
+
     /// Scrolls the wheel by `delta` over `position`, then lets the window redraw.
     pub fn scroll_at(&mut self, position: Point<Pixels>, delta: Point<Pixels>) {
         self.cx.simulate_event(ScrollWheelEvent {

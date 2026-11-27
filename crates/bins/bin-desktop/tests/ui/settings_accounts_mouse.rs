@@ -211,3 +211,32 @@ fn a_delete_confirmed_by_click_commits_once(app: &mut TestAppContext) {
     assert_eq!(names.len(), before - 1);
     assert!(!names.iter().any(|name| name == "Wallet"));
 }
+
+/// A click in the Name box places the caret at the click: the next character typed lands there.
+#[gpui::test]
+fn a_click_in_the_name_box_places_the_caret_there(app: &mut TestAppContext) {
+    let mut ui = on_accounts(app);
+    ui.click("settings-accounts-add");
+    ui.click("add-account-name");
+    ui.press("a b c d");
+    let at = ui.text_point("add-account-name", "abcd", 2);
+    ui.press_at(at);
+    ui.press("x");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("abxcd"));
+}
+
+/// A drag in the Name box selects what it crosses: the next character typed replaces it.
+#[gpui::test]
+fn a_drag_in_the_name_box_selects_what_it_crosses(app: &mut TestAppContext) {
+    let mut ui = on_accounts(app);
+    ui.click("settings-accounts-add");
+    ui.click("add-account-name");
+    ui.press("a b c d");
+    let (from, to) = (
+        ui.text_point("add-account-name", "abcd", 1),
+        ui.text_point("add-account-name", "abcd", 3),
+    );
+    ui.drag(from, to);
+    ui.press("x");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("axd"));
+}
