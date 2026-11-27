@@ -683,19 +683,30 @@ impl<'a> Harness<'a> {
 
     /// A single left press at `position`, then its release.
     pub fn press_at(&mut self, position: Point<Pixels>) {
-        let modifiers = Modifiers::none();
+        self.mouse_press(position, MouseButton::Left, Modifiers::none(), 1);
+    }
+
+    /// A `button` press at `position` with `modifiers`, reporting `click_count`, then its
+    /// release and a redraw.
+    pub fn mouse_press(
+        &mut self,
+        position: Point<Pixels>,
+        button: MouseButton,
+        modifiers: Modifiers,
+        click_count: usize,
+    ) {
         self.cx.simulate_event(MouseDownEvent {
-            button: MouseButton::Left,
+            button,
             position,
             modifiers,
-            click_count: 1,
+            click_count,
             first_mouse: false,
         });
         self.cx.simulate_event(MouseUpEvent {
-            button: MouseButton::Left,
+            button,
             position,
             modifiers,
-            click_count: 1,
+            click_count,
         });
         self.cx.run_until_parked();
     }
@@ -770,20 +781,7 @@ impl<'a> Harness<'a> {
     /// row's context menu does.
     pub fn right_click(&mut self, selector: &str) {
         let position = self.bounds(selector).center();
-        self.cx.simulate_event(MouseDownEvent {
-            button: MouseButton::Right,
-            position,
-            modifiers: Modifiers::none(),
-            click_count: 1,
-            first_mouse: false,
-        });
-        self.cx.simulate_event(MouseUpEvent {
-            button: MouseButton::Right,
-            position,
-            modifiers: Modifiers::none(),
-            click_count: 1,
-        });
-        self.cx.run_until_parked();
+        self.mouse_press(position, MouseButton::Right, Modifiers::none(), 1);
     }
 
     /// Double-clicks the centre of the element tagged `debug_selector(selector)`: two presses, the
@@ -791,21 +789,8 @@ impl<'a> Harness<'a> {
     pub fn double_click(&mut self, selector: &str) {
         let position = self.bounds(selector).center();
         for click_count in [1, 2] {
-            self.cx.simulate_event(MouseDownEvent {
-                button: MouseButton::Left,
-                position,
-                modifiers: Modifiers::none(),
-                click_count,
-                first_mouse: false,
-            });
-            self.cx.simulate_event(MouseUpEvent {
-                button: MouseButton::Left,
-                position,
-                modifiers: Modifiers::none(),
-                click_count,
-            });
+            self.mouse_press(position, MouseButton::Left, Modifiers::none(), click_count);
         }
-        self.cx.run_until_parked();
     }
 
     /// Applies `config` while the app runs, as saving `[keybindings]` in Settings does.

@@ -1,7 +1,6 @@
 //! Keystroke dispatch of `Root`: the steps of the one key route (`crate::input::route_key`) over
 //! the Shell's state, and the handlers they reach. An `impl Root` block for the concern.
 
-use std::cell::RefCell;
 use std::time::Duration;
 
 use gpui::{App, ClipboardItem, Context, KeyDownEvent, Keystroke};
@@ -14,7 +13,7 @@ use super::Root;
 use crate::input::{self, KeyRoute, Offered};
 use crate::navigation::chord::{chord, dialog_chord};
 use crate::shell::view::dialog_entity::DialogHandle;
-use crate::shell::view::page_handle::PageKey;
+use crate::shell::view::page_handle::{PageHandle, PageKey};
 use crate::{
     navigation::nav::{FocusZone, InputMode},
     shell::view::dialog_entity::DialogKey,
@@ -112,10 +111,11 @@ impl Root {
         self.nav().focus() == FocusZone::View && self.nav().mode() == InputMode::Normal
     }
 
-    /// A key while the palette is open, as one input, once its input has left it (the key route's
-    /// text field step): its Presenter resolves the key through the Dialog keymap and its own `history_back`, running the Command it closes on through the root
-    /// Router, and a key neither binds types into the input. The palette takes every key, so a
-    /// key it gives no meaning to goes no further.
+    /// A key while the palette is open that its input left (the key route's text field step), as
+    /// one input: its Presenter resolves the key through the Dialog keymap and its own
+    /// `history_back`, running the Command it closes on through the root Router, and a key
+    /// neither binds types into the input. The palette takes every key, so a key it gives no
+    /// meaning to goes no further.
     fn handle_palette_key(
         &mut self,
         keystroke: &Keystroke,
@@ -147,11 +147,7 @@ impl Root {
     /// Dialog's focused field, otherwise the open palette's input or the `:new` explorer's File
     /// name, otherwise the field the page's own mode edits. `None` when the host that would read
     /// the key has no field focused, so the key goes on to that host as it would with none.
-    fn focused_text_field(
-        &self,
-        keystroke: &Keystroke,
-        cx: &App,
-    ) -> Option<(TextHost, TextFieldView)> {
+    fn focused_text_field<'a>(&'a self, cx: &App) -> Option<(TextHost<'a>, TextFieldView)> {
         if let Some(dialog) = self.hosted_dialog() {
             let field = dialog.text_field(cx)?;
             return Some((TextHost::Dialog(dialog.clone()), field));
@@ -162,12 +158,11 @@ impl Root {
         if self.presenter.palette_open() || self.presenter.explorer_open() {
             return Some((TextHost::Shell, self.presenter.text_field()?));
         }
-        // `escape` is the page's own, to close what its mode opened.
-        if keystroke.key == "escape" || !self.view_owns_mode() {
+        if !self.view_owns_mode() {
             return None;
         }
-        let field = self.active_page(cx)?.text_field(cx)?;
-        Some((TextHost::Page, field))
+        let page = self.active_page(cx)?;
+        Some((TextHost::Page(page), page.text_field(cx)?))
     }
 
     /// Edits to the Shell's own text field, from its keys or the mouse on its box, as one input.
@@ -202,12 +197,13 @@ impl Root {
         changed
     }
 
-    /// A key while the file explorer is open, as one input, once `:new`'s File name has left it
-    /// (the key route's text field step): its Presenter resolves the key through the Dialog keymap, `back` closing it, and in `:new` a key the keymap doesn't
-    /// bind types into the File name, select creating the file through the root Router, as Create
-    /// does. `:open`'s explorer picks a file by mouse alone; `:data`'s walks folders by key and picks with submit,
-    /// the root Router writing the Data folder. The explorer takes every key, so a key it gives no
-    /// meaning to goes no further.
+    /// A key while the file explorer is open that `:new`'s File name left (the key route's text
+    /// field step), as one input: its Presenter resolves the key through the Dialog keymap, `back`
+    /// closing it, and in `:new` a key the keymap doesn't bind types into the File name, select
+    /// creating the file through the root Router, as Create does. `:open`'s explorer picks a file
+    /// by mouse alone; `:data`'s walks folders by key and picks with submit, the root Router
+    /// writing the Data folder. The explorer takes every key, so a key it gives no meaning to goes
+    /// no further.
     fn handle_explorer_key(
         &mut self,
         keystroke: &Keystroke,
@@ -226,10 +222,11 @@ impl Root {
         })
     }
 
-    /// A key while a module's Dialog is open, as one input, once its focused field has left it (the
-    /// key route's text field step): resolved through the Dialog keymap,
-    /// with `back` the host's own (an open select closes first, otherwise the Dialog's
-    /// `back_event`, which closes it unless a staged Dialog steps back a stage), and any key the keymap doesn't bind typed into the focused field.
+    /// A key while a module's Dialog is open that its focused field left (the key route's text
+    /// field step), as one input: resolved through the Dialog keymap, with `back` the host's own
+    /// (an open select closes first, otherwise the Dialog's `back_event`, which closes it unless a
+    /// staged Dialog steps back a stage), and any key the keymap doesn't bind typed into the
+    /// focused field.
     fn handle_hosted_dialog_key(
         &mut self,
         dialog: &DialogHandle,
@@ -244,28 +241,26 @@ impl Root {
                     self.close_dialog();
                 }
             }
-            // The list step is a letter: a step only in a Dialog stepping a list, else typing.
+            // A folder step and a text command type, and so does a list step outside a Dialog
+            // stepping a list: it is a letter.
             Some(command)
-                if command.is_folder_step()
-                    || (command.is_list_step() && !dialog.steps_list(cx)) =>
+                if !(command.is_folder_step()
+                    || command.is_text_command()
+                    || (command.is_list_step() && !dialog.steps_list(cx))) =>
             {
-                dialog.typed(dialog_key(keystroke), cx);
+                dialog.command(command, cx);
             }
-            Some(command) if command.is_text_command() => {
-                dialog.typed(dialog_key(keystroke), cx);
-            }
-            Some(command) => dialog.command(command, cx),
-            None => dialog.typed(dialog_key(keystroke), cx),
+            _ => dialog.typed(dialog_key(keystroke), cx),
         });
     }
 }
 
 /// Where the focused text field's edits go: the module Dialog's Presenter, the Shell's own (the
 /// palette's input or `:new`'s File name) or the active page's.
-enum TextHost {
+enum TextHost<'a> {
     Dialog(DialogHandle),
     Shell,
-    Page,
+    Page(&'a dyn PageHandle),
 }
 
 /// A key while a text field held on a `TextField` has focus (ADR-0063): the clipboard commands
@@ -273,55 +268,46 @@ enum TextHost {
 /// touches the clipboard: a paste sends the clipboard's text, a copy writes the selected text
 /// with no Presenter round trip, and a cut copies, then deletes. Copy and cut with nothing
 /// selected do nothing. A hidden field's view holds no text to copy, so a copy or cut of one
-/// sends the cut its field refuses, and the Presenter says why on the status line. Whether the
-/// field took the key; one it doesn't goes on along the key route. Every text field takes its keys
-/// here, from the key route's first step, each edit sent to its own host.
+/// sends the cut its field refuses, and the Presenter says why on the status line. The edits
+/// the field takes for the key, for the key route's first step to send to the field's host;
+/// `None` for a key it doesn't take, which goes on along the key route.
 fn text_key(
-    send: &dyn Fn(TextEdit, &mut App),
     field: &TextFieldView,
     command: Option<DialogCommand>,
     keystroke: &Keystroke,
     cx: &mut App,
-) -> bool {
+) -> Option<Vec<TextEdit>> {
     let hidden = matches!(field.secret, Some(SecretView::Hidden { .. }));
     // A multi-line box's line keys are its own whatever the Dialog keymap binds them to, as
     // `up` and `down` step a select everywhere else.
     if field.multi_line
         && let Some(edit) = line_edit(keystroke)
     {
-        send(edit, cx);
-        return true;
+        return Some(vec![edit]);
     }
-    match command {
-        Some(DialogCommand::Paste) => {
-            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                send(TextEdit::Paste(text), cx);
-            }
-        }
+    let edit = match command {
+        Some(DialogCommand::Paste) => cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .map(TextEdit::Paste),
         Some(command @ (DialogCommand::Copy | DialogCommand::Cut)) => {
             if field.selection().is_none() {
-                return true;
-            }
-            if hidden {
-                send(TextEdit::Cut, cx);
-                return true;
-            }
-            if let Some(text) = field.selected_text() {
+                None
+            } else if hidden {
+                Some(TextEdit::Cut)
+            } else if let Some(text) = field.selected_text() {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-                if command == DialogCommand::Cut {
-                    send(TextEdit::Cut, cx);
-                }
+                (command == DialogCommand::Cut).then_some(TextEdit::Cut)
+            } else {
+                None
             }
         }
-        Some(DialogCommand::SelectAll) => send(TextEdit::SelectAll, cx),
+        Some(DialogCommand::SelectAll) => Some(TextEdit::SelectAll),
         // A key the Dialog keymap binds to anything else is that command's, even a caret key.
-        Some(command) if !(command.is_folder_step() || command.is_list_step()) => return false,
-        _ => match caret_edit(keystroke) {
-            Some(edit) => send(edit, cx),
-            None => return false,
-        },
-    }
-    true
+        Some(command) if !(command.is_folder_step() || command.is_list_step()) => return None,
+        _ => Some(caret_edit(keystroke)?),
+    };
+    Some(edit.into_iter().collect())
 }
 
 /// The fixed caret keys a focused text field takes: ←/→ and Home/End, Shift extending, Backspace
@@ -398,21 +384,10 @@ impl KeyRoute for Keys<'_, '_> {
     /// and a page's through the page.
     fn text_field(&mut self) -> Option<bool> {
         let shell = &mut *self.shell;
-        let (host, field) = shell.focused_text_field(self.keystroke, self.cx)?;
+        let (host, field) = shell.focused_text_field(self.cx)?;
         let command = dialog_chord(self.keystroke)
             .and_then(|chord| shell.presenter.dialog_keymap().event(&chord));
-        let edits = RefCell::new(Vec::new());
-        let taken = text_key(
-            &|edit, _| edits.borrow_mut().push(edit),
-            &field,
-            command,
-            self.keystroke,
-            self.cx,
-        );
-        if !taken {
-            return None;
-        }
-        let edits = edits.into_inner();
+        let edits = text_key(&field, command, self.keystroke, self.cx)?;
         Some(match host {
             TextHost::Dialog(dialog) => {
                 input::send(self.cx, |cx| {
@@ -423,11 +398,9 @@ impl KeyRoute for Keys<'_, '_> {
                 true
             }
             TextHost::Shell => shell.shell_text_edits(edits, self.window_size, self.cx),
-            TextHost::Page => {
-                if let Some(page) = shell.active_page(self.cx) {
-                    for edit in edits {
-                        page.text_edit(edit, self.cx);
-                    }
+            TextHost::Page(page) => {
+                for edit in edits {
+                    page.text_edit(edit, self.cx);
                 }
                 true
             }

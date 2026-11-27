@@ -470,11 +470,7 @@ impl Presenter for PayPresenter {
             PayEvent::Input(input) => self.input(input, router),
             PayEvent::Mode(mode) => self.mode = mode,
             PayEvent::Choose(choice) => self.choose(choice),
-            // The whole amount goes through the field's rule, as a paste over all of it would.
-            PayEvent::Amount(text) => {
-                self.amount.set_text("");
-                self.amount.edit(TextEdit::Paste(text));
-            }
+            PayEvent::Amount(text) => self.amount.replace_text(&text),
             PayEvent::Date(text) => self.date.set_text(text),
             PayEvent::Focus(field) => self.focused = field,
             PayEvent::Confirm => self.confirm(router),

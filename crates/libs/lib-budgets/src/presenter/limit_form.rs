@@ -17,7 +17,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::{TextEdit, TextField, decimal_amount};
+use lib_viper::text_field::{TextField, decimal_amount};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -539,10 +539,8 @@ impl Presenter for LimitFormPresenter {
     fn handle(&mut self, event: LimitFormEvent, router: &mut Self::Router<'_>) {
         match event {
             LimitFormEvent::Input(input) => self.input(input, router),
-            // The whole amount goes through the field's rule, as a paste over all of it would.
             LimitFormEvent::Amount(text) => {
-                self.amount.set_text("");
-                self.amount.edit(TextEdit::Paste(text));
+                self.amount.replace_text(&text);
                 self.error = None;
             }
             LimitFormEvent::Category(id) => {
@@ -718,6 +716,7 @@ mod tests {
     use crate::presenter::test_support::{sample, today};
     use crate::protocols::BudgetRepository as _;
     use crate::{PERSONAL_SPENDING_ID, cents_money};
+    use lib_viper::text_field::TextEdit;
 
     const GROCERIES: CategoryId = CategoryId::seed(7);
 

@@ -727,20 +727,10 @@ impl Presenter for PlanFormPresenter {
         match event {
             PlanFormEvent::Input(input) => self.input(input, router),
             PlanFormEvent::Name(text) => self.name.set_text(text),
-            // The whole amount goes through the field's rule, as a paste over all of it would.
-            PlanFormEvent::Amount(text) => {
-                self.amount.set_text("");
-                self.amount.edit(TextEdit::Paste(text));
-            }
+            PlanFormEvent::Amount(text) => self.amount.replace_text(&text),
             PlanFormEvent::FirstDue(text) => self.first_due.set_text(text),
             PlanFormEvent::EndsOn(text) => self.ends_on.set_text(text),
-            PlanFormEvent::Lead(text) => {
-                self.lead.set_text(
-                    text.chars()
-                        .filter(char::is_ascii_digit)
-                        .collect::<String>(),
-                );
-            }
+            PlanFormEvent::Lead(text) => self.lead.replace_text(&text),
             PlanFormEvent::Category(id) => {
                 self.list.close();
                 self.set_category(id);

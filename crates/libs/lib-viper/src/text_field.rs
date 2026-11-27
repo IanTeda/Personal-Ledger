@@ -129,23 +129,26 @@ enum Content {
 }
 
 /// The rule typing and a paste go through: one that judges a character alone, or one that judges
-/// it against the text it would join.
+/// it against the text on either side of where it goes.
 #[derive(Clone, Copy)]
 enum Accept {
     Char(fn(char) -> bool),
-    Text(fn(&str, char) -> bool),
+    Text(fn(&str, &str, char) -> bool),
 }
 
-/// The decimal amount rule: digits, and a point only when the text has none.
-pub fn decimal_amount(text: &str, c: char) -> bool {
-    c.is_ascii_digit() || (c == '.' && !text.contains('.'))
+/// The decimal amount rule: digits, and a point only when the text, `before` and `after` where
+/// it goes, has none.
+pub fn decimal_amount(before: &str, after: &str, c: char) -> bool {
+    c.is_ascii_digit() || (c == '.' && !before.contains('.') && !after.contains('.'))
 }
 
-/// The decimal amount rule with a sign: also a `-`, only when the text has none. The rule sees
-/// the text but not where the `-` goes, so a `-` typed past the start is left for the form's own
-/// check on Save to refuse.
-pub fn signed_decimal_amount(text: &str, c: char) -> bool {
-    decimal_amount(text, c) || (c == '-' && !text.contains('-'))
+/// The decimal amount rule with a sign: also a `-`, only at the start of a text that has none.
+/// Nothing goes ahead of a leading `-`.
+pub fn signed_decimal_amount(before: &str, after: &str, c: char) -> bool {
+    if before.is_empty() && after.starts_with('-') {
+        return false;
+    }
+    decimal_amount(before, after, c) || (c == '-' && before.is_empty())
 }
 
 /// A text field's text, caret and selection. Built single-line, multi-line or hidden, optionally
@@ -202,13 +205,13 @@ impl TextField {
         self
     }
 
-    /// This field, judging each typed or pasted character with `rule` against the text the field
-    /// would hold just before it: the text outside the selection being replaced, with the
-    /// characters of this edit already kept at the insertion point. A refused character drops and
-    /// the rest of a paste is kept, so a rule such as "one decimal point" can be written once. The
-    /// text it already holds is not filtered.
+    /// This field, judging each typed or pasted character with `rule` against the text on either
+    /// side of where it goes: `before` it, the text ahead of the selection being replaced with
+    /// the characters of this edit already kept, and `after` it, the text behind the selection. A
+    /// refused character drops and the rest of a paste is kept, so a rule such as "one decimal
+    /// point" can be written once. The text it already holds is not filtered.
     #[must_use]
-    pub fn accepting_text(mut self, rule: fn(&str, char) -> bool) -> Self {
+    pub fn accepting_text(mut self, rule: fn(&str, &str, char) -> bool) -> Self {
         self.accept = Some(Accept::Text(rule));
         self
     }
@@ -259,6 +262,14 @@ impl TextField {
         if let Content::Hidden { shown, .. } = &mut self.content {
             *shown = false;
         }
+    }
+
+    /// Replaces the whole text through the field's rules, as a paste over all of it would, the
+    /// caret going to its end: a whole-text event from outside the field. [`Self::set_text`]
+    /// stays the Presenter's own, unfiltered refill.
+    pub fn replace_text(&mut self, text: &str) {
+        self.set_text("");
+        self.edit(TextEdit::Paste(text.to_string()));
     }
 
     /// Replaces the text, the caret going to its end: a Presenter clearing or refilling a field.
@@ -389,13 +400,14 @@ impl TextField {
     }
 
     /// The characters of `typed` the field keeps. A text rule judges each against the text
-    /// outside the selection with the ones kept before it at the insertion point; that text is
-    /// built only for a text rule, so a hidden field's secret is never copied for a per-character
-    /// one.
+    /// ahead of the selection with the ones kept before it, and the text behind the selection;
+    /// the text ahead is copied only for a text rule, so a hidden field's secret is never copied
+    /// for a per-character one.
     fn kept(&self, typed: &str) -> String {
         let range = self.selection().unwrap_or(self.caret..self.caret);
         let raw = self.raw();
         let (before, after) = (&raw[..range.start], &raw[range.end..]);
+        let mut ahead: Option<String> = None;
         let mut kept = String::new();
         for c in typed.chars() {
             let line_break = matches!(c, '\n' | '\r' | '\t') && !(self.multi_line && c == '\n');
@@ -403,10 +415,15 @@ impl TextField {
                 && match self.accept {
                     None => true,
                     Some(Accept::Char(rule)) => rule(c),
-                    Some(Accept::Text(rule)) => rule(&format!("{before}{kept}{after}"), c),
+                    Some(Accept::Text(rule)) => {
+                        rule(ahead.get_or_insert_with(|| before.to_string()), after, c)
+                    }
                 };
             if accepted {
                 kept.push(c);
+                if let Some(ahead) = ahead.as_mut() {
+                    ahead.push(c);
+                }
             }
         }
         kept
@@ -879,6 +896,28 @@ mod tests {
         edits(&mut field, [SHIFT_LEFT, SHIFT_LEFT]);
         field.edit(TextEdit::Paste("3.4.5".to_string()));
         assert_eq!(shown(&field), "123.45|");
+    }
+
+    #[test]
+    fn the_signed_rule_takes_a_minus_only_at_the_start() {
+        let mut field = TextField::single_line("12").accepting_text(signed_decimal_amount);
+        field.edit(TextEdit::Insert('-'));
+        assert_eq!(shown(&field), "12|");
+        field.edit(TextEdit::TextStart { extend: false });
+        field.edit(TextEdit::Insert('-'));
+        assert_eq!(shown(&field), "-|12");
+        field.edit(TextEdit::TextStart { extend: false });
+        field.edit(TextEdit::Insert('5'));
+        assert_eq!(shown(&field), "|-12");
+    }
+
+    #[test]
+    fn replace_text_puts_the_whole_text_through_the_rule() {
+        let mut field = TextField::single_line("9").accepting_text(decimal_amount);
+        field.replace_text("1.2.3x");
+        assert_eq!(shown(&field), "1.23|");
+        field.replace_text("x");
+        assert_eq!(shown(&field), "|");
     }
 
     #[test]

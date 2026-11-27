@@ -306,7 +306,7 @@ impl Presenter for AccountFormPresenter {
         match event {
             AccountFormEvent::Input(input) => self.input(input, router),
             AccountFormEvent::Name(text) => self.name.set_text(text),
-            AccountFormEvent::OpeningBalance(text) => self.set_balance(text),
+            AccountFormEvent::OpeningBalance(text) => self.set_balance(&text),
             AccountFormEvent::AccountNumber(text) => self.account_number.set_text(text),
             AccountFormEvent::Institution(id) => {
                 self.list.close();
@@ -483,14 +483,7 @@ impl AccountFormPresenter {
             AccountField::Name => self.name.edit(edit),
             AccountField::OpeningBalance => {
                 if self.editing.is_none() {
-                    // The field's rule drops a second `.` or `-` and keeps the rest, but it can't
-                    // see where a `-` goes, so an edit leaving one past the start leaves the field
-                    // as it was.
-                    let before = self.opening_balance.clone();
                     self.opening_balance.edit(edit);
-                    if !accepts_balance_text(self.opening_balance.text()) {
-                        self.opening_balance = before;
-                    }
                 }
             }
             AccountField::AccountNumber => self.account_number.edit(edit),
@@ -498,16 +491,10 @@ impl AccountFormPresenter {
         }
     }
 
-    /// The whole balance, through the field's rule as a paste over all of it would be, and then
-    /// the whole-amount check its edits get.
-    fn set_balance(&mut self, text: String) {
+    /// The whole balance, through the field's rule as a paste over all of it would be.
+    fn set_balance(&mut self, text: &str) {
         if self.editing.is_none() {
-            let mut balance = self.opening_balance.clone();
-            balance.set_text("");
-            balance.edit(TextEdit::Paste(text));
-            if accepts_balance_text(balance.text()) {
-                self.opening_balance = balance;
-            }
+            self.opening_balance.replace_text(text);
         }
     }
 
@@ -765,15 +752,6 @@ fn balance_style(precision: Option<u8>) -> AmountStyle {
     precision.map_or_else(AmountStyle::own, |places| {
         AmountStyle::fixed(u32::from(places))
     })
-}
-
-/// Whether `text` could be the start of a decimal amount: digits, at most one `.`, and a `-` only
-/// at the start.
-fn accepts_balance_text(text: &str) -> bool {
-    text.chars()
-        .enumerate()
-        .all(|(at, ch)| ch.is_ascii_digit() || ch == '.' || (ch == '-' && at == 0))
-        && text.matches('.').count() <= 1
 }
 
 /// A refusal as the Dialog shows it. An incomplete form never confirms, so only a gone Account is
@@ -1331,7 +1309,7 @@ mod tests {
         for (text, kept) in [
             ("1a", "1"),
             ("1.2.3", "1.23"),
-            ("1-", "12"),
+            ("1-", "1"),
             ("--1", "-1"),
             ("x", ""),
         ] {

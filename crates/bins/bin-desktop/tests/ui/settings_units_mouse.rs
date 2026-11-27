@@ -1023,24 +1023,10 @@ fn coingecko_key_shown<'a>(app: &'a mut TestAppContext, keys: &str) -> Harness<'
     ui
 }
 
-/// The point just right of the boundary before drawn character `index` of the API key box, on
-/// its text's row: where a click puts the caret at `index`. The x is the box's drawn text shaped
-/// at its 13px size, so it follows the window's text system rather than a hard-coded width.
+/// Where a click puts the caret before drawn character `index` of the API key box.
 fn key_point(ui: &mut Harness<'_>, index: usize) -> gpui::Point<gpui::Pixels> {
-    let text = ui.bounds("price-source-api-key-text");
     let drawn = ui.dialog_value("api_key").unwrap_or_default();
-    let offset = drawn
-        .char_indices()
-        .nth(index)
-        .map_or(drawn.len(), |(at, _)| at);
-    let x = ui.cx.update(|window, _| {
-        let run = window.text_style().to_run(drawn.len());
-        window
-            .text_system()
-            .shape_line(drawn.clone().into(), gpui::px(13.0), &[run], None)
-            .x_for_index(offset)
-    });
-    gpui::point(text.origin.x + x + gpui::px(1.0), text.center().y)
+    ui.text_point("price-source-api-key", &drawn, index)
 }
 
 /// A left press at `position` with `modifiers`, reporting `click_count`, then its release.
@@ -1050,30 +1036,7 @@ fn press_at(
     modifiers: gpui::Modifiers,
     click_count: usize,
 ) {
-    ui.cx.simulate_event(gpui::MouseDownEvent {
-        button: gpui::MouseButton::Left,
-        position,
-        modifiers,
-        click_count,
-        first_mouse: false,
-    });
-    ui.cx.simulate_event(gpui::MouseUpEvent {
-        button: gpui::MouseButton::Left,
-        position,
-        modifiers,
-        click_count,
-    });
-    ui.cx.run_until_parked();
-}
-
-/// A left drag from `from` to `to`, the button held through the move.
-fn drag(ui: &mut Harness<'_>, from: gpui::Point<gpui::Pixels>, to: gpui::Point<gpui::Pixels>) {
-    let none = gpui::Modifiers::none();
-    ui.cx
-        .simulate_mouse_down(from, gpui::MouseButton::Left, none);
-    ui.cx.simulate_mouse_move(to, gpui::MouseButton::Left, none);
-    ui.cx.simulate_mouse_up(to, gpui::MouseButton::Left, none);
-    ui.cx.run_until_parked();
+    ui.mouse_press(position, gpui::MouseButton::Left, modifiers, click_count);
 }
 
 #[gpui::test]
@@ -1105,7 +1068,7 @@ fn a_click_on_the_unfocused_key_box_focuses_it_with_the_caret_at_the_click(
 fn a_drag_in_the_key_box_selects_what_it_crosses(app: &mut TestAppContext) {
     let mut ui = coingecko_key_typed(app, "d e m o");
     let (from, to) = (key_point(&mut ui, 1), key_point(&mut ui, 3));
-    drag(&mut ui, from, to);
+    ui.drag(from, to);
     assert_eq!(
         ui.dialog_value("api_key_selection").as_deref(),
         Some("1..3")
@@ -1122,7 +1085,7 @@ fn a_drag_past_the_key_boxs_edges_selects_to_the_end_and_the_start(app: &mut Tes
         text.right() + gpui::px(200.0),
         text.bottom() + gpui::px(80.0),
     );
-    drag(&mut ui, from, past_end);
+    ui.drag(from, past_end);
     assert_eq!(
         ui.dialog_value("api_key_selection").as_deref(),
         Some("1..4"),
@@ -1131,7 +1094,7 @@ fn a_drag_past_the_key_boxs_edges_selects_to_the_end_and_the_start(app: &mut Tes
 
     let from = key_point(&mut ui, 2);
     let past_start = gpui::point(text.left() - gpui::px(60.0), text.top() - gpui::px(40.0));
-    drag(&mut ui, from, past_start);
+    ui.drag(from, past_start);
     assert_eq!(
         ui.dialog_value("api_key_selection").as_deref(),
         Some("0..2")
@@ -1208,7 +1171,7 @@ fn selecting_a_shown_key_writes_the_primary_selection(app: &mut TestAppContext) 
     let mut ui = coingecko_key_shown(app, "d e m o");
     set_primary(&mut ui, "before");
     let (from, to) = (key_point(&mut ui, 0), key_point(&mut ui, 2));
-    drag(&mut ui, from, to);
+    ui.drag(from, to);
     assert_eq!(primary(&mut ui).as_deref(), Some("de"));
 
     ui.press("ctrl-a");
@@ -1232,7 +1195,7 @@ fn selecting_a_hidden_key_leaves_the_primary_selection(app: &mut TestAppContext)
     let mut ui = coingecko_key_typed(app, "d e m o");
     set_primary(&mut ui, "before");
     let (from, to) = (key_point(&mut ui, 0), key_point(&mut ui, 2));
-    drag(&mut ui, from, to);
+    ui.drag(from, to);
     assert_eq!(
         ui.dialog_value("api_key_selection").as_deref(),
         Some("0..2")
