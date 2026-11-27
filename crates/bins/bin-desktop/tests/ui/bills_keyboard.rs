@@ -520,3 +520,30 @@ fn u_undoes_an_added_plan_with_its_schedule_and_ctrl_r_adds_it_again(app: &mut T
     assert_eq!(stored(&mut ui), added);
     assert!(ui.bills().plans.contains(&"toll".to_string()));
 }
+
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
+
+#[gpui::test]
+fn a_pasted_name_and_amount_fill_the_add_plan_form_through_their_rule(app: &mut TestAppContext) {
+    let mut ui = on_bills(app);
+    ui.press("n");
+    seed_clipboard(&mut ui, " toll\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("toll"));
+    assert!(ui.is_drawn("bill-plan-name-text"));
+    assert_eq!(
+        ui.bills().dialog.as_deref(),
+        Some("Add"),
+        "a paste never submits"
+    );
+
+    ui.press("tab tab tab tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Amount"));
+    seed_clipboard(&mut ui, "$4a5.5.5");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("amount").as_deref(), Some("45.55"));
+    assert!(ui.is_drawn("bill-plan-amount-text"));
+}

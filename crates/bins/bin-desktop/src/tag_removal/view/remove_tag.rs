@@ -6,13 +6,15 @@
 //! The `lib-tag-removal` Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056): its
 //! confirm writes through the removal port it holds, and its outcome lands on the Tags page.
 
-use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_shell::Hint;
 use lib_tag_removal::presenter::{RemoveTagPresenter, RemoveTagViewModel};
+use lib_viper::view::TextFieldView;
 
+use crate::dialog;
 use crate::form::colour_field::error_line;
+use crate::form::dialog_fields::editable_text_field;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
-use crate::{dialog, theme::color};
 
 /// The Dialog's width: the handoff's 7d.
 const WIDTH: gpui::Pixels = px(400.0);
@@ -41,18 +43,21 @@ impl DialogView for RemoveTagPresenter {
     fn hints(view: &RemoveTagViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The typed-back name of a used Tag, its only field, always focused; an unused Tag has none.
+    fn text_field(view: &RemoveTagViewModel) -> Option<TextFieldView> {
+        view.confirm.clone()
+    }
 }
 
-fn render(
-    view: &RemoveTagViewModel,
-    actions: &ModuleDialogClicks<RemoveTagPresenter>,
-    cx: &App,
-) -> AnyElement {
+type Clicks = ModuleDialogClicks<RemoveTagPresenter>;
+
+fn render(view: &RemoveTagViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let mut fields = vec![warning(view)];
     fields.extend(
         view.confirm
             .as_ref()
-            .map(|field| confirm_field(&field.label, &field.text, &field.placeholder, cx)),
+            .map(|field| confirm_field(field, actions, cx)),
     );
     fields.extend(view.refusal.clone().map(|text| error_line(text, cx)));
     let card = div()
@@ -86,35 +91,21 @@ fn warning(view: &RemoveTagViewModel) -> AnyElement {
         .into_any_element()
 }
 
-/// The typed-back name, its placeholder the name itself.
-fn confirm_field(label: &str, text: &str, placeholder: &str, cx: &App) -> AnyElement {
-    let (shown, text_color) = if text.is_empty() {
-        (placeholder.to_string(), color::muted(cx))
-    } else {
-        (text.to_string(), color::foreground(cx))
-    };
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(6.0))
-        .child(
-            div()
-                .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                .text_size(px(12.0))
-                .child(label.to_string()),
-        )
-        .child(
-            div()
-                .w_full()
-                .py(px(8.0))
-                .px(px(10.0))
-                .border_1()
-                .border_color(color::border(cx))
-                .text_size(px(13.0))
-                .text_color(text_color)
-                .child(SharedString::from(shown)),
-        )
-        .into_any_element()
+/// The typed-back name, its placeholder the name itself, editable by the mouse and the clipboard.
+fn confirm_field(field: &TextFieldView, actions: &Clicks, cx: &App) -> AnyElement {
+    let label = div()
+        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+        .text_size(px(12.0))
+        .mb(px(6.0))
+        .child(field.label.clone())
+        .into_any_element();
+    editable_text_field(
+        "remove-tag-confirm-input",
+        label,
+        field,
+        actions.text_edits(None),
+        cx,
+    )
 }
 
 /// The typed-back name, for a test: empty when the Tag is unused and asks for none.

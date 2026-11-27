@@ -9,6 +9,7 @@ mod tag_form;
 use gpui::{AnyElement, App};
 use lib_shell::Hint;
 use lib_tags::presenter::{TagFormPresenter, TagFormViewModel};
+use lib_viper::view::TextFieldView;
 
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 
@@ -35,5 +36,13 @@ impl DialogView for TagFormPresenter {
 
     fn hints(view: &TagFormViewModel) -> Vec<Hint> {
         view.hints.clone()
+    }
+
+    /// The focused text field, the name or the colour's hex box, each held on a `TextField`.
+    fn text_field(view: &TagFormViewModel) -> Option<TextFieldView> {
+        [&view.name, &view.colour.hex]
+            .into_iter()
+            .find(|field| field.focused)
+            .cloned()
     }
 }

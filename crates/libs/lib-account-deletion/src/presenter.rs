@@ -19,6 +19,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use crate::error::Error;
@@ -67,7 +68,7 @@ pub struct DeleteAccountPresenter {
     usage: AccountUse,
     /// The Bill Plans paying from it.
     plans: usize,
-    confirm_text: String,
+    confirm: TextField,
     refusal: Option<String>,
 }
 
@@ -97,7 +98,7 @@ impl DeleteAccountPresenter {
             balance,
             usage: reads.account_usage(id),
             plans,
-            confirm_text: String::new(),
+            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -110,15 +111,15 @@ impl Presenter for DeleteAccountPresenter {
 
     fn handle(&mut self, event: DeleteAccountEvent, router: &mut Self::Router<'_>) {
         match event {
-            DeleteAccountEvent::Input(input) => match input {
-                DialogInput::Select | DialogInput::Submit => self.save(router),
-                DialogInput::Char(ch) => self.confirm_text.push(ch),
-                DialogInput::Backspace => {
-                    self.confirm_text.pop();
+            DeleteAccountEvent::Input(DialogInput::Select | DialogInput::Submit) => {
+                self.save(router);
+            }
+            DeleteAccountEvent::Input(input) => {
+                if let Some(edit) = input.text_edit() {
+                    self.confirm.edit(edit);
                 }
-                _ => {}
-            },
-            DeleteAccountEvent::ConfirmText(text) => self.confirm_text = text,
+            }
+            DeleteAccountEvent::ConfirmText(text) => self.confirm.set_text(text),
             DeleteAccountEvent::Confirm => self.save(router),
             DeleteAccountEvent::Cancel => router.close(None),
         }
@@ -140,9 +141,8 @@ impl Presenter for DeleteAccountPresenter {
                 count(self.usage.budgets),
             ),
             blocked: (self.plans > 0).then(|| msg::account_deletion_bill_plans(count(self.plans))),
-            confirm: TextFieldView::new(
+            confirm: self.confirm.view(
                 msg::account_deletion_confirm_label(name),
-                self.confirm_text.clone(),
                 self.name.clone(),
                 true,
             ),
@@ -170,7 +170,7 @@ impl DialogPresenter for DeleteAccountPresenter {
 
     /// The typed name must match exactly, case and all, and no Bill Plan may pay from it.
     fn can_confirm(&self) -> bool {
-        self.plans == 0 && self.confirm_text == self.name
+        self.plans == 0 && self.confirm.text() == self.name
     }
 }
 
@@ -222,6 +222,8 @@ mod tests {
     use lib_accounts::AccountRepository as _;
     use lib_bills::BillPlanRepository as _;
     use lib_core::UnitId;
+
+    use lib_viper::text_field::TextEdit;
 
     use super::*;
     use crate::fake::world::{EVERYDAY, WALLET, world};
@@ -377,6 +379,21 @@ mod tests {
 
         assert!(matches!(dialog.router.closed.as_slice(), [Some(_)]));
         assert!(dialog.deletion.borrow().accounts.account(WALLET).is_none());
+    }
+
+    #[test]
+    fn a_pasted_name_turns_delete_on_and_a_replaced_selection_turns_it_off() {
+        let mut dialog = Dialog::open(WALLET);
+        let text = |edit| DeleteAccountEvent::Input(DialogInput::Text(edit));
+
+        dialog.send(text(TextEdit::Paste("Wallet\n".into())));
+        assert_eq!(dialog.view().confirm.text, "Wallet");
+        assert!(dialog.view().frame.can_confirm);
+
+        dialog.send(text(TextEdit::Left { extend: true }));
+        dialog.send(text(TextEdit::Insert('x')));
+        assert_eq!(dialog.view().confirm.text, "Wallex");
+        assert!(!dialog.view().frame.can_confirm);
     }
 
     #[test]

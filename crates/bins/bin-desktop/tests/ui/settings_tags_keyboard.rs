@@ -346,3 +346,36 @@ fn u_restores_a_removed_tag_to_its_a_to_z_place(app: &mut TestAppContext) {
     ui.press("u");
     assert_eq!(ui.settings::<SettingsTagsSnapshot>().tag_names, with_new);
 }
+
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
+
+#[gpui::test]
+fn a_pasted_name_fills_the_add_form_and_a_pasted_name_turns_remove_on(app: &mut TestAppContext) {
+    let mut ui = in_tags(app);
+    ui.press("n");
+    seed_clipboard(&mut ui, " zebra\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("zebra"));
+    assert!(ui.is_drawn("add-tag-name-text"));
+    assert_eq!(ui.dialog(), Some("AddTag"), "a paste never submits");
+    ui.press("escape");
+
+    let before = ui.settings::<SettingsTagsSnapshot>().tag_names;
+    let position = before.iter().position(|name| name == "shared");
+    ui.press(&vec!["j"; position.unwrap_or(0)].join(" "));
+    ui.press("x");
+    assert_eq!(ui.dialog(), Some("RemoveTag"));
+    seed_clipboard(&mut ui, "share");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("false"));
+    seed_clipboard(&mut ui, "d");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("confirm").as_deref(), Some("shared"));
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
+    assert!(ui.is_drawn("remove-tag-confirm-input-text"));
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+}

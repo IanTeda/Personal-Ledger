@@ -855,3 +855,42 @@ fn u_restores_a_deleted_category_to_its_a_to_z_place(app: &mut TestAppContext) {
         before
     );
 }
+
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
+
+#[gpui::test]
+fn a_pasted_name_and_budget_fill_the_add_form_and_a_pasted_name_turns_delete_on(
+    app: &mut TestAppContext,
+) {
+    let mut ui = in_categories(app);
+    ui.press("n");
+    seed_clipboard(&mut ui, " pets\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("pets"));
+    assert!(ui.is_drawn("add-category-name-text"));
+    assert_eq!(ui.dialog(), Some("AddCategory"), "a paste never submits");
+
+    ui.press("tab tab tab");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Budget"));
+    seed_clipboard(&mut ui, "4x0.5");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("budget").as_deref(), Some("40.5"));
+    ui.press("escape");
+
+    ui.press("j j j j j right d");
+    assert_eq!(ui.dialog(), Some("DeleteCategory"));
+    seed_clipboard(&mut ui, "rent");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("false"));
+    ui.press("ctrl-a");
+    seed_clipboard(&mut ui, "Rent\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("confirm").as_deref(), Some("Rent"));
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
+    assert!(ui.is_drawn("delete-category-confirm-input-text"));
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+}

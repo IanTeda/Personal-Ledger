@@ -27,6 +27,7 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView, count,
 };
@@ -142,7 +143,7 @@ pub struct AccountFormPresenter {
     fallback_unit: Option<UnitId>,
     types: Vec<Choice<AccountType>>,
     units: Vec<Choice<UnitId>>,
-    name: String,
+    name: TextField,
     institution: Option<InstitutionId>,
     /// Whether the Institution is the person's pick (or an Edit's own), which a change of Type
     /// leaves alone, rather than the Type's default.
@@ -152,8 +153,8 @@ pub struct AccountFormPresenter {
     /// Whether the Unit is the person's pick, which a change of Institution leaves alone, rather
     /// than the Institution's Usual unit.
     unit_picked: bool,
-    opening_balance: String,
-    account_number: String,
+    opening_balance: TextField,
+    account_number: TextField,
     focused: AccountField,
     /// The focused select's list; only one is ever open.
     list: SelectList,
@@ -213,12 +214,13 @@ impl AccountFormPresenter {
                 })
                 .collect(),
             units,
-            name: name.trim().to_string(),
+            name: TextField::single_line(name.trim()),
             account_type: AccountType::Bank,
             unit,
             unit_picked: false,
-            opening_balance: String::new(),
-            account_number: String::new(),
+            opening_balance: TextField::single_line("")
+                .accepting(|ch| ch.is_ascii_digit() || ch == '.' || ch == '-'),
+            account_number: TextField::single_line(""),
             focused: AccountField::Name,
             list: SelectList::default(),
             error: None,
@@ -272,7 +274,8 @@ impl AccountFormPresenter {
         form.institution_picked = true;
         form.unit = Some(account.unit);
         form.unit_picked = true;
-        form.account_number = account.account_number.clone().unwrap_or_default();
+        form.account_number =
+            TextField::single_line(account.account_number.clone().unwrap_or_default());
         form.editing = Some(Editing {
             id,
             unit: unit_code.unwrap_or_default(),
@@ -303,9 +306,9 @@ impl Presenter for AccountFormPresenter {
         self.error = None;
         match event {
             AccountFormEvent::Input(input) => self.input(input, router),
-            AccountFormEvent::Name(text) => self.name = text,
+            AccountFormEvent::Name(text) => self.name.set_text(text),
             AccountFormEvent::OpeningBalance(text) => self.set_balance(text),
-            AccountFormEvent::AccountNumber(text) => self.account_number = text,
+            AccountFormEvent::AccountNumber(text) => self.account_number.set_text(text),
             AccountFormEvent::Institution(id) => {
                 self.list.close();
                 self.pick_institution(id);
@@ -403,11 +406,11 @@ impl AccountFormPresenter {
             // A select swallows typing, so it never reaches a text field.
             _ if on_select => self.select_input(input),
             DialogInput::Select => self.save(router),
-            DialogInput::Char(ch) => self.edit_text(|text| text.push(ch)),
-            DialogInput::Backspace => self.edit_text(|text| {
-                text.pop();
-            }),
-            _ => {}
+            input => {
+                if let Some(edit) = input.text_edit() {
+                    self.edit_text(edit);
+                }
+            }
         }
     }
 
@@ -466,22 +469,28 @@ impl AccountFormPresenter {
     }
 
     /// Applies `edit` to the focused text field's text, through the same checks as its event.
-    fn edit_text(&mut self, edit: impl FnOnce(&mut String)) {
+    fn edit_text(&mut self, edit: TextEdit) {
         match self.focused {
-            AccountField::Name => edit(&mut self.name),
+            AccountField::Name => self.name.edit(edit),
             AccountField::OpeningBalance => {
-                let mut text = self.opening_balance.clone();
-                edit(&mut text);
-                self.set_balance(text);
+                if self.editing.is_none() {
+                    // The rule is on the whole amount, so an edit that breaks it, a typed
+                    // character or a paste, leaves the field as it was.
+                    let before = self.opening_balance.clone();
+                    self.opening_balance.edit(edit);
+                    if !accepts_balance_text(self.opening_balance.text()) {
+                        self.opening_balance = before;
+                    }
+                }
             }
-            AccountField::AccountNumber => edit(&mut self.account_number),
+            AccountField::AccountNumber => self.account_number.edit(edit),
             AccountField::Institution | AccountField::Type | AccountField::Unit => {}
         }
     }
 
     fn set_balance(&mut self, text: String) {
         if self.editing.is_none() && accepts_balance_text(&text) {
-            self.opening_balance = text;
+            self.opening_balance.set_text(text);
         }
     }
 
@@ -525,9 +534,8 @@ impl AccountFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView::new(
+            name: self.name.view(
                 lib_locale::msg::column_name(),
-                self.name.clone(),
                 msg::accounts_name_placeholder(),
                 focus(AccountField::Name),
             ),
@@ -550,18 +558,16 @@ impl AccountFormPresenter {
                 focused: focus(AccountField::Unit),
             },
             unit_read_only: self.editing.as_ref().map(|editing| editing.unit.clone()),
-            opening_balance: TextFieldView::new(
+            opening_balance: self.opening_balance.view(
                 msg::accounts_field_opening_balance(),
-                self.opening_balance.clone(),
                 msg::accounts_balance_placeholder(),
                 focus(AccountField::OpeningBalance),
             ),
             balance_read_only: self.editing.as_ref().map(|editing| {
                 format_amount(&editing.balance, balance_style(editing.precision)).text
             }),
-            account_number: TextFieldView::new(
+            account_number: self.account_number.view(
                 msg::accounts_field_number(),
-                self.account_number.clone(),
                 msg::accounts_number_placeholder(),
                 focus(AccountField::AccountNumber),
             ),
@@ -643,7 +649,7 @@ impl AccountFormPresenter {
     /// The typed opening balance: zero when left empty, `None` when what was typed is not a
     /// decimal amount.
     fn balance(&self) -> Option<Money> {
-        match self.opening_balance.trim() {
+        match self.opening_balance.text().trim() {
             "" => Some(Money(BigDecimal::from(0))),
             text => text.parse().ok(),
         }
@@ -652,7 +658,7 @@ impl AccountFormPresenter {
     /// Name, Institution, Type, Unit and Opening balance are required (an empty balance means
     /// zero), and Account number is optional.
     fn is_valid(&self) -> bool {
-        !self.name.trim().is_empty()
+        !self.name.text().trim().is_empty()
             && self.unit.is_some()
             && self.institution.is_some()
             && self.balance().is_some()
@@ -661,9 +667,9 @@ impl AccountFormPresenter {
     /// The Name, Institution, Type and Account number to write.
     fn draft(&self) -> Option<AccountDraft> {
         let institution = self.institution?;
-        let number = self.account_number.trim();
+        let number = self.account_number.text().trim();
         Some(AccountDraft {
-            name: self.name.trim().to_string(),
+            name: self.name.text().trim().to_string(),
             institution,
             account_type: self.account_type.clone(),
             account_number: (!number.is_empty()).then(|| number.to_string()),
@@ -840,6 +846,46 @@ mod tests {
 
         assert_eq!(form.view_model().name.text, "Rainy Day");
         assert!(form.view_model().frame.can_confirm);
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_go_through_the_text_fields_and_the_balance_rule() {
+        let (_, shared) = sample();
+        let mut form = add(shared);
+        let text = |edit| DialogInput::Text(edit);
+
+        press(&mut form, &[text(TextEdit::Paste("Holiday\n".into()))]);
+        press(
+            &mut form,
+            &[
+                text(TextEdit::SelectAll),
+                text(TextEdit::Paste("Rainy".into())),
+            ],
+        );
+        assert_eq!(form.view_model().name.text, "Rainy");
+
+        for _ in 0..4 {
+            press(&mut form, &[DialogInput::NextField]);
+        }
+        press(&mut form, &[text(TextEdit::Paste("12.50".into()))]);
+        press(&mut form, &[text(TextEdit::Paste("1.2".into()))]);
+        assert_eq!(
+            form.view_model().opening_balance.text,
+            "12.50",
+            "a second . refused"
+        );
+        press(
+            &mut form,
+            &[
+                text(TextEdit::SelectAll),
+                text(TextEdit::Paste("-3x".into())),
+            ],
+        );
+        assert_eq!(
+            form.view_model().opening_balance.text,
+            "-3",
+            "the rule on a paste"
+        );
     }
 
     #[test]

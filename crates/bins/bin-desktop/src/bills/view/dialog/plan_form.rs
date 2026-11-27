@@ -15,7 +15,7 @@ use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
     form::{
-        dialog_fields::{label, suffixed_label, text_field, two_up},
+        dialog_fields::{editable_text_field, label, suffixed_label, two_up},
         fields::segmented_labelled,
         select_field::{self, OnOptionClick, SelectFieldProps},
         viper::{chosen_label, drawn, labels},
@@ -52,6 +52,22 @@ impl DialogView for PlanFormPresenter {
 
     fn hints(view: &PlanFormViewModel) -> Vec<Hint> {
         view.hints.clone()
+    }
+
+    /// The focused text field: Name, Amount, First due, Ends on or the lead, each held on a
+    /// `TextField`.
+    fn text_field(view: &PlanFormViewModel) -> Option<TextFieldView> {
+        [
+            Some(&view.name),
+            Some(&view.amount),
+            Some(&view.first_due),
+            view.ends_on.as_ref(),
+            Some(&view.lead),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|field| field.focused)
+        .cloned()
     }
 }
 
@@ -125,14 +141,12 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
         }
         _ => actions.option(|_| Vec::new()),
     };
-    let text = |id: &'static str, field: &TextFieldView, at: PlanField, placeholder: &str| {
-        text_field(
+    let text = |id: &'static str, field: &TextFieldView, at: PlanField| {
+        editable_text_field(
             id,
             label(field.label.clone()),
-            &field.text,
-            placeholder,
-            field.focused,
-            click(at),
+            field,
+            actions.text_edits(Some(field_click(at))),
             cx,
         )
     };
@@ -179,12 +193,7 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
     };
 
     let mut fields = vec![
-        text(
-            "bill-plan-name",
-            &view.name,
-            PlanField::Name,
-            &view.name.placeholder,
-        ),
+        text("bill-plan-name", &view.name, PlanField::Name),
         two_up([
             select_element(
                 "bill-plan-category",
@@ -230,12 +239,7 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
             .items_start()
             .gap(px(16.0))
             .child(with_error(
-                text(
-                    "bill-plan-amount",
-                    &view.amount,
-                    PlanField::Amount,
-                    &view.amount.placeholder,
-                ),
+                text("bill-plan-amount", &view.amount, PlanField::Amount),
                 view.amount_error.as_ref(),
             ))
             .child(
@@ -283,22 +287,12 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 cx,
             ))
             .child(with_error(
-                text(
-                    "bill-plan-first-due",
-                    &view.first_due,
-                    PlanField::FirstDue,
-                    &view.first_due.placeholder,
-                ),
+                text("bill-plan-first-due", &view.first_due, PlanField::FirstDue),
                 view.first_due_error.as_ref(),
             ))
             .when_some(view.ends_on.as_ref(), |this, ends_on| {
                 this.child(with_error(
-                    text(
-                        "bill-plan-ends-on",
-                        ends_on,
-                        PlanField::EndsOn,
-                        &ends_on.placeholder,
-                    ),
+                    text("bill-plan-ends-on", ends_on, PlanField::EndsOn),
                     view.ends_on_error.as_ref(),
                 ))
             })
@@ -311,13 +305,11 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 view.lead_explainer.clone(),
                 cx,
             ))
-            .child(div().w(px(140.0)).child(text_field(
+            .child(div().w(px(140.0)).child(editable_text_field(
                 "bill-plan-lead",
                 div().into_any_element(),
-                &view.lead.text,
-                &view.lead.placeholder,
-                view.lead.focused,
-                click(PlanField::AttentionLead),
+                &view.lead,
+                actions.text_edits(Some(field_click(PlanField::AttentionLead))),
                 cx,
             )))
             .children(

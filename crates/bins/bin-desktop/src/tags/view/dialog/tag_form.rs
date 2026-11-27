@@ -12,7 +12,7 @@ use lib_tags::presenter::{
 use crate::{
     dialog,
     form::colour_field::{self, ColourFieldProps, error_line},
-    form::dialog_fields::{label, text_field},
+    form::dialog_fields::{editable_text_field, label},
     shell::view::dialog_entity::ModuleDialogClicks,
     theme::color,
 };
@@ -27,7 +27,6 @@ pub(super) fn render(view: &TagFormViewModel, actions: &Clicks, cx: &App) -> Any
     } else {
         ("add-tag", "add-tag-name")
     };
-    let click = |field: TagField| actions.send(TagFormEvent::Focus(field));
     let on_pick = actions.option(|index| {
         vec![
             TagFormEvent::Focus(TagField::Swatches),
@@ -36,13 +35,11 @@ pub(super) fn render(view: &TagFormViewModel, actions: &Clicks, cx: &App) -> Any
     });
     let mut fields = vec![
         div()
-            .child(text_field(
+            .child(editable_text_field(
                 name_id,
                 label(view.name.label.clone()),
-                &view.name.text,
-                &view.name.placeholder,
-                view.name.focused,
-                click(TagField::Name),
+                &view.name,
+                actions.text_edits(Some(TagFormEvent::Focus(TagField::Name))),
                 cx,
             ))
             .children(view.name_error.clone().map(|error| error_line(error, cx)))
@@ -52,7 +49,12 @@ pub(super) fn render(view: &TagFormViewModel, actions: &Clicks, cx: &App) -> Any
                 id,
                 field: &view.colour,
                 on_pick,
-                on_hex_click: click(TagField::Hex),
+                hex_id: if view.editing {
+                    "edit-tag-hex"
+                } else {
+                    "add-tag-hex"
+                },
+                on_hex_edits: actions.text_edits(Some(TagFormEvent::Focus(TagField::Hex))),
             },
             cx,
         ),

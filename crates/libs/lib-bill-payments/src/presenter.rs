@@ -26,6 +26,7 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{Choice, DialogFrame, Hint, TextFieldView};
 
 use crate::Error;
@@ -136,8 +137,8 @@ pub struct PayPresenter {
     mode: PayMode,
     choice: Option<MatchChoice>,
     focused: PayField,
-    amount: String,
-    date: String,
+    amount: TextField,
+    date: TextField,
     refusal: Option<String>,
     /// What the Date field defaults to and is judged on.
     clock: Clock,
@@ -242,8 +243,9 @@ impl PayPresenter {
             opened,
             choice,
             focused: PayField::Amount,
-            amount: planned_amount.0.to_string(),
-            date: format_date_input(clock.today(), date_style),
+            amount: TextField::single_line(planned_amount.0.to_string())
+                .accepting(decimal_character),
+            date: TextField::single_line(format_date_input(clock.today(), date_style)),
             refusal: None,
             clock,
             date_style,
@@ -274,13 +276,11 @@ impl PayPresenter {
                     PayField::Date => PayField::Amount,
                 };
             }
-            (PayMode::Direct, DialogInput::Char(ch)) => {
-                let text = self.focused_text();
-                text.push(ch);
-                self.keep_amount_decimal();
-            }
-            (PayMode::Direct, DialogInput::Backspace) => {
-                self.focused_text().pop();
+            (PayMode::Direct, input) => {
+                if let Some(edit) = input.text_edit() {
+                    self.focused_text().edit(edit);
+                    self.keep_amount_decimal();
+                }
             }
             // Match takes no typing, and the rest move nothing on either panel.
             _ => {}
@@ -288,17 +288,21 @@ impl PayPresenter {
     }
 
     /// The text the focused field types into.
-    fn focused_text(&mut self) -> &mut String {
+    fn focused_text(&mut self) -> &mut TextField {
         match self.focused {
             PayField::Amount => &mut self.amount,
             PayField::Date => &mut self.date,
         }
     }
 
-    /// Keeps the amount to a decimal's characters after a typed one.
+    /// Keeps the amount to a decimal's characters after a typed or pasted edit: digits, and only
+    /// the first point.
     fn keep_amount_decimal(&mut self) {
         if self.focused == PayField::Amount {
-            self.amount = decimal_characters(&self.amount);
+            let kept = decimal_characters(self.amount.text());
+            if kept != self.amount.text() {
+                self.amount.set_text(kept);
+            }
         }
     }
 
@@ -381,13 +385,13 @@ impl PayPresenter {
     }
 
     fn amount_money(&self) -> Option<Money> {
-        parse_positive_amount(&self.amount)
+        parse_positive_amount(self.amount.text())
     }
 
     /// The typed Date: `None` for empty, the date otherwise. Day-and-month alone takes today's
     /// year.
     fn parse_date(&self) -> Result<Option<NaiveDate>, DateInputError> {
-        parse_optional_date(&self.date, self.clock.today(), self.date_style)
+        parse_optional_date(self.date.text(), self.clock.today(), self.date_style)
     }
 
     /// The Message under the Date for a refused parse.
@@ -408,6 +412,11 @@ impl PayPresenter {
             ),
         ]
     }
+}
+
+/// A character a decimal amount can hold: a digit or a point.
+fn decimal_character(ch: char) -> bool {
+    ch.is_ascii_digit() || ch == '.'
 }
 
 /// `text` with only a decimal's characters: digits and the first point.
@@ -463,8 +472,8 @@ impl Presenter for PayPresenter {
             PayEvent::Input(input) => self.input(input, router),
             PayEvent::Mode(mode) => self.mode = mode,
             PayEvent::Choose(choice) => self.choose(choice),
-            PayEvent::Amount(text) => self.amount = decimal_characters(&text),
-            PayEvent::Date(text) => self.date = text,
+            PayEvent::Amount(text) => self.amount.set_text(decimal_characters(&text)),
+            PayEvent::Date(text) => self.date.set_text(text),
             PayEvent::Focus(field) => self.focused = field,
             PayEvent::Confirm => self.confirm(router),
             PayEvent::Cancel => router.close(None),
@@ -473,13 +482,8 @@ impl Presenter for PayPresenter {
 
     fn view_model(&self) -> PayViewModel {
         let direct = self.mode == PayMode::Direct;
-        let text = |label: String, text: &str, placeholder: String, field| {
-            TextFieldView::new(
-                label,
-                text.to_string(),
-                placeholder,
-                direct && self.focused == field,
-            )
+        let text = |label: String, text: &TextField, placeholder: String, field| {
+            text.view(label, placeholder, direct && self.focused == field)
         };
         PayViewModel {
             frame: DialogFrame {
@@ -519,7 +523,7 @@ impl Presenter for PayPresenter {
                 msg::bill_payments_pay_amount_placeholder(),
                 PayField::Amount,
             ),
-            amount_error: (!self.amount.trim().is_empty() && self.amount_money().is_none())
+            amount_error: (!self.amount.text().trim().is_empty() && self.amount_money().is_none())
                 .then(msg::bill_payments_pay_error_amount),
             date: text(
                 msg::bill_payments_pay_field_date(),
@@ -959,6 +963,23 @@ mod tests {
         dialog.send(PayEvent::Input(DialogInput::Backspace));
 
         assert_eq!(dialog.view(), before);
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_edit_the_focused_field_and_keep_the_amount_decimal() {
+        use lib_viper::text_field::TextEdit;
+
+        let mut dialog = Dialog::open_with(no_candidates);
+        let text = |edit| PayEvent::Input(DialogInput::Text(edit));
+
+        dialog.send(text(TextEdit::SelectAll));
+        dialog.send(text(TextEdit::Paste("$1a2.3.4\n".into())));
+        assert_eq!(dialog.view().amount.text, "12.34", "a decimal's characters");
+
+        dialog.send(PayEvent::Input(DialogInput::NextField));
+        dialog.send(text(TextEdit::SelectAll));
+        dialog.send(text(TextEdit::Paste("22 Mar".into())));
+        assert_eq!(dialog.view().date.text, "22 Mar");
     }
 
     #[test]

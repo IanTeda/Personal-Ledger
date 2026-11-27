@@ -11,8 +11,10 @@ use super::swatch::{swatch, swatch_colour};
 use lib_tags::presenter::ColourField;
 
 use crate::{
-    dialog,
-    form::{caret, dialog_fields::optional_label},
+    form::{
+        dialog_fields::optional_label,
+        text_box::{OnTextEdits, editable},
+    },
     theme::color,
 };
 
@@ -28,7 +30,10 @@ pub struct ColourFieldProps<'a> {
     pub id: &'static str,
     pub field: &'a ColourField,
     pub on_pick: OnPick,
-    pub on_hex_click: dialog::OnClick,
+    /// The hex box's own id, `<id>-hex`.
+    pub hex_id: &'static str,
+    /// The hex box's mouse edits, after the event that focuses it.
+    pub on_hex_edits: OnTextEdits,
 }
 
 pub fn render(props: ColourFieldProps<'_>, cx: &App) -> AnyElement {
@@ -36,7 +41,8 @@ pub fn render(props: ColourFieldProps<'_>, cx: &App) -> AnyElement {
         id,
         field,
         on_pick,
-        on_hex_click,
+        hex_id,
+        on_hex_edits,
     } = props;
     let picked = field.picked;
     let row_focused = field.row_focused;
@@ -86,7 +92,7 @@ pub fn render(props: ColourFieldProps<'_>, cx: &App) -> AnyElement {
                 .gap(px(8.0))
                 .child(none)
                 .children(presets)
-                .child(hex_box(id, field, on_hex_click, cx)),
+                .child(hex_box(hex_id, field, on_hex_edits, cx)),
         )
         .children(field.error.clone().map(|error| error_line(error, cx)))
         .into_any_element()
@@ -96,15 +102,13 @@ pub fn render(props: ColourFieldProps<'_>, cx: &App) -> AnyElement {
 fn hex_box(
     id: &'static str,
     field: &ColourField,
-    on_click: dialog::OnClick,
+    on_edits: OnTextEdits,
     cx: &App,
 ) -> impl IntoElement {
     let focused = field.hex.focused;
-    let text = caret::field_text(&field.hex.text, &field.hex.placeholder, focused, cx);
     let preview = field.preview.clone();
-    div()
-        .id(SharedString::from(format!("{id}-hex")))
-        .cursor_pointer()
+    let frame = div()
+        .id(id)
         .flex_1()
         .min_w(px(0.0))
         .h(SWATCH_SIZE)
@@ -119,11 +123,10 @@ fn hex_box(
             color::border(cx)
         })
         .text_size(px(12.0))
-        .on_click(move |_event, window, cx| on_click(window, cx))
         .when_some(preview, |this, colour| {
             this.child(swatch(Some(&colour), PREVIEW_SIZE))
-        })
-        .child(text)
+        });
+    editable(frame, id, &field.hex, on_edits, cx)
 }
 
 /// A field's inline error, under it in the accent text shade.

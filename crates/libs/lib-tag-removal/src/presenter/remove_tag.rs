@@ -16,6 +16,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::refusal_text;
@@ -55,7 +56,7 @@ pub struct RemoveTagPresenter {
     name: String,
     /// The Transactions carrying the Tag, read when the Dialog opens.
     transactions: usize,
-    confirm_text: String,
+    confirm: TextField,
     refusal: Option<String>,
 }
 
@@ -75,7 +76,7 @@ impl RemoveTagPresenter {
             id,
             name: offered.tag.name,
             transactions: offered.transactions,
-            confirm_text: String::new(),
+            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -89,7 +90,7 @@ impl Presenter for RemoveTagPresenter {
     fn handle(&mut self, event: RemoveTagEvent, router: &mut Self::Router<'_>) {
         match event {
             RemoveTagEvent::Input(input) => self.input(input, router),
-            RemoveTagEvent::ConfirmText(text) => self.confirm_text = text,
+            RemoveTagEvent::ConfirmText(text) => self.confirm.set_text(text),
             RemoveTagEvent::Confirm => self.remove(router),
             RemoveTagEvent::Cancel => router.close(None),
         }
@@ -111,9 +112,8 @@ impl Presenter for RemoveTagPresenter {
                 msg::tags_remove_used(name, count(self.transactions))
             },
             confirm: (self.transactions > 0).then(|| {
-                TextFieldView::new(
+                self.confirm.view(
                     msg::tags_remove_confirm_label(name),
-                    self.confirm_text.clone(),
                     self.name.clone(),
                     true,
                 )
@@ -146,7 +146,7 @@ impl DialogPresenter for RemoveTagPresenter {
     /// Always for an unused Tag, else once the name is typed exactly (case-sensitive, as the
     /// Payees Dialog's).
     fn can_confirm(&self) -> bool {
-        self.transactions == 0 || self.confirm_text == self.name
+        self.transactions == 0 || self.confirm.text() == self.name
     }
 }
 
@@ -154,9 +154,10 @@ impl RemoveTagPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<TagsOutcome>) {
         match input {
             DialogInput::Select | DialogInput::Submit => self.remove(router),
-            DialogInput::Char(ch) if self.transactions > 0 => self.confirm_text.push(ch),
-            DialogInput::Backspace if self.transactions > 0 => {
-                self.confirm_text.pop();
+            input if self.transactions > 0 => {
+                if let Some(edit) = input.text_edit() {
+                    self.confirm.edit(edit);
+                }
             }
             _ => {}
         }
@@ -292,6 +293,30 @@ mod tests {
             rows.borrow().transactions_carrying(SHARED).is_empty(),
             "its Splits are untagged"
         );
+    }
+
+    #[test]
+    fn a_pasted_name_turns_remove_on_and_a_replaced_selection_turns_it_off() {
+        use lib_viper::text_field::TextEdit;
+
+        let (rows, removal) = shared_world();
+        let mut dialog =
+            RemoveTagPresenter::new(removal, &*rows.borrow(), SHARED, DialogKeys::default())
+                .expect("a world Tag");
+        let mut router = RecordingRouter::default();
+        let mut text = |dialog: &mut RemoveTagPresenter, edit| {
+            dialog.handle(RemoveTagEvent::Input(DialogInput::Text(edit)), &mut router);
+        };
+        let shown = |dialog: &RemoveTagPresenter| dialog.view_model().confirm.map(|f| f.text);
+
+        text(&mut dialog, TextEdit::Paste("shared\n".into()));
+        assert_eq!(shown(&dialog).as_deref(), Some("shared"));
+        assert!(dialog.can_confirm());
+
+        text(&mut dialog, TextEdit::Left { extend: true });
+        text(&mut dialog, TextEdit::Insert('x'));
+        assert_eq!(shown(&dialog).as_deref(), Some("sharex"));
+        assert!(!dialog.can_confirm());
     }
 
     #[test]

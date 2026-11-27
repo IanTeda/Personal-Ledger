@@ -158,7 +158,11 @@ fn j_and_k_choose_a_row_and_enter_on_none_of_these_switches_panel(app: &mut Test
     );
     assert_eq!(ui.bills().pay_mode.as_deref(), Some("Direct"));
     ui.press("left");
-    assert_eq!(ui.bills().pay_mode.as_deref(), Some("Match"));
+    assert_eq!(
+        ui.bills().pay_mode.as_deref(),
+        Some("Direct"),
+        "left moves the Amount's caret now it is a text field"
+    );
 }
 
 #[gpui::test]
@@ -374,4 +378,39 @@ fn u_undoes_paying_directly_and_ctrl_r_pays_it_again(app: &mut TestAppContext) {
     ui.press("ctrl-r");
     assert_eq!(telstra_status(&mut ui), "Paid");
     assert_eq!(transactions(&mut ui), paid, "back under its own id");
+}
+
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
+
+#[gpui::test]
+fn a_pasted_amount_and_date_fill_pay_it_directly_and_match_takes_no_paste(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    on_telstra(&mut ui);
+    ui.press("p");
+    let amount = ui.dialog_value("amount");
+    seed_clipboard(&mut ui, "99");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("amount"), amount, "Match takes no paste");
+
+    ui.press("right ctrl-a");
+    seed_clipboard(&mut ui, "$42.5x\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("amount").as_deref(), Some("42.5"));
+    assert!(ui.is_drawn("pay-bill-amount-text"));
+    assert_eq!(
+        ui.bills().dialog.as_deref(),
+        Some("Pay"),
+        "a paste never submits"
+    );
+
+    ui.press("tab ctrl-a");
+    seed_clipboard(&mut ui, "1 Jan");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("date").as_deref(), Some("1 Jan"));
+    assert!(ui.is_drawn("pay-bill-date-text"));
 }

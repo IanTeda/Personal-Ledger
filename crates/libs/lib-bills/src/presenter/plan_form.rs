@@ -27,6 +27,7 @@ use lib_locale::format::{
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -173,17 +174,17 @@ pub struct PlanFormPresenter {
     clock: Clock,
     date_style: Option<DateStyle>,
     choices: Choices,
-    name: String,
+    name: TextField,
     category: Option<CategoryId>,
     unit: Option<UnitId>,
     account: Option<AccountId>,
     payee: Option<PayeeId>,
-    amount: String,
+    amount: TextField,
     amount_kind: AmountKind,
     recurrence: Recurrence,
-    first_due: String,
-    ends_on: String,
-    lead: String,
+    first_due: TextField,
+    ends_on: TextField,
+    lead: TextField,
     is_active: bool,
     focused: PlanField,
     /// The focused select's list; it closes whenever focus leaves.
@@ -214,13 +215,13 @@ impl PlanFormPresenter {
             account: None,
             payee: None,
             choices,
-            name: String::new(),
-            amount: String::new(),
+            name: TextField::single_line(""),
+            amount: TextField::single_line("").accepting(decimal_character),
             amount_kind: AmountKind::Fixed,
             recurrence: Recurrence::Monthly,
-            first_due: lib_locale::msg::date_word_today(),
-            ends_on: String::new(),
-            lead: String::new(),
+            first_due: TextField::single_line(lib_locale::msg::date_word_today()),
+            ends_on: TextField::single_line(""),
+            lead: lead_field(""),
             is_active: true,
             focused: PlanField::Name,
             list: SelectList::default(),
@@ -260,19 +261,22 @@ impl PlanFormPresenter {
                 .then_some(plan.account_id),
             payee: plan.payee_id,
             choices,
-            name: plan.name,
-            amount: plan.planned_amount.0.to_string(),
+            name: TextField::single_line(plan.name),
+            amount: TextField::single_line(plan.planned_amount.0.to_string())
+                .accepting(decimal_character),
             amount_kind: plan.amount_kind,
             recurrence: plan.recurrence,
-            first_due: format_date_input(plan.first_due, date_style),
-            ends_on: plan
-                .ends_on
-                .map(|date| format_date_input(date, date_style))
-                .unwrap_or_default(),
-            lead: plan
-                .attention_lead
-                .map(|days| days.to_string())
-                .unwrap_or_default(),
+            first_due: TextField::single_line(format_date_input(plan.first_due, date_style)),
+            ends_on: TextField::single_line(
+                plan.ends_on
+                    .map(|date| format_date_input(date, date_style))
+                    .unwrap_or_default(),
+            ),
+            lead: lead_field(
+                plan.attention_lead
+                    .map(|days| days.to_string())
+                    .unwrap_or_default(),
+            ),
             is_active: plan.is_active,
             focused: PlanField::Name,
             list: SelectList::default(),
@@ -359,25 +363,14 @@ impl PlanFormPresenter {
             }
             (DialogInput::Char(' '), PlanField::Active) => self.toggle_active(),
             (DialogInput::Select, _) => self.confirm(router),
-            (DialogInput::Char(ch), field) => {
-                if let Some(text) = self.text_mut(field) {
-                    text.push(ch);
+            (input, field) => {
+                if let Some(edit) = input.text_edit()
+                    && let Some(text) = self.text_mut(field)
+                {
+                    text.edit(edit);
                     self.filter(field);
                 }
             }
-            (DialogInput::Backspace, field) => {
-                if let Some(text) = self.text_mut(field) {
-                    text.pop();
-                }
-            }
-            (
-                DialogInput::SelectNext
-                | DialogInput::SelectPrevious
-                | DialogInput::Left
-                | DialogInput::Right
-                | DialogInput::Text(_),
-                _,
-            ) => {}
         }
     }
 
@@ -412,7 +405,7 @@ impl PlanFormPresenter {
     }
 
     /// The text `field` types into, `None` for a select or a toggle.
-    fn text_mut(&mut self, field: PlanField) -> Option<&mut String> {
+    fn text_mut(&mut self, field: PlanField) -> Option<&mut TextField> {
         match field {
             PlanField::Name => Some(&mut self.name),
             PlanField::Amount => Some(&mut self.amount),
@@ -423,13 +416,14 @@ impl PlanFormPresenter {
         }
     }
 
-    /// Keeps only the characters `field` takes after a typed one: the amount a decimal's, the lead
-    /// digits.
+    /// Keeps the amount a decimal after an edit, typed or pasted: its characters are digits and
+    /// points, and only the first point stays. The lead's digits-only rule is its box's own.
     fn filter(&mut self, field: PlanField) {
-        match field {
-            PlanField::Amount => self.amount = decimal_characters(&self.amount),
-            PlanField::AttentionLead => self.lead.retain(|ch| ch.is_ascii_digit()),
-            _ => {}
+        if field == PlanField::Amount {
+            let kept = decimal_characters(self.amount.text());
+            if kept != self.amount.text() {
+                self.amount.set_text(kept);
+            }
         }
     }
 
@@ -574,11 +568,11 @@ impl PlanFormPresenter {
     }
 
     fn amount_money(&self) -> Option<Money> {
-        parse_positive_amount(&self.amount)
+        parse_positive_amount(self.amount.text())
     }
 
     fn lead_days(&self) -> Lead {
-        match self.lead.trim() {
+        match self.lead.text().trim() {
             "" => Lead::Blank,
             text => text.parse().map_or(Lead::Invalid, Lead::Days),
         }
@@ -587,9 +581,9 @@ impl PlanFormPresenter {
     /// Each field's problem: the amount's, First Due's, Ends On's and the lead's. An empty amount
     /// only waits, unreported.
     fn errors(&self) -> FieldErrors {
-        let first_due = self.parse(&self.first_due);
+        let first_due = self.parse(self.first_due.text());
         let ends_on = if self.shows(PlanField::EndsOn) {
-            self.parse(&self.ends_on)
+            self.parse(self.ends_on.text())
         } else {
             Ok(None)
         };
@@ -598,7 +592,7 @@ impl PlanFormPresenter {
             (Ok(Some(first)), Ok(Some(ends))) if ends < first
         );
         FieldErrors {
-            amount: (!self.amount.trim().is_empty() && self.amount_money().is_none())
+            amount: (!self.amount.text().trim().is_empty() && self.amount_money().is_none())
                 .then(msg::bills_plan_error_amount),
             first_due: first_due.err().map(|e| self.date_message(&e)),
             ends_on: ends_on.err().map(|e| self.date_message(&e)).or_else(|| {
@@ -611,11 +605,11 @@ impl PlanFormPresenter {
     /// What Save submits, or `None` while a field is empty or has a problem. An empty First Due
     /// counts as missing.
     fn draft(&self) -> Option<BillPlanDraft> {
-        if self.name.trim().is_empty() || !self.errors().is_empty() {
+        if self.name.text().trim().is_empty() || !self.errors().is_empty() {
             return None;
         }
         Some(BillPlanDraft {
-            name: self.name.clone(),
+            name: self.name.text().to_string(),
             category_id: self.category?,
             unit: self.unit?,
             account_id: self.account?,
@@ -623,9 +617,9 @@ impl PlanFormPresenter {
             planned_amount: self.amount_money()?,
             amount_kind: self.amount_kind,
             recurrence: self.recurrence,
-            first_due: self.parse(&self.first_due).ok()??,
+            first_due: self.parse(self.first_due.text()).ok()??,
             ends_on: if self.shows(PlanField::EndsOn) {
-                self.parse(&self.ends_on).ok()?
+                self.parse(self.ends_on.text()).ok()?
             } else {
                 None
             },
@@ -706,6 +700,16 @@ impl FieldErrors {
     }
 }
 
+/// A character a decimal amount can hold: a digit or a point.
+fn decimal_character(ch: char) -> bool {
+    ch.is_ascii_digit() || ch == '.'
+}
+
+/// The attention lead's box holding `text`, which takes digits only, typed or pasted.
+fn lead_field(text: impl Into<String>) -> TextField {
+    TextField::single_line(text).accepting(|ch| ch.is_ascii_digit())
+}
+
 /// The characters a decimal amount takes: digits, and one point.
 fn decimal_characters(text: &str) -> String {
     let mut kept = String::new();
@@ -750,12 +754,16 @@ impl Presenter for PlanFormPresenter {
         }
         match event {
             PlanFormEvent::Input(input) => self.input(input, router),
-            PlanFormEvent::Name(text) => self.name = text,
-            PlanFormEvent::Amount(text) => self.amount = decimal_characters(&text),
-            PlanFormEvent::FirstDue(text) => self.first_due = text,
-            PlanFormEvent::EndsOn(text) => self.ends_on = text,
+            PlanFormEvent::Name(text) => self.name.set_text(text),
+            PlanFormEvent::Amount(text) => self.amount.set_text(decimal_characters(&text)),
+            PlanFormEvent::FirstDue(text) => self.first_due.set_text(text),
+            PlanFormEvent::EndsOn(text) => self.ends_on.set_text(text),
             PlanFormEvent::Lead(text) => {
-                self.lead = text.chars().filter(char::is_ascii_digit).collect();
+                self.lead.set_text(
+                    text.chars()
+                        .filter(char::is_ascii_digit)
+                        .collect::<String>(),
+                );
             }
             PlanFormEvent::Category(id) => {
                 self.list.close();
@@ -808,8 +816,8 @@ impl Presenter for PlanFormPresenter {
     }
 
     fn view_model(&self) -> PlanFormViewModel {
-        let text = |label: String, text: &str, placeholder: String, field| {
-            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
+        let text = |label: String, text: &TextField, placeholder: String, field| {
+            text.view(label, placeholder, self.focused == field)
         };
         let select = |field| self.focused == field;
         let errors = self.errors();
@@ -1293,6 +1301,34 @@ mod tests {
             "a select takes no text"
         );
         assert_eq!(form.view().name.text, "Wate");
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_edit_the_text_fields_and_keep_their_typing_rules() {
+        use lib_viper::text_field::TextEdit;
+
+        let mut form = Form::add();
+        let text = |edit| PlanFormEvent::Input(DialogInput::Text(edit));
+
+        form.send(text(TextEdit::Paste("Water\n".into())));
+        form.send(text(TextEdit::SelectAll));
+        form.send(text(TextEdit::Paste(" Gas ".into())));
+        assert_eq!(form.view().name.text, "Gas");
+
+        form.send(PlanFormEvent::Focus(PlanField::Amount));
+        form.send(text(TextEdit::Paste("1a2.3.4-".into())));
+        assert_eq!(
+            form.view().amount.text,
+            "12.34",
+            "a decimal's characters, one point"
+        );
+        form.send(text(TextEdit::SelectAll));
+        form.send(text(TextEdit::Paste("45".into())));
+        assert_eq!(form.view().amount.text, "45", "the selection replaced");
+
+        form.send(PlanFormEvent::Focus(PlanField::AttentionLead));
+        form.send(text(TextEdit::Paste("3 days".into())));
+        assert_eq!(form.view().lead.text, "3", "digits only on a paste");
     }
 
     #[test]

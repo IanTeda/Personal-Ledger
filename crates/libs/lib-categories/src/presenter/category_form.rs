@@ -25,6 +25,7 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView, count,
 };
@@ -152,10 +153,10 @@ pub struct CategoryFormPresenter {
     stops: BTreeMap<CategoryId, ParentStop>,
     /// What each offered parent holds that a first child would take, read when the Dialog opened.
     holdings: BTreeMap<CategoryId, Holdings>,
-    name: String,
+    name: TextField,
     parent: Option<CategoryId>,
     category_type: CategoryTypes,
-    budget: String,
+    budget: TextField,
     lock: Option<BudgetLock>,
     focused: CategoryField,
     parent_list: SelectList,
@@ -201,10 +202,10 @@ impl CategoryFormPresenter {
             keys,
             editing: None,
             parents,
-            name: String::new(),
+            name: TextField::single_line(""),
             parent,
             category_type,
-            budget: String::new(),
+            budget: budget_field(""),
             lock,
             focused: CategoryField::Name,
             parent_list: SelectList::default(),
@@ -266,13 +267,15 @@ impl CategoryFormPresenter {
                 blockers: usage.type_change_blockers(&subtree),
             }),
             categories,
-            name: category.name,
+            name: TextField::single_line(category.name),
             parent: category.parent,
             category_type: category.category_type,
-            budget: monthly
-                .amount
-                .map(|amount| amount.0.to_string())
-                .unwrap_or_default(),
+            budget: budget_field(
+                monthly
+                    .amount
+                    .map(|amount| amount.0.to_string())
+                    .unwrap_or_default(),
+            ),
             lock,
             focused: CategoryField::Name,
             parent_list: SelectList::default(),
@@ -338,7 +341,7 @@ impl DialogPresenter for CategoryFormPresenter {
     }
 
     fn can_confirm(&self) -> bool {
-        !self.name.trim().is_empty() && !self.name_taken()
+        !self.name.text().trim().is_empty() && !self.name_taken()
     }
 
     /// Closes the Parent category's open list without picking: the host's `back`.
@@ -349,6 +352,16 @@ impl DialogPresenter for CategoryFormPresenter {
         }
         open
     }
+}
+
+/// A Monthly budget's characters: digits and the decimal point.
+fn budget_char(ch: char) -> bool {
+    ch.is_numeric() || ch == '.'
+}
+
+/// The Monthly budget box holding `text`, taking only an amount's characters, typed or pasted.
+fn budget_field(text: impl Into<String>) -> TextField {
+    TextField::single_line(text).accepting(budget_char)
 }
 
 impl CategoryFormPresenter {
@@ -392,25 +405,20 @@ impl CategoryFormPresenter {
                 };
                 self.pick_type(other);
             }
-            (DialogInput::Char(ch), CategoryField::Name) => {
-                let mut name = self.name.clone();
-                name.push(ch);
-                self.set_name(name);
+            (input, CategoryField::Name) => {
+                if let Some(edit) = input.text_edit()
+                    && !self.fixed()
+                {
+                    self.name.edit(edit);
+                    self.refusal = None;
+                }
             }
-            (DialogInput::Backspace, CategoryField::Name) => {
-                let mut name = self.name.clone();
-                name.pop();
-                self.set_name(name);
-            }
-            (DialogInput::Char(ch), CategoryField::Budget) => {
-                let mut text = self.budget.clone();
-                text.push(ch);
-                self.set_budget(&text);
-            }
-            (DialogInput::Backspace, CategoryField::Budget) => {
-                let mut text = self.budget.clone();
-                text.pop();
-                self.set_budget(&text);
+            (input, CategoryField::Budget) => {
+                if let Some(edit) = input.text_edit()
+                    && self.lock.is_none()
+                {
+                    self.budget.edit(edit);
+                }
             }
             _ => {}
         }
@@ -420,17 +428,15 @@ impl CategoryFormPresenter {
         if self.fixed() {
             return;
         }
-        self.name = text;
+        self.name.set_text(text);
         self.refusal = None;
     }
 
     /// Keeps only an amount's characters, while the Monthly budget can be typed into.
     fn set_budget(&mut self, text: &str) {
         if self.lock.is_none() {
-            self.budget = text
-                .chars()
-                .filter(|c| c.is_numeric() || *c == '.')
-                .collect();
+            self.budget
+                .set_text(text.chars().filter(|c| budget_char(*c)).collect::<String>());
         }
     }
 
@@ -458,7 +464,7 @@ impl CategoryFormPresenter {
         }
         let mut ports = self.ports.borrow_mut();
         let budget = &mut *ports;
-        let name = self.name.trim().to_string();
+        let name = self.name.text().trim().to_string();
         let monthly = self.budget_change();
         let saved = {
             let mut categories = self.categories.borrow_mut();
@@ -511,9 +517,8 @@ impl CategoryFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView::new(
+            name: self.name.view(
                 lib_locale::msg::column_name(),
-                self.name.clone(),
                 msg::categories_name_placeholder(),
                 self.focused == CategoryField::Name,
             ),
@@ -541,9 +546,8 @@ impl CategoryFormPresenter {
             name_read_only: self.fixed(),
             parent_read_only: self.fixed(),
             budget: BudgetField {
-                field: TextFieldView::new(
+                field: self.budget.view(
                     msg::categories_field_monthly_budget(),
-                    self.budget.clone(),
                     msg::categories_budget_placeholder(),
                     self.focused == CategoryField::Budget,
                 ),
@@ -591,7 +595,7 @@ impl CategoryFormPresenter {
 
     /// Another Category under the same parent has this name, ignoring case.
     fn name_taken(&self) -> bool {
-        let name = self.name.trim();
+        let name = self.name.text().trim();
         let own = self.editing.as_ref().map(|editing| editing.id);
         !name.is_empty()
             && self.categories.borrow().categories().iter().any(|c| {
@@ -604,7 +608,7 @@ impl CategoryFormPresenter {
         if self.lock.is_some() {
             return BudgetChange::Keep;
         }
-        if self.budget.trim().is_empty() {
+        if self.budget.text().trim().is_empty() {
             return if self.editing.is_some() {
                 BudgetChange::Stop
             } else {
@@ -612,13 +616,14 @@ impl CategoryFormPresenter {
             };
         }
         self.budget
+            .text()
             .trim()
             .parse::<Money>()
             .map_or(BudgetChange::Keep, BudgetChange::Set)
     }
 
     fn read_only_budget(&self) -> Option<String> {
-        let amount = (!self.budget.is_empty()).then_some(self.budget.as_str());
+        let amount = (!self.budget.is_empty()).then_some(self.budget.text());
         match self.lock.as_ref()? {
             BudgetLock::Parent => Some(match amount {
                 Some(amount) => msg::categories_parent_budget_rollup_sum(amount),
@@ -665,7 +670,7 @@ impl CategoryFormPresenter {
             [first, second, third] => msg::categories_handover_three(first, second, third),
             _ => return None,
         };
-        let name = self.name.trim();
+        let name = self.name.text().trim();
         let child = if name.is_empty() {
             msg::categories_handover_this_category()
         } else {
@@ -927,6 +932,45 @@ mod tests {
             send(&mut form, vec![CategoryFormEvent::Cancel]),
             [RouterCall::CloseDialog(None)]
         );
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_edit_name_and_budget_through_its_rule() {
+        use lib_viper::text_field::TextEdit;
+
+        let (_, shared) = sample();
+        let budget = ports(InMemoryCategoryBudget::default());
+        let mut form =
+            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let text = |edit| DialogInput::Text(edit);
+
+        press(&mut form, &[text(TextEdit::Paste("Pets\n".into()))]);
+        press(
+            &mut form,
+            &[
+                text(TextEdit::SelectAll),
+                text(TextEdit::Paste(" Cats ".into())),
+            ],
+        );
+        assert_eq!(form.view_model().name.text, "Cats");
+
+        for _ in 0..3 {
+            press(&mut form, &[DialogInput::NextField]);
+        }
+        press(&mut form, &[text(TextEdit::Paste("4x0.5\n".into()))]);
+        assert_eq!(
+            form.view_model().budget.field.text,
+            "40.5",
+            "the rule on a paste"
+        );
+        press(
+            &mut form,
+            &[
+                text(TextEdit::Left { extend: true }),
+                text(TextEdit::Insert('9')),
+            ],
+        );
+        assert_eq!(form.view_model().budget.field.text, "40.9");
     }
 
     #[test]

@@ -12,9 +12,10 @@ use lib_bill_payments::presenter::{
     MatchChoice, PayEvent, PayField, PayMode, PayPresenter, PayViewModel,
 };
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use crate::dialog;
-use crate::form::dialog_fields::{label, text_field, two_up};
+use crate::form::dialog_fields::{editable_text_field, label, two_up};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::theme::color;
 
@@ -85,6 +86,15 @@ impl DialogView for PayPresenter {
 
     fn hints(view: &PayViewModel) -> Vec<Hint> {
         view.hints.clone()
+    }
+
+    /// Amount or Date, whichever has focus on the Pay it directly panel: both are held on a
+    /// `TextField`, and neither is focused on the Match panel.
+    fn text_field(view: &PayViewModel) -> Option<TextFieldView> {
+        [&view.amount, &view.date]
+            .into_iter()
+            .find(|field| field.focused)
+            .cloned()
     }
 }
 
@@ -287,25 +297,21 @@ fn direct_panel(view: &PayViewModel, actions: &Clicks, cx: &App) -> Vec<AnyEleme
     vec![
         two_up([
             with_error(
-                text_field(
+                editable_text_field(
                     "pay-bill-amount",
                     label(view.amount.label.clone()),
-                    &view.amount.text,
-                    &view.amount.placeholder,
-                    view.amount.focused,
-                    actions.send(PayEvent::Focus(PayField::Amount)),
+                    &view.amount,
+                    actions.text_edits(Some(PayEvent::Focus(PayField::Amount))),
                     cx,
                 ),
                 view.amount_error.clone(),
             ),
             with_error(
-                text_field(
+                editable_text_field(
                     "pay-bill-date",
                     label(view.date.label.clone()),
-                    &view.date.text,
-                    &view.date.placeholder,
-                    view.date.focused,
-                    actions.send(PayEvent::Focus(PayField::Date)),
+                    &view.date,
+                    actions.text_edits(Some(PayEvent::Focus(PayField::Date))),
                     cx,
                 ),
                 view.date_error.clone(),

@@ -10,7 +10,7 @@ use lib_accounts::presenter::{
     AccountField, AccountFormEvent, AccountFormPresenter, AccountFormViewModel,
 };
 use lib_shell::Hint;
-use lib_viper::view::SelectList;
+use lib_viper::view::{SelectList, TextFieldView};
 
 use crate::form::select_field::OnOptionClick;
 use crate::form::viper::{chosen_label, drawn, labels};
@@ -19,7 +19,7 @@ use crate::{
     dialog,
     form::{
         colour_field::error_line,
-        dialog_fields::{label, optional_label, suffixed_label, text_field, two_up},
+        dialog_fields::{editable_text_field, label, optional_label, suffixed_label, two_up},
         select::SelectState,
         select_field::{self, SelectFieldProps},
     },
@@ -62,6 +62,15 @@ impl DialogView for AccountFormPresenter {
 
     fn hints(view: &AccountFormViewModel) -> Vec<Hint> {
         view.hints.clone()
+    }
+
+    /// The focused text field: Name, Opening balance or Account number, each held on a
+    /// `TextField`.
+    fn text_field(view: &AccountFormViewModel) -> Option<TextFieldView> {
+        [&view.name, &view.opening_balance, &view.account_number]
+            .into_iter()
+            .find(|field| field.focused)
+            .cloned()
     }
 }
 
@@ -117,7 +126,7 @@ fn render(
             )
         };
     // A click on a text field focuses it, closing an open list.
-    let on_text = |field: AccountField| actions.send(AccountFormEvent::Focus(field));
+    let on_text = |field: AccountField| actions.text_edits(Some(AccountFormEvent::Focus(field)));
     // A click on a select's closed field focuses it and toggles its list. A field that refuses
     // focus takes no click.
     let on_select = |field: AccountField| actions.send(AccountFormEvent::ToggleList(field));
@@ -222,24 +231,20 @@ fn render(
         None => div()
             .flex_1()
             .min_w(px(0.0))
-            .child(text_field(
+            .child(editable_text_field(
                 balance_id,
                 label(view.opening_balance.label.clone()),
-                &view.opening_balance.text,
-                &view.opening_balance.placeholder,
-                view.opening_balance.focused,
+                &view.opening_balance,
                 on_text(AccountField::OpeningBalance),
                 cx,
             ))
             .into_any_element(),
     };
     let mut body = vec![
-        text_field(
+        editable_text_field(
             name_id,
             label(view.name.label.clone()),
-            &view.name.text,
-            &view.name.placeholder,
-            view.name.focused,
+            &view.name,
             on_text(AccountField::Name),
             cx,
         ),
@@ -262,12 +267,10 @@ fn render(
             ),
         ]),
         two_up([unit, balance]),
-        text_field(
+        editable_text_field(
             number_id,
             optional_label(view.account_number.label.clone(), cx),
-            &view.account_number.text,
-            &view.account_number.placeholder,
-            view.account_number.focused,
+            &view.account_number,
             on_text(AccountField::AccountNumber),
             cx,
         ),

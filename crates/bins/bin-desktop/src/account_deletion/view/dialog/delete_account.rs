@@ -7,14 +7,13 @@
 //! Every Dialog command and typed key reaches the Presenter as a `lib-viper` `DialogInput`: typing
 //! edits the typed-back name, and `select` confirms once the Presenter would.
 
-use std::rc::Rc;
-
-use gpui::{AnyElement, App, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_account_deletion::presenter::{DeleteAccountPresenter, DeleteAccountViewModel};
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use crate::dialog;
-use crate::form::dialog_fields::text_field;
+use crate::form::dialog_fields::editable_text_field;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::theme::color;
 
@@ -59,6 +58,11 @@ impl DialogView for DeleteAccountPresenter {
     fn hints(view: &DeleteAccountViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The typed-back name, the only field, always focused.
+    fn text_field(view: &DeleteAccountViewModel) -> Option<TextFieldView> {
+        Some(view.confirm.clone())
+    }
 }
 
 fn render(view: &DeleteAccountViewModel, actions: &Clicks, cx: &App) -> AnyElement {
@@ -67,13 +71,11 @@ fn render(view: &DeleteAccountViewModel, actions: &Clicks, cx: &App) -> AnyEleme
         dialog::info_panel(view.reference.clone(), cx).into_any_element(),
     ];
     fields.extend(view.blocked.clone().map(|text| callout(text, cx)));
-    fields.push(text_field(
+    fields.push(editable_text_field(
         "delete-account-confirm-input",
         confirm_label(&view.confirm.label),
-        &view.confirm.text,
-        &view.confirm.placeholder,
-        view.confirm.focused,
-        Rc::new(|_window: &mut Window, _cx: &mut App| {}),
+        &view.confirm,
+        actions.text_edits(None),
         cx,
     ));
     fields.extend(view.refusal.clone().map(|text| error_line(text, cx)));

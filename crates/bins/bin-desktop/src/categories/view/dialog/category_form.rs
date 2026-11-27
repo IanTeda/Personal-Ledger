@@ -11,14 +11,16 @@ use lib_categories::presenter::{
 };
 use lib_core::CategoryTypes;
 use lib_shell::Hint;
+use lib_viper::view::TextFieldView;
 
 use crate::form::viper::{chosen_label, drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
     form::{
-        dialog_fields::{label, suffixed_label, text_field},
+        dialog_fields::{editable_text_field, label, suffixed_label},
         select_field::{self, SelectFieldProps},
+        text_box::OnTextEdits,
     },
     theme::color,
 };
@@ -60,6 +62,22 @@ impl DialogView for CategoryFormPresenter {
     fn hints(view: &CategoryFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+
+    /// The focused text field, Name or Monthly budget, unless it is read-only: both are held on a
+    /// `TextField`.
+    fn text_field(view: &CategoryFormViewModel) -> Option<TextFieldView> {
+        let name = (!view.name_read_only).then_some(&view.name);
+        let budget = view
+            .budget
+            .read_only
+            .is_none()
+            .then_some(&view.budget.field);
+        [name, budget]
+            .into_iter()
+            .flatten()
+            .find(|field| field.focused)
+            .cloned()
+    }
 }
 
 fn render(
@@ -90,7 +108,7 @@ fn render(
     };
     let options = labels(&view.parent);
     let state = drawn(&view.parent, view.parent_list, scroll);
-    let on_field = |field: CategoryField| actions.send(CategoryFormEvent::Focus(field));
+    let on_field = |field: CategoryField| actions.text_edits(Some(CategoryFormEvent::Focus(field)));
     // A click on row `index` of the open list picks its parent.
     let parents: Vec<_> = view
         .parent
@@ -111,12 +129,10 @@ fn render(
             .child(read_only_box(view.name.text.clone(), cx))
             .into_any_element()
     } else {
-        text_field(
+        editable_text_field(
             name_id,
             label(view.name.label.clone()),
-            &view.name.text,
-            &view.name.placeholder,
-            view.name.focused,
+            &view.name,
             on_field(CategoryField::Name),
             cx,
         )
@@ -233,18 +249,16 @@ fn type_field(view: &CategoryFormViewModel, actions: &Clicks, cx: &App) -> AnyEl
 fn budget_field(
     view: &CategoryFormViewModel,
     id: &'static str,
-    on_click: dialog::OnClick,
+    on_edits: OnTextEdits,
     cx: &App,
 ) -> AnyElement {
     let field = &view.budget.field;
     let Some(read_only) = view.budget.read_only.clone() else {
-        return text_field(
+        return editable_text_field(
             id,
             suffixed_label(field.label.clone(), view.optional.clone(), cx),
-            &field.text,
-            &field.placeholder,
-            field.focused,
-            on_click,
+            field,
+            on_edits,
             cx,
         );
     };

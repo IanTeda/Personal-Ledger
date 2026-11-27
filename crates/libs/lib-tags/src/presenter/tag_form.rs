@@ -19,6 +19,7 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::name_error_text;
@@ -135,8 +136,8 @@ pub struct TagFormPresenter {
     ports: SharedPorts,
     keys: DialogKeys,
     editing: Option<Editing>,
-    name: String,
-    hex: String,
+    name: TextField,
+    hex: TextField,
     is_active: bool,
     focused: TagField,
     refusal: Option<String>,
@@ -150,8 +151,8 @@ impl TagFormPresenter {
             ports,
             keys,
             editing: None,
-            name: String::new(),
-            hex: String::new(),
+            name: TextField::single_line(""),
+            hex: TextField::single_line(""),
             is_active: true,
             focused: TagField::Name,
             refusal: None,
@@ -168,11 +169,12 @@ impl TagFormPresenter {
             ports,
             keys,
             editing: Some(Editing { id, transactions }),
-            name: tag.name,
-            hex: tag
-                .color
-                .map(|colour| colour.as_str().to_string())
-                .unwrap_or_default(),
+            name: TextField::single_line(tag.name),
+            hex: TextField::single_line(
+                tag.color
+                    .map(|colour| colour.as_str().to_string())
+                    .unwrap_or_default(),
+            ),
             is_active: tag.is_active,
             focused: TagField::Name,
             refusal: None,
@@ -189,10 +191,12 @@ impl Presenter for TagFormPresenter {
         match event {
             TagFormEvent::Input(input) => self.input(input, router),
             TagFormEvent::Name(text) => {
-                self.name = text;
+                self.name.set_text(text);
                 self.refusal = None;
             }
-            TagFormEvent::Hex(text) => self.hex = text.chars().take(HEX_LEN).collect(),
+            TagFormEvent::Hex(text) => self
+                .hex
+                .set_text(text.chars().take(HEX_LEN).collect::<String>()),
             TagFormEvent::Pick(index) => self.pick(index),
             TagFormEvent::ToggleActive => {
                 if self.editing.is_some() {
@@ -227,9 +231,8 @@ impl Presenter for TagFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            name: TextFieldView::new(
+            name: self.name.view(
                 lib_locale::msg::column_name(),
-                self.name.clone(),
                 msg::tags_name_placeholder(),
                 self.focused == TagField::Name,
             ),
@@ -244,9 +247,8 @@ impl Presenter for TagFormPresenter {
                     .collect(),
                 picked: self.picked(),
                 row_focused: self.focused == TagField::Swatches,
-                hex: TextFieldView::new(
+                hex: self.hex.view(
                     msg::tags_field_colour(),
-                    self.hex.clone(),
                     msg::tags_hex_placeholder(),
                     self.focused == TagField::Hex,
                 ),
@@ -298,7 +300,7 @@ impl TagFormPresenter {
             DialogInput::NextField => self.cycle(false),
             DialogInput::PreviousField => self.cycle(true),
             DialogInput::Select | DialogInput::Submit => self.save(router),
-            DialogInput::SelectNext | DialogInput::SelectPrevious | DialogInput::Text(_) => {}
+            DialogInput::SelectNext | DialogInput::SelectPrevious => {}
             DialogInput::Left | DialogInput::Right => {
                 if self.focused == TagField::Swatches {
                     self.step_pick(input == DialogInput::Right);
@@ -307,23 +309,28 @@ impl TagFormPresenter {
             DialogInput::Char(' ') if self.focused == TagField::Active => {
                 self.is_active = !self.is_active;
             }
-            DialogInput::Char(ch) => self.edit_text(|text| text.push(ch)),
-            DialogInput::Backspace => self.edit_text(|text| {
-                text.pop();
-            }),
+            DialogInput::Char(_) | DialogInput::Backspace | DialogInput::Text(_) => {
+                if let Some(edit) = input.text_edit() {
+                    self.edit_text(edit);
+                }
+            }
         }
     }
 
     /// Edits the focused text field; the swatch row and Active take no text.
-    fn edit_text(&mut self, edit: impl FnOnce(&mut String)) {
+    fn edit_text(&mut self, edit: TextEdit) {
         match self.focused {
             TagField::Name => {
-                edit(&mut self.name);
+                self.name.edit(edit);
                 self.refusal = None;
             }
             TagField::Hex => {
-                edit(&mut self.hex);
-                self.hex = self.hex.chars().take(HEX_LEN).collect();
+                self.hex.edit(edit);
+                // A colour is at most `HEX_LEN` characters, typed or pasted.
+                if self.hex.text().chars().count() > HEX_LEN {
+                    let capped: String = self.hex.text().chars().take(HEX_LEN).collect();
+                    self.hex.set_text(capped);
+                }
             }
             TagField::Swatches | TagField::Active => {}
         }
@@ -385,7 +392,7 @@ impl TagFormPresenter {
             .as_ref()
             .and_then(|editing| self.ports.borrow().tag(editing.id))
             .map(|tag: Tag| tag.name)
-            .unwrap_or_else(|| self.name.clone())
+            .unwrap_or_else(|| self.name.text().to_string())
     }
 
     fn order(&self) -> &'static [TagField] {
@@ -412,10 +419,10 @@ impl TagFormPresenter {
 
     /// The colour the hex box holds: `Ok(None)` when blank, `Err` while it isn't `#RRGGBB`.
     fn colour(&self) -> Result<Option<HexColor>, lib_core::HexColorError> {
-        if self.hex.trim().is_empty() {
+        if self.hex.text().trim().is_empty() {
             return Ok(None);
         }
-        HexColor::parse(&self.hex).map(Some)
+        HexColor::parse(self.hex.text()).map(Some)
     }
 
     /// The highlighted pick: 0 for "none", `1..=6` for a preset, `None` for any other colour.
@@ -433,10 +440,10 @@ impl TagFormPresenter {
     /// Picks "none" (0) or a preset (`1..=6`); anything else is ignored.
     fn pick(&mut self, index: usize) {
         match index {
-            0 => self.hex.clear(),
+            0 => self.hex.set_text(""),
             _ => {
                 if let Some(preset) = swatches().get(index - 1) {
-                    self.hex = preset.as_str().to_string();
+                    self.hex.set_text(preset.as_str());
                 }
             }
         }
@@ -445,7 +452,7 @@ impl TagFormPresenter {
     /// What the Dialog submits, or `None` while the hex box is invalid.
     fn draft(&self) -> Option<TagDraft> {
         Some(TagDraft {
-            name: self.name.clone(),
+            name: self.name.text().to_string(),
             color: self.colour().ok()?,
         })
     }
@@ -456,12 +463,12 @@ impl TagFormPresenter {
 
     /// The name's problem against every other Tag, an empty name included.
     fn problem(&self) -> Option<Error> {
-        name_error(&self.ports.borrow().tags(), self.own_id(), &self.name)
+        name_error(&self.ports.borrow().tags(), self.own_id(), self.name.text())
     }
 
     /// The name's problem to show: none while it is empty.
     fn name_problem(&self) -> Option<Error> {
-        if self.name.trim().is_empty() {
+        if self.name.text().trim().is_empty() {
             return None;
         }
         self.problem()
@@ -625,6 +632,29 @@ mod tests {
         type_text(&mut form, "#1234567890");
         assert_eq!(form.view_model().colour.hex.text, "#123456", "stops at 7");
         assert_eq!(form.view_model().name.text, "holiday");
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_edit_the_name_and_the_hex_stops_at_its_length() {
+        use lib_viper::text_field::TextEdit;
+
+        let (_, shared) = sample();
+        let mut form = TagFormPresenter::add(shared, DialogKeys::default());
+        let text = |edit| DialogInput::Text(edit);
+
+        input(&mut form, &[text(TextEdit::Paste("holiday\n".into()))]);
+        input(
+            &mut form,
+            &[
+                text(TextEdit::SelectAll),
+                text(TextEdit::Paste(" gift ".into())),
+            ],
+        );
+        assert_eq!(form.view_model().name.text, "gift");
+
+        input(&mut form, &[DialogInput::NextField, DialogInput::NextField]);
+        input(&mut form, &[text(TextEdit::Paste("#1234567890".into()))]);
+        assert_eq!(form.view_model().colour.hex.text, "#123456", "stops at 7");
     }
 
     #[test]

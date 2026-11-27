@@ -14,6 +14,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::refusal_text;
@@ -56,7 +57,7 @@ pub struct DeleteCategoryPresenter {
     splits: usize,
     /// The Budgets holding a Limit for it, read when the Dialog opens.
     budgets: usize,
-    confirm_text: String,
+    confirm: TextField,
     refusal: Option<String>,
 }
 
@@ -77,7 +78,7 @@ impl DeleteCategoryPresenter {
             name: in_use.category.name,
             splits: in_use.splits,
             budgets: in_use.budgets,
-            confirm_text: String::new(),
+            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -92,7 +93,7 @@ impl Presenter for DeleteCategoryPresenter {
         match event {
             DeleteCategoryEvent::Input(input) => self.input(input, router),
             DeleteCategoryEvent::Confirm => self.delete(router),
-            DeleteCategoryEvent::ConfirmText(text) => self.confirm_text = text,
+            DeleteCategoryEvent::ConfirmText(text) => self.confirm.set_text(text),
             DeleteCategoryEvent::Cancel => router.close(None),
         }
     }
@@ -119,7 +120,7 @@ impl DialogPresenter for DeleteCategoryPresenter {
 
     /// The typed name must match exactly, case and all.
     fn can_confirm(&self) -> bool {
-        self.confirm_text == self.name
+        self.confirm.text() == self.name
     }
 }
 
@@ -129,11 +130,11 @@ impl DeleteCategoryPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<CategoriesOutcome>) {
         match input {
             DialogInput::Select | DialogInput::Submit => self.delete(router),
-            DialogInput::Char(ch) => self.confirm_text.push(ch),
-            DialogInput::Backspace => {
-                self.confirm_text.pop();
+            input => {
+                if let Some(edit) = input.text_edit() {
+                    self.confirm.edit(edit);
+                }
             }
-            _ => {}
         }
     }
 
@@ -177,9 +178,8 @@ impl DeleteCategoryPresenter {
             },
             warning: msg::categories_delete_warning(count(self.splits)),
             reference: msg::categories_delete_reference(count(self.budgets)),
-            confirm: TextFieldView::new(
+            confirm: self.confirm.view(
                 msg::categories_delete_confirm_label(&self.name),
-                self.confirm_text.clone(),
                 self.name.clone(),
                 true,
             ),
@@ -327,6 +327,32 @@ mod tests {
             router.take().last(),
             Some(RouterCall::CloseDialog(Some(_)))
         ));
+    }
+
+    #[test]
+    fn a_pasted_name_turns_delete_on_and_a_replaced_selection_turns_it_off() {
+        use lib_viper::text_field::TextEdit;
+
+        let (rows, deletion) = shared_world();
+        let mut dialog =
+            DeleteCategoryPresenter::new(deletion, &*rows.borrow(), RENT, DialogKeys::default())
+                .expect("a world Category");
+        let mut router = RecordingRouter::default();
+        let mut text = |dialog: &mut DeleteCategoryPresenter, edit| {
+            dialog.handle(
+                DeleteCategoryEvent::Input(DialogInput::Text(edit)),
+                &mut router,
+            );
+        };
+
+        text(&mut dialog, TextEdit::Paste("Rent\n".into()));
+        assert_eq!(dialog.view_model().confirm.text, "Rent");
+        assert!(dialog.can_confirm());
+
+        text(&mut dialog, TextEdit::Left { extend: true });
+        text(&mut dialog, TextEdit::Insert('x'));
+        assert_eq!(dialog.view_model().confirm.text, "Renx");
+        assert!(!dialog.can_confirm());
     }
 
     #[test]

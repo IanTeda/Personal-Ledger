@@ -631,3 +631,45 @@ fn u_undoes_a_deleted_account_back_into_its_place(app: &mut TestAppContext) {
         "rainy is back before sunny"
     );
 }
+
+fn seed_clipboard(ui: &mut Harness<'_>, text: &str) {
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+}
+
+#[gpui::test]
+fn a_pasted_name_and_balance_fill_the_add_form_and_a_pasted_name_turns_delete_on(
+    app: &mut TestAppContext,
+) {
+    let mut ui = in_accounts(app);
+    ui.press("n");
+    seed_clipboard(&mut ui, " Rainy Day\n");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Rainy Day"));
+    assert!(ui.is_drawn("add-account-name-text"));
+    assert_eq!(ui.dialog(), Some("AddAccount"), "a paste never submits");
+
+    ui.press("tab tab tab tab");
+    assert_eq!(
+        ui.dialog_value("focused").as_deref(),
+        Some("OpeningBalance")
+    );
+    seed_clipboard(&mut ui, "1a2.5");
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("opening_balance").as_deref(), Some("12.5"));
+    ui.press("escape");
+
+    let name = ui
+        .settings::<SettingsAccountsSnapshot>()
+        .selected_account
+        .expect("seeded accounts");
+    ui.press("d");
+    assert_eq!(ui.dialog(), Some("DeleteAccount"));
+    seed_clipboard(&mut ui, &name);
+    ui.press("ctrl-v");
+    assert_eq!(ui.dialog_value("confirm").as_deref(), Some(name.as_str()));
+    assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
+    assert!(ui.is_drawn("delete-account-confirm-input-text"));
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+}
