@@ -263,6 +263,33 @@ enum TextHost<'a> {
     Page(&'a dyn PageHandle),
 }
 
+/// What a focused text field made of a key: it passed it on along the key route, or took it with
+/// at most one edit for its host (none for a copy, or a paste of an empty clipboard).
+#[derive(Debug, PartialEq)]
+enum TextKey {
+    Passed,
+    Taken(Option<TextEdit>),
+}
+
+impl TextHost<'_> {
+    /// Sends one edit to a host that isn't the Shell as that host's own input, and whether to
+    /// redraw. The Shell's goes through `Root::shell_text_edits`, which the page's borrow of
+    /// `Root` rules out here.
+    fn send(self, edit: TextEdit, cx: &mut App) -> bool {
+        match self {
+            TextHost::Dialog(dialog) => {
+                input::send(cx, |cx| dialog.edit(edit, cx));
+                true
+            }
+            TextHost::Page(page) => {
+                page.text_edit(edit, cx);
+                true
+            }
+            TextHost::Shell => unreachable!("the Shell's edits go through shell_text_edits"),
+        }
+    }
+}
+
 /// A key while a text field held on a `TextField` has focus (ADR-0063): the clipboard commands
 /// and select all, then the fixed caret keys, each before the key could type. The bin alone
 /// touches the clipboard: a paste sends the clipboard's text, a copy writes the selected text
@@ -270,20 +297,20 @@ enum TextHost<'a> {
 /// selected do nothing. A hidden field's view holds no text to copy, so a copy or cut of one
 /// sends the cut its field refuses, and the Presenter says why on the status line. The edits
 /// the field takes for the key, for the key route's first step to send to the field's host;
-/// `None` for a key it doesn't take, which goes on along the key route.
+/// [`TextKey::Passed`] for a key it doesn't take, which goes on along the key route.
 fn text_key(
     field: &TextFieldView,
     command: Option<DialogCommand>,
     keystroke: &Keystroke,
     cx: &mut App,
-) -> Option<Vec<TextEdit>> {
+) -> TextKey {
     let hidden = matches!(field.secret, Some(SecretView::Hidden { .. }));
     // A multi-line box's line keys are its own whatever the Dialog keymap binds them to, as
     // `up` and `down` step a select everywhere else.
     if field.multi_line
         && let Some(edit) = line_edit(keystroke)
     {
-        return Some(vec![edit]);
+        return TextKey::Taken(Some(edit));
     }
     let edit = match command {
         Some(DialogCommand::Paste) => cx
@@ -304,10 +331,15 @@ fn text_key(
         }
         Some(DialogCommand::SelectAll) => Some(TextEdit::SelectAll),
         // A key the Dialog keymap binds to anything else is that command's, even a caret key.
-        Some(command) if !(command.is_folder_step() || command.is_list_step()) => return None,
-        _ => Some(caret_edit(keystroke)?),
+        Some(command) if !(command.is_folder_step() || command.is_list_step()) => {
+            return TextKey::Passed;
+        }
+        _ => match caret_edit(keystroke) {
+            Some(edit) => Some(edit),
+            None => return TextKey::Passed,
+        },
     };
-    Some(edit.into_iter().collect())
+    TextKey::Taken(edit)
 }
 
 /// The fixed caret keys a focused text field takes: ←/→ and Home/End, Shift extending, Backspace
@@ -387,24 +419,15 @@ impl KeyRoute for Keys<'_, '_> {
         let (host, field) = shell.focused_text_field(self.cx)?;
         let command = dialog_chord(self.keystroke)
             .and_then(|chord| shell.presenter.dialog_keymap().event(&chord));
-        let edits = text_key(&field, command, self.keystroke, self.cx)?;
-        Some(match host {
-            TextHost::Dialog(dialog) => {
-                input::send(self.cx, |cx| {
-                    for edit in edits {
-                        dialog.edit(edit, cx);
-                    }
-                });
-                true
-            }
-            TextHost::Shell => shell.shell_text_edits(edits, self.window_size, self.cx),
-            TextHost::Page(page) => {
-                for edit in edits {
-                    page.text_edit(edit, self.cx);
-                }
-                true
-            }
-        })
+        match text_key(&field, command, self.keystroke, self.cx) {
+            TextKey::Passed => None,
+            // Taken with nothing to send: it goes no further, and nothing commits or redraws.
+            TextKey::Taken(None) => Some(false),
+            TextKey::Taken(Some(edit)) => Some(match host {
+                TextHost::Shell => shell.shell_text_edits(vec![edit], self.window_size, self.cx),
+                other => other.send(edit, self.cx),
+            }),
+        }
     }
 
     /// A module's Dialog reads its keys through the Dialog keymap.
@@ -581,5 +604,31 @@ fn typed_char(keystroke: &Keystroke) -> Option<char> {
     match (chars.next(), chars.next()) {
         (Some(ch), None) => Some(ch),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    fn copy_key() -> Keystroke {
+        Keystroke::parse("ctrl-c").expect("a valid keystroke")
+    }
+
+    #[gpui::test]
+    fn a_copy_with_nothing_selected_is_taken_with_no_edit(cx: &mut TestAppContext) {
+        let field = TextFieldView::new("Name".into(), "abc".into(), String::new(), true);
+        let key = cx.update(|cx| text_key(&field, Some(DialogCommand::Copy), &copy_key(), cx));
+        assert_eq!(key, TextKey::Taken(None));
+    }
+
+    #[gpui::test]
+    fn a_key_the_field_does_not_take_is_passed(cx: &mut TestAppContext) {
+        let field = TextFieldView::new("Name".into(), "abc".into(), String::new(), true);
+        let key =
+            cx.update(|cx| text_key(&field, None, &Keystroke::parse("a").expect("valid"), cx));
+        assert_eq!(key, TextKey::Passed);
     }
 }
