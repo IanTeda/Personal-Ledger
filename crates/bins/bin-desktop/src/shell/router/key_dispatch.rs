@@ -112,9 +112,8 @@ impl Root {
         self.nav().focus() == FocusZone::View && self.nav().mode() == InputMode::Normal
     }
 
-    /// A key while the palette is open, as one input: its input takes the clipboard commands and
-    /// the caret keys first (`text_key`), then its Presenter resolves the key through the Dialog
-    /// keymap and its own `history_back`, running the Command it closes on through the root
+    /// A key while the palette is open, as one input, once its input has left it (the key route's
+    /// text field step): its Presenter resolves the key through the Dialog keymap and its own `history_back`, running the Command it closes on through the root
     /// Router, and a key neither binds types into the input. The palette takes every key, so a
     /// key it gives no meaning to goes no further.
     fn handle_palette_key(
@@ -123,9 +122,6 @@ impl Root {
         window_size: WindowSize,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        if let Some(taken) = self.shell_text_key(keystroke, window_size, cx) {
-            return taken;
-        }
         let chord = chord(keystroke).unwrap_or_default();
         let typed = typed_char(keystroke);
         let changed = self.send_with_router(window_size, cx, |presenter, router| {
@@ -147,29 +143,31 @@ impl Root {
         }
     }
 
-    /// A key for the Shell's own text field (the palette's input or `:new`'s File name), as a
-    /// Dialog's field takes it (`text_key`): `None` with no field open or for a key it leaves,
-    /// which goes on to the palette or explorer. Whether it changed anything otherwise.
-    fn shell_text_key(
-        &mut self,
+    /// The focused text field a key is offered to first, with the host its edits go to: an open
+    /// Dialog's focused field, otherwise the open palette's input or the `:new` explorer's File
+    /// name, otherwise the field the page's own mode edits. `None` when the host that would read
+    /// the key has no field focused, so the key goes on to that host as it would with none.
+    fn focused_text_field(
+        &self,
         keystroke: &Keystroke,
-        window_size: WindowSize,
-        cx: &mut Context<'_, Self>,
-    ) -> Option<bool> {
-        let field = self.presenter.text_field()?;
-        let command =
-            dialog_chord(keystroke).and_then(|chord| self.presenter.dialog_keymap().event(&chord));
-        // `text_key` reads the clipboard and sends its edits while the Shell is borrowed, so they
-        // are gathered and sent to the Shell's Presenter after.
-        let edits = RefCell::new(Vec::new());
-        let taken = text_key(
-            &|edit, _| edits.borrow_mut().push(edit),
-            &field,
-            command,
-            keystroke,
-            cx,
-        );
-        taken.then(|| self.shell_text_edits(edits.into_inner(), window_size, cx))
+        cx: &App,
+    ) -> Option<(TextHost, TextFieldView)> {
+        if let Some(dialog) = self.hosted_dialog() {
+            let field = dialog.text_field(cx)?;
+            return Some((TextHost::Dialog(dialog.clone()), field));
+        }
+        if self.nav().mode() == InputMode::Normal {
+            return None;
+        }
+        if self.presenter.palette_open() || self.presenter.explorer_open() {
+            return Some((TextHost::Shell, self.presenter.text_field()?));
+        }
+        // `escape` is the page's own, to close what its mode opened.
+        if keystroke.key == "escape" || !self.view_owns_mode() {
+            return None;
+        }
+        let field = self.active_page(cx)?.text_field(cx)?;
+        Some((TextHost::Page, field))
     }
 
     /// Edits to the Shell's own text field, from its keys or the mouse on its box, as one input.
@@ -204,9 +202,8 @@ impl Root {
         changed
     }
 
-    /// A key while the file explorer is open, as one input: in `:new` the File name takes the
-    /// clipboard commands and the caret keys first (`text_key`), then its Presenter resolves the
-    /// key through the Dialog keymap, `back` closing it, and in `:new` a key the keymap doesn't
+    /// A key while the file explorer is open, as one input, once `:new`'s File name has left it
+    /// (the key route's text field step): its Presenter resolves the key through the Dialog keymap, `back` closing it, and in `:new` a key the keymap doesn't
     /// bind types into the File name, select creating the file through the root Router, as Create
     /// does. `:open`'s explorer picks a file by mouse alone; `:data`'s walks folders by key and picks with submit,
     /// the root Router writing the Data folder. The explorer takes every key, so a key it gives no
@@ -217,9 +214,6 @@ impl Root {
         window_size: WindowSize,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        if let Some(taken) = self.shell_text_key(keystroke, window_size, cx) {
-            return taken;
-        }
         let chord = chord(keystroke).unwrap_or_default();
         let typed = typed_char(keystroke);
         self.send_with_router(window_size, cx, |presenter, router| {
@@ -232,7 +226,8 @@ impl Root {
         })
     }
 
-    /// A key while a module's Dialog is open, as one input: resolved through the Dialog keymap,
+    /// A key while a module's Dialog is open, as one input, once its focused field has left it (the
+    /// key route's text field step): resolved through the Dialog keymap,
     /// with `back` the host's own (an open select closes first, otherwise the Dialog's
     /// `back_event`, which closes it unless a staged Dialog steps back a stage), and any key the keymap doesn't bind typed into the focused field.
     fn handle_hosted_dialog_key(
@@ -243,39 +238,34 @@ impl Root {
     ) {
         let command =
             dialog_chord(keystroke).and_then(|chord| self.presenter.dialog_keymap().event(&chord));
-        input::send(cx, |cx| {
-            if let Some(field) = dialog.text_field(cx)
-                && text_key(
-                    &|edit, cx| dialog.edit(edit, cx),
-                    &field,
-                    command,
-                    keystroke,
-                    cx,
-                )
+        input::send(cx, |cx| match command {
+            Some(DialogCommand::Back) => {
+                if !dialog.close_open_select(cx) && dialog.back(cx) {
+                    self.close_dialog();
+                }
+            }
+            // The list step is a letter: a step only in a Dialog stepping a list, else typing.
+            Some(command)
+                if command.is_folder_step()
+                    || (command.is_list_step() && !dialog.steps_list(cx)) =>
             {
-                return;
+                dialog.typed(dialog_key(keystroke), cx);
             }
-            match command {
-                Some(DialogCommand::Back) => {
-                    if !dialog.close_open_select(cx) && dialog.back(cx) {
-                        self.close_dialog();
-                    }
-                }
-                // The list step is a letter: a step only in a Dialog stepping a list, else typing.
-                Some(command)
-                    if command.is_folder_step()
-                        || (command.is_list_step() && !dialog.steps_list(cx)) =>
-                {
-                    dialog.typed(dialog_key(keystroke), cx);
-                }
-                Some(command) if command.is_text_command() => {
-                    dialog.typed(dialog_key(keystroke), cx);
-                }
-                Some(command) => dialog.command(command, cx),
-                None => dialog.typed(dialog_key(keystroke), cx),
+            Some(command) if command.is_text_command() => {
+                dialog.typed(dialog_key(keystroke), cx);
             }
+            Some(command) => dialog.command(command, cx),
+            None => dialog.typed(dialog_key(keystroke), cx),
         });
     }
+}
+
+/// Where the focused text field's edits go: the module Dialog's Presenter, the Shell's own (the
+/// palette's input or `:new`'s File name) or the active page's.
+enum TextHost {
+    Dialog(DialogHandle),
+    Shell,
+    Page,
 }
 
 /// A key while a text field held on a `TextField` has focus (ADR-0063): the clipboard commands
@@ -284,8 +274,8 @@ impl Root {
 /// with no Presenter round trip, and a cut copies, then deletes. Copy and cut with nothing
 /// selected do nothing. A hidden field's view holds no text to copy, so a copy or cut of one
 /// sends the cut its field refuses, and the Presenter says why on the status line. Whether the
-/// field took the key; one it doesn't goes on as before. A Dialog's field and a page mode's take
-/// their keys the one way, each edit sent to its own host.
+/// field took the key; one it doesn't goes on along the key route. Every text field takes its keys
+/// here, from the key route's first step, each edit sent to its own host.
 fn text_key(
     send: &dyn Fn(TextEdit, &mut App),
     field: &TextFieldView,
@@ -402,6 +392,48 @@ struct Keys<'a, 'b> {
 }
 
 impl KeyRoute for Keys<'_, '_> {
+    /// The focused text field reads the key through the Dialog keymap, which names the clipboard's
+    /// keys, before its host does. Its edits are gathered while the field's host is read, then
+    /// sent to that host: a Dialog's as one input, the Shell's through its Presenter as one input,
+    /// and a page's through the page.
+    fn text_field(&mut self) -> Option<bool> {
+        let shell = &mut *self.shell;
+        let (host, field) = shell.focused_text_field(self.keystroke, self.cx)?;
+        let command = dialog_chord(self.keystroke)
+            .and_then(|chord| shell.presenter.dialog_keymap().event(&chord));
+        let edits = RefCell::new(Vec::new());
+        let taken = text_key(
+            &|edit, _| edits.borrow_mut().push(edit),
+            &field,
+            command,
+            self.keystroke,
+            self.cx,
+        );
+        if !taken {
+            return None;
+        }
+        let edits = edits.into_inner();
+        Some(match host {
+            TextHost::Dialog(dialog) => {
+                input::send(self.cx, |cx| {
+                    for edit in edits {
+                        dialog.edit(edit, cx);
+                    }
+                });
+                true
+            }
+            TextHost::Shell => shell.shell_text_edits(edits, self.window_size, self.cx),
+            TextHost::Page => {
+                if let Some(page) = shell.active_page(self.cx) {
+                    for edit in edits {
+                        page.text_edit(edit, self.cx);
+                    }
+                }
+                true
+            }
+        })
+    }
+
     /// A module's Dialog reads its keys through the Dialog keymap.
     fn dialog(&mut self) -> Option<bool> {
         let shell = &mut *self.shell;
@@ -436,25 +468,6 @@ impl KeyRoute for Keys<'_, '_> {
                 shell.close_popups_and_exit_mode();
             }
             return Some(true);
-        }
-        // A text field the page's mode edits on a `TextField` takes the clipboard commands and
-        // the caret keys first, as a Dialog's does; the Dialog keymap names the clipboard's keys.
-        if shell.view_owns_mode()
-            && let Some(page) = shell.active_page(self.cx)
-            && let Some(field) = page.text_field(self.cx)
-        {
-            let command = dialog_chord(self.keystroke)
-                .and_then(|chord| shell.presenter.dialog_keymap().event(&chord));
-            let keystroke = self.keystroke;
-            if text_key(
-                &|edit, cx| page.text_edit(edit, cx),
-                &field,
-                command,
-                keystroke,
-                self.cx,
-            ) {
-                return Some(true);
-            }
         }
         // What the View leaves in its own mode is swallowed, as is every key in a mode no View
         // entered: Command mode with neither the palette nor the explorer open has nothing to type

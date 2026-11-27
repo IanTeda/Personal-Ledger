@@ -15,6 +15,10 @@
 //!
 //! Every key takes one route, [`route_key`], offered to each step in turn until one takes it:
 //!
+//! 0. The focused text field, before its host reads the key: an open Dialog's, otherwise the open
+//!    palette's input or the `:new` explorer's File name, otherwise the field a page's mode edits.
+//!    It takes the clipboard commands, select all and the caret keys, sending each edit to its
+//!    host; any other key goes on to the steps below.
 //! 1. An open Dialog takes every key.
 //! 2. A mode the active View entered for something of its own: its Search, a filter popover, an
 //!    edit in place or Settings' page picker. The View reads the key through its `mode_key`, the
@@ -245,6 +249,9 @@ pub(crate) enum Offered {
 /// The steps a key is offered to, which the Shell implements over its own state. A step answers
 /// `Some(redraw)` once it takes the key and `None` to pass it on.
 pub(crate) trait KeyRoute {
+    /// Step 0: the focused text field takes the text keys before its host does.
+    fn text_field(&mut self) -> Option<bool>;
+
     /// Step 1: an open Dialog takes every key.
     fn dialog(&mut self) -> Option<bool>;
 
@@ -266,6 +273,9 @@ pub(crate) trait KeyRoute {
 /// Offers a key to each step of `route` in order, until one takes it. Returns whether the window
 /// needs redrawing.
 pub(crate) fn route_key(route: &mut impl KeyRoute) -> bool {
+    if let Some(redraw) = route.text_field() {
+        return redraw;
+    }
     if let Some(redraw) = route.dialog() {
         return redraw;
     }
@@ -314,6 +324,10 @@ mod tests {
     }
 
     impl KeyRoute for Steps {
+        fn text_field(&mut self) -> Option<bool> {
+            self.ask("text_field").then_some(true)
+        }
+
         fn dialog(&mut self) -> Option<bool> {
             self.ask("dialog").then_some(true)
         }
@@ -341,11 +355,18 @@ mod tests {
         }
     }
 
-    /// The route's five steps: dialog, mode, global, module and fall-back. There is no View step
-    /// after the module's: every View is a module (#1100).
+    /// The route's six steps: the focused text field, dialog, mode, global, module and fall-back.
+    /// There is no View step after the module's: every View is a module (#1100).
     #[test]
     fn each_step_is_asked_in_order_and_the_first_to_take_the_key_ends_it() {
-        let order = ["dialog", "mode", "global", "module", "fall_back"];
+        let order = [
+            "text_field",
+            "dialog",
+            "mode",
+            "global",
+            "module",
+            "fall_back",
+        ];
         for (index, taker) in order.into_iter().enumerate() {
             let mut steps = Steps::taken_by(taker);
             assert!(route_key(&mut steps), "{taker}");
@@ -362,8 +383,33 @@ mod tests {
 
         assert_eq!(
             steps.asked,
-            ["dialog", "mode", "global", "module", "fall_back"]
+            [
+                "text_field",
+                "dialog",
+                "mode",
+                "global",
+                "module",
+                "fall_back"
+            ]
         );
+    }
+
+    #[test]
+    fn a_key_the_focused_text_field_takes_never_reaches_the_dialog() {
+        let mut steps = Steps::taken_by("text_field");
+
+        assert!(route_key(&mut steps));
+
+        assert_eq!(steps.asked, ["text_field"]);
+    }
+
+    #[test]
+    fn a_key_the_focused_text_field_leaves_reaches_the_dialog() {
+        let mut steps = Steps::taken_by("dialog");
+
+        assert!(route_key(&mut steps));
+
+        assert_eq!(steps.asked, ["text_field", "dialog"]);
     }
 
     /// A door on a counting commit, draining into no Shell.
