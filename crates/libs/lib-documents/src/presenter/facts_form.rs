@@ -11,7 +11,7 @@ use lib_locale::format::{
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::text_field::{TextEdit, TextField, decimal_amount};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -123,7 +123,8 @@ impl FactsFormPresenter {
                     .total
                     .map(|total| total.0.abs().with_scale(2).to_string())
                     .unwrap_or_default(),
-            ),
+            )
+            .accepting_text(decimal_amount),
             focused: FactsField::Merchant,
             list: SelectList::default(),
             ports,
@@ -251,19 +252,10 @@ impl FactsFormPresenter {
     }
 }
 
-/// A typed total: digits with an optional decimal point, thousands commas and a leading currency
-/// symbol or sign tolerated. Only the size matters to matching, so the sign is dropped.
+/// A typed total, read as a plain decimal. The box's rule keeps the text to digits and one
+/// point, so only what the rule lets through, such as a lone `.`, can be unreadable here.
 pub fn parse_total(text: &str) -> Option<Money> {
-    let cleaned: String = text
-        .trim()
-        .trim_start_matches(['-', '+', '$'])
-        .chars()
-        .filter(|ch| *ch != ',')
-        .collect();
-    if cleaned.is_empty() || !cleaned.chars().all(|ch| ch.is_ascii_digit() || ch == '.') {
-        return None;
-    }
-    cleaned.parse::<Money>().ok()
+    text.trim().parse::<Money>().ok()
 }
 
 impl Presenter for FactsFormPresenter {
@@ -276,7 +268,7 @@ impl Presenter for FactsFormPresenter {
             FactsFormEvent::Input(input) => self.input(input, router),
             FactsFormEvent::Merchant(text) => self.merchant.set_text(text),
             FactsFormEvent::Date(text) => self.date.set_text(text),
-            FactsFormEvent::Total(text) => self.total.set_text(text),
+            FactsFormEvent::Total(text) => self.total.replace_text(&text),
             FactsFormEvent::Type(kind) => {
                 self.list.close();
                 self.focused = FactsField::Type;
@@ -444,16 +436,49 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_total_tolerates_symbols_commas_and_a_sign() {
+    fn a_typed_total_is_a_plain_decimal() {
         let cents = |text: &str| parse_total(text).map(|money| money.0.abs().with_scale(2));
-        let expected = Some(BigDecimal::new(21_240.into(), 2));
-        assert_eq!(cents("212.40"), expected);
-        assert_eq!(cents("$212.40"), expected);
-        assert_eq!(cents("-212.40"), expected);
-        assert_eq!(cents("1,212.40"), Some(BigDecimal::new(121_240.into(), 2)));
-        assert_eq!(parse_total("twelve"), None);
+        assert_eq!(cents("212.40"), Some(BigDecimal::new(21_240.into(), 2)));
+        assert_eq!(cents(" 12 "), Some(BigDecimal::new(1_200.into(), 2)));
+        assert_eq!(parse_total("."), None);
         assert_eq!(parse_total(""), None);
+        assert_eq!(parse_total("$212.40"), None);
+        assert_eq!(parse_total("1,212.40"), None);
         assert_eq!(parse_total("1.2.3"), None);
+    }
+
+    #[test]
+    fn the_total_takes_the_shared_decimal_rule() {
+        let (mut presenter, _, mut router, _) = facts();
+        presenter.handle(FactsFormEvent::Focus(FactsField::Total), &mut router);
+        let total = |presenter: &FactsFormPresenter| presenter.view_model().total.text;
+        let paste = |presenter: &mut FactsFormPresenter,
+                     router: &mut RecordingDocumentsRouter,
+                     text: &str| {
+            presenter.handle(
+                FactsFormEvent::Input(DialogInput::Text(TextEdit::SelectAll)),
+                router,
+            );
+            presenter.handle(
+                FactsFormEvent::Input(DialogInput::Text(TextEdit::Paste(text.into()))),
+                router,
+            );
+        };
+        paste(&mut presenter, &mut router, "$1,234.50");
+        assert_eq!(total(&presenter), "1234.50");
+        paste(&mut presenter, &mut router, "-12.00");
+        assert_eq!(total(&presenter), "12.00");
+
+        for typed in ['a', '.'] {
+            presenter.handle(
+                FactsFormEvent::Input(DialogInput::Text(TextEdit::Insert(typed))),
+                &mut router,
+            );
+        }
+        assert_eq!(total(&presenter), "12.00");
+
+        presenter.handle(FactsFormEvent::Total("$1,2a3.4.5".into()), &mut router);
+        assert_eq!(total(&presenter), "123.45");
     }
 
     #[test]
@@ -470,7 +495,7 @@ mod tests {
     #[test]
     fn an_unreadable_total_says_why_and_refuses() {
         let (mut presenter, _, mut router, _) = facts();
-        presenter.handle(FactsFormEvent::Total("abc".to_string()), &mut router);
+        presenter.handle(FactsFormEvent::Total(".".to_string()), &mut router);
         let view = presenter.view_model();
         assert_eq!(
             view.total_error.as_deref(),
@@ -652,7 +677,7 @@ mod tests {
         assert!(!router.take().is_empty());
 
         let (mut presenter, _, mut router, _) = facts();
-        presenter.handle(FactsFormEvent::Total("abc".to_string()), &mut router);
+        presenter.handle(FactsFormEvent::Total(".".to_string()), &mut router);
         input(&mut presenter, &mut router, DialogInput::Select);
         input(&mut presenter, &mut router, DialogInput::Submit);
         assert!(router.take().is_empty(), "an invalid form never confirms");

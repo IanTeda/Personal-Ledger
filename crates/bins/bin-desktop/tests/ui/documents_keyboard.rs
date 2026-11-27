@@ -1016,7 +1016,8 @@ fn e_in_the_inbox_edits_the_extracted_facts_and_refuses_a_bad_total(app: &mut Te
     // Merchant, then Date, then Total.
     ui.press("tab");
     ui.press("tab");
-    type_text(&mut ui, "abc");
+    ui.press("ctrl-a");
+    type_text(&mut ui, ".");
     assert!(!ui.dialog_value("error").unwrap_or_default().is_empty());
     ui.press("enter");
     assert_eq!(
@@ -1025,9 +1026,8 @@ fn e_in_the_inbox_edits_the_extracted_facts_and_refuses_a_bad_total(app: &mut Te
         "a bad total is refused"
     );
 
-    for _ in 0..3 {
-        ui.press("backspace");
-    }
+    ui.press("backspace");
+    type_text(&mut ui, "212.40");
     ui.press("enter");
     let page = ui.documents();
     assert_eq!(page.dialog, None);

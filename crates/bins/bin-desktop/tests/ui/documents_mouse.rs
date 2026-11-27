@@ -434,7 +434,8 @@ fn the_facts_dialogs_save_is_disabled_by_a_bad_total(app: &mut TestAppContext) {
     assert_eq!(ui.documents().dialog, Some("facts"));
 
     ui.click("facts-total");
-    type_text(&mut ui, "abc");
+    ui.press("ctrl-a");
+    type_text(&mut ui, ".");
     ui.click("facts-confirm");
     assert_eq!(
         ui.documents().dialog,
@@ -442,7 +443,8 @@ fn the_facts_dialogs_save_is_disabled_by_a_bad_total(app: &mut TestAppContext) {
         "a bad total is refused"
     );
 
-    ui.press("backspace backspace backspace");
+    ui.press("backspace");
+    type_text(&mut ui, "212.40");
     ui.click("facts-confirm");
     assert_eq!(ui.documents().dialog, None);
 }
