@@ -271,25 +271,6 @@ enum TextKey {
     Taken(Option<TextEdit>),
 }
 
-impl TextHost<'_> {
-    /// Sends one edit to a host that isn't the Shell as that host's own input, and whether to
-    /// redraw. The Shell's goes through `Root::shell_text_edits`, which the page's borrow of
-    /// `Root` rules out here.
-    fn send(self, edit: TextEdit, cx: &mut App) -> bool {
-        match self {
-            TextHost::Dialog(dialog) => {
-                input::send(cx, |cx| dialog.edit(edit, cx));
-                true
-            }
-            TextHost::Page(page) => {
-                page.text_edit(edit, cx);
-                true
-            }
-            TextHost::Shell => unreachable!("the Shell's edits go through shell_text_edits"),
-        }
-    }
-}
-
 /// A key while a text field held on a `TextField` has focus (ADR-0063): the clipboard commands
 /// and select all, then the fixed caret keys, each before the key could type. The bin alone
 /// touches the clipboard: a paste sends the clipboard's text, a copy writes the selected text
@@ -334,10 +315,12 @@ fn text_key(
         Some(command) if !(command.is_folder_step() || command.is_list_step()) => {
             return TextKey::Passed;
         }
-        _ => match caret_edit(keystroke) {
-            Some(edit) => Some(edit),
-            None => return TextKey::Passed,
-        },
+        _ => {
+            let Some(edit) = caret_edit(keystroke) else {
+                return TextKey::Passed;
+            };
+            Some(edit)
+        }
     };
     TextKey::Taken(edit)
 }
@@ -424,8 +407,15 @@ impl KeyRoute for Keys<'_, '_> {
             // Taken with nothing to send: it goes no further, and nothing commits or redraws.
             TextKey::Taken(None) => Some(false),
             TextKey::Taken(Some(edit)) => Some(match host {
+                TextHost::Dialog(dialog) => {
+                    input::send(self.cx, |cx| dialog.edit(edit, cx));
+                    true
+                }
                 TextHost::Shell => shell.shell_text_edits(vec![edit], self.window_size, self.cx),
-                other => other.send(edit, self.cx),
+                TextHost::Page(page) => {
+                    page.text_edit(edit, self.cx);
+                    true
+                }
             }),
         }
     }
