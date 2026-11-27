@@ -25,7 +25,7 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
+use lib_viper::text_field::{TextField, decimal_amount};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView, count,
 };
@@ -364,14 +364,9 @@ impl DialogPresenter for CategoryFormPresenter {
     }
 }
 
-/// A Monthly budget's characters: digits and the decimal point.
-fn budget_char(ch: char) -> bool {
-    ch.is_numeric() || ch == '.'
-}
-
 /// The Monthly budget box holding `text`, taking only an amount's characters, typed or pasted.
 fn budget_field(text: impl Into<String>) -> TextField {
-    TextField::single_line(text).accepting(budget_char)
+    TextField::single_line(text).accepting_text(decimal_amount)
 }
 
 impl CategoryFormPresenter {
@@ -458,11 +453,10 @@ impl CategoryFormPresenter {
         self.refusal = None;
     }
 
-    /// Keeps only an amount's characters, while the Monthly budget can be typed into.
+    /// Puts the text through the amount rule, while the Monthly budget can be typed into.
     fn set_budget(&mut self, text: &str) {
         if self.lock.is_none() {
-            self.budget
-                .set_text(text.chars().filter(|c| budget_char(*c)).collect::<String>());
+            self.budget.replace_text(text);
         }
     }
 
@@ -953,6 +947,33 @@ mod tests {
             send(&mut form, vec![CategoryFormEvent::Cancel]),
             [RouterCall::CloseDialog(None)]
         );
+    }
+
+    #[test]
+    fn the_monthly_budget_takes_the_shared_decimal_rule() {
+        use lib_viper::text_field::TextEdit;
+
+        let (_, shared) = sample();
+        let budget = ports(InMemoryCategoryBudget::default());
+        let mut form =
+            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        for _ in 0..3 {
+            press(&mut form, &[DialogInput::NextField]);
+        }
+        press(
+            &mut form,
+            &[DialogInput::Text(TextEdit::Paste("1.2.3".into()))],
+        );
+        assert_eq!(form.view_model().budget.field.text, "1.23");
+
+        press(
+            &mut form,
+            &[DialogInput::Text(TextEdit::Paste("\u{663}".into()))],
+        );
+        assert_eq!(form.view_model().budget.field.text, "1.23");
+
+        send(&mut form, vec![CategoryFormEvent::Budget("1.2.3x".into())]);
+        assert_eq!(form.view_model().budget.field.text, "1.23");
     }
 
     #[test]
