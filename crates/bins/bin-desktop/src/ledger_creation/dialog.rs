@@ -15,7 +15,7 @@ use lib_viper::view::{SelectList, SelectView, TextFieldView};
 
 use crate::dialog::{self, OnClick};
 use crate::form::dialog_fields::{
-    StepperClicks, label, optional_label, stepper_field, text_field, two_up,
+    editable_stepper_field, editable_text_field, label, optional_label, two_up,
 };
 use crate::form::select_field::{self, SelectFieldProps};
 use crate::form::viper::{chosen_label, drawn, labels};
@@ -103,6 +103,21 @@ impl DialogView for CreateLedgerPresenter {
     /// The stage showing and, while the Ledger name is refused, why.
     fn hints(view: &CreateLedgerViewModel) -> Vec<Hint> {
         view.hints.clone()
+    }
+
+    /// The focused text field: Code, Name, Precision, Ledger name or Owner, each held on a
+    /// `TextField`.
+    fn text_field(view: &CreateLedgerViewModel) -> Option<TextFieldView> {
+        [
+            &view.code,
+            &view.name,
+            &view.precision,
+            &view.ledger_name,
+            &view.owner,
+        ]
+        .into_iter()
+        .find(|field| field.focused)
+        .cloned()
     }
 }
 
@@ -219,13 +234,11 @@ fn text(
     actions: &Clicks,
     cx: &App,
 ) -> AnyElement {
-    text_field(
+    editable_text_field(
         id,
         field_label,
-        &field.text,
-        &field.placeholder,
-        field.focused,
-        actions.send(CreateLedgerEvent::Focus(to)),
+        field,
+        actions.text_edits(Some(CreateLedgerEvent::Focus(to))),
         cx,
     )
 }
@@ -314,18 +327,13 @@ fn base_unit_body(
                     actions,
                     cx,
                 ),
-                stepper_field(
+                editable_stepper_field(
                     "create-ledger-precision",
                     label(view.precision.label.clone()),
-                    &view.precision.text,
-                    &view.precision.placeholder,
-                    view.precision.focused,
-                    StepperClicks {
-                        on_click: actions.send(CreateLedgerEvent::Focus(LedgerField::Precision)),
-                        on_up: actions.send(CreateLedgerEvent::StepPrecision(PrecisionStep::Up)),
-                        on_down: actions
-                            .send(CreateLedgerEvent::StepPrecision(PrecisionStep::Down)),
-                    },
+                    &view.precision,
+                    actions.text_edits(Some(CreateLedgerEvent::Focus(LedgerField::Precision))),
+                    actions.send(CreateLedgerEvent::StepPrecision(PrecisionStep::Up)),
+                    actions.send(CreateLedgerEvent::StepPrecision(PrecisionStep::Down)),
                     cx,
                 ),
             ]))

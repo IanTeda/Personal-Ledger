@@ -1006,3 +1006,27 @@ fn tab_cycles_within_the_ledger_stage(app: &mut TestAppContext) {
     );
     assert_eq!(ui.dialog_value("stage").as_deref(), Some("Ledger"));
 }
+
+#[gpui::test]
+fn a_paste_into_the_create_ledger_dialog_upper_cases_the_code_and_keeps_digits_in_the_precision(
+    app: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let mut ui = creating_teda(app, &dir);
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("vas".to_string()));
+    ui.press("ctrl-a ctrl-v");
+    assert_eq!(ui.dialog_value("code").as_deref(), Some("VAS"));
+
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("12a".to_string()));
+    ui.press("shift-tab ctrl-a ctrl-v");
+    assert_eq!(ui.dialog_value("field").as_deref(), Some("Precision"));
+    assert_eq!(ui.dialog_value("precision").as_deref(), Some("12"));
+
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string("Family".to_string()));
+    ui.press("enter ctrl-a ctrl-v");
+    assert_eq!(ui.dialog_value("stage").as_deref(), Some("Ledger"));
+    assert_eq!(ui.dialog_value("ledger_name").as_deref(), Some("Family"));
+}

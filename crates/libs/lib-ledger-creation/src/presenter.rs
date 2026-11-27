@@ -15,9 +15,11 @@ use lib_core::{FinancialYearStart, LedgerName, Owner, UnitId};
 use lib_locale::Currency;
 use lib_locale::Label as _;
 use lib_units::interactor::AddUnit;
+use lib_units::presenter::upper_case;
 use lib_units::{Precision, PrecisionStep, PriceLink, UnitKind};
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{
     Choice, DialogFrame, DialogHint, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -167,14 +169,15 @@ pub struct CreateLedgerPresenter {
     personal: String,
     stage: LedgerStage,
     /// The Ledger name as typed, prefilled once from the file, which is fixed for the Dialog's life.
-    ledger_name: String,
-    owner: String,
+    ledger_name: TextField,
+    owner: TextField,
     financial_year_start: FinancialYearStart,
     id: UnitId,
-    code: String,
-    name: String,
+    code: TextField,
+    name: TextField,
     kind: UnitKind,
-    precision: String,
+    /// The Precision as typed, so a half-typed one shows as it is: digits only.
+    precision: TextField,
     /// Whether a person has typed a Precision, which stops it following Type.
     precision_typed: bool,
     focused: LedgerField,
@@ -200,16 +203,19 @@ impl CreateLedgerPresenter {
             path,
             personal,
             stage: LedgerStage::default(),
-            ledger_name: ledger_name.as_str().to_string(),
-            owner: owner
-                .map(|owner| owner.as_str().to_string())
-                .unwrap_or_default(),
+            ledger_name: TextField::single_line(ledger_name.as_str()),
+            owner: TextField::single_line(
+                owner
+                    .map(|owner| owner.as_str().to_string())
+                    .unwrap_or_default(),
+            ),
             financial_year_start,
             id: base.id,
-            code: base.code,
-            name: base.name,
+            code: TextField::single_line(base.code),
+            name: TextField::single_line(base.name),
             kind: base.kind,
-            precision: base.precision.to_string(),
+            precision: TextField::single_line(base.precision.to_string())
+                .accepting(|ch| ch.is_ascii_digit()),
             precision_typed: false,
             focused: LedgerField::default(),
             list: SelectList::default(),
@@ -244,25 +250,21 @@ impl CreateLedgerPresenter {
             DialogInput::SelectNext if self.focused == LedgerField::Precision => {
                 self.step_precision(PrecisionStep::Down);
             }
-            DialogInput::Char(ch) => {
+            input => {
+                let Some(edit) = input.text_edit() else {
+                    return;
+                };
                 // A Unit's code is upper case, so the Code field shows what will be saved.
-                let upper = self.focused == LedgerField::Code;
+                let edit = if self.focused == LedgerField::Code {
+                    upper_case(edit)
+                } else {
+                    edit
+                };
                 if let Some(text) = self.text_mut() {
-                    if upper {
-                        text.extend(ch.to_uppercase());
-                    } else {
-                        text.push(ch);
-                    }
+                    text.edit(edit);
                 }
                 self.typed();
             }
-            DialogInput::Backspace => {
-                if let Some(text) = self.text_mut() {
-                    text.pop();
-                }
-                self.typed();
-            }
-            _ => {}
         }
     }
 
@@ -286,7 +288,7 @@ impl CreateLedgerPresenter {
         }
     }
 
-    fn text_mut(&mut self) -> Option<&mut String> {
+    fn text_mut(&mut self) -> Option<&mut TextField> {
         match self.focused {
             LedgerField::Code => Some(&mut self.code),
             LedgerField::Name => Some(&mut self.name),
@@ -306,23 +308,24 @@ impl CreateLedgerPresenter {
     /// Steps the Precision a place, from the Type's when what is typed is no number. A stepped
     /// Precision is a chosen one, so it stops following Type, as a typed one does.
     fn step_precision(&mut self, step: PrecisionStep) {
-        self.precision =
-            Precision::step(&self.precision, step, Precision::of_kind(self.kind)).to_string();
+        let stepped = Precision::step(self.precision.text(), step, Precision::of_kind(self.kind));
+        self.precision.set_text(stepped.to_string());
         self.precision_typed = true;
     }
 
     fn pick_kind(&mut self, kind: UnitKind) {
         self.kind = kind;
         if !self.precision_typed {
-            self.precision = Precision::of_kind(kind).to_string();
+            self.precision
+                .set_text(Precision::of_kind(kind).to_string());
         }
     }
 
     /// Code, Name and a Precision in range are required, as Add unit requires them.
     fn base_unit_is_valid(&self) -> bool {
-        !self.code.trim().is_empty()
-            && !self.name.trim().is_empty()
-            && Precision::parse(&self.precision).is_some()
+        !self.code.text().trim().is_empty()
+            && !self.name.text().trim().is_empty()
+            && Precision::parse(self.precision.text()).is_some()
     }
 
     /// Whether the showing stage would confirm: Next on Base unit, Create on Ledger.
@@ -330,14 +333,14 @@ impl CreateLedgerPresenter {
         match self.stage {
             LedgerStage::BaseUnit => self.base_unit_is_valid(),
             LedgerStage::Ledger => {
-                self.base_unit_is_valid() && LedgerName::new(&self.ledger_name).is_ok()
+                self.base_unit_is_valid() && LedgerName::new(self.ledger_name.text()).is_ok()
             }
         }
     }
 
     /// Why the typed Ledger name can't be created with, `None` while it can.
     fn ledger_name_error(&self) -> Option<String> {
-        LedgerName::new(&self.ledger_name)
+        LedgerName::new(self.ledger_name.text())
             .err()
             .map(lib_locale::format::ledger_name_error_message)
     }
@@ -368,8 +371,8 @@ impl CreateLedgerPresenter {
 
     fn create(&mut self, router: &mut dyn DialogRouter<LedgerCreated>) {
         let (Some(precision), Ok(name)) = (
-            Precision::parse(&self.precision),
-            LedgerName::new(&self.ledger_name),
+            Precision::parse(self.precision.text()),
+            LedgerName::new(self.ledger_name.text()),
         ) else {
             return;
         };
@@ -377,15 +380,15 @@ impl CreateLedgerPresenter {
             path: self.path.clone(),
             base_unit: AddUnit {
                 id: self.id,
-                code: self.code.clone(),
-                name: self.name.clone(),
+                code: self.code.text().to_string(),
+                name: self.name.text().to_string(),
                 kind: self.kind,
                 precision,
                 link: PriceLink::manual(self.id),
             },
             personal: self.personal.clone(),
             name,
-            owner: Owner::new(&self.owner),
+            owner: Owner::new(self.owner.text()),
             financial_year_start: self.financial_year_start,
         }
         .run(&mut *self.creation.borrow_mut(), router);
@@ -423,10 +426,10 @@ impl Presenter for CreateLedgerPresenter {
     fn handle(&mut self, event: CreateLedgerEvent, router: &mut Self::Router<'_>) {
         match event {
             CreateLedgerEvent::Input(input) => self.input(input, router),
-            CreateLedgerEvent::Code(text) => self.code = text.to_uppercase(),
-            CreateLedgerEvent::Name(text) => self.name = text,
+            CreateLedgerEvent::Code(text) => self.code.set_text(text.to_uppercase()),
+            CreateLedgerEvent::Name(text) => self.name.set_text(text),
             CreateLedgerEvent::Precision(text) => {
-                self.precision = text;
+                self.precision.set_text(text);
                 self.precision_typed = true;
             }
             CreateLedgerEvent::StepPrecision(step) => {
@@ -434,8 +437,8 @@ impl Presenter for CreateLedgerPresenter {
                 self.focused = LedgerField::Precision;
                 self.step_precision(step);
             }
-            CreateLedgerEvent::LedgerName(text) => self.ledger_name = text,
-            CreateLedgerEvent::Owner(text) => self.owner = text,
+            CreateLedgerEvent::LedgerName(text) => self.ledger_name.set_text(text),
+            CreateLedgerEvent::Owner(text) => self.owner.set_text(text),
             CreateLedgerEvent::Kind(kind) => {
                 self.list.close();
                 self.pick_kind(kind);
@@ -470,8 +473,8 @@ impl Presenter for CreateLedgerPresenter {
     }
 
     fn view_model(&self) -> CreateLedgerViewModel {
-        let text = |label: String, text: &str, placeholder: String, field| {
-            TextFieldView::new(label, text.to_string(), placeholder, self.focused == field)
+        let text = |label: String, text: &TextField, placeholder: String, field| {
+            text.view(label, placeholder, self.focused == field)
         };
         let total = LedgerStage::ALL.len().to_string();
         let ledger_name_error = self.ledger_name_error();
@@ -612,6 +615,7 @@ mod tests {
 
     use super::*;
     use crate::fake::InMemoryLedgerCreation;
+    use lib_viper::text_field::TextEdit;
 
     #[derive(Default)]
     struct Router {
@@ -1104,5 +1108,56 @@ mod tests {
             dialog.router.closed.is_empty(),
             "the current step cancels nothing"
         );
+    }
+
+    #[test]
+    fn a_paste_upper_cases_the_code_and_the_precision_refuses_non_digits() {
+        let mut dialog = Dialog::new(Currency::Aud);
+        let text = |edit| DialogInput::Text(edit);
+        dialog.press([
+            text(TextEdit::SelectAll),
+            text(TextEdit::Paste("vas.ax".into())),
+            text(TextEdit::Left { extend: true }),
+            text(TextEdit::Left { extend: true }),
+            text(TextEdit::Paste("us".into())),
+            DialogInput::PreviousField,
+            text(TextEdit::SelectAll),
+            text(TextEdit::Paste("12a".into())),
+            text(TextEdit::Insert('x')),
+        ]);
+
+        let view = dialog.presenter.view_model();
+        assert_eq!(view.code.text, "VAS.US", "pasted upper case, AX replaced");
+        assert_eq!(view.code.caret, 6);
+        assert_eq!(view.precision.text, "12");
+    }
+
+    #[test]
+    fn a_paste_and_a_selection_replace_reach_the_name_ledger_name_and_owner() {
+        let mut dialog = Dialog::new(Currency::Aud);
+        let text = |edit| DialogInput::Text(edit);
+        dialog.press([
+            DialogInput::NextField,
+            DialogInput::NextField,
+            text(TextEdit::Paste(" Dollar".into())),
+            text(TextEdit::WordLeft { extend: true }),
+            text(TextEdit::Insert('D')),
+        ]);
+        assert!(dialog.presenter.view_model().name.text.ends_with(" D"));
+
+        dialog.press([DialogInput::NextField, DialogInput::NextField]);
+        dialog.press([DialogInput::Submit]);
+        dialog.press([
+            text(TextEdit::SelectAll),
+            text(TextEdit::Paste("Family".into())),
+            DialogInput::NextField,
+            text(TextEdit::Paste("Ian Teda".into())),
+            text(TextEdit::WordLeft { extend: true }),
+            text(TextEdit::Paste("T".into())),
+        ]);
+        let view = dialog.presenter.view_model();
+        assert_eq!(view.ledger_name.text, "Family");
+        assert_eq!(view.owner.text, "Ian T");
+        assert_eq!(view.owner.caret, 5);
     }
 }
