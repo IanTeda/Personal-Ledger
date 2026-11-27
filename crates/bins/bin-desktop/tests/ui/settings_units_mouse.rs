@@ -1029,23 +1029,13 @@ fn key_point(ui: &mut Harness<'_>, index: usize) -> gpui::Point<gpui::Pixels> {
     ui.text_point("price-source-api-key", &drawn, index)
 }
 
-/// A left press at `position` with `modifiers`, reporting `click_count`, then its release.
-fn press_at(
-    ui: &mut Harness<'_>,
-    position: gpui::Point<gpui::Pixels>,
-    modifiers: gpui::Modifiers,
-    click_count: usize,
-) {
-    ui.mouse_press(position, gpui::MouseButton::Left, modifiers, click_count);
-}
-
 #[gpui::test]
 fn a_click_in_the_key_box_places_the_caret_there(app: &mut TestAppContext) {
     let mut ui = coingecko_key_typed(app, "d e m o");
     assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("4"));
 
     let at = key_point(&mut ui, 2);
-    press_at(&mut ui, at, gpui::Modifiers::none(), 1);
+    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 1);
     assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("2"));
     assert_eq!(ui.dialog_value("api_key_selection").as_deref(), Some(""));
 }
@@ -1059,7 +1049,7 @@ fn a_click_on_the_unfocused_key_box_focuses_it_with_the_caret_at_the_click(
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Name"));
 
     let at = key_point(&mut ui, 1);
-    press_at(&mut ui, at, gpui::Modifiers::none(), 1);
+    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 1);
     assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
     assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("1"));
 }
@@ -1105,9 +1095,9 @@ fn a_drag_past_the_key_boxs_edges_selects_to_the_end_and_the_start(app: &mut Tes
 fn a_shift_click_in_the_key_box_extends_the_selection(app: &mut TestAppContext) {
     let mut ui = coingecko_key_typed(app, "d e m o");
     let at = key_point(&mut ui, 1);
-    press_at(&mut ui, at, gpui::Modifiers::none(), 1);
+    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 1);
     let to = key_point(&mut ui, 3);
-    press_at(&mut ui, to, gpui::Modifiers::shift(), 1);
+    ui.mouse_press(to, gpui::MouseButton::Left, gpui::Modifiers::shift(), 1);
     assert_eq!(
         ui.dialog_value("api_key_selection").as_deref(),
         Some("1..3")
@@ -1118,8 +1108,8 @@ fn a_shift_click_in_the_key_box_extends_the_selection(app: &mut TestAppContext) 
 fn a_double_click_selects_a_word_of_a_shown_key_and_all_of_a_hidden_one(app: &mut TestAppContext) {
     let mut ui = coingecko_key_shown(app, "a b space c d");
     let at = key_point(&mut ui, 4);
-    press_at(&mut ui, at, gpui::Modifiers::none(), 1);
-    press_at(&mut ui, at, gpui::Modifiers::none(), 2);
+    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 1);
+    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 2);
     assert_eq!(
         ui.dialog_value("api_key_selection").as_deref(),
         Some("3..5")
@@ -1129,8 +1119,8 @@ fn a_double_click_selects_a_word_of_a_shown_key_and_all_of_a_hidden_one(app: &mu
     ui.click("price-source-api-key");
     assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("false"));
     let at = key_point(&mut ui, 4);
-    press_at(&mut ui, at, gpui::Modifiers::none(), 1);
-    press_at(&mut ui, at, gpui::Modifiers::none(), 2);
+    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 1);
+    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 2);
     assert_eq!(
         ui.dialog_value("api_key_selection").as_deref(),
         Some("0..5"),
@@ -1143,7 +1133,12 @@ fn a_triple_click_in_the_key_box_selects_all_of_it(app: &mut TestAppContext) {
     let mut ui = coingecko_key_shown(app, "a b space c d");
     let at = key_point(&mut ui, 1);
     for click_count in 1..=3 {
-        press_at(&mut ui, at, gpui::Modifiers::none(), click_count);
+        ui.mouse_press(
+            at,
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+            click_count,
+        );
     }
     assert_eq!(
         ui.dialog_value("api_key_selection").as_deref(),

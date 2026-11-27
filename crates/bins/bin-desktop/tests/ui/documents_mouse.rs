@@ -507,17 +507,15 @@ fn import_pasted(ui: &mut Harness<'_>, paths: &str) {
 /// box: where a click puts the caret there. The x is the line shaped at the box's 12.5px size, so
 /// it follows the window's text system rather than a hard-coded width.
 fn paths_point(ui: &mut Harness<'_>, line: usize, index: usize) -> gpui::Point<gpui::Pixels> {
-    let row = ui.bounds(&format!("documents-import-paths-line-{line}"));
     let paths = ui.dialog_value("paths").unwrap_or_default();
     let text = paths.split('\n').nth(line).unwrap_or_default().to_string();
-    let x = ui.cx.update(|window, _| {
-        let run = window.text_style().to_run(text.len());
-        window
-            .text_system()
-            .shape_line(text.into(), gpui::px(12.5), &[run], None)
-            .x_for_index(index)
-    });
-    gpui::point(row.origin.x + x + gpui::px(1.0), row.center().y)
+    ui.text_point_styled(
+        &format!("documents-import-paths-line-{line}"),
+        &text,
+        index,
+        gpui::px(12.5),
+        |_| {},
+    )
 }
 
 #[gpui::test]
@@ -556,26 +554,14 @@ fn a_drag_across_the_paths_selects_from_line_to_line(app: &mut TestAppContext) {
 /// text's row: where a click puts the caret at `index`. The x is the query shaped at the box's
 /// 12.5px size, so it follows the window's text system rather than a hard-coded width.
 fn search_point(ui: &mut Harness<'_>, index: usize) -> gpui::Point<gpui::Pixels> {
-    let text = ui.bounds("documents-search-text");
     let query = ui.documents().query;
-    let x = ui.cx.update(|window, _| {
-        let run = window.text_style().to_run(query.len());
-        window
-            .text_system()
-            .shape_line(query.clone().into(), gpui::px(12.5), &[run], None)
-            .x_for_index(index)
-    });
-    gpui::point(text.origin.x + x + gpui::px(1.0), text.center().y)
-}
-
-/// A left press at `position` and its release.
-fn press_at(ui: &mut Harness<'_>, position: gpui::Point<gpui::Pixels>) {
-    let none = gpui::Modifiers::none();
-    ui.cx
-        .simulate_mouse_down(position, gpui::MouseButton::Left, none);
-    ui.cx
-        .simulate_mouse_up(position, gpui::MouseButton::Left, none);
-    ui.cx.run_until_parked();
+    ui.text_point_styled(
+        "documents-search-text",
+        &query,
+        index,
+        gpui::px(12.5),
+        |_| {},
+    )
 }
 
 #[gpui::test]
@@ -588,7 +574,7 @@ fn a_click_in_the_search_box_opens_the_search_and_places_the_caret(app: &mut Tes
     assert_eq!(ui.documents().query_caret, 4);
 
     let at = search_point(&mut ui, 2);
-    press_at(&mut ui, at);
+    ui.press_at(at);
     let placed = ui.documents();
     assert_eq!(placed.query_caret, 2);
     assert_eq!(placed.query_selection, None);

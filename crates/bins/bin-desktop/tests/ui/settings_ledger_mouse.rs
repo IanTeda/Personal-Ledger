@@ -200,19 +200,14 @@ fn a_click_in_the_field_being_edited_places_the_caret(app: &mut TestAppContext) 
     ui.click("settings-ledger-name");
     assert!(ledger(&mut ui).editing);
 
-    let bounds = ui.bounds("settings-ledger-name-text");
-    let x = ui.cx.update(|window, _| {
-        let run = window.text_style().to_run("Sample Ledger".len());
-        window
-            .text_system()
-            .shape_line("Sample Ledger".into(), gpui::px(13.0), &[run], None)
-            .x_for_index(6)
-    });
-    let at = gpui::point(bounds.origin.x + x + gpui::px(1.0), bounds.center().y);
-    let none = gpui::Modifiers::none();
-    ui.cx.simulate_mouse_down(at, gpui::MouseButton::Left, none);
-    ui.cx.simulate_mouse_up(at, gpui::MouseButton::Left, none);
-    ui.cx.run_until_parked();
+    let at = ui.text_point_styled(
+        "settings-ledger-name-text",
+        "Sample Ledger",
+        6,
+        gpui::px(13.0),
+        |_| {},
+    );
+    ui.press_at(at);
 
     assert!(
         ledger(&mut ui).editing,

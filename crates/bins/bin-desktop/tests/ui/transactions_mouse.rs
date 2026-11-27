@@ -341,24 +341,7 @@ fn caret_point(
     size: f32,
     index: usize,
 ) -> gpui::Point<gpui::Pixels> {
-    let bounds = ui.bounds(selector);
-    let x = ui.cx.update(|window, _| {
-        let run = window.text_style().to_run(text.len());
-        window
-            .text_system()
-            .shape_line(text.to_string().into(), px(size), &[run], None)
-            .x_for_index(index)
-    });
-    point(bounds.origin.x + x + px(1.0), bounds.center().y)
-}
-
-fn press_at(ui: &mut Harness<'_>, position: gpui::Point<gpui::Pixels>) {
-    let none = gpui::Modifiers::none();
-    ui.cx
-        .simulate_mouse_down(position, gpui::MouseButton::Left, none);
-    ui.cx
-        .simulate_mouse_up(position, gpui::MouseButton::Left, none);
-    ui.cx.run_until_parked();
+    ui.text_point_styled(selector, text, index, px(size), |_| {})
 }
 
 #[gpui::test]
@@ -368,7 +351,7 @@ fn a_click_in_the_search_box_places_the_caret_and_a_drag_selects(app: &mut TestA
     ui.press("k u r a");
 
     let at = caret_point(&mut ui, "transactions-search-text", "kura", 12.0, 2);
-    press_at(&mut ui, at);
+    ui.press_at(at);
     let placed = ui.transactions();
     assert_eq!(placed.search_caret, 2);
     assert_eq!(placed.search_selection, None);
@@ -401,7 +384,7 @@ fn a_click_in_a_popover_text_box_focuses_it_and_places_the_caret(app: &mut TestA
     ui.click("filter-payee");
     assert_eq!(ui.transactions().filter_focus.as_deref(), Some("Payee"));
     let at = caret_point(&mut ui, "filter-payee-text", "kura", 13.0, 2);
-    press_at(&mut ui, at);
+    ui.press_at(at);
     ui.press("z");
     assert_eq!(ui.transactions().filter_text.as_deref(), Some("kuzra"));
 }

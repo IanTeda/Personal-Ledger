@@ -427,22 +427,12 @@ fn a_click_in_an_open_plan_cell_places_the_caret(app: &mut TestAppContext) {
     ui.press("9 0 0");
     assert_eq!(ui.budgets().plan_caret, 3);
 
-    let text = ui.bounds("budgets-plan-edit-text");
     let draft = ui.budgets().plan_edit.expect("the cell is open");
-    let x = ui.cx.update(|window, _| {
-        let style = window.text_style();
-        let size = style.font_size.to_pixels(window.rem_size());
-        let run = style.to_run(draft.len());
-        window
-            .text_system()
-            .shape_line(draft.clone().into(), size, &[run], None)
-            .x_for_index(1)
-    });
-    let at = gpui::point(text.origin.x + x + gpui::px(1.0), text.center().y);
-    let none = gpui::Modifiers::none();
-    ui.cx.simulate_mouse_down(at, gpui::MouseButton::Left, none);
-    ui.cx.simulate_mouse_up(at, gpui::MouseButton::Left, none);
-    ui.cx.run_until_parked();
+    let size = ui
+        .cx
+        .update(|window, _| window.text_style().font_size.to_pixels(window.rem_size()));
+    let at = ui.text_point_styled("budgets-plan-edit-text", &draft, 1, size, |_| {});
+    ui.press_at(at);
 
     let placed = ui.budgets();
     assert_eq!(placed.plan_caret, 1);

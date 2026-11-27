@@ -73,22 +73,20 @@ fn a_module_command_runs_from_a_palette_opened_by_click(app: &mut TestAppContext
 /// text's row: where a click puts the caret at `index`. The x is the input shaped as the row draws
 /// it, extra-bold at 15px, so it follows the window's text system rather than a hard-coded width.
 fn input_point(ui: &mut Harness<'_>, index: usize) -> gpui::Point<gpui::Pixels> {
-    let text = ui.bounds("palette-input-text");
     let input = ui
         .read(|s| s.palette_snapshot())
         .map(|palette| palette.input)
         .unwrap_or_default();
-    let x = ui.cx.update(|window, _| {
-        let mut style = window.text_style();
-        style.font_family = bin_desktop::theme::type_scale::FONT_FAMILY.into();
-        style.font_weight = gpui::FontWeight::EXTRA_BOLD;
-        let run = style.to_run(input.len());
-        window
-            .text_system()
-            .shape_line(input.clone().into(), gpui::px(15.0), &[run], None)
-            .x_for_index(index)
-    });
-    gpui::point(text.origin.x + x + gpui::px(1.0), text.center().y)
+    ui.text_point_styled(
+        "palette-input-text",
+        &input,
+        index,
+        gpui::px(15.0),
+        |style| {
+            style.font_family = bin_desktop::theme::type_scale::FONT_FAMILY.into();
+            style.font_weight = gpui::FontWeight::EXTRA_BOLD;
+        },
+    )
 }
 
 #[gpui::test]

@@ -666,16 +666,32 @@ impl<'a> Harness<'a> {
     /// 13px text box tagged `id`, on its text's row: where a click puts the caret at `index`. The
     /// x is the text shaped by the window's text system, so no width is hard-coded.
     pub fn text_point(&mut self, id: &str, drawn: &str, index: usize) -> Point<Pixels> {
-        let text = self.bounds(&format!("{id}-text"));
+        self.text_point_styled(&format!("{id}-text"), drawn, index, gpui::px(13.0), |_| {})
+    }
+
+    /// `text_point` for text drawn in another style: `selector` is the drawn text element's full
+    /// debug selector, `size` its font size, and `style` adjusts the window's text style (family,
+    /// weight) before the text is shaped.
+    pub fn text_point_styled(
+        &mut self,
+        selector: &str,
+        drawn: &str,
+        index: usize,
+        size: Pixels,
+        style: impl FnOnce(&mut gpui::TextStyle),
+    ) -> Point<Pixels> {
+        let text = self.bounds(selector);
         let offset = drawn
             .char_indices()
             .nth(index)
             .map_or(drawn.len(), |(at, _)| at);
         let x = self.cx.update(|window, _| {
-            let run = window.text_style().to_run(drawn.len());
+            let mut text_style = window.text_style();
+            style(&mut text_style);
+            let run = text_style.to_run(drawn.len());
             window
                 .text_system()
-                .shape_line(drawn.to_string().into(), gpui::px(13.0), &[run], None)
+                .shape_line(drawn.to_string().into(), size, &[run], None)
                 .x_for_index(offset)
         });
         gpui::point(text.origin.x + x + gpui::px(1.0), text.center().y)

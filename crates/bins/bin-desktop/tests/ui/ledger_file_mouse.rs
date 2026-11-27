@@ -743,18 +743,14 @@ fn clicking_the_ledger_fields_creates_with_them(app: &mut TestAppContext) {
 fn file_name_point(ui: &mut Harness<'_>, index: usize) -> gpui::Point<gpui::Pixels> {
     use bin_desktop::theme::type_scale;
 
-    let text = ui.bounds("explorer-file-name-input-text");
     let name = file_name(ui).text;
-    let x = ui.cx.update(|window, _| {
-        let mut style = window.text_style();
-        style.font_family = type_scale::FONT_FAMILY.into();
-        let run = style.to_run(name.len());
-        window
-            .text_system()
-            .shape_line(name.clone().into(), type_scale::BODY, &[run], None)
-            .x_for_index(index)
-    });
-    gpui::point(text.origin.x + x + gpui::px(1.0), text.center().y)
+    ui.text_point_styled(
+        "explorer-file-name-input-text",
+        &name,
+        index,
+        type_scale::BODY,
+        |style| style.font_family = type_scale::FONT_FAMILY.into(),
+    )
 }
 
 /// `:new`'s File name as drawn, with its caret and selection.
