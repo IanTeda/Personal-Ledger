@@ -346,7 +346,7 @@ impl Deleting {
             }
             // The code is upper case, so the confirmation types and pastes as it reads.
             input => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     self.confirm.edit(upper_case(edit));
                 }
             }
@@ -837,11 +837,11 @@ mod tests {
         input(
             &mut dialog,
             &[
-                DialogInput::Char(' '),
-                DialogInput::Backspace,
-                DialogInput::Char('b'),
-                DialogInput::Char('t'),
-                DialogInput::Char('c'),
+                DialogInput::Text(TextEdit::Insert(' ')),
+                DialogInput::Text(TextEdit::Backspace),
+                DialogInput::Text(TextEdit::Insert('b')),
+                DialogInput::Text(TextEdit::Insert('t')),
+                DialogInput::Text(TextEdit::Insert('c')),
             ],
         );
         let view = dialog.view();

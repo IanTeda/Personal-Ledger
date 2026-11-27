@@ -122,6 +122,7 @@ mod tests {
 
     use super::*;
     use crate::fake::InMemoryApiKeys;
+    use lib_viper::text_field::TextEdit;
 
     #[derive(Default)]
     struct Recording {
@@ -184,7 +185,10 @@ mod tests {
         let (mut presenter, keys) = presenter();
         let mut router = Recording::default();
 
-        for input in [DialogInput::Char('x'), DialogInput::NextField] {
+        for input in [
+            DialogInput::Text(TextEdit::Insert('x')),
+            DialogInput::NextField,
+        ] {
             presenter.handle(RemoveApiKeysEvent::Input(input), &mut router);
         }
 

@@ -122,6 +122,7 @@ mod tests {
     use super::*;
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::protocols::InventoryRepository as _;
+    use lib_viper::text_field::TextEdit;
 
     #[test]
     fn it_names_the_area_its_location_and_items_and_closes_changing_nothing() {
@@ -137,7 +138,10 @@ mod tests {
         assert_eq!(view.frame.title, "Can't remove area");
         assert_eq!(view.frame.submit, "Close");
         assert!(view.body.contains("Storage unit") && view.body.contains("18 items"));
-        notice.handle(AreaBlockedEvent::Input(DialogInput::Char('x')), &mut router);
+        notice.handle(
+            AreaBlockedEvent::Input(DialogInput::Text(TextEdit::Insert('x'))),
+            &mut router,
+        );
         notice.handle(AreaBlockedEvent::Input(DialogInput::NextField), &mut router);
         assert_eq!(router.take(), [], "only select and submit close it");
         notice.handle(AreaBlockedEvent::Confirm, &mut router);

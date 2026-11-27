@@ -11,7 +11,7 @@ use lib_locale::format::format_date;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{Hint, TextFieldView};
 
 use super::{method_label, money};
@@ -145,15 +145,13 @@ impl SwitcherPresenter {
             DialogInput::SelectNext => SwitcherEvent::Down,
             DialogInput::SelectPrevious => SwitcherEvent::Up,
             DialogInput::Select | DialogInput::Submit => SwitcherEvent::Choose,
-            input if self.searching && input.text_edit().is_some() => {
-                if let Some(edit) = input.text_edit() {
-                    self.query.edit(edit);
-                    self.selected = 0;
-                }
+            DialogInput::Text(edit) if self.searching => {
+                self.query.edit(edit);
+                self.selected = 0;
                 return;
             }
-            DialogInput::Char('/') => SwitcherEvent::Search,
-            DialogInput::Char('n') => SwitcherEvent::New,
+            DialogInput::Text(TextEdit::Insert('/')) => SwitcherEvent::Search,
+            DialogInput::Text(TextEdit::Insert('n')) => SwitcherEvent::New,
             _ => return,
         };
         self.handle(event, router);
@@ -368,7 +366,11 @@ mod tests {
         let (mut switcher, mut router) = switcher();
         let all = switcher.view_model().rows.len();
 
-        input(&mut switcher, &mut router, DialogInput::Char('z'));
+        input(
+            &mut switcher,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('z')),
+        );
         assert_eq!(
             switcher.view_model().rows.len(),
             all,
@@ -377,7 +379,11 @@ mod tests {
 
         switcher.handle(SwitcherEvent::Search, &mut router);
         for c in "pers".chars() {
-            input(&mut switcher, &mut router, DialogInput::Char(c));
+            input(
+                &mut switcher,
+                &mut router,
+                DialogInput::Text(TextEdit::Insert(c)),
+            );
         }
         let view = switcher.view_model();
         assert!(view.searching);
@@ -389,7 +395,11 @@ mod tests {
         );
 
         for c in "qqq".chars() {
-            input(&mut switcher, &mut router, DialogInput::Char(c));
+            input(
+                &mut switcher,
+                &mut router,
+                DialogInput::Text(TextEdit::Insert(c)),
+            );
         }
         assert_eq!(
             switcher.view_model().none.as_deref(),
@@ -448,26 +458,46 @@ mod tests {
     #[test]
     fn slash_hands_the_keys_to_the_search_and_n_opens_a_new_budget_otherwise() {
         let (mut switcher, mut router) = switcher();
-        input(&mut switcher, &mut router, DialogInput::Char('/'));
+        input(
+            &mut switcher,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('/')),
+        );
         assert!(switcher.searching());
         assert!(
             !switcher.steps_list(),
             "the list step types into the search"
         );
-        input(&mut switcher, &mut router, DialogInput::Char('n'));
-        input(&mut switcher, &mut router, DialogInput::Char('j'));
+        input(
+            &mut switcher,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('n')),
+        );
+        input(
+            &mut switcher,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('j')),
+        );
         assert_eq!(
             switcher.view_model().search.text,
             "nj",
             "the search takes the letters"
         );
-        input(&mut switcher, &mut router, DialogInput::Backspace);
+        input(
+            &mut switcher,
+            &mut router,
+            DialogInput::Text(TextEdit::Backspace),
+        );
         assert_eq!(switcher.view_model().search.text, "n");
         assert!(router.routed.is_empty());
 
         switcher.handle(SwitcherEvent::LeaveSearch, &mut router);
         assert!(switcher.steps_list());
-        input(&mut switcher, &mut router, DialogInput::Char('n'));
+        input(
+            &mut switcher,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('n')),
+        );
         assert_eq!(
             router.routed,
             [Routed::Closed(Some(BudgetsOutcome::NewBudget))]
@@ -479,8 +509,16 @@ mod tests {
         let (mut switcher, mut router) = switcher();
         let before = switcher.view_model();
 
-        input(&mut switcher, &mut router, DialogInput::Char('x'));
-        input(&mut switcher, &mut router, DialogInput::Backspace);
+        input(
+            &mut switcher,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('x')),
+        );
+        input(
+            &mut switcher,
+            &mut router,
+            DialogInput::Text(TextEdit::Backspace),
+        );
         input(&mut switcher, &mut router, DialogInput::NextField);
 
         assert_eq!(switcher.view_model(), before);

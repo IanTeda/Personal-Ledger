@@ -292,11 +292,9 @@ impl LimitFormPresenter {
                     self.pick_starting(month);
                 }
             }
-            (input, LimitField::Amount) => {
-                if let Some(edit) = input.text_edit() {
-                    self.edit_amount(edit);
-                    self.error = None;
-                }
+            (DialogInput::Text(edit), LimitField::Amount) => {
+                self.edit_amount(edit);
+                self.error = None;
             }
             _ => {}
         }
@@ -994,7 +992,9 @@ mod tests {
 
     fn type_into(form: &mut Form, text: &str) {
         for ch in text.chars() {
-            form.send(LimitFormEvent::Input(DialogInput::Char(ch)));
+            form.send(LimitFormEvent::Input(DialogInput::Text(TextEdit::Insert(
+                ch,
+            ))));
         }
     }
 
@@ -1005,7 +1005,9 @@ mod tests {
 
         type_into(&mut form, "1a2.3.4-");
         assert_eq!(form.view().amount.text, "12.34");
-        form.send(LimitFormEvent::Input(DialogInput::Backspace));
+        form.send(LimitFormEvent::Input(DialogInput::Text(
+            TextEdit::Backspace,
+        )));
         assert_eq!(form.view().amount.text, "12.3");
     }
 
@@ -1032,7 +1034,9 @@ mod tests {
         form.send(LimitFormEvent::Focus(LimitField::Starting));
         let chosen = form.view().starting.chosen;
 
-        form.send(LimitFormEvent::Input(DialogInput::Char(' ')));
+        form.send(LimitFormEvent::Input(DialogInput::Text(TextEdit::Insert(
+            ' ',
+        ))));
         assert!(form.view().list.is_open());
         form.send(LimitFormEvent::Input(DialogInput::SelectNext));
         assert_eq!(
@@ -1054,7 +1058,9 @@ mod tests {
     fn select_on_a_closed_field_confirms_a_valid_form_and_submit_confirms_from_a_list() {
         let mut form = Form::edit();
         form.send(LimitFormEvent::Focus(LimitField::Starting));
-        form.send(LimitFormEvent::Input(DialogInput::Char(' ')));
+        form.send(LimitFormEvent::Input(DialogInput::Text(TextEdit::Insert(
+            ' ',
+        ))));
         form.send(LimitFormEvent::Input(DialogInput::Submit));
         assert!(
             form.router.routed.contains(&Routed::Closed(None)),

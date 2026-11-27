@@ -97,6 +97,7 @@ mod tests {
     use super::super::test_support::locale;
     use super::*;
     use crate::fake::{RecordingRouter, RouterCall};
+    use lib_viper::text_field::TextEdit;
 
     #[test]
     fn the_notice_says_why_and_confirm_or_cancel_only_close_it() {
@@ -110,7 +111,7 @@ mod tests {
         assert!(view.frame.can_confirm);
         assert!(view.text.starts_with("Other is the default type"));
         presenter.handle(
-            DefaultNoticeEvent::Input(DialogInput::Char('x')),
+            DefaultNoticeEvent::Input(DialogInput::Text(TextEdit::Insert('x'))),
             &mut router,
         );
         presenter.handle(

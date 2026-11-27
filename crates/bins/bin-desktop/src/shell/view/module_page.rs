@@ -520,7 +520,7 @@ impl<P: PageView> ModulePage<P> {
     /// nothing, so is never offered.
     pub fn leftover_key(&mut self, keystroke: &Keystroke, cx: &mut Context<'_, Self>) -> bool {
         let event = match text_keys(keystroke).as_slice() {
-            [TextKey::Char(ch)] => self.presenter.starts_typing(*ch),
+            [TextKey::Text(TextEdit::Insert(ch))] => self.presenter.starts_typing(*ch),
             _ => None,
         };
         self.take(event, cx)
@@ -635,7 +635,7 @@ fn view_mode(mode: PageMode) -> ViewMode {
 fn text_keys(keystroke: &Keystroke) -> Vec<TextKey> {
     let shift = keystroke.modifiers.shift;
     match keystroke.key.as_str() {
-        "backspace" => vec![TextKey::Backspace],
+        "backspace" => vec![TextKey::Text(TextEdit::Backspace)],
         "enter" => vec![TextKey::Enter { shift }],
         "tab" => vec![TextKey::Tab { shift }],
         _ if keystroke.modifiers.control
@@ -648,7 +648,11 @@ fn text_keys(keystroke: &Keystroke) -> Vec<TextKey> {
         _ => keystroke
             .key_char
             .as_deref()
-            .map(|text| text.chars().map(TextKey::Char).collect())
+            .map(|text| {
+                text.chars()
+                    .map(|c| TextKey::Text(TextEdit::Insert(c)))
+                    .collect()
+            })
             .unwrap_or_default(),
     }
 }

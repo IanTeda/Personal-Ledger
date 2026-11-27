@@ -306,14 +306,10 @@ impl TagFormPresenter {
                     self.step_pick(input == DialogInput::Right);
                 }
             }
-            DialogInput::Char(' ') if self.focused == TagField::Active => {
+            DialogInput::Text(TextEdit::Insert(' ')) if self.focused == TagField::Active => {
                 self.is_active = !self.is_active;
             }
-            DialogInput::Char(_) | DialogInput::Backspace | DialogInput::Text(_) => {
-                if let Some(edit) = input.text_edit() {
-                    self.edit_text(edit);
-                }
-            }
+            DialogInput::Text(edit) => self.edit_text(edit),
         }
     }
 
@@ -512,7 +508,7 @@ mod tests {
 
     fn type_text(form: &mut TagFormPresenter, text: &str) {
         for ch in text.chars() {
-            input(form, &[DialogInput::Char(ch)]);
+            input(form, &[DialogInput::Text(TextEdit::Insert(ch))]);
         }
     }
 
@@ -625,7 +621,13 @@ mod tests {
         let mut form = TagFormPresenter::add(shared, DialogKeys::default());
 
         type_text(&mut form, "holidxx");
-        input(&mut form, &[DialogInput::Backspace, DialogInput::Backspace]);
+        input(
+            &mut form,
+            &[
+                DialogInput::Text(TextEdit::Backspace),
+                DialogInput::Text(TextEdit::Backspace),
+            ],
+        );
         type_text(&mut form, "ay");
         assert_eq!(form.view_model().name.text, "holiday");
         input(&mut form, &[DialogInput::NextField, DialogInput::NextField]);
@@ -688,7 +690,7 @@ mod tests {
 
         type_text(&mut form, "x");
         assert!(form.view_model().active.is_some_and(|a| a.checked));
-        input(&mut form, &[DialogInput::Char(' ')]);
+        input(&mut form, &[DialogInput::Text(TextEdit::Insert(' '))]);
         assert!(form.view_model().active.is_some_and(|a| !a.checked));
         assert_eq!(form.view_model().name.text, "shared");
     }

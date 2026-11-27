@@ -246,7 +246,7 @@ impl LinkPickerPresenter {
                 }
             }
             input => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     let before = self.query.text().to_owned();
                     self.query.edit(edit);
                     if self.query.text() != before {
@@ -676,6 +676,7 @@ mod tests {
     use super::super::test_support::{dialog_ports, world};
     use super::*;
     use crate::fake::{DocumentsCall, InMemoryFiles, RecordingDocumentsRouter};
+    use lib_viper::text_field::TextEdit;
 
     /// A Filed Document with a Payee, a Bill Plan and an Item Link.
     const POLICY: &str = "aami-car-policy.pdf";
@@ -916,10 +917,16 @@ mod tests {
     fn typing_goes_to_the_query_and_backspace_takes_a_character_back() {
         let mut picker = picker(Purpose::Link, POLICY);
         for ch in "telx".chars() {
-            picker.send(LinkPickerEvent::Input(DialogInput::Char(ch)));
+            picker.send(LinkPickerEvent::Input(DialogInput::Text(TextEdit::Insert(
+                ch,
+            ))));
         }
-        picker.send(LinkPickerEvent::Input(DialogInput::Backspace));
-        picker.send(LinkPickerEvent::Input(DialogInput::Char('\n')));
+        picker.send(LinkPickerEvent::Input(DialogInput::Text(
+            TextEdit::Backspace,
+        )));
+        picker.send(LinkPickerEvent::Input(DialogInput::Text(TextEdit::Insert(
+            '\n',
+        ))));
         assert_eq!(picker.presenter.view_model().query.text, "tel");
         assert_eq!(picker.presenter.view_model().selected, 0);
     }

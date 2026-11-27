@@ -122,6 +122,7 @@ mod tests {
     use super::*;
     use crate::fake::InMemoryTracingLog;
     use crate::log::LogLevel;
+    use lib_viper::text_field::TextEdit;
 
     #[derive(Default)]
     struct Recording {
@@ -183,9 +184,9 @@ mod tests {
         let mut router = Recording::default();
 
         for input in [
-            DialogInput::Char('x'),
+            DialogInput::Text(TextEdit::Insert('x')),
             DialogInput::NextField,
-            DialogInput::Backspace,
+            DialogInput::Text(TextEdit::Backspace),
         ] {
             presenter.handle(ClearLogsEvent::Input(input), &mut router);
         }

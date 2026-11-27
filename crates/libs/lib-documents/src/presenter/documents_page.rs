@@ -1287,11 +1287,13 @@ impl PagePresenter for DocumentsPagePresenter {
             return None;
         }
         match key {
-            TextKey::Char(ch) if !ch.is_control() => Some(DocumentsPageEvent::SearchType(ch)),
-            TextKey::Backspace => Some(DocumentsPageEvent::SearchBackspace),
+            TextKey::Text(TextEdit::Insert(ch)) if !ch.is_control() => {
+                Some(DocumentsPageEvent::SearchType(ch))
+            }
+            TextKey::Text(TextEdit::Backspace) => Some(DocumentsPageEvent::SearchBackspace),
             TextKey::Enter { .. } => Some(DocumentsPageEvent::KeepSearch),
+            TextKey::Text(TextEdit::Insert(_)) | TextKey::Tab { .. } => None,
             TextKey::Text(edit) => Some(DocumentsPageEvent::SearchEdit(edit)),
-            TextKey::Char(_) | TextKey::Tab { .. } => None,
         }
     }
 
@@ -1424,7 +1426,7 @@ mod tests {
         assert_eq!(PagePresenter::mode(&page.presenter), Some(PageMode::Search));
         assert_eq!(page.presenter.keymap().event("j"), None, "j types");
         assert_eq!(
-            page.presenter.typed(TextKey::Char('j')),
+            page.presenter.typed(TextKey::Text(TextEdit::Insert('j'))),
             Some(DocumentsPageEvent::SearchType('j'))
         );
         assert_eq!(
@@ -1433,7 +1435,10 @@ mod tests {
         );
         page.send(DocumentsPageEvent::KeepSearch);
         assert_eq!(PagePresenter::mode(&page.presenter), None);
-        assert_eq!(page.presenter.typed(TextKey::Char('j')), None);
+        assert_eq!(
+            page.presenter.typed(TextKey::Text(TextEdit::Insert('j'))),
+            None
+        );
     }
 
     impl Page {

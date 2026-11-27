@@ -336,7 +336,7 @@ impl LocationFormPresenter {
                 }
             }
             input => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     self.edit_name(edit);
                 }
             }
@@ -546,7 +546,7 @@ mod tests {
 
         fn type_keys(&mut self, text: &str) {
             for ch in text.chars() {
-                self.press(DialogInput::Char(ch));
+                self.press(DialogInput::Text(TextEdit::Insert(ch)));
             }
         }
 
@@ -566,11 +566,11 @@ mod tests {
         let mut form = Form::add();
 
         form.type_keys("Bacx");
-        form.press(DialogInput::Backspace);
+        form.press(DialogInput::Text(TextEdit::Backspace));
         form.type_keys("h");
         form.press(DialogInput::NextField);
         form.type_keys("zz");
-        form.press(DialogInput::Backspace);
+        form.press(DialogInput::Text(TextEdit::Backspace));
 
         let view = form.view();
         assert_eq!(view.name.text, "Bach");
@@ -583,7 +583,7 @@ mod tests {
         form.type_keys("Beach house");
         form.press(DialogInput::NextField);
 
-        form.press(DialogInput::Char(' '));
+        form.press(DialogInput::Text(TextEdit::Insert(' ')));
         assert!(form.view().unit_list.is_open());
         form.press(DialogInput::SelectNext);
         assert_eq!(form.press(DialogInput::Select), [], "commits the highlight");

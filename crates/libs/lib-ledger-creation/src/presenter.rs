@@ -251,7 +251,7 @@ impl CreateLedgerPresenter {
                 self.step_precision(PrecisionStep::Down);
             }
             input => {
-                let Some(edit) = input.text_edit() else {
+                let DialogInput::Text(edit) = input else {
                     return;
                 };
                 // A Unit's code is upper case, so the Code field shows what will be saved.
@@ -857,7 +857,10 @@ mod tests {
     #[test]
     fn typing_edits_the_focused_field_and_tab_wraps() {
         let mut dialog = Dialog::new(Currency::Aud);
-        dialog.press([DialogInput::Backspace, DialogInput::Char('x')]);
+        dialog.press([
+            DialogInput::Text(TextEdit::Backspace),
+            DialogInput::Text(TextEdit::Insert('x')),
+        ]);
         assert_eq!(
             dialog.presenter.view_model().code.text,
             "AUX",
@@ -979,12 +982,16 @@ mod tests {
     fn create_writes_the_typed_name_owner_and_month() {
         let mut dialog = on_ledger();
         dialog.press([
-            DialogInput::Backspace,
-            DialogInput::Backspace,
-            DialogInput::Char('x'),
+            DialogInput::Text(TextEdit::Backspace),
+            DialogInput::Text(TextEdit::Backspace),
+            DialogInput::Text(TextEdit::Insert('x')),
         ]);
         dialog.press([DialogInput::NextField]);
-        dialog.press("  Ian ".chars().map(DialogInput::Char));
+        dialog.press(
+            "  Ian "
+                .chars()
+                .map(|c| DialogInput::Text(TextEdit::Insert(c))),
+        );
         dialog.send([CreateLedgerEvent::Month(FinancialYearStart::JULY)]);
 
         dialog.press([DialogInput::Submit]);

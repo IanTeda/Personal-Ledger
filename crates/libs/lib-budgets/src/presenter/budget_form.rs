@@ -17,7 +17,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -340,7 +340,7 @@ impl BudgetFormPresenter {
                     self.set_unit(unit);
                 }
             }
-            (DialogInput::Char(' '), BudgetField::Accounts) => {
+            (DialogInput::Text(TextEdit::Insert(' ')), BudgetField::Accounts) => {
                 self.handle(BudgetFormEvent::ToggleCursorAccount, router);
             }
             (DialogInput::Left, BudgetField::Accounts | BudgetField::StartFrom) => {
@@ -349,11 +349,9 @@ impl BudgetFormPresenter {
             (DialogInput::Right, BudgetField::Accounts | BudgetField::StartFrom) => {
                 self.step(true);
             }
-            (input, BudgetField::Name) => {
-                if let Some(edit) = input.text_edit() {
-                    self.name.edit(edit);
-                    self.error = None;
-                }
+            (DialogInput::Text(edit), BudgetField::Name) => {
+                self.name.edit(edit);
+                self.error = None;
             }
             _ => {}
         }
@@ -970,7 +968,9 @@ mod tests {
 
     fn type_into(form: &mut Form, text: &str) {
         for ch in text.chars() {
-            form.send(BudgetFormEvent::Input(DialogInput::Char(ch)));
+            form.send(BudgetFormEvent::Input(DialogInput::Text(TextEdit::Insert(
+                ch,
+            ))));
         }
     }
 
@@ -978,13 +978,17 @@ mod tests {
     fn typing_edits_the_name_and_the_other_fields_swallow_it() {
         let mut form = Form::new();
         type_into(&mut form, "Trip");
-        form.send(BudgetFormEvent::Input(DialogInput::Backspace));
+        form.send(BudgetFormEvent::Input(DialogInput::Text(
+            TextEdit::Backspace,
+        )));
         assert_eq!(form.view().name.text, "Tri");
 
         form.send(BudgetFormEvent::Input(DialogInput::NextField));
         assert_eq!(form.view().focused, BudgetField::Unit);
         type_into(&mut form, "zz");
-        form.send(BudgetFormEvent::Input(DialogInput::Backspace));
+        form.send(BudgetFormEvent::Input(DialogInput::Text(
+            TextEdit::Backspace,
+        )));
         assert_eq!(form.view().name.text, "Tri");
         form.send(BudgetFormEvent::Input(DialogInput::PreviousField));
         assert_eq!(form.view().focused, BudgetField::Name);
@@ -1017,7 +1021,9 @@ mod tests {
         let units = form.view().unit.options.clone();
         let chosen = form.view().unit.chosen;
 
-        form.send(BudgetFormEvent::Input(DialogInput::Char(' ')));
+        form.send(BudgetFormEvent::Input(DialogInput::Text(TextEdit::Insert(
+            ' ',
+        ))));
         assert!(form.view().unit_list.is_open());
         if units.len() > 1 {
             form.send(BudgetFormEvent::Input(DialogInput::SelectNext));
@@ -1040,7 +1046,9 @@ mod tests {
         let mut form = Form::new();
         form.send(BudgetFormEvent::Focus(BudgetField::Unit));
         let chosen = form.view().unit.chosen;
-        form.send(BudgetFormEvent::Input(DialogInput::Char(' ')));
+        form.send(BudgetFormEvent::Input(DialogInput::Text(TextEdit::Insert(
+            ' ',
+        ))));
         form.send(BudgetFormEvent::CloseList);
         assert!(!form.view().unit_list.is_open());
         assert_eq!(form.view().unit.chosen, chosen);
@@ -1057,7 +1065,9 @@ mod tests {
         let mut form = Form::new();
         form.send(BudgetFormEvent::Focus(BudgetField::Accounts));
         let before = form.view().accounts[0].selected;
-        form.send(BudgetFormEvent::Input(DialogInput::Char(' ')));
+        form.send(BudgetFormEvent::Input(DialogInput::Text(TextEdit::Insert(
+            ' ',
+        ))));
         assert_eq!(form.view().accounts[0].selected, !before);
         form.send(BudgetFormEvent::Input(DialogInput::Right));
         assert!(

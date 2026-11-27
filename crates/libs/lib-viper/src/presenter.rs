@@ -120,9 +120,6 @@ pub trait PagePresenter: Presenter<Event: Clone> {
 /// reads, or an edit to the focused text field. A Client turns its own keystrokes into these.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TextKey {
-    /// A printable character, typed without Ctrl.
-    Char(char),
-    Backspace,
     Enter {
         shift: bool,
     },
@@ -275,7 +272,7 @@ mod tests {
 
         fn handle(&mut self, event: DialogEvent, router: &mut Self::Router<'_>) {
             match event {
-                DialogEvent::Input(DialogInput::Char(ch)) => self.text.push(ch),
+                DialogEvent::Input(DialogInput::Text(TextEdit::Insert(ch))) => self.text.push(ch),
                 DialogEvent::Input(DialogInput::Submit) | DialogEvent::Confirm => {
                     if self.can_confirm() {
                         router.close(Some("saved"));
@@ -432,7 +429,7 @@ mod tests {
         confirm(&mut dialog, &mut Borrowing { log: &mut log });
         assert!(log.is_empty(), "an empty form doesn't confirm");
         dialog.handle(
-            ToyDialog::input_event(DialogInput::Char('x')),
+            ToyDialog::input_event(DialogInput::Text(TextEdit::Insert('x'))),
             &mut Borrowing { log: &mut log },
         );
         confirm(&mut dialog, &mut Borrowing { log: &mut log });
@@ -447,7 +444,7 @@ mod tests {
         let page = page();
 
         assert_eq!(page.mode(), None);
-        assert_eq!(page.typed(TextKey::Char('x')), None);
+        assert_eq!(page.typed(TextKey::Text(TextEdit::Insert('x'))), None);
         assert_eq!(page.typed(TextKey::Enter { shift: false }), None);
     }
 

@@ -10,6 +10,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextEdit;
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView};
 
 use super::{dialog_error_text, month_label};
@@ -130,7 +131,7 @@ impl StopPresenter {
             DialogInput::Select
             | DialogInput::SelectNext
             | DialogInput::SelectPrevious
-            | DialogInput::Char(' ') => {
+            | DialogInput::Text(TextEdit::Insert(' ')) => {
                 let options = self.choices();
                 if let SelectMove::Chose(month) = self.list.input(input, &options, Some(&self.from))
                 {
@@ -441,7 +442,11 @@ mod tests {
         input(&mut presenter, &mut router, DialogInput::SelectPrevious);
         assert_eq!(presenter.view_model().from.chosen, Some(current()));
 
-        input(&mut presenter, &mut router, DialogInput::Char(' '));
+        input(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert(' ')),
+        );
         assert_eq!(presenter.view_model().from_list.highlight(), Some(0));
         input(&mut presenter, &mut router, DialogInput::SelectNext);
         assert_eq!(
@@ -462,7 +467,11 @@ mod tests {
     fn select_on_a_closed_list_and_submit_confirm_and_close_list_leaves_the_month() {
         let mut presenter = stop(GROCERIES, current()).expect("groceries is budgeted");
         let mut router = RecordingRouter::default();
-        input(&mut presenter, &mut router, DialogInput::Char(' '));
+        input(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert(' ')),
+        );
         input(&mut presenter, &mut router, DialogInput::SelectNext);
         presenter.handle(StopEvent::CloseList, &mut router);
         assert!(!presenter.view_model().from_list.is_open());
@@ -482,8 +491,16 @@ mod tests {
     fn typing_does_nothing_and_a_click_toggles_the_list() {
         let mut presenter = stop(GROCERIES, current()).expect("groceries is budgeted");
         let mut router = RecordingRouter::default();
-        input(&mut presenter, &mut router, DialogInput::Char('x'));
-        input(&mut presenter, &mut router, DialogInput::Backspace);
+        input(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('x')),
+        );
+        input(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Backspace),
+        );
         assert!(router.routed.is_empty());
 
         presenter.handle(StopEvent::ToggleList, &mut router);

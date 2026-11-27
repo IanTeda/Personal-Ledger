@@ -11,7 +11,7 @@ use lib_locale::format::{
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -138,7 +138,7 @@ impl FactsFormPresenter {
             (DialogInput::Submit, _) => self.confirm(router),
             (
                 DialogInput::Select
-                | DialogInput::Char(' ')
+                | DialogInput::Text(TextEdit::Insert(' '))
                 | DialogInput::SelectNext
                 | DialogInput::SelectPrevious,
                 FactsField::Type,
@@ -152,7 +152,9 @@ impl FactsFormPresenter {
             }
             (DialogInput::Select, _) => self.confirm(router),
             (input, field) => {
-                if let (Some(edit), Some(text)) = (input.text_edit(), self.text_mut(field)) {
+                if let DialogInput::Text(edit) = input
+                    && let Some(text) = self.text_mut(field)
+                {
                     text.edit(edit);
                 }
             }
@@ -497,20 +499,40 @@ mod tests {
     #[test]
     fn typing_edits_the_focused_text_field_and_the_type_select_swallows_it() {
         let (mut presenter, _, mut router, _) = facts();
-        input(&mut presenter, &mut router, DialogInput::Backspace);
-        input(&mut presenter, &mut router, DialogInput::Char('!'));
+        input(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Backspace),
+        );
+        input(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('!')),
+        );
         assert_eq!(presenter.view_model().merchant.text, "Woolworths Metr!");
 
         input(&mut presenter, &mut router, DialogInput::NextField);
         input(&mut presenter, &mut router, DialogInput::NextField);
         assert_eq!(presenter.view_model().focused, FactsField::Total);
-        input(&mut presenter, &mut router, DialogInput::Char('0'));
+        input(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('0')),
+        );
         assert_eq!(presenter.view_model().total.text, "212.400");
 
         input(&mut presenter, &mut router, DialogInput::NextField);
         assert_eq!(presenter.view_model().focused, FactsField::Type);
-        input(&mut presenter, &mut router, DialogInput::Char('z'));
-        input(&mut presenter, &mut router, DialogInput::Backspace);
+        input(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('z')),
+        );
+        input(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Backspace),
+        );
         let view = presenter.view_model();
         assert_eq!(view.merchant.text, "Woolworths Metr!");
         assert_eq!(view.total.text, "212.400");

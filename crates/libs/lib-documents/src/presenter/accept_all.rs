@@ -107,6 +107,7 @@ mod tests {
     use super::super::test_support::locale;
     use super::*;
     use crate::fake::{DocumentsCall, RecordingDocumentsRouter};
+    use lib_viper::text_field::TextEdit;
 
     #[test]
     fn it_asks_with_the_count() {
@@ -142,8 +143,8 @@ mod tests {
         let mut router = RecordingDocumentsRouter::default();
         let mut presenter = AcceptAllPresenter::new(2, DialogKeys::default());
         for input in [
-            DialogInput::Char('x'),
-            DialogInput::Backspace,
+            DialogInput::Text(TextEdit::Insert('x')),
+            DialogInput::Text(TextEdit::Backspace),
             DialogInput::NextField,
             DialogInput::SelectNext,
         ] {

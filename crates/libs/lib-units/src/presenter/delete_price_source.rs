@@ -80,7 +80,7 @@ impl Presenter for DeletePriceSourcePresenter {
                 self.save(router);
             }
             DeletePriceSourceEvent::Input(input) => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     self.confirm.edit(edit);
                 }
             }
@@ -299,7 +299,7 @@ mod tests {
             DeletePriceSourcePresenter::new(shared, source.id, DialogKeys::default()).unwrap();
         let mut events: Vec<_> = "Fxx"
             .chars()
-            .map(|ch| DeletePriceSourceEvent::Input(DialogInput::Char(ch)))
+            .map(|ch| DeletePriceSourceEvent::Input(DialogInput::Text(TextEdit::Insert(ch))))
             .collect();
         events.push(DeletePriceSourceEvent::Input(DialogInput::Select));
         assert_eq!(send(&mut dialog, events), [], "Fxx is not the name");
@@ -307,7 +307,7 @@ mod tests {
         let calls = send(
             &mut dialog,
             vec![
-                DeletePriceSourceEvent::Input(DialogInput::Backspace),
+                DeletePriceSourceEvent::Input(DialogInput::Text(TextEdit::Backspace)),
                 DeletePriceSourceEvent::Input(DialogInput::Select),
             ],
         );

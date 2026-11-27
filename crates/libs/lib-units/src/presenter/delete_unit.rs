@@ -178,10 +178,8 @@ impl Presenter for DeleteUnitPresenter {
                     self.handle(DeleteUnitEvent::Confirm, router)
                 }
                 // Deactivating has no confirmation field to type into.
-                input if self.in_use.is_none() => {
-                    if let Some(edit) = input.text_edit() {
-                        self.confirm.edit(upper_case(edit));
-                    }
+                DialogInput::Text(edit) if self.in_use.is_none() => {
+                    self.confirm.edit(upper_case(edit));
                 }
                 _ => {}
             },

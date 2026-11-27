@@ -407,7 +407,7 @@ impl AccountFormPresenter {
             _ if on_select => self.select_input(input),
             DialogInput::Select => self.save(router),
             input => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     self.edit_text(edit);
                 }
             }
@@ -786,7 +786,9 @@ mod tests {
     }
 
     fn keys(text: &str) -> Vec<DialogInput> {
-        text.chars().map(DialogInput::Char).collect()
+        text.chars()
+            .map(|c| DialogInput::Text(TextEdit::Insert(c)))
+            .collect()
     }
 
     fn name(text: &str) -> AccountFormEvent {
@@ -894,12 +896,12 @@ mod tests {
         let mut form = add(shared);
 
         press(&mut form, &keys("Holidax"));
-        press(&mut form, &[DialogInput::Backspace]);
+        press(&mut form, &[DialogInput::Text(TextEdit::Backspace)]);
         press(&mut form, &keys("y"));
         press(&mut form, &[DialogInput::NextField]);
         let institution = form.view_model().institution.chosen;
         press(&mut form, &keys("zz"));
-        press(&mut form, &[DialogInput::Backspace]);
+        press(&mut form, &[DialogInput::Text(TextEdit::Backspace)]);
         for _ in 0..3 {
             press(&mut form, &[DialogInput::NextField]);
         }

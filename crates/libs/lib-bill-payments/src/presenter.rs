@@ -287,11 +287,9 @@ impl PayPresenter {
                     PayField::Date => PayField::Amount,
                 };
             }
-            (PayMode::Direct, input) => {
-                if let Some(edit) = input.text_edit() {
-                    self.focused_text().edit(edit);
-                    self.keep_amount_decimal();
-                }
+            (PayMode::Direct, DialogInput::Text(edit)) => {
+                self.focused_text().edit(edit);
+                self.keep_amount_decimal();
             }
             // Match takes no typing, and the rest move nothing on either panel.
             _ => {}
@@ -1021,7 +1019,7 @@ mod tests {
 
     fn typing(text: &str) -> Vec<PayEvent> {
         text.chars()
-            .map(|ch| PayEvent::Input(DialogInput::Char(ch)))
+            .map(|ch| PayEvent::Input(DialogInput::Text(TextEdit::Insert(ch))))
             .collect()
     }
 
@@ -1058,7 +1056,7 @@ mod tests {
         for event in typing("x1") {
             dialog.send(event);
         }
-        dialog.send(PayEvent::Input(DialogInput::Backspace));
+        dialog.send(PayEvent::Input(DialogInput::Text(TextEdit::Backspace)));
 
         assert_eq!(dialog.view(), before);
     }
@@ -1083,8 +1081,8 @@ mod tests {
     #[test]
     fn typing_edits_the_focused_field_and_tab_moves_to_the_other() {
         let mut dialog = Dialog::open_with(no_candidates);
-        dialog.send(PayEvent::Input(DialogInput::Backspace));
-        dialog.send(PayEvent::Input(DialogInput::Backspace));
+        dialog.send(PayEvent::Input(DialogInput::Text(TextEdit::Backspace)));
+        dialog.send(PayEvent::Input(DialogInput::Text(TextEdit::Backspace)));
         assert_eq!(dialog.view().amount.text, "89.");
         for event in typing("5x") {
             dialog.send(event);
@@ -1097,7 +1095,7 @@ mod tests {
 
         dialog.send(PayEvent::Input(DialogInput::NextField));
         assert!(dialog.view().date.focused);
-        dialog.send(PayEvent::Input(DialogInput::Backspace));
+        dialog.send(PayEvent::Input(DialogInput::Text(TextEdit::Backspace)));
         assert_ne!(dialog.view().date.text, format_date_input(today(), None));
         assert_eq!(dialog.view().amount.text, "89.5");
         dialog.send(PayEvent::Input(DialogInput::PreviousField));

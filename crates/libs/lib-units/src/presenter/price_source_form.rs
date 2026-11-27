@@ -728,8 +728,8 @@ impl PriceSourceFormPresenter {
             (input, PriceSourceField::ShowKey)
                 if input == DialogInput::Select
                     || matches!(
-                        input.text_edit(),
-                        Some(TextEdit::Insert(' ') | TextEdit::Reveal)
+                        input,
+                        DialogInput::Text(TextEdit::Insert(' ') | TextEdit::Reveal)
                     ) =>
             {
                 self.api_key.edit(TextEdit::Reveal);
@@ -742,13 +742,13 @@ impl PriceSourceFormPresenter {
             (DialogInput::Left, _) => self.step_focused(-1),
             (DialogInput::Right, _) => self.step_focused(1),
             (input, PriceSourceField::ApiKey) => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     self.edit_key(edit, router);
                 }
             }
             // A control swallows typing, so it never reaches a text field.
             (input, field) => {
-                if let Some(edit) = input.text_edit()
+                if let DialogInput::Text(edit) = input
                     && let Some(text) = self.text_mut(field)
                 {
                     text.edit(edit);
@@ -1975,7 +1975,7 @@ mod tests {
         events.extend(
             "CG-1"
                 .chars()
-                .map(|ch| PriceSourceFormEvent::Input(DialogInput::Char(ch))),
+                .map(|ch| PriceSourceFormEvent::Input(DialogInput::Text(TextEdit::Insert(ch)))),
         );
         events.push(PriceSourceFormEvent::Input(DialogInput::Submit));
         let calls = send(&mut form, events);
@@ -2120,8 +2120,8 @@ mod tests {
         send(
             &mut form,
             vec![
-                PriceSourceFormEvent::Input(DialogInput::Char('F')),
-                PriceSourceFormEvent::Input(DialogInput::Char('x')),
+                PriceSourceFormEvent::Input(DialogInput::Text(TextEdit::Insert('F'))),
+                PriceSourceFormEvent::Input(DialogInput::Text(TextEdit::Insert('x'))),
                 PriceSourceFormEvent::Focus(PriceSourceField::Updates),
             ],
         );
@@ -2129,7 +2129,7 @@ mod tests {
         send(
             &mut form,
             vec![
-                PriceSourceFormEvent::Input(DialogInput::Char('z')),
+                PriceSourceFormEvent::Input(DialogInput::Text(TextEdit::Insert('z'))),
                 PriceSourceFormEvent::Input(DialogInput::Left),
             ],
         );
@@ -2149,7 +2149,7 @@ mod tests {
         events.extend(
             "k3y"
                 .chars()
-                .map(|ch| PriceSourceFormEvent::Input(DialogInput::Char(ch))),
+                .map(|ch| PriceSourceFormEvent::Input(DialogInput::Text(TextEdit::Insert(ch)))),
         );
         events.push(PriceSourceFormEvent::Input(DialogInput::Submit));
         let calls = send(&mut form, events);
@@ -2186,7 +2186,7 @@ mod tests {
 
     fn type_key(text: &str) -> Vec<PriceSourceFormEvent> {
         text.chars()
-            .map(|ch| PriceSourceFormEvent::Input(DialogInput::Char(ch)))
+            .map(|ch| PriceSourceFormEvent::Input(DialogInput::Text(TextEdit::Insert(ch))))
             .collect()
     }
 
@@ -2366,7 +2366,7 @@ mod tests {
         let (ports, mut form) = coingecko_key_focused();
         let mut events = type_key("CG1");
         events.push(input(DialogInput::NextField));
-        events.push(input(DialogInput::Char(' ')));
+        events.push(input(DialogInput::Text(TextEdit::Insert(' '))));
         send(&mut form, events);
 
         assert!(shown(&form));
@@ -2427,7 +2427,7 @@ mod tests {
         let (_, mut form) = coingecko_key_focused();
         let mut events = type_key("CG1");
         events.push(input(DialogInput::NextField));
-        events.push(input(DialogInput::Char(' ')));
+        events.push(input(DialogInput::Text(TextEdit::Insert(' '))));
         events.push(input(DialogInput::PreviousField));
         send(&mut form, events);
         assert!(shown(&form), "back on the box");
@@ -2445,7 +2445,7 @@ mod tests {
         let mut form = coingecko_over_a_saved_key();
         let show = vec![
             PriceSourceFormEvent::Focus(PriceSourceField::ShowKey),
-            input(DialogInput::Char(' ')),
+            input(DialogInput::Text(TextEdit::Insert(' '))),
         ];
         for (leave, to) in [
             (input(DialogInput::NextField), PriceSourceField::RemoveKey),
@@ -2466,7 +2466,7 @@ mod tests {
             vec![
                 PriceSourceFormEvent::Focus(PriceSourceField::ApiKey),
                 input(DialogInput::NextField),
-                input(DialogInput::Char(' ')),
+                input(DialogInput::Text(TextEdit::Insert(' '))),
                 input(DialogInput::PreviousField),
                 input(DialogInput::PreviousField),
             ],
@@ -2480,14 +2480,17 @@ mod tests {
         let (ports, mut form) = coingecko_key_focused();
         let mut events = type_key("CG1");
         events.push(input(DialogInput::NextField));
-        events.push(input(DialogInput::Char(' ')));
+        events.push(input(DialogInput::Text(TextEdit::Insert(' '))));
         events.push(PriceSourceFormEvent::Cancel);
         send(&mut form, events);
         assert!(!shown(&form), "hidden on Cancel");
 
         send(
             &mut form,
-            vec![input(DialogInput::Char(' ')), PriceSourceFormEvent::Confirm],
+            vec![
+                input(DialogInput::Text(TextEdit::Insert(' '))),
+                PriceSourceFormEvent::Confirm,
+            ],
         );
         assert!(!shown(&form), "hidden on Save");
         assert_eq!(ports.borrow().keys.exposed()[&COINGECKO], "CG1");
@@ -2503,7 +2506,10 @@ mod tests {
         let mut form = coingecko_over_a_saved_key();
         send(
             &mut form,
-            vec![input(DialogInput::NextField), input(DialogInput::Char(' '))],
+            vec![
+                input(DialogInput::NextField),
+                input(DialogInput::Text(TextEdit::Insert(' '))),
+            ],
         );
 
         assert!(eye(&form).shown);
@@ -2527,7 +2533,10 @@ mod tests {
         assert_eq!(first(&form), Hint::new("space", "show key"));
         assert_eq!(eye(&form).label, "Show API key");
 
-        send(&mut form, vec![input(DialogInput::Char(' '))]);
+        send(
+            &mut form,
+            vec![input(DialogInput::Text(TextEdit::Insert(' ')))],
+        );
         assert_eq!(first(&form), Hint::new("space", "hide key"));
         assert_eq!(eye(&form).label, "Hide API key");
     }

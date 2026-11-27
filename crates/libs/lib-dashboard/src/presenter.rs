@@ -308,6 +308,7 @@ mod tests {
     use super::*;
     use crate::protocols::{DashboardBill, DashboardBudgetBar};
     use crate::test_support::{InMemoryDashboardReads, RecordingRouter, Routed};
+    use lib_viper::text_field::TextEdit;
 
     fn locale() {
         lib_locale::init_with_layers("en-US", &[msg::LAYER]);
@@ -610,7 +611,7 @@ mod tests {
             "the Search swallows it"
         );
         assert_eq!(
-            presenter.typed(lib_viper::presenter::TextKey::Char('x')),
+            presenter.typed(lib_viper::presenter::TextKey::Text(TextEdit::Insert('x'))),
             None
         );
 

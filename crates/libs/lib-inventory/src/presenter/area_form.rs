@@ -109,7 +109,7 @@ impl Presenter for AreaFormPresenter {
             AreaFormEvent::Input(input) => match input {
                 DialogInput::Select | DialogInput::Submit => self.save(router),
                 input => {
-                    if let Some(edit) = input.text_edit() {
+                    if let DialogInput::Text(edit) = input {
                         self.edit_name(edit);
                     }
                 }
@@ -487,9 +487,11 @@ mod tests {
         assert_eq!(form.send(AreaFormEvent::Input(DialogInput::Select)), []);
 
         for ch in "Atticx".chars() {
-            form.send(AreaFormEvent::Input(DialogInput::Char(ch)));
+            form.send(AreaFormEvent::Input(DialogInput::Text(TextEdit::Insert(
+                ch,
+            ))));
         }
-        form.send(AreaFormEvent::Input(DialogInput::Backspace));
+        form.send(AreaFormEvent::Input(DialogInput::Text(TextEdit::Backspace)));
         form.send(AreaFormEvent::Input(DialogInput::NextField));
         assert_eq!(form.view().name.text, "Attic");
         let calls = form.send(AreaFormEvent::Input(DialogInput::Submit));

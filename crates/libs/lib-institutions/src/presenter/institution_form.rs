@@ -363,7 +363,7 @@ impl InstitutionFormPresenter {
                 }
             }
             (input, InstitutionField::Name) => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     self.name.edit(edit);
                 }
             }
@@ -457,6 +457,7 @@ mod tests {
     use super::*;
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::presenter::test_support::sample;
+    use lib_viper::text_field::TextEdit;
 
     struct Form {
         presenter: InstitutionFormPresenter,
@@ -485,7 +486,7 @@ mod tests {
 
         fn type_keys(&mut self, text: &str) {
             for ch in text.chars() {
-                self.press(DialogInput::Char(ch));
+                self.press(DialogInput::Text(TextEdit::Insert(ch)));
             }
         }
 
@@ -817,12 +818,12 @@ mod tests {
         let mut form = Form::new();
 
         form.type_keys("ANX");
-        form.press(DialogInput::Backspace);
+        form.press(DialogInput::Text(TextEdit::Backspace));
         form.type_keys("Z");
         assert_eq!(form.view().name.text, "ANZ");
         form.press(DialogInput::NextField);
         form.type_keys("xyz");
-        form.press(DialogInput::Backspace);
+        form.press(DialogInput::Text(TextEdit::Backspace));
         assert_eq!(form.view().name.text, "ANZ");
         assert_eq!(form.view().usual_unit.chosen, Some(None));
     }
@@ -851,7 +852,7 @@ mod tests {
         let mut form = Form::new();
         form.press(DialogInput::NextField);
 
-        form.press(DialogInput::Char(' '));
+        form.press(DialogInput::Text(TextEdit::Insert(' ')));
         assert_eq!(form.view().usual_unit_list.highlight(), Some(0), "on None");
         form.press(DialogInput::SelectNext);
         form.press(DialogInput::SelectNext);

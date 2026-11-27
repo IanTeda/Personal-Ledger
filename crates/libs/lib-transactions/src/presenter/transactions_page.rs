@@ -475,8 +475,12 @@ impl PagePresenter for TransactionsPagePresenter {
     fn typed(&self, key: TextKey) -> Option<TransactionsPageEvent> {
         if self.filter.is_some() {
             return match key {
-                TextKey::Char(ch) => Some(TransactionsPageEvent::Filter(FilterEvent::Type(ch))),
-                TextKey::Backspace => Some(TransactionsPageEvent::Filter(FilterEvent::Backspace)),
+                TextKey::Text(TextEdit::Insert(ch)) => {
+                    Some(TransactionsPageEvent::Filter(FilterEvent::Type(ch)))
+                }
+                TextKey::Text(TextEdit::Backspace) => {
+                    Some(TransactionsPageEvent::Filter(FilterEvent::Backspace))
+                }
                 TextKey::Text(edit) => Some(TransactionsPageEvent::Filter(FilterEvent::Edit(edit))),
                 TextKey::Enter { .. } | TextKey::Tab { .. } => None,
             };
@@ -485,11 +489,13 @@ impl PagePresenter for TransactionsPagePresenter {
             return None;
         }
         match key {
-            TextKey::Char(ch) if !ch.is_control() => Some(TransactionsPageEvent::SearchType(ch)),
-            TextKey::Backspace => Some(TransactionsPageEvent::SearchBackspace),
+            TextKey::Text(TextEdit::Insert(ch)) if !ch.is_control() => {
+                Some(TransactionsPageEvent::SearchType(ch))
+            }
+            TextKey::Text(TextEdit::Backspace) => Some(TransactionsPageEvent::SearchBackspace),
             TextKey::Enter { .. } => Some(TransactionsPageEvent::KeepSearch),
+            TextKey::Text(TextEdit::Insert(_)) | TextKey::Tab { .. } => None,
             TextKey::Text(edit) => Some(TransactionsPageEvent::SearchEdit(edit)),
-            TextKey::Char(_) | TextKey::Tab { .. } => None,
         }
     }
 
@@ -1408,13 +1414,19 @@ mod tests {
         let mut page = Page::new();
         let reset = Some(TransactionsPageEvent::Filter(FilterEvent::Reset));
         assert_ne!(page.presenter.keymap().event("ctrl+r"), reset, "closed");
-        assert_eq!(page.presenter.typed(TextKey::Char('x')), None);
+        assert_eq!(
+            page.presenter.typed(TextKey::Text(TextEdit::Insert('x'))),
+            None
+        );
         page.send(TransactionsPageEvent::OpenFilter(None));
         page.send(TransactionsPageEvent::Filter(FilterEvent::Focus(
             FilterField::Payee,
         )));
         assert_eq!(page.presenter.mode(), Some(PageMode::Filter));
-        let typed = page.presenter.typed(TextKey::Char('x')).expect("typing");
+        let typed = page
+            .presenter
+            .typed(TextKey::Text(TextEdit::Insert('x')))
+            .expect("typing");
         page.send(typed);
 
         assert_eq!(

@@ -12,6 +12,7 @@ use lib_viper::dialog::DialogCommand;
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::keymap::{BACK, COPY, CUT, Keymap, MOVE_DOWN, MOVE_UP, PASTE, SELECT, SELECT_ALL};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextEdit;
 
 use crate::keymap::{GLOBAL_BINDINGS, HELP, OPEN_COMMAND_POPUP, REDO, ShellCommand, UNDO};
 use crate::navigation::Noun;
@@ -84,7 +85,8 @@ impl Presenter for HelpPresenter {
 
     fn handle(&mut self, event: HelpEvent, router: &mut Self::Router<'_>) {
         match event {
-            HelpEvent::Input(DialogInput::Char('?') | DialogInput::Select) | HelpEvent::Confirm => {
+            HelpEvent::Input(DialogInput::Text(TextEdit::Insert('?')) | DialogInput::Select)
+            | HelpEvent::Confirm => {
                 router.close(Some(()));
             }
             HelpEvent::Input(_) => {}
@@ -344,7 +346,10 @@ mod tests {
 
     #[test]
     fn question_mark_and_enter_close_it() {
-        for input in [DialogInput::Char('?'), DialogInput::Select] {
+        for input in [
+            DialogInput::Text(TextEdit::Insert('?')),
+            DialogInput::Select,
+        ] {
             let mut help = open(&KeyBindingConfig::default(), None);
             let mut router = Closing::default();
 
@@ -372,12 +377,12 @@ mod tests {
         let mut router = Closing::default();
 
         for input in [
-            DialogInput::Char('x'),
-            DialogInput::Char('/'),
+            DialogInput::Text(TextEdit::Insert('x')),
+            DialogInput::Text(TextEdit::Insert('/')),
             DialogInput::NextField,
             DialogInput::SelectNext,
             DialogInput::Submit,
-            DialogInput::Backspace,
+            DialogInput::Text(TextEdit::Backspace),
             DialogInput::Left,
         ] {
             help.handle(HelpEvent::Input(input), &mut router);

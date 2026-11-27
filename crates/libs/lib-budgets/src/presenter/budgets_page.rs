@@ -20,6 +20,7 @@ use lib_toast::Notice;
 use lib_viper::display::PageDisplay;
 use lib_viper::keymap::{EDIT, KeyBound, Keymap, MOVE_DOWN, MOVE_UP, SELECT};
 use lib_viper::presenter::{PageMode, PagePresenter, Presenter, TextKey};
+use lib_viper::text_field::TextEdit;
 use lib_viper::view::{Hint, TextFieldView};
 
 use super::history::{HistoryEvent, HistoryState, HistoryViewModel};
@@ -633,8 +634,8 @@ impl PagePresenter for BudgetsPagePresenter {
             return None;
         }
         let event = match key {
-            TextKey::Char(c) => PlanEvent::Type(c),
-            TextKey::Backspace => PlanEvent::Backspace,
+            TextKey::Text(TextEdit::Insert(c)) => PlanEvent::Type(c),
+            TextKey::Text(TextEdit::Backspace) => PlanEvent::Backspace,
             TextKey::Enter { shift } => PlanEvent::Save {
                 span: if shift { Span::MonthOnly } else { Span::Onward },
                 step: 0,
@@ -797,14 +798,17 @@ mod tests {
         let mut page = Page::new();
         page.send(BudgetsPageEvent::ShowTab(BudgetsTab::Plan));
         assert_eq!(page.presenter.mode(), None);
-        assert_eq!(page.presenter.typed(TextKey::Char('1')), None);
+        assert_eq!(
+            page.presenter.typed(TextKey::Text(TextEdit::Insert('1'))),
+            None
+        );
 
         page.send(BudgetsPageEvent::Plan(PlanEvent::ClickCell(0, 2)));
 
         assert_eq!(page.presenter.mode(), Some(PageMode::Insert));
         assert_eq!(page.presenter.keymap().event("j"), None, "every key types");
         assert_eq!(
-            page.presenter.typed(TextKey::Char('1')),
+            page.presenter.typed(TextKey::Text(TextEdit::Insert('1'))),
             Some(BudgetsPageEvent::Plan(PlanEvent::Type('1')))
         );
         assert_eq!(

@@ -704,10 +704,10 @@ impl PagePresenter for LedgerPresenter {
             return None;
         }
         Some(match key {
-            TextKey::Char(ch) if !ch.is_control() => LedgerEvent::Type(ch),
-            TextKey::Char(_) => return None,
+            TextKey::Text(TextEdit::Insert(ch)) if !ch.is_control() => LedgerEvent::Type(ch),
+            TextKey::Text(TextEdit::Insert(_)) => return None,
+            TextKey::Text(TextEdit::Backspace) => LedgerEvent::Backspace,
             TextKey::Text(edit) => LedgerEvent::Edit(edit),
-            TextKey::Backspace => LedgerEvent::Backspace,
             TextKey::Enter { .. } => LedgerEvent::Save(None),
             TextKey::Tab { shift } => {
                 LedgerEvent::Save(Some(if shift { Step::Prev } else { Step::Next }))
@@ -1241,7 +1241,7 @@ mod tests {
         let units = InMemoryLedgerUnits::sample();
         let mut presenter = presenter(&units);
         assert_eq!(
-            presenter.typed(TextKey::Char('u')),
+            presenter.typed(TextKey::Text(TextEdit::Insert('u'))),
             None,
             "Normal mode types nothing"
         );
@@ -1253,7 +1253,7 @@ mod tests {
             "no chord is the page's"
         );
         assert_eq!(
-            presenter.typed(TextKey::Char('u')),
+            presenter.typed(TextKey::Text(TextEdit::Insert('u'))),
             Some(LedgerEvent::Type('u'))
         );
         assert_eq!(

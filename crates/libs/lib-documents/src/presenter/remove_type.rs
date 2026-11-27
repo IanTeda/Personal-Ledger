@@ -273,6 +273,7 @@ mod tests {
     use super::super::test_support::sample;
     use super::*;
     use crate::fake::{InMemoryDocuments, RecordingRouter, RouterCall};
+    use lib_viper::text_field::TextEdit;
 
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -452,9 +453,9 @@ mod tests {
             router.take()
         };
 
-        press(&mut presenter, DialogInput::Char('x'));
+        press(&mut presenter, DialogInput::Text(TextEdit::Insert('x')));
         press(&mut presenter, DialogInput::NextField);
-        press(&mut presenter, DialogInput::Char(' '));
+        press(&mut presenter, DialogInput::Text(TextEdit::Insert(' ')));
         assert!(presenter.view_model().destination_list.is_open());
         press(&mut presenter, DialogInput::SelectPrevious);
         assert_eq!(

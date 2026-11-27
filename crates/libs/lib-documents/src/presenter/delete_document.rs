@@ -159,6 +159,7 @@ mod tests {
     use super::super::test_support::{dialog_ports, locale};
     use super::*;
     use crate::fake::{DocumentsCall, RecordingDocumentsRouter};
+    use lib_viper::text_field::TextEdit;
 
     fn open() -> (DeleteDocumentPresenter, DialogPorts, DocumentId, DocumentId) {
         locale();
@@ -258,8 +259,8 @@ mod tests {
         let before = ports.documents.borrow().documents().len();
         let mut router = RecordingDocumentsRouter::default();
         for input in [
-            DialogInput::Char('x'),
-            DialogInput::Backspace,
+            DialogInput::Text(TextEdit::Insert('x')),
+            DialogInput::Text(TextEdit::Backspace),
             DialogInput::NextField,
         ] {
             presenter.handle(DeleteDocumentEvent::Input(input), &mut router);

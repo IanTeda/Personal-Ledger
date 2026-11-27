@@ -126,7 +126,7 @@ impl Presenter for SetPricePresenter {
                 }
                 DialogInput::Select | DialogInput::Submit => self.save(router),
                 input => {
-                    if let Some(edit) = input.text_edit() {
+                    if let DialogInput::Text(edit) = input {
                         self.focused_text().edit(edit);
                     }
                 }
@@ -515,9 +515,9 @@ mod tests {
         let calls = send(
             &mut dialog,
             vec![
-                SetPriceEvent::Input(DialogInput::Char('1')),
-                SetPriceEvent::Input(DialogInput::Char('9')),
-                SetPriceEvent::Input(DialogInput::Backspace),
+                SetPriceEvent::Input(DialogInput::Text(TextEdit::Insert('1'))),
+                SetPriceEvent::Input(DialogInput::Text(TextEdit::Insert('9'))),
+                SetPriceEvent::Input(DialogInput::Text(TextEdit::Backspace)),
                 SetPriceEvent::Input(DialogInput::NextField),
             ],
         );

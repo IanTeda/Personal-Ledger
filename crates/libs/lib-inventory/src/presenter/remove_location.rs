@@ -174,10 +174,8 @@ impl RemoveLocationPresenter {
         let typed_back = self.holds_something();
         match input {
             DialogInput::Select | DialogInput::Submit => self.save(router),
-            input if typed_back => {
-                if let Some(edit) = input.text_edit() {
-                    self.confirm.edit(edit);
-                }
+            DialogInput::Text(edit) if typed_back => {
+                self.confirm.edit(edit);
             }
             _ => {}
         }
@@ -233,6 +231,7 @@ mod tests {
     use super::*;
     use crate::fake::{InMemoryInventory, InMemoryUsage, RecordingRouter, RouterCall};
     use crate::protocols::{InventoryRepository as _, LocationUse};
+    use lib_viper::text_field::TextEdit;
 
     struct Dialog {
         presenter: RemoveLocationPresenter,
@@ -425,16 +424,16 @@ mod tests {
         let name = dialog.inventory.borrow().locations()[0].name.clone();
 
         for ch in name.chars() {
-            dialog.press(DialogInput::Char(ch));
+            dialog.press(DialogInput::Text(TextEdit::Insert(ch)));
         }
-        dialog.press(DialogInput::Char('x'));
+        dialog.press(DialogInput::Text(TextEdit::Insert('x')));
         dialog.press(DialogInput::Select);
         dialog.press(DialogInput::NextField);
         assert!(
             dialog.inventory.borrow().location(id).is_some(),
             "not the name yet"
         );
-        dialog.press(DialogInput::Backspace);
+        dialog.press(DialogInput::Text(TextEdit::Backspace));
         dialog.press(DialogInput::Submit);
 
         assert!(dialog.inventory.borrow().location(id).is_none());
@@ -475,7 +474,7 @@ mod tests {
         let mut dialog = Dialog::emptied(0);
         let id = dialog.inventory.borrow().locations()[0].id;
 
-        dialog.press(DialogInput::Char('x'));
+        dialog.press(DialogInput::Text(TextEdit::Insert('x')));
         assert_eq!(dialog.presenter.view_model().confirm, None);
         dialog.press(DialogInput::Select);
 

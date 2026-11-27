@@ -131,7 +131,7 @@ impl DeleteCategoryPresenter {
         match input {
             DialogInput::Select | DialogInput::Submit => self.delete(router),
             input => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     self.confirm.edit(edit);
                 }
             }
@@ -207,6 +207,7 @@ mod tests {
     use super::*;
     use crate::fake::world::{GROCERIES, RENT, UNCATEGORISED_INCOME};
     use crate::protocols::CategoryDeletion as _;
+    use lib_viper::text_field::TextEdit;
 
     fn typed(dialog: &mut DeleteCategoryPresenter, text: &str) {
         dialog.handle(
@@ -309,7 +310,7 @@ mod tests {
         };
 
         for ch in "Renx".chars() {
-            press(&mut dialog, DialogInput::Char(ch));
+            press(&mut dialog, DialogInput::Text(TextEdit::Insert(ch)));
         }
         press(&mut dialog, DialogInput::Select);
         press(&mut dialog, DialogInput::NextField);
@@ -317,8 +318,8 @@ mod tests {
             rows.borrow().categories.category(RENT).is_some(),
             "not the name yet"
         );
-        press(&mut dialog, DialogInput::Backspace);
-        press(&mut dialog, DialogInput::Char('t'));
+        press(&mut dialog, DialogInput::Text(TextEdit::Backspace));
+        press(&mut dialog, DialogInput::Text(TextEdit::Insert('t')));
         assert_eq!(dialog.view_model().confirm.text, "Rent");
         press(&mut dialog, DialogInput::Submit);
 

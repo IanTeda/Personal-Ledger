@@ -154,10 +154,8 @@ impl RemoveTagPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<TagsOutcome>) {
         match input {
             DialogInput::Select | DialogInput::Submit => self.remove(router),
-            input if self.transactions > 0 => {
-                if let Some(edit) = input.text_edit() {
-                    self.confirm.edit(edit);
-                }
+            DialogInput::Text(edit) if self.transactions > 0 => {
+                self.confirm.edit(edit);
             }
             _ => {}
         }
@@ -197,6 +195,7 @@ mod tests {
     use super::*;
     use crate::fake::world::{ONE_OFF, SHARED};
     use crate::protocols::TagRemoval as _;
+    use lib_viper::text_field::TextEdit;
 
     fn typed(dialog: &mut RemoveTagPresenter, text: &str) {
         dialog.handle(
@@ -331,13 +330,13 @@ mod tests {
         };
 
         for ch in "shareX".chars() {
-            press(&mut dialog, DialogInput::Char(ch));
+            press(&mut dialog, DialogInput::Text(TextEdit::Insert(ch)));
         }
         press(&mut dialog, DialogInput::Select);
         press(&mut dialog, DialogInput::NextField);
         assert!(rows.borrow().tags.tag(SHARED).is_some(), "not the name yet");
-        press(&mut dialog, DialogInput::Backspace);
-        press(&mut dialog, DialogInput::Char('d'));
+        press(&mut dialog, DialogInput::Text(TextEdit::Backspace));
+        press(&mut dialog, DialogInput::Text(TextEdit::Insert('d')));
         assert_eq!(
             dialog
                 .view_model()
@@ -363,7 +362,10 @@ mod tests {
                 .expect("a world Tag");
         let mut router = RecordingRouter::default();
 
-        dialog.handle(RemoveTagEvent::Input(DialogInput::Char('x')), &mut router);
+        dialog.handle(
+            RemoveTagEvent::Input(DialogInput::Text(TextEdit::Insert('x'))),
+            &mut router,
+        );
         assert_eq!(dialog.view_model().confirm, None);
         dialog.handle(RemoveTagEvent::Input(DialogInput::Select), &mut router);
 

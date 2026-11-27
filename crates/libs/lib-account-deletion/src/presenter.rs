@@ -115,7 +115,7 @@ impl Presenter for DeleteAccountPresenter {
                 self.save(router);
             }
             DeleteAccountEvent::Input(input) => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     self.confirm.edit(edit);
                 }
             }
@@ -367,13 +367,13 @@ mod tests {
         };
 
         for ch in "Wallex".chars() {
-            press(&mut dialog, DialogInput::Char(ch));
+            press(&mut dialog, DialogInput::Text(TextEdit::Insert(ch)));
         }
         press(&mut dialog, DialogInput::Select);
         press(&mut dialog, DialogInput::NextField);
         assert!(dialog.router.closed.is_empty(), "not the name yet");
-        press(&mut dialog, DialogInput::Backspace);
-        press(&mut dialog, DialogInput::Char('t'));
+        press(&mut dialog, DialogInput::Text(TextEdit::Backspace));
+        press(&mut dialog, DialogInput::Text(TextEdit::Insert('t')));
         assert_eq!(dialog.view().confirm.text, "Wallet");
         press(&mut dialog, DialogInput::Submit);
 

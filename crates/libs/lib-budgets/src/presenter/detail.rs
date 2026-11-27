@@ -12,6 +12,7 @@ use lib_locale::format::format_month_day;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::BACK;
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextEdit;
 use lib_viper::view::{DialogFrame, Hint, count};
 
 use super::{BarView, EMPTY_CELL, bar_view, money, period_label};
@@ -183,8 +184,10 @@ impl Presenter for DetailPresenter {
                 DialogInput::SelectPrevious => {
                     self.handle(DetailEvent::Up, router);
                 }
-                DialogInput::Char('t') => self.handle(DetailEvent::Transactions, router),
-                DialogInput::Char('e') => self.handle(DetailEvent::Edit, router),
+                DialogInput::Text(TextEdit::Insert('t')) => {
+                    self.handle(DetailEvent::Transactions, router)
+                }
+                DialogInput::Text(TextEdit::Insert('e')) => self.handle(DetailEvent::Edit, router),
                 // `enter` hands off to Transactions, as `t` does.
                 DialogInput::Select | DialogInput::Submit => {
                     self.handle(DetailEvent::Transactions, router);
@@ -496,15 +499,31 @@ mod tests {
         let down = presenter.view_model().expect("detail").selected;
         send(&mut presenter, &mut router, DialogInput::SelectPrevious);
         send(&mut presenter, &mut router, DialogInput::SelectPrevious);
-        send(&mut presenter, &mut router, DialogInput::Char('x'));
-        send(&mut presenter, &mut router, DialogInput::Backspace);
+        send(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('x')),
+        );
+        send(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Backspace),
+        );
         assert!(down >= presenter.view_model().expect("detail").selected);
         assert!(router.routed.is_empty());
 
-        send(&mut presenter, &mut router, DialogInput::Char('t'));
+        send(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('t')),
+        );
         send(&mut presenter, &mut router, DialogInput::Select);
         send(&mut presenter, &mut router, DialogInput::Submit);
-        send(&mut presenter, &mut router, DialogInput::Char('e'));
+        send(
+            &mut presenter,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('e')),
+        );
 
         assert_eq!(
             router.routed,

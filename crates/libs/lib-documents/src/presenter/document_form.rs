@@ -223,7 +223,7 @@ impl DocumentFormPresenter {
             (DialogInput::Submit, _) => self.confirm(router),
             (
                 DialogInput::Select
-                | DialogInput::Char(' ')
+                | DialogInput::Text(TextEdit::Insert(' '))
                 | DialogInput::SelectNext
                 | DialogInput::SelectPrevious,
                 DocumentField::Type,
@@ -237,7 +237,7 @@ impl DocumentFormPresenter {
             }
             (
                 DialogInput::Select
-                | DialogInput::Char(' ')
+                | DialogInput::Text(TextEdit::Insert(' '))
                 | DialogInput::SelectNext
                 | DialogInput::SelectPrevious,
                 DocumentField::KeyKind,
@@ -250,11 +250,11 @@ impl DocumentFormPresenter {
                 }
             }
             (DialogInput::Select, _) => self.confirm(router),
-            (DialogInput::Char(' '), DocumentField::Reminder) => {
+            (DialogInput::Text(TextEdit::Insert(' ')), DocumentField::Reminder) => {
                 self.handle(DocumentFormEvent::ToggleReminder, router);
             }
             (input, field) => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     self.edit_text(field, edit);
                 }
             }
@@ -936,7 +936,9 @@ mod tests {
 
     fn type_into(form: &mut Form, text: &str) {
         for ch in text.chars() {
-            form.send(DocumentFormEvent::Input(DialogInput::Char(ch)));
+            form.send(DocumentFormEvent::Input(DialogInput::Text(
+                TextEdit::Insert(ch),
+            )));
         }
     }
 
@@ -944,7 +946,9 @@ mod tests {
     fn typing_fills_the_focused_text_field_and_the_title_follows_a_typed_path() {
         let mut form = add();
         type_into(&mut form, "/tmp/policy.pdf");
-        form.send(DocumentFormEvent::Input(DialogInput::Backspace));
+        form.send(DocumentFormEvent::Input(DialogInput::Text(
+            TextEdit::Backspace,
+        )));
         type_into(&mut form, "f");
         let view = form.presenter.view_model();
         assert_eq!(view.path.expect("add has a path").text, "/tmp/policy.pdf");
@@ -986,7 +990,9 @@ mod tests {
         form.send(DocumentFormEvent::Focus(DocumentField::Type));
         let chosen = form.presenter.view_model().doc_type.chosen;
 
-        form.send(DocumentFormEvent::Input(DialogInput::Char(' ')));
+        form.send(DocumentFormEvent::Input(DialogInput::Text(
+            TextEdit::Insert(' '),
+        )));
         assert!(form.presenter.view_model().list.is_open());
         form.send(DocumentFormEvent::Input(DialogInput::SelectNext));
         assert_eq!(form.presenter.view_model().doc_type.chosen, chosen);
@@ -1019,7 +1025,9 @@ mod tests {
         form.send(DocumentFormEvent::Input(DialogInput::NextField));
         form.send(DocumentFormEvent::Input(DialogInput::NextField));
         assert!(form.presenter.view_model().reminder.expect("shown").focused);
-        form.send(DocumentFormEvent::Input(DialogInput::Char(' ')));
+        form.send(DocumentFormEvent::Input(DialogInput::Text(
+            TextEdit::Insert(' '),
+        )));
         assert!(form.presenter.view_model().reminder.expect("shown").checked);
     }
 

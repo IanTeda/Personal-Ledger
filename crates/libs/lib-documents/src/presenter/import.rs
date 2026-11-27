@@ -151,9 +151,9 @@ impl Presenter for ImportPresenter {
                 DialogInput::Submit => self.confirm(router),
                 // A typed control character, `\n` included, is no path's: only `Enter` breaks
                 // a line, through `Newline`'s rule.
-                DialogInput::Char(ch) if ch.is_control() => {}
+                DialogInput::Text(TextEdit::Insert(ch)) if ch.is_control() => {}
                 input => {
-                    if let Some(edit) = input.text_edit() {
+                    if let DialogInput::Text(edit) = input {
                         let before = self.paths.text().to_owned();
                         self.paths.edit(edit);
                         if self.paths.text() != before {
@@ -430,7 +430,10 @@ mod tests {
         text: &str,
     ) {
         for ch in text.chars() {
-            presenter.handle(ImportEvent::Input(DialogInput::Char(ch)), router);
+            presenter.handle(
+                ImportEvent::Input(DialogInput::Text(TextEdit::Insert(ch))),
+                router,
+            );
         }
     }
 
@@ -438,10 +441,16 @@ mod tests {
     fn typing_builds_the_paths_select_adds_a_line_and_control_characters_are_ignored() {
         let (mut presenter, _, mut router) = import();
         type_into(&mut presenter, &mut router, "/tmp/a.pdf");
-        presenter.handle(ImportEvent::Input(DialogInput::Char('\n')), &mut router);
+        presenter.handle(
+            ImportEvent::Input(DialogInput::Text(TextEdit::Insert('\n'))),
+            &mut router,
+        );
         presenter.handle(ImportEvent::Input(DialogInput::Select), &mut router);
         type_into(&mut presenter, &mut router, "/tmp/b.pngx");
-        presenter.handle(ImportEvent::Input(DialogInput::Backspace), &mut router);
+        presenter.handle(
+            ImportEvent::Input(DialogInput::Text(TextEdit::Backspace)),
+            &mut router,
+        );
         presenter.handle(ImportEvent::Input(DialogInput::NextField), &mut router);
 
         assert_eq!(presenter.view_model().paths.text, "/tmp/a.pdf\n/tmp/b.png");

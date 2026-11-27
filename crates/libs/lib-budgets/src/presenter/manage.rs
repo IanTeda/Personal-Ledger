@@ -11,6 +11,7 @@ use lib_locale::Segment;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::SELECT;
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextEdit;
 use lib_viper::view::{Choice, Hint, count};
 
 use super::{error_text, method_label};
@@ -161,11 +162,11 @@ impl ManagePresenter {
             DialogInput::SelectNext => ManageEvent::Down,
             DialogInput::SelectPrevious => ManageEvent::Up,
             DialogInput::Select | DialogInput::Submit => ManageEvent::Act(ManageAction::Open),
-            DialogInput::Char('e') => ManageEvent::Act(ManageAction::Edit),
-            DialogInput::Char('d') => ManageEvent::Act(ManageAction::Duplicate),
-            DialogInput::Char('*') => ManageEvent::Act(ManageAction::SetDefault),
-            DialogInput::Char('x') => ManageEvent::Act(ManageAction::Archive),
-            DialogInput::Char('n') => ManageEvent::New,
+            DialogInput::Text(TextEdit::Insert('e')) => ManageEvent::Act(ManageAction::Edit),
+            DialogInput::Text(TextEdit::Insert('d')) => ManageEvent::Act(ManageAction::Duplicate),
+            DialogInput::Text(TextEdit::Insert('*')) => ManageEvent::Act(ManageAction::SetDefault),
+            DialogInput::Text(TextEdit::Insert('x')) => ManageEvent::Act(ManageAction::Archive),
+            DialogInput::Text(TextEdit::Insert('n')) => ManageEvent::New,
             _ => return,
         };
         self.handle(event, router);
@@ -522,10 +523,26 @@ mod tests {
         let (_ports, mut manage, mut router) = manage();
         let id = manage.view_model().rows[0].id;
 
-        input(&mut manage, &mut router, DialogInput::Char('e'));
-        input(&mut manage, &mut router, DialogInput::Char('n'));
-        input(&mut manage, &mut router, DialogInput::Char('q'));
-        input(&mut manage, &mut router, DialogInput::Backspace);
+        input(
+            &mut manage,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('e')),
+        );
+        input(
+            &mut manage,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('n')),
+        );
+        input(
+            &mut manage,
+            &mut router,
+            DialogInput::Text(TextEdit::Insert('q')),
+        );
+        input(
+            &mut manage,
+            &mut router,
+            DialogInput::Text(TextEdit::Backspace),
+        );
 
         assert_eq!(
             router.routed,

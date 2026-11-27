@@ -27,7 +27,7 @@ use lib_locale::format::{
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -353,7 +353,7 @@ impl PlanFormPresenter {
             (DialogInput::Submit, _) => self.confirm(router),
             (_, field) if self.is_select(field) => self.list_input(input),
             (
-                DialogInput::Left | DialogInput::Right | DialogInput::Char(' '),
+                DialogInput::Left | DialogInput::Right | DialogInput::Text(TextEdit::Insert(' ')),
                 PlanField::AmountKind,
             ) => {
                 self.amount_kind = match self.amount_kind {
@@ -361,10 +361,10 @@ impl PlanFormPresenter {
                     AmountKind::Estimated => AmountKind::Fixed,
                 };
             }
-            (DialogInput::Char(' '), PlanField::Active) => self.toggle_active(),
+            (DialogInput::Text(TextEdit::Insert(' ')), PlanField::Active) => self.toggle_active(),
             (DialogInput::Select, _) => self.confirm(router),
             (input, field) => {
-                if let Some(edit) = input.text_edit()
+                if let DialogInput::Text(edit) = input
                     && let Some(text) = self.text_mut(field)
                 {
                     text.edit(edit);
@@ -990,12 +990,12 @@ mod tests {
     const SUBMIT: PlanFormEvent = PlanFormEvent::Input(DialogInput::Submit);
     const DOWN: PlanFormEvent = PlanFormEvent::Input(DialogInput::SelectNext);
     const UP: PlanFormEvent = PlanFormEvent::Input(DialogInput::SelectPrevious);
-    const SPACE: PlanFormEvent = PlanFormEvent::Input(DialogInput::Char(' '));
-    const BACKSPACE: PlanFormEvent = PlanFormEvent::Input(DialogInput::Backspace);
+    const SPACE: PlanFormEvent = PlanFormEvent::Input(DialogInput::Text(TextEdit::Insert(' ')));
+    const BACKSPACE: PlanFormEvent = PlanFormEvent::Input(DialogInput::Text(TextEdit::Backspace));
 
     fn typing(text: &str) -> Vec<PlanFormEvent> {
         text.chars()
-            .map(|ch| PlanFormEvent::Input(DialogInput::Char(ch)))
+            .map(|ch| PlanFormEvent::Input(DialogInput::Text(TextEdit::Insert(ch))))
             .collect()
     }
 

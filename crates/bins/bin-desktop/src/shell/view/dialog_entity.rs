@@ -98,8 +98,8 @@ pub struct DialogClosed;
 /// others type nothing.
 fn typed_input(key: DialogKey) -> Option<DialogInput> {
     match key {
-        DialogKey::Char(ch) => Some(DialogInput::Char(ch)),
-        DialogKey::Backspace => Some(DialogInput::Backspace),
+        DialogKey::Char(ch) => Some(DialogInput::Text(TextEdit::Insert(ch))),
+        DialogKey::Backspace => Some(DialogInput::Text(TextEdit::Backspace)),
         DialogKey::Left => Some(DialogInput::Left),
         DialogKey::Right => Some(DialogInput::Right),
         _ => None,

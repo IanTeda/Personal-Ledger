@@ -345,14 +345,15 @@ impl PayeeFormPresenter {
                 self.add_rule();
             }
             (input, PayeeField::Rule)
-                if input.text_edit() == Some(TextEdit::Backspace) && self.rule_input.is_empty() =>
+                if input == DialogInput::Text(TextEdit::Backspace)
+                    && self.rule_input.is_empty() =>
             {
                 self.rules.pop();
                 self.error = None;
             }
             (DialogInput::Select, _) => self.save(router),
             (input, field) => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     self.text_mut(field).edit(edit);
                     self.error = None;
                 }
@@ -486,7 +487,7 @@ mod tests {
     /// `text` typed key by key into the focused field.
     fn typing(text: &str) -> Vec<PayeeFormEvent> {
         text.chars()
-            .map(|ch| input(DialogInput::Char(ch)))
+            .map(|ch| input(DialogInput::Text(TextEdit::Insert(ch))))
             .collect()
     }
 
@@ -496,7 +497,7 @@ mod tests {
     const SUBMIT: PayeeFormEvent = PayeeFormEvent::Input(DialogInput::Submit);
     const DOWN: PayeeFormEvent = PayeeFormEvent::Input(DialogInput::SelectNext);
     const UP: PayeeFormEvent = PayeeFormEvent::Input(DialogInput::SelectPrevious);
-    const BACKSPACE: PayeeFormEvent = PayeeFormEvent::Input(DialogInput::Backspace);
+    const BACKSPACE: PayeeFormEvent = PayeeFormEvent::Input(DialogInput::Text(TextEdit::Backspace));
 
     #[test]
     fn a_taken_name_shows_under_the_field_and_a_blank_one_only_waits() {

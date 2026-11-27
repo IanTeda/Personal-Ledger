@@ -204,6 +204,7 @@ mod tests {
     use super::super::test_support::{hints, pairs, sample};
     use super::*;
     use crate::fake::{RecordingRouter, RouterCall};
+    use lib_viper::text_field::TextEdit;
 
     fn send(dialog: &mut SetBaseUnitPresenter, events: Vec<SetBaseUnitEvent>) -> Vec<RouterCall> {
         let mut router = RecordingRouter::default();
@@ -293,7 +294,7 @@ mod tests {
         let calls = send(
             &mut dialog,
             vec![
-                SetBaseUnitEvent::Input(DialogInput::Char(' ')),
+                SetBaseUnitEvent::Input(DialogInput::Text(TextEdit::Insert(' '))),
                 SetBaseUnitEvent::Input(DialogInput::SelectNext),
                 SetBaseUnitEvent::Input(DialogInput::Select),
             ],

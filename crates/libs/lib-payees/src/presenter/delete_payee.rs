@@ -121,7 +121,7 @@ impl Presenter for DeletePayeePresenter {
             | DeletePayeeEvent::Confirm => self.save(router),
             // Reactivating has no typed-back name to type into.
             DeletePayeeEvent::Input(input) if self.action.is_destructive() => {
-                if let Some(edit) = input.text_edit() {
+                if let DialogInput::Text(edit) = input {
                     self.confirm.edit(edit);
                 }
             }
@@ -277,6 +277,7 @@ mod tests {
     use super::*;
     use crate::PayeeRepository as _;
     use crate::fake::{RecordingRouter, RouterCall};
+    use lib_viper::text_field::TextEdit;
 
     const WOOLWORTHS: PayeeId = PayeeId::seed(1);
     const NETFLIX: PayeeId = PayeeId::seed(3);
@@ -530,7 +531,7 @@ mod tests {
 
     fn keys(text: &str) -> Vec<DeletePayeeEvent> {
         text.chars()
-            .map(|ch| DeletePayeeEvent::Input(DialogInput::Char(ch)))
+            .map(|ch| DeletePayeeEvent::Input(DialogInput::Text(TextEdit::Insert(ch))))
             .collect()
     }
 
@@ -547,7 +548,7 @@ mod tests {
         send(
             &mut dialog,
             vec![
-                DeletePayeeEvent::Input(DialogInput::Backspace),
+                DeletePayeeEvent::Input(DialogInput::Text(TextEdit::Backspace)),
                 DeletePayeeEvent::Input(DialogInput::NextField),
             ],
         );

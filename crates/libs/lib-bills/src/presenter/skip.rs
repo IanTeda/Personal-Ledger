@@ -123,6 +123,7 @@ mod tests {
     use crate::interactor::test_support::entry_of;
     use crate::presenter::test_support::{date, sample};
     use crate::{Resolution, entry};
+    use lib_viper::text_field::TextEdit;
 
     #[test]
     fn confirm_skips_the_entry_and_closes() {
@@ -151,8 +152,8 @@ mod tests {
             (DialogInput::Submit, true),
             (DialogInput::NextField, false),
             (DialogInput::SelectNext, false),
-            (DialogInput::Char('x'), false),
-            (DialogInput::Backspace, false),
+            (DialogInput::Text(TextEdit::Insert('x')), false),
+            (DialogInput::Text(TextEdit::Backspace), false),
         ] {
             let (_ports, shared) = sample();
             let origin = entry_of(&_ports.borrow(), "Origin Energy", date(2026, 9, 24));

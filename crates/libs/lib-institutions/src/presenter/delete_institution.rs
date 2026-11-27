@@ -201,10 +201,8 @@ impl DeleteInstitutionPresenter {
         match input {
             DialogInput::Select => self.save(router),
             DialogInput::Submit if self.can_confirm() => self.save(router),
-            input if matches!(self.state, State::Unused) => {
-                if let Some(edit) = input.text_edit() {
-                    self.confirm.edit(edit);
-                }
+            DialogInput::Text(edit) if matches!(self.state, State::Unused) => {
+                self.confirm.edit(edit);
             }
             _ => {}
         }
@@ -271,6 +269,7 @@ mod tests {
     use crate::InstitutionRepository as _;
     use crate::fake::{InMemoryPorts, RecordingRouter, RouterCall};
     use crate::presenter::test_support::sample;
+    use lib_viper::text_field::TextEdit;
 
     struct Dialog {
         ports: Rc<RefCell<InMemoryPorts>>,
@@ -323,12 +322,12 @@ mod tests {
     fn typed_keys_build_the_name_and_select_deletes_once_it_is_exact() {
         let mut dialog = Dialog::open(InstitutionId::SEED_AMEX);
         for ch in "American Expres".chars() {
-            dialog.press(DialogInput::Char(ch));
+            dialog.press(DialogInput::Text(TextEdit::Insert(ch)));
         }
         assert_eq!(dialog.press(DialogInput::Select), [], "not the name yet");
-        dialog.press(DialogInput::Char('x'));
-        dialog.press(DialogInput::Backspace);
-        dialog.press(DialogInput::Char('s'));
+        dialog.press(DialogInput::Text(TextEdit::Insert('x')));
+        dialog.press(DialogInput::Text(TextEdit::Backspace));
+        dialog.press(DialogInput::Text(TextEdit::Insert('s')));
         dialog.press(DialogInput::NextField);
         assert_eq!(
             dialog.view().confirm.map(|field| field.text).as_deref(),
@@ -353,7 +352,7 @@ mod tests {
             .insert(InstitutionId::SEED_AMEX, vec!["Visa".to_string()]);
         let mut dialog = Dialog::on(ports, shared, InstitutionId::SEED_AMEX);
 
-        dialog.press(DialogInput::Char('x'));
+        dialog.press(DialogInput::Text(TextEdit::Insert('x')));
         assert_eq!(dialog.view().confirm, None);
         assert_eq!(dialog.press(DialogInput::Submit), []);
         assert_eq!(

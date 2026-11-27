@@ -342,6 +342,7 @@ mod tests {
     use crate::presenter::test_support::{sample, today};
     use crate::protocols::BudgetRepository as _;
     use crate::{PERSONAL_SPENDING_ID, Span, applied, cents_money};
+    use lib_viper::text_field::TextEdit;
 
     const GROCERIES: CategoryId = CategoryId::seed(7);
 
@@ -494,7 +495,7 @@ mod tests {
         send(&mut presenter, DialogInput::SelectNext);
         send(&mut presenter, DialogInput::SelectPrevious);
         assert_eq!(presenter.source(), FillSource::PreviousMonth);
-        send(&mut presenter, DialogInput::Char('x'));
+        send(&mut presenter, DialogInput::Text(TextEdit::Insert('x')));
         assert_eq!(presenter.source(), FillSource::PreviousMonth);
 
         presenter.handle(FillEvent::Input(DialogInput::Select), &mut router);

@@ -18,7 +18,7 @@ use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectView, TextFieldView, count};
 
-use lib_viper::text_field::TextField;
+use lib_viper::text_field::{TextEdit, TextField};
 
 use super::tracks_label;
 use crate::interactor::{AddDocumentType, EditDocumentType};
@@ -332,16 +332,16 @@ impl TypeFormPresenter {
             DialogInput::Select | DialogInput::Submit => self.save(router),
             DialogInput::Left => self.step_focused(-1),
             DialogInput::Right => self.step_focused(1),
-            DialogInput::Char(' ') if self.focused == DocumentTypeField::FinancialYear => {
+            DialogInput::Text(TextEdit::Insert(' '))
+                if self.focused == DocumentTypeField::FinancialYear =>
+            {
                 self.financial_year = !self.financial_year;
             }
             // A control swallows typing, and the arrows step nothing here.
-            input if on_name => {
-                if let Some(edit) = input.text_edit() {
-                    let before = self.name.text().to_owned();
-                    self.name.edit(edit);
-                    self.touched |= self.name.text() != before;
-                }
+            DialogInput::Text(edit) if on_name => {
+                let before = self.name.text().to_owned();
+                self.name.edit(edit);
+                self.touched |= self.name.text() != before;
             }
             _ => {}
         }
@@ -611,12 +611,12 @@ mod tests {
         let (mut form, _) = Form::add();
 
         for ch in "Wartyx".chars() {
-            form.press(DialogInput::Char(ch));
+            form.press(DialogInput::Text(TextEdit::Insert(ch)));
         }
-        form.press(DialogInput::Backspace);
+        form.press(DialogInput::Text(TextEdit::Backspace));
         form.press(DialogInput::NextField);
-        form.press(DialogInput::Char('z'));
-        form.press(DialogInput::Backspace);
+        form.press(DialogInput::Text(TextEdit::Insert('z')));
+        form.press(DialogInput::Text(TextEdit::Backspace));
         form.press(DialogInput::SelectNext);
 
         let view = form.view();
@@ -645,7 +645,7 @@ mod tests {
         assert_eq!(form.press(DialogInput::Select), [], "a blank name");
 
         for ch in "Warranty".chars() {
-            form.press(DialogInput::Char(ch));
+            form.press(DialogInput::Text(TextEdit::Insert(ch)));
         }
         form.press(DialogInput::NextField);
         let calls = form.press(DialogInput::Submit);
@@ -702,7 +702,7 @@ mod tests {
 
         form.press(DialogInput::Right);
         assert!(form.view().financial_year);
-        form.press(DialogInput::Char(' '));
+        form.press(DialogInput::Text(TextEdit::Insert(' ')));
         assert!(!form.view().financial_year);
         form.send(TypeFormEvent::ToggleFinancialYear);
         assert!(form.view().financial_year);

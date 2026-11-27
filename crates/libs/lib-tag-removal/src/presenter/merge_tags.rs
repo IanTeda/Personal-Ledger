@@ -19,6 +19,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::TextEdit;
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, count};
 
 use super::refusal_text;
@@ -280,7 +281,7 @@ impl MergeTagsPresenter {
             DialogInput::Select
             | DialogInput::SelectNext
             | DialogInput::SelectPrevious
-            | DialogInput::Char(' ') => {
+            | DialogInput::Text(TextEdit::Insert(' ')) => {
                 let choices = self.choices(field);
                 let chosen = self.chosen(field);
                 let moved = self.list_mut(field).input(input, &choices, chosen.as_ref());
@@ -579,7 +580,7 @@ mod tests {
     fn select_opens_a_list_on_the_chosen_tag_and_picks_the_highlight() {
         let (_, mut dialog) = open(None, None);
 
-        press(&mut dialog, &[DialogInput::Char(' ')]);
+        press(&mut dialog, &[DialogInput::Text(TextEdit::Insert(' '))]);
         assert!(dialog.view_model().source_list.is_open());
         assert_eq!(dialog.view_model().source_list.highlight(), Some(0));
         press(&mut dialog, &[DialogInput::SelectNext]);
@@ -622,10 +623,10 @@ mod tests {
         press(
             &mut dialog,
             &[
-                DialogInput::Char(' '),
+                DialogInput::Text(TextEdit::Insert(' ')),
                 DialogInput::SelectNext,
-                DialogInput::Char('x'),
-                DialogInput::Backspace,
+                DialogInput::Text(TextEdit::Insert('x')),
+                DialogInput::Text(TextEdit::Backspace),
                 DialogInput::NextField,
             ],
         );

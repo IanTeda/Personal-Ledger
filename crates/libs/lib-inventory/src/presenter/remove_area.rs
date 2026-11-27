@@ -295,6 +295,7 @@ mod tests {
     use super::*;
     use crate::fake::{InMemoryInventory, RecordingRouter, RouterCall};
     use crate::protocols::InventoryRepository as _;
+    use lib_viper::text_field::TextEdit;
 
     struct Dialog {
         presenter: RemoveAreaPresenter,
@@ -483,8 +484,8 @@ mod tests {
             dialog.router.take()
         };
 
-        press(&mut dialog, DialogInput::Char('x'));
-        press(&mut dialog, DialogInput::Char(' '));
+        press(&mut dialog, DialogInput::Text(TextEdit::Insert('x')));
+        press(&mut dialog, DialogInput::Text(TextEdit::Insert(' ')));
         assert!(dialog.presenter.view_model().destination_list.is_open());
         press(&mut dialog, DialogInput::SelectNext);
         assert_eq!(

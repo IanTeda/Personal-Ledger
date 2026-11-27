@@ -464,7 +464,7 @@ impl UnitFormPresenter {
                 self.step_precision(PrecisionStep::Down);
             }
             input => {
-                let Some(edit) = input.text_edit() else {
+                let DialogInput::Text(edit) = input else {
                     return;
                 };
                 // A Unit's code is upper case, so the Code field shows what will be saved.
@@ -1215,11 +1215,11 @@ mod tests {
         send(
             &mut form,
             vec![
-                UnitFormEvent::Input(DialogInput::Char('a')),
-                UnitFormEvent::Input(DialogInput::Char('x')),
-                UnitFormEvent::Input(DialogInput::Backspace),
+                UnitFormEvent::Input(DialogInput::Text(TextEdit::Insert('a'))),
+                UnitFormEvent::Input(DialogInput::Text(TextEdit::Insert('x'))),
+                UnitFormEvent::Input(DialogInput::Text(TextEdit::Backspace)),
                 UnitFormEvent::Input(DialogInput::NextField),
-                UnitFormEvent::Input(DialogInput::Char(' ')),
+                UnitFormEvent::Input(DialogInput::Text(TextEdit::Insert(' '))),
             ],
         );
         let view = form.view_model();

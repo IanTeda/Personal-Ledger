@@ -406,7 +406,7 @@ impl CategoryFormPresenter {
                 self.pick_type(other);
             }
             (input, CategoryField::Name) => {
-                if let Some(edit) = input.text_edit()
+                if let DialogInput::Text(edit) = input
                     && !self.fixed()
                 {
                     self.name.edit(edit);
@@ -414,7 +414,7 @@ impl CategoryFormPresenter {
                 }
             }
             (input, CategoryField::Budget) => {
-                if let Some(edit) = input.text_edit()
+                if let DialogInput::Text(edit) = input
                     && self.lock.is_none()
                 {
                     self.budget.edit(edit);
@@ -780,6 +780,7 @@ mod tests {
     use crate::Error;
     use crate::fake::{InMemoryCategoryBudget, RecordingRouter, RouterCall};
     use crate::protocols::{CategoryBudget as _, CategoryUse};
+    use lib_viper::text_field::TextEdit;
 
     const HOUSING: CategoryId = CategoryId::seed(1);
     const UTILITIES: CategoryId = CategoryId::seed(3);
@@ -822,7 +823,9 @@ mod tests {
     }
 
     fn keys(text: &str) -> Vec<DialogInput> {
-        text.chars().map(DialogInput::Char).collect()
+        text.chars()
+            .map(|c| DialogInput::Text(TextEdit::Insert(c)))
+            .collect()
     }
 
     fn name(text: &str) -> CategoryFormEvent {
@@ -981,17 +984,17 @@ mod tests {
             CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
 
         press(&mut form, &keys("Petx"));
-        press(&mut form, &[DialogInput::Backspace]);
+        press(&mut form, &[DialogInput::Text(TextEdit::Backspace)]);
         press(&mut form, &keys("s"));
         assert_eq!(form.view_model().name.text, "Pets");
         press(&mut form, &[DialogInput::NextField]);
         press(&mut form, &keys("ab"));
         press(&mut form, &[DialogInput::NextField]);
         press(&mut form, &keys("cd"));
-        press(&mut form, &[DialogInput::Backspace]);
+        press(&mut form, &[DialogInput::Text(TextEdit::Backspace)]);
         press(&mut form, &[DialogInput::NextField]);
         press(&mut form, &keys("4x0.59"));
-        press(&mut form, &[DialogInput::Backspace]);
+        press(&mut form, &[DialogInput::Text(TextEdit::Backspace)]);
 
         let view = form.view_model();
         assert_eq!(view.name.text, "Pets");
@@ -1063,7 +1066,7 @@ mod tests {
         press(
             &mut form,
             &[
-                DialogInput::Char(' '),
+                DialogInput::Text(TextEdit::Insert(' ')),
                 DialogInput::SelectNext,
                 DialogInput::NextField,
             ],

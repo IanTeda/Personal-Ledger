@@ -178,7 +178,7 @@ impl SelectList {
         let delta = match input {
             DialogInput::SelectNext => 1,
             DialogInput::SelectPrevious => -1,
-            DialogInput::Select | DialogInput::Char(' ') => {
+            DialogInput::Select | DialogInput::Text(crate::text_field::TextEdit::Insert(' ')) => {
                 return match self.commit(options) {
                     Some(value) => SelectMove::Chose(value),
                     None => {
@@ -298,6 +298,7 @@ mod tests {
 
     use super::*;
     use crate::keymap::{BACK, BACK_DEFAULT, Binding, SELECT_NEXT, SELECT_PREVIOUS};
+    use crate::text_field::TextEdit;
 
     const BINDINGS: &[Binding<()>] = &[
         Binding::hidden(BACK, BACK_DEFAULT, ()),
@@ -416,7 +417,7 @@ mod tests {
         );
 
         assert_eq!(
-            list.input(DialogInput::Char(' '), &options, Some(&1)),
+            list.input(DialogInput::Text(TextEdit::Insert(' ')), &options, Some(&1)),
             SelectMove::Chose(2),
             "space picks as select does"
         );
@@ -427,7 +428,7 @@ mod tests {
     fn typing_is_no_selects_and_an_empty_select_never_opens() {
         let mut list = SelectList::default();
         assert_eq!(
-            list.input(DialogInput::Char('x'), &options(3), None),
+            list.input(DialogInput::Text(TextEdit::Insert('x')), &options(3), None),
             SelectMove::Ignored
         );
         assert_eq!(
