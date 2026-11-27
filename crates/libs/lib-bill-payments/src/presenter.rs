@@ -26,7 +26,7 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
+use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{Choice, DialogFrame, Hint, TextFieldView};
 
 use crate::Error;
@@ -63,11 +63,13 @@ pub enum PayEvent {
     /// A click on a switch segment.
     Mode(PayMode),
     /// A Dialog keymap command or a typed key, meaning what the panel makes it: `←`/`→` switch
-    /// panel; on Match `j`/`k` and `select_next`/`select_previous` step the Match list ("None of
-    /// these" last, stopping at either end, and with nothing chosen yet landing on the first row)
-    /// and typing does nothing; on Pay it directly typing edits the focused field and `next_field`
-    /// moves to the other. `select` confirms once the panel would, and on "None of these"
-    /// switches to Pay it directly instead; `submit` confirms only while the panel would.
+    /// panel, except on Pay it directly, where they move the focused field's caret and switch only
+    /// at its edge with nothing selected (#1490); on Match `j`/`k` and `select_next`/
+    /// `select_previous` step the Match list ("None of these" last, stopping at either end, and
+    /// with nothing chosen yet landing on the first row) and typing does nothing; on Pay it
+    /// directly typing edits the focused field and `next_field` moves to the other. `select`
+    /// confirms once the panel would, and on "None of these" switches to Pay it directly instead;
+    /// `submit` confirms only while the panel would.
     Input(DialogInput),
     /// A click on a Match row; "None of these" switches to Pay it directly at once.
     Choose(MatchChoice),
@@ -256,11 +258,20 @@ impl PayPresenter {
     /// What `input` means on the active panel.
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<PayOutcome>) {
         match (self.mode, input) {
-            (_, DialogInput::Left | DialogInput::Right) => {
-                self.mode = match self.mode {
-                    PayMode::Direct => PayMode::Match,
-                    PayMode::Match => PayMode::Direct,
-                };
+            // On Pay it directly, ← at the start of the focused field and → at its end, with
+            // nothing selected, switch to Match; anywhere else they move the caret (#1490).
+            (PayMode::Direct, DialogInput::Text(TextEdit::Left { extend: false }))
+                if self.focused_at_edge(false) =>
+            {
+                self.mode = PayMode::Match;
+            }
+            (PayMode::Direct, DialogInput::Text(TextEdit::Right { extend: false }))
+                if self.focused_at_edge(true) =>
+            {
+                self.mode = PayMode::Match;
+            }
+            (PayMode::Match, DialogInput::Left | DialogInput::Right) => {
+                self.mode = PayMode::Direct;
             }
             (_, DialogInput::Select) => self.confirm(router),
             (_, DialogInput::Submit) => {
@@ -285,6 +296,23 @@ impl PayPresenter {
             // Match takes no typing, and the rest move nothing on either panel.
             _ => {}
         }
+    }
+
+    /// Whether the focused field's caret is at its start (`at_end` false) or end, with nothing
+    /// selected. The view reads the caret as drawn, which for these plain fields is the byte
+    /// offset the model holds.
+    fn focused_at_edge(&self, at_end: bool) -> bool {
+        let field = match self.focused {
+            PayField::Amount => &self.amount,
+            PayField::Date => &self.date,
+        };
+        let view = field.view(String::new(), String::new(), false);
+        view.caret == view.anchor
+            && if at_end {
+                view.caret == view.text.len()
+            } else {
+                view.caret == 0
+            }
     }
 
     /// The text the focused field types into.
@@ -399,7 +427,7 @@ impl PayPresenter {
         optional_date_message(error, self.clock.today(), self.date_style)
     }
 
-    /// The status line's hints: `←`/`→` switch panel on either.
+    /// The status line's hints: `←`/`→` switch panel, on Pay it directly from the field's edge.
     fn hints(&self) -> Vec<Hint> {
         vec![
             self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),
@@ -751,7 +779,8 @@ mod tests {
         dialog.send(PayEvent::Choose(MatchChoice::NoneOfThese));
         assert_eq!(dialog.view().mode, PayMode::Direct);
 
-        dialog.send(PayEvent::Input(DialogInput::Left));
+        caret_to_start(&mut dialog);
+        dialog.send(left());
         assert_eq!(dialog.view().mode, PayMode::Match);
         assert_eq!(dialog.view().choice, Some(MatchChoice::NoneOfThese));
         dialog.send(PayEvent::Confirm);
@@ -922,6 +951,74 @@ mod tests {
         );
     }
 
+    /// A `←` as the Desktop's focused text field sends it: the caret edit, not the panel's input.
+    fn left() -> PayEvent {
+        PayEvent::Input(DialogInput::Text(TextEdit::Left { extend: false }))
+    }
+
+    fn right() -> PayEvent {
+        PayEvent::Input(DialogInput::Text(TextEdit::Right { extend: false }))
+    }
+
+    /// Moves the focused field's caret to its start, as Home does.
+    fn caret_to_start(dialog: &mut Dialog) {
+        dialog.send(PayEvent::Input(DialogInput::Text(TextEdit::TextStart {
+            extend: false,
+        })));
+    }
+
+    #[test]
+    fn on_pay_it_directly_the_arrows_switch_panel_only_at_the_fields_edge() {
+        let mut dialog = Dialog::open_with(no_candidates);
+        let text = |edit| PayEvent::Input(DialogInput::Text(edit));
+
+        dialog.send(left());
+        assert_eq!(dialog.view().mode, PayMode::Direct, "← moves the caret");
+        dialog.send(text(TextEdit::Left { extend: true }));
+        assert_eq!(dialog.view().mode, PayMode::Direct, "Shift+← selects");
+
+        dialog.send(text(TextEdit::TextStart { extend: false }));
+        dialog.send(text(TextEdit::Right { extend: true }));
+        dialog.send(left());
+        assert_eq!(
+            dialog.view().mode,
+            PayMode::Direct,
+            "a selection collapses without switching"
+        );
+
+        caret_to_start(&mut dialog);
+        dialog.send(left());
+        assert_eq!(
+            dialog.view().mode,
+            PayMode::Match,
+            "← at the start switches"
+        );
+
+        dialog.send(PayEvent::Mode(PayMode::Direct));
+        dialog.send(right());
+        assert_eq!(dialog.view().mode, PayMode::Direct, "→ moves the caret");
+        dialog.send(text(TextEdit::LineEnd { extend: false }));
+        dialog.send(right());
+        assert_eq!(dialog.view().mode, PayMode::Match, "→ at the end switches");
+
+        dialog.send(PayEvent::Mode(PayMode::Direct));
+        dialog.send(PayEvent::Input(DialogInput::NextField));
+        caret_to_start(&mut dialog);
+        dialog.send(left());
+        assert_eq!(dialog.view().mode, PayMode::Match, "the Date's start too");
+    }
+
+    #[test]
+    fn a_plain_arrow_key_on_match_still_switches_panel() {
+        let mut dialog = Dialog::open();
+        assert_eq!(dialog.view().mode, PayMode::Match);
+        dialog.send(PayEvent::Input(DialogInput::Left));
+        assert_eq!(dialog.view().mode, PayMode::Direct);
+        dialog.send(PayEvent::Mode(PayMode::Match));
+        dialog.send(PayEvent::Input(DialogInput::Right));
+        assert_eq!(dialog.view().mode, PayMode::Direct);
+    }
+
     fn typing(text: &str) -> Vec<PayEvent> {
         text.chars()
             .map(|ch| PayEvent::Input(DialogInput::Char(ch)))
@@ -948,7 +1045,8 @@ mod tests {
             !dialog.presenter.steps_list(),
             "Direct's fields type the letters"
         );
-        dialog.send(PayEvent::Input(DialogInput::Left));
+        caret_to_start(&mut dialog);
+        dialog.send(left());
         assert_eq!(dialog.view().mode, PayMode::Match);
     }
 
@@ -1010,7 +1108,8 @@ mod tests {
     fn select_confirms_a_valid_panel_and_on_none_of_these_switches_panel() {
         let mut dialog = Dialog::open();
         dialog.send(PayEvent::Choose(MatchChoice::NoneOfThese));
-        dialog.send(PayEvent::Input(DialogInput::Left));
+        caret_to_start(&mut dialog);
+        dialog.send(left());
         assert_eq!(dialog.view().mode, PayMode::Match);
 
         dialog.send(PayEvent::Input(DialogInput::Select));
@@ -1031,7 +1130,8 @@ mod tests {
         assert!(dialog.router.closed.is_empty(), "nothing is chosen");
 
         dialog.send(PayEvent::Choose(MatchChoice::NoneOfThese));
-        dialog.send(PayEvent::Input(DialogInput::Left));
+        caret_to_start(&mut dialog);
+        dialog.send(left());
         dialog.send(PayEvent::Input(DialogInput::Submit));
         assert_eq!(
             dialog.view().mode,

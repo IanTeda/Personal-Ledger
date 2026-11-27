@@ -163,6 +163,18 @@ fn j_and_k_choose_a_row_and_enter_on_none_of_these_switches_panel(app: &mut Test
         Some("Direct"),
         "left moves the Amount's caret now it is a text field"
     );
+    ui.press("home shift-left");
+    assert_eq!(
+        ui.bills().pay_mode.as_deref(),
+        Some("Direct"),
+        "shift+left at the start selects nothing and stays on Pay it directly"
+    );
+    ui.press("left");
+    assert_eq!(
+        ui.bills().pay_mode.as_deref(),
+        Some("Match"),
+        "left at the field's start, with nothing selected, switches back to Match"
+    );
 }
 
 #[gpui::test]
