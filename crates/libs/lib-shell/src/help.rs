@@ -257,16 +257,19 @@ mod tests {
             .text_keys
             .keys;
         let (whole, whole_keys) = if cfg!(target_os = "macos") {
-            ("Start / end of the text", "cmd+up/down")
+            ("Start / end of the text (import paths)", "cmd+up/down")
         } else {
-            ("Start / end of the text", "ctrl+home/end")
+            ("Start / end of the text (import paths)", "ctrl+home/end")
         };
 
         assert!(keys.contains(&(
             "Move a line (import paths)".to_string(),
             "up/down".to_string()
         )));
-        assert!(keys.contains(&("Select by line".to_string(), "shift+up/down".to_string())));
+        assert!(keys.contains(&(
+            "Select by line (import paths)".to_string(),
+            "shift+up/down".to_string()
+        )));
         assert!(keys.contains(&(whole.to_string(), whole_keys.to_string())));
     }
 

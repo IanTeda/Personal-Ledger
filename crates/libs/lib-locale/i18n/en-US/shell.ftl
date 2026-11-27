@@ -26,8 +26,8 @@ help-text-select = Select
 help-text-ends = Start / end
 help-text-delete = Delete forward
 help-text-line = Move a line (import paths)
-help-text-select-line = Select by line
-help-text-whole = Start / end of the text
+help-text-select-line = Select by line (import paths)
+help-text-whole = Start / end of the text (import paths)
 help-text-word = Move by word
 help-text-delete-word = Delete a word
 

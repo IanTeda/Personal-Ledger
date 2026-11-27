@@ -34,8 +34,8 @@ fn help_lists_the_text_box_keys(app: &mut TestAppContext) {
         Some(
             "Paste ctrl+v | Copy ctrl+c | Cut ctrl+x | Select all ctrl+a | Move the caret \
              left/right | Select shift+left/right | Start / end home/end | Delete forward delete \
-             | Move a line (import paths) up/down | Select by line shift+up/down | Start / end \
-             of the text ctrl+home/end | Move by word ctrl+left/right | Delete a word ctrl+backspace/delete"
+             | Move a line (import paths) up/down | Select by line (import paths) shift+up/down \
+             | Start / end of the text (import paths) ctrl+home/end | Move by word ctrl+left/right | Delete a word ctrl+backspace/delete"
         )
     );
 }
