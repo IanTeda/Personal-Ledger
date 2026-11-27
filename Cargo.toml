@@ -168,6 +168,7 @@ tokio = { version = "1.48.0", features = ["full"] }
 tonic = { version = "0.14.2", features = ["transport", "codegen"] }
 tracing = { version = "0.1.43" }
 unic-langid = { version = "0.9.6" }
+unicode-segmentation = { version = "1.13" }
 uuid = { version = "1.19.0", features = ["v7", "serde"] }
 
 # Keep file and line numbers in debug builds (panic backtraces, test failures) but drop the

@@ -355,8 +355,7 @@ pub trait DialogView: DialogPresenter + Sized + 'static {
     fn hints(view: &Self::ViewModel) -> Vec<Hint>;
 
     /// The focused text field, while its Presenter holds it on a `TextField` (ADR-0063), so the
-    /// caret keys and the clipboard reach it. `None` for a Dialog whose fields are still typed as
-    /// a `String` (#1486), whose keys stay as they were.
+    /// caret keys and the clipboard reach it. `None` means no text field is focused.
     fn text_field(_view: &Self::ViewModel) -> Option<TextFieldView> {
         None
     }

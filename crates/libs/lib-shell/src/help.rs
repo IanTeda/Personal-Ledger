@@ -153,13 +153,19 @@ fn global_shortcuts(keymap: &Keymap<ShellCommand>) -> Vec<(String, String)> {
 }
 
 /// A text box's keys, as `(action, keys)`: each clipboard command's first chord as bound now, then
-/// the caret keys, which are fixed. The word chords are Alt on macOS, Ctrl elsewhere.
+/// the caret keys, which are fixed. The word chords are Alt on macOS, Ctrl elsewhere, and the
+/// start and end of a multi-line text are Cmd+↑/↓ on macOS, Ctrl+Home/End elsewhere.
 fn text_keys(dialog_keymap: &Keymap<DialogCommand>) -> HelpGroup {
     let key = |command| dialog_keymap.hint_chord(command).to_string();
     let word = if cfg!(target_os = "macos") {
         "alt"
     } else {
         "ctrl"
+    };
+    let whole = if cfg!(target_os = "macos") {
+        "cmd+up/down"
+    } else {
+        "ctrl+home/end"
     };
     HelpGroup {
         heading: msg::help_text_heading(),
@@ -172,6 +178,9 @@ fn text_keys(dialog_keymap: &Keymap<DialogCommand>) -> HelpGroup {
             (msg::help_text_select(), "shift+left/right".to_string()),
             (msg::help_text_ends(), "home/end".to_string()),
             (msg::help_text_delete(), "delete".to_string()),
+            (msg::help_text_line(), "up/down".to_string()),
+            (msg::help_text_select_line(), "shift+up/down".to_string()),
+            (msg::help_text_whole(), whole.to_string()),
             (msg::help_text_word(), format!("{word}+left/right")),
             (
                 msg::help_text_delete_word(),
@@ -239,6 +248,26 @@ mod tests {
         assert!(keys.contains(&("Select all".to_string(), "ctrl+a".to_string())));
         assert!(keys.contains(&("Move the caret".to_string(), "left/right".to_string())));
         assert!(keys.contains(&("Delete forward".to_string(), "delete".to_string())));
+    }
+
+    #[test]
+    fn the_text_box_keys_list_the_line_keys_by_platform() {
+        let keys = open(&KeyBindingConfig::default(), None)
+            .view_model()
+            .text_keys
+            .keys;
+        let (whole, whole_keys) = if cfg!(target_os = "macos") {
+            ("Start / end of the text", "cmd+up/down")
+        } else {
+            ("Start / end of the text", "ctrl+home/end")
+        };
+
+        assert!(keys.contains(&(
+            "Move a line (import paths)".to_string(),
+            "up/down".to_string()
+        )));
+        assert!(keys.contains(&("Select by line".to_string(), "shift+up/down".to_string())));
+        assert!(keys.contains(&(whole.to_string(), whole_keys.to_string())));
     }
 
     #[test]

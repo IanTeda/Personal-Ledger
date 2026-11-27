@@ -109,8 +109,8 @@ pub trait PagePresenter: Presenter<Event: Clone> {
     }
 
     /// The focused text field, while the page's mode edits one held on a `TextField` (ADR-0063),
-    /// so a Client sends it the clipboard and the caret keys as [`TextKey::Text`]. `None` for a
-    /// page whose mode still types into a `String` (#1486), whose keys stay as they were.
+    /// so a Client sends it the clipboard and the caret keys as [`TextKey::Text`]. `None` means no
+    /// text field is focused.
     fn text_field(&self) -> Option<TextFieldView> {
         None
     }

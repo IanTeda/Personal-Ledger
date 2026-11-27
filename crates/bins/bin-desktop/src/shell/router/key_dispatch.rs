@@ -208,8 +208,7 @@ impl Root {
     /// clipboard commands and the caret keys first (`text_key`), then its Presenter resolves the
     /// key through the Dialog keymap, `back` closing it, and in `:new` a key the keymap doesn't
     /// bind types into the File name, select creating the file through the root Router, as Create
-    /// does. `:open`'s
-    /// explorer picks a file by mouse alone; `:data`'s walks folders by key and picks with submit,
+    /// does. `:open`'s explorer picks a file by mouse alone; `:data`'s walks folders by key and picks with submit,
     /// the root Router writing the Data folder. The explorer takes every key, so a key it gives no
     /// meaning to goes no further.
     fn handle_explorer_key(
