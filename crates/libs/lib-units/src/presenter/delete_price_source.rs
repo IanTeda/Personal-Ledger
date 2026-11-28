@@ -78,9 +78,7 @@ impl Presenter for DeletePriceSourcePresenter {
                 self.save(router);
             }
             DeletePriceSourceEvent::Input(input) => {
-                if let DialogInput::Text(edit) = input {
-                    self.confirm.edit(edit);
-                }
+                self.confirm.input(&input);
             }
             DeletePriceSourceEvent::Confirm => self.save(router),
             DeletePriceSourceEvent::Cancel => router.close(None),

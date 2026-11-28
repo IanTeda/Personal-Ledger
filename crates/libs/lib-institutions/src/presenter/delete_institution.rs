@@ -200,8 +200,8 @@ impl DeleteInstitutionPresenter {
         match input {
             DialogInput::Select => self.save(router),
             DialogInput::Submit if self.can_confirm() => self.save(router),
-            DialogInput::Text(edit) if matches!(self.state, State::Unused) => {
-                self.confirm.edit(edit);
+            DialogInput::Text(_) if matches!(self.state, State::Unused) => {
+                self.confirm.input(&input);
             }
             _ => {}
         }

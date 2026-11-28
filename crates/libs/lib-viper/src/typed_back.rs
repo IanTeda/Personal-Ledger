@@ -2,7 +2,8 @@
 //! name of what they are deleting back before it confirms. One field here, so each Dialog holds
 //! it rather than its own text box and its own `text() == name` check.
 
-use crate::text_field::{TextEdit, TextField};
+use crate::dialog::DialogInput;
+use crate::text_field::TextField;
 use crate::view::TextFieldView;
 
 /// The text box and the name it must hold before the Dialog confirms.
@@ -29,8 +30,16 @@ impl TypedBack {
         self
     }
 
-    pub fn edit(&mut self, edit: TextEdit) {
-        self.field.edit(edit);
+    /// Takes a Dialog's `input`: a [`DialogInput::Text`] edits the field and any other input is
+    /// left alone. Returns whether it took the input.
+    pub fn input(&mut self, input: &DialogInput) -> bool {
+        match input {
+            DialogInput::Text(edit) => {
+                self.field.edit(edit.clone());
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Whether the typed text equals the expected name exactly: no trimming, no case folding.
@@ -43,24 +52,17 @@ impl TypedBack {
     pub fn view(&self, label: String) -> TextFieldView {
         self.field.view(label, self.expected.clone(), true)
     }
-
-    pub fn field(&self) -> &TextField {
-        &self.field
-    }
-
-    pub fn field_mut(&mut self) -> &mut TextField {
-        &mut self.field
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_field::TextEdit;
     use crate::typed;
 
     fn type_into(back: &mut TypedBack, text: &str) {
         for edit in typed(text) {
-            back.edit(edit);
+            back.input(&DialogInput::Text(edit));
         }
     }
 
@@ -70,10 +72,10 @@ mod tests {
         assert!(!back.matches());
         type_into(&mut back, "netflix");
         assert!(!back.matches(), "case is not folded");
-        back.edit(TextEdit::SelectAll);
+        back.input(&DialogInput::Text(TextEdit::SelectAll));
         type_into(&mut back, "Netflix ");
         assert!(!back.matches(), "text is not trimmed");
-        back.edit(TextEdit::Backspace);
+        back.input(&DialogInput::Text(TextEdit::Backspace));
         assert!(back.matches());
     }
 
@@ -91,14 +93,17 @@ mod tests {
     fn a_transform_reaches_the_field() {
         let mut back = TypedBack::new("AUD").transforming(str::to_uppercase);
         type_into(&mut back, "aud");
-        assert_eq!(back.field().text(), "AUD");
         assert!(back.matches());
     }
 
     #[test]
-    fn field_mut_edits_the_same_text() {
+    fn input_edits_on_text_and_ignores_another_input() {
         let mut back = TypedBack::new("x");
-        back.field_mut().edit(TextEdit::Insert('x'));
+        assert!(!back.input(&DialogInput::Select));
+        assert!(!back.matches());
+        assert!(back.input(&DialogInput::Text(TextEdit::Insert('x'))));
+        assert!(back.matches());
+        assert!(!back.input(&DialogInput::Submit));
         assert!(back.matches());
     }
 }

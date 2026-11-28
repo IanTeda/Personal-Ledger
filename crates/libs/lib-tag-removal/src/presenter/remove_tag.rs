@@ -157,8 +157,8 @@ impl RemoveTagPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<TagsOutcome>) {
         match input {
             DialogInput::Select | DialogInput::Submit => self.remove(router),
-            DialogInput::Text(edit) if self.transactions > 0 => {
-                self.confirm.edit(edit);
+            DialogInput::Text(_) if self.transactions > 0 => {
+                self.confirm.input(&input);
             }
             _ => {}
         }

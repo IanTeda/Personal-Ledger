@@ -119,9 +119,7 @@ impl Presenter for DeletePayeePresenter {
             | DeletePayeeEvent::Confirm => self.save(router),
             // Reactivating has no typed-back name to type into.
             DeletePayeeEvent::Input(input) if self.action.is_destructive() => {
-                if let DialogInput::Text(edit) = input {
-                    self.confirm.edit(edit);
-                }
+                self.confirm.input(&input);
             }
             // One field, and no select.
             DeletePayeeEvent::Input(_) => {}

@@ -177,8 +177,8 @@ impl RemoveLocationPresenter {
         let typed_back = self.holds_something();
         match input {
             DialogInput::Select | DialogInput::Submit => self.save(router),
-            DialogInput::Text(edit) if typed_back => {
-                self.confirm.edit(edit);
+            DialogInput::Text(_) if typed_back => {
+                self.confirm.input(&input);
             }
             _ => {}
         }

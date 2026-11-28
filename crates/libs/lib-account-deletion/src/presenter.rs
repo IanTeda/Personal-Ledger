@@ -113,9 +113,7 @@ impl Presenter for DeleteAccountPresenter {
                 self.save(router);
             }
             DeleteAccountEvent::Input(input) => {
-                if let DialogInput::Text(edit) = input {
-                    self.confirm.edit(edit);
-                }
+                self.confirm.input(&input);
             }
             DeleteAccountEvent::Confirm => self.save(router),
             DeleteAccountEvent::Cancel => router.close(None),

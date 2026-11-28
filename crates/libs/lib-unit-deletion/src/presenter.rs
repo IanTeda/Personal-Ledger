@@ -354,9 +354,7 @@ impl Deleting {
             }
             // The code is upper case, so the confirmation types and pastes as it reads.
             input => {
-                if let DialogInput::Text(edit) = input {
-                    self.confirm.edit(edit);
-                }
+                self.confirm.input(&input);
             }
         }
         None
