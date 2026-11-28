@@ -15,7 +15,6 @@ use lib_core::{FinancialYearStart, LedgerName, Owner, UnitId};
 use lib_locale::Currency;
 use lib_locale::Label as _;
 use lib_units::interactor::AddUnit;
-use lib_units::presenter::upper_case;
 use lib_units::{Precision, PrecisionStep, PriceLink, UnitKind};
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
@@ -205,7 +204,7 @@ impl CreateLedgerPresenter {
             ),
             financial_year_start,
             id: base.id,
-            code: TextField::single_line(base.code),
+            code: TextField::single_line(base.code).transforming(str::to_uppercase),
             name: TextField::single_line(base.name),
             kind: base.kind,
             precision: TextField::single_line(base.precision.to_string()).accepting(digit),
@@ -246,12 +245,6 @@ impl CreateLedgerPresenter {
             input => {
                 let DialogInput::Text(edit) = input else {
                     return;
-                };
-                // A Unit's code is upper case, so the Code field shows what will be saved.
-                let edit = if self.focused == LedgerField::Code {
-                    upper_case(edit)
-                } else {
-                    edit
                 };
                 if let Some(text) = self.text_mut() {
                     text.edit(edit);

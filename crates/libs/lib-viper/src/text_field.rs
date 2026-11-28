@@ -203,6 +203,8 @@ pub struct TextField {
     multi_line: bool,
     /// The rule typing and a paste both go through.
     accept: Option<fn(&str, &str, char) -> bool>,
+    /// The change typing and a paste both make to the text they insert, before the accept rule.
+    transform: Option<fn(&str) -> String>,
     caret: usize,
     /// The selection's other end; equal to `caret` with nothing selected.
     anchor: usize,
@@ -260,11 +262,26 @@ impl TextField {
         self
     }
 
+    /// This field, passing the text each typed character (as a one-character string) or paste
+    /// inserts through `transform` before the accept rule, which so sees what will land. A move,
+    /// a delete, the text already held and `set_text` are not transformed. A hidden field takes
+    /// none, and asserts it in debug builds.
+    #[must_use]
+    pub fn transforming(mut self, transform: fn(&str) -> String) -> Self {
+        debug_assert!(
+            !matches!(self.content, Content::Hidden { .. }),
+            "a hidden field takes no transform"
+        );
+        self.transform = Some(transform);
+        self
+    }
+
     fn new(content: Content, multi_line: bool) -> Self {
         let mut field = Self {
             content,
             multi_line,
             accept: None,
+            transform: None,
             caret: 0,
             anchor: 0,
             goal: None,
@@ -473,7 +490,8 @@ impl TextField {
         let (before, after) = (&raw[..range.start], &raw[range.end..]);
         let mut ahead: Option<String> = None;
         let mut kept = String::new();
-        for c in typed.chars() {
+        let transformed = self.transform.map(|transform| transform(typed));
+        for c in transformed.as_deref().unwrap_or(typed).chars() {
             let control = c.is_control() && !(self.multi_line && c == '\n');
             let accepted = !control
                 && match self.accept {
@@ -966,6 +984,42 @@ mod tests {
         assert!(digit("", "", '7'));
         assert!(!digit("", "", '\u{663}'));
         assert!(!digit("", "", 'a'));
+    }
+
+    #[test]
+    fn a_transform_changes_typed_characters_and_pastes_and_leaves_the_caret_after_them() {
+        let mut field = TextField::single_line("").transforming(str::to_uppercase);
+        edits(
+            &mut field,
+            [TextEdit::Insert('a'), TextEdit::Insert('\u{df}')],
+        );
+        assert_eq!(field.text(), "ASS");
+        field.edit(TextEdit::Paste("vas".into()));
+        assert_eq!(field.text(), "ASSVAS");
+        field.edit(TextEdit::Insert('b'));
+        assert_eq!(field.text(), "ASSVASB");
+    }
+
+    #[test]
+    fn a_transform_leaves_moves_deletes_and_set_text_alone() {
+        let mut field = TextField::single_line("ab").transforming(str::to_uppercase);
+        assert_eq!(field.text(), "ab");
+        edits(
+            &mut field,
+            [TextEdit::Left { extend: false }, TextEdit::Backspace],
+        );
+        assert_eq!(field.text(), "b");
+        field.set_text("xy");
+        assert_eq!(field.text(), "xy");
+    }
+
+    #[test]
+    fn the_accept_rule_sees_the_transformed_text() {
+        let mut field = TextField::single_line("")
+            .transforming(str::to_uppercase)
+            .accepting(|_, _, c| c.is_ascii_uppercase());
+        field.edit(TextEdit::Paste("ab1".into()));
+        assert_eq!(field.text(), "AB");
     }
 
     #[test]

@@ -15,7 +15,7 @@ use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
 
-use super::{UnitChange, UnitsOutcome, cycle, unique_label, upper_case, uses_text};
+use super::{UnitChange, UnitsOutcome, cycle, unique_label, uses_text};
 use crate::interactor::{AddUnit, EditUnit};
 use crate::protocols::SharedPorts;
 use crate::{Error, MANUAL_ENTRY, Precision, PrecisionStep, PriceLink, UnitUse, msg};
@@ -220,7 +220,7 @@ impl UnitFormPresenter {
             ports,
             keys,
             editing: None,
-            code: TextField::single_line(""),
+            code: TextField::single_line("").transforming(str::to_uppercase),
             name: TextField::single_line(""),
             kind: UnitKind::default(),
             precision: TextField::single_line(Precision::of_kind(UnitKind::default()).to_string())
@@ -475,12 +475,6 @@ impl UnitFormPresenter {
             input => {
                 let DialogInput::Text(edit) = input else {
                     return;
-                };
-                // A Unit's code is upper case, so the Code field shows what will be saved.
-                let edit = if self.focused == UnitField::Code {
-                    upper_case(edit)
-                } else {
-                    edit
                 };
                 if let Some(text) = self.text_mut() {
                     text.edit(edit);
@@ -1361,5 +1355,22 @@ mod tests {
         assert_eq!(view.code.caret, 6);
         assert_eq!(view.name.text, "Vanguard A");
         assert_eq!(view.name.caret, 10);
+    }
+
+    #[test]
+    fn a_sharp_s_typed_or_pasted_into_the_code_shows_as_two_capitals() {
+        let (_, ports) = sample();
+        let mut form = UnitFormPresenter::add(ports, DialogKeys::default());
+        let text = |edit| UnitFormEvent::Input(DialogInput::Text(edit));
+        send(
+            &mut form,
+            vec![
+                text(TextEdit::Insert('\u{df}')),
+                text(TextEdit::Paste("\u{df}".into())),
+            ],
+        );
+        let view = form.view_model();
+        assert_eq!(view.code.text, "SSSS");
+        assert_eq!(view.code.caret, 4);
     }
 }

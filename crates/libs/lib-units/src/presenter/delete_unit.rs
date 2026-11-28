@@ -8,7 +8,7 @@
 use lib_core::UnitId;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectView, TextFieldView, count};
 
 use super::{UnitChange, UnitsOutcome, uses_text};
@@ -150,7 +150,7 @@ impl DeleteUnitPresenter {
             keys,
             id,
             code,
-            confirm: TextField::single_line(""),
+            confirm: TextField::single_line("").transforming(str::to_uppercase),
             candidates,
             new_base,
             in_use,
@@ -173,7 +173,7 @@ impl Presenter for DeleteUnitPresenter {
                 }
                 // Deactivating has no confirmation field to type into.
                 DialogInput::Text(edit) if self.in_use.is_none() => {
-                    self.confirm.edit(upper_case(edit));
+                    self.confirm.edit(edit);
                 }
                 _ => {}
             },
@@ -323,23 +323,6 @@ pub fn active_unit_choices(units: &[UnitRow], except: UnitId) -> Vec<Choice<Unit
             label: msg::units_base_unit_option(&other.code, &other.name),
         })
         .collect()
-}
-
-/// `edit` with what it types or pastes in upper case: a Unit's code is upper case, so its field
-/// and the confirmation typing one back show what will be saved or matched. A letter whose capital
-/// is longer than one character (`ß`) goes in as a paste of it.
-pub fn upper_case(edit: TextEdit) -> TextEdit {
-    match edit {
-        TextEdit::Insert(ch) => {
-            let mut upper = ch.to_uppercase();
-            match (upper.next(), upper.len()) {
-                (Some(first), 0) => TextEdit::Insert(first),
-                _ => TextEdit::Paste(ch.to_uppercase().collect()),
-            }
-        }
-        TextEdit::Paste(text) => TextEdit::Paste(text.to_uppercase()),
-        edit => edit,
-    }
 }
 
 /// The typed-back code as drawn, which a Unit's delete always focuses.
@@ -758,20 +741,5 @@ mod tests {
         assert_eq!(confirm(&dialog).text, "BTC");
         assert_eq!(confirm(&dialog).caret, 3);
         assert!(dialog.can_confirm());
-    }
-
-    #[test]
-    fn an_upper_cased_edit_types_and_pastes_capitals_and_leaves_every_other_edit_alone() {
-        assert_eq!(upper_case(TextEdit::Insert('a')), TextEdit::Insert('A'));
-        assert_eq!(
-            upper_case(TextEdit::Insert('\u{df}')),
-            TextEdit::Paste("SS".into()),
-            "ß has a two-letter capital"
-        );
-        assert_eq!(
-            upper_case(TextEdit::Paste("vas.ax".into())),
-            TextEdit::Paste("VAS.AX".into())
-        );
-        assert_eq!(upper_case(TextEdit::Backspace), TextEdit::Backspace);
     }
 }

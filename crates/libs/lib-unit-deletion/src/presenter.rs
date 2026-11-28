@@ -22,7 +22,7 @@ use lib_core::{InstitutionId, UnitId};
 use lib_units::presenter::{
     DeleteUnitEvent as UnitsDeleteEvent, DeleteUnitPresenter as UnitsDeletePresenter,
     DeleteUnitViewModel as UnitsDeleteViewModel, UnitChange, UnitsOutcome, active_unit_choices,
-    confirms_delete, delete_refusal, dialog_legend, upper_case,
+    confirms_delete, delete_refusal, dialog_legend,
 };
 use lib_units::{SharedPorts, UnitUse};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
@@ -186,7 +186,7 @@ impl DeleteUnitPresenter {
                 deletion,
                 id,
                 code,
-                confirm: TextField::single_line(""),
+                confirm: TextField::single_line("").transforming(str::to_uppercase),
                 new_base: candidates.first().map(|choice| choice.value),
                 candidates,
                 named,
@@ -355,7 +355,7 @@ impl Deleting {
             // The code is upper case, so the confirmation types and pastes as it reads.
             input => {
                 if let DialogInput::Text(edit) = input {
-                    self.confirm.edit(upper_case(edit));
+                    self.confirm.edit(edit);
                 }
             }
         }
