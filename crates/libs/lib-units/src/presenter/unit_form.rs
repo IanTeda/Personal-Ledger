@@ -54,11 +54,6 @@ pub enum UnitFormEvent {
     /// edits a text field and goes nowhere on a select; the field keys move focus, skipping hidden
     /// fields, wrapping and closing an open list.
     Input(DialogInput),
-    /// A text field's whole new text, as its View's input holds it.
-    Code(String),
-    Name(String),
-    Precision(String),
-    Symbol(String),
     /// A click on one of the Precision field's arrows: focuses it and steps it a place.
     StepPrecision(PrecisionStep),
     /// A select's chosen option, closing its list.
@@ -278,13 +273,6 @@ impl Presenter for UnitFormPresenter {
             UnitFormEvent::Input(input) => self.input(input, router),
             UnitFormEvent::ToggleList(field) => self.toggle_list(field),
             UnitFormEvent::CloseList => {}
-            UnitFormEvent::Code(text) => self.code.set_text(text.to_uppercase()),
-            UnitFormEvent::Name(text) => self.name.set_text(text),
-            UnitFormEvent::Symbol(text) => self.symbol.set_text(text),
-            UnitFormEvent::Precision(text) => {
-                self.precision.set_text(text);
-                self.precision_typed = true;
-            }
             UnitFormEvent::StepPrecision(step) => {
                 self.focused = UnitField::Precision;
                 self.step_precision(step);
@@ -756,6 +744,18 @@ mod tests {
         router.calls
     }
 
+    /// `field` focused, what it holds selected and deleted, and `text` typed in its place.
+    fn typed_into(field: UnitField, text: &str) -> Vec<UnitFormEvent> {
+        std::iter::once(UnitFormEvent::Focus(field))
+            .chain(
+                [TextEdit::SelectAll, TextEdit::Backspace]
+                    .into_iter()
+                    .chain(lib_viper::typed(text))
+                    .map(|edit| UnitFormEvent::Input(DialogInput::Text(edit))),
+            )
+            .collect()
+    }
+
     fn source_labels(form: &UnitFormPresenter) -> Vec<String> {
         form.view_model()
             .source
@@ -892,14 +892,15 @@ mod tests {
 
         let calls = send(
             &mut form,
-            vec![
-                UnitFormEvent::Code("ETH".into()),
-                UnitFormEvent::Name("Ethereum".into()),
-                UnitFormEvent::Kind(UnitKind::Crypto),
-                UnitFormEvent::Source(COINGECKO),
-                UnitFormEvent::Symbol(" ethereum ".into()),
-                UnitFormEvent::Confirm,
-            ],
+            [
+                typed_into(UnitField::Code, "ETH"),
+                typed_into(UnitField::Name, "Ethereum"),
+                vec![UnitFormEvent::Kind(UnitKind::Crypto)],
+                vec![UnitFormEvent::Source(COINGECKO)],
+                typed_into(UnitField::Symbol, " ethereum "),
+                vec![UnitFormEvent::Confirm],
+            ]
+            .concat(),
         );
 
         assert_eq!(
@@ -928,11 +929,12 @@ mod tests {
 
         let calls = send(
             &mut form,
-            vec![
-                UnitFormEvent::Code("ETH".into()),
-                UnitFormEvent::Name("  ".into()),
-                UnitFormEvent::Confirm,
-            ],
+            [
+                typed_into(UnitField::Code, "ETH"),
+                typed_into(UnitField::Name, "  "),
+                vec![UnitFormEvent::Confirm],
+            ]
+            .concat(),
         );
 
         assert_eq!(calls, []);
@@ -988,7 +990,11 @@ mod tests {
 
         let calls = send(
             &mut form,
-            vec![UnitFormEvent::Code("XBT".into()), UnitFormEvent::Confirm],
+            [
+                typed_into(UnitField::Code, "XBT"),
+                vec![UnitFormEvent::Confirm],
+            ]
+            .concat(),
         );
 
         assert_eq!(
@@ -1027,11 +1033,12 @@ mod tests {
         let mut add = UnitFormPresenter::add(shared, DialogKeys::default());
         send(
             &mut add,
-            vec![
-                UnitFormEvent::Code("x".into()),
-                UnitFormEvent::Name("x".into()),
-                UnitFormEvent::Source(custom.id),
-            ],
+            [
+                typed_into(UnitField::Code, "x"),
+                typed_into(UnitField::Name, "x"),
+                vec![UnitFormEvent::Source(custom.id)],
+            ]
+            .concat(),
         );
         ports.borrow_mut().price_sources.records.clear();
         assert_eq!(send(&mut add, vec![UnitFormEvent::Confirm]), []);
@@ -1048,11 +1055,12 @@ mod tests {
         let mut form = UnitFormPresenter::add(shared, DialogKeys::default());
         send(
             &mut form,
-            vec![
-                UnitFormEvent::Code("x".into()),
-                UnitFormEvent::Name("x".into()),
-                UnitFormEvent::Kind(UnitKind::Currency),
-            ],
+            [
+                typed_into(UnitField::Code, "x"),
+                typed_into(UnitField::Name, "x"),
+                vec![UnitFormEvent::Kind(UnitKind::Currency)],
+            ]
+            .concat(),
         );
         assert!(
             form.view_model().frame.can_confirm,
@@ -1069,10 +1077,11 @@ mod tests {
         let mut add = UnitFormPresenter::add(shared.clone(), DialogKeys::default());
         send(
             &mut add,
-            vec![
-                UnitFormEvent::Code("x".into()),
-                UnitFormEvent::Name("x".into()),
-            ],
+            [
+                typed_into(UnitField::Code, "x"),
+                typed_into(UnitField::Name, "x"),
+            ]
+            .concat(),
         );
         let mut edit =
             UnitFormPresenter::edit(shared, UnitId::SEED_BTC, DialogKeys::default()).unwrap();
@@ -1097,11 +1106,12 @@ mod tests {
         let mut form = UnitFormPresenter::add(shared, DialogKeys::default());
         send(
             &mut form,
-            vec![
-                UnitFormEvent::Code("x".into()),
-                UnitFormEvent::Name("x".into()),
-                UnitFormEvent::Confirm,
-            ],
+            [
+                typed_into(UnitField::Code, "x"),
+                typed_into(UnitField::Name, "x"),
+                vec![UnitFormEvent::Confirm],
+            ]
+            .concat(),
         );
 
         let added = ports.borrow().units.units.clone();
@@ -1149,10 +1159,11 @@ mod tests {
 
         send(
             &mut form,
-            vec![
-                UnitFormEvent::Precision("6".into()),
-                UnitFormEvent::Kind(UnitKind::Currency),
-            ],
+            [
+                typed_into(UnitField::Precision, "6"),
+                vec![UnitFormEvent::Kind(UnitKind::Currency)],
+            ]
+            .concat(),
         );
         assert_eq!(
             form.view_model().precision.text,
@@ -1204,23 +1215,26 @@ mod tests {
         let mut form = UnitFormPresenter::edit(shared, UnitId::SEED_BTC, DialogKeys::default())
             .expect("BTC is seeded");
 
+        // The digit rule refuses the point of "2.5", leaving 25.
         for refused in ["", "19", "2.5"] {
             let calls = send(
                 &mut form,
-                vec![
-                    UnitFormEvent::Precision(refused.into()),
-                    UnitFormEvent::Confirm,
-                ],
+                [
+                    typed_into(UnitField::Precision, refused),
+                    vec![UnitFormEvent::Confirm],
+                ]
+                .concat(),
             );
             assert_eq!(calls, [], "{refused:?}");
             assert!(!form.view_model().frame.can_confirm, "{refused:?}");
         }
         send(
             &mut form,
-            vec![
-                UnitFormEvent::Precision("18".into()),
-                UnitFormEvent::Confirm,
-            ],
+            [
+                typed_into(UnitField::Precision, "18"),
+                vec![UnitFormEvent::Confirm],
+            ]
+            .concat(),
         );
 
         assert_eq!(

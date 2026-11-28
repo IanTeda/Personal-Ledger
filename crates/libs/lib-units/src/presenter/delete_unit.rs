@@ -21,8 +21,6 @@ pub enum DeleteUnitEvent {
     /// A Dialog command or typed key: `select` and `submit` confirm, and typing goes to the
     /// confirmation field while there is one.
     Input(DialogInput),
-    /// The confirmation field's whole new text.
-    ConfirmText(String),
     NewBase(UnitId),
     Confirm,
     Cancel,
@@ -179,7 +177,6 @@ impl Presenter for DeleteUnitPresenter {
                 }
                 _ => {}
             },
-            DeleteUnitEvent::ConfirmText(text) => self.confirm.set_text(text.to_uppercase()),
             DeleteUnitEvent::NewBase(id) => {
                 if self.candidates.iter().any(|choice| choice.value == id) {
                     self.new_base = Some(id);
@@ -380,12 +377,20 @@ mod tests {
     use crate::fake::{RecordingRouter, RouterCall};
     use lib_viper::text_field::TextEdit;
 
-    fn send(dialog: &mut DeleteUnitPresenter, events: Vec<DeleteUnitEvent>) -> Vec<RouterCall> {
+    fn send(
+        dialog: &mut DeleteUnitPresenter,
+        events: impl IntoIterator<Item = DeleteUnitEvent>,
+    ) -> Vec<RouterCall> {
         let mut router = RecordingRouter::default();
         for event in events {
             dialog.handle(event, &mut router);
         }
         router.calls
+    }
+
+    /// `text` typed into the confirmation field, a character at a time.
+    fn typing(text: &str) -> impl Iterator<Item = DeleteUnitEvent> + '_ {
+        lib_viper::typed(text).map(|edit| DeleteUnitEvent::Input(DialogInput::Text(edit)))
     }
 
     #[test]
@@ -402,13 +407,7 @@ mod tests {
         );
 
         assert_eq!(
-            send(
-                &mut dialog,
-                vec![
-                    DeleteUnitEvent::ConfirmText("BT".into()),
-                    DeleteUnitEvent::Confirm
-                ]
-            ),
+            send(&mut dialog, typing("BT").chain([DeleteUnitEvent::Confirm])),
             []
         );
         assert!(
@@ -418,10 +417,11 @@ mod tests {
 
         let calls = send(
             &mut dialog,
-            vec![
-                DeleteUnitEvent::ConfirmText("btc".into()),
-                DeleteUnitEvent::Confirm,
-            ],
+            std::iter::once(DeleteUnitEvent::Input(DialogInput::Text(
+                TextEdit::SelectAll,
+            )))
+            .chain(typing("btc"))
+            .chain([DeleteUnitEvent::Confirm]),
         );
         assert_eq!(
             calls,
@@ -442,7 +442,7 @@ mod tests {
         let field = dialog.text_field().expect("deleting types the code back");
         assert_eq!(field.label, "Type BTC to confirm");
         assert!(field.focused);
-        send(&mut dialog, vec![DeleteUnitEvent::ConfirmText("bt".into())]);
+        send(&mut dialog, typing("bt"));
         assert_eq!(
             dialog.text_field().map(|field| field.text).as_deref(),
             Some("BT")
@@ -486,11 +486,9 @@ mod tests {
 
         send(
             &mut dialog,
-            vec![
-                DeleteUnitEvent::NewBase(UnitId::SEED_VAS),
-                DeleteUnitEvent::ConfirmText("AUD".into()),
-                DeleteUnitEvent::Confirm,
-            ],
+            std::iter::once(DeleteUnitEvent::NewBase(UnitId::SEED_VAS))
+                .chain(typing("AUD"))
+                .chain([DeleteUnitEvent::Confirm]),
         );
 
         assert_eq!(ports.borrow().base_unit.0, UnitId::SEED_VAS);
@@ -503,13 +501,7 @@ mod tests {
         let mut dialog =
             DeleteUnitPresenter::new(shared.clone(), UnitId::SEED_AUD, DialogKeys::default())
                 .unwrap();
-        send(
-            &mut dialog,
-            vec![
-                DeleteUnitEvent::ConfirmText("AUD".into()),
-                DeleteUnitEvent::Confirm,
-            ],
-        );
+        send(&mut dialog, typing("AUD").chain([DeleteUnitEvent::Confirm]));
         assert_eq!(
             dialog.view_model().refusal.as_deref(),
             Some(
@@ -523,13 +515,7 @@ mod tests {
         ports.borrow_mut().units.units[1].link.quote = UnitId::SEED_VAS;
         let mut dialog =
             DeleteUnitPresenter::new(shared, UnitId::SEED_AUD, DialogKeys::default()).unwrap();
-        send(
-            &mut dialog,
-            vec![
-                DeleteUnitEvent::ConfirmText("AUD".into()),
-                DeleteUnitEvent::Confirm,
-            ],
-        );
+        send(&mut dialog, typing("AUD").chain([DeleteUnitEvent::Confirm]));
         assert_eq!(
             dialog.view_model().refusal.as_deref(),
             Some(
@@ -591,13 +577,7 @@ mod tests {
             },
         );
 
-        let calls = send(
-            &mut dialog,
-            vec![
-                DeleteUnitEvent::ConfirmText("BTC".into()),
-                DeleteUnitEvent::Confirm,
-            ],
-        );
+        let calls = send(&mut dialog, typing("BTC").chain([DeleteUnitEvent::Confirm]));
 
         assert_eq!(calls, [], "the refused delete keeps the Dialog open");
         assert_eq!(dialog.view_model().frame.title, "Deactivate unit — BTC");
@@ -652,13 +632,7 @@ mod tests {
         let mut only =
             DeleteUnitPresenter::new(shared.clone(), UnitId::SEED_AUD, DialogKeys::default())
                 .unwrap();
-        send(
-            &mut only,
-            vec![
-                DeleteUnitEvent::ConfirmText("AUD".into()),
-                DeleteUnitEvent::Confirm,
-            ],
-        );
+        send(&mut only, typing("AUD").chain([DeleteUnitEvent::Confirm]));
         assert_eq!(
             only.view_model().refusal.as_deref(),
             Some("AUD is the only unit, so it can't be deleted.")
@@ -671,13 +645,7 @@ mod tests {
         let mut base =
             DeleteUnitPresenter::new(shared, UnitId::SEED_AUD, DialogKeys::default()).unwrap();
         assert_eq!(base.view_model().new_base, None, "no active Unit to offer");
-        send(
-            &mut base,
-            vec![
-                DeleteUnitEvent::ConfirmText("AUD".into()),
-                DeleteUnitEvent::Confirm,
-            ],
-        );
+        send(&mut base, typing("AUD").chain([DeleteUnitEvent::Confirm]));
         assert_eq!(
             base.view_model().refusal.as_deref(),
             Some("AUD is the base unit, and no active unit can take over as base.")
@@ -691,13 +659,7 @@ mod tests {
             DeleteUnitPresenter::new(shared.clone(), UnitId::SEED_VAS, DialogKeys::default())
                 .unwrap();
         ports.borrow_mut().units.units.remove(2);
-        send(
-            &mut dialog,
-            vec![
-                DeleteUnitEvent::ConfirmText("VAS".into()),
-                DeleteUnitEvent::Confirm,
-            ],
-        );
+        send(&mut dialog, typing("VAS").chain([DeleteUnitEvent::Confirm]));
         assert_eq!(
             dialog.view_model().refusal.as_deref(),
             Some("This unit was removed while the dialog was open.")
@@ -708,13 +670,7 @@ mod tests {
             DeleteUnitPresenter::new(shared, UnitId::SEED_AUD, DialogKeys::default()).unwrap();
         send(&mut base, vec![DeleteUnitEvent::NewBase(UnitId::SEED_VAS)]);
         ports.borrow_mut().units.units.remove(2);
-        send(
-            &mut base,
-            vec![
-                DeleteUnitEvent::ConfirmText("AUD".into()),
-                DeleteUnitEvent::Confirm,
-            ],
-        );
+        send(&mut base, typing("AUD").chain([DeleteUnitEvent::Confirm]));
         assert_eq!(
             base.view_model().refusal.as_deref(),
             Some("The unit chosen as the new base unit is gone.")
@@ -726,10 +682,7 @@ mod tests {
         ports.borrow_mut().units.units[1].is_active = false;
         send(
             &mut inactive,
-            vec![
-                DeleteUnitEvent::ConfirmText("AUD".into()),
-                DeleteUnitEvent::Confirm,
-            ],
+            typing("AUD").chain([DeleteUnitEvent::Confirm]),
         );
         assert_eq!(
             inactive.view_model().refusal.as_deref(),

@@ -36,9 +36,6 @@ pub enum SetPriceEvent {
     /// once both fields read, typing edits the focused field, and the field keys move focus,
     /// wrapping.
     Input(DialogInput),
-    /// A text field's whole new text, as its View's input holds it.
-    Week(String),
-    Close(String),
     /// `Tab`/`Shift-Tab`, wrapping: the TUI's, which reads its own keys until its redesign (#805).
     NextField,
     PrevField,
@@ -131,8 +128,6 @@ impl Presenter for SetPricePresenter {
                     }
                 }
             },
-            SetPriceEvent::Week(text) => self.week.set_text(text),
-            SetPriceEvent::Close(text) => self.close.set_text(text),
             SetPriceEvent::NextField | SetPriceEvent::PrevField => {
                 let backward = event == SetPriceEvent::PrevField;
                 self.focused = cycle(&SetPriceField::ORDER, self.focused, backward, |_| true);
@@ -315,6 +310,17 @@ mod tests {
         router.calls
     }
 
+    /// `field` focused, and `text` typed over what it holds.
+    fn typed_into(field: SetPriceField, text: &str) -> Vec<SetPriceEvent> {
+        std::iter::once(SetPriceEvent::Focus(field))
+            .chain(
+                std::iter::once(TextEdit::SelectAll)
+                    .chain(lib_viper::typed(text))
+                    .map(|edit| SetPriceEvent::Input(DialogInput::Text(edit))),
+            )
+            .collect()
+    }
+
     fn vas(shared: SharedPorts) -> SetPricePresenter {
         SetPricePresenter::new(shared, clock(), UnitId::SEED_VAS, DialogKeys::default())
             .expect("VAS is on Manual entry")
@@ -406,7 +412,11 @@ mod tests {
 
         let calls = send(
             &mut dialog,
-            vec![SetPriceEvent::Close("101.2".into()), SetPriceEvent::Confirm],
+            [
+                typed_into(SetPriceField::Close, "101.2"),
+                vec![SetPriceEvent::Confirm],
+            ]
+            .concat(),
         );
 
         assert_eq!(
@@ -434,10 +444,11 @@ mod tests {
 
         send(
             &mut dialog,
-            vec![
-                SetPriceEvent::Week("2026-09-10".into()),
-                SetPriceEvent::Close("95".into()),
-            ],
+            [
+                typed_into(SetPriceField::Week, "2026-09-10"),
+                typed_into(SetPriceField::Close, "95"),
+            ]
+            .concat(),
         );
         assert_eq!(dialog.view_model().week_help, "Week of Sep 7, 2026");
         send(&mut dialog, vec![SetPriceEvent::Confirm]);
@@ -454,11 +465,12 @@ mod tests {
 
         let calls = send(
             &mut dialog,
-            vec![
-                SetPriceEvent::Week("2026-10-26".into()),
-                SetPriceEvent::Close("100".into()),
-                SetPriceEvent::Confirm,
-            ],
+            [
+                typed_into(SetPriceField::Week, "2026-10-26"),
+                typed_into(SetPriceField::Close, "100"),
+                vec![SetPriceEvent::Confirm],
+            ]
+            .concat(),
         );
 
         assert_eq!(calls, []);
@@ -484,10 +496,11 @@ mod tests {
 
         send(
             &mut dialog,
-            vec![
-                SetPriceEvent::Week("someday".into()),
-                SetPriceEvent::Close("100".into()),
-            ],
+            [
+                typed_into(SetPriceField::Week, "someday"),
+                typed_into(SetPriceField::Close, "100"),
+            ]
+            .concat(),
         );
         let view = dialog.view_model();
         assert!(!view.frame.can_confirm);
@@ -496,10 +509,11 @@ mod tests {
 
         send(
             &mut dialog,
-            vec![
-                SetPriceEvent::Week("2026-10-20".into()),
-                SetPriceEvent::Close("0".into()),
-            ],
+            [
+                typed_into(SetPriceField::Week, "2026-10-20"),
+                typed_into(SetPriceField::Close, "0"),
+            ]
+            .concat(),
         );
         assert!(!dialog.view_model().frame.can_confirm);
         assert_eq!(send(&mut dialog, vec![SetPriceEvent::Confirm]), []);
@@ -513,7 +527,11 @@ mod tests {
 
         send(
             &mut dialog,
-            vec![SetPriceEvent::Close("100".into()), SetPriceEvent::Confirm],
+            [
+                typed_into(SetPriceField::Close, "100"),
+                vec![SetPriceEvent::Confirm],
+            ]
+            .concat(),
         );
 
         assert_eq!(

@@ -42,8 +42,6 @@ pub enum DeleteUnitEvent {
     /// focused select; `select` commits an open list, else confirms, and `submit` only confirms;
     /// typing goes to the typed-back code.
     Input(DialogInput),
-    /// The confirmation field's whole new text.
-    ConfirmText(String),
     /// The New base unit picked, closing the list.
     NewBase(UnitId),
     /// A click on the select at `index` (see [`DeleteUnitViewModel::focus`]): focuses it, and
@@ -214,7 +212,6 @@ impl Presenter for DeleteUnitPresenter {
                     DeleteUnitEvent::Input(DialogInput::Select | DialogInput::Submit) => {
                         UnitsDeleteEvent::Confirm
                     }
-                    DeleteUnitEvent::ConfirmText(text) => UnitsDeleteEvent::ConfirmText(text),
                     DeleteUnitEvent::NewBase(id) => UnitsDeleteEvent::NewBase(id),
                     DeleteUnitEvent::Input(_)
                     | DeleteUnitEvent::ToggleSelect(_)
@@ -308,7 +305,6 @@ impl Deleting {
     ) -> Option<UnitsDeletePresenter> {
         match event {
             DeleteUnitEvent::Input(input) => return self.input(input, router),
-            DeleteUnitEvent::ConfirmText(text) => self.confirm.set_text(text.to_uppercase()),
             DeleteUnitEvent::NewBase(id) => {
                 self.list.close();
                 if self.candidates.iter().any(|choice| choice.value == id) {
@@ -555,8 +551,15 @@ mod tests {
             self.presenter.handle(event, &mut self.router);
         }
 
+        /// `text` typed over whatever the typed-back code holds.
+        fn type_code(&mut self, text: &str) {
+            for edit in std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(text)) {
+                self.send(DeleteUnitEvent::Input(DialogInput::Text(edit)));
+            }
+        }
+
         fn confirm(&mut self, code: &str) {
-            self.send(DeleteUnitEvent::ConfirmText(code.into()));
+            self.type_code(code);
             self.send(DeleteUnitEvent::Confirm);
         }
 
@@ -858,7 +861,7 @@ mod tests {
             "as the Dialog draws it"
         );
 
-        dialog.send(DeleteUnitEvent::ConfirmText("BT".into()));
+        dialog.type_code("BT");
         input(&mut dialog, &[DialogInput::NextField]);
         assert_eq!(dialog.view().focus, 1);
         assert_eq!(
@@ -941,7 +944,7 @@ mod tests {
     #[test]
     fn a_click_opens_a_select_whose_list_select_commits_rather_than_confirming() {
         let mut dialog = Dialog::open(BTC);
-        dialog.send(DeleteUnitEvent::ConfirmText("BTC".into()));
+        dialog.type_code("BTC");
         dialog.send(DeleteUnitEvent::ToggleSelect(1));
         let view = dialog.view();
         assert_eq!(view.focus, 1);

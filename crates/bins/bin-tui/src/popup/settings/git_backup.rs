@@ -15,7 +15,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use super::overlay::{Field, Key, Outcome, Overlay, Tested, Value, stepped};
 use crate::colours::Colours;
 use crate::msg;
-use crate::units::view::dialog::edited;
+use crate::units::view::dialog::appended;
 
 /// wireframe: the SSH keys found in `~/.ssh`, until the Client looks.
 const SSH_KEYS: [&str; 2] = ["~/.ssh/id_ed25519", "~/.ssh/id_rsa"];
@@ -203,13 +203,13 @@ impl GitBackupPopup {
             Focus::Branch => &mut self.branch,
             Focus::Message => &mut self.message,
             Focus::Credential if self.authentication == Authentication::AccessToken => {
-                return edited(self.token.expose_secret(), key)
+                return appended(self.token.expose_secret(), key)
                     .map(|token| self.token = token.into())
                     .is_some();
             }
             _ => return false,
         };
-        edited(text, key).map(|edited| *text = edited).is_some()
+        appended(text, key).map(|edited| *text = edited).is_some()
     }
 
     /// wireframe: the sample test. It checks what the Client can check alone, a remote, a branch

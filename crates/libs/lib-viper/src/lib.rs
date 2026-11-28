@@ -20,3 +20,4 @@ pub mod text_field;
 pub mod view;
 
 pub use error::{Error, Result};
+pub use text_field::typed;

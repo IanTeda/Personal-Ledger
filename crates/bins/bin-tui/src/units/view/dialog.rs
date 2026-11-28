@@ -1,7 +1,7 @@
 //! The Units Dialogs' View: whichever `lib-units` Dialog Presenter is open, the keys that drive
 //! it and the floating window that draws its view model. Every rule and every piece of text is the
-//! Presenter's; what is the TUI's is the widget mechanics (a text field appends and backspaces, a
-//! select steps with `←`/`→`) and the typed API key, which the view model only shows as dots.
+//! Presenter's; what is the TUI's is the widget mechanics (a key types or backspaces, a select steps
+//! with `←`/`→`).
 //!
 //! Keys: a key is looked up first in `lib-shell`'s Dialog keymap, so `[keybindings]` moves it (by
 //! default `Tab`/`Shift-Tab` move between fields, `Enter` confirms, `Esc` cancels and `↑`/`↓`
@@ -18,9 +18,10 @@ use lib_units::presenter::{
     UnitFormPresenter, UnitsOutcome,
 };
 use lib_units::{SharedFetching, SharedPorts, UnitsDialog as Which};
-use lib_viper::dialog::{DialogKeys, DialogRouter};
+use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{Keymap, SELECT};
 use lib_viper::presenter::Presenter as _;
+use lib_viper::text_field::TextEdit;
 use lib_viper::view::{DialogFrame, SelectView, TextFieldView};
 use ratatui::{
     Frame,
@@ -29,7 +30,6 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
-use secrecy::{ExposeSecret as _, SecretString};
 
 use crate::colours::Colours;
 use crate::popup::REFERENCE_TERMINAL_WIDTH;
@@ -45,14 +45,13 @@ const LABEL_WIDTH: u16 = 18;
 /// What separates one footer key from the next.
 const FOOTER_SEPARATOR: &str = " \u{b7} ";
 
-/// The open Units Dialog: its Presenter, and for the Price Source form the API key typed so far.
-/// The two form Presenters, the largest by far, are boxed so every Dialog isn't their size.
+/// The open Units Dialog: its Presenter. The two form Presenters, the largest by far, are boxed so every Dialog isn't their size.
 pub enum Dialog {
     UnitForm(Box<UnitFormPresenter>),
     DeleteUnit(DeleteUnitPresenter),
     SetBaseUnit(SetBaseUnitPresenter),
     SetPrice(SetPricePresenter),
-    PriceSourceForm(Box<PriceSourceFormPresenter>, SecretString),
+    PriceSourceForm(Box<PriceSourceFormPresenter>),
     DeletePriceSource(DeletePriceSourcePresenter),
 }
 
@@ -103,14 +102,12 @@ impl Dialog {
             Which::SetPrice(id) => {
                 Self::SetPrice(SetPricePresenter::new(ports, clock.clone(), id, keys)?)
             }
-            Which::AddPriceSource => Self::PriceSourceForm(
-                Box::new(testing(PriceSourceFormPresenter::add(ports, keys))),
-                SecretString::from(String::new()),
-            ),
-            Which::EditPriceSource(id) => Self::PriceSourceForm(
-                Box::new(testing(PriceSourceFormPresenter::edit(ports, id, keys)?)),
-                SecretString::from(String::new()),
-            ),
+            Which::AddPriceSource => Self::PriceSourceForm(Box::new(testing(
+                PriceSourceFormPresenter::add(ports, keys),
+            ))),
+            Which::EditPriceSource(id) => Self::PriceSourceForm(Box::new(testing(
+                PriceSourceFormPresenter::edit(ports, id, keys)?,
+            ))),
             Which::DeletePriceSource(id) => {
                 Self::DeletePriceSource(DeletePriceSourcePresenter::new(ports, id, keys)?)
             }
@@ -148,8 +145,8 @@ impl Dialog {
                     None => view
                         .confirm
                         .as_ref()
-                        .and_then(|field| edited(&field.text, key))
-                        .map(DeleteUnitEvent::ConfirmText)
+                        .and(edited(key))
+                        .map(|edit| DeleteUnitEvent::Input(DialogInput::Text(edit)))
                         .or_else(|| {
                             let select = &view.new_base.as_ref()?.select;
                             stepped(select, arrow(key)?).map(DeleteUnitEvent::NewBase)
@@ -173,24 +170,21 @@ impl Dialog {
                 }
             }
             Self::SetPrice(presenter) => {
-                let view = presenter.view_model();
                 let event = match form {
                     Some(FormKey::Cancel) => Some(SetPriceEvent::Cancel),
                     Some(FormKey::Confirm) => Some(SetPriceEvent::Confirm),
                     Some(FormKey::Next) => Some(SetPriceEvent::NextField),
                     Some(FormKey::Prev) => Some(SetPriceEvent::PrevField),
                     Some(FormKey::Step(_)) => None,
-                    None if view.week.focused => {
-                        edited(&view.week.text, key).map(SetPriceEvent::Week)
-                    }
-                    None => edited(&view.close.text, key).map(SetPriceEvent::Close),
+                    // The Presenter types into whichever of Week and Close has focus.
+                    None => edited(key).map(|edit| SetPriceEvent::Input(DialogInput::Text(edit))),
                 };
                 if let Some(event) = event {
                     presenter.handle(event, router);
                 }
             }
-            Self::PriceSourceForm(presenter, api_key) => {
-                if let Some(event) = price_source_event(presenter, api_key, form, key) {
+            Self::PriceSourceForm(presenter) => {
+                if let Some(event) = price_source_event(presenter, form, key) {
                     presenter.handle(event, router);
                 }
             }
@@ -199,8 +193,8 @@ impl Dialog {
                     Some(FormKey::Cancel) => Some(DeletePriceSourceEvent::Cancel),
                     Some(FormKey::Confirm) => Some(DeletePriceSourceEvent::Confirm),
                     Some(_) => None,
-                    None => edited(&presenter.view_model().confirm.text, key)
-                        .map(DeletePriceSourceEvent::ConfirmText),
+                    None => edited(key)
+                        .map(|edit| DeletePriceSourceEvent::Input(DialogInput::Text(edit))),
                 };
                 if let Some(event) = event {
                     presenter.handle(event, router);
@@ -308,7 +302,7 @@ impl Dialog {
                 items.push(Item::Note(view.close_help));
                 (view.frame, view.refusal)
             }
-            Self::PriceSourceForm(presenter, _) => {
+            Self::PriceSourceForm(presenter) => {
                 let view = presenter.view_model();
                 items.push(Item::Text(view.name));
                 items.push(Item::Note(view.name_help));
@@ -438,17 +432,13 @@ fn unit_form_event(
         Some(FormKey::Prev) => return Some(UnitFormEvent::PrevField),
         Some(FormKey::Step(delta)) => delta,
         None => {
-            if view.code.focused {
-                return edited(&view.code.text, key).map(UnitFormEvent::Code);
-            }
-            if view.name.focused {
-                return edited(&view.name.text, key).map(UnitFormEvent::Name);
-            }
-            if view.precision.focused {
-                return edited(&view.precision.text, key).map(UnitFormEvent::Precision);
-            }
-            if let Some(symbol) = view.symbol.as_ref().filter(|field| field.focused) {
-                return edited(&symbol.text, key).map(UnitFormEvent::Symbol);
+            // The Presenter types into the focused text field; a select steps instead.
+            let on_text = view.code.focused
+                || view.name.focused
+                || view.precision.focused
+                || view.symbol.as_ref().is_some_and(|field| field.focused);
+            if on_text {
+                return edited(key).map(|edit| UnitFormEvent::Input(DialogInput::Text(edit)));
             }
             arrow(key)?
         }
@@ -465,16 +455,13 @@ fn unit_form_event(
 
 fn price_source_event(
     presenter: &PriceSourceFormPresenter,
-    api_key: &mut SecretString,
     form: Option<FormKey>,
     key: KeyEvent,
 ) -> Option<PriceSourceFormEvent> {
     let view = presenter.view_model();
     let api_key_view = view.api_key.as_ref();
-    // Remove key empties the typed key too, so the mirror follows it.
     if matches!(form, Some(FormKey::Confirm)) && api_key_view.is_some_and(|key| key.remove_focused)
     {
-        *api_key = SecretString::from(String::new());
         return Some(PriceSourceFormEvent::RemoveKey);
     }
     // Enter on the test's Symbol or button tests, and on its Response opens or closes it.
@@ -507,15 +494,13 @@ fn price_source_event(
         KeyCode::Right => return Some(PriceSourceFormEvent::Step(1)),
         _ => {}
     }
+    // The Presenter types into the focused field, the API key held as a secret.
     if view.focused == PriceSourceField::ApiKey {
         api_key_view.filter(|key| key.enabled)?;
-        let typed = edited(api_key.expose_secret(), key)?;
-        *api_key = SecretString::from(typed);
-        return Some(PriceSourceFormEvent::ApiKey(api_key.clone()));
+    } else {
+        view.text_field(view.focused)?;
     }
-    let field = view.focused;
-    let text = view.text_field(field)?;
-    edited(&text.text, key).map(|text| PriceSourceFormEvent::Text(field, text))
+    edited(key).map(|edit| PriceSourceFormEvent::Input(DialogInput::Text(edit)))
 }
 
 /// A Dialog keymap command as these Dialogs take it. Their selects step in place rather than
@@ -570,18 +555,30 @@ fn arrow(key: KeyEvent) -> Option<isize> {
     }
 }
 
-/// `text` after `key`: a printable character appended, or the last one removed by `Backspace`.
-pub(crate) fn edited(text: &str, key: KeyEvent) -> Option<String> {
-    let mut text = text.to_string();
+/// The edit `key` makes to a text field: a printable character typed, or `Backspace`. The TUI
+/// sends no other edit, so the caret stays at the end and typing appends.
+pub(crate) fn edited(key: KeyEvent) -> Option<TextEdit> {
     match key.code {
         KeyCode::Char(ch)
             if !key
                 .modifiers
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
         {
-            text.push(ch);
+            Some(TextEdit::Insert(ch))
         }
-        KeyCode::Backspace => {
+        KeyCode::Backspace => Some(TextEdit::Backspace),
+        _ => None,
+    }
+}
+
+/// `text` after `key`, for a wireframe popup that holds its draft as a `String` rather than in a
+/// Presenter's text field: a character appended, or the last one removed by `Backspace`; `None`
+/// when nothing changes.
+pub(crate) fn appended(text: &str, key: KeyEvent) -> Option<String> {
+    let mut text = text.to_string();
+    match edited(key)? {
+        TextEdit::Insert(ch) => text.push(ch),
+        TextEdit::Backspace => {
             text.pop()?;
         }
         _ => return None,
@@ -767,15 +764,29 @@ mod tests {
     }
 
     #[test]
-    fn a_text_field_appends_and_backspaces() {
+    fn a_printable_key_types_and_backspace_deletes_back() {
+        assert_eq!(edited(key(KeyCode::Char('c'))), Some(TextEdit::Insert('c')));
+        assert_eq!(edited(key(KeyCode::Backspace)), Some(TextEdit::Backspace));
+        assert_eq!(edited(key(KeyCode::Left)), None);
+        let ctrl = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL);
+        assert_eq!(edited(ctrl), None);
+        let alt = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT);
+        assert_eq!(edited(alt), None);
+    }
+
+    #[test]
+    fn a_popups_draft_appends_and_backspaces() {
         assert_eq!(
-            edited("ab", key(KeyCode::Char('c'))).as_deref(),
+            appended("ab", key(KeyCode::Char('c'))).as_deref(),
             Some("abc")
         );
-        assert_eq!(edited("ab", key(KeyCode::Backspace)).as_deref(), Some("a"));
-        assert_eq!(edited("", key(KeyCode::Backspace)), None);
+        assert_eq!(
+            appended("ab", key(KeyCode::Backspace)).as_deref(),
+            Some("a")
+        );
+        assert_eq!(appended("", key(KeyCode::Backspace)), None);
         let ctrl = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL);
-        assert_eq!(edited("ab", ctrl), None);
+        assert_eq!(appended("ab", ctrl), None);
     }
 
     #[test]

@@ -13,7 +13,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use super::overlay::{Field, Key, Outcome, Overlay, Tested, Value, stepped};
 use crate::colours::Colours;
 use crate::msg;
-use crate::units::view::dialog::edited;
+use crate::units::view::dialog::appended;
 
 /// wireframe: the providers the overlay offers, until the Client knows them.
 pub const PROVIDERS: [&str; 3] = ["Claude", "OpenAI", "Ollama (local)"];
@@ -102,10 +102,10 @@ impl ProviderPopup {
     fn edit(&mut self, key: KeyEvent) -> bool {
         match self.focus {
             Focus::Provider => false,
-            Focus::Model => edited(&self.model, key)
+            Focus::Model => appended(&self.model, key)
                 .map(|model| self.model = model)
                 .is_some(),
-            Focus::Key => edited(self.key.expose_secret(), key)
+            Focus::Key => appended(self.key.expose_secret(), key)
                 .map(|api_key| self.key = api_key.into())
                 .is_some(),
         }

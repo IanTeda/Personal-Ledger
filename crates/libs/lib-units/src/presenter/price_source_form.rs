@@ -193,11 +193,6 @@ pub enum PriceSourceFormEvent {
     /// Authentication, which swallow typing; typing edits a text field, the API key included, held
     /// as a secret; the field keys move focus, wrapping and skipping hidden fields.
     Input(DialogInput),
-    /// A text field's whole new text, as its View's input holds it. Ignored for a control and for
-    /// the API key, which comes as [`Self::ApiKey`].
-    Text(PriceSourceField, String),
-    /// The API key field's whole new text.
-    ApiKey(SecretString),
     /// Remove key: the saved key goes on Save, and the field empties.
     RemoveKey,
     Updates(Updates),
@@ -786,16 +781,6 @@ impl PriceSourceFormPresenter {
     ) {
         match event {
             PriceSourceFormEvent::Input(input) => self.input(input, router),
-            PriceSourceFormEvent::Text(field, text) => {
-                if let Some(slot) = self.text_mut(field) {
-                    slot.set_text(text);
-                }
-            }
-            PriceSourceFormEvent::ApiKey(key) => {
-                if self.focusable(PriceSourceField::ApiKey) {
-                    self.api_key = TextField::hidden(key);
-                }
-            }
             PriceSourceFormEvent::RemoveKey => self.remove_key(),
             PriceSourceFormEvent::Updates(updates) => self.updates = updates,
             PriceSourceFormEvent::Auth(auth) if self.is_custom() => self.set_auth(auth),
@@ -1559,17 +1544,36 @@ mod tests {
         router.calls
     }
 
-    fn typed(field: PriceSourceField, text: &str) -> PriceSourceFormEvent {
-        PriceSourceFormEvent::Text(field, text.to_string())
+    /// `field` focused, what it holds selected and deleted, and `text` typed in its place.
+    fn typed(field: PriceSourceField, text: &str) -> Vec<PriceSourceFormEvent> {
+        std::iter::once(PriceSourceFormEvent::Focus(field))
+            .chain(
+                [TextEdit::SelectAll, TextEdit::Backspace]
+                    .into_iter()
+                    .chain(lib_viper::typed(text))
+                    .map(|edit| PriceSourceFormEvent::Input(DialogInput::Text(edit))),
+            )
+            .collect()
     }
 
+    /// The API key typed in, as [`typed`] types a field.
+    fn key_typed(text: &str) -> Vec<PriceSourceFormEvent> {
+        typed(PriceSourceField::ApiKey, text)
+    }
+
+    /// The fields a Custom source needs, in order.
+    const FILLED: [(PriceSourceField, &str); 4] = [
+        (PriceSourceField::Name, " Alpha Vantage "),
+        (PriceSourceField::Address, "https://www.alphavantage.co"),
+        (PriceSourceField::Request, "/query?symbol={symbol}"),
+        (PriceSourceField::PricePath, "/Global Quote/05. price"),
+    ];
+
     fn filled() -> Vec<PriceSourceFormEvent> {
-        vec![
-            typed(PriceSourceField::Name, " Alpha Vantage "),
-            typed(PriceSourceField::Address, "https://www.alphavantage.co"),
-            typed(PriceSourceField::Request, "/query?symbol={symbol}"),
-            typed(PriceSourceField::PricePath, "/Global Quote/05. price"),
-        ]
+        FILLED
+            .iter()
+            .flat_map(|(field, text)| typed(*field, text))
+            .collect()
     }
 
     fn custom_records(ports: &InMemoryPorts) -> Vec<CustomSource> {
@@ -1591,7 +1595,13 @@ mod tests {
         assert!(!form.view_model().frame.can_confirm);
         assert_eq!(form.view_model().frame.title, "Add price source");
 
-        send(&mut form, filled()[..3].to_vec());
+        send(
+            &mut form,
+            FILLED[..3]
+                .iter()
+                .flat_map(|(field, text)| typed(*field, text))
+                .collect(),
+        );
         assert!(
             !form.view_model().frame.can_confirm,
             "Price path is still blank"
@@ -1617,7 +1627,7 @@ mod tests {
         let (ports, shared) = sample();
         let mut form = PriceSourceFormPresenter::add(shared.clone(), DialogKeys::default());
         let mut events = filled();
-        events.push(typed(
+        events.extend(typed(
             PriceSourceField::Headers,
             " Accept: application/json | X-Client: ledger; v1 ",
         ));
@@ -1668,24 +1678,25 @@ mod tests {
 
         send(
             &mut form,
-            vec![typed(
+            typed(
                 PriceSourceField::HistoryRequest,
                 " /history/{symbol}?from={from_unix}&to={to_unix} ",
-            )],
+            ),
         );
         assert!(!form.view_model().frame.can_confirm, "Close path is blank");
         send(
             &mut form,
-            vec![
+            [
                 typed(PriceSourceField::SeriesPath, "/prices"),
                 typed(PriceSourceField::HistoryPricePath, "/1"),
-            ],
+            ]
+            .concat(),
         );
         assert!(
             !form.view_model().frame.can_confirm,
             "a list of points needs its date path"
         );
-        send(&mut form, vec![typed(PriceSourceField::DatePath, "/0")]);
+        send(&mut form, typed(PriceSourceField::DatePath, "/0"));
         assert!(form.view_model().frame.can_confirm);
         send(&mut form, vec![PriceSourceFormEvent::Confirm]);
 
@@ -1708,11 +1719,12 @@ mod tests {
         assert_eq!(history.date_path.text, "/0", "prefilled");
         send(
             &mut edit,
-            vec![
-                PriceSourceFormEvent::Focus(PriceSourceField::SeriesShape),
-                PriceSourceFormEvent::Step(1),
+            [
+                vec![PriceSourceFormEvent::Focus(PriceSourceField::SeriesShape)],
+                vec![PriceSourceFormEvent::Step(1)],
                 typed(PriceSourceField::DatePath, ""),
-            ],
+            ]
+            .concat(),
         );
         assert!(
             edit.view_model().frame.can_confirm,
@@ -1730,10 +1742,11 @@ mod tests {
             .expect("a Custom source");
         send(
             &mut edit,
-            vec![
+            [
                 typed(PriceSourceField::HistoryRequest, " "),
-                PriceSourceFormEvent::Confirm,
-            ],
+                vec![PriceSourceFormEvent::Confirm],
+            ]
+            .concat(),
         );
         assert_eq!(
             custom_records(&ports.borrow())[0].endpoint.history,
@@ -1769,7 +1782,7 @@ mod tests {
         assert!(form.view_model().frame.can_confirm, "headers are optional");
 
         for bad in ["Accept", ": json", "Bad Name: x", "Accept: json | nope"] {
-            send(&mut form, vec![typed(PriceSourceField::Headers, bad)]);
+            send(&mut form, typed(PriceSourceField::Headers, bad));
             assert!(!form.view_model().frame.can_confirm, "{bad}");
         }
     }
@@ -1783,11 +1796,12 @@ mod tests {
 
         send(
             &mut form,
-            vec![
-                PriceSourceFormEvent::Focus(PriceSourceField::Auth),
-                PriceSourceFormEvent::Step(1),
+            [
+                vec![PriceSourceFormEvent::Focus(PriceSourceField::Auth)],
+                vec![PriceSourceFormEvent::Step(1)],
                 typed(PriceSourceField::KeyParam, "apikey"),
-            ],
+            ]
+            .concat(),
         );
         let view = form.view_model();
         assert!(!view.frame.can_confirm, "a new source needs the key itself");
@@ -1795,10 +1809,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![
-                PriceSourceFormEvent::ApiKey("secret".into()),
-                PriceSourceFormEvent::Confirm,
-            ],
+            [key_typed("secret"), vec![PriceSourceFormEvent::Confirm]].concat(),
         );
         assert_eq!(form.view_model().api_key.unwrap().field.drawn(), "••••••");
         let saved = custom_records(&ports.borrow());
@@ -1877,13 +1888,14 @@ mod tests {
 
         send(
             &mut form,
-            vec![
+            [
                 typed(PriceSourceField::Name, "Coins"),
-                PriceSourceFormEvent::Focus(PriceSourceField::Updates),
-                PriceSourceFormEvent::Step(-1),
-                PriceSourceFormEvent::Step(-1),
-                PriceSourceFormEvent::Confirm,
-            ],
+                vec![PriceSourceFormEvent::Focus(PriceSourceField::Updates)],
+                vec![PriceSourceFormEvent::Step(-1)],
+                vec![PriceSourceFormEvent::Step(-1)],
+                vec![PriceSourceFormEvent::Confirm],
+            ]
+            .concat(),
         );
 
         assert_eq!(
@@ -1903,12 +1915,15 @@ mod tests {
         let (ports, shared) = sample();
         let mut add = PriceSourceFormPresenter::add(shared.clone(), DialogKeys::default());
         let mut events = filled();
-        events.extend([
-            PriceSourceFormEvent::Auth(AuthChoice::ApiKey),
-            typed(PriceSourceField::KeyParam, "apikey"),
-            PriceSourceFormEvent::ApiKey("secret".into()),
-            PriceSourceFormEvent::Confirm,
-        ]);
+        events.extend(
+            [
+                vec![PriceSourceFormEvent::Auth(AuthChoice::ApiKey)],
+                typed(PriceSourceField::KeyParam, "apikey"),
+                key_typed("secret"),
+                vec![PriceSourceFormEvent::Confirm],
+            ]
+            .concat(),
+        );
         send(&mut add, events);
         let id = custom_records(&ports.borrow())[0].id;
 
@@ -1925,10 +1940,11 @@ mod tests {
 
         let calls = send(
             &mut edit,
-            vec![
+            [
                 typed(PriceSourceField::Name, "AV"),
-                PriceSourceFormEvent::Confirm,
-            ],
+                vec![PriceSourceFormEvent::Confirm],
+            ]
+            .concat(),
         );
         assert_eq!(
             calls,
@@ -1948,12 +1964,15 @@ mod tests {
     fn keyed_source(ports: &Rc<RefCell<InMemoryPorts>>, shared: &SharedPorts) -> PriceSourceId {
         let mut add = PriceSourceFormPresenter::add(shared.clone(), DialogKeys::default());
         let mut events = filled();
-        events.extend([
-            PriceSourceFormEvent::Auth(AuthChoice::ApiKey),
-            typed(PriceSourceField::KeyParam, "apikey"),
-            PriceSourceFormEvent::ApiKey("k3y".into()),
-            PriceSourceFormEvent::Confirm,
-        ]);
+        events.extend(
+            [
+                vec![PriceSourceFormEvent::Auth(AuthChoice::ApiKey)],
+                typed(PriceSourceField::KeyParam, "apikey"),
+                key_typed("k3y"),
+                vec![PriceSourceFormEvent::Confirm],
+            ]
+            .concat(),
+        );
         send(&mut add, events);
         custom_records(&ports.borrow())[0].id
     }
@@ -1966,10 +1985,7 @@ mod tests {
 
         let calls = send(
             &mut edit,
-            vec![
-                PriceSourceFormEvent::ApiKey(" n3w ".into()),
-                PriceSourceFormEvent::Confirm,
-            ],
+            [key_typed(" n3w "), vec![PriceSourceFormEvent::Confirm]].concat(),
         );
 
         assert_eq!(
@@ -2107,10 +2123,11 @@ mod tests {
 
         send(
             &mut form,
-            vec![
-                PriceSourceFormEvent::Focus(PriceSourceField::ApiKey),
-                PriceSourceFormEvent::ApiKey("mine".into()),
-            ],
+            [
+                vec![PriceSourceFormEvent::Focus(PriceSourceField::ApiKey)],
+                key_typed("mine"),
+            ]
+            .concat(),
         );
         let view = form.view_model();
         let key = view.api_key.unwrap();
@@ -2138,12 +2155,15 @@ mod tests {
         ports.borrow_mut().keys.unsaved = true;
         let mut add = PriceSourceFormPresenter::add(shared, DialogKeys::default());
         let mut events = filled();
-        events.extend([
-            PriceSourceFormEvent::Auth(AuthChoice::ApiKey),
-            typed(PriceSourceField::KeyParam, "apikey"),
-            PriceSourceFormEvent::ApiKey("k3y".into()),
-            PriceSourceFormEvent::Confirm,
-        ]);
+        events.extend(
+            [
+                vec![PriceSourceFormEvent::Auth(AuthChoice::ApiKey)],
+                typed(PriceSourceField::KeyParam, "apikey"),
+                key_typed("k3y"),
+                vec![PriceSourceFormEvent::Confirm],
+            ]
+            .concat(),
+        );
 
         assert_eq!(send(&mut add, events), []);
         assert_eq!(
@@ -2232,7 +2252,7 @@ mod tests {
         let mut form = PriceSourceFormPresenter::add(shared, DialogKeys::default());
         let mut events = filled();
         events.push(PriceSourceFormEvent::Auth(AuthChoice::ApiKey));
-        events.push(typed(PriceSourceField::KeyParam, "apikey"));
+        events.extend(typed(PriceSourceField::KeyParam, "apikey"));
         events.push(PriceSourceFormEvent::Focus(PriceSourceField::ApiKey));
         events.extend(
             "k3y"
@@ -2784,13 +2804,14 @@ mod tests {
             assert_eq!(test_view(&form).help, "Type a symbol to test.");
             send(
                 &mut form,
-                vec![
+                [
                     typed(PriceSourceField::Symbol, "VAS.AX"),
-                    PriceSourceFormEvent::Auth(AuthChoice::ApiKey),
-                ],
+                    vec![PriceSourceFormEvent::Auth(AuthChoice::ApiKey)],
+                ]
+                .concat(),
             );
             assert_eq!(test_view(&form).help, "Fill in Key parameter to test.");
-            send(&mut form, vec![typed(PriceSourceField::KeyParam, "apikey")]);
+            send(&mut form, typed(PriceSourceField::KeyParam, "apikey"));
             let view = test_view(&form);
             assert_eq!(view.help, "Type an API key to test.");
             assert!(!view.enabled);
@@ -2808,12 +2829,15 @@ mod tests {
             let mut on = prices();
             let mut form = on.add();
             let mut events = filled();
-            events.extend([
-                typed(PriceSourceField::Symbol, "VAS.AX"),
-                PriceSourceFormEvent::Auth(AuthChoice::ApiKey),
-                typed(PriceSourceField::KeyParam, "apikey"),
-                PriceSourceFormEvent::ApiKey("s3cr3t".into()),
-            ]);
+            events.extend(
+                [
+                    typed(PriceSourceField::Symbol, "VAS.AX"),
+                    vec![PriceSourceFormEvent::Auth(AuthChoice::ApiKey)],
+                    typed(PriceSourceField::KeyParam, "apikey"),
+                    key_typed("s3cr3t"),
+                ]
+                .concat(),
+            );
             send(&mut form, events);
             let view = test_view(&form);
             assert!(view.enabled);
@@ -2863,10 +2887,11 @@ mod tests {
             let mut form = on.edit(id);
             send(
                 &mut form,
-                vec![
+                [
                     typed(PriceSourceField::Symbol, "VAS.AX"),
-                    PriceSourceFormEvent::Test,
-                ],
+                    vec![PriceSourceFormEvent::Test],
+                ]
+                .concat(),
             );
             on.land(
                 on.transport()
@@ -2886,10 +2911,11 @@ mod tests {
 
             send(
                 &mut form,
-                vec![
+                [
                     typed(PriceSourceField::PricePath, "/Global Quote/5. price"),
-                    PriceSourceFormEvent::Test,
-                ],
+                    vec![PriceSourceFormEvent::Test],
+                ]
+                .concat(),
             );
             on.land(
                 on.transport()

@@ -86,6 +86,15 @@ pub enum TextEdit {
     Reveal,
 }
 
+/// `text` as a person types it: one [`TextEdit::Insert`] per character, so each meets the field's
+/// accept rule on its own, as a key does. A test that drives a field with it sees the rule refuse
+/// the characters it would refuse from the keyboard. It is not a [`TextEdit::Paste`] because a
+/// paste is cleaned first (trimmed, its control characters dropped), which would mask the rule
+/// under test. To replace text already in the field, send [`TextEdit::SelectAll`] before it.
+pub fn typed(text: &str) -> impl Iterator<Item = TextEdit> + '_ {
+    text.chars().map(TextEdit::Insert)
+}
+
 /// A paste's text may be a credential bound for a hidden field, so it never reaches a log through
 /// `{:?}`: only its length does.
 impl fmt::Debug for TextEdit {
@@ -720,6 +729,30 @@ mod tests {
     const HOME: TextEdit = TextEdit::LineStart { extend: false };
     const UP: TextEdit = TextEdit::LineUp { extend: false };
     const DOWN: TextEdit = TextEdit::LineDown { extend: false };
+
+    #[test]
+    fn typed_text_is_one_insert_per_character_through_the_accept_rule() {
+        assert_eq!(
+            typed("aé").collect::<Vec<_>>(),
+            [TextEdit::Insert('a'), TextEdit::Insert('é')]
+        );
+        assert_eq!(typed("").count(), 0);
+
+        let mut field = TextField::single_line("").accepting(decimal_amount);
+        edits(&mut field, typed("1.2.3x"));
+        assert_eq!(
+            field.text(),
+            "1.23",
+            "the second point and the letter are refused"
+        );
+
+        let mut field = TextField::single_line("old");
+        edits(
+            &mut field,
+            std::iter::once(TextEdit::SelectAll).chain(typed("new")),
+        );
+        assert_eq!(shown(&field), "new|");
+    }
 
     #[test]
     fn a_new_field_has_its_caret_at_the_end() {

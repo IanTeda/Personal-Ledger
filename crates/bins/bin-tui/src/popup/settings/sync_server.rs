@@ -12,7 +12,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use super::overlay::{Field, Key, Outcome, Overlay, Tested, Value};
 use crate::colours::Colours;
 use crate::msg;
-use crate::units::view::dialog::edited;
+use crate::units::view::dialog::appended;
 
 /// wireframe: the one server the sample answers for, until the Client can reach a real one.
 const ANSWERING_HOST: &str = "sync.ledger.localhost";
@@ -61,9 +61,9 @@ impl SyncServerPopup {
     /// Types `key` into the focused field; a change needs a new test before Save.
     fn edit(&mut self, key: KeyEvent) {
         let changed = match self.focus {
-            Focus::Url => edited(&self.url, key).map(|url| self.url = url),
+            Focus::Url => appended(&self.url, key).map(|url| self.url = url),
             Focus::Token => {
-                edited(self.token.expose_secret(), key).map(|token| self.token = token.into())
+                appended(self.token.expose_secret(), key).map(|token| self.token = token.into())
             }
         };
         if changed.is_some() {

@@ -17,8 +17,6 @@ pub enum DeletePriceSourceEvent {
     /// A Dialog command or typed key, as the Desktop sends them: `select` and `submit` delete once
     /// the name is typed back, and typing goes to the typed-back name, the only field.
     Input(DialogInput),
-    /// The confirmation field's whole new text.
-    ConfirmText(String),
     Confirm,
     Cancel,
 }
@@ -84,7 +82,6 @@ impl Presenter for DeletePriceSourcePresenter {
                     self.confirm.edit(edit);
                 }
             }
-            DeletePriceSourceEvent::ConfirmText(text) => self.confirm.set_text(text),
             DeletePriceSourceEvent::Confirm => self.save(router),
             DeletePriceSourceEvent::Cancel => router.close(None),
         }
@@ -207,11 +204,13 @@ mod tests {
         router.calls
     }
 
+    /// `name` typed over whatever the field holds, then confirmed.
     fn typed(name: &str) -> Vec<DeletePriceSourceEvent> {
-        vec![
-            DeletePriceSourceEvent::ConfirmText(name.into()),
-            DeletePriceSourceEvent::Confirm,
-        ]
+        std::iter::once(TextEdit::SelectAll)
+            .chain(lib_viper::typed(name))
+            .map(|edit| DeletePriceSourceEvent::Input(DialogInput::Text(edit)))
+            .chain([DeletePriceSourceEvent::Confirm])
+            .collect()
     }
 
     #[test]
@@ -296,7 +295,9 @@ mod tests {
         assert!(field.focused);
         send(
             &mut dialog,
-            vec![DeletePriceSourceEvent::ConfirmText("Coin".into())],
+            lib_viper::typed("Coin")
+                .map(|edit| DeletePriceSourceEvent::Input(DialogInput::Text(edit)))
+                .collect(),
         );
         assert_eq!(
             dialog.text_field().map(|field| field.text).as_deref(),
