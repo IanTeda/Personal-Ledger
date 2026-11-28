@@ -12,7 +12,7 @@
 use super::common;
 use bin_desktop::shell::router::{SettingsAccountsSnapshot, SettingsPayeesSnapshot};
 
-use bin_desktop::navigation::nav::{InputMode, Noun};
+use bin_desktop::navigation::nav::{FocusZone, InputMode, Noun};
 use common::Harness;
 use gpui::TestAppContext;
 use lib_documents::DocumentType;
@@ -580,6 +580,21 @@ fn a_click_in_the_search_box_opens_the_search_and_places_the_caret(app: &mut Tes
     assert_eq!(placed.query_selection, None);
     ui.press("z");
     assert_eq!(ui.documents().query, "amzex", "typing goes in at the click");
+}
+
+#[gpui::test]
+fn a_press_in_the_search_box_hands_the_page_focus(app: &mut TestAppContext) {
+    let mut ui = on_documents(app);
+    ui.press("shift-tab");
+    assert_ne!(
+        ui.read(|shell| shell.nav().focus()),
+        FocusZone::View,
+        "focus starts off the page"
+    );
+
+    ui.click("documents-search");
+
+    assert_eq!(ui.read(|shell| shell.nav().focus()), FocusZone::View);
 }
 
 #[gpui::test]

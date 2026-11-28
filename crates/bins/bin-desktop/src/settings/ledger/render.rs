@@ -14,8 +14,8 @@ use super::{LedgerPage, LedgerWidgets};
 use crate::form::fields::field_label;
 use crate::form::select::SelectState;
 use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::text_box::{OnTextEdits, editable};
-use crate::shell::view::page_clicks::{PageClicks, PresenterPage};
+use crate::form::text_box::editable;
+use crate::shell::view::page_clicks::PageClicks;
 use crate::theme::color;
 
 /// The page drawn from `model`.
@@ -115,16 +115,9 @@ fn text_field(
     // A press on a closed field opens its edit and places the caret in one input, then lets the
     // page take the keyboard, as a click on any field does.
     let focus = (!editing).then_some(LedgerEvent::Press(field));
-    let page = clicks.page();
-    let on_edits: OnTextEdits = std::rc::Rc::new(move |edits, _window, cx| {
-        let _ = page.update(cx, |page, cx| {
-            page.text_edits(focus.clone(), edits, cx);
-            page.row_clicked(cx);
-        });
-    });
     div()
         .child(field_label(view_field.label.clone()))
-        .child(editable(frame, id, &shown, on_edits, cx))
+        .child(editable(frame, id, &shown, clicks.text_edits(focus), cx))
 }
 
 /// The *Financial year starts* select: the twelve months, the chosen one shown.

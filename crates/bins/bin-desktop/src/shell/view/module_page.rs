@@ -681,13 +681,18 @@ impl<P: PageView> Render for ModulePage<P> {
 
 impl<P: PageView> PageClicks<ModulePage<P>> {
     /// A text box's mouse edits (ADR-0063), sent as one input after `focus`, the event that
-    /// focuses the box: [`ModulePage::text_edits`]. The page twin of the Dialog's `text_edits`.
+    /// focuses the box: [`ModulePage::text_edits`]. The page twin of the Dialog's `text_edits`. A press
+    /// also hands the page focus ([`PresenterPage::row_clicked`]), as a row click does, so a click
+    /// in any page's box puts the keyboard there.
     pub fn text_edits(&self, focus: Option<P::Event>) -> OnTextEdits {
         let page = self.page();
         std::rc::Rc::new(move |edits, _window, cx| {
             let focus = focus.clone();
             // A page that has gone takes no click.
-            let _ = page.update(cx, |page, cx| page.text_edits(focus, edits, cx));
+            let _ = page.update(cx, |page, cx| {
+                page.text_edits(focus, edits, cx);
+                page.row_clicked(cx);
+            });
         })
     }
 }

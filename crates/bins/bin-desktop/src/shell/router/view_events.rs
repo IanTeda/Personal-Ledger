@@ -10,6 +10,7 @@ use lib_shell::ShellInput;
 use lib_toast::Notice;
 
 use super::Root;
+use crate::navigation::nav::FocusZone;
 use crate::shell::view::module_page::PageCue;
 use crate::shell::view::page_handle::PageSignals;
 use crate::view::event::{Reveal, ViewEvent};
@@ -20,8 +21,8 @@ use crate::shell::view::window_size::WindowSize;
 impl Root {
     /// Where a View's signals reach `Root`: its events to [`Self::handle_view_event`], and its
     /// changes repainting `Root`, whose status line reads the View's state. Whoever built the View
-    /// keeps the subscriptions: dropping them silently stops the View's events. A row click is the
-    /// View's own, as `Root` already gives the View zone focus on any click in it.
+    /// keeps the subscriptions: dropping them silently stops the View's events. A row click, or a
+    /// press in the View's text box, gives the View zone focus, as a press on the frame does.
     pub(super) fn page_signals(cx: &Context<'_, Self>) -> PageSignals {
         PageSignals::to(
             cx,
@@ -30,7 +31,10 @@ impl Root {
                 // A View's request changes what `Root` draws, and nothing else schedules a frame.
                 cx.notify();
             },
-            |_, _| {},
+            |shell, cx| {
+                shell.navigate(NavInput::Focus(FocusZone::View));
+                cx.notify();
+            },
         )
     }
 
