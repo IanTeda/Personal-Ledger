@@ -555,9 +555,7 @@ mod tests {
     fn typed_in(field: TagField, text: &str) -> Vec<TagFormEvent> {
         std::iter::once(TagFormEvent::Focus(field))
             .chain(
-                lib_viper::retyped(text)
-                    .into_iter()
-                    .map(|edit| TagFormEvent::Input(DialogInput::Text(edit))),
+                lib_viper::retyped(text).map(|edit| TagFormEvent::Input(DialogInput::Text(edit))),
             )
             .collect()
     }

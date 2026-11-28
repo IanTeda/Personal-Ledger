@@ -95,15 +95,15 @@ pub fn typed(text: &str) -> impl Iterator<Item = TextEdit> + '_ {
     text.chars().map(TextEdit::Insert)
 }
 
-/// `text` typed over whatever the field holds: [`TextEdit::SelectAll`], a [`TextEdit::Backspace`]
-/// to delete the selection (so `""` clears the field, which typing nothing after a select-all
-/// would not), then [`typed`]. It is not a [`TextEdit::Paste`] for the reason `typed` isn't: a
-/// paste is cleaned first, which would mask the field's accept rule under test.
-pub fn retyped(text: &str) -> Vec<TextEdit> {
-    [TextEdit::SelectAll, TextEdit::Backspace]
-        .into_iter()
+/// `text` typed over whatever the field holds: [`TextEdit::SelectAll`], then [`typed`], whose
+/// first accepted character replaces the selection, as a person's would. Only `""` adds a
+/// [`TextEdit::Backspace`], since typing nothing after a select-all clears nothing; a character
+/// the accept rule refuses so leaves the selected text as it was. It is not a [`TextEdit::Paste`]
+/// for the reason `typed` isn't: a paste is cleaned first, which would mask the rule under test.
+pub fn retyped(text: &str) -> impl Iterator<Item = TextEdit> + '_ {
+    std::iter::once(TextEdit::SelectAll)
+        .chain(text.is_empty().then_some(TextEdit::Backspace))
         .chain(typed(text))
-        .collect()
 }
 
 /// A paste's text may be a credential bound for a hidden field, so it never reaches a log through

@@ -173,7 +173,7 @@ impl Presenter for DeleteUnitPresenter {
                 }
                 // Deactivating has no confirmation field to type into.
                 DialogInput::Text(_) if self.in_use.is_none() => {
-                    self.confirm.input(&input);
+                    self.confirm.input(input);
                 }
                 _ => {}
             },
@@ -391,11 +391,9 @@ mod tests {
 
         let calls = send(
             &mut dialog,
-            std::iter::once(DeleteUnitEvent::Input(DialogInput::Text(
-                TextEdit::SelectAll,
-            )))
-            .chain(typing("btc"))
-            .chain([DeleteUnitEvent::Confirm]),
+            lib_viper::retyped("btc")
+                .map(|edit| DeleteUnitEvent::Input(DialogInput::Text(edit)))
+                .chain([DeleteUnitEvent::Confirm]),
         );
         assert_eq!(
             calls,

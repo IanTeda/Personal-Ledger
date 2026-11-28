@@ -158,7 +158,7 @@ impl RemoveTagPresenter {
         match input {
             DialogInput::Select | DialogInput::Submit => self.remove(router),
             DialogInput::Text(_) if self.transactions > 0 => {
-                self.confirm.input(&input);
+                self.confirm.input(input);
             }
             _ => {}
         }

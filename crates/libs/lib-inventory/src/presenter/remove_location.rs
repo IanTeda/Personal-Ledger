@@ -178,7 +178,7 @@ impl RemoveLocationPresenter {
         match input {
             DialogInput::Select | DialogInput::Submit => self.save(router),
             DialogInput::Text(_) if typed_back => {
-                self.confirm.input(&input);
+                self.confirm.input(input);
             }
             _ => {}
         }

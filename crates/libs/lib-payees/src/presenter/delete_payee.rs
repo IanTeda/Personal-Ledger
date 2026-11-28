@@ -119,7 +119,7 @@ impl Presenter for DeletePayeePresenter {
             | DeletePayeeEvent::Confirm => self.save(router),
             // Reactivating has no typed-back name to type into.
             DeletePayeeEvent::Input(input) if self.action.is_destructive() => {
-                self.confirm.input(&input);
+                self.confirm.input(input);
             }
             // One field, and no select.
             DeletePayeeEvent::Input(_) => {}
@@ -306,7 +306,6 @@ mod tests {
     /// `text` typed over whatever the confirmation field holds.
     fn typed(text: &str) -> Vec<DeletePayeeEvent> {
         lib_viper::retyped(text)
-            .into_iter()
             .map(|edit| DeletePayeeEvent::Input(DialogInput::Text(edit)))
             .collect()
     }

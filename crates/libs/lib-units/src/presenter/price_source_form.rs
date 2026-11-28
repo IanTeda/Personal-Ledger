@@ -1549,7 +1549,6 @@ mod tests {
         std::iter::once(PriceSourceFormEvent::Focus(field))
             .chain(
                 lib_viper::retyped(text)
-                    .into_iter()
                     .map(|edit| PriceSourceFormEvent::Input(DialogInput::Text(edit))),
             )
             .collect()

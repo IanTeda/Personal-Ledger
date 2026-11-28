@@ -133,7 +133,7 @@ impl DeleteCategoryPresenter {
         match input {
             DialogInput::Select | DialogInput::Submit => self.delete(router),
             input => {
-                self.confirm.input(&input);
+                self.confirm.input(input);
             }
         }
     }

@@ -31,14 +31,10 @@ impl TypedBack {
     }
 
     /// Takes a Dialog's `input`: a [`DialogInput::Text`] edits the field and any other input is
-    /// left alone. Returns whether it took the input.
-    pub fn input(&mut self, input: &DialogInput) -> bool {
-        match input {
-            DialogInput::Text(edit) => {
-                self.field.edit(edit.clone());
-                true
-            }
-            _ => false,
+    /// left alone. It takes the input by value, so a paste's text moves in rather than being copied.
+    pub fn input(&mut self, input: DialogInput) {
+        if let DialogInput::Text(edit) = input {
+            self.field.edit(edit);
         }
     }
 
@@ -62,7 +58,7 @@ mod tests {
 
     fn type_into(back: &mut TypedBack, text: &str) {
         for edit in typed(text) {
-            back.input(&DialogInput::Text(edit));
+            back.input(DialogInput::Text(edit));
         }
     }
 
@@ -72,10 +68,10 @@ mod tests {
         assert!(!back.matches());
         type_into(&mut back, "netflix");
         assert!(!back.matches(), "case is not folded");
-        back.input(&DialogInput::Text(TextEdit::SelectAll));
+        back.input(DialogInput::Text(TextEdit::SelectAll));
         type_into(&mut back, "Netflix ");
         assert!(!back.matches(), "text is not trimmed");
-        back.input(&DialogInput::Text(TextEdit::Backspace));
+        back.input(DialogInput::Text(TextEdit::Backspace));
         assert!(back.matches());
     }
 
@@ -99,11 +95,11 @@ mod tests {
     #[test]
     fn input_edits_on_text_and_ignores_another_input() {
         let mut back = TypedBack::new("x");
-        assert!(!back.input(&DialogInput::Select));
+        back.input(DialogInput::Select);
         assert!(!back.matches());
-        assert!(back.input(&DialogInput::Text(TextEdit::Insert('x'))));
+        back.input(DialogInput::Text(TextEdit::Insert('x')));
         assert!(back.matches());
-        assert!(!back.input(&DialogInput::Submit));
+        back.input(DialogInput::Submit);
         assert!(back.matches());
     }
 }

@@ -701,7 +701,6 @@ mod tests {
             std::iter::once(CreateLedgerEvent::Focus(field))
                 .chain(
                     lib_viper::retyped(text)
-                        .into_iter()
                         .map(|edit| CreateLedgerEvent::Input(DialogInput::Text(edit))),
                 )
                 .collect()

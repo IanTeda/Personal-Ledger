@@ -78,7 +78,7 @@ impl Presenter for DeletePriceSourcePresenter {
                 self.save(router);
             }
             DeletePriceSourceEvent::Input(input) => {
-                self.confirm.input(&input);
+                self.confirm.input(input);
             }
             DeletePriceSourceEvent::Confirm => self.save(router),
             DeletePriceSourceEvent::Cancel => router.close(None),
@@ -202,7 +202,6 @@ mod tests {
     /// `name` typed over whatever the field holds, then confirmed.
     fn typed(name: &str) -> Vec<DeletePriceSourceEvent> {
         lib_viper::retyped(name)
-            .into_iter()
             .map(|edit| DeletePriceSourceEvent::Input(DialogInput::Text(edit)))
             .chain([DeletePriceSourceEvent::Confirm])
             .collect()

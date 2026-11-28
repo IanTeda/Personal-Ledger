@@ -354,7 +354,7 @@ impl Deleting {
             }
             // The code is upper case, so the confirmation types and pastes as it reads.
             input => {
-                self.confirm.input(&input);
+                self.confirm.input(input);
             }
         }
         None

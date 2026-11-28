@@ -849,7 +849,6 @@ mod tests {
         std::iter::once(CategoryFormEvent::Focus(field))
             .chain(
                 lib_viper::retyped(text)
-                    .into_iter()
                     .map(|edit| CategoryFormEvent::Input(DialogInput::Text(edit))),
             )
             .collect()
