@@ -174,6 +174,7 @@ fn render(
                   field: AccountField| {
         select_field::render(
             SelectFieldProps {
+                on_dismiss: None,
                 id: id.into(),
                 label: label.to_string().into(),
                 options: &options,
@@ -181,8 +182,6 @@ fn render(
                 focused,
                 accent: false,
                 read_only: None,
-                on_dismiss: on_select(field),
-                compact: false,
                 on_field_click: on_select(field),
                 on_option_click: on_option(field),
             },

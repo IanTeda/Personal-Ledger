@@ -111,6 +111,7 @@ fn render(view: &PayeeFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
                 .into_any_element(),
             select_field::render(
                 SelectFieldProps {
+                    on_dismiss: None,
                     id: category_id.into(),
                     label: view.default_category.label.clone().into(),
                     options: &options,
@@ -119,8 +120,6 @@ fn render(view: &PayeeFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
                     accent: false,
                     read_only: None,
                     // A click on the closed field focuses it and toggles its list.
-                    on_dismiss: actions.send(PayeeFormEvent::ToggleCategories),
-                    compact: false,
                     on_field_click: actions.send(PayeeFormEvent::ToggleCategories),
                     on_option_click: on_category,
                 },

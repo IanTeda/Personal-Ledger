@@ -133,6 +133,7 @@ fn dropdown(
     let state = drawn_list(chosen, view.list, view.options.len(), scroll);
     select_field::render(
         SelectFieldProps {
+            on_dismiss: None,
             id: id.into(),
             label: view.label.clone().into(),
             options: &view.options,
@@ -140,8 +141,6 @@ fn dropdown(
             focused: view.focused,
             accent: false,
             read_only: None,
-            on_dismiss: clicks.click(GeneralEvent::Press(field)),
-            compact: false,
             on_field_click: clicks.click(GeneralEvent::Press(field)),
             on_option_click: clicks.option(move |index| GeneralEvent::Choose { field, index }),
         },

@@ -68,6 +68,7 @@ fn render(
         let state = drawn(destination, view.destination_list, scroll);
         select_field::render(
             SelectFieldProps {
+                on_dismiss: None,
                 id: "area-destination".into(),
                 label: destination.label.clone().into(),
                 options: &options,
@@ -75,8 +76,6 @@ fn render(
                 focused: destination.focused,
                 accent: false,
                 read_only: None,
-                on_dismiss: actions.send(RemoveAreaEvent::ToggleDestinations),
-                compact: false,
                 on_field_click: actions.send(RemoveAreaEvent::ToggleDestinations),
                 on_option_click: actions.option(move |row| {
                     values

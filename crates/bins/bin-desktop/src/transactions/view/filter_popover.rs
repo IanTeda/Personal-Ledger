@@ -110,10 +110,9 @@ pub fn render(
             focused: view.account.focused,
             accent: false,
             read_only: None,
-            on_dismiss: click(FilterField::Account),
-            compact: false,
             on_field_click: click(FilterField::Account),
             on_option_click: account_option,
+            on_dismiss: None,
         },
         cx,
     );
@@ -126,10 +125,9 @@ pub fn render(
             focused: view.category.focused,
             accent: false,
             read_only: None,
-            on_dismiss: click(FilterField::Category),
-            compact: false,
             on_field_click: click(FilterField::Category),
             on_option_click: category_option,
+            on_dismiss: None,
         },
         cx,
     );

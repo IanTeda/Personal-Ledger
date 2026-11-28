@@ -91,14 +91,12 @@ fn filter_row(
                         focused: select.view.focused,
                         accent: select.accent,
                         read_only: None,
-                        on_dismiss: clicks
-                            .click(BillsPageEvent::Schedule(ScheduleEvent::ToggleFilter(field))),
-                        compact: false,
                         on_field_click: clicks
                             .click(BillsPageEvent::Schedule(ScheduleEvent::ToggleFilter(field))),
                         on_option_click: clicks.option(move |index| {
                             BillsPageEvent::Schedule(ScheduleEvent::FilterOption(field, index))
                         }),
+                        on_dismiss: None,
                     },
                     cx,
                 ))

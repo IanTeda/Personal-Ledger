@@ -253,6 +253,7 @@ fn select<T: Copy + PartialEq + 'static>(
     let values: Vec<T> = field.options.iter().map(|choice| choice.value).collect();
     select_field::render(
         SelectFieldProps {
+            on_dismiss: None,
             id: id.into(),
             label: field.label.clone().into(),
             options: &options,
@@ -260,8 +261,6 @@ fn select<T: Copy + PartialEq + 'static>(
             focused: field.focused,
             accent: false,
             read_only: None,
-            on_dismiss: actions.send(toggle.clone()),
-            compact: false,
             on_field_click: actions.send(toggle),
             on_option_click: actions.option(move |index| {
                 values

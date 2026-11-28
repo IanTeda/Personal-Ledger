@@ -45,16 +45,13 @@ impl Render for Root {
         // the status line's own COMMAND-mode content (the live query, "esc close command
         // window"), which stays meaningful precisely because it stays legible; only the
         // navigational frame the palette/explorer visually floats over goes dim.
+        let palette_or_explorer = self.presenter.palette_open() || self.presenter.explorer_open();
         // A page's open select list floats over none of these (`form::floating_list`).
-        cx.set_global(ShellOverlay(
-            self.presenter.palette_open()
-                || self.presenter.explorer_open()
-                || self.hosted_dialog().is_some(),
-        ));
-        let content_opacity = if self.presenter.palette_open()
-            || self.presenter.explorer_open()
-            || self.help_open()
-        {
+        let overlay = palette_or_explorer || self.hosted_dialog().is_some();
+        if cx.try_global::<ShellOverlay>().map(|shown| shown.0) != Some(overlay) {
+            cx.set_global(ShellOverlay(overlay));
+        }
+        let content_opacity = if palette_or_explorer || self.help_open() {
             0.3
         } else {
             1.0

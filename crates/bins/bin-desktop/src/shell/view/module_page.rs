@@ -680,6 +680,9 @@ impl<P: PageView> Render for ModulePage<P> {
         let covered = cx
             .try_global::<ShellOverlay>()
             .is_some_and(|overlay| overlay.0);
+        if !covered {
+            return P::render(&view, page, window, cx);
+        }
         cx.set_global(PageRender { covered });
         let drawn = P::render(&view, page, window, cx);
         cx.set_global(PageRender::default());

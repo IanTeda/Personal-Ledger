@@ -3,8 +3,10 @@
 //! The step's state, open or closed, its keymaps (the open select's while one is open) and every
 //! event are the Presenter's; it draws the view model (`super`).
 //!
-//! What stays here is gpui's: the rows' scroll and the open select's window of options, which
-//! follow each handle in [`PageView::after`] and start afresh as the step opens or closes.
+//! What stays here is gpui's: the rows' scroll, which follows the selected row in
+//! [`PageView::after`], and the open select's window of options, which follows its highlight as
+//! the select draws and starts afresh as another select opens. Both start afresh as the step opens
+//! or closes.
 
 use gpui::{AnyElement, Context, ScrollHandle, Window, prelude::*};
 use lib_database::Domain;

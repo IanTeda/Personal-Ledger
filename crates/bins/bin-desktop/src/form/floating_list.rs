@@ -127,27 +127,30 @@ impl FloatingList {
             on_dismiss,
         }
     }
+}
 
-    /// The backdrop, which sends its dismiss once: a second press reaching it before the next
-    /// frame (a quick double-click) is swallowed, never sent again to a select already closed.
-    fn backdrop(&self, viewport: Size<Pixels>) -> AnyElement {
-        let on_dismiss = self.on_dismiss.clone();
-        let sent = Cell::new(false);
-        let selector = format!("{}-dismiss", self.id);
-        div()
-            .id(SharedString::from(selector.clone()))
-            .debug_selector(move || selector.clone())
-            .w(viewport.width)
-            .h(viewport.height)
-            .occlude()
-            .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
-                cx.stop_propagation();
-                if !sent.replace(true) {
-                    on_dismiss(window, cx);
-                }
-            })
-            .into_any_element()
-    }
+/// A window-sized layer `viewport` big that takes every mouse-down, sending `on_dismiss` and
+/// keeping the press from anything beneath: what closes an open menu or list on a click outside
+/// it. It sends once: a second press reaching it before the next frame (a quick double-click) is
+/// swallowed, never sent again to what has already closed.
+pub fn dismiss_backdrop(
+    selector: String,
+    viewport: Size<Pixels>,
+    on_dismiss: dialog::OnClick,
+) -> gpui::Stateful<gpui::Div> {
+    let sent = Cell::new(false);
+    div()
+        .id(SharedString::from(selector.clone()))
+        .debug_selector(move || selector.clone())
+        .w(viewport.width)
+        .h(viewport.height)
+        .occlude()
+        .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
+            cx.stop_propagation();
+            if !sent.replace(true) {
+                on_dismiss(window, cx);
+            }
+        })
 }
 
 /// The backdrop and the list, laid out and placed, ready to paint.
@@ -205,7 +208,12 @@ impl Element for FloatingList {
         let list = self.list.take()?;
         let viewport = window.viewport_size();
 
-        let mut backdrop = self.backdrop(viewport);
+        let mut backdrop = dismiss_backdrop(
+            format!("{}-dismiss", self.id),
+            viewport,
+            self.on_dismiss.clone(),
+        )
+        .into_any_element();
         backdrop.prepaint_as_root(
             point(px(0.0), px(0.0)),
             viewport.map(AvailableSpace::Definite),

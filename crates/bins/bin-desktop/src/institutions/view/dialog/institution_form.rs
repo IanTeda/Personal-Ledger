@@ -112,6 +112,7 @@ fn render(
             products_field(view, actions, cx).into_any_element(),
             select_field::render(
                 SelectFieldProps {
+                    on_dismiss: None,
                     id: "institution-usual-unit".into(),
                     label: view.usual_unit.label.clone().into(),
                     options: &unit_options,
@@ -120,8 +121,6 @@ fn render(
                     accent: false,
                     read_only: None,
                     // A click on the closed field focuses it and toggles its list.
-                    on_dismiss: actions.send(InstitutionFormEvent::ToggleUnits),
-                    compact: false,
                     on_field_click: actions.send(InstitutionFormEvent::ToggleUnits),
                     on_option_click: on_unit,
                 },

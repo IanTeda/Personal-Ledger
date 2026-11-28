@@ -64,6 +64,8 @@ pub fn render(
         .child(
             div()
                 .debug_selector(|| "palette".to_string())
+                // A click on the palette is the palette's alone, as on the file explorer.
+                .occlude()
                 .w(window_size::overlay_width(WIDTH, viewport_width))
                 .flex()
                 .flex_col()

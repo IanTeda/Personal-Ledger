@@ -54,8 +54,6 @@ fn render(view: &StopViewModel, scroll: &mut usize, actions: &Clicks, cx: &App) 
                 focused: true,
                 accent: false,
                 read_only: None,
-                on_dismiss: actions.send(StopEvent::ToggleList),
-                compact: false,
                 on_field_click: actions.send(StopEvent::ToggleList),
                 on_option_click: {
                     let months: Vec<_> = view
@@ -72,6 +70,7 @@ fn render(view: &StopViewModel, scroll: &mut usize, actions: &Clicks, cx: &App) 
                             .collect()
                     })
                 },
+                on_dismiss: None,
             },
             cx,
         ),

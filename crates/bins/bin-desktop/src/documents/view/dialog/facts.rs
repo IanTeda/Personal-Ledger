@@ -85,6 +85,7 @@ fn render(view: &FactsFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
         .collect();
     let type_field = select_field::render(
         SelectFieldProps {
+            on_dismiss: None,
             id: "facts-type".into(),
             label: view.doc_type.label.clone().into(),
             options: &labels(&view.doc_type),
@@ -92,8 +93,6 @@ fn render(view: &FactsFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
             focused: view.doc_type.focused,
             accent: false,
             read_only: None,
-            on_dismiss: actions.send(click_field(FactsField::Type)),
-            compact: false,
             on_field_click: actions.send(click_field(FactsField::Type)),
             on_option_click: actions.option(move |index| {
                 types

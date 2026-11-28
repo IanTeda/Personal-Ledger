@@ -298,29 +298,21 @@ fn cell_select(
     }
     let on_field_click = clicks.click(event);
     let on_option_click = clicks.option(ImportEvent::Choose);
-    let select = select_field::render(
+    select_field::render_compact(
         SelectFieldProps {
-            id: id.clone().into(),
+            id: id.into(),
             label: SharedString::default(),
             options: &options,
             state: &state,
             focused: open.is_some(),
             accent: missing,
             read_only: None,
-            on_dismiss: clicks.click(ImportEvent::Cancel),
-            compact: true,
+            on_dismiss: Some(clicks.click(ImportEvent::Cancel)),
             on_field_click,
             on_option_click,
         },
         cx,
-    );
-    // The click is the select's alone: the row beneath it doesn't take it too.
-    div()
-        .id(SharedString::from(format!("{id}-cell")))
-        .w_full()
-        .on_click(|_event, _window, cx| cx.stop_propagation())
-        .child(select)
-        .into_any_element()
+    )
 }
 
 /// `.tag` 10px, `padding:2px 7px`: neutral for a rule match or a hand-picked Payee, accent for a

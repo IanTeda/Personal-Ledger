@@ -18,13 +18,12 @@
 
 use std::rc::Rc;
 
-use gpui::{
-    App, ClickEvent, FontWeight, MouseButton, Pixels, Size, Window, div, point, prelude::*, px,
-};
+use gpui::{App, ClickEvent, FontWeight, Pixels, Size, Window, div, point, prelude::*, px};
 use gpui_component::Sizable;
 
 use lib_shell::{HistoryRow, HistoryViewModel};
 
+use crate::form::floating_list::dismiss_backdrop;
 use crate::{assets::icon::DesktopIcon, theme::color};
 
 /// Band height: `docs/ux/desktop-mockups/01-shell/README.md`'s "Layout" table.
@@ -436,19 +435,15 @@ fn undo_menu(
         .top(BUTTON + px(4.0))
         .left(px(0.0))
         .child(
-            gpui::deferred(
-                gpui::anchored().position(point(px(0.0), px(0.0))).child(
-                    div()
-                        .id("topbar-undo-dismiss")
-                        .debug_selector(|| "topbar-undo-dismiss".to_string())
-                        .w(viewport.width)
-                        .h(viewport.height)
-                        .occlude()
-                        .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
-                            on_dismiss(TopBarAction::DismissUndoMenu, window, cx)
-                        }),
+            gpui::deferred(gpui::anchored().position(point(px(0.0), px(0.0))).child(
+                dismiss_backdrop(
+                    "topbar-undo-dismiss".to_string(),
+                    viewport,
+                    Rc::new(move |window, cx| {
+                        on_dismiss(TopBarAction::DismissUndoMenu, window, cx)
+                    }),
                 ),
-            )
+            ))
             .with_priority(1),
         )
         .child(gpui::deferred(gpui::anchored().snap_to_window().child(card)).with_priority(2))
