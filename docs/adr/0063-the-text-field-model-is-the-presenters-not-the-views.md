@@ -9,7 +9,7 @@ Paste, copy, cut and keyboard selection in the Desktop's text boxes ([DESKTOP: c
 - **The clipboard stays in the bin.** For paste, the bin reads the clipboard and sends `TextEdit::Paste(text)`. For copy, it reads the selected text from the view model and writes the clipboard with no Presenter round trip. For cut, it does the same, then sends `TextEdit::Cut`, which deletes the selection. `lib-viper` never touches the clipboard and Presenters report no new effects.
   - A copy or a cut of a hidden field sends `TextEdit::Cut`, which the field's Presenter refuses with the one Message that names both (*The API key is hidden: show it to copy or cut.*). The bin writes no clipboard for a hidden field, since its view model holds no text ([#1510](https://github.com/IanTeda/Personal-Ledger/issues/1510)).
 - **`TextFieldView` carries the caret and the selection**, and the View draws both.
-- **A hidden field is a kind of `TextField`.** A secret field holds its text as a `SecretString`, carries a shown/hidden flag that a reveal edit flips, refuses cut while hidden, and puts only its length in the view model while hidden, so neither the View nor a copy ever sees the text. Its look and the eye button are the View's.
+- **A hidden field is a kind of `TextField`.** A secret field holds its text as a `SecretBox<String>`, edited in place, and grows it only through a buffer that zeroes the one it outgrows, so it never makes a plaintext copy ([#1518](https://github.com/IanTeda/Personal-Ledger/issues/1518)). It carries a shown/hidden flag that a reveal edit flips, refuses cut while hidden, and puts only its length in the view model while hidden, so neither the View nor a copy ever sees the text. Its look and the eye button are the View's.
 
 ## Considered Options
 
