@@ -18,6 +18,7 @@ use lib_settings::{
     GeneralViewModel, LocaleLine,
 };
 use lib_viper::keymap::KeyBindingConfig;
+use lib_viper::select::SelectEvent;
 use lib_viper::view::Choice;
 
 use crate::settings::SettingsPage;
@@ -112,7 +113,9 @@ impl PageView for GeneralPresenter {
     /// `Esc` closes an open dropdown list, changing nothing. With none open it is left to Settings,
     /// which steps back to the index.
     fn escape(view: &GeneralViewModel) -> Option<GeneralEvent> {
-        view.fields.list_open().then_some(GeneralEvent::CloseList)
+        view.fields
+            .open_field()
+            .map(|field| GeneralEvent::Pick(field, SelectEvent::Dismiss))
     }
 
     /// Focus arriving puts the keyboard on On start; focus leaving takes it off the controls.

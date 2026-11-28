@@ -10,6 +10,7 @@ use lib_settings::presenter::display::DATE_STYLE_CHOICES;
 use lib_settings::presenter::{FieldView, PreviewView};
 use lib_settings::{DisplayEvent, DisplayField, DisplayViewModel};
 use lib_viper::display::RowDensity;
+use lib_viper::select::SelectEvent;
 
 use super::{DisplayPage, colour_theme};
 use crate::{
@@ -118,7 +119,7 @@ fn segmented(
         .child(segmented_choices(
             id,
             view,
-            clicks.segment(move |index| DisplayEvent::Choose { field, index }),
+            clicks.segment(move |index| DisplayEvent::Pick(field, SelectEvent::Choose(index))),
             Some(px(UNIFORM_OPTION_WIDTH)),
             cx,
         ))
@@ -173,7 +174,7 @@ fn status_glyphs_field(view: &FieldView, clicks: &PageClicks<DisplayPage>, cx: &
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .on_click(clicks.send(DisplayEvent::Choose { field, index }))
+                    .on_click(clicks.send(DisplayEvent::Pick(field, SelectEvent::Choose(index))))
                     .child(radio_dot(view.chosen == Some(index), cx))
                     .child(div().text_size(px(12.0)).child(label.clone()))
             }),

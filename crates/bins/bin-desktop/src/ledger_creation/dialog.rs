@@ -11,6 +11,7 @@ use lib_ledger_creation::presenter::{
 };
 use lib_shell::Hint;
 use lib_units::{PrecisionStep, UnitKind};
+use lib_viper::select::SelectEvent;
 use lib_viper::view::{SelectList, SelectView, TextFieldView};
 
 use crate::dialog::{self, OnClick};
@@ -228,19 +229,12 @@ fn text(
     )
 }
 
-/// What a select's clicks send: `toggle` for a click on the field, `pick` built from the value of
-/// the option clicked.
-struct SelectEvents<T> {
-    toggle: CreateLedgerEvent,
-    pick: fn(T) -> CreateLedgerEvent,
-}
-
 /// The select `field` draws, its list open only while it has focus.
 fn select<T: Copy + PartialEq + 'static>(
     id: &'static str,
     field: &SelectView<T>,
     (list, scroll): (SelectList, &mut usize),
-    SelectEvents { toggle, pick }: SelectEvents<T>,
+    which: LedgerField,
     actions: &Clicks,
     cx: &App,
 ) -> AnyElement {
@@ -250,10 +244,9 @@ fn select<T: Copy + PartialEq + 'static>(
         SelectList::default()
     };
     let options = labels(field);
-    let values: Vec<T> = field.options.iter().map(|choice| choice.value).collect();
     select_field::render(
         SelectFieldProps {
-            on_dismiss: None,
+            on_dismiss: Some(actions.send(CreateLedgerEvent::Select(which, SelectEvent::Dismiss))),
             id: id.into(),
             label: field.label.clone().into(),
             options: &options,
@@ -261,12 +254,9 @@ fn select<T: Copy + PartialEq + 'static>(
             focused: field.focused,
             accent: false,
             read_only: None,
-            on_field_click: actions.send(toggle),
+            on_field_click: actions.send(CreateLedgerEvent::Select(which, SelectEvent::Toggle)),
             on_option_click: actions.option(move |index| {
-                values
-                    .get(index)
-                    .map(|value| vec![pick(*value)])
-                    .unwrap_or_default()
+                vec![CreateLedgerEvent::Select(which, SelectEvent::Choose(index))]
             }),
         },
         cx,
@@ -283,10 +273,7 @@ fn base_unit_body(
         "create-ledger-type",
         &view.kind,
         (view.list, scroll),
-        SelectEvents {
-            toggle: CreateLedgerEvent::ToggleKind,
-            pick: CreateLedgerEvent::Kind,
-        },
+        LedgerField::Type,
         actions,
         cx,
     );
@@ -371,10 +358,7 @@ fn ledger_body(
             "create-ledger-financial-year",
             &view.financial_year,
             (view.list, scroll),
-            SelectEvents {
-                toggle: CreateLedgerEvent::ToggleMonth,
-                pick: CreateLedgerEvent::Month,
-            },
+            LedgerField::FinancialYearStart,
             actions,
             cx,
         ))

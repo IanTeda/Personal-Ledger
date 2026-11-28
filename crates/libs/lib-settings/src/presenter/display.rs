@@ -26,6 +26,7 @@ use lib_toast::Notice;
 use lib_viper::display::{PageDisplay, RowDensity, StatusGlyphs};
 use lib_viper::keymap::{KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_UP, SELECT};
 use lib_viper::presenter::{PagePresenter, Presenter};
+use lib_viper::select::SelectEvent;
 use lib_viper::view::{Choice, Hint};
 
 use super::device::shadowed_note;
@@ -104,8 +105,8 @@ pub enum DisplayEvent {
     /// How many Colour Theme cards fit one grid row as the Client lays them out, for `j`/`k`. The
     /// layout, told outside any input; a count the Presenter already has is not taken.
     SetGridColumns(usize),
-    /// A click on a field's choice, by its index.
-    Choose { field: DisplayField, index: usize },
+    /// A click on a field's select: its choice, by its index.
+    Pick(DisplayField, SelectEvent),
     /// A click on a field itself: the Start Sidebar minimised checkbox toggles.
     Press(DisplayField),
     /// A click on a Colour Theme card, which also takes the keyboard off the grid.
@@ -134,7 +135,7 @@ impl DisplayEvent {
             Self::Change(step) => FormInput::Change(step),
             Self::Select => FormInput::Select,
             Self::Toggle => FormInput::Toggle,
-            Self::Choose { field, index } => FormInput::Choose { field, index },
+            Self::Pick(field, event) => FormInput::Pick(field, event),
             Self::Press(field) => FormInput::Press(field),
             Self::Back
             | Self::LeaveGrid
@@ -956,14 +957,8 @@ mod tests {
             &mut display,
             [
                 RIGHT,
-                DisplayEvent::Choose {
-                    field: DisplayField::RowDensity,
-                    index: 2,
-                },
-                DisplayEvent::Choose {
-                    field: DisplayField::StatusGlyphs,
-                    index: 1,
-                },
+                DisplayEvent::Pick(DisplayField::RowDensity, SelectEvent::Choose(2)),
+                DisplayEvent::Pick(DisplayField::StatusGlyphs, SelectEvent::Choose(1)),
             ],
         );
 
@@ -994,10 +989,10 @@ mod tests {
 
         let router = send(
             &mut display,
-            [DisplayEvent::Choose {
-                field: DisplayField::DateStyle,
-                index: 4,
-            }],
+            [DisplayEvent::Pick(
+                DisplayField::DateStyle,
+                SelectEvent::Choose(4),
+            )],
         );
 
         assert_eq!(display.output(), DisplayOutput::default());
@@ -1117,10 +1112,7 @@ mod tests {
             [
                 DisplayEvent::ClickColourTheme("nord"),
                 DisplayEvent::ChooseColour(ColourChoice::Appearance(ColourAppearance::Light)),
-                DisplayEvent::Choose {
-                    field: DisplayField::Appearance,
-                    index: 1,
-                },
+                DisplayEvent::Pick(DisplayField::Appearance, SelectEvent::Choose(1)),
             ],
         );
 
@@ -1205,10 +1197,10 @@ mod tests {
 
         send(
             &mut display,
-            [DisplayEvent::Choose {
-                field: DisplayField::RowDensity,
-                index: 1,
-            }],
+            [DisplayEvent::Pick(
+                DisplayField::RowDensity,
+                SelectEvent::Choose(1),
+            )],
         );
 
         assert_eq!(display.settings().row_density, RowDensity::Regular);
@@ -1404,10 +1396,7 @@ mod tests {
         let router = send(
             &mut display,
             [
-                DisplayEvent::Choose {
-                    field: DisplayField::RowDensity,
-                    index: 0,
-                },
+                DisplayEvent::Pick(DisplayField::RowDensity, SelectEvent::Choose(0)),
                 DisplayEvent::ClickColourTheme("nord"),
                 DisplayEvent::ChooseColour(ColourChoice::Appearance(ColourAppearance::Dark)),
             ],
@@ -1432,10 +1421,7 @@ mod tests {
         send(
             &mut display,
             [
-                DisplayEvent::Choose {
-                    field: DisplayField::RowDensity,
-                    index: 0,
-                },
+                DisplayEvent::Pick(DisplayField::RowDensity, SelectEvent::Choose(0)),
                 DisplayEvent::ClickColourTheme("nord"),
                 DisplayEvent::Press(DisplayField::StartSidebar),
             ],
@@ -1469,14 +1455,8 @@ mod tests {
         send(
             &mut display,
             [
-                DisplayEvent::Choose {
-                    field: DisplayField::RowDensity,
-                    index: 0,
-                },
-                DisplayEvent::Choose {
-                    field: DisplayField::StatusGlyphs,
-                    index: 1,
-                },
+                DisplayEvent::Pick(DisplayField::RowDensity, SelectEvent::Choose(0)),
+                DisplayEvent::Pick(DisplayField::StatusGlyphs, SelectEvent::Choose(1)),
             ],
         );
         let before = display.output();
@@ -1547,10 +1527,7 @@ mod tests {
             &mut display,
             [
                 DisplayEvent::ClickColourTheme("nord"),
-                DisplayEvent::Choose {
-                    field: DisplayField::RowDensity,
-                    index: 0,
-                },
+                DisplayEvent::Pick(DisplayField::RowDensity, SelectEvent::Choose(0)),
             ],
         );
 

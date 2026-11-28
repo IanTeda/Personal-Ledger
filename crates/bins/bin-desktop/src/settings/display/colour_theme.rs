@@ -18,6 +18,7 @@ use lib_core::configuration::ConfigKey;
 use lib_settings::presenter::display::appearance_label;
 use lib_settings::presenter::{ColourCardView, ColourThemeView, FieldView};
 use lib_settings::{DisplayEvent, DisplayField};
+use lib_viper::select::SelectEvent;
 
 use super::DisplayPage;
 use crate::{
@@ -105,9 +106,8 @@ pub fn render(
         .child(segmented_choices(
             "display-colour-appearance",
             appearance,
-            clicks.segment(|index| DisplayEvent::Choose {
-                field: DisplayField::Appearance,
-                index,
+            clicks.segment(|index| {
+                DisplayEvent::Pick(DisplayField::Appearance, SelectEvent::Choose(index))
             }),
             Some(px(UNIFORM_OPTION_WIDTH)),
             cx,

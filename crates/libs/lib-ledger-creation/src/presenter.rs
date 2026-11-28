@@ -18,9 +18,10 @@ use lib_units::interactor::AddUnit;
 use lib_units::{Precision, PrecisionStep, PriceLink, UnitKind};
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextField, digit};
 use lib_viper::view::{
-    Choice, DialogFrame, DialogHint, Hint, SelectList, SelectMove, SelectView, TextFieldView,
+    Choice, DialogFrame, DialogHint, Hint, SelectList, SelectView, TextFieldView,
 };
 
 use crate::interactor::{CreateLedger, LedgerCreated, base_unit_for};
@@ -87,6 +88,26 @@ pub enum LedgerField {
     FinancialYearStart,
 }
 
+fn kind_options() -> Vec<Choice<UnitKind>> {
+    UnitKind::all()
+        .iter()
+        .map(|kind| Choice {
+            value: *kind,
+            label: kind.label(),
+        })
+        .collect()
+}
+
+fn financial_year_options() -> Vec<Choice<FinancialYearStart>> {
+    FinancialYearStart::ALL
+        .into_iter()
+        .map(|start| Choice {
+            value: start,
+            label: lib_locale::format::format_month(start.month()),
+        })
+        .collect()
+}
+
 impl LedgerField {
     /// Whether the field is a select, which swallows typing.
     fn is_select(self) -> bool {
@@ -103,20 +124,14 @@ pub enum CreateLedgerEvent {
     /// A click on one of the Precision field's arrows: focuses it, closing an open list, and steps
     /// it a place.
     StepPrecision(PrecisionStep),
-    /// A Type picked, closing its list.
-    Kind(UnitKind),
-    /// A click on the Type select: focuses it and opens or closes its list.
-    ToggleKind,
-    /// A month picked for the Financial year start, closing its list.
-    Month(FinancialYearStart),
-    /// A click on the Financial year starts select: focuses it and opens or closes its list.
-    ToggleMonth,
+    /// A click on the Type or Financial year starts select, as `lib-viper` answers it: its field
+    /// (focusing it first, leaving the select that had focus), a row of its open list, or a click
+    /// away. A field that isn't a select is ignored.
+    Select(LedgerField, SelectEvent),
     /// A click on a text field, which closes an open list.
     Focus(LedgerField),
     /// A click on a step: Base unit goes Back, Ledger goes there only when Next would.
     Step(LedgerStage),
-    /// Closes the open list without picking: the Desktop host's `back`.
-    CloseList,
     /// Next on Base unit, Create on Ledger.
     Confirm,
     /// `back`: to Base unit from Ledger, keeping everything typed; a cancel on Base unit.
@@ -164,17 +179,16 @@ pub struct CreateLedgerPresenter {
     /// The Ledger name as typed, prefilled once from the file, which is fixed for the Dialog's life.
     ledger_name: TextField,
     owner: TextField,
-    financial_year_start: FinancialYearStart,
+    financial_year_start: Select<FinancialYearStart>,
     id: UnitId,
     code: TextField,
     name: TextField,
-    kind: UnitKind,
+    kind: Select<UnitKind>,
     /// The Precision as typed, so a half-typed one shows as it is: digits only.
     precision: TextField,
     /// Whether a person has typed a Precision, which stops it following Type.
     precision_typed: bool,
     focused: LedgerField,
-    list: SelectList,
 }
 
 impl CreateLedgerPresenter {
@@ -202,22 +216,21 @@ impl CreateLedgerPresenter {
                     .map(|owner| owner.as_str().to_string())
                     .unwrap_or_default(),
             ),
-            financial_year_start,
+            financial_year_start: Select::new(financial_year_options(), Some(financial_year_start)),
             id: base.id,
             code: TextField::single_line(base.code).transforming(str::to_uppercase),
             name: TextField::single_line(base.name),
-            kind: base.kind,
+            kind: Select::new(kind_options(), Some(base.kind)),
             precision: TextField::single_line(base.precision.to_string()).accepting(digit),
             precision_typed: false,
             focused: LedgerField::default(),
-            list: SelectList::default(),
         }
     }
 
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<LedgerCreated>) {
         match input {
             DialogInput::NextField | DialogInput::PreviousField => {
-                self.list.close();
+                self.leave_focused();
                 let order = self.stage.order();
                 let count = order.len();
                 let at = order
@@ -257,20 +270,28 @@ impl CreateLedgerPresenter {
     /// `input` on the focused select: `select` opens a closed list and commits an open one, the
     /// arrows step the value or the highlight, and `submit` alone confirms from here.
     fn select_input(&mut self, input: DialogInput) {
-        let view = self.view_model();
         if self.focused == LedgerField::FinancialYearStart {
-            let select = &view.financial_year;
-            if let SelectMove::Chose(start) =
-                self.list
-                    .input(input, &select.options, select.chosen.as_ref())
-            {
-                self.financial_year_start = start;
-            }
-        } else if let SelectMove::Chose(kind) =
-            self.list
-                .input(input, &view.kind.options, view.kind.chosen.as_ref())
+            self.financial_year_start.input(input);
+        } else if self.kind.input(input) == SelectOutcome::Changed {
+            self.kind_changed();
+        }
+    }
+
+    /// Focus leaves the focused select, committing an open list's highlight.
+    fn leave_focused(&mut self) {
+        self.financial_year_start.leave();
+        if self.kind.leave() == SelectOutcome::Changed {
+            self.kind_changed();
+        }
+    }
+
+    /// The Type changed: the Precision follows it until a person has set one.
+    fn kind_changed(&mut self) {
+        if let Some(kind) = self.kind.chosen().copied()
+            && !self.precision_typed
         {
-            self.pick_kind(kind);
+            self.precision
+                .set_text(Precision::of_kind(kind).to_string());
         }
     }
 
@@ -294,17 +315,12 @@ impl CreateLedgerPresenter {
     /// Steps the Precision a place, from the Type's when what is typed is no number. A stepped
     /// Precision is a chosen one, so it stops following Type, as a typed one does.
     fn step_precision(&mut self, step: PrecisionStep) {
-        let stepped = Precision::step(self.precision.text(), step, Precision::of_kind(self.kind));
+        let Some(kind) = self.kind.chosen().copied() else {
+            return;
+        };
+        let stepped = Precision::step(self.precision.text(), step, Precision::of_kind(kind));
         self.precision.set_text(stepped.to_string());
         self.precision_typed = true;
-    }
-
-    fn pick_kind(&mut self, kind: UnitKind) {
-        self.kind = kind;
-        if !self.precision_typed {
-            self.precision
-                .set_text(Precision::of_kind(kind).to_string());
-        }
     }
 
     /// Code, Name and a Precision in range are required, as Add unit requires them.
@@ -333,7 +349,8 @@ impl CreateLedgerPresenter {
 
     /// Shows `stage`, focusing its first field.
     fn show(&mut self, stage: LedgerStage) {
-        self.list.close();
+        self.kind.close();
+        self.financial_year_start.close();
         self.stage = stage;
         self.focused = stage.order()[0];
     }
@@ -356,9 +373,11 @@ impl CreateLedgerPresenter {
     }
 
     fn create(&mut self, router: &mut dyn DialogRouter<LedgerCreated>) {
-        let (Some(precision), Ok(name)) = (
+        let (Some(precision), Ok(name), Some(&kind), Some(&financial_year_start)) = (
             Precision::parse(self.precision.text()),
             LedgerName::new(self.ledger_name.text()),
+            self.kind.chosen(),
+            self.financial_year_start.chosen(),
         ) else {
             return;
         };
@@ -368,14 +387,14 @@ impl CreateLedgerPresenter {
                 id: self.id,
                 code: self.code.text().to_string(),
                 name: self.name.text().to_string(),
-                kind: self.kind,
+                kind,
                 precision,
                 link: PriceLink::manual(self.id),
             },
             personal: self.personal.clone(),
             name,
             owner: Owner::new(self.owner.text()),
-            financial_year_start: self.financial_year_start,
+            financial_year_start,
         }
         .run(&mut *self.creation.borrow_mut(), router);
         // A refusal has raised its Error Toast; the Dialog stays on this stage for another try or
@@ -385,21 +404,19 @@ impl CreateLedgerPresenter {
         }
     }
 
-    /// Opens or closes `field`'s list, focusing it first.
-    fn toggle(&mut self, field: LedgerField) {
+    /// A click on `field`'s select, focusing it first and leaving the select that had focus.
+    fn select_event(&mut self, field: LedgerField, event: SelectEvent) {
+        if !field.is_select() {
+            return;
+        }
         if self.focused != field {
-            self.list.close();
+            self.leave_focused();
             self.focused = field;
         }
-        let view = self.view_model();
         if field == LedgerField::FinancialYearStart {
-            self.list.toggle(
-                &view.financial_year.options,
-                view.financial_year.chosen.as_ref(),
-            );
-        } else {
-            self.list
-                .toggle(&view.kind.options, view.kind.chosen.as_ref());
+            self.financial_year_start.event(event);
+        } else if self.kind.event(event) == SelectOutcome::Changed {
+            self.kind_changed();
         }
     }
 }
@@ -413,22 +430,13 @@ impl Presenter for CreateLedgerPresenter {
         match event {
             CreateLedgerEvent::Input(input) => self.input(input, router),
             CreateLedgerEvent::StepPrecision(step) => {
-                self.list.close();
+                self.leave_focused();
                 self.focused = LedgerField::Precision;
                 self.step_precision(step);
             }
-            CreateLedgerEvent::Kind(kind) => {
-                self.list.close();
-                self.pick_kind(kind);
-            }
-            CreateLedgerEvent::ToggleKind => self.toggle(LedgerField::Type),
-            CreateLedgerEvent::Month(start) => {
-                self.list.close();
-                self.financial_year_start = start;
-            }
-            CreateLedgerEvent::ToggleMonth => self.toggle(LedgerField::FinancialYearStart),
+            CreateLedgerEvent::Select(field, event) => self.select_event(field, event),
             CreateLedgerEvent::Focus(field) => {
-                self.list.close();
+                self.leave_focused();
                 self.focused = field;
             }
             CreateLedgerEvent::Step(LedgerStage::BaseUnit) => {
@@ -440,9 +448,6 @@ impl Presenter for CreateLedgerPresenter {
                 if self.stage == LedgerStage::BaseUnit {
                     self.confirm(router);
                 }
-            }
-            CreateLedgerEvent::CloseList => {
-                self.list.close();
             }
             CreateLedgerEvent::Confirm => self.confirm(router),
             CreateLedgerEvent::Back => self.back(router),
@@ -486,18 +491,10 @@ impl Presenter for CreateLedgerPresenter {
             back: msg::ledger_creation_back(),
             hints,
             code: self.code_view(),
-            kind: SelectView {
-                label: lib_locale::msg::column_type(),
-                options: UnitKind::all()
-                    .iter()
-                    .map(|kind| Choice {
-                        value: *kind,
-                        label: kind.label(),
-                    })
-                    .collect(),
-                chosen: Some(self.kind),
-                focused: self.focused == LedgerField::Type,
-            },
+            kind: self.kind.view(
+                lib_locale::msg::column_type(),
+                self.focused == LedgerField::Type,
+            ),
             name: self.name_view(),
             precision: self.precision_view(),
             precision_help: lib_units::msg::units_precision_help(),
@@ -508,20 +505,16 @@ impl Presenter for CreateLedgerPresenter {
             ledger_name_error,
             owner: self.owner_view(),
             owner_help: msg::ledger_creation_owner_help(),
-            financial_year: SelectView {
-                label: msg::ledger_creation_field_financial_year(),
-                options: FinancialYearStart::ALL
-                    .into_iter()
-                    .map(|start| Choice {
-                        value: start,
-                        label: lib_locale::format::format_month(start.month()),
-                    })
-                    .collect(),
-                chosen: Some(self.financial_year_start),
-                focused: self.focused == LedgerField::FinancialYearStart,
-            },
+            financial_year: self.financial_year_start.view(
+                msg::ledger_creation_field_financial_year(),
+                self.focused == LedgerField::FinancialYearStart,
+            ),
             financial_year_help: msg::ledger_creation_financial_year_help(),
-            list: self.list,
+            list: if self.focused == LedgerField::FinancialYearStart {
+                self.financial_year_start.list()
+            } else {
+                self.kind.list()
+            },
         }
     }
 }
@@ -550,10 +543,12 @@ impl DialogPresenter for CreateLedgerPresenter {
         self.is_valid()
     }
 
-    fn close_open_select(&mut self) -> bool {
-        let open = self.list.is_open();
-        self.list.close();
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.kind, &mut self.financial_year_start]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.kind, &self.financial_year_start]
     }
 
     /// The focused field, when it is a text field.
@@ -618,6 +613,14 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    /// The Type select's row for Crypto, as a click on it names it.
+    fn crypto_row() -> usize {
+        UnitKind::all()
+            .iter()
+            .position(|kind| *kind == UnitKind::Crypto)
+            .expect("Crypto is a Unit kind")
+    }
 
     /// One event or several, so a typed field and plain events share one list.
     trait Steps {
@@ -822,7 +825,7 @@ mod tests {
         dialog.send(events![
             Dialog::type_in(LedgerField::Code, "BTC"),
             Dialog::type_in(LedgerField::Name, "Bitcoin"),
-            CreateLedgerEvent::Kind(UnitKind::Crypto),
+            CreateLedgerEvent::Select(LedgerField::Type, SelectEvent::Choose(crypto_row())),
         ]);
         assert_eq!(dialog.presenter.view_model().precision.text, "8");
 
@@ -892,7 +895,7 @@ mod tests {
         let mut dialog = Dialog::new(Currency::Aud);
         dialog.send(events![
             Dialog::type_in(LedgerField::Precision, "4"),
-            CreateLedgerEvent::Kind(UnitKind::Crypto),
+            CreateLedgerEvent::Select(LedgerField::Type, SelectEvent::Choose(crypto_row())),
         ]);
         assert_eq!(dialog.presenter.view_model().precision.text, "4");
     }
@@ -914,7 +917,10 @@ mod tests {
             "down takes one"
         );
 
-        dialog.send(events![CreateLedgerEvent::Kind(UnitKind::Crypto)]);
+        dialog.send(events![CreateLedgerEvent::Select(
+            LedgerField::Type,
+            SelectEvent::Choose(crypto_row())
+        )]);
         assert_eq!(
             dialog.presenter.view_model().precision.text,
             "3",
@@ -1072,7 +1078,10 @@ mod tests {
                 .chars()
                 .map(|c| DialogInput::Text(TextEdit::Insert(c))),
         );
-        dialog.send(events![CreateLedgerEvent::Month(FinancialYearStart::JULY)]);
+        dialog.send(events![CreateLedgerEvent::Select(
+            LedgerField::FinancialYearStart,
+            SelectEvent::Choose(6)
+        )]);
 
         dialog.press([DialogInput::Submit]);
 
@@ -1158,7 +1167,10 @@ mod tests {
             dialog.presenter.close_open_select(),
             "back closes the list first"
         );
-        dialog.send(events![CreateLedgerEvent::ToggleMonth]);
+        dialog.send(events![CreateLedgerEvent::Select(
+            LedgerField::FinancialYearStart,
+            SelectEvent::Toggle
+        )]);
         dialog.press([DialogInput::SelectNext, DialogInput::Select]);
 
         let view = dialog.presenter.view_model();

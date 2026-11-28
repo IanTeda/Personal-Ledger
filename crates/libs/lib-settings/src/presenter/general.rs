@@ -26,6 +26,7 @@ use lib_locale::Locale;
 use lib_toast::{Notice, ToastKind};
 use lib_viper::keymap::{KeyBindingConfig, Keymap, SELECT};
 use lib_viper::presenter::{PagePresenter, Presenter};
+use lib_viper::select::SelectEvent;
 use lib_viper::view::{Choice, Hint};
 
 use super::form::{
@@ -86,10 +87,8 @@ pub enum GeneralEvent {
     /// `enter`: on Start view or the Locale, opens its list, or picks an open list's highlight; on
     /// the Data folder, its picker.
     Select,
-    /// `esc` while a list is open: closes it, changing nothing.
-    CloseList,
-    /// A click on a field's choice, by its index.
-    Choose { field: GeneralField, index: usize },
+    /// A click on a field's select, its row or away from its open list.
+    Pick(GeneralField, SelectEvent),
     /// A click on a field: opens a dropdown's list, or closes it while open.
     Press(GeneralField),
     /// `:toasts on|off`, which writes the setting even when it holds already.
@@ -113,8 +112,7 @@ impl GeneralEvent {
             Self::Move(step) => FormInput::Move(step),
             Self::Change(step) => FormInput::Change(step),
             Self::Select => FormInput::Select,
-            Self::CloseList => FormInput::CloseList,
-            Self::Choose { field, index } => FormInput::Choose { field, index },
+            Self::Pick(field, event) => FormInput::Pick(field, event),
             Self::Press(field) => FormInput::Press(field),
             Self::SetToasts(_)
             | Self::TestToasts
@@ -871,10 +869,7 @@ mod tests {
 
     /// A click on the Locale's choice `index`: System, en-AU, en-GB, en-US.
     fn choose_locale(index: usize) -> GeneralEvent {
-        GeneralEvent::Choose {
-            field: GeneralField::Locale,
-            index,
-        }
+        GeneralEvent::Pick(GeneralField::Locale, SelectEvent::Choose(index))
     }
 
     fn pairs(general: &GeneralPresenter) -> Vec<(String, String)> {
@@ -1005,10 +1000,10 @@ mod tests {
 
         send(
             &mut general,
-            [GeneralEvent::Choose {
-                field: GeneralField::StartView,
-                index: 1,
-            }],
+            [GeneralEvent::Pick(
+                GeneralField::StartView,
+                SelectEvent::Choose(1),
+            )],
         );
 
         assert_eq!(general.settings().start_view, StartView::Last);
@@ -1018,10 +1013,7 @@ mod tests {
     #[test]
     fn saved_toasts_reach_the_shell_and_the_command_writes_even_when_they_hold() {
         let (_, mut general) = writable();
-        let off = GeneralEvent::Choose {
-            field: GeneralField::Toasts,
-            index: 1,
-        };
+        let off = GeneralEvent::Pick(GeneralField::Toasts, SelectEvent::Choose(1));
         let router = send(&mut general, [off.clone()]);
         assert!(!general.settings().toasts_on);
         assert!(router.routed.contains(&Routed::ToastsChanged(false)));
@@ -1416,14 +1408,8 @@ mod tests {
                 GeneralEvent::SetToasts(false),
                 choose_locale(2),
                 choose_locale(0),
-                GeneralEvent::Choose {
-                    field: GeneralField::OnStart,
-                    index: 1,
-                },
-                GeneralEvent::Choose {
-                    field: GeneralField::StartView,
-                    index: 3,
-                },
+                GeneralEvent::Pick(GeneralField::OnStart, SelectEvent::Choose(1)),
+                GeneralEvent::Pick(GeneralField::StartView, SelectEvent::Choose(3)),
             ],
         );
         let (_, picked) = pick(&mut general, "/home/me/finance");

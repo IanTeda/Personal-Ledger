@@ -6,6 +6,7 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_settings::presenter::{DataFolderView, FieldView, ThisDeviceView};
 use lib_settings::{GeneralEvent, GeneralField, GeneralViewModel};
+use lib_viper::select::SelectEvent;
 use lib_viper::view::Hint;
 
 use super::{GeneralPage, GeneralWidgets};
@@ -107,7 +108,9 @@ fn segmented(
                 .child(segmented_choices(
                     id,
                     view,
-                    clicks.segment(move |index| GeneralEvent::Choose { field, index }),
+                    clicks.segment(move |index| {
+                        GeneralEvent::Pick(field, SelectEvent::Choose(index))
+                    }),
                     option_width,
                     cx,
                 ))
@@ -133,7 +136,7 @@ fn dropdown(
     let state = drawn_list(chosen, view.list, view.options.len(), scroll);
     select_field::render(
         SelectFieldProps {
-            on_dismiss: None,
+            on_dismiss: Some(clicks.click(GeneralEvent::Pick(field, SelectEvent::Dismiss))),
             id: id.into(),
             label: view.label.clone().into(),
             options: &view.options,
@@ -141,8 +144,9 @@ fn dropdown(
             focused: view.focused,
             accent: false,
             read_only: None,
-            on_field_click: clicks.click(GeneralEvent::Press(field)),
-            on_option_click: clicks.option(move |index| GeneralEvent::Choose { field, index }),
+            on_field_click: clicks.click(GeneralEvent::Pick(field, SelectEvent::Toggle)),
+            on_option_click: clicks
+                .option(move |index| GeneralEvent::Pick(field, SelectEvent::Choose(index))),
         },
         cx,
     )

@@ -15,6 +15,7 @@ use lib_list_cursor::Step;
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogInput;
 use lib_viper::keymap::{Keymap, MOVE_DOWN, MOVE_UP, SELECT};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
 use lib_viper::view::{Choice, Hint, SelectList};
 
 use super::device::{device_status, shadowed_note};
@@ -166,10 +167,10 @@ pub(crate) enum FormInput<F> {
     Select,
     /// `space`: toggles a focused checkbox.
     Toggle,
-    /// `esc` while a list is open: closes it, changing nothing.
-    CloseList,
-    /// A click on a field's choice, by its index.
-    Choose { field: F, index: usize },
+    /// A click on a field's select, as `lib-viper` answers it: a dropdown's field, a row of its
+    /// open list or a segmented field's choice, and a click away or `esc` closing an open list.
+    /// Named `Pick` since `Select` is `enter`.
+    Pick(F, SelectEvent),
     /// A click on a field itself: opens a dropdown's list, or closes it while open; presses an
     /// action; toggles a checkbox.
     Press(F),
@@ -255,7 +256,15 @@ impl<F: Copy + Eq> FieldViews<F> {
 
     /// Whether a dropdown's list is open.
     pub fn list_open(&self) -> bool {
-        self.0.iter().any(|(_, view)| view.list.is_open())
+        self.open_field().is_some()
+    }
+
+    /// The field whose dropdown list is open.
+    pub fn open_field(&self) -> Option<F> {
+        self.0
+            .iter()
+            .find(|(_, view)| view.list.is_open())
+            .map(|(field, _)| *field)
     }
 
     /// The field the keyboard is on, `None` while the page doesn't have it.
@@ -271,6 +280,8 @@ impl<F: Copy + Eq> FieldViews<F> {
 struct Field<F> {
     decl: FieldDecl<F>,
     value: FieldValue,
+    /// The field's choices and, for a dropdown, its open list.
+    select: Select<FieldValue>,
     /// The source above the file that sets the key, if any.
     shadow: Option<String>,
     /// Whether the file holds the key, which a value the field can't show (a Locale no choice
@@ -283,8 +294,6 @@ pub(crate) struct DeviceForm<F> {
     device: DevicePorts,
     fields: Vec<Field<F>>,
     focus: Option<F>,
-    /// The one open dropdown and its list.
-    open: Option<(F, SelectList)>,
 }
 
 impl<F: Copy + Eq> DeviceForm<F> {
@@ -302,9 +311,11 @@ impl<F: Copy + Eq> DeviceForm<F> {
                     snapshot.get(key).shadow.clone(),
                     snapshot.get(key).stored.is_some(),
                 );
+                let select = Select::new(decl.choices.clone(), Some(value.clone()));
                 Field {
                     decl,
                     value,
+                    select,
                     shadow,
                     in_file,
                 }
@@ -314,7 +325,6 @@ impl<F: Copy + Eq> DeviceForm<F> {
             device,
             fields,
             focus: None,
-            open: None,
         }
     }
 
@@ -333,6 +343,7 @@ impl<F: Copy + Eq> DeviceForm<F> {
             entry.value = read.map_or_else(|| entry.decl.when_unset.clone(), entry.decl.read);
             entry.shadow.clone_from(&state.shadow);
             entry.in_file = state.stored.is_some();
+            entry.sync();
         }
     }
 
@@ -361,12 +372,22 @@ impl<F: Copy + Eq> DeviceForm<F> {
     }
 
     pub fn list_open(&self) -> bool {
-        self.open.is_some()
+        self.open_field().is_some()
+    }
+
+    /// The field whose dropdown list is open.
+    fn open_field(&self) -> Option<F> {
+        self.fields
+            .iter()
+            .find(|entry| entry.select.is_open())
+            .map(|entry| entry.decl.field)
     }
 
     /// Closes an open list, changing nothing.
     pub fn close_list(&mut self) {
-        self.open = None;
+        for entry in &mut self.fields {
+            entry.select.close();
+        }
     }
 
     /// Whether the form takes `input` as things stand, so a key it declines goes on to the frame:
@@ -385,8 +406,7 @@ impl<F: Copy + Eq> DeviceForm<F> {
                 open || focused
                     .is_some_and(|field| field.decl.presentation == Presentation::Checkbox)
             }
-            FormInput::CloseList => open,
-            FormInput::Choose { .. } | FormInput::Press(_) => true,
+            FormInput::Pick(..) | FormInput::Press(_) => true,
         }
     }
 
@@ -399,17 +419,15 @@ impl<F: Copy + Eq> DeviceForm<F> {
         if !self.takes(&input) {
             return None;
         }
-        if let Some((open, list)) = self.open {
+        if let Some(open) = self.open_field() {
             match input {
-                FormInput::Move(step) => return self.move_highlight(open, list, step),
+                FormInput::Move(step) => return self.move_highlight(open, step),
                 // `h`/`l` wait while a list is open, rather than step the value under it.
                 FormInput::Change(_) => return None,
-                FormInput::Select => return self.pick_highlight(open, list, notify),
-                FormInput::Press(field) if field == open => {
-                    self.close_list();
-                    return None;
-                }
-                // Another click, a picked row or `esc` closes the open list first.
+                FormInput::Select => return self.pick_highlight(open, notify),
+                // A click on the open field's own select closes it or picks its row below.
+                FormInput::Press(field) | FormInput::Pick(field, _) if field == open => {}
+                // Another click closes the open list first.
                 _ => self.close_list(),
             }
         }
@@ -428,19 +446,14 @@ impl<F: Copy + Eq> DeviceForm<F> {
                 let field = self.focus?;
                 self.toggle(field, notify)
             }
-            // The open list closed above.
-            FormInput::CloseList => None,
-            FormInput::Choose { field, index } => {
-                let value = self.get(field)?.decl.choices.get(index)?.value.clone();
-                self.choose(field, value, notify)
+            FormInput::Pick(field, event) => {
+                let answer = self.pick(field, event, notify);
+                self.follow_open(field);
+                answer
             }
             FormInput::Press(field) => {
                 let answer = self.press(field, notify);
-                // A click on a dropdown puts the keyboard on it while the page has it, so its
-                // list keys follow.
-                if self.focus.is_some() && self.open.is_some() {
-                    self.focus = Some(field);
-                }
+                self.follow_open(field);
                 answer
             }
         }
@@ -481,6 +494,7 @@ impl<F: Copy + Eq> DeviceForm<F> {
         }?;
         entry.in_file = saved != FieldValue::Unset;
         entry.value = saved.clone();
+        entry.sync();
         Some(FormAnswer::Saved(field, saved))
     }
 
@@ -515,10 +529,7 @@ impl<F: Copy + Eq> DeviceForm<F> {
                 None => shadowed_note(entry.shadow.as_deref()).map(FieldNote::Shadowed),
             },
             presentation: decl.presentation,
-            list: match self.open {
-                Some((open, list)) if open == field => list,
-                _ => SelectList::default(),
-            },
+            list: entry.select.list(),
         })
     }
 
@@ -675,9 +686,7 @@ impl<F: Copy + Eq> DeviceForm<F> {
         let entry = self.get(field)?;
         match entry.decl.presentation {
             Presentation::Dropdown => {
-                let mut list = SelectList::default();
-                list.open(&entry.decl.choices, Some(&entry.value));
-                self.open = Some((field, list));
+                self.get_mut(field)?.select.event(SelectEvent::Toggle);
                 None
             }
             Presentation::Checkbox => self.toggle(field, notify),
@@ -703,34 +712,66 @@ impl<F: Copy + Eq> DeviceForm<F> {
         self.choose(field, next, notify)
     }
 
-    /// `j`/`k` on an open list: its highlight, wrapping at either end.
-    fn move_highlight(
+    /// A click on `field`'s select. A row chosen is written like any choice, and the field shows it
+    /// only once saved; a toggle only opens a dropdown's list.
+    fn pick(
         &mut self,
         field: F,
-        mut list: SelectList,
-        step: Step,
+        event: SelectEvent,
+        notify: &mut dyn Notify,
     ) -> Option<FormAnswer<F>> {
+        let entry = self.get_mut(field)?;
+        if event == SelectEvent::Toggle && entry.decl.presentation != Presentation::Dropdown {
+            return None;
+        }
+        // Chosen through the form's own `choose`, which also takes a stale key out of the file when
+        // the row is the value shown.
+        let row = match event {
+            SelectEvent::Choose(row) => Some(row),
+            _ => None,
+        };
+        entry.select.event(event);
+        let value = entry.decl.choices.get(row?)?.value.clone();
+        entry.sync();
+        self.choose(field, value, notify)
+    }
+
+    /// A click on a dropdown puts the keyboard on it while the page has it, so its list keys
+    /// follow.
+    fn follow_open(&mut self, field: F) {
+        if self.focus.is_some() && self.open_field().is_some() {
+            self.focus = Some(field);
+        }
+    }
+
+    /// `j`/`k` on an open list: its highlight, wrapping at either end.
+    fn move_highlight(&mut self, field: F, step: Step) -> Option<FormAnswer<F>> {
         let input = match step {
             Step::Next => DialogInput::SelectNext,
             Step::Prev => DialogInput::SelectPrevious,
             _ => return None,
         };
-        let entry = self.get(field)?;
-        list.input(input, &entry.decl.choices, Some(&entry.value));
-        self.open = Some((field, list));
+        self.get_mut(field)?.select.input(input);
         None
     }
 
     /// `enter` on an open list: picks its highlight and closes it.
-    fn pick_highlight(
-        &mut self,
-        field: F,
-        mut list: SelectList,
-        notify: &mut dyn Notify,
-    ) -> Option<FormAnswer<F>> {
-        self.close_list();
-        let value = list.commit(&self.get(field)?.decl.choices)?;
+    fn pick_highlight(&mut self, field: F, notify: &mut dyn Notify) -> Option<FormAnswer<F>> {
+        let entry = self.get_mut(field)?;
+        let outcome = entry.select.input(DialogInput::Select);
+        if outcome != SelectOutcome::Changed {
+            return None;
+        }
+        let value = entry.select.chosen()?.clone();
+        entry.sync();
         self.choose(field, value, notify)
+    }
+}
+
+impl<F> Field<F> {
+    /// Puts the select back on the value shown: a choice is shown only once saved.
+    fn sync(&mut self) {
+        self.select = Select::new(self.decl.choices.clone(), Some(self.value.clone()));
     }
 }
 
@@ -981,10 +1022,7 @@ mod tests {
 
         let (answer, statuses) = send(
             &mut form,
-            [FormInput::Choose {
-                field: Toy::Appearance,
-                index: 1,
-            }],
+            [FormInput::Pick(Toy::Appearance, SelectEvent::Choose(1))],
         );
 
         let dark = set(ConfigValue::ColourAppearance(ColourAppearance::Dark));
@@ -1085,22 +1123,15 @@ mod tests {
     }
 
     #[test]
-    fn an_open_lists_highlight_wraps_at_either_end() {
-        let (_, mut form) = writable();
-        focused_on(&mut form, Toy::Start);
-        send(&mut form, [FormInput::Select, FormInput::Move(Step::Prev)]);
-        assert_eq!(highlight(&form, Toy::Start), Some(2));
-    }
-
-    #[test]
-    fn esc_closes_the_open_list_changing_nothing_and_is_declined_once_closed() {
+    fn a_click_away_closes_the_open_list_changing_nothing() {
         let (device, mut form) = writable();
         focused_on(&mut form, Toy::Start);
-        assert!(!form.takes(&FormInput::CloseList), "nothing open");
         send(&mut form, [FormInput::Select, FormInput::Move(Step::Next)]);
-        assert!(form.takes(&FormInput::CloseList));
 
-        let (answer, statuses) = send(&mut form, [FormInput::CloseList]);
+        let (answer, statuses) = send(
+            &mut form,
+            [FormInput::Pick(Toy::Start, SelectEvent::Dismiss)],
+        );
 
         assert_eq!((answer, statuses), (None, vec![]));
         assert!(!form.list_open());
@@ -1122,7 +1153,10 @@ mod tests {
 
         send(
             &mut form,
-            [FormInput::CloseList, FormInput::Change(Step::Next)],
+            [
+                FormInput::Pick(Toy::Start, SelectEvent::Dismiss),
+                FormInput::Change(Step::Next),
+            ],
         );
         assert_eq!(
             device.stored().get(ConfigKey::StartView),
@@ -1170,10 +1204,7 @@ mod tests {
             &mut form,
             [
                 FormInput::Press(Toy::Start),
-                FormInput::Choose {
-                    field: Toy::Start,
-                    index: 2,
-                },
+                FormInput::Pick(Toy::Start, SelectEvent::Choose(2)),
             ],
         );
         assert!(!form.list_open());
@@ -1237,10 +1268,7 @@ mod tests {
 
         let (answer, statuses) = send(
             &mut form,
-            [FormInput::Choose {
-                field: Toy::Density,
-                index: 0,
-            }],
+            [FormInput::Pick(Toy::Density, SelectEvent::Choose(0))],
         );
 
         assert_eq!(answer, None);
@@ -1251,10 +1279,7 @@ mod tests {
         let mut form = form_on(Rc::new(InMemoryDeviceFile::unwritable()));
         let (answer, statuses) = send(
             &mut form,
-            [FormInput::Choose {
-                field: Toy::Density,
-                index: 0,
-            }],
+            [FormInput::Pick(Toy::Density, SelectEvent::Choose(0))],
         );
         assert_eq!(answer, None);
         assert_eq!(chosen(&form, Toy::Density), Some(1));
@@ -1309,10 +1334,7 @@ mod tests {
 
         let (answer, statuses) = send(
             &mut form,
-            [FormInput::Choose {
-                field: Toy::Lang,
-                index: 1,
-            }],
+            [FormInput::Pick(Toy::Lang, SelectEvent::Choose(1))],
         );
 
         assert_eq!(answer, Some(FormAnswer::Saved(Toy::Lang, locale("en-AU"))));
@@ -1329,10 +1351,7 @@ mod tests {
 
         let (answer, _) = send(
             &mut form,
-            [FormInput::Choose {
-                field: Toy::Lang,
-                index: 0,
-            }],
+            [FormInput::Pick(Toy::Lang, SelectEvent::Choose(0))],
         );
 
         assert_eq!(
@@ -1442,7 +1461,10 @@ mod tests {
                 pair("esc", "close")
             ]
         );
-        send(&mut form, [FormInput::CloseList]);
+        send(
+            &mut form,
+            [FormInput::Pick(Toy::Start, SelectEvent::Dismiss)],
+        );
 
         form.focus(Toy::Hints);
         assert_eq!(
