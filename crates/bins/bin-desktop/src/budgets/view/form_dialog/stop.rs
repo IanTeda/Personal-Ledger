@@ -5,6 +5,7 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_budgets::presenter::{StopEvent, StopPresenter, StopViewModel};
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 
 use crate::dialog;
 use crate::form::colour_field::error_line;
@@ -54,23 +55,10 @@ fn render(view: &StopViewModel, scroll: &mut usize, actions: &Clicks, cx: &App) 
                 focused: true,
                 accent: false,
                 read_only: None,
-                on_field_click: actions.send(StopEvent::ToggleList),
-                on_option_click: {
-                    let months: Vec<_> = view
-                        .from
-                        .options
-                        .iter()
-                        .map(|choice| choice.value)
-                        .collect();
-                    actions.option(move |index| {
-                        months
-                            .get(index)
-                            .map(|month| StopEvent::From(*month))
-                            .into_iter()
-                            .collect()
-                    })
-                },
-                on_dismiss: None,
+                on_field_click: actions.send(StopEvent::Select(SelectEvent::Toggle)),
+                on_option_click: actions
+                    .option(|index| vec![StopEvent::Select(SelectEvent::Choose(index))]),
+                on_dismiss: Some(actions.send(StopEvent::Select(SelectEvent::Dismiss))),
             },
             cx,
         ),

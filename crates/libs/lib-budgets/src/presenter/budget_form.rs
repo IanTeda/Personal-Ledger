@@ -17,10 +17,9 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextEdit, TextField};
-use lib_viper::view::{
-    Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
-};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
 use super::dialog_error_text;
 use crate::interactor::{CreateBudget, EditBudget};
@@ -59,12 +58,9 @@ pub enum BudgetFormEvent {
     /// the cursor, and `←`/`→` walk the chips and Start from. Name takes text; the other fields
     /// swallow it.
     Input(DialogInput),
-    /// A click on a row of the Unit's open list: picks it and closes the list.
-    Unit(UnitId),
-    /// A click on the Unit field: focuses it and opens or closes its list. Edit's is locked.
-    ToggleUnitList,
-    /// Closes the Unit's open list without picking: the host's `back`.
-    CloseList,
+    /// A click on the Unit field (which focuses it), on a row of its open list, or outside that
+    /// list. Edit's is locked.
+    Select(BudgetField, SelectEvent),
     /// A click on an Account chip.
     ToggleAccount(AccountId),
     /// `space` on the Accounts: toggles the chip under the cursor.
@@ -147,7 +143,7 @@ pub struct BudgetFormPresenter {
     /// The Budget the title (edit) or Copy (create) names.
     source_name: String,
     name: TextField,
-    unit: Option<UnitId>,
+    unit: Select<UnitId>,
     /// The on-budget Accounts, in no particular order.
     account_ids: Vec<AccountId>,
     /// The keyboard cursor among the Account chips.
@@ -160,8 +156,6 @@ pub struct BudgetFormPresenter {
     /// Every Unit some such Account is kept in, by code.
     units: Vec<(UnitId, String)>,
     focused: BudgetField,
-    /// The Unit's list.
-    list: SelectList,
     error: Option<String>,
     /// The Dialog keymap's chords, which its hints show.
     keys: DialogKeys,
@@ -192,7 +186,7 @@ impl BudgetFormPresenter {
                 .map(|budget| budget.name.clone())
                 .unwrap_or_default(),
             name: TextField::single_line(""),
-            unit,
+            unit: Select::new(Self::unit_options(&units), unit),
             account_ids: Vec::new(),
             account_cursor: 0,
             start_from: StartChoice::Empty,
@@ -200,7 +194,6 @@ impl BudgetFormPresenter {
             candidates,
             units,
             focused: BudgetField::Name,
-            list: SelectList::default(),
             error: None,
             keys,
         };
@@ -235,7 +228,7 @@ impl BudgetFormPresenter {
             editing: Some(budget.id),
             source_name: budget.name.clone(),
             name: TextField::single_line(budget.name.clone()),
-            unit: Some(budget.unit),
+            unit: Select::new(Self::unit_options(&units), Some(budget.unit)),
             account_ids: budget.account_ids.clone(),
             account_cursor: 0,
             start_from: StartChoice::Empty,
@@ -243,7 +236,6 @@ impl BudgetFormPresenter {
             candidates,
             units,
             focused: BudgetField::Name,
-            list: SelectList::default(),
             error: None,
             keys,
         }
@@ -284,7 +276,7 @@ impl BudgetFormPresenter {
     fn offered(&self) -> Vec<&Candidate> {
         self.candidates
             .iter()
-            .filter(|candidate| Some(candidate.unit) == self.unit)
+            .filter(|candidate| Some(candidate.unit) == self.unit_id())
             .collect()
     }
 
@@ -298,7 +290,7 @@ impl BudgetFormPresenter {
     /// Whether Copy can be chosen: there is a source Budget and it is in the form's Unit.
     fn can_copy(&self) -> bool {
         self.copy_source
-            .is_some_and(|(_, unit)| Some(unit) == self.unit)
+            .is_some_and(|(_, unit)| Some(unit) == self.unit_id())
     }
 
     fn stops(&self) -> Vec<BudgetField> {
@@ -326,17 +318,13 @@ impl BudgetFormPresenter {
             (DialogInput::Submit, _) => self.submit(router),
             // `select` confirms except where it commits the Unit's open list.
             (DialogInput::Select, field)
-                if !(field == BudgetField::Unit && self.list.is_open()) =>
+                if !(field == BudgetField::Unit && self.unit.is_open()) =>
             {
                 self.submit(router);
             }
             (_, BudgetField::Unit) => {
-                let options = self.unit_choices();
-                if let SelectMove::Chose(unit) =
-                    self.list.input(input, &options, self.unit.as_ref())
-                {
-                    self.set_unit(unit);
-                }
+                let outcome = self.unit.input(input);
+                self.changed(outcome);
             }
             (DialogInput::Text(TextEdit::Insert(' ')), BudgetField::Accounts) => {
                 self.handle(BudgetFormEvent::ToggleCursorAccount, router);
@@ -355,17 +343,14 @@ impl BudgetFormPresenter {
         }
     }
 
-    fn set_unit(&mut self, unit: UnitId) {
-        if !self.is_edit() && self.units.iter().any(|(id, _)| *id == unit) {
-            self.unit = Some(unit);
-            self.error = None;
-            self.sync_unit();
-        }
+    /// The Unit chosen, if any.
+    fn unit_id(&self) -> Option<UnitId> {
+        self.unit.chosen().copied()
     }
 
     /// The Units the select offers, by code.
-    fn unit_choices(&self) -> Vec<Choice<UnitId>> {
-        self.units
+    fn unit_options(units: &[(UnitId, String)]) -> Vec<Choice<UnitId>> {
+        units
             .iter()
             .map(|(id, code)| Choice {
                 value: *id,
@@ -374,9 +359,37 @@ impl BudgetFormPresenter {
             .collect()
     }
 
+    /// A different Unit clears the form's refusal and re-syncs the Accounts.
+    fn changed(&mut self, outcome: SelectOutcome) {
+        if outcome == SelectOutcome::Changed {
+            self.error = None;
+            self.sync_unit();
+        }
+    }
+
+    /// A click on the Unit select. One on its field moves focus there first. Edit's is locked.
+    fn select_event(&mut self, field: BudgetField, event: SelectEvent) {
+        if field != BudgetField::Unit || self.is_edit() {
+            return;
+        }
+        if event == SelectEvent::Toggle {
+            self.focused = BudgetField::Unit;
+        }
+        let outcome = self.unit.event(event);
+        self.changed(outcome);
+    }
+
+    /// Focus leaves the Unit, committing its open list's highlight.
+    fn leave_focused(&mut self) {
+        if self.focused == BudgetField::Unit {
+            let outcome = self.unit.leave();
+            self.changed(outcome);
+        }
+    }
+
     /// `Tab` / `Shift+Tab`, wrapping. Leaving the Unit closes its list, as a click elsewhere would.
     fn cycle(&mut self, back: bool) {
-        self.list.close();
+        self.leave_focused();
         let stops = self.stops();
         let at = stops.iter().position(|f| *f == self.focused).unwrap_or(0);
         let next = if back {
@@ -441,7 +454,7 @@ impl BudgetFormPresenter {
     }
 
     fn toggle_account(&mut self, id: AccountId) {
-        self.list.close();
+        self.leave_focused();
         self.focused = BudgetField::Accounts;
         if let Some(at) = self.offered().iter().position(|each| each.id == id) {
             self.account_cursor = at;
@@ -465,7 +478,7 @@ impl BudgetFormPresenter {
         let done = {
             let mut ports = self.ports.borrow_mut();
             let ports = ports.split_mut();
-            match (self.editing, self.unit) {
+            match (self.editing, self.unit_id()) {
                 (Some(id), _) => {
                     let accounts: &dyn BudgetAccounts = ports.reads;
                     EditBudget {
@@ -537,20 +550,7 @@ impl Presenter for BudgetFormPresenter {
     fn handle(&mut self, event: BudgetFormEvent, router: &mut Self::Router<'_>) {
         match event {
             BudgetFormEvent::Input(input) => self.input(input, router),
-            BudgetFormEvent::Unit(unit) => {
-                self.list.close();
-                self.set_unit(unit);
-            }
-            BudgetFormEvent::ToggleUnitList => {
-                if !self.is_edit() {
-                    self.focused = BudgetField::Unit;
-                    let options = self.unit_choices();
-                    self.list.toggle(&options, self.unit.as_ref());
-                }
-            }
-            BudgetFormEvent::CloseList => {
-                self.list.close();
-            }
+            BudgetFormEvent::Select(field, event) => self.select_event(field, event),
             BudgetFormEvent::ToggleAccount(id) => self.toggle_account(id),
             BudgetFormEvent::ToggleCursorAccount => {
                 if let Some(candidate) = self.offered().get(self.account_cursor) {
@@ -559,7 +559,7 @@ impl Presenter for BudgetFormPresenter {
                 }
             }
             BudgetFormEvent::StartFrom(choice) => {
-                self.list.close();
+                self.leave_focused();
                 if self.is_edit() || (choice == StartChoice::Copy && !self.can_copy()) {
                     return;
                 }
@@ -568,7 +568,7 @@ impl Presenter for BudgetFormPresenter {
                 self.error = None;
             }
             BudgetFormEvent::Focus(field) => {
-                self.list.close();
+                self.leave_focused();
                 if self.stops().contains(&field) {
                     self.focused = field;
                 }
@@ -597,10 +597,10 @@ impl Presenter for BudgetFormPresenter {
         let unit_code = self
             .units
             .iter()
-            .find(|(id, _)| Some(*id) == self.unit)
+            .find(|(id, _)| Some(*id) == self.unit_id())
             .map(|(_, code)| code.clone())
             .or_else(|| {
-                self.unit
+                self.unit_id()
                     .and_then(|unit| self.ports.borrow().reads().budget_unit_code(unit))
             })
             .unwrap_or_default();
@@ -619,13 +619,10 @@ impl Presenter for BudgetFormPresenter {
                 hints: Vec::new(),
             },
             name: self.name_view(),
-            unit: SelectView {
-                label: lib_locale::msg::column_unit(),
-                options: self.unit_choices(),
-                chosen: self.unit,
-                focused: focused == BudgetField::Unit,
-            },
-            unit_list: self.list,
+            unit: self
+                .unit
+                .view(lib_locale::msg::column_unit(), focused == BudgetField::Unit),
+            unit_list: self.unit.list(),
             // Locked after creation, like a Bill Plan's.
             unit_fixed: edit.then_some(unit_code),
             method_label: msg::budgets_new_field_method(),
@@ -716,11 +713,17 @@ impl DialogPresenter for BudgetFormPresenter {
 
     /// A Budget needs a name, a Unit and at least one on-budget Account.
     fn can_confirm(&self) -> bool {
-        !self.name.text().trim().is_empty() && self.unit.is_some() && !self.account_ids.is_empty()
+        !self.name.text().trim().is_empty()
+            && self.unit_id().is_some()
+            && !self.account_ids.is_empty()
     }
 
-    fn close_open_select(&mut self) -> bool {
-        self.list.close()
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.unit]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.unit]
     }
 
     /// The name, its only text field, while it is focused.
@@ -1086,11 +1089,17 @@ mod tests {
         form.send(BudgetFormEvent::Input(DialogInput::Text(TextEdit::Insert(
             ' ',
         ))));
-        form.send(BudgetFormEvent::CloseList);
+        form.send(BudgetFormEvent::Select(
+            BudgetField::Unit,
+            SelectEvent::Dismiss,
+        ));
         assert!(!form.view().unit_list.is_open());
         assert_eq!(form.view().unit.chosen, chosen);
 
-        form.send(BudgetFormEvent::ToggleUnitList);
+        form.send(BudgetFormEvent::Select(
+            BudgetField::Unit,
+            SelectEvent::Toggle,
+        ));
         assert!(form.view().unit_list.is_open());
         form.send(BudgetFormEvent::Input(DialogInput::NextField));
         assert!(!form.view().unit_list.is_open());

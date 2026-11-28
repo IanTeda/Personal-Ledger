@@ -8,6 +8,7 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_budgets::presenter::{LimitField, LimitFormEvent, LimitFormPresenter, LimitFormViewModel};
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 
 use super::{picker, segmented};
 use crate::dialog;
@@ -52,17 +53,6 @@ impl DialogView for LimitFormPresenter {
     }
 }
 
-/// A click on row `index` of an open list, choosing that row's value. The options are fixed
-/// while the Dialog is open.
-fn option_click<T: Clone + 'static>(
-    actions: &Clicks,
-    options: &[lib_viper::view::Choice<T>],
-    event: fn(T) -> LimitFormEvent,
-) -> select_field::OnOptionClick {
-    let values: Vec<T> = options.iter().map(|choice| choice.value.clone()).collect();
-    actions.option(move |index| values.get(index).cloned().map(event).into_iter().collect())
-}
-
 /// One summary line: what it is on the left, the figures on the right.
 fn preview_line(what: String, figures: String, strong: bool, cx: &App) -> AnyElement {
     div()
@@ -100,9 +90,20 @@ fn render(view: &LimitFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
                 focused: select.focused,
                 accent: false,
                 read_only: None,
-                on_field_click: actions.send(LimitFormEvent::ToggleList(LimitField::Category)),
-                on_option_click: option_click(actions, &select.options, LimitFormEvent::Category),
-                on_dismiss: None,
+                on_field_click: actions.send(LimitFormEvent::Select(
+                    LimitField::Category,
+                    SelectEvent::Toggle,
+                )),
+                on_option_click: actions.option(|row| {
+                    vec![LimitFormEvent::Select(
+                        LimitField::Category,
+                        SelectEvent::Choose(row),
+                    )]
+                }),
+                on_dismiss: Some(actions.send(LimitFormEvent::Select(
+                    LimitField::Category,
+                    SelectEvent::Dismiss,
+                ))),
             },
             cx,
         ));
@@ -137,13 +138,20 @@ fn render(view: &LimitFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
             focused: view.starting.focused,
             accent: false,
             read_only: None,
-            on_field_click: actions.send(LimitFormEvent::ToggleList(LimitField::Starting)),
-            on_option_click: option_click(
-                actions,
-                &view.starting.options,
-                LimitFormEvent::Starting,
-            ),
-            on_dismiss: None,
+            on_field_click: actions.send(LimitFormEvent::Select(
+                LimitField::Starting,
+                SelectEvent::Toggle,
+            )),
+            on_option_click: actions.option(|row| {
+                vec![LimitFormEvent::Select(
+                    LimitField::Starting,
+                    SelectEvent::Choose(row),
+                )]
+            }),
+            on_dismiss: Some(actions.send(LimitFormEvent::Select(
+                LimitField::Starting,
+                SelectEvent::Dismiss,
+            ))),
         },
         cx,
     ));

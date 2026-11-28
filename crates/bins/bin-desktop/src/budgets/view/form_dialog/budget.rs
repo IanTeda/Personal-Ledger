@@ -12,6 +12,7 @@ use lib_budgets::presenter::{
 };
 use lib_locale::format::upper;
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 
 use super::{help, picker, segmented};
 use crate::dialog;
@@ -168,31 +169,6 @@ fn account_chips(view: &BudgetFormViewModel, actions: &Clicks, cx: &App) -> AnyE
         .into_any_element()
 }
 
-/// A click on row `index` of the Unit's open list picks it; Edit's is locked. The Units are fixed
-/// while the Dialog is open.
-fn unit_option(view: &BudgetFormViewModel, actions: &Clicks) -> select_field::OnOptionClick {
-    if view.editing {
-        return actions.option(|_| Vec::new());
-    }
-    let units: Vec<_> = view
-        .unit
-        .options
-        .iter()
-        .map(|choice| choice.value)
-        .collect();
-    actions.option(move |index| {
-        units
-            .get(index)
-            .map(|unit| {
-                vec![
-                    BudgetFormEvent::Focus(BudgetField::Unit),
-                    BudgetFormEvent::Unit(*unit),
-                ]
-            })
-            .unwrap_or_default()
-    })
-}
-
 fn render(
     view: &BudgetFormViewModel,
     scroll: &mut usize,
@@ -224,9 +200,20 @@ fn render(
                         focused: view.unit.focused,
                         accent: false,
                         read_only: view.unit_fixed.clone().map(SharedString::from),
-                        on_field_click: actions.send(BudgetFormEvent::ToggleUnitList),
-                        on_option_click: unit_option(view, actions),
-                        on_dismiss: None,
+                        on_field_click: actions.send(BudgetFormEvent::Select(
+                            BudgetField::Unit,
+                            SelectEvent::Toggle,
+                        )),
+                        on_option_click: actions.option(|row| {
+                            vec![BudgetFormEvent::Select(
+                                BudgetField::Unit,
+                                SelectEvent::Choose(row),
+                            )]
+                        }),
+                        on_dismiss: Some(actions.send(BudgetFormEvent::Select(
+                            BudgetField::Unit,
+                            SelectEvent::Dismiss,
+                        ))),
                     },
                     cx,
                 ))

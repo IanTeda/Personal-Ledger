@@ -10,8 +10,9 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::TextEdit;
-use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView};
 
 use super::{dialog_error_text, month_label};
 use crate::interactor::StopBudgeting;
@@ -27,12 +28,8 @@ pub enum StopEvent {
     /// opens or commits its list, and `select` commits an open list, otherwise confirms; `submit`
     /// confirms. Nothing takes text.
     Input(DialogInput),
-    /// A click on a row of the open list: the month the Stop starts in, closing the list.
-    From(Period),
-    /// A click on the From field: opens or closes its list.
-    ToggleList,
-    /// Closes the open list without picking: the host's `back`.
-    CloseList,
+    /// A click on the From field, on a row of its open list, or outside that list.
+    Select(SelectEvent),
     /// `submit`, `select` where it confirms, and the submit button.
     Confirm,
     Cancel,
@@ -61,9 +58,7 @@ pub struct StopPresenter {
     budget: BudgetId,
     category: CategoryId,
     category_name: String,
-    months: Vec<Period>,
-    from: Period,
-    list: SelectList,
+    from: Select<Period>,
     error: Option<String>,
     /// The Dialog keymap's chords, which its hints show.
     keys: DialogKeys,
@@ -104,15 +99,20 @@ impl StopPresenter {
         } else {
             current
         };
+        let options = months
+            .iter()
+            .map(|month| Choice {
+                value: *month,
+                label: month_label(*month, current),
+            })
+            .collect();
         Some(Self {
             ports: ports.clone(),
             clock,
             budget,
             category,
             category_name,
-            months,
-            from,
-            list: SelectList::default(),
+            from: Select::new(options, Some(from)),
             error: None,
             keys,
         })
@@ -127,38 +127,31 @@ impl StopPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<BudgetsOutcome>) {
         match input {
             DialogInput::Submit => self.submit(router),
-            DialogInput::Select if !self.list.is_open() => self.submit(router),
+            DialogInput::Select if !self.from.is_open() => self.submit(router),
             DialogInput::Select
             | DialogInput::SelectNext
             | DialogInput::SelectPrevious
             | DialogInput::Text(TextEdit::Insert(' ')) => {
-                let options = self.choices();
-                if let SelectMove::Chose(month) = self.list.input(input, &options, Some(&self.from))
-                {
-                    self.pick(month);
-                }
+                let outcome = self.from.input(input);
+                self.changed(outcome);
             }
             _ => {}
         }
     }
 
-    fn pick(&mut self, month: Period) {
-        if self.months.contains(&month) {
-            self.from = month;
+    /// A different month clears the form's refusal.
+    fn changed(&mut self, outcome: SelectOutcome) {
+        if outcome == SelectOutcome::Changed {
             self.error = None;
         }
     }
 
-    /// The months From offers.
-    fn choices(&self) -> Vec<Choice<Period>> {
-        let current = Period::of(self.clock.today());
-        self.months
-            .iter()
-            .map(|month| Choice {
-                value: *month,
-                label: month_label(*month, current),
-            })
-            .collect()
+    /// The month the Stop starts in.
+    fn month(&self) -> Period {
+        self.from
+            .chosen()
+            .copied()
+            .unwrap_or_else(|| Period::of(self.clock.today()))
     }
 
     /// Stops the Category through the Interactor, raises the Toast and closes the Dialog; a
@@ -171,7 +164,7 @@ impl StopPresenter {
             StopBudgeting {
                 id: self.budget,
                 category_id: self.category,
-                month: self.from,
+                month: self.month(),
                 today,
             }
             .run(ports.reads, ports.budgets)
@@ -209,16 +202,9 @@ impl Presenter for StopPresenter {
     fn handle(&mut self, event: StopEvent, router: &mut Self::Router<'_>) {
         match event {
             StopEvent::Input(input) => self.input(input, router),
-            StopEvent::From(month) => {
-                self.list.close();
-                self.pick(month);
-            }
-            StopEvent::ToggleList => {
-                let options = self.choices();
-                self.list.toggle(&options, Some(&self.from));
-            }
-            StopEvent::CloseList => {
-                self.list.close();
+            StopEvent::Select(event) => {
+                let outcome = self.from.event(event);
+                self.changed(outcome);
             }
             StopEvent::Confirm => self.submit(router),
             StopEvent::Cancel => router.close(None),
@@ -244,13 +230,8 @@ impl Presenter for StopPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            from: SelectView {
-                label: msg::budgets_stop_field_from(),
-                options: self.choices(),
-                chosen: Some(self.from),
-                focused: true,
-            },
-            from_list: self.list,
+            from: self.from.view(msg::budgets_stop_field_from(), true),
+            from_list: self.from.list(),
             body: msg::budgets_stop_body(&self.category_name),
             bills: (!plans.is_empty()).then(|| msg::budgets_stop_body_bills(&plans.join(", "))),
             error: self.error.clone(),
@@ -279,8 +260,12 @@ impl DialogPresenter for StopPresenter {
         true
     }
 
-    fn close_open_select(&mut self) -> bool {
-        self.list.close()
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.from]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.from]
     }
 
     /// The From select is a list throughout.
@@ -383,7 +368,7 @@ mod tests {
         )
         .expect("budgeted");
         let mut router = RecordingRouter::default();
-        presenter.handle(StopEvent::From(current().next()), &mut router);
+        presenter.handle(StopEvent::Select(SelectEvent::Choose(1)), &mut router);
 
         presenter.handle(StopEvent::Confirm, &mut router);
 
@@ -473,7 +458,7 @@ mod tests {
             DialogInput::Text(TextEdit::Insert(' ')),
         );
         input(&mut presenter, &mut router, DialogInput::SelectNext);
-        presenter.handle(StopEvent::CloseList, &mut router);
+        presenter.handle(StopEvent::Select(SelectEvent::Dismiss), &mut router);
         assert!(!presenter.view_model().from_list.is_open());
         assert_eq!(presenter.view_model().from.chosen, Some(current()));
 
@@ -503,9 +488,9 @@ mod tests {
         );
         assert!(router.routed.is_empty());
 
-        presenter.handle(StopEvent::ToggleList, &mut router);
+        presenter.handle(StopEvent::Select(SelectEvent::Toggle), &mut router);
         assert!(presenter.view_model().from_list.is_open());
-        presenter.handle(StopEvent::From(current().next()), &mut router);
+        presenter.handle(StopEvent::Select(SelectEvent::Choose(1)), &mut router);
         assert!(!presenter.view_model().from_list.is_open());
         assert_eq!(presenter.view_model().from.chosen, Some(current().next()));
     }

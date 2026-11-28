@@ -17,10 +17,9 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextField, decimal_amount};
-use lib_viper::view::{
-    Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
-};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
 use super::{EMPTY_CELL, dialog_error_text, money, month_label, period_label};
 use crate::interactor::SetAmount;
@@ -62,13 +61,9 @@ pub enum LimitFormEvent {
     /// the arrows and `Space` drive the Category and Starting selects, `←`/`→` step Applies to and
     /// Rollover, and the Amount takes digits and one decimal point. The rest swallow text.
     Input(DialogInput),
-    /// A click on a row of the Category's or Starting's open list: picks it and closes the list.
-    Category(CategoryId),
-    Starting(Period),
-    /// A click on the Category's or Starting's field: focuses it and opens or closes its list.
-    ToggleList(LimitField),
-    /// Closes the open list without picking: the host's `back`.
-    CloseList,
+    /// A click on the Category's or Starting's field (which focuses it), on a row of its open
+    /// list, or outside that list. Any other field has no list.
+    Select(LimitField, SelectEvent),
     Span(Span),
     Rollover(Rollover),
     /// A click on a field.
@@ -126,17 +121,14 @@ pub struct LimitFormPresenter {
     budget: BudgetId,
     /// The Category being edited; `None` while the picker chooses it.
     fixed: Option<CategoryId>,
-    category: Option<CategoryId>,
+    category: Select<CategoryId>,
     /// The unbudgeted leaf Expense Categories by path in tree order, as the Dialog opened.
     categories: Vec<(CategoryId, String)>,
-    months: Vec<Period>,
     amount: TextField,
-    starting: Period,
+    starting: Select<Period>,
     span: Span,
     rollover: Rollover,
     focused: LimitField,
-    /// The focused select's list; it closes whenever focus leaves.
-    list: SelectList,
     error: Option<String>,
     /// The Dialog keymap's chords, which its hints show.
     keys: DialogKeys,
@@ -176,12 +168,8 @@ impl LimitFormPresenter {
                 return None;
             }
             form.fixed = Some(category);
-            form.starting = if form.months.contains(&month) {
-                month
-            } else {
-                current
-            };
-            let found = applied(found.chain(category), form.starting);
+            form.starting.choose_value(&month);
+            let found = applied(found.chain(category), form.month());
             form.amount.set_text(
                 found
                     .as_ref()
@@ -191,7 +179,7 @@ impl LimitFormPresenter {
             form.rollover = found.map(|found| found.rollover).unwrap_or_default();
             form.focused = LimitField::Amount;
         } else if form.categories.iter().any(|(id, _)| *id == category) {
-            form.category = Some(category);
+            form.category.choose_value(&category);
             form.focused = LimitField::Amount;
         } else {
             return None;
@@ -222,7 +210,7 @@ impl LimitFormPresenter {
     fn open(ports: &SharedPorts, clock: Clock, budget: &Budget, keys: DialogKeys) -> Self {
         let current = Period::of(clock.today());
         let unbudgeted = unbudgeted_leaves(budget, ports.borrow().reads(), current);
-        let categories = ports
+        let categories: Vec<(CategoryId, String)> = ports
             .borrow()
             .reads()
             .budget_categories()
@@ -230,22 +218,32 @@ impl LimitFormPresenter {
             .filter(|category| unbudgeted.contains(&category.id))
             .map(|category| (category.id, category.path))
             .collect();
+        let category_options = categories
+            .iter()
+            .map(|(id, path)| Choice {
+                value: *id,
+                label: path.clone(),
+            })
+            .collect();
+        let starting_options = std::iter::successors(Some(current), |month| Some(month.next()))
+            .take(START_MONTHS)
+            .map(|month| Choice {
+                value: month,
+                label: month_label(month, current),
+            })
+            .collect();
         Self {
             ports: ports.clone(),
             clock,
             budget: budget.id,
             fixed: None,
-            category: None,
+            category: Select::new(category_options, None),
             categories,
-            months: std::iter::successors(Some(current), |month| Some(month.next()))
-                .take(START_MONTHS)
-                .collect(),
             amount: TextField::single_line("").accepting(decimal_amount),
-            starting: current,
+            starting: Select::new(starting_options, Some(current)),
             span: Span::Onward,
             rollover: Rollover::None,
             focused: LimitField::Category,
-            list: SelectList::default(),
             error: None,
             keys,
         }
@@ -256,7 +254,7 @@ impl LimitFormPresenter {
     }
 
     fn category_id(&self) -> Option<CategoryId> {
-        self.fixed.or(self.category)
+        self.fixed.or(self.category.chosen().copied())
     }
 
     pub fn focused(&self) -> LimitField {
@@ -272,23 +270,16 @@ impl LimitFormPresenter {
             (DialogInput::Left, _) => self.step(false),
             (DialogInput::Right, _) => self.step(true),
             // `select` confirms except where it commits an open list.
-            (DialogInput::Select, _) if !self.list.is_open() => self.submit(router),
+            (DialogInput::Select, _) if !self.focused_list().is_open() => self.submit(router),
             (_, LimitField::Category) => {
                 if self.is_pick() {
-                    let options = self.category_choices();
-                    let moved = self.list.input(input, &options, self.category.as_ref());
-                    if let SelectMove::Chose(id) = moved {
-                        self.pick_category(id);
-                    }
+                    let outcome = self.category.input(input);
+                    self.changed(outcome);
                 }
             }
             (_, LimitField::Starting) => {
-                let options = self.starting_choices();
-                if let SelectMove::Chose(month) =
-                    self.list.input(input, &options, Some(&self.starting))
-                {
-                    self.pick_starting(month);
-                }
+                let outcome = self.starting.input(input);
+                self.changed(outcome);
             }
             (DialogInput::Text(edit), LimitField::Amount) => {
                 self.amount.edit(edit);
@@ -298,23 +289,33 @@ impl LimitFormPresenter {
         }
     }
 
-    fn pick_category(&mut self, id: CategoryId) {
-        if self.categories.iter().any(|(each, _)| *each == id) && self.is_pick() {
-            self.category = Some(id);
+    /// A different Category or month clears the form's refusal.
+    fn changed(&mut self, outcome: SelectOutcome) {
+        if outcome == SelectOutcome::Changed {
             self.error = None;
         }
     }
 
-    fn pick_starting(&mut self, month: Period) {
-        if self.months.contains(&month) {
-            self.starting = month;
-            self.error = None;
+    /// The month the amount starts in.
+    fn month(&self) -> Period {
+        self.starting
+            .chosen()
+            .copied()
+            .unwrap_or_else(|| Period::of(self.clock.today()))
+    }
+
+    /// The focused select's list, drawn beside its field; closed on any other field.
+    fn focused_list(&self) -> SelectList {
+        match self.focused {
+            LimitField::Category => self.category.list(),
+            LimitField::Starting => self.starting.list(),
+            _ => SelectList::default(),
         }
     }
 
-    /// A click on a select's field: focuses it, closing the other's list, and opens or closes its
-    /// own.
-    fn toggle_list(&mut self, field: LimitField) {
+    /// A click on `field`'s select. One on its field moves focus there first, committing the
+    /// select losing it. A field with no list ignores it.
+    fn select_event(&mut self, field: LimitField, event: SelectEvent) {
         let has_list = match field {
             LimitField::Category => self.is_pick() && !self.categories.is_empty(),
             LimitField::Starting => true,
@@ -323,47 +324,31 @@ impl LimitFormPresenter {
         if !has_list {
             return;
         }
-        if self.focused != field {
-            self.list.close();
+        if event == SelectEvent::Toggle && self.focused != field {
+            self.leave_focused();
             self.focused = field;
         }
-        match field {
-            LimitField::Category => {
-                let options = self.category_choices();
-                self.list.toggle(&options, self.category.as_ref());
-            }
-            _ => {
-                let options = self.starting_choices();
-                self.list.toggle(&options, Some(&self.starting));
-            }
-        }
+        let outcome = match field {
+            LimitField::Category => self.category.event(event),
+            _ => self.starting.event(event),
+        };
+        self.changed(outcome);
     }
 
-    fn category_choices(&self) -> Vec<Choice<CategoryId>> {
-        self.categories
-            .iter()
-            .map(|(id, path)| Choice {
-                value: *id,
-                label: path.clone(),
-            })
-            .collect()
-    }
-
-    fn starting_choices(&self) -> Vec<Choice<Period>> {
-        let current = Period::of(self.clock.today());
-        self.months
-            .iter()
-            .map(|month| Choice {
-                value: *month,
-                label: month_label(*month, current),
-            })
-            .collect()
+    /// Focus leaves the focused field, committing an open list's highlight.
+    fn leave_focused(&mut self) {
+        let outcome = match self.focused {
+            LimitField::Category => self.category.leave(),
+            LimitField::Starting => self.starting.leave(),
+            _ => SelectOutcome::Unchanged,
+        };
+        self.changed(outcome);
     }
 
     /// `Tab` / `Shift+Tab`, wrapping, skipping the fixed Category. Leaving a select closes its
     /// list, as a click elsewhere would.
     fn cycle(&mut self, back: bool) {
-        self.list.close();
+        self.leave_focused();
         let order: Vec<LimitField> = LimitField::ORDER
             .into_iter()
             .filter(|field| *field != LimitField::Category || self.is_pick())
@@ -409,7 +394,7 @@ impl LimitFormPresenter {
     fn draft(&self) -> Option<Draft> {
         Some(Draft {
             category: self.category_id()?,
-            month: self.starting,
+            month: self.month(),
             amount: self.amount_money()?,
         })
     }
@@ -537,32 +522,21 @@ impl Presenter for LimitFormPresenter {
     fn handle(&mut self, event: LimitFormEvent, router: &mut Self::Router<'_>) {
         match event {
             LimitFormEvent::Input(input) => self.input(input, router),
-            LimitFormEvent::Category(id) => {
-                self.list.close();
-                self.pick_category(id);
-            }
-            LimitFormEvent::Starting(month) => {
-                self.list.close();
-                self.pick_starting(month);
-            }
-            LimitFormEvent::ToggleList(field) => self.toggle_list(field),
-            LimitFormEvent::CloseList => {
-                self.list.close();
-            }
+            LimitFormEvent::Select(field, event) => self.select_event(field, event),
             LimitFormEvent::Span(span) => {
-                self.list.close();
+                self.leave_focused();
                 self.focused = LimitField::Span;
                 self.span = span;
                 self.error = None;
             }
             LimitFormEvent::Rollover(rollover) => {
-                self.list.close();
+                self.leave_focused();
                 self.focused = LimitField::Rollover;
                 self.rollover = rollover;
                 self.error = None;
             }
             LimitFormEvent::Focus(field) => {
-                self.list.close();
+                self.leave_focused();
                 if field != LimitField::Category || self.is_pick() {
                     self.focused = field;
                 }
@@ -573,7 +547,7 @@ impl Presenter for LimitFormPresenter {
             LimitFormEvent::StepForward => self.step(true),
             LimitFormEvent::StopBudgeting => {
                 if let Some(category) = self.fixed {
-                    router.close(Some(BudgetsOutcome::Stop(category, self.starting)));
+                    router.close(Some(BudgetsOutcome::Stop(category, self.month())));
                 }
             }
             LimitFormEvent::Confirm => self.submit(router),
@@ -597,24 +571,22 @@ impl Presenter for LimitFormPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            category: (pick && !self.categories.is_empty()).then(|| SelectView {
-                label: msg::budgets_limit_field_category(),
-                options: self.category_choices(),
-                chosen: self.category,
-                focused: option(LimitField::Category),
+            category: (pick && !self.categories.is_empty()).then(|| {
+                self.category.view(
+                    msg::budgets_limit_field_category(),
+                    option(LimitField::Category),
+                )
             }),
             no_categories: (pick && self.categories.is_empty())
                 .then(msg::budgets_limit_no_categories),
             amount: self.amount_view(),
             amount_error: (!self.amount.text().trim().is_empty() && self.amount_money().is_none())
                 .then(msg::budgets_limit_error_amount),
-            starting: SelectView {
-                label: msg::budgets_limit_field_starting(),
-                options: self.starting_choices(),
-                chosen: Some(self.starting),
-                focused: option(LimitField::Starting),
-            },
-            list: self.list,
+            starting: self.starting.view(
+                msg::budgets_limit_field_starting(),
+                option(LimitField::Starting),
+            ),
+            list: self.focused_list(),
             span: SelectView {
                 label: msg::budgets_limit_field_span(),
                 options: SPANS
@@ -683,8 +655,12 @@ impl DialogPresenter for LimitFormPresenter {
         self.draft().is_some()
     }
 
-    fn close_open_select(&mut self) -> bool {
-        self.list.close()
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.category, &mut self.starting]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.category, &self.starting]
     }
 
     /// The amount, its only text field, while it is focused.
@@ -844,7 +820,10 @@ mod tests {
         let category = view.category.expect("a picker");
         assert!(!category.options.is_empty());
 
-        form.send(LimitFormEvent::Category(category.options[0].value));
+        form.send(LimitFormEvent::Select(
+            LimitField::Category,
+            SelectEvent::Choose(0),
+        ));
         form.type_in(LimitField::Amount, "120");
         assert!(form.view().frame.can_confirm);
         assert!(form.view().stop.is_none(), "nothing to stop yet");
@@ -925,7 +904,10 @@ mod tests {
         assert_eq!(now.len(), 2, "this month's change and the total");
         assert!(now[0].strong);
 
-        form.send(LimitFormEvent::Starting(current().next()));
+        form.send(LimitFormEvent::Select(
+            LimitField::Starting,
+            SelectEvent::Choose(1),
+        ));
         let later = form.view().preview;
         assert_eq!(later.len(), 3, "the current month is left alone");
         assert!(later[0].figures.ends_with("unchanged"));
@@ -975,7 +957,10 @@ mod tests {
     #[test]
     fn stop_budgeting_hands_the_page_stop_on_the_category_and_month() {
         let mut form = Form::edit();
-        form.send(LimitFormEvent::Starting(current().next()));
+        form.send(LimitFormEvent::Select(
+            LimitField::Starting,
+            SelectEvent::Choose(1),
+        ));
 
         form.send(LimitFormEvent::StopBudgeting);
 
@@ -1114,20 +1099,32 @@ mod tests {
     fn the_picker_category_list_opens_by_click_and_a_click_elsewhere_closes_it() {
         let mut form = Form::picker();
         assert_eq!(form.view().focused, LimitField::Category);
-        form.send(LimitFormEvent::ToggleList(LimitField::Category));
+        form.send(LimitFormEvent::Select(
+            LimitField::Category,
+            SelectEvent::Toggle,
+        ));
         assert!(form.view().list.is_open());
         form.send(LimitFormEvent::Input(DialogInput::SelectNext));
         form.send(LimitFormEvent::Input(DialogInput::Select));
         assert!(form.view().category.expect("picker").chosen.is_some());
 
-        form.send(LimitFormEvent::ToggleList(LimitField::Starting));
+        form.send(LimitFormEvent::Select(
+            LimitField::Starting,
+            SelectEvent::Toggle,
+        ));
         assert!(form.view().list.is_open());
         assert_eq!(form.view().focused, LimitField::Starting);
         form.send(LimitFormEvent::Focus(LimitField::Amount));
         assert!(!form.view().list.is_open());
 
-        form.send(LimitFormEvent::ToggleList(LimitField::Starting));
-        form.send(LimitFormEvent::CloseList);
+        form.send(LimitFormEvent::Select(
+            LimitField::Starting,
+            SelectEvent::Toggle,
+        ));
+        form.send(LimitFormEvent::Select(
+            LimitField::Starting,
+            SelectEvent::Dismiss,
+        ));
         assert!(!form.view().list.is_open());
     }
 
