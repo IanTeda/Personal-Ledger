@@ -1,7 +1,7 @@
 //! Draws the Schedule tab's filter row and stat callout (`docs/ux/desktop-mockups/12-bills/README.md`'s
 //! 8a, carrying over 8f's History pieces in #381): status chips, then the Bill, Category and
 //! Account selects, and the Last paid / Average / Same period last year figures while scoped to
-//! one Bill Plan. The selects are the dialogs' shared dropdown, opening inline beneath the row;
+//! one Bill Plan. The selects are the dialogs' shared dropdown, their lists floating over the page;
 //! the Presenter holds which is focused and its open list, and every click is its event.
 
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
@@ -91,6 +91,9 @@ fn filter_row(
                         focused: select.view.focused,
                         accent: select.accent,
                         read_only: None,
+                        on_dismiss: clicks
+                            .click(BillsPageEvent::Schedule(ScheduleEvent::ToggleFilter(field))),
+                        compact: false,
                         on_field_click: clicks
                             .click(BillsPageEvent::Schedule(ScheduleEvent::ToggleFilter(field))),
                         on_option_click: clicks.option(move |index| {

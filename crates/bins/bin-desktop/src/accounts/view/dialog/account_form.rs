@@ -181,6 +181,8 @@ fn render(
                 focused,
                 accent: false,
                 read_only: None,
+                on_dismiss: on_select(field),
+                compact: false,
                 on_field_click: on_select(field),
                 on_option_click: on_option(field),
             },

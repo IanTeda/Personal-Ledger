@@ -312,7 +312,8 @@ impl FilterPresenter {
                         self.toggle_list();
                     }
                 } else {
-                    // Leaving the select by a click commits its highlight, as `tab` does.
+                    // Leaving the select for another field commits its highlight, as `tab` does. The
+                    // mouse can't: a click outside an open list only closes it (#1530).
                     self.commit_list();
                     self.focused = field;
                     if field.is_select() {

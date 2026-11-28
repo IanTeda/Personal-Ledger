@@ -260,6 +260,8 @@ fn select<T: Copy + PartialEq + 'static>(
             focused: field.focused,
             accent: false,
             read_only: None,
+            on_dismiss: actions.send(toggle.clone()),
+            compact: false,
             on_field_click: actions.send(toggle),
             on_option_click: actions.option(move |index| {
                 values

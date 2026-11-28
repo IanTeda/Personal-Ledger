@@ -6,6 +6,7 @@ pub mod colour_field;
 pub mod dialog_fields;
 pub mod field;
 pub mod fields;
+pub mod floating_list;
 pub mod select;
 pub mod select_field;
 pub mod swatch;

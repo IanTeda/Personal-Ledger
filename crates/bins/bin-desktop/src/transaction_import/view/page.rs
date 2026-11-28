@@ -6,15 +6,12 @@
 //! What stays here is gpui's: the rows' scroll and the open select's window of options, which
 //! follow each handle in [`PageView::after`] and start afresh as the step opens or closes.
 
-use std::ops::Range;
-
 use gpui::{AnyElement, Context, ScrollHandle, Window, prelude::*};
 use lib_database::Domain;
 use lib_transaction_import::presenter::RowSelect;
 use lib_transaction_import::presenter::{ImportEvent, ImportStepPresenter, ImportStepViewModel};
 use lib_viper::presenter::Presenter as _;
 
-use crate::form::select::MAX_VISIBLE_ROWS;
 use crate::shell::view::module_page::{ModulePage, PageCue, PageDraw, PageLayout, PageView};
 use crate::shell::view::page_router::page_router;
 use crate::shell::view::statusline::PageStatus;
@@ -85,13 +82,6 @@ impl PageView for ImportStepPresenter {
         if open != before.select {
             widgets.select_window = 0;
         }
-        if let Some(open) = &view.open_select {
-            widgets.select_window = follow(
-                widgets.select_window,
-                open.highlight,
-                open.select.options.len(),
-            );
-        }
         None
     }
 
@@ -109,14 +99,10 @@ impl PageView for ImportStepPresenter {
         let Some(step) = &view.step else {
             return gpui::Empty.into_any_element();
         };
-        let select_range = step
-            .open_select
-            .as_ref()
-            .map(|open| select_range(page.widgets.select_window, open.select.options.len()));
         super::render(
             step,
             view.continue_chord.clone(),
-            select_range,
+            &mut page.widgets.select_window,
             &page.widgets.scroll,
             page.clicks,
             cx,
@@ -146,36 +132,4 @@ impl PageView for ImportStepPresenter {
 fn open_select(view: &ImportStepViewModel) -> Option<(usize, RowSelect)> {
     let open = view.step.as_ref()?.open_select.as_ref()?;
     Some((open.row, open.which))
-}
-
-/// The open select's options to draw: at most [`MAX_VISIBLE_ROWS`] of `len`, from `start`.
-fn select_range(start: usize, len: usize) -> Range<usize> {
-    let start = start.min(len.saturating_sub(MAX_VISIBLE_ROWS));
-    start..(start + MAX_VISIBLE_ROWS).min(len)
-}
-
-/// The first option of a window of [`MAX_VISIBLE_ROWS`] over `len` options, moved from `start`
-/// only as far as it takes to show `highlight`.
-fn follow(start: usize, highlight: usize, len: usize) -> usize {
-    let start = if highlight < start {
-        highlight
-    } else if highlight >= start + MAX_VISIBLE_ROWS {
-        highlight + 1 - MAX_VISIBLE_ROWS
-    } else {
-        start
-    };
-    start.min(len.saturating_sub(MAX_VISIBLE_ROWS))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_select_window_moves_only_as_far_as_the_highlight() {
-        assert_eq!(follow(0, 3, 20), 0, "inside the window");
-        assert_eq!(follow(0, MAX_VISIBLE_ROWS, 20), 1, "one past the end");
-        assert_eq!(follow(5, 2, 20), 2, "above the window");
-        assert_eq!(follow(0, 3, 4), 0, "a short list never scrolls");
-    }
 }

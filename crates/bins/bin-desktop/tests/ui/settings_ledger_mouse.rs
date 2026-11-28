@@ -182,8 +182,9 @@ fn the_financial_year_select_opens_on_a_click_and_saves_the_month_clicked(
 }
 
 #[gpui::test]
-fn a_click_away_from_an_open_list_saves_its_highlight(app: &mut TestAppContext) {
+fn a_click_away_from_an_open_list_closes_it_without_saving_its_highlight(app: &mut TestAppContext) {
     let mut ui = on_ledger(app);
+    let before = ledger(&mut ui).financial_year;
 
     ui.click("settings-ledger-financial-year");
     ui.press("k");
@@ -191,7 +192,7 @@ fn a_click_away_from_an_open_list_saves_its_highlight(app: &mut TestAppContext) 
 
     let page = ledger(&mut ui);
     assert!(!page.list_open);
-    assert_eq!(page.financial_year.as_deref(), Some("June"));
+    assert_eq!(page.financial_year, before, "closed as esc closes it");
 }
 
 #[gpui::test]

@@ -6,21 +6,22 @@
 //! `PageView`.
 //!
 //! A row resolved by a rule shows its Payee and Category as text, as in the handoff; any other
-//! row, and any row whose select is open, shows the two selects. Their lists open inline beneath
-//! the cell, the row growing to hold them, like the dialogs' shared select.
+//! row, and any row whose select is open, shows the two selects: the shared dropdown at a table
+//! cell's size, its list floating over the rows beneath.
 
 pub mod page;
 pub mod snapshot;
 
-use std::ops::Range;
-
-use gpui::{AnyElement, App, ClickEvent, Rgba, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, Rgba, SharedString, div, prelude::*, px};
 use lib_locale::format::upper;
 use lib_transaction_import::RowStatus;
 use lib_transaction_import::presenter::{
     ImportEvent, ImportViewModel, OpenSelectView, RowLine, RowSelect,
 };
 
+use crate::form::select::SelectState;
+use crate::form::select_field::{self, SelectFieldProps};
+use crate::form::viper::labels;
 use crate::{shell::view::page_clicks::PageClicks, theme::color};
 use page::ImportPage;
 
@@ -32,11 +33,12 @@ const AMOUNT_WIDTH: gpui::Pixels = px(90.0);
 /// The gap between the fixed columns, so a select never touches its neighbour.
 const COLUMN_GAP: gpui::Pixels = px(8.0);
 
-/// Draws the open step from `view`, its open select's options from `select_range`.
+/// Draws the open step from `view`. `select_window` is the open select's window, which follows
+/// its highlight between draws.
 pub(super) fn render(
     view: &ImportViewModel,
     continue_chord: String,
-    select_range: Option<Range<usize>>,
+    select_window: &mut usize,
     scroll: &gpui::ScrollHandle,
     clicks: &PageClicks<ImportPage>,
     cx: &App,
@@ -51,7 +53,7 @@ pub(super) fn render(
             view.rows
                 .iter()
                 .enumerate()
-                .map(|(index, row)| render_row(index, row, view, &select_range, clicks, cx)),
+                .map(|(index, row)| render_row(index, row, view, select_window, clicks, cx)),
         );
     div()
         .id("import")
@@ -143,7 +145,7 @@ fn render_row(
     index: usize,
     row: &RowLine,
     view: &ImportViewModel,
-    select_range: &Option<Range<usize>>,
+    select_window: &mut usize,
     clicks: &PageClicks<ImportPage>,
     cx: &App,
 ) -> AnyElement {
@@ -152,10 +154,7 @@ fn render_row(
     let open = view.open_select.as_ref().filter(|open| open.row == index);
     let show_selects = unresolved || open.is_some();
     let hover = color::hover(cx);
-    let open_list = |which: RowSelect| {
-        open.filter(|open| open.which == which)
-            .zip(select_range.clone())
-    };
+    let open_list = |which: RowSelect| open.filter(|open| open.which == which);
     let select_click = |which: RowSelect| {
         if open_list(which).is_some() {
             ImportEvent::Cancel
@@ -173,6 +172,7 @@ fn render_row(
                 open: open_list(RowSelect::Payee),
                 event: select_click(RowSelect::Payee),
             },
+            select_window,
             clicks,
             cx,
         )
@@ -192,6 +192,7 @@ fn render_row(
                 open: open_list(RowSelect::Category),
                 event: select_click(RowSelect::Category),
             },
+            select_window,
             clicks,
             cx,
         )
@@ -262,16 +263,22 @@ fn render_row(
 struct SelectCell<'a> {
     id: String,
     text: String,
-    /// Draws the red border: nothing chosen yet.
+    /// Draws the accent border: nothing chosen yet.
     missing: bool,
-    /// The open select and the options of it to draw, when this select is the open one.
-    open: Option<(&'a OpenSelectView, Range<usize>)>,
+    /// The open select, when this select is the open one.
+    open: Option<&'a OpenSelectView>,
     /// What a click on the select sends.
     event: ImportEvent,
 }
 
-/// `padding:5px 6px; border:1px; font-size:12px`, red-bordered while `missing`.
-fn cell_select(cell: SelectCell<'_>, clicks: &PageClicks<ImportPage>, cx: &App) -> AnyElement {
+/// The shared dropdown at a table cell's size, accent-bordered while `missing`. A click outside
+/// its open list closes it, as `esc` does.
+fn cell_select(
+    cell: SelectCell<'_>,
+    select_window: &mut usize,
+    clicks: &PageClicks<ImportPage>,
+    cx: &App,
+) -> AnyElement {
     let SelectCell {
         id,
         text,
@@ -279,83 +286,40 @@ fn cell_select(cell: SelectCell<'_>, clicks: &PageClicks<ImportPage>, cx: &App) 
         open,
         event,
     } = cell;
-    let on_click = clicks.send(event);
-    let border = if missing || open.is_some() {
-        color::accent(cx)
-    } else {
-        color::border(cx)
-    };
+    let options = open.map(|open| labels(&open.select)).unwrap_or_default();
+    let state = SelectState::drawn(
+        Some(text),
+        open.map(|open| open.highlight),
+        *select_window,
+        options.len(),
+    );
+    if open.is_some() {
+        *select_window = state.scroll();
+    }
+    let on_field_click = clicks.click(event);
+    let on_option_click = clicks.option(ImportEvent::Choose);
+    let select = select_field::render(
+        SelectFieldProps {
+            id: id.clone().into(),
+            label: SharedString::default(),
+            options: &options,
+            state: &state,
+            focused: open.is_some(),
+            accent: missing,
+            read_only: None,
+            on_dismiss: clicks.click(ImportEvent::Cancel),
+            compact: true,
+            on_field_click,
+            on_option_click,
+        },
+        cx,
+    );
+    // The click is the select's alone: the row beneath it doesn't take it too.
     div()
+        .id(SharedString::from(format!("{id}-cell")))
         .w_full()
-        .child(
-            div()
-                .id(SharedString::from(id.clone()))
-                .debug_selector({
-                    let id = id.clone();
-                    move || id
-                })
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(4.0))
-                .py(px(5.0))
-                .px(px(6.0))
-                .border_1()
-                .border_color(border)
-                .bg(color::background(cx))
-                .text_size(px(12.0))
-                .on_click(move |event: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    on_click(event, window, cx);
-                })
-                .child(div().min_w(px(0.0)).truncate().child(text))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(px(10.0))
-                        .text_color(color::faint_text(cx))
-                        .child(if open.is_some() {
-                            "\u{25b4}"
-                        } else {
-                            "\u{25be}"
-                        }),
-                ),
-        )
-        .children(open.map(|(open, range)| {
-            let options = &open.select.options;
-            div()
-                .flex()
-                .flex_col()
-                .bg(color::background(cx))
-                .border_1()
-                .border_t_0()
-                .border_color(color::border(cx))
-                .children(range.map(|option| {
-                    let highlighted = option == open.highlight;
-                    let on_option_click = clicks.send(ImportEvent::Choose(option));
-                    div()
-                        .id(SharedString::from(format!("{id}-option-{option}")))
-                        .debug_selector({
-                            let id = id.clone();
-                            move || format!("{id}-option-{option}")
-                        })
-                        .cursor_pointer()
-                        .py(px(4.0))
-                        .px(px(6.0))
-                        .text_size(px(12.0))
-                        .truncate()
-                        .when(highlighted, |this| {
-                            this.bg(color::selection_background(cx))
-                                .text_color(color::selection_text(cx))
-                        })
-                        .on_click(move |event: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            on_option_click(event, window, cx);
-                        })
-                        .child(options[option].label.clone())
-                }))
-        }))
+        .on_click(|_event, _window, cx| cx.stop_propagation())
+        .child(select)
         .into_any_element()
 }
 

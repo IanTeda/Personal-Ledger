@@ -101,6 +101,38 @@ pub fn render(
         Rc::new(move |status, window, cx| send(&status, window, cx))
     };
 
+    let account_select = select_field::parts(
+        SelectFieldProps {
+            id: "filter-account".into(),
+            label: view.account.label.clone().into(),
+            options: &account_options,
+            state: &account_state,
+            focused: view.account.focused,
+            accent: false,
+            read_only: None,
+            on_dismiss: click(FilterField::Account),
+            compact: false,
+            on_field_click: click(FilterField::Account),
+            on_option_click: account_option,
+        },
+        cx,
+    );
+    let category_select = select_field::parts(
+        SelectFieldProps {
+            id: "filter-category".into(),
+            label: view.category.label.clone().into(),
+            options: &category_options,
+            state: &category_state,
+            focused: view.category.focused,
+            accent: false,
+            read_only: None,
+            on_dismiss: click(FilterField::Category),
+            compact: false,
+            on_field_click: click(FilterField::Category),
+            on_option_click: category_option,
+        },
+        cx,
+    );
     let card = div()
         .id("filter-popover")
         .absolute()
@@ -137,34 +169,8 @@ pub fn render(
                 .flex()
                 .flex_col()
                 .gap(px(14.0))
-                .child(select_field::render(
-                    SelectFieldProps {
-                        id: "filter-account".into(),
-                        label: view.account.label.clone().into(),
-                        options: &account_options,
-                        state: &account_state,
-                        focused: view.account.focused,
-                        accent: false,
-                        read_only: None,
-                        on_field_click: click(FilterField::Account),
-                        on_option_click: account_option,
-                    },
-                    cx,
-                ))
-                .child(select_field::render(
-                    SelectFieldProps {
-                        id: "filter-category".into(),
-                        label: view.category.label.clone().into(),
-                        options: &category_options,
-                        state: &category_state,
-                        focused: view.category.focused,
-                        accent: false,
-                        read_only: None,
-                        on_field_click: click(FilterField::Category),
-                        on_option_click: category_option,
-                    },
-                    cx,
-                ))
+                .child(account_select.field)
+                .child(category_select.field)
                 .child(editable_text_field(
                     "filter-payee",
                     label(view.payee.label.clone()),
@@ -232,6 +238,10 @@ pub fn render(
         // A click outside the card cancels the popover, its draft discarded.
         .on_click(clicks.send(filter(FilterEvent::Cancel)))
         .child(card)
+        // The open list, drawn after the card it floats over: the popover is already a deferred
+        // layer, and `gpui` defers no draw inside another.
+        .children(account_select.list)
+        .children(category_select.list)
         .into_any_element()
 }
 

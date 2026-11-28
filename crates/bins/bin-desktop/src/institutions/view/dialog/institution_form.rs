@@ -120,6 +120,8 @@ fn render(
                     accent: false,
                     read_only: None,
                     // A click on the closed field focuses it and toggles its list.
+                    on_dismiss: actions.send(InstitutionFormEvent::ToggleUnits),
+                    compact: false,
                     on_field_click: actions.send(InstitutionFormEvent::ToggleUnits),
                     on_option_click: on_unit,
                 },

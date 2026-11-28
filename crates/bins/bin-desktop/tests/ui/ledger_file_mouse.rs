@@ -808,3 +808,37 @@ fn a_drag_in_the_file_name_selects_what_it_crosses(app: &mut TestAppContext) {
     assert_eq!(dragged.selection(), Some(1..3));
     assert_eq!(dragged.caret, 3);
 }
+
+/// The Type select's list floats over the Create ledger Dialog (#1530): opening it moves nothing
+/// beneath it, and a click outside it, on Code, closes it, choosing nothing and focusing nothing.
+#[gpui::test]
+fn the_create_ledger_type_list_floats_and_a_click_outside_only_closes_it(app: &mut TestAppContext) {
+    let folder = Folder::new();
+    let mut ui = Harness::without_ledger(app);
+    ui.browse_from(folder.path());
+    ui.click("no-ledger-new");
+    ui.press("e m m a");
+    ui.click("explorer-open");
+    let precision = ui.bounds("create-ledger-precision");
+    let confirm = ui.bounds("create-ledger-confirm");
+
+    ui.click("create-ledger-type");
+    assert_eq!(ui.dialog_value("select_open").as_deref(), Some("true"));
+    assert_eq!(ui.bounds("create-ledger-precision"), precision);
+    assert_eq!(ui.bounds("create-ledger-confirm"), confirm);
+    let field = ui.bounds("create-ledger-type");
+    let list = ui.bounds("create-ledger-type-list");
+    assert_eq!(list.origin.x, field.origin.x, "aligned with its field");
+    assert_eq!(list.size.width, field.size.width, "as wide as its field");
+    assert!(list.intersects(&precision), "drawn over the field beneath");
+
+    ui.click("create-ledger-code");
+
+    assert_eq!(ui.dialog_value("select_open").as_deref(), Some("false"));
+    assert_eq!(ui.dialog_value("kind").as_deref(), Some("Currency"));
+    assert_eq!(
+        ui.dialog_value("field").as_deref(),
+        Some("Type"),
+        "the click didn't reach Code"
+    );
+}

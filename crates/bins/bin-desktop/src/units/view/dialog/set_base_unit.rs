@@ -65,6 +65,8 @@ fn render(
             focused: view.base.focused,
             accent: false,
             read_only: None,
+            on_dismiss: actions.send(SetBaseUnitEvent::ToggleList),
+            compact: false,
             on_field_click: actions.send(SetBaseUnitEvent::ToggleList),
             on_option_click: actions.option(move |row| {
                 ids.get(row)

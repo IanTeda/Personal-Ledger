@@ -70,7 +70,7 @@ fn clicking_a_start_view_option_sets_start_view(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_second_click_on_a_dropdown_closes_it_and_opening_one_closes_the_other(
+fn a_second_click_on_a_dropdown_closes_it_and_a_click_on_another_only_closes_the_open_one(
     app: &mut TestAppContext,
 ) {
     let mut ui = on_general(app);
@@ -80,22 +80,22 @@ fn a_second_click_on_a_dropdown_closes_it_and_opening_one_closes_the_other(
         ui.settings::<SettingsGeneralSnapshot>().start_view_list,
         Some(0)
     );
-    ui.click("general-locale-select");
+    ui.click("general-start-view");
     assert_eq!(
         ui.settings::<SettingsGeneralSnapshot>().start_view_list,
         None,
-        "one list at a time"
+        "a second click closes it"
     );
+    ui.click("general-locale-select");
     assert_eq!(
         ui.settings::<SettingsGeneralSnapshot>().locale_list,
         Some(0)
     );
-    ui.click("general-locale-select");
-    assert_eq!(
-        ui.settings::<SettingsGeneralSnapshot>().locale_list,
-        None,
-        "cancelled"
-    );
+    // Start view sits above Locale, clear of its list.
+    ui.click("general-start-view");
+    let general = ui.settings::<SettingsGeneralSnapshot>();
+    assert_eq!(general.locale_list, None, "the click outside closed it");
+    assert_eq!(general.start_view_list, None, "and opened nothing else");
     assert_eq!(ui.conf(), "", "nothing written");
 }
 
@@ -307,4 +307,23 @@ fn a_clicked_toasts_change_is_undone_on_the_shell_too(app: &mut TestAppContext) 
     assert!(ui.settings::<SettingsGeneralSnapshot>().toasts_on);
     ui.press("ctrl-r");
     assert!(!ui.toasts().on);
+}
+
+/// A page's open list never floats over the Shell's overlays (#1530): under the palette the Start
+/// view list isn't drawn, and it is back, still open, once the palette closes.
+#[gpui::test]
+fn an_open_dropdown_hides_under_the_palette_and_comes_back_after(app: &mut TestAppContext) {
+    let mut ui = on_general(app);
+    ui.click("general-start-view");
+    assert!(ui.is_drawn("general-start-view-list"));
+
+    ui.press(":");
+    assert!(!ui.is_drawn("general-start-view-list"), "under the palette");
+
+    ui.press("escape");
+    assert!(ui.is_drawn("general-start-view-list"), "the palette closed");
+    assert_eq!(
+        ui.settings::<SettingsGeneralSnapshot>().start_view_list,
+        Some(0)
+    );
 }

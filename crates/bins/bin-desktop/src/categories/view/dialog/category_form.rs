@@ -138,6 +138,8 @@ fn render(
                     .parent_read_only
                     .then(|| chosen_label(&view.parent).unwrap_or_default().into()),
                 // A click on the closed field focuses it and toggles its list.
+                on_dismiss: actions.send(CategoryFormEvent::ToggleParents),
+                compact: false,
                 on_field_click: actions.send(CategoryFormEvent::ToggleParents),
                 on_option_click: on_parent,
             },

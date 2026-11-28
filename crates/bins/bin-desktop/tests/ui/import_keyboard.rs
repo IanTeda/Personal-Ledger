@@ -445,3 +445,29 @@ fn u_undoes_an_import_and_ctrl_r_books_its_transactions_again(app: &mut TestAppC
     ui.press("ctrl-r");
     assert_eq!(transactions(&mut ui), imported, "back under their own ids");
 }
+
+/// The open select's list floats over the rows beneath it (#1530): `p` on an unresolved row moves
+/// no row below it.
+#[gpui::test]
+fn p_opens_the_payee_list_over_the_rows_beneath_moving_none(app: &mut TestAppContext) {
+    let mut ui = on_import(app);
+    let unresolved = ui
+        .import()
+        .expect("import is open")
+        .rows
+        .iter()
+        .position(|row| row.status != "RuleMatch")
+        .expect("the seeded statement has a row to review");
+    select_row(&mut ui, unresolved);
+    let below = format!("import-row-{}", unresolved + 1);
+    let before = ui.bounds(&below);
+
+    ui.press("p");
+
+    assert_eq!(
+        ui.import().expect("import is open").open_select.as_deref(),
+        Some("Payee")
+    );
+    assert!(ui.is_drawn(&format!("import-payee-{unresolved}-list")));
+    assert_eq!(ui.bounds(&below), before, "the row beneath didn't move");
+}

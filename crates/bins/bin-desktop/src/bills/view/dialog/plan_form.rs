@@ -161,6 +161,8 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 focused: view.focused,
                 accent: false,
                 read_only,
+                on_dismiss: on_field_click.clone(),
+                compact: false,
                 on_field_click,
                 on_option_click,
             },

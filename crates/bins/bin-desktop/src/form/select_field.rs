@@ -1,7 +1,8 @@
-//! The dialogs' shared dropdown (the Desktop Accounts map's "select control" decision): a closed
-//! field showing the current value and a `▾`, opening a list **inline** beneath it -- pushing the
-//! fields below down rather than floating over them, so nothing clips at the dialog's edge. The
-//! list shows at most [`crate::form::select::MAX_VISIBLE_ROWS`] rows and scrolls with the highlight.
+//! The shared dropdown (the Desktop Accounts map's "select control" decision): a closed field
+//! showing the current value and a `▾`, opening a list that **floats** over what lies beneath it
+//! (#1530), so opening it never changes the height of its Dialog, page or row. The list shows at
+//! most [`crate::form::select::MAX_VISIBLE_ROWS`] rows and scrolls with the highlight; where it
+//! goes, and the backdrop that closes it on a click outside, are `crate::form::floating_list`'s.
 //!
 //! A pure render-helper over `crate::form::select::SelectState`; `Root` owns the state and the keys.
 //! A read-only variant shows fixed text and takes no clicks (Institution while Type is Cash).
@@ -13,12 +14,14 @@ use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, px};
 use gpui_component::Sizable as _;
 
 use crate::assets::icon::DesktopIcon;
+use crate::form::floating_list::{self, Anchor, FloatingList};
 use crate::{dialog, form::select::SelectState, theme::color};
 
 pub type OnOptionClick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 pub struct SelectFieldProps<'a> {
     pub id: SharedString,
+    /// Drawn above the field; an empty label draws none (a table cell's select).
     pub label: SharedString,
     pub options: &'a [String],
     pub state: &'a SelectState,
@@ -29,9 +32,34 @@ pub struct SelectFieldProps<'a> {
     pub read_only: Option<SharedString>,
     pub on_field_click: dialog::OnClick,
     pub on_option_click: OnOptionClick,
+    /// A mouse-down outside the open list: closes it without choosing, as `esc` does.
+    pub on_dismiss: dialog::OnClick,
+    /// The table cell's size (`padding: 5px 6px`, 12px text), as the Import step draws it.
+    pub compact: bool,
 }
 
+/// A select drawn in two parts: the labelled field, and its open list floating at the field, for
+/// a caller that places the list itself.
+pub struct SelectParts {
+    pub field: AnyElement,
+    pub list: Option<AnyElement>,
+}
+
+/// The select, its open list drawn over everything else.
 pub fn render(props: SelectFieldProps<'_>, cx: &App) -> AnyElement {
+    let SelectParts { field, list } = parts(props, cx);
+    div()
+        .flex_1()
+        .min_w(px(0.0))
+        .child(field)
+        .children(list.map(|list| gpui::deferred(list).with_priority(1)))
+        .into_any_element()
+}
+
+/// The select as [`SelectParts`], for a caller already drawing in a deferred layer (the
+/// Transactions filter popover), which can't defer the list again: it draws the list after
+/// everything the list should cover.
+pub fn parts(props: SelectFieldProps<'_>, cx: &App) -> SelectParts {
     let SelectFieldProps {
         id,
         label,
@@ -42,7 +70,15 @@ pub fn render(props: SelectFieldProps<'_>, cx: &App) -> AnyElement {
         read_only,
         on_field_click,
         on_option_click,
+        on_dismiss,
+        compact,
     } = props;
+    let (padding_y, padding_x, text_size, icon_size) = if compact {
+        (px(5.0), px(6.0), px(12.0), px(10.0))
+    } else {
+        (px(8.0), px(10.0), px(13.0), px(14.0))
+    };
+    let anchor = Anchor::default();
 
     let text = read_only
         .as_ref()
@@ -62,15 +98,15 @@ pub fn render(props: SelectFieldProps<'_>, cx: &App) -> AnyElement {
         .justify_between()
         .gap(px(8.0))
         .w_full()
-        .py(px(8.0))
-        .px(px(10.0))
+        .py(padding_y)
+        .px(padding_x)
         .border_1()
         .border_color(if (focused || accent) && read_only.is_none() {
             color::accent(cx)
         } else {
             color::border(cx)
         })
-        .text_size(px(13.0))
+        .text_size(text_size)
         .child(div().min_w(px(0.0)).truncate().child(text))
         .child(
             if state.is_open() {
@@ -80,7 +116,7 @@ pub fn render(props: SelectFieldProps<'_>, cx: &App) -> AnyElement {
             }
             .icon()
             .flex_none()
-            .with_size(px(14.0))
+            .with_size(icon_size)
             .text_color(color::muted(cx)),
         );
     field = if read_only.is_some() {
@@ -94,21 +130,27 @@ pub fn render(props: SelectFieldProps<'_>, cx: &App) -> AnyElement {
             .on_click(move |_event, window, cx| on_field_click(window, cx))
     };
 
-    div()
-        .flex_1()
-        .min_w(px(0.0))
-        .child(
-            div()
-                .font_weight(gpui::FontWeight::EXTRA_BOLD)
-                .text_size(px(12.0))
-                .mb(px(6.0))
-                .child(label),
-        )
-        .child(field)
-        .when(state.is_open() && read_only.is_none(), |this| {
-            this.child(option_list(&id, options, state, on_option_click, cx))
+    let field = div()
+        .w_full()
+        .when(!label.is_empty(), |this| {
+            this.child(
+                div()
+                    .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                    .text_size(px(12.0))
+                    .mb(px(6.0))
+                    .child(label),
+            )
         })
-        .into_any_element()
+        // Unpadded and unbordered, so the bounds it records are the field's own.
+        .child(div().relative().child(field).child(anchor.recorder()))
+        .into_any_element();
+    let shown = state.is_open() && read_only.is_none() && !floating_list::lists_hidden(cx);
+    let list = shown.then(|| {
+        let list = option_list(&id, options, state, on_option_click, compact, cx);
+        let list = list.into_any_element();
+        FloatingList::new(id, anchor, list, on_dismiss).into_any_element()
+    });
+    SelectParts { field, list }
 }
 
 fn option_list(
@@ -116,15 +158,24 @@ fn option_list(
     options: &[String],
     state: &SelectState,
     on_option_click: OnOptionClick,
+    compact: bool,
     cx: &App,
 ) -> impl IntoElement {
+    let (padding_y, padding_x, text_size) = if compact {
+        (px(4.0), px(6.0), px(12.0))
+    } else {
+        (px(6.0), px(10.0), px(13.0))
+    };
     div()
         .id(SharedString::from(format!("{id}-list")))
+        .debug_selector({
+            let id = id.clone();
+            move || format!("{id}-list")
+        })
         .flex()
         .flex_col()
         .bg(color::background(cx))
         .border_1()
-        .border_t_0()
         .border_color(color::border(cx))
         .children(state.visible_range(options.len()).map(|index| {
             let highlighted = index == state.highlight();
@@ -137,9 +188,9 @@ fn option_list(
                     move || format!("{id}-option-{index}")
                 })
                 .cursor_pointer()
-                .py(px(6.0))
-                .px(px(10.0))
-                .text_size(px(13.0))
+                .py(padding_y)
+                .px(padding_x)
+                .text_size(text_size)
                 .truncate()
                 .when(highlighted, |this| {
                     this.bg(color::selection_background(cx))

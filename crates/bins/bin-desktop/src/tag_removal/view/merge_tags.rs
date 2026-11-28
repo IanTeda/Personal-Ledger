@@ -107,6 +107,8 @@ fn render(
                 accent,
                 read_only: None,
                 // A click on a closed field focuses it and toggles its list, closing the other.
+                on_dismiss: actions.send(MergeTagsEvent::Toggle(field)),
+                compact: false,
                 on_field_click: actions.send(MergeTagsEvent::Toggle(field)),
                 on_option_click: click_option(select_view, field, actions),
             },

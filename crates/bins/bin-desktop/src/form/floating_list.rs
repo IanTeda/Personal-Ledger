@@ -1,0 +1,313 @@
+//! The shared dropdown's open list, floating over whatever lies beneath its field rather than
+//! taking room in the layout (#1530, superseding the inline placement of #192): beneath the field,
+//! or above it when the window has no room below, the same width as the field and overlapping its
+//! border so the two read as one control.
+//!
+//! The field records where it was laid out in an [`Anchor`] as it prepaints, and the
+//! [`FloatingList`] reads it as it prepaints after the field in the same frame, so the list needs no
+//! state between frames and can sit anywhere in the tree after its field: in a `gpui::deferred`
+//! beside the field, which paints it over everything, or as the last child of a layer already
+//! deferred (the Transactions filter popover), since `gpui` refuses a deferred draw inside another.
+//!
+//! Behind the list sits a window-sized backdrop that takes every mouse-down outside the list,
+//! closing it as `esc` would and keeping the press from reaching anything beneath: a click outside
+//! an open list never presses a button or picks a row. It takes the scroll wheel and hover too, on
+//! purpose: what lies beneath can't scroll away from a list floating at its field.
+//!
+//! A page's list never floats over the Shell's overlays (the palette, the file explorer, a hosted
+//! Dialog): while one covers the page, [`ShellOverlay`], the page draws its select with no list,
+//! [`PageRender`], the list staying open in its Presenter for when the overlay closes. A Dialog's
+//! own select is drawn outside any page and floats over its Dialog as usual.
+
+use std::{cell::Cell, rc::Rc};
+
+use gpui::Global;
+
+use gpui::{
+    AnyElement, App, AvailableSpace, Bounds, BoxShadow, Element, ElementId, GlobalElementId,
+    InspectorElementId, IntoElement, LayoutId, MouseButton, Pixels, Position, SharedString, Size,
+    Style, Window, div, point, prelude::*, px,
+};
+
+use crate::{dialog, theme::color};
+
+/// Where the field was laid out this frame, written as it prepaints.
+#[derive(Clone, Default)]
+pub struct Anchor(Rc<Cell<Option<Bounds<Pixels>>>>);
+
+impl Anchor {
+    /// An invisible child filling its parent, which must be positioned and have no padding or
+    /// border, that records the parent's bounds: the field's, when the field is its only child.
+    pub fn recorder(&self) -> impl IntoElement {
+        let anchor = self.0.clone();
+        gpui::canvas(
+            move |bounds, _, _| anchor.set(Some(bounds)),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+}
+
+/// Whether one of the Shell's overlays covers the page this frame: set by `Root` as it draws.
+#[derive(Clone, Copy, Default)]
+pub struct ShellOverlay(pub bool);
+
+impl Global for ShellOverlay {}
+
+/// Whether a covered page is drawing now: set by `ModulePage` around its page's render, so a
+/// select drawn then draws no list.
+#[derive(Clone, Copy, Default)]
+pub struct PageRender {
+    pub covered: bool,
+}
+
+impl Global for PageRender {}
+
+/// Whether a select drawn now leaves its open list out: it is on a page an overlay covers.
+pub fn lists_hidden(cx: &App) -> bool {
+    cx.try_global::<PageRender>()
+        .is_some_and(|page| page.covered)
+}
+
+/// Where an open list of `size` goes beside a `field` in a window `viewport`: just below the
+/// field, or just above it when below would run past the window's bottom and above wouldn't run
+/// past its top. Either way it overlaps the field's border by one pixel. When neither side has
+/// room it takes the roomier side, pulled back inside the window, and it never runs past the
+/// window's right edge.
+pub fn placement(
+    field: Bounds<Pixels>,
+    size: Size<Pixels>,
+    viewport: Size<Pixels>,
+) -> gpui::Point<Pixels> {
+    let below = field.origin.y + field.size.height - px(1.0);
+    let above = field.origin.y - size.height + px(1.0);
+    let fits_below = below + size.height <= viewport.height;
+    let fits_above = above >= px(0.0);
+    let y = if fits_below {
+        below
+    } else if fits_above {
+        above
+    } else {
+        let room_below = viewport.height - below;
+        let room_above = field.origin.y;
+        let y = if room_below >= room_above {
+            below
+        } else {
+            above
+        };
+        y.min(viewport.height - size.height).max(px(0.0))
+    };
+    let x = field.origin.x.min(viewport.width - size.width).max(px(0.0));
+    point(x, y)
+}
+
+/// The open list, `list`, floating at its field's [`Anchor`] over a backdrop that sends
+/// `on_dismiss` for a mouse-down outside it.
+pub struct FloatingList {
+    id: SharedString,
+    anchor: Anchor,
+    list: Option<AnyElement>,
+    on_dismiss: dialog::OnClick,
+}
+
+impl FloatingList {
+    pub fn new(
+        id: SharedString,
+        anchor: Anchor,
+        list: AnyElement,
+        on_dismiss: dialog::OnClick,
+    ) -> Self {
+        Self {
+            id,
+            anchor,
+            list: Some(list),
+            on_dismiss,
+        }
+    }
+
+    /// The backdrop, which sends its dismiss once: a second press reaching it before the next
+    /// frame (a quick double-click) is swallowed, never sent again to a select already closed.
+    fn backdrop(&self, viewport: Size<Pixels>) -> AnyElement {
+        let on_dismiss = self.on_dismiss.clone();
+        let sent = Cell::new(false);
+        let selector = format!("{}-dismiss", self.id);
+        div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector.clone())
+            .w(viewport.width)
+            .h(viewport.height)
+            .occlude()
+            .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
+                cx.stop_propagation();
+                if !sent.replace(true) {
+                    on_dismiss(window, cx);
+                }
+            })
+            .into_any_element()
+    }
+}
+
+/// The backdrop and the list, laid out and placed, ready to paint.
+pub struct Placed {
+    backdrop: AnyElement,
+    list: AnyElement,
+}
+
+impl IntoElement for FloatingList {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for FloatingList {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<Placed>;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    /// Takes no room: the list is laid out on its own as it prepaints, once its field's width is
+    /// known.
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let style = Style {
+            position: Position::Absolute,
+            ..Style::default()
+        };
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let field = self.anchor.0.get()?;
+        let list = self.list.take()?;
+        let viewport = window.viewport_size();
+
+        let mut backdrop = self.backdrop(viewport);
+        backdrop.prepaint_as_root(
+            point(px(0.0), px(0.0)),
+            viewport.map(AvailableSpace::Definite),
+            window,
+            cx,
+        );
+
+        // Occluding, so a press on the list is the list's alone, never the backdrop's behind it.
+        let mut list = div()
+            .occlude()
+            .w(field.size.width)
+            .bg(color::background(cx))
+            .shadow(vec![BoxShadow {
+                color: color::dialog_shadow(cx).into(),
+                offset: point(px(0.0), px(4.0)),
+                blur_radius: px(12.0),
+                spread_radius: px(0.0),
+            }])
+            .child(list)
+            .into_any_element();
+        let size = list.layout_as_root(
+            Size {
+                width: AvailableSpace::Definite(field.size.width),
+                height: AvailableSpace::MinContent,
+            },
+            window,
+            cx,
+        );
+        list.prepaint_at(placement(field, size, viewport), window, cx);
+
+        Some(Placed { backdrop, list })
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        placed: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(placed) = placed {
+            placed.backdrop.paint(window, cx);
+            placed.list.paint(window, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::size;
+
+    use super::*;
+
+    const WINDOW: Size<Pixels> = Size {
+        width: px(1000.0),
+        height: px(800.0),
+    };
+
+    fn field(left: f32, top: f32) -> Bounds<Pixels> {
+        Bounds::new(point(px(left), px(top)), size(px(200.0), px(36.0)))
+    }
+
+    fn list(height: f32) -> Size<Pixels> {
+        size(px(200.0), px(height))
+    }
+
+    #[test]
+    fn a_list_with_room_below_opens_below_overlapping_the_border() {
+        assert_eq!(
+            placement(field(40.0, 100.0), list(200.0), WINDOW),
+            point(px(40.0), px(135.0))
+        );
+    }
+
+    #[test]
+    fn a_list_with_no_room_below_opens_above() {
+        assert_eq!(
+            placement(field(40.0, 700.0), list(200.0), WINDOW),
+            point(px(40.0), px(501.0))
+        );
+    }
+
+    #[test]
+    fn a_list_with_room_on_neither_side_takes_the_roomier_one_inside_the_window() {
+        assert_eq!(
+            placement(field(40.0, 300.0), list(600.0), WINDOW),
+            point(px(40.0), px(200.0)),
+            "below has more room, pulled up to end at the window's bottom"
+        );
+        assert_eq!(
+            placement(field(40.0, 500.0), list(600.0), WINDOW),
+            point(px(40.0), px(0.0)),
+            "above has more room, pulled down to start at the window's top"
+        );
+    }
+
+    #[test]
+    fn a_list_never_runs_past_the_windows_right_edge() {
+        assert_eq!(
+            placement(field(900.0, 100.0), list(200.0), WINDOW),
+            point(px(800.0), px(135.0))
+        );
+    }
+}

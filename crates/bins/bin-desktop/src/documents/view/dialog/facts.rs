@@ -92,6 +92,8 @@ fn render(view: &FactsFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
             focused: view.doc_type.focused,
             accent: false,
             read_only: None,
+            on_dismiss: actions.send(click_field(FactsField::Type)),
+            compact: false,
             on_field_click: actions.send(click_field(FactsField::Type)),
             on_option_click: actions.option(move |index| {
                 types

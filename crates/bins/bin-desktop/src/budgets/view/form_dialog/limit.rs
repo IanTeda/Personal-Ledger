@@ -100,6 +100,8 @@ fn render(view: &LimitFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
                 focused: select.focused,
                 accent: false,
                 read_only: None,
+                on_dismiss: actions.send(LimitFormEvent::ToggleList(LimitField::Category)),
+                compact: false,
                 on_field_click: actions.send(LimitFormEvent::ToggleList(LimitField::Category)),
                 on_option_click: option_click(actions, &select.options, LimitFormEvent::Category),
             },
@@ -136,6 +138,8 @@ fn render(view: &LimitFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
             focused: view.starting.focused,
             accent: false,
             read_only: None,
+            on_dismiss: actions.send(LimitFormEvent::ToggleList(LimitField::Starting)),
+            compact: false,
             on_field_click: actions.send(LimitFormEvent::ToggleList(LimitField::Starting)),
             on_option_click: option_click(
                 actions,

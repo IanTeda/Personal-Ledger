@@ -140,6 +140,8 @@ fn dropdown(
             focused: view.focused,
             accent: false,
             read_only: None,
+            on_dismiss: clicks.click(GeneralEvent::Press(field)),
+            compact: false,
             on_field_click: clicks.click(GeneralEvent::Press(field)),
             on_option_click: clicks.option(move |index| GeneralEvent::Choose { field, index }),
         },

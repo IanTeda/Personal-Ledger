@@ -299,6 +299,8 @@ fn render(
                 focused,
                 accent: false,
                 read_only: None,
+                on_dismiss: on_field_click.clone(),
+                compact: false,
                 on_field_click,
                 on_option_click,
             },

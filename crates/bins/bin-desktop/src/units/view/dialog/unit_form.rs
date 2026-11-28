@@ -281,6 +281,8 @@ fn select_field_of<T: PartialEq>(
             focused: select.focused,
             accent: false,
             read_only: None,
+            on_dismiss: actions.send(UnitFormEvent::ToggleList(field)),
+            compact: false,
             on_field_click: actions.send(UnitFormEvent::ToggleList(field)),
             on_option_click: actions
                 .option(move |row| choices.get(row).cloned().into_iter().collect()),

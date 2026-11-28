@@ -390,11 +390,19 @@ fn the_seeded_exchange_opens_its_edit_dialog_on_its_usual_unit(app: &mut TestApp
 }
 
 #[gpui::test]
-fn a_click_on_the_name_closes_the_usual_unit_list_and_takes_focus_back(app: &mut TestAppContext) {
+fn a_click_on_the_name_closes_the_usual_unit_list_and_a_second_takes_focus_back(
+    app: &mut TestAppContext,
+) {
     let mut ui = on_page(app, "Institutions");
 
     ui.click("settings-add-institution");
     ui.click("institution-usual-unit");
+    ui.click("add-institution-name");
+    assert_eq!(
+        ui.dialog_value("focused").as_deref(),
+        Some("UsualUnit"),
+        "a click outside the open list only closes it"
+    );
     ui.click("add-institution-name");
 
     assert_eq!(ui.dialog_value("focused").as_deref(), Some("Name"));

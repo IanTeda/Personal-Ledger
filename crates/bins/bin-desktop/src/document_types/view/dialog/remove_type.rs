@@ -75,6 +75,8 @@ fn render(
                 accent: false,
                 read_only: None,
                 // A click on the destination field opens or closes its list.
+                on_dismiss: actions.send(RemoveTypeEvent::ToggleDestinations),
+                compact: false,
                 on_field_click: actions.send(RemoveTypeEvent::ToggleDestinations),
                 // A click on row `index` of the open list picks that destination.
                 on_option_click: actions.option(move |index| {

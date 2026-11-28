@@ -3,6 +3,7 @@
 
 use super::Root;
 use crate::budgets::view::switcher::SwitcherWidgets;
+use crate::form::floating_list::ShellOverlay;
 use crate::shell::view::dialog_entity::ModuleDialog;
 use crate::shell::view::module_page::PageCue;
 use lib_budgets::presenter::SwitcherPresenter;
@@ -44,6 +45,12 @@ impl Render for Root {
         // the status line's own COMMAND-mode content (the live query, "esc close command
         // window"), which stays meaningful precisely because it stays legible; only the
         // navigational frame the palette/explorer visually floats over goes dim.
+        // A page's open select list floats over none of these (`form::floating_list`).
+        cx.set_global(ShellOverlay(
+            self.presenter.palette_open()
+                || self.presenter.explorer_open()
+                || self.hosted_dialog().is_some(),
+        ));
         let content_opacity = if self.presenter.palette_open()
             || self.presenter.explorer_open()
             || self.help_open()

@@ -114,6 +114,8 @@ fn render(
                 focused,
                 accent: false,
                 read_only: None,
+                on_dismiss: actions.send(DocumentFormEvent::ToggleList(field)),
+                compact: false,
                 on_field_click: actions.send(DocumentFormEvent::ToggleList(field)),
                 on_option_click,
             },

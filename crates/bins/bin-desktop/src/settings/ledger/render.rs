@@ -145,6 +145,8 @@ fn financial_year_select(
             focused: months.focused,
             accent: false,
             read_only: None,
+            on_dismiss: pressed(clicks, LedgerEvent::Cancel),
+            compact: false,
             on_field_click: pressed(clicks, LedgerEvent::Press(LedgerField::FinancialYear)),
             on_option_click: clicks.option(move |index| match starts.get(index).copied() {
                 Some(start) => LedgerEvent::ChooseMonth(start),
@@ -180,6 +182,8 @@ fn base_unit_select(
             focused: view.focused,
             accent: false,
             read_only: None,
+            on_dismiss: pressed(clicks, LedgerEvent::Cancel),
+            compact: false,
             on_field_click: pressed(clicks, LedgerEvent::Press(LedgerField::BaseUnit)),
             on_option_click: clicks.option(move |index| {
                 match ids.get(index).copied().or(fallback) {

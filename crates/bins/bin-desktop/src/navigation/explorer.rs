@@ -154,6 +154,9 @@ pub fn render(
         .justify_center()
         .child(
             div()
+                // A click on the explorer is the explorer's alone: it never reaches the page
+                // beneath, where it would press a control nobody can see (#1530).
+                .occlude()
                 .w(WIDTH)
                 .flex()
                 .flex_col()

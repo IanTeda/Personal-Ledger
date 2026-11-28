@@ -96,6 +96,8 @@ fn render(
                     focused: view.unit.select.focused,
                     accent: false,
                     read_only: view.unit.fixed.clone().map(SharedString::from),
+                    on_dismiss: actions.send(LocationFormEvent::ToggleUnits),
+                    compact: false,
                     on_field_click: actions.send(LocationFormEvent::ToggleUnits),
                     on_option_click: actions.option(move |row| {
                         // A row click focuses the Unit field, then picks.

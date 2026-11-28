@@ -75,6 +75,8 @@ fn render(
                 focused: destination.focused,
                 accent: false,
                 read_only: None,
+                on_dismiss: actions.send(RemoveAreaEvent::ToggleDestinations),
+                compact: false,
                 on_field_click: actions.send(RemoveAreaEvent::ToggleDestinations),
                 on_option_click: actions.option(move |row| {
                     values

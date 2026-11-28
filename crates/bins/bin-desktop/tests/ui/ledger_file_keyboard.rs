@@ -1065,3 +1065,29 @@ fn a_pasted_file_name_already_in_the_folder_is_refused_inline_as_a_typed_one_is(
         "the paste replaced the selection and the name is free"
     );
 }
+
+/// The Type select's list floats over the Create ledger Dialog (#1530): opened by key, it moves
+/// none of the Dialog's fields or buttons, and `esc` closes only it.
+#[gpui::test]
+fn the_create_ledger_type_list_opens_over_the_dialog_moving_nothing(app: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let mut ui = Harness::without_ledger(app);
+    ui.browse_from(dir.path());
+    ui.press(": n e w enter");
+    ui.press("e m m a enter");
+    while ui.dialog_value("field").as_deref() != Some("Type") {
+        ui.press("tab");
+    }
+    let precision = ui.bounds("create-ledger-precision");
+    let confirm = ui.bounds("create-ledger-confirm");
+
+    ui.press("enter");
+
+    assert_eq!(ui.dialog_value("select_open").as_deref(), Some("true"));
+    assert!(ui.is_drawn("create-ledger-type-list"));
+    assert_eq!(ui.bounds("create-ledger-precision"), precision);
+    assert_eq!(ui.bounds("create-ledger-confirm"), confirm);
+    ui.press("escape");
+    assert_eq!(ui.dialog_value("select_open").as_deref(), Some("false"));
+    assert_eq!(ui.dialog(), Some("CreateLedger"));
+}

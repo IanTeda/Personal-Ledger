@@ -224,6 +224,8 @@ fn render(
                         focused: view.unit.focused,
                         accent: false,
                         read_only: view.unit_fixed.clone().map(SharedString::from),
+                        on_dismiss: actions.send(BudgetFormEvent::ToggleUnitList),
+                        compact: false,
                         on_field_click: actions.send(BudgetFormEvent::ToggleUnitList),
                         on_option_click: unit_option(view, actions),
                     },
