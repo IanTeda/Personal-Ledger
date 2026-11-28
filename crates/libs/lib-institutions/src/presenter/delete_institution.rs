@@ -9,10 +9,10 @@
 
 use lib_core::InstitutionId;
 use lib_toast::{Notice, ToastKind};
+use lib_viper::TypedBack;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use crate::Error;
@@ -69,7 +69,7 @@ pub struct DeleteInstitutionPresenter {
     id: InstitutionId,
     name: String,
     state: State,
-    confirm: TextField,
+    confirm: TypedBack,
 }
 
 impl DeleteInstitutionPresenter {
@@ -87,13 +87,13 @@ impl DeleteInstitutionPresenter {
             ports,
             keys,
             id,
+            confirm: TypedBack::new(name.clone()),
             name,
             state: if uses.is_used() {
                 State::InUse(uses)
             } else {
                 State::Unused
             },
-            confirm: TextField::single_line(""),
         })
     }
 }
@@ -166,7 +166,7 @@ impl DialogPresenter for DeleteInstitutionPresenter {
 
     /// The typed name must match exactly, case and all; a refusal never confirms.
     fn can_confirm(&self) -> bool {
-        matches!(self.state, State::Unused) && self.confirm.text() == self.name
+        matches!(self.state, State::Unused) && self.confirm.matches()
     }
     /// The typed-back name, the only field and always focused, while the Dialog asks for it.
     fn text_field(&self) -> Option<TextFieldView> {
@@ -178,11 +178,8 @@ impl DeleteInstitutionPresenter {
     /// The typed-back name, asked for only of an Institution no Account names.
     fn confirm_view(&self) -> Option<TextFieldView> {
         matches!(self.state, State::Unused).then(|| {
-            self.confirm.view(
-                msg::institutions_delete_confirm_label(&self.name),
-                self.name.clone(),
-                true,
-            )
+            self.confirm
+                .view(msg::institutions_delete_confirm_label(&self.name))
         })
     }
 

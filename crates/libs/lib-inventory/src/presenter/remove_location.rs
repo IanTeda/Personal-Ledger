@@ -10,10 +10,10 @@
 
 use lib_core::LocationId;
 use lib_toast::{Notice, ToastKind};
+use lib_viper::TypedBack;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::location_refusal_text;
@@ -57,7 +57,7 @@ pub struct RemoveLocationPresenter {
     areas: usize,
     items: usize,
     documents: usize,
-    confirm: TextField,
+    confirm: TypedBack,
     refusal: Option<String>,
 }
 
@@ -77,10 +77,10 @@ impl RemoveLocationPresenter {
             inventory: inventory.clone(),
             id,
             name: location.name.clone(),
+            confirm: TypedBack::new(location.name.clone()),
             areas: location.areas.len(),
             items: rows.location_items(id),
             documents: usage.location_usage(id).documents,
-            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -144,7 +144,7 @@ impl DialogPresenter for RemoveLocationPresenter {
 
     fn can_confirm(&self) -> bool {
         // Always for an empty Location, else once the name is typed exactly.
-        !self.holds_something() || self.confirm.text() == self.name
+        !self.holds_something() || self.confirm.matches()
     }
     /// The typed-back name, the only field and always focused, while the Dialog asks for it.
     fn text_field(&self) -> Option<TextFieldView> {
@@ -156,11 +156,8 @@ impl RemoveLocationPresenter {
     /// The typed-back name, asked for only of a Location that holds something.
     fn confirm_view(&self) -> Option<TextFieldView> {
         self.holds_something().then(|| {
-            self.confirm.view(
-                msg::inventory_remove_confirm_label(&self.name),
-                self.name.clone(),
-                true,
-            )
+            self.confirm
+                .view(msg::inventory_remove_confirm_label(&self.name))
         })
     }
 

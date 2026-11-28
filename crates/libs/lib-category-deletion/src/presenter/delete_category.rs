@@ -11,10 +11,10 @@ use lib_categories::{CategoriesOutcome, CategoryChange};
 use lib_core::CategoryId;
 use lib_locale::Segment;
 use lib_toast::{Notice, ToastKind};
+use lib_viper::TypedBack;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::refusal_text;
@@ -55,7 +55,7 @@ pub struct DeleteCategoryPresenter {
     splits: usize,
     /// The Budgets holding a Limit for it, read when the Dialog opens.
     budgets: usize,
-    confirm: TextField,
+    confirm: TypedBack,
     refusal: Option<String>,
 }
 
@@ -73,10 +73,10 @@ impl DeleteCategoryPresenter {
             deletion,
             keys,
             id,
+            confirm: TypedBack::new(in_use.category.name.clone()),
             name: in_use.category.name,
             splits: in_use.splits,
             budgets: in_use.budgets,
-            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -117,7 +117,7 @@ impl DialogPresenter for DeleteCategoryPresenter {
 
     /// The typed name must match exactly, case and all.
     fn can_confirm(&self) -> bool {
-        self.confirm.text() == self.name
+        self.confirm.matches()
     }
 
     /// The typed-back name, the only field and always focused.
@@ -187,11 +187,8 @@ impl DeleteCategoryPresenter {
     }
 
     fn confirm_view(&self) -> TextFieldView {
-        self.confirm.view(
-            msg::categories_delete_confirm_label(&self.name),
-            self.name.clone(),
-            true,
-        )
+        self.confirm
+            .view(msg::categories_delete_confirm_label(&self.name))
     }
 
     /// Cancel and confirm, from the Dialog keys.

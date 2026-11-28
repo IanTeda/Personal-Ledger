@@ -14,10 +14,10 @@
 use lib_core::PayeeId;
 use lib_locale::Segment;
 use lib_toast::{Notice, ToastKind};
+use lib_viper::TypedBack;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::refusal_text;
@@ -82,7 +82,7 @@ pub struct DeletePayeePresenter {
     rules: usize,
     uses: PayeeUse,
     action: DeleteAction,
-    confirm: TextField,
+    confirm: TypedBack,
     refusal: Option<String>,
 }
 
@@ -99,10 +99,10 @@ impl DeletePayeePresenter {
             keys,
             id,
             action: DeleteAction::for_payee(payee.is_active, uses),
+            confirm: TypedBack::new(payee.name.clone()),
             name: payee.name,
             rules: payee.aliases.len(),
             uses,
-            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -194,7 +194,7 @@ impl DialogPresenter for DeletePayeePresenter {
     /// The typed name must match exactly, case and all, for a destructive action: the view
     /// model's `frame.can_confirm`, without building the rest of it.
     fn can_confirm(&self) -> bool {
-        !self.action.is_destructive() || self.confirm.text() == self.name
+        !self.action.is_destructive() || self.confirm.matches()
     }
     /// The typed-back name, the only field and always focused, while the Dialog asks for it.
     fn text_field(&self) -> Option<TextFieldView> {
@@ -206,11 +206,8 @@ impl DeletePayeePresenter {
     /// The typed-back name, asked for only by a destructive action.
     fn confirm_view(&self) -> Option<TextFieldView> {
         self.action.is_destructive().then(|| {
-            self.confirm.view(
-                msg::payees_delete_confirm_label(&self.name),
-                self.name.clone(),
-                true,
-            )
+            self.confirm
+                .view(msg::payees_delete_confirm_label(&self.name))
         })
     }
 

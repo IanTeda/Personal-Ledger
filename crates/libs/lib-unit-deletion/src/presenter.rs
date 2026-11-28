@@ -22,12 +22,12 @@ use lib_core::{InstitutionId, UnitId};
 use lib_units::presenter::{
     DeleteUnitEvent as UnitsDeleteEvent, DeleteUnitPresenter as UnitsDeletePresenter,
     DeleteUnitViewModel as UnitsDeleteViewModel, UnitChange, UnitsOutcome, active_unit_choices,
-    confirms_delete, delete_refusal, dialog_legend,
+    delete_refusal, dialog_legend,
 };
 use lib_units::{SharedPorts, UnitUse};
+use lib_viper::TypedBack;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
 use lib_viper::view::{Choice, Hint, SelectList, SelectMove, SelectView, TextFieldView, count};
 
 use crate::error::Error;
@@ -106,7 +106,7 @@ struct Deleting {
     deletion: SharedUnitDeletion,
     id: UnitId,
     code: String,
-    confirm: TextField,
+    confirm: TypedBack,
     /// The active Units that could take over as base, labelled; empty unless the Unit was the base
     /// when the Dialog opened.
     candidates: Vec<Choice<UnitId>>,
@@ -185,8 +185,8 @@ impl DeleteUnitPresenter {
                 keys,
                 deletion,
                 id,
+                confirm: TypedBack::new(code.clone()).transforming(str::to_uppercase),
                 code,
-                confirm: TextField::single_line("").transforming(str::to_uppercase),
                 new_base: candidates.first().map(|choice| choice.value),
                 candidates,
                 named,
@@ -265,7 +265,7 @@ impl DialogPresenter for DeleteUnitPresenter {
     fn can_confirm(&self) -> bool {
         match &self.mode {
             Mode::Deactivate(dialog) => dialog.can_confirm(),
-            Mode::Delete(dialog) => confirms_delete(dialog.confirm.text(), &dialog.code),
+            Mode::Delete(dialog) => dialog.confirm.matches(),
         }
     }
 
@@ -273,11 +273,11 @@ impl DialogPresenter for DeleteUnitPresenter {
     fn text_field(&self) -> Option<TextFieldView> {
         match &self.mode {
             Mode::Deactivate(dialog) => dialog.text_field(),
-            Mode::Delete(dialog) => Some(dialog.confirm.view(
-                lib_units::msg::units_delete_confirm_label(&dialog.code),
-                dialog.code.clone(),
-                true,
-            )),
+            Mode::Delete(dialog) => Some(
+                dialog
+                    .confirm
+                    .view(lib_units::msg::units_delete_confirm_label(&dialog.code)),
+            ),
         }
     }
 
@@ -456,7 +456,7 @@ impl Deleting {
         &mut self,
         router: &mut dyn DialogRouter<UnitsOutcome>,
     ) -> Option<UnitsDeletePresenter> {
-        if !confirms_delete(self.confirm.text(), &self.code) {
+        if !self.confirm.matches() {
             return None;
         }
         // The usage is copied out before the write: a Client may share one store between `ports`

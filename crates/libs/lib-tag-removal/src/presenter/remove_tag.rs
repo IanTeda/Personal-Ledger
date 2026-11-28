@@ -13,10 +13,10 @@ use lib_core::TagId;
 use lib_locale::Segment;
 use lib_tags::{TagChange, TagsOutcome};
 use lib_toast::{Notice, ToastKind};
+use lib_viper::TypedBack;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::refusal_text;
@@ -54,7 +54,7 @@ pub struct RemoveTagPresenter {
     name: String,
     /// The Transactions carrying the Tag, read when the Dialog opens.
     transactions: usize,
-    confirm: TextField,
+    confirm: TypedBack,
     refusal: Option<String>,
 }
 
@@ -72,9 +72,9 @@ impl RemoveTagPresenter {
             removal,
             keys,
             id,
+            confirm: TypedBack::new(offered.tag.name.clone()),
             name: offered.tag.name,
             transactions: offered.transactions,
-            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -137,7 +137,7 @@ impl DialogPresenter for RemoveTagPresenter {
     /// Always for an unused Tag, else once the name is typed exactly (case-sensitive, as the
     /// Payees Dialog's).
     fn can_confirm(&self) -> bool {
-        self.transactions == 0 || self.confirm.text() == self.name
+        self.transactions == 0 || self.confirm.matches()
     }
     /// The typed-back name, the only field and always focused, while the Dialog asks for it.
     fn text_field(&self) -> Option<TextFieldView> {
@@ -149,11 +149,8 @@ impl RemoveTagPresenter {
     /// The typed-back name, asked for only of a Tag on Transactions.
     fn confirm_view(&self) -> Option<TextFieldView> {
         (self.transactions > 0).then(|| {
-            self.confirm.view(
-                msg::tags_remove_confirm_label(&self.name),
-                self.name.clone(),
-                true,
-            )
+            self.confirm
+                .view(msg::tags_remove_confirm_label(&self.name))
         })
     }
 

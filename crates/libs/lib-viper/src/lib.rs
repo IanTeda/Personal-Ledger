@@ -17,7 +17,9 @@ pub mod display;
 pub mod keymap;
 pub mod presenter;
 pub mod text_field;
+pub mod typed_back;
 pub mod view;
 
 pub use error::{Error, Result};
 pub use text_field::typed;
+pub use typed_back::TypedBack;

@@ -2,9 +2,9 @@
 //! Units it prices, which fall back to Manual entry.
 
 use lib_core::PriceSourceId;
+use lib_viper::TypedBack;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use super::{UnitsOutcome, linked_codes};
@@ -41,7 +41,7 @@ pub struct DeletePriceSourcePresenter {
     name: String,
     /// The Units it prices, copied when the Dialog opens.
     codes: Vec<String>,
-    confirm: TextField,
+    confirm: TypedBack,
     refusal: Option<String>,
 }
 
@@ -59,9 +59,9 @@ impl DeletePriceSourcePresenter {
             ports,
             keys,
             id,
+            confirm: TypedBack::new(name.clone()),
             name,
             codes,
-            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -134,16 +134,13 @@ impl DialogPresenter for DeletePriceSourcePresenter {
 
 impl DeletePriceSourcePresenter {
     fn confirm_view(&self) -> TextFieldView {
-        self.confirm.view(
-            msg::units_price_source_delete_confirm_label(&self.name),
-            self.name.clone(),
-            true,
-        )
+        self.confirm
+            .view(msg::units_price_source_delete_confirm_label(&self.name))
     }
 
     /// The typed or pasted name must match exactly, case and all, as Delete unit's code does.
     fn confirms(&self) -> bool {
-        self.confirm.text() == self.name
+        self.confirm.matches()
     }
 
     fn save(&mut self, router: &mut dyn DialogRouter<UnitsOutcome>) {

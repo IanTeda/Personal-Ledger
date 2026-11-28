@@ -6,9 +6,9 @@
 //! base Unit also asks for the Unit that takes over as base, since the Ledger always has one.
 
 use lib_core::UnitId;
+use lib_viper::TypedBack;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectView, TextFieldView, count};
 
 use super::{UnitChange, UnitsOutcome, uses_text};
@@ -44,12 +44,12 @@ pub struct DeleteUnitViewModel {
 
 impl DeleteUnitViewModel {
     /// The Dialog while Unit `code` can still be deleted: the destructive frame, which confirms once
-    /// `confirm`'s text [`confirms_delete`], the confirmation field, and the New base unit select
+    /// `confirm` [matches](TypedBack::matches), the confirmation field, and the New base unit select
     /// offering `candidates` on `new_base` when there are any, which is only for the base Unit.
     /// `lib-unit-deletion`'s Dialog draws its Unit through this too.
     pub fn deleting(
         code: &str,
-        confirm: &TextField,
+        confirm: &TypedBack,
         candidates: &[Choice<UnitId>],
         new_base: Option<UnitId>,
         refusal: Option<String>,
@@ -64,11 +64,11 @@ impl DeleteUnitViewModel {
             frame: DialogFrame {
                 title: msg::units_delete_title(code),
                 submit: msg::units_delete_submit(),
-                can_confirm: confirms_delete(confirm.text(), code),
+                can_confirm: confirm.matches(),
                 destructive: true,
                 hints,
             },
-            confirm: Some(confirm_view(code, confirm)),
+            confirm: Some(confirm.view(msg::units_delete_confirm_label(code))),
             new_base: (!candidates.is_empty()).then(|| NewBaseView {
                 select: SelectView {
                     label: msg::units_delete_new_base_label(),
@@ -106,7 +106,7 @@ pub struct DeleteUnitPresenter {
     keys: DialogKeys,
     id: UnitId,
     code: String,
-    confirm: TextField,
+    confirm: TypedBack,
     /// The active Units that could take over as base, labelled; empty unless the Unit was the base
     /// when the Dialog opened.
     candidates: Vec<Choice<UnitId>>,
@@ -149,8 +149,8 @@ impl DeleteUnitPresenter {
             ports,
             keys,
             id,
+            confirm: TypedBack::new(code.clone()).transforming(str::to_uppercase),
             code,
-            confirm: TextField::single_line("").transforming(str::to_uppercase),
             candidates,
             new_base,
             in_use,
@@ -244,22 +244,23 @@ impl DialogPresenter for DeleteUnitPresenter {
     fn can_confirm(&self) -> bool {
         match self.in_use {
             Some(_) => !self.is_base,
-            None => confirms_delete(self.confirm.text(), &self.code),
+            None => self.confirm.matches(),
         }
     }
 
     /// The typed-back code, the only text field and always focused, while the Unit can still be
     /// deleted; deactivating types nothing.
     fn text_field(&self) -> Option<TextFieldView> {
-        self.in_use
-            .is_none()
-            .then(|| confirm_view(&self.code, &self.confirm))
+        self.in_use.is_none().then(|| {
+            self.confirm
+                .view(msg::units_delete_confirm_label(&self.code))
+        })
     }
 }
 
 impl DeleteUnitPresenter {
     fn delete(&mut self, router: &mut dyn DialogRouter<UnitsOutcome>) {
-        if !confirms_delete(self.confirm.text(), &self.code) {
+        if !self.confirm.matches() {
             return;
         }
         let deleted = {
@@ -323,16 +324,6 @@ pub fn active_unit_choices(units: &[UnitRow], except: UnitId) -> Vec<Choice<Unit
             label: msg::units_base_unit_option(&other.code, &other.name),
         })
         .collect()
-}
-
-/// The typed-back code as drawn, which a Unit's delete always focuses.
-fn confirm_view(code: &str, confirm: &TextField) -> TextFieldView {
-    confirm.view(msg::units_delete_confirm_label(code), code.to_owned(), true)
-}
-
-/// Whether `typed` confirms deleting Unit `code`: it must match exactly, case and all.
-pub fn confirms_delete(typed: &str, code: &str) -> bool {
-    typed == code
 }
 
 /// Why deleting Unit `code` was refused, for every refusal but a Unit in use, which turns the

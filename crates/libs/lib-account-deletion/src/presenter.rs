@@ -16,10 +16,10 @@ use lib_core::AccountId;
 use lib_locale::Segment;
 use lib_locale::format::{AmountStyle, format_amount};
 use lib_toast::{Notice, ToastKind};
+use lib_viper::TypedBack;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
 use lib_viper::view::{DialogFrame, Hint, TextFieldView, count};
 
 use crate::error::Error;
@@ -66,7 +66,7 @@ pub struct DeleteAccountPresenter {
     usage: AccountUse,
     /// The Bill Plans paying from it.
     plans: usize,
-    confirm: TextField,
+    confirm: TypedBack,
     refusal: Option<String>,
 }
 
@@ -92,11 +92,11 @@ impl DeleteAccountPresenter {
             deletion,
             keys,
             id,
+            confirm: TypedBack::new(account.name.clone()),
             name: account.name,
             balance,
             usage: reads.account_usage(id),
             plans,
-            confirm: TextField::single_line(""),
             refusal: None,
         })
     }
@@ -163,7 +163,7 @@ impl DialogPresenter for DeleteAccountPresenter {
 
     /// The typed name must match exactly, case and all, and no Bill Plan may pay from it.
     fn can_confirm(&self) -> bool {
-        self.plans == 0 && self.confirm.text() == self.name
+        self.plans == 0 && self.confirm.matches()
     }
 
     /// The typed-back name, the only field and always focused.
@@ -174,11 +174,8 @@ impl DialogPresenter for DeleteAccountPresenter {
 
 impl DeleteAccountPresenter {
     fn confirm_view(&self) -> TextFieldView {
-        self.confirm.view(
-            msg::account_deletion_confirm_label(&self.name),
-            self.name.clone(),
-            true,
-        )
+        self.confirm
+            .view(msg::account_deletion_confirm_label(&self.name))
     }
 
     /// Cancel and confirm, from the Dialog keys.

@@ -34,7 +34,7 @@ pub use delete_price_source::{
 };
 pub use delete_unit::{
     DeleteUnitEvent, DeleteUnitPresenter, DeleteUnitViewModel, InUseView, NewBaseView,
-    active_unit_choices, confirms_delete, delete_refusal,
+    active_unit_choices, delete_refusal,
 };
 pub use ledger_prices::{LedgerPrices, PRICE_CHECK, Received};
 pub use price_history::{HISTORY_WEEKS, HistoryRow, PriceHistory, Trend};
