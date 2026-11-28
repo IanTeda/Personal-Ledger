@@ -211,7 +211,7 @@ mod tests {
     use lib_viper::text_field::TextEdit;
 
     fn typed(dialog: &mut DeleteCategoryPresenter, text: &str) {
-        for edit in std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(text)) {
+        for edit in lib_viper::retyped(text) {
             dialog.handle(
                 DeleteCategoryEvent::Input(DialogInput::Text(edit)),
                 &mut RecordingRouter::default(),

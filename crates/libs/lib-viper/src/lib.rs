@@ -21,5 +21,5 @@ pub mod typed_back;
 pub mod view;
 
 pub use error::{Error, Result};
-pub use text_field::typed;
+pub use text_field::{retyped, typed};
 pub use typed_back::TypedBack;

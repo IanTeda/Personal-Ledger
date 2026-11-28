@@ -301,7 +301,7 @@ mod tests {
         }
 
         fn type_text(&mut self, text: &str) {
-            for edit in std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(text)) {
+            for edit in lib_viper::retyped(text) {
                 self.send(DeleteInstitutionEvent::Input(DialogInput::Text(edit)));
             }
         }

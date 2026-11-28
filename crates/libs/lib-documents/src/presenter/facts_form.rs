@@ -403,11 +403,7 @@ mod tests {
         text: &str,
     ) {
         presenter.handle(FactsFormEvent::Focus(field), router);
-        let cleared = text.is_empty().then_some(TextEdit::Backspace);
-        for edit in std::iter::once(TextEdit::SelectAll)
-            .chain(cleared)
-            .chain(lib_viper::typed(text))
-        {
+        for edit in lib_viper::retyped(text) {
             presenter.handle(FactsFormEvent::Input(DialogInput::Text(edit)), router);
         }
     }

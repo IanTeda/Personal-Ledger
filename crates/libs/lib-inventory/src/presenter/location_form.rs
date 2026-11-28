@@ -554,10 +554,7 @@ mod tests {
         }
 
         fn type_name(&mut self, name: &str) {
-            for edit in std::iter::once(TextEdit::SelectAll)
-                .chain((name.is_empty()).then_some(TextEdit::Backspace))
-                .chain(lib_viper::typed(name))
-            {
+            for edit in lib_viper::retyped(name) {
                 self.send(LocationFormEvent::Input(DialogInput::Text(edit)));
             }
         }

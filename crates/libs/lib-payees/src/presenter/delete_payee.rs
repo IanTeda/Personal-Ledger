@@ -305,8 +305,8 @@ mod tests {
 
     /// `text` typed over whatever the confirmation field holds.
     fn typed(text: &str) -> Vec<DeletePayeeEvent> {
-        std::iter::once(TextEdit::SelectAll)
-            .chain(lib_viper::typed(text))
+        lib_viper::retyped(text)
+            .into_iter()
             .map(|edit| DeletePayeeEvent::Input(DialogInput::Text(edit)))
             .collect()
     }

@@ -95,6 +95,17 @@ pub fn typed(text: &str) -> impl Iterator<Item = TextEdit> + '_ {
     text.chars().map(TextEdit::Insert)
 }
 
+/// `text` typed over whatever the field holds: [`TextEdit::SelectAll`], a [`TextEdit::Backspace`]
+/// to delete the selection (so `""` clears the field, which typing nothing after a select-all
+/// would not), then [`typed`]. It is not a [`TextEdit::Paste`] for the reason `typed` isn't: a
+/// paste is cleaned first, which would mask the field's accept rule under test.
+pub fn retyped(text: &str) -> Vec<TextEdit> {
+    [TextEdit::SelectAll, TextEdit::Backspace]
+        .into_iter()
+        .chain(typed(text))
+        .collect()
+}
+
 /// A paste's text may be a credential bound for a hidden field, so it never reaches a log through
 /// `{:?}`: only its length does.
 impl fmt::Debug for TextEdit {
@@ -766,10 +777,7 @@ mod tests {
         );
 
         let mut field = TextField::single_line("old");
-        edits(
-            &mut field,
-            std::iter::once(TextEdit::SelectAll).chain(typed("new")),
-        );
+        edits(&mut field, retyped("new"));
         assert_eq!(shown(&field), "new|");
     }
 
@@ -1014,11 +1022,24 @@ mod tests {
         assert_eq!(field.text(), "xy");
     }
 
+    fn uppercase_only(_before: &str, _after: &str, c: char) -> bool {
+        c.is_ascii_uppercase()
+    }
+
+    #[test]
+    fn retyped_replaces_the_text_and_clears_a_field_for_nothing() {
+        let mut field = TextField::single_line("old");
+        edits(&mut field, retyped("ab"));
+        assert_eq!(field.text(), "ab");
+        edits(&mut field, retyped(""));
+        assert_eq!(field.text(), "");
+    }
+
     #[test]
     fn the_accept_rule_sees_the_transformed_text() {
         let mut field = TextField::single_line("")
             .transforming(str::to_uppercase)
-            .accepting(|_, _, c| c.is_ascii_uppercase());
+            .accepting(uppercase_only);
         field.edit(TextEdit::Paste("ab1".into()));
         assert_eq!(field.text(), "AB");
     }

@@ -45,7 +45,8 @@ const LABEL_WIDTH: u16 = 18;
 /// What separates one footer key from the next.
 const FOOTER_SEPARATOR: &str = " \u{b7} ";
 
-/// The open Units Dialog: its Presenter. The two form Presenters, the largest by far, are boxed so every Dialog isn't their size.
+/// The open Units Dialog: its Presenter. The two form Presenters, the largest by far, are boxed so
+/// every Dialog isn't their size.
 pub enum Dialog {
     UnitForm(Box<UnitFormPresenter>),
     DeleteUnit(DeleteUnitPresenter),

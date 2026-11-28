@@ -201,7 +201,7 @@ mod tests {
     use lib_viper::text_field::TextEdit;
 
     fn typed(dialog: &mut RemoveTagPresenter, text: &str) {
-        for edit in std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(text)) {
+        for edit in lib_viper::retyped(text) {
             dialog.handle(
                 RemoveTagEvent::Input(DialogInput::Text(edit)),
                 &mut RecordingRouter::default(),

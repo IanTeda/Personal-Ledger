@@ -265,7 +265,7 @@ mod tests {
         }
 
         fn typed(&mut self, text: &str) {
-            for edit in std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(text)) {
+            for edit in lib_viper::retyped(text) {
                 self.press(DialogInput::Text(edit));
             }
         }

@@ -776,11 +776,7 @@ mod tests {
         /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
         fn type_in(&mut self, field: LimitField, text: &str) {
             self.send(LimitFormEvent::Focus(field));
-            let cleared = text.is_empty().then_some(TextEdit::Backspace);
-            for edit in std::iter::once(TextEdit::SelectAll)
-                .chain(cleared)
-                .chain(lib_viper::typed(text))
-            {
+            for edit in lib_viper::retyped(text) {
                 self.send(LimitFormEvent::Input(DialogInput::Text(edit)));
             }
         }

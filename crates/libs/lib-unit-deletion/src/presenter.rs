@@ -551,7 +551,7 @@ mod tests {
 
         /// `text` typed over whatever the typed-back code holds.
         fn type_code(&mut self, text: &str) {
-            for edit in std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(text)) {
+            for edit in lib_viper::retyped(text) {
                 self.send(DeleteUnitEvent::Input(DialogInput::Text(edit)));
             }
         }

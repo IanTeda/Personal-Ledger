@@ -505,12 +505,10 @@ mod tests {
 
     /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
     fn typed_in(field: PayeeField, text: &str) -> Vec<PayeeFormEvent> {
-        let cleared = text.is_empty().then_some(TextEdit::Backspace);
         std::iter::once(PayeeFormEvent::Focus(field))
             .chain(
-                std::iter::once(TextEdit::SelectAll)
-                    .chain(cleared)
-                    .chain(lib_viper::typed(text))
+                lib_viper::retyped(text)
+                    .into_iter()
                     .map(|edit| PayeeFormEvent::Input(DialogInput::Text(edit))),
             )
             .collect()
@@ -520,8 +518,18 @@ mod tests {
         typed_in(PayeeField::Name, text)
     }
 
+    /// The Rule input takes `text` over what it holds. A Backspace in it with nothing selected takes
+    /// the last chip back, so unlike `retyped` it deletes only to clear the input for `""`.
     fn rule(text: &str) -> Vec<PayeeFormEvent> {
-        typed_in(PayeeField::Rule, text)
+        if text.is_empty() {
+            return typed_in(PayeeField::Rule, text);
+        }
+        let mut events = vec![
+            PayeeFormEvent::Focus(PayeeField::Rule),
+            PayeeFormEvent::Input(DialogInput::Text(TextEdit::SelectAll)),
+        ];
+        events.extend(typing(text));
+        events
     }
 
     fn input(input: DialogInput) -> PayeeFormEvent {

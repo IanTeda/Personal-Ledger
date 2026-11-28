@@ -812,8 +812,8 @@ mod tests {
     fn typed_in(field: AccountField, text: &str) -> Vec<AccountFormEvent> {
         std::iter::once(AccountFormEvent::Focus(field))
             .chain(
-                std::iter::once(TextEdit::SelectAll)
-                    .chain(lib_viper::typed(text))
+                lib_viper::retyped(text)
+                    .into_iter()
                     .map(|edit| AccountFormEvent::Input(DialogInput::Text(edit))),
             )
             .collect()
@@ -1336,17 +1336,15 @@ mod tests {
     fn the_opening_balance_only_takes_what_can_be_part_of_a_decimal_amount() {
         let (_, shared) = sample();
         let mut form = add(shared);
-        for (text, kept) in [
-            ("1a", "1"),
-            ("1.2.3", "1.23"),
-            ("1-", "1"),
-            ("--1", "-1"),
-            // A refused character leaves the selected text as it was.
-            ("x", "12"),
-        ] {
+        for (text, kept) in [("1a", "1"), ("1.2.3", "1.23"), ("1-", "1"), ("--1", "-1")] {
             send(&mut form, events![balance("12"), balance(text)]);
             assert_eq!(form.view_model().opening_balance.text, kept, "{text}");
         }
+        // A refused character leaves the selected text as it was.
+        let refused = [TextEdit::SelectAll, TextEdit::Insert('x')]
+            .map(|edit| AccountFormEvent::Input(DialogInput::Text(edit)));
+        send(&mut form, events![balance("12"), refused.to_vec()]);
+        assert_eq!(form.view_model().opening_balance.text, "12", "x");
         send(&mut form, events![balance("-12.50")]);
         assert_eq!(form.view_model().opening_balance.text, "-12.50");
     }

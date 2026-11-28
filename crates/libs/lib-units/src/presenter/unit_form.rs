@@ -742,9 +742,8 @@ mod tests {
     fn typed_into(field: UnitField, text: &str) -> Vec<UnitFormEvent> {
         std::iter::once(UnitFormEvent::Focus(field))
             .chain(
-                [TextEdit::SelectAll, TextEdit::Backspace]
+                lib_viper::retyped(text)
                     .into_iter()
-                    .chain(lib_viper::typed(text))
                     .map(|edit| UnitFormEvent::Input(DialogInput::Text(edit))),
             )
             .collect()

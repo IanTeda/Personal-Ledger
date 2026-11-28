@@ -201,8 +201,8 @@ mod tests {
 
     /// `name` typed over whatever the field holds, then confirmed.
     fn typed(name: &str) -> Vec<DeletePriceSourceEvent> {
-        std::iter::once(TextEdit::SelectAll)
-            .chain(lib_viper::typed(name))
+        lib_viper::retyped(name)
+            .into_iter()
             .map(|edit| DeletePriceSourceEvent::Input(DialogInput::Text(edit)))
             .chain([DeletePriceSourceEvent::Confirm])
             .collect()

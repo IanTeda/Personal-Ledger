@@ -1548,9 +1548,8 @@ mod tests {
     fn typed(field: PriceSourceField, text: &str) -> Vec<PriceSourceFormEvent> {
         std::iter::once(PriceSourceFormEvent::Focus(field))
             .chain(
-                [TextEdit::SelectAll, TextEdit::Backspace]
+                lib_viper::retyped(text)
                     .into_iter()
-                    .chain(lib_viper::typed(text))
                     .map(|edit| PriceSourceFormEvent::Input(DialogInput::Text(edit))),
             )
             .collect()

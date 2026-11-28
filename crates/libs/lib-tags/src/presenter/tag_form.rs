@@ -553,12 +553,10 @@ mod tests {
 
     /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
     fn typed_in(field: TagField, text: &str) -> Vec<TagFormEvent> {
-        let cleared = text.is_empty().then_some(TextEdit::Backspace);
         std::iter::once(TagFormEvent::Focus(field))
             .chain(
-                std::iter::once(TextEdit::SelectAll)
-                    .chain(cleared)
-                    .chain(lib_viper::typed(text))
+                lib_viper::retyped(text)
+                    .into_iter()
                     .map(|edit| TagFormEvent::Input(DialogInput::Text(edit))),
             )
             .collect()

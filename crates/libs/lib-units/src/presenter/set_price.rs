@@ -314,8 +314,8 @@ mod tests {
     fn typed_into(field: SetPriceField, text: &str) -> Vec<SetPriceEvent> {
         std::iter::once(SetPriceEvent::Focus(field))
             .chain(
-                std::iter::once(TextEdit::SelectAll)
-                    .chain(lib_viper::typed(text))
+                lib_viper::retyped(text)
+                    .into_iter()
                     .map(|edit| SetPriceEvent::Input(DialogInput::Text(edit))),
             )
             .collect()

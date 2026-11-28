@@ -692,7 +692,7 @@ mod tests {
 
     /// Types `query` over whatever the query holds, as a person selecting it all and typing does.
     fn type_query(picker: &mut Picker, query: &str) {
-        let edits = std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(query));
+        let edits = lib_viper::retyped(query).into_iter();
         for edit in edits {
             picker.send(LinkPickerEvent::Input(DialogInput::Text(edit)));
         }
