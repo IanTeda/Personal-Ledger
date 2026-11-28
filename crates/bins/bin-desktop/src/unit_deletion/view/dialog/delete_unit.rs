@@ -13,12 +13,12 @@
 //! [`DialogClosed`].
 
 use gpui::{AnyElement, App, div, prelude::*, px};
-use lib_core::UnitId;
 use lib_shell::Hint;
 use lib_unit_deletion::presenter::{
-    DeleteUnitEvent, DeleteUnitPresenter, DeleteUnitViewModel, UsualUnitSelect,
+    DeleteUnitEvent, DeleteUnitField, DeleteUnitPresenter, DeleteUnitViewModel, UsualUnitSelect,
 };
 use lib_units::presenter::NewBaseView;
+use lib_viper::select::SelectEvent;
 use lib_viper::view::SelectList;
 
 use crate::dialog;
@@ -66,14 +66,6 @@ fn select_count(view: &DeleteUnitViewModel) -> usize {
     usize::from(view.unit.new_base.is_some()) + usual_units
 }
 
-/// The event for a new Usual unit on the Institution `named` selects for.
-fn usual_unit_chosen(named: &UsualUnitSelect, unit: Option<UnitId>) -> DeleteUnitEvent {
-    DeleteUnitEvent::UsualUnit {
-        institution: named.institution,
-        unit,
-    }
-}
-
 impl Select<'_> {
     fn label(&self) -> &str {
         match self {
@@ -97,18 +89,11 @@ impl Select<'_> {
         }
     }
 
-    /// The event a click on row `option` of the open list sends.
-    fn choose(&self, option: usize) -> Option<DeleteUnitEvent> {
+    /// The field this select is, for the events a click on it sends.
+    fn field(&self) -> DeleteUnitField {
         match self {
-            Self::NewBase(new_base) => new_base
-                .select
-                .options
-                .get(option)
-                .map(|choice| DeleteUnitEvent::NewBase(choice.value)),
-            Self::UsualUnit(_, named) => {
-                let unit = named.select.options.get(option)?.value;
-                Some(usual_unit_chosen(named, unit))
-            }
+            Self::NewBase(_) => DeleteUnitField::NewBase,
+            Self::UsualUnit(_, named) => DeleteUnitField::UsualUnit(named.institution),
         }
     }
 }
@@ -257,13 +242,10 @@ fn render(
         let Some(select) = select(view, index) else {
             continue;
         };
-        let on_field_click = actions.send(DeleteUnitEvent::ToggleSelect(index));
-        // The event each row of the open list sends, read off the view as it is drawn.
-        let choices: Vec<Option<DeleteUnitEvent>> = (0..select.options().len())
-            .map(|row| select.choose(row))
-            .collect();
-        let on_option_click =
-            actions.option(move |row| choices.get(row).cloned().flatten().into_iter().collect());
+        let field_id = select.field();
+        let on_field_click = actions.send(DeleteUnitEvent::Select(field_id, SelectEvent::Toggle));
+        let on_option_click = actions
+            .option(move |row| vec![DeleteUnitEvent::Select(field_id, SelectEvent::Choose(row))]);
         let focused = ring && index == view.focus;
         let options = select.options();
         let list = if index == view.focus {
@@ -292,7 +274,9 @@ fn render(
         }
         let field = select_field::render(
             SelectFieldProps {
-                on_dismiss: None,
+                on_dismiss: Some(
+                    actions.send(DeleteUnitEvent::Select(field_id, SelectEvent::Dismiss)),
+                ),
                 id: id.into(),
                 label: select.label().to_string().into(),
                 options: &options,

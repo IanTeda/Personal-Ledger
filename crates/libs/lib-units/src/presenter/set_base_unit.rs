@@ -3,7 +3,8 @@
 use lib_core::UnitId;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView};
+use lib_viper::select::{OpenList, Select, SelectEvent};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView};
 
 use super::{UnitChange, UnitsOutcome};
 use crate::interactor::SetBaseUnit;
@@ -16,12 +17,10 @@ pub enum SetBaseUnitEvent {
     /// else confirms, and `submit` only confirms; `Space` and the arrows open and step the select;
     /// typing and the field keys go nowhere.
     Input(DialogInput),
-    /// The Unit picked, closing the list.
+    /// The Unit picked, closing the list: the TUI's step, a wrapper over `Select::choose_value`.
     Choose(UnitId),
-    /// A click on the select's field: opens or closes its list.
-    ToggleList,
-    /// Closes the open list without picking: the Desktop host's `back`.
-    CloseList,
+    /// A click on the select: its field, a row of its list, or away from it.
+    Select(SelectEvent),
     Confirm,
     Cancel,
 }
@@ -40,9 +39,7 @@ pub struct SetBaseUnitViewModel {
 pub struct SetBaseUnitPresenter {
     ports: SharedPorts,
     keys: DialogKeys,
-    options: Vec<Choice<UnitId>>,
-    chosen: Option<UnitId>,
-    list: SelectList,
+    base: Select<UnitId>,
     refusal: Option<String>,
 }
 
@@ -67,9 +64,7 @@ impl SetBaseUnitPresenter {
         Self {
             ports,
             keys,
-            options,
-            chosen,
-            list: SelectList::default(),
+            base: Select::new(options, chosen),
             refusal: None,
         }
     }
@@ -84,12 +79,10 @@ impl Presenter for SetBaseUnitPresenter {
         match event {
             SetBaseUnitEvent::Input(input) => self.input(input, router),
             SetBaseUnitEvent::Choose(id) => {
-                self.list.close();
-                self.choose(id);
+                self.base.choose_value(&id);
             }
-            SetBaseUnitEvent::ToggleList => self.list.toggle(&self.options, self.chosen.as_ref()),
-            SetBaseUnitEvent::CloseList => {
-                self.list.close();
+            SetBaseUnitEvent::Select(event) => {
+                self.base.event(event);
             }
             SetBaseUnitEvent::Confirm => self.save(router),
             SetBaseUnitEvent::Cancel => router.close(None),
@@ -101,18 +94,13 @@ impl Presenter for SetBaseUnitPresenter {
             frame: DialogFrame {
                 title: msg::units_set_base_title(),
                 submit: msg::units_set_base_submit(),
-                can_confirm: self.chosen.is_some(),
+                can_confirm: self.base.chosen().is_some(),
                 destructive: false,
                 hints: vec![super::choose_hint(), super::cancel_hint()],
             },
             hints: super::dialog_legend(&self.keys, &[super::choose_hint(), super::cancel_hint()]),
-            base: SelectView {
-                label: msg::units_set_base_label(),
-                options: self.options.clone(),
-                chosen: self.chosen,
-                focused: true,
-            },
-            list: self.list,
+            base: self.base.view(msg::units_set_base_label(), true),
+            list: self.base.list(),
             refusal: self.refusal.clone(),
         }
     }
@@ -134,16 +122,15 @@ impl DialogPresenter for SetBaseUnitPresenter {
     }
 
     fn can_confirm(&self) -> bool {
-        self.chosen.is_some()
+        self.base.chosen().is_some()
     }
 
-    /// Closes the open select's list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = self.list.is_open();
-        if open {
-            self.list.close();
-        }
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.base]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.base]
     }
 }
 
@@ -152,25 +139,15 @@ impl SetBaseUnitPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<UnitsOutcome>) {
         match input {
             DialogInput::Submit => self.save(router),
-            DialogInput::Select if !self.list.is_open() => self.save(router),
+            DialogInput::Select if !self.base.is_open() => self.save(router),
             _ => {
-                if let SelectMove::Chose(id) =
-                    self.list.input(input, &self.options, self.chosen.as_ref())
-                {
-                    self.choose(id);
-                }
+                self.base.input(input);
             }
         }
     }
 
-    fn choose(&mut self, id: UnitId) {
-        if self.options.iter().any(|choice| choice.value == id) {
-            self.chosen = Some(id);
-        }
-    }
-
     fn save(&mut self, router: &mut dyn DialogRouter<UnitsOutcome>) {
-        let Some(id) = self.chosen else {
+        let Some(id) = self.base.chosen().copied() else {
             return;
         };
         // Read before the write: a gone Unit is refused, so a set base always has its code.
@@ -318,16 +295,17 @@ mod tests {
     fn a_click_toggles_the_list_and_back_closes_it_without_picking() {
         let (_, shared) = sample();
         let mut dialog = SetBaseUnitPresenter::new(shared, DialogKeys::default());
-        send(&mut dialog, vec![SetBaseUnitEvent::ToggleList]);
+        send(
+            &mut dialog,
+            vec![SetBaseUnitEvent::Select(SelectEvent::Toggle)],
+        );
         assert!(dialog.view_model().list.is_open());
 
         send(
             &mut dialog,
-            vec![
-                SetBaseUnitEvent::Input(DialogInput::SelectNext),
-                SetBaseUnitEvent::CloseList,
-            ],
+            vec![SetBaseUnitEvent::Input(DialogInput::SelectNext)],
         );
+        assert!(dialog.close_open_select());
         let view = dialog.view_model();
         assert!(!view.list.is_open());
         assert_eq!(view.base.chosen, Some(UnitId::SEED_AUD));

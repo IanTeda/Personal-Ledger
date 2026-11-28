@@ -5,6 +5,7 @@
 use gpui::{AnyElement, App, div, prelude::*};
 use lib_shell::Hint;
 use lib_units::presenter::{SetBaseUnitEvent, SetBaseUnitPresenter, SetBaseUnitViewModel};
+use lib_viper::select::SelectEvent;
 
 use super::{drawn, refusal};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
@@ -50,15 +51,9 @@ fn render(
     cx: &App,
 ) -> AnyElement {
     let options = super::labels(&view.base);
-    let ids: Vec<_> = view
-        .base
-        .options
-        .iter()
-        .map(|choice| choice.value)
-        .collect();
     let mut fields = vec![select_field::render(
         SelectFieldProps {
-            on_dismiss: None,
+            on_dismiss: Some(actions.send(SetBaseUnitEvent::Select(SelectEvent::Dismiss))),
             id: "set-base-unit-select".into(),
             label: view.base.label.clone().into(),
             options: &options,
@@ -66,13 +61,9 @@ fn render(
             focused: view.base.focused,
             accent: false,
             read_only: None,
-            on_field_click: actions.send(SetBaseUnitEvent::ToggleList),
-            on_option_click: actions.option(move |row| {
-                ids.get(row)
-                    .map(|id| SetBaseUnitEvent::Choose(*id))
-                    .into_iter()
-                    .collect()
-            }),
+            on_field_click: actions.send(SetBaseUnitEvent::Select(SelectEvent::Toggle)),
+            on_option_click: actions
+                .option(|row| vec![SetBaseUnitEvent::Select(SelectEvent::Choose(row))]),
         },
         cx,
     )];

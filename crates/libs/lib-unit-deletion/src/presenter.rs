@@ -28,7 +28,8 @@ use lib_units::{SharedPorts, UnitUse};
 use lib_viper::TypedBack;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::view::{Choice, Hint, SelectList, SelectMove, SelectView, TextFieldView, count};
+use lib_viper::select::{OpenList, Select, SelectEvent};
+use lib_viper::view::{Choice, Hint, SelectList, TextFieldView, count};
 
 use crate::error::Error;
 use crate::interactor::{DeleteUnit, Replacement};
@@ -42,20 +43,22 @@ pub enum DeleteUnitEvent {
     /// focused select; `select` commits an open list, else confirms, and `submit` only confirms;
     /// typing goes to the typed-back code.
     Input(DialogInput),
-    /// The New base unit picked, closing the list.
+    /// The New base unit picked, closing the list: the TUI's step, a wrapper over
+    /// `Select::choose_value`.
     NewBase(UnitId),
-    /// A click on the select at `index` (see [`DeleteUnitViewModel::focus`]): focuses it, and
-    /// opens or closes its list.
-    ToggleSelect(usize),
-    /// Closes the open list without picking: the Desktop host's `back`.
-    CloseList,
-    /// The Usual unit `institution` takes instead, `None` to leave it with none, closing the list.
-    UsualUnit {
-        institution: InstitutionId,
-        unit: Option<UnitId>,
-    },
+    /// A click on a select: its field (which also focuses it), a row of its list, or away from it.
+    Select(DeleteUnitField, SelectEvent),
     Confirm,
     Cancel,
+}
+
+/// A select the Dialog draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteUnitField {
+    /// The Unit that takes over as base, when the Unit is the base.
+    NewBase,
+    /// The Usual unit the Institution takes instead.
+    UsualUnit(InstitutionId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,7 +89,7 @@ pub struct UsualUnitsView {
 pub struct UsualUnitSelect {
     pub institution: InstitutionId,
     /// Labelled with the Institution's name; the `None` choice leaves it with no Usual unit.
-    pub select: SelectView<Option<UnitId>>,
+    pub select: lib_viper::view::SelectView<Option<UnitId>>,
 }
 
 pub struct DeleteUnitPresenter {
@@ -109,13 +112,9 @@ struct Deleting {
     confirm: TypedBack,
     /// The active Units that could take over as base, labelled; empty unless the Unit was the base
     /// when the Dialog opened.
-    candidates: Vec<Choice<UnitId>>,
-    new_base: Option<UnitId>,
+    candidates: Select<UnitId>,
     named: Vec<Named>,
-    /// What each Institution's select offers: None, then every other active Unit.
-    options: Vec<Choice<Option<UnitId>>>,
     focus: usize,
-    list: SelectList,
     refusal: Option<String>,
 }
 
@@ -123,7 +122,8 @@ struct Deleting {
 struct Named {
     id: InstitutionId,
     name: String,
-    usual_unit: Option<UnitId>,
+    /// What it offers: None, then every other active Unit; None is chosen to start.
+    usual_unit: Select<Option<UnitId>>,
 }
 
 impl DeleteUnitPresenter {
@@ -162,7 +162,7 @@ impl DeleteUnitPresenter {
         } else {
             Vec::new()
         };
-        let options = std::iter::once(Choice {
+        let options: Vec<Choice<Option<UnitId>>> = std::iter::once(Choice {
             value: None,
             label: msg::unit_deletion_usual_unit_none(),
         })
@@ -176,9 +176,10 @@ impl DeleteUnitPresenter {
             .map(|institution| Named {
                 id: institution.id,
                 name: institution.name,
-                usual_unit: None,
+                usual_unit: Select::new(options.clone(), Some(None)),
             })
             .collect();
+        let new_base = candidates.first().map(|choice| choice.value);
         Some(Self {
             mode: Mode::Delete(Deleting {
                 ports,
@@ -187,12 +188,9 @@ impl DeleteUnitPresenter {
                 id,
                 confirm: TypedBack::new(code.clone()).transforming(str::to_uppercase),
                 code,
-                new_base: candidates.first().map(|choice| choice.value),
-                candidates,
+                candidates: Select::new(candidates, new_base),
                 named,
-                options,
                 focus: 0,
-                list: SelectList::default(),
                 refusal: None,
             }),
         })
@@ -213,10 +211,7 @@ impl Presenter for DeleteUnitPresenter {
                         UnitsDeleteEvent::Confirm
                     }
                     DeleteUnitEvent::NewBase(id) => UnitsDeleteEvent::NewBase(id),
-                    DeleteUnitEvent::Input(_)
-                    | DeleteUnitEvent::ToggleSelect(_)
-                    | DeleteUnitEvent::CloseList
-                    | DeleteUnitEvent::UsualUnit { .. } => return,
+                    DeleteUnitEvent::Input(_) | DeleteUnitEvent::Select(..) => return,
                     DeleteUnitEvent::Confirm => UnitsDeleteEvent::Confirm,
                     DeleteUnitEvent::Cancel => UnitsDeleteEvent::Cancel,
                 };
@@ -281,20 +276,20 @@ impl DialogPresenter for DeleteUnitPresenter {
         }
     }
 
-    /// Closes the open select's list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = match &self.mode {
-            Mode::Delete(dialog) => dialog.list.is_open(),
-            Mode::Deactivate(_) => false,
-        };
-        if open && let Mode::Delete(dialog) = &mut self.mode {
-            dialog.list.close();
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        match &mut self.mode {
+            Mode::Delete(dialog) => dialog.selects(),
+            Mode::Deactivate(_) => Vec::new(),
         }
-        open
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        match &self.mode {
+            Mode::Delete(dialog) => dialog.selects_ref(),
+            Mode::Deactivate(_) => Vec::new(),
+        }
     }
 }
-
-impl DeleteUnitPresenter {}
 
 impl Deleting {
     /// Returns `lib-units`' Dialog to carry on in when the Unit came into use under this one.
@@ -306,23 +301,9 @@ impl Deleting {
         match event {
             DeleteUnitEvent::Input(input) => return self.input(input, router),
             DeleteUnitEvent::NewBase(id) => {
-                self.list.close();
-                if self.candidates.iter().any(|choice| choice.value == id) {
-                    self.new_base = Some(id);
-                }
+                self.candidates.choose_value(&id);
             }
-            DeleteUnitEvent::ToggleSelect(index) => self.toggle(index),
-            DeleteUnitEvent::CloseList => {
-                self.list.close();
-            }
-            DeleteUnitEvent::UsualUnit { institution, unit } => {
-                self.list.close();
-                let offered = self.options.iter().any(|choice| choice.value == unit);
-                let named = self.named.iter_mut().find(|named| named.id == institution);
-                if let (true, Some(named)) = (offered, named) {
-                    named.usual_unit = unit;
-                }
-            }
+            DeleteUnitEvent::Select(field, event) => self.select_event(field, event),
             DeleteUnitEvent::Confirm => return self.delete(router),
             DeleteUnitEvent::Cancel => router.close(None),
         }
@@ -339,7 +320,7 @@ impl Deleting {
             DialogInput::NextField | DialogInput::PreviousField => {
                 if count > 0 {
                     // Leaving a select closes its list, as a click elsewhere would.
-                    self.list.close();
+                    self.close_lists();
                     self.focus = if input == DialogInput::NextField {
                         (self.focus + 1) % count
                     } else {
@@ -348,7 +329,7 @@ impl Deleting {
                 }
             }
             DialogInput::Submit => return self.delete(router),
-            DialogInput::Select if !self.list.is_open() => return self.delete(router),
+            DialogInput::Select if !self.list().is_open() => return self.delete(router),
             DialogInput::Select | DialogInput::SelectNext | DialogInput::SelectPrevious => {
                 self.select_input(input);
             }
@@ -363,57 +344,95 @@ impl Deleting {
     /// How many selects the Dialog draws: the New base unit when it shows, then one per
     /// Institution.
     fn select_count(&self) -> usize {
-        usize::from(!self.candidates.is_empty()) + self.named.len()
+        usize::from(!self.candidates.options().is_empty()) + self.named.len()
     }
 
     /// The Institution whose Usual unit the select at `index` picks; `None` for the New base unit
     /// or past the last select.
     fn named_at(&self, index: usize) -> Option<usize> {
-        let first = usize::from(!self.candidates.is_empty());
+        let first = usize::from(!self.candidates.options().is_empty());
         let n = index.checked_sub(first)?;
         (n < self.named.len()).then_some(n)
     }
 
-    /// `input` on the focused select's list, a pick taken as the select's own event would be.
+    /// The selects, the New base unit first when it shows, then one per Institution.
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        let new_base = (!self.candidates.options().is_empty())
+            .then_some(&mut self.candidates as &mut dyn OpenList);
+        new_base
+            .into_iter()
+            .chain(
+                self.named
+                    .iter_mut()
+                    .map(|named| &mut named.usual_unit as &mut dyn OpenList),
+            )
+            .collect()
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        let new_base =
+            (!self.candidates.options().is_empty()).then_some(&self.candidates as &dyn OpenList);
+        new_base
+            .into_iter()
+            .chain(
+                self.named
+                    .iter()
+                    .map(|named| &named.usual_unit as &dyn OpenList),
+            )
+            .collect()
+    }
+
+    fn close_lists(&mut self) {
+        for select in self.selects() {
+            select.close();
+        }
+    }
+
+    /// The focused select's list: open, and its highlight.
+    fn list(&self) -> SelectList {
+        match self.named_at(self.focus) {
+            Some(n) => self.named[n].usual_unit.list(),
+            None if self.focus == 0 && !self.candidates.options().is_empty() => {
+                self.candidates.list()
+            }
+            None => SelectList::default(),
+        }
+    }
+
+    /// `input` on the focused select, whose pick it reads from the select itself.
     fn select_input(&mut self, input: DialogInput) {
         match self.named_at(self.focus) {
             Some(n) => {
-                let named = &mut self.named[n];
-                if let SelectMove::Chose(unit) =
-                    self.list
-                        .input(input, &self.options, Some(&named.usual_unit))
-                {
-                    named.usual_unit = unit;
-                }
+                self.named[n].usual_unit.input(input);
             }
-            None if self.focus == 0 && !self.candidates.is_empty() => {
-                if let SelectMove::Chose(id) =
-                    self.list
-                        .input(input, &self.candidates, self.new_base.as_ref())
-                {
-                    self.new_base = Some(id);
-                }
+            None if self.focus == 0 && !self.candidates.options().is_empty() => {
+                self.candidates.input(input);
             }
             None => {}
         }
     }
 
-    /// A click on the select at `index`: it takes the arrow keys, and its list opens or closes.
-    fn toggle(&mut self, index: usize) {
-        if index >= self.select_count() {
-            return;
-        }
-        if index != self.focus {
-            self.list.close();
+    /// A click on `field`'s select: its field takes the arrow keys.
+    fn select_event(&mut self, field: DeleteUnitField, event: SelectEvent) {
+        let offset = usize::from(!self.candidates.options().is_empty());
+        let index = match field {
+            DeleteUnitField::NewBase if offset == 1 => 0,
+            DeleteUnitField::NewBase => return,
+            DeleteUnitField::UsualUnit(id) => {
+                let Some(n) = self.named.iter().position(|named| named.id == id) else {
+                    return;
+                };
+                offset + n
+            }
+        };
+        if event == SelectEvent::Toggle && index != self.focus {
+            self.close_lists();
             self.focus = index;
         }
         match self.named_at(index) {
-            Some(n) => {
-                let chosen = self.named[n].usual_unit;
-                self.list.toggle(&self.options, Some(&chosen));
-            }
-            None => self.list.toggle(&self.candidates, self.new_base.as_ref()),
-        }
+            Some(n) => self.named[n].usual_unit.event(event),
+            None => self.candidates.event(event),
+        };
     }
 
     fn view_model(&self) -> DeleteUnitViewModel {
@@ -421,8 +440,8 @@ impl Deleting {
         let unit = UnitsDeleteViewModel::deleting(
             code,
             &self.confirm,
-            &self.candidates,
-            self.new_base,
+            self.candidates.options(),
+            self.candidates.chosen().copied(),
             self.refusal.clone(),
         );
         let usual_units = (!self.named.is_empty()).then(|| UsualUnitsView {
@@ -432,12 +451,7 @@ impl Deleting {
                 .iter()
                 .map(|named| UsualUnitSelect {
                     institution: named.id,
-                    select: SelectView {
-                        label: named.name.clone(),
-                        options: self.options.clone(),
-                        chosen: Some(named.usual_unit),
-                        focused: false,
-                    },
+                    select: named.usual_unit.view(named.name.clone(), false),
                 })
                 .collect(),
         });
@@ -446,7 +460,7 @@ impl Deleting {
             unit,
             usual_units,
             focus: self.focus,
-            list: self.list,
+            list: self.list(),
         }
     }
 
@@ -463,14 +477,14 @@ impl Deleting {
         let usage = self.ports.borrow().usage().unit_usage(self.id);
         let deleted = DeleteUnit {
             id: self.id,
-            new_base: self.new_base,
+            new_base: self.candidates.chosen().copied(),
             replacements: self
                 .named
                 .iter()
                 .filter_map(|named| {
                     Some(Replacement {
                         institution: named.id,
-                        unit: named.usual_unit?,
+                        unit: (*named.usual_unit.chosen()?)?,
                     })
                 })
                 .collect(),
@@ -507,6 +521,7 @@ mod tests {
     use lib_units::fake::{InMemoryPorts, RecordingRouter, RouterCall};
 
     use lib_viper::text_field::TextEdit;
+    use lib_viper::view::SelectView;
 
     use super::*;
     use crate::fake::InMemoryUnitDeletion;
@@ -573,6 +588,31 @@ mod tests {
                 .and_then(|institution| institution.usual_unit)
         }
 
+        /// Picks `unit` from `institution`'s list by its row, as a click on it would.
+        fn use_unit(&mut self, institution: InstitutionId, unit: UnitId) {
+            let row = self
+                .view()
+                .usual_units
+                .and_then(|usual_units| {
+                    usual_units
+                        .selects
+                        .into_iter()
+                        .find(|named| named.institution == institution)
+                })
+                .and_then(|named| {
+                    named
+                        .select
+                        .options
+                        .iter()
+                        .position(|choice| choice.value == Some(unit))
+                })
+                .expect("an offered unit");
+            self.send(DeleteUnitEvent::Select(
+                DeleteUnitField::UsualUnit(institution),
+                SelectEvent::Choose(row),
+            ));
+        }
+
         fn closed_deleting(&self, code: &str) {
             assert_eq!(
                 self.router.calls,
@@ -637,10 +677,7 @@ mod tests {
     fn confirming_a_named_unit_reassigns_the_chosen_and_leaves_the_rest_on_none() {
         let mut dialog = Dialog::open(BTC);
 
-        dialog.send(DeleteUnitEvent::UsualUnit {
-            institution: COINSPOT,
-            unit: Some(VAS),
-        });
+        dialog.use_unit(COINSPOT, VAS);
         dialog.confirm("BTC");
 
         dialog.closed_deleting("BTC");
@@ -650,17 +687,17 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_not_offered_or_an_institution_not_listed_is_ignored() {
+    fn a_row_not_offered_or_an_institution_not_listed_is_ignored() {
         let mut dialog = Dialog::open(BTC);
 
-        dialog.send(DeleteUnitEvent::UsualUnit {
-            institution: COINSPOT,
-            unit: Some(BTC),
-        });
-        dialog.send(DeleteUnitEvent::UsualUnit {
-            institution: WESTPAC,
-            unit: Some(VAS),
-        });
+        dialog.send(DeleteUnitEvent::Select(
+            DeleteUnitField::UsualUnit(COINSPOT),
+            SelectEvent::Choose(99),
+        ));
+        dialog.send(DeleteUnitEvent::Select(
+            DeleteUnitField::UsualUnit(WESTPAC),
+            SelectEvent::Choose(1),
+        ));
 
         let usual_units = dialog.view().usual_units.expect("BTC is named");
         assert!(
@@ -708,10 +745,7 @@ mod tests {
         assert_eq!(usual_units.selects[0].institution, WESTPAC);
 
         dialog.send(DeleteUnitEvent::NewBase(VAS));
-        dialog.send(DeleteUnitEvent::UsualUnit {
-            institution: WESTPAC,
-            unit: Some(BTC),
-        });
+        dialog.use_unit(WESTPAC, BTC);
         dialog.confirm("AUD");
 
         dialog.closed_deleting("AUD");
@@ -777,10 +811,7 @@ mod tests {
     #[test]
     fn a_refusal_is_worded_and_cancel_closes_having_written_nothing() {
         let mut dialog = Dialog::open(BTC);
-        dialog.send(DeleteUnitEvent::UsualUnit {
-            institution: KRAKEN,
-            unit: Some(VAS),
-        });
+        dialog.use_unit(KRAKEN, VAS);
         dialog.deletion.borrow_mut().units.units[2].is_active = false;
         let before = dialog.deletion.borrow().clone();
 
@@ -943,7 +974,10 @@ mod tests {
     fn a_click_opens_a_select_whose_list_select_commits_rather_than_confirming() {
         let mut dialog = Dialog::open(BTC);
         dialog.type_code("BTC");
-        dialog.send(DeleteUnitEvent::ToggleSelect(1));
+        dialog.send(DeleteUnitEvent::Select(
+            DeleteUnitField::UsualUnit(KRAKEN),
+            SelectEvent::Toggle,
+        ));
         let view = dialog.view();
         assert_eq!(view.focus, 1);
         assert!(view.list.is_open());
@@ -962,7 +996,10 @@ mod tests {
     #[test]
     fn tab_and_back_close_an_open_list_without_picking() {
         let mut dialog = Dialog::open(BTC);
-        dialog.send(DeleteUnitEvent::ToggleSelect(0));
+        dialog.send(DeleteUnitEvent::Select(
+            DeleteUnitField::UsualUnit(COINSPOT),
+            SelectEvent::Toggle,
+        ));
         input(
             &mut dialog,
             &[DialogInput::SelectNext, DialogInput::NextField],
@@ -971,8 +1008,11 @@ mod tests {
         assert!(!view.list.is_open());
         assert_eq!(chosen(&view), [None, None]);
 
-        dialog.send(DeleteUnitEvent::ToggleSelect(1));
-        dialog.send(DeleteUnitEvent::CloseList);
+        dialog.send(DeleteUnitEvent::Select(
+            DeleteUnitField::UsualUnit(KRAKEN),
+            SelectEvent::Toggle,
+        ));
+        assert!(dialog.presenter.close_open_select());
         assert!(!dialog.view().list.is_open());
     }
 
