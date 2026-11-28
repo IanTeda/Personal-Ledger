@@ -25,10 +25,9 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextField, decimal_amount};
-use lib_viper::view::{
-    Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView, count,
-};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView, count};
 
 use super::{save_refusal_text, type_in_use_text};
 use crate::interactor::{AddCategory, BudgetChange, EditCategory};
@@ -57,15 +56,15 @@ impl CategoryField {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CategoryFormEvent {
-    /// The parent picked, closing its list. One that is not offered is ignored.
+    /// The parent set directly, closing its list: the TUI's step of a closed select, until it moves
+    /// onto `Input` in its redesign (#805). One that is not offered is ignored.
     Parent(Option<CategoryId>),
     /// A click on the type's segmented control, closing the parent's list.
     Type(CategoryTypes),
-    /// A click on the Parent category's field: focuses it and opens or closes its list.
-    ToggleParents,
-    /// Closes the Parent category's open list without picking: the host's `back`.
-    CloseParents,
-    /// A click on a field, which closes an open list.
+    /// A click on the Parent category: on its field, which focuses it and opens or closes its
+    /// list, on a row of its open list, or outside that list. A fixed Category's has no list.
+    Select(CategoryField, SelectEvent),
+    /// A click on a field, which commits an open list's highlight.
     Focus(CategoryField),
     /// A Dialog command or typed key, which the Presenter reads for the focused field.
     Input(DialogInput),
@@ -144,18 +143,17 @@ pub struct CategoryFormPresenter {
     ports: SharedSavePorts,
     keys: DialogKeys,
     editing: Option<Editing>,
-    parents: Vec<Choice<Option<CategoryId>>>,
     /// Where each offered parent is budgeted, read when the Dialog opened.
     stops: BTreeMap<CategoryId, ParentStop>,
     /// What each offered parent holds that a first child would take, read when the Dialog opened.
     holdings: BTreeMap<CategoryId, Holdings>,
     name: TextField,
-    parent: Option<CategoryId>,
+    /// Over the parents offered when the Dialog opens.
+    parent: Select<Option<CategoryId>>,
     category_type: CategoryTypes,
     budget: TextField,
     lock: Option<BudgetLock>,
     focused: CategoryField,
-    parent_list: SelectList,
     refusal: Option<String>,
 }
 
@@ -197,14 +195,12 @@ impl CategoryFormPresenter {
             ports: ports.clone(),
             keys,
             editing: None,
-            parents,
             name: TextField::single_line(""),
-            parent,
+            parent: Select::new(parents, Some(parent)),
             category_type,
             budget: budget_field(""),
             lock,
             focused: CategoryField::Name,
-            parent_list: SelectList::default(),
             refusal: None,
         }
     }
@@ -246,7 +242,6 @@ impl CategoryFormPresenter {
         Some(Self {
             stops,
             holdings,
-            parents,
             ports: ports.clone(),
             keys,
             editing: Some(Editing {
@@ -264,7 +259,7 @@ impl CategoryFormPresenter {
             }),
             categories,
             name: TextField::single_line(category.name),
-            parent: category.parent,
+            parent: Select::new(parents, Some(category.parent)),
             category_type: category.category_type,
             budget: budget_field(
                 monthly
@@ -274,7 +269,6 @@ impl CategoryFormPresenter {
             ),
             lock,
             focused: CategoryField::Name,
-            parent_list: SelectList::default(),
             refusal: None,
         })
     }
@@ -290,26 +284,26 @@ impl Presenter for CategoryFormPresenter {
             CategoryFormEvent::Input(input) => self.input(input, router),
             CategoryFormEvent::Confirm => self.save(router),
             CategoryFormEvent::Parent(id) => {
-                self.parent_list.close();
-                self.pick_parent(id);
-            }
-            CategoryFormEvent::Type(category_type) => {
-                self.parent_list.close();
-                self.pick_type(category_type);
-            }
-            CategoryFormEvent::ToggleParents => {
-                self.focused = CategoryField::Parent;
                 if !self.fixed() {
-                    self.parent_list.toggle(&self.parents, Some(&self.parent));
+                    let outcome = self.parent.choose_value(&id);
+                    self.parent_changed(outcome);
                 }
             }
-            CategoryFormEvent::CloseParents => {
-                self.parent_list.close();
+            CategoryFormEvent::Type(category_type) => {
+                self.parent.close();
+                self.pick_type(category_type);
             }
-            CategoryFormEvent::Focus(field) => {
-                self.parent_list.close();
-                self.focused = field;
+            CategoryFormEvent::Select(CategoryField::Parent, event) => {
+                if event == SelectEvent::Toggle {
+                    self.focus(CategoryField::Parent);
+                }
+                if !self.fixed() {
+                    let outcome = self.parent.event(event);
+                    self.parent_changed(outcome);
+                }
             }
+            CategoryFormEvent::Select(..) => {}
+            CategoryFormEvent::Focus(field) => self.focus(field),
             CategoryFormEvent::Cancel => router.close(None),
         }
     }
@@ -338,13 +332,12 @@ impl DialogPresenter for CategoryFormPresenter {
         !self.name.text().trim().is_empty() && !self.name_taken()
     }
 
-    /// Closes the Parent category's open list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = self.parent_list.is_open();
-        if open {
-            self.parent_list.close();
-        }
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.parent]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.parent]
     }
 
     /// The focused field, when it is a text field that takes typing: a fixed Category's name and
@@ -388,10 +381,7 @@ impl CategoryFormPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<CategoriesOutcome>) {
         match (input.clone(), self.focused) {
             (DialogInput::NextField | DialogInput::PreviousField, _) => {
-                // Leaving the select commits an open list's highlight, as a click on it would.
-                if let Some(id) = self.parent_list.commit(&self.parents) {
-                    self.pick_parent(id);
-                }
+                self.leave_focused();
                 let order = CategoryField::ORDER;
                 let at = order.iter().position(|f| *f == self.focused).unwrap_or(0);
                 let next = if input == DialogInput::PreviousField {
@@ -405,12 +395,8 @@ impl CategoryFormPresenter {
             (_, CategoryField::Parent) if self.fixed() => {}
             (_, CategoryField::Parent) => {
                 // A select swallows typing, so it never reaches the Shell.
-                if let SelectMove::Chose(id) =
-                    self.parent_list
-                        .input(input, &self.parents, Some(&self.parent))
-                {
-                    self.pick_parent(id);
-                }
+                let outcome = self.parent.input(input);
+                self.parent_changed(outcome);
             }
             (DialogInput::Select, _) => self.save(router),
             (DialogInput::SelectNext | DialogInput::SelectPrevious, CategoryField::Type) => {
@@ -439,13 +425,33 @@ impl CategoryFormPresenter {
         }
     }
 
-    /// Sets the parent, and with it the type, ignoring a parent that is not offered.
-    fn pick_parent(&mut self, id: Option<CategoryId>) {
-        if !self.fixed() && self.parents.iter().any(|choice| choice.value == id) {
-            self.parent = id;
-            if let Some(parent) = id.and_then(|id| self.category(id)) {
-                self.category_type = parent.category_type;
-            }
+    /// The parent chosen, `None` at top level.
+    fn parent(&self) -> Option<CategoryId> {
+        self.parent.chosen().copied().flatten()
+    }
+
+    /// A new parent brings its type with it.
+    fn parent_changed(&mut self, outcome: SelectOutcome) {
+        if outcome != SelectOutcome::Changed {
+            return;
+        }
+        if let Some(parent) = self.parent().and_then(|id| self.category(id)) {
+            self.category_type = parent.category_type;
+        }
+    }
+
+    /// Focus moves to `field`, committing the select losing it.
+    fn focus(&mut self, field: CategoryField) {
+        if field != self.focused {
+            self.leave_focused();
+        }
+        self.focused = field;
+    }
+
+    fn leave_focused(&mut self) {
+        if self.focused == CategoryField::Parent && !self.fixed() {
+            let outcome = self.parent.leave();
+            self.parent_changed(outcome);
         }
     }
 
@@ -471,14 +477,14 @@ impl CategoryFormPresenter {
                 Some(editing) => EditCategory {
                     id: editing.id,
                     name,
-                    parent_id: self.parent,
+                    parent_id: self.parent(),
                     category_type: Some(self.category_type.clone()),
                     monthly,
                 }
                 .run(&mut *categories, budget),
                 None => AddCategory {
                     name,
-                    parent_id: self.parent,
+                    parent_id: self.parent(),
                     category_type: self.category_type.clone(),
                     monthly,
                 }
@@ -518,13 +524,11 @@ impl CategoryFormPresenter {
             },
             name: self.name_view(),
             name_error: self.name_taken().then(msg::categories_name_taken),
-            parent: SelectView {
-                label: msg::categories_field_parent(),
-                options: self.parents.clone(),
-                chosen: Some(self.parent),
-                focused: self.focused == CategoryField::Parent,
-            },
-            parent_list: self.parent_list,
+            parent: self.parent.view(
+                msg::categories_field_parent(),
+                self.focused == CategoryField::Parent,
+            ),
+            parent_list: self.parent.list(),
             category_type: SelectView {
                 label: lib_locale::msg::column_type(),
                 options: [CategoryTypes::Expense, CategoryTypes::Income]
@@ -571,7 +575,7 @@ impl CategoryFormPresenter {
     /// A child's type is its parent's, and on Edit only a Category already at top level changes
     /// type.
     fn type_locked(&self) -> bool {
-        self.parent.is_some()
+        self.parent().is_some()
             || self.fixed()
             || self
                 .editing
@@ -590,7 +594,7 @@ impl CategoryFormPresenter {
         let own = self.editing.as_ref().map(|editing| editing.id);
         !name.is_empty()
             && self.categories.borrow().categories().iter().any(|c| {
-                Some(c.id) != own && c.parent == self.parent && c.name.eq_ignore_ascii_case(name)
+                Some(c.id) != own && c.parent == self.parent() && c.name.eq_ignore_ascii_case(name)
             })
     }
 
@@ -629,7 +633,7 @@ impl CategoryFormPresenter {
 
     /// Where the chosen parent is budgeted, when this save would give it its first child.
     fn parent_stop(&self) -> Option<(Category, ParentStop)> {
-        let parent = self.category(self.parent?)?;
+        let parent = self.category(self.parent()?)?;
         let rows = self.categories.borrow().categories();
         let stop = *self.stops.get(&parent.id)?;
         is_leaf(&rows, parent.id).then_some((parent, stop))
@@ -637,7 +641,7 @@ impl CategoryFormPresenter {
 
     /// What the chosen parent hands to this Category, when the save would give it its first child.
     fn handover_notice(&self) -> Option<String> {
-        let parent = self.category(self.parent?)?;
+        let parent = self.category(self.parent()?)?;
         let rows = self.categories.borrow().categories();
         let held = *self.holdings.get(&parent.id)?;
         if !is_leaf(&rows, parent.id) {
@@ -695,9 +699,12 @@ impl CategoryFormPresenter {
             (Some(notice), None) | (None, Some(notice)) => return notice,
             (None, None) => {}
         }
-        let nested = self.parent.and_then(|id| self.category(id)).map(|parent| {
-            msg::categories_notice_nested(&parent.name, &type_label(&parent.category_type))
-        });
+        let nested = self
+            .parent()
+            .and_then(|id| self.category(id))
+            .map(|parent| {
+                msg::categories_notice_nested(&parent.name, &type_label(&parent.category_type))
+            });
         match &self.editing {
             Some(editing) if editing.fixed => msg::categories_edit_uncategorised_notice(),
             Some(editing) if editing.splits > 0 => {
@@ -1141,15 +1148,27 @@ mod tests {
         let mut form =
             CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
 
-        send(&mut form, events![CategoryFormEvent::ToggleParents]);
+        send(
+            &mut form,
+            events![CategoryFormEvent::Select(
+                CategoryField::Parent,
+                SelectEvent::Toggle
+            )],
+        );
         assert!(form.view_model().parent_list.is_open());
         assert_eq!(form.view_model().focused, CategoryField::Parent);
-        send(&mut form, events![CategoryFormEvent::CloseParents]);
+        send(
+            &mut form,
+            events![CategoryFormEvent::Select(
+                CategoryField::Parent,
+                SelectEvent::Dismiss
+            )],
+        );
         assert!(!form.view_model().parent_list.is_open());
         send(
             &mut form,
             events![
-                CategoryFormEvent::ToggleParents,
+                CategoryFormEvent::Select(CategoryField::Parent, SelectEvent::Toggle),
                 CategoryFormEvent::Focus(CategoryField::Name),
             ],
         );
@@ -1157,7 +1176,7 @@ mod tests {
         send(
             &mut form,
             events![
-                CategoryFormEvent::ToggleParents,
+                CategoryFormEvent::Select(CategoryField::Parent, SelectEvent::Toggle),
                 CategoryFormEvent::Parent(Some(FOOD)),
             ],
         );
@@ -1754,7 +1773,7 @@ mod tests {
                 name("Misc"),
                 CategoryFormEvent::Parent(Some(FOOD)),
                 CategoryFormEvent::Type(CategoryTypes::Income),
-                CategoryFormEvent::ToggleParents,
+                CategoryFormEvent::Select(CategoryField::Parent, SelectEvent::Toggle),
             ],
         );
         press(&mut form, &[DialogInput::SelectNext]);

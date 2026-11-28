@@ -10,9 +10,9 @@ use lib_accounts::presenter::{
     AccountField, AccountFormEvent, AccountFormPresenter, AccountFormViewModel,
 };
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 use lib_viper::view::SelectList;
 
-use crate::form::select_field::OnOptionClick;
 use crate::form::viper::{chosen_label, drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
@@ -118,53 +118,8 @@ fn render(
         };
     // A click on a text field focuses it, closing an open list.
     let on_text = |field: AccountField| actions.text_edits(Some(AccountFormEvent::Focus(field)));
-    // A click on a select's closed field focuses it and toggles its list. A field that refuses
-    // focus takes no click.
-    let on_select = |field: AccountField| actions.send(AccountFormEvent::ToggleList(field));
-    // A click on row `index` of an open list picks its choice; the lists are fixed while the
-    // Dialog is open.
-    let institutions: Vec<_> = view.institution.options.iter().map(|c| c.value).collect();
-    let types: Vec<_> = view
-        .account_type
-        .options
-        .iter()
-        .map(|c| c.value.clone())
-        .collect();
-    let units: Vec<_> = view.unit.options.iter().map(|c| c.value).collect();
-    let on_option = |field: AccountField| -> OnOptionClick {
-        match field {
-            AccountField::Institution => {
-                let institutions = institutions.clone();
-                actions.option(move |index| {
-                    institutions
-                        .get(index)
-                        .map(|id| AccountFormEvent::Institution(*id))
-                        .into_iter()
-                        .collect()
-                })
-            }
-            AccountField::Type => {
-                let types = types.clone();
-                actions.option(move |index| {
-                    types
-                        .get(index)
-                        .map(|account_type| AccountFormEvent::Type(account_type.clone()))
-                        .into_iter()
-                        .collect()
-                })
-            }
-            AccountField::Unit => {
-                let units = units.clone();
-                actions.option(move |index| {
-                    units
-                        .get(index)
-                        .map(|id| AccountFormEvent::Unit(*id))
-                        .into_iter()
-                        .collect()
-                })
-            }
-            _ => actions.option(|_| Vec::new()),
-        }
+    let on_select = |field: AccountField, event: SelectEvent| {
+        actions.send(AccountFormEvent::Select(field, event))
     };
     let select = |id: &'static str,
                   label: &str,
@@ -174,7 +129,7 @@ fn render(
                   field: AccountField| {
         select_field::render(
             SelectFieldProps {
-                on_dismiss: None,
+                on_dismiss: Some(on_select(field, SelectEvent::Dismiss)),
                 id: id.into(),
                 label: label.to_string().into(),
                 options: &options,
@@ -182,8 +137,11 @@ fn render(
                 focused,
                 accent: false,
                 read_only: None,
-                on_field_click: on_select(field),
-                on_option_click: on_option(field),
+                // A field that refuses focus takes no click.
+                on_field_click: on_select(field, SelectEvent::Toggle),
+                on_option_click: actions.option(move |row| {
+                    vec![AccountFormEvent::Select(field, SelectEvent::Choose(row))]
+                }),
             },
             cx,
         )

@@ -27,10 +27,9 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextEdit, TextField, signed_decimal_amount};
-use lib_viper::view::{
-    Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView, count,
-};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView, count};
 
 use crate::interactor::{AddAccount, EditAccount};
 use crate::protocols::{AccountsOutcome, SharedPorts};
@@ -67,19 +66,27 @@ pub enum AccountFormEvent {
     /// select; the field keys move focus, wrapping, skipping the fields that can't take focus and
     /// committing an open list's highlight.
     Input(DialogInput),
-    /// A select's chosen option, closing its list. Ignored when it isn't one of the options.
+    /// A select's value, closing its list: the TUI's step of a closed select, until it moves onto
+    /// `Input` in its redesign (#805). Ignored when it isn't one of the options.
     Institution(InstitutionId),
     Type(AccountType),
     Unit(UnitId),
-    /// A click on a select's field: focuses it and opens or closes its list. Ignored for a field
-    /// that can't take focus.
-    ToggleList(AccountField),
-    /// Closes the open list without picking: the host's `back`.
-    CloseList,
-    /// A click on a field, which closes an open list. Ignored for a field that can't take focus.
+    /// A click on a select (Institution, Type or Unit): on its field, which focuses it and opens or
+    /// closes its list, on a row of its open list, or outside that list. Ignored for a field that
+    /// can't take focus.
+    Select(AccountField, SelectEvent),
+    /// A click on a field, which commits an open list's highlight. Ignored for a field that can't take focus.
     Focus(AccountField),
     Confirm,
     Cancel,
+}
+
+/// A pick of the value already chosen still counts as a pick, which keeps it over a default.
+fn chosen(outcome: SelectOutcome) -> SelectOutcome {
+    match outcome {
+        SelectOutcome::Unchanged => SelectOutcome::Changed,
+        other => other,
+    }
 }
 
 /// The use the Edit form quotes, read when it opens.
@@ -131,28 +138,24 @@ pub struct AccountFormPresenter {
     keys: DialogKeys,
     today: NaiveDate,
     editing: Option<Editing>,
-    institutions: Vec<Choice<InstitutionId>>,
+    /// Nothing chosen when an Edit's Institution is no longer a choice.
+    institution: Select<InstitutionId>,
     /// Each Institution's Usual unit, for the ones that name one.
     usual_units: Vec<(InstitutionId, UnitId)>,
     /// The Unit a new Account starts on when its Institution names no usable Usual unit.
     fallback_unit: Option<UnitId>,
-    types: Vec<Choice<AccountType>>,
-    units: Vec<Choice<UnitId>>,
+    account_type: Select<AccountType>,
+    unit: Select<UnitId>,
     name: TextField,
-    institution: Option<InstitutionId>,
     /// Whether the Institution is the person's pick (or an Edit's own), which a change of Type
     /// leaves alone, rather than the Type's default.
     institution_picked: bool,
-    account_type: AccountType,
-    unit: Option<UnitId>,
     /// Whether the Unit is the person's pick, which a change of Institution leaves alone, rather
     /// than the Institution's Usual unit.
     unit_picked: bool,
     opening_balance: TextField,
     account_number: TextField,
     focused: AccountField,
-    /// The focused select's list; only one is ever open.
-    list: SelectList,
     error: Option<Error>,
 }
 
@@ -196,30 +199,29 @@ impl AccountFormPresenter {
             keys,
             today,
             editing: None,
-            institution: None,
+            institution: Select::new(institutions, None),
             institution_picked: false,
-            institutions,
             usual_units,
             fallback_unit: unit,
-            types: GROUP_ORDER
-                .iter()
-                .map(|account_type| Choice {
-                    value: account_type.clone(),
-                    label: account_type.label(),
-                })
-                .collect(),
-            units,
+            account_type: Select::new(
+                GROUP_ORDER
+                    .iter()
+                    .map(|account_type| Choice {
+                        value: account_type.clone(),
+                        label: account_type.label(),
+                    })
+                    .collect(),
+                Some(AccountType::Bank),
+            ),
+            unit: Select::new(units, unit),
             name: TextField::single_line(name.trim()),
-            account_type: AccountType::Bank,
-            unit,
             unit_picked: false,
             opening_balance: TextField::single_line("").accepting(signed_decimal_amount),
             account_number: TextField::single_line(""),
             focused: AccountField::Name,
-            list: SelectList::default(),
             error: None,
         };
-        form.institution = form.default_institution();
+        form.set_institution(form.default_institution());
         form.follow_usual_unit();
         form
     }
@@ -248,25 +250,28 @@ impl AccountFormPresenter {
         let unit_code = unit.map(|unit| unit.code);
         let mut form = Self::add(ports, &account.name, today, keys);
         // A deactivated Unit takes no new Account, but the one already on it keeps showing.
-        if !form.units.iter().any(|choice| choice.value == account.unit)
+        let mut units = form.unit.options().to_vec();
+        if !units.iter().any(|choice| choice.value == account.unit)
             && let Some(code) = &unit_code
         {
-            form.units.push(Choice {
+            units.push(Choice {
                 value: account.unit,
                 label: code.clone(),
             });
         }
-        form.account_type = account.account_type.clone();
+        form.unit = Select::new(units, Some(account.unit));
+        form.account_type.choose_value(&account.account_type);
         // An Institution that is no longer a choice opens as no choice, never as the Type's default,
         // so Save needs a pick instead of silently re-pointing the Account. It counts as picked so
         // a change of Type doesn't fill it in either.
-        form.institution = form
-            .institutions
-            .iter()
-            .any(|choice| choice.value == account.institution)
-            .then_some(account.institution);
+        form.set_institution(
+            form.institution
+                .options()
+                .iter()
+                .any(|choice| choice.value == account.institution)
+                .then_some(account.institution),
+        );
         form.institution_picked = true;
-        form.unit = Some(account.unit);
         form.unit_picked = true;
         form.account_number =
             TextField::single_line(account.account_number.clone().unwrap_or_default());
@@ -301,43 +306,42 @@ impl Presenter for AccountFormPresenter {
         match event {
             AccountFormEvent::Input(input) => self.input(input, router),
             AccountFormEvent::Institution(id) => {
-                self.list.close();
-                self.pick_institution(id);
+                let outcome = self.institution.choose_value(&id);
+                self.changed(AccountField::Institution, chosen(outcome));
             }
             AccountFormEvent::Type(account_type) => {
-                self.list.close();
-                self.pick_type(account_type);
+                let outcome = self.account_type.choose_value(&account_type);
+                self.changed(AccountField::Type, chosen(outcome));
             }
             AccountFormEvent::Unit(id) => {
-                self.list.close();
-                self.pick_unit(id);
+                if self.editing.is_none() {
+                    let outcome = self.unit.choose_value(&id);
+                    self.changed(AccountField::Unit, chosen(outcome));
+                }
             }
-            AccountFormEvent::ToggleList(field) => {
+            AccountFormEvent::Select(field, event) => {
                 if self.is_skipped(field) {
                     return;
                 }
-                if self.focused != field {
-                    self.list.close();
-                    self.focused = field;
+                if event == SelectEvent::Toggle {
+                    self.focus(field);
                 }
-                match field {
-                    AccountField::Institution => self
-                        .list
-                        .toggle(&self.institutions, self.institution.as_ref()),
-                    AccountField::Type => {
-                        self.list.toggle(&self.types, Some(&self.account_type));
-                    }
-                    AccountField::Unit => self.list.toggle(&self.units, self.unit.as_ref()),
-                    _ => {}
-                }
-            }
-            AccountFormEvent::CloseList => {
-                self.list.close();
+                let outcome = match field {
+                    AccountField::Institution => self.institution.event(event),
+                    AccountField::Type => self.account_type.event(event),
+                    AccountField::Unit => self.unit.event(event),
+                    _ => return,
+                };
+                // A click on a row is a pick even of the value already chosen.
+                let outcome = match event {
+                    SelectEvent::Choose(_) => chosen(outcome),
+                    _ => outcome,
+                };
+                self.changed(field, outcome);
             }
             AccountFormEvent::Focus(field) => {
                 if !self.is_skipped(field) {
-                    self.list.close();
-                    self.focused = field;
+                    self.focus(field);
                 }
             }
             AccountFormEvent::Confirm => self.save(router),
@@ -369,14 +373,16 @@ impl DialogPresenter for AccountFormPresenter {
         self.is_valid()
     }
 
-    /// Closes the open select's list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = self.list.is_open();
-        if open {
-            self.error = None;
-            self.list.close();
-        }
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![
+            &mut self.institution,
+            &mut self.account_type,
+            &mut self.unit,
+        ]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.institution, &self.account_type, &self.unit]
     }
 
     /// The focused field, when it is a text field.
@@ -399,8 +405,7 @@ impl AccountFormPresenter {
         );
         match input {
             DialogInput::NextField | DialogInput::PreviousField => {
-                // Leaving a select commits an open list's highlight, as a click on it would.
-                self.commit_list();
+                self.leave_focused();
                 self.cycle(input == DialogInput::PreviousField);
             }
             DialogInput::Submit => self.save(router),
@@ -417,55 +422,78 @@ impl AccountFormPresenter {
 
     /// `input` on the focused select's list.
     fn select_input(&mut self, input: DialogInput) {
-        match self.focused {
+        let field = self.focused;
+        let outcome = match field {
+            AccountField::Institution => self.institution.input(input),
+            AccountField::Type => self.account_type.input(input),
+            AccountField::Unit => self.unit.input(input),
+            _ => return,
+        };
+        self.changed(field, outcome);
+    }
+
+    /// Focus moves to `field`, committing the select losing it.
+    fn focus(&mut self, field: AccountField) {
+        if field != self.focused {
+            self.leave_focused();
+        }
+        self.focused = field;
+    }
+
+    /// Commits the focused select's open highlight, as a click on it would.
+    fn leave_focused(&mut self) {
+        let field = self.focused;
+        let outcome = match field {
+            AccountField::Institution => self.institution.leave(),
+            AccountField::Type => self.account_type.leave(),
+            AccountField::Unit => self.unit.leave(),
+            _ => return,
+        };
+        self.changed(field, outcome);
+    }
+
+    /// The side effects of `field`'s select changing: a picked Institution is kept over a Type's
+    /// default and brings its Usual unit, a new Type brings its default Institution until one is
+    /// picked, and a picked Unit is kept over an Institution's.
+    fn changed(&mut self, field: AccountField, outcome: SelectOutcome) {
+        if outcome != SelectOutcome::Changed {
+            return;
+        }
+        match field {
             AccountField::Institution => {
-                if let SelectMove::Chose(id) =
-                    self.list
-                        .input(input, &self.institutions, self.institution.as_ref())
-                {
-                    self.pick_institution(id);
-                }
+                self.institution_picked = true;
+                self.follow_usual_unit();
             }
             AccountField::Type => {
-                if let SelectMove::Chose(account_type) =
-                    self.list
-                        .input(input, &self.types, Some(&self.account_type))
-                {
-                    self.pick_type(account_type);
+                if !self.institution_picked {
+                    self.set_institution(self.default_institution());
+                    self.follow_usual_unit();
                 }
             }
-            AccountField::Unit => {
-                if let SelectMove::Chose(id) =
-                    self.list.input(input, &self.units, self.unit.as_ref())
-                {
-                    self.pick_unit(id);
-                }
-            }
+            AccountField::Unit => self.unit_picked = true,
             _ => {}
         }
     }
 
-    /// Closes the focused select's list, picking its highlight when it was open.
-    fn commit_list(&mut self) {
+    /// Chooses `id`, or nothing, among the Institutions offered.
+    fn set_institution(&mut self, id: Option<InstitutionId>) {
+        self.institution = Select::new(self.institution.options().to_vec(), id);
+    }
+
+    fn account_type(&self) -> AccountType {
+        self.account_type
+            .chosen()
+            .cloned()
+            .unwrap_or(AccountType::Bank)
+    }
+
+    /// The focused select's list; closed on a text field.
+    fn focused_list(&self) -> SelectList {
         match self.focused {
-            AccountField::Institution => {
-                if let Some(id) = self.list.commit(&self.institutions) {
-                    self.pick_institution(id);
-                }
-            }
-            AccountField::Type => {
-                if let Some(account_type) = self.list.commit(&self.types) {
-                    self.pick_type(account_type);
-                }
-            }
-            AccountField::Unit => {
-                if let Some(id) = self.list.commit(&self.units) {
-                    self.pick_unit(id);
-                }
-            }
-            _ => {
-                self.list.close();
-            }
+            AccountField::Institution => self.institution.list(),
+            AccountField::Type => self.account_type.list(),
+            AccountField::Unit => self.unit.list(),
+            _ => SelectList::default(),
         }
     }
 
@@ -480,31 +508,6 @@ impl AccountFormPresenter {
             }
             AccountField::AccountNumber => self.account_number.edit(edit),
             AccountField::Institution | AccountField::Type | AccountField::Unit => {}
-        }
-    }
-
-    fn pick_institution(&mut self, id: InstitutionId) {
-        if self.institutions.iter().any(|choice| choice.value == id) {
-            self.institution = Some(id);
-            self.institution_picked = true;
-            self.follow_usual_unit();
-        }
-    }
-
-    fn pick_type(&mut self, account_type: AccountType) {
-        if self.types.iter().any(|choice| choice.value == account_type) {
-            self.account_type = account_type;
-            if !self.institution_picked {
-                self.institution = self.default_institution();
-                self.follow_usual_unit();
-            }
-        }
-    }
-
-    fn pick_unit(&mut self, id: UnitId) {
-        if self.editing.is_none() && self.units.iter().any(|choice| choice.value == id) {
-            self.unit = Some(id);
-            self.unit_picked = true;
         }
     }
 
@@ -524,31 +527,23 @@ impl AccountFormPresenter {
                 hints: Vec::new(),
             },
             name: self.name_view(),
-            institution: SelectView {
-                label: lib_locale::msg::column_institution(),
-                options: self.institutions.clone(),
-                chosen: self.institution,
-                focused: focus(AccountField::Institution),
-            },
-            account_type: SelectView {
-                label: lib_locale::msg::column_type(),
-                options: self.types.clone(),
-                chosen: Some(self.account_type.clone()),
-                focused: focus(AccountField::Type),
-            },
-            unit: SelectView {
-                label: lib_locale::msg::column_unit(),
-                options: self.units.clone(),
-                chosen: self.unit,
-                focused: focus(AccountField::Unit),
-            },
+            institution: self.institution.view(
+                lib_locale::msg::column_institution(),
+                focus(AccountField::Institution),
+            ),
+            account_type: self
+                .account_type
+                .view(lib_locale::msg::column_type(), focus(AccountField::Type)),
+            unit: self
+                .unit
+                .view(lib_locale::msg::column_unit(), focus(AccountField::Unit)),
             unit_read_only: self.editing.as_ref().map(|editing| editing.unit.clone()),
             opening_balance: self.opening_balance_view(),
             balance_read_only: self.editing.as_ref().map(|editing| {
                 format_amount(&editing.balance, balance_style(editing.precision)).text
             }),
             account_number: self.account_number_view(),
-            list: self.list,
+            list: self.focused_list(),
             usage: self.editing.as_ref().map(|editing| editing.usage.clone()),
             error: self.error.map(refusal_text),
             editing: self.editing.is_some(),
@@ -596,8 +591,9 @@ impl AccountFormPresenter {
     /// the first Institution that isn't it, and `None` when the Ledger has no such Institution.
     fn default_institution(&self) -> Option<InstitutionId> {
         let personal = |id: InstitutionId| id == InstitutionId::SEED_PERSONAL;
-        let is_cash = self.account_type == AccountType::Cash;
-        self.institutions
+        let is_cash = self.account_type() == AccountType::Cash;
+        self.institution
+            .options()
             .iter()
             .map(|choice| choice.value)
             .find(|id| personal(*id) == is_cash)
@@ -611,14 +607,23 @@ impl AccountFormPresenter {
         }
         let usual = self
             .institution
+            .chosen()
+            .copied()
             .and_then(|institution| {
                 self.usual_units
                     .iter()
                     .find(|(id, _)| *id == institution)
                     .map(|(_, unit)| *unit)
             })
-            .filter(|unit| self.units.iter().any(|choice| choice.value == *unit));
-        self.unit = usual.or(self.fallback_unit);
+            .filter(|unit| {
+                self.unit
+                    .options()
+                    .iter()
+                    .any(|choice| choice.value == *unit)
+            });
+        if let Some(unit) = usual.or(self.fallback_unit) {
+            self.unit.choose_value(&unit);
+        }
     }
 
     /// Whether `field` can't take focus right now: the Unit and Opening balance of an Account that
@@ -660,19 +665,19 @@ impl AccountFormPresenter {
     /// zero), and Account number is optional.
     fn is_valid(&self) -> bool {
         !self.name.text().trim().is_empty()
-            && self.unit.is_some()
-            && self.institution.is_some()
+            && self.unit.chosen().is_some()
+            && self.institution.chosen().is_some()
             && self.balance().is_some()
     }
 
     /// The Name, Institution, Type and Account number to write.
     fn draft(&self) -> Option<AccountDraft> {
-        let institution = self.institution?;
+        let institution = *self.institution.chosen()?;
         let number = self.account_number.text().trim();
         Some(AccountDraft {
             name: self.name.text().trim().to_string(),
             institution,
-            account_type: self.account_type.clone(),
+            account_type: self.account_type(),
             account_number: (!number.is_empty()).then(|| number.to_string()),
         })
     }
@@ -694,7 +699,8 @@ impl AccountFormPresenter {
                 .run(ports.accounts_mut())
             }
             None => {
-                let (Some(unit), Some(mut balance)) = (self.unit, self.balance()) else {
+                let (Some(unit), Some(mut balance)) = (self.unit.chosen().copied(), self.balance())
+                else {
                     return;
                 };
                 let mut ports = self.ports.borrow_mut();
@@ -1031,29 +1037,41 @@ mod tests {
     }
 
     #[test]
-    fn a_click_toggles_one_list_at_a_time_and_back_or_a_focus_click_closes_it() {
+    fn a_click_toggles_one_list_at_a_time_and_a_click_away_or_a_focus_click_closes_it() {
         let (_, shared) = sample();
         let mut form = add(shared);
 
         send(
             &mut form,
-            events![AccountFormEvent::ToggleList(AccountField::Unit)],
+            events![AccountFormEvent::Select(
+                AccountField::Unit,
+                SelectEvent::Toggle
+            )],
         );
         assert!(form.view_model().list.is_open());
         assert_eq!(form.view_model().focused, AccountField::Unit);
         send(
             &mut form,
-            events![AccountFormEvent::ToggleList(AccountField::Type)],
+            events![AccountFormEvent::Select(
+                AccountField::Type,
+                SelectEvent::Toggle
+            )],
         );
         let view = form.view_model();
         assert_eq!(view.focused, AccountField::Type);
         assert!(view.list.is_open(), "the Type's list, the Unit's closed");
-        send(&mut form, events![AccountFormEvent::CloseList]);
+        send(
+            &mut form,
+            events![AccountFormEvent::Select(
+                AccountField::Type,
+                SelectEvent::Dismiss
+            )],
+        );
         assert!(!form.view_model().list.is_open());
         send(
             &mut form,
             events![
-                AccountFormEvent::ToggleList(AccountField::Institution),
+                AccountFormEvent::Select(AccountField::Institution, SelectEvent::Toggle),
                 AccountFormEvent::Focus(AccountField::Name),
             ],
         );

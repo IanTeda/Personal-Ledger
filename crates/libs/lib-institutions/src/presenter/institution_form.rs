@@ -15,10 +15,9 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent};
 use lib_viper::text_field::TextField;
-use lib_viper::view::{
-    Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
-};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
 use lib_core::{InstitutionId, UnitId};
 
@@ -97,14 +96,10 @@ pub enum InstitutionFormEvent {
     /// it; typing edits the name and goes nowhere on the select; the arrows step the select; the
     /// field keys move focus, committing an open list's highlight.
     Input(DialogInput),
-    /// The Usual unit picked, `None` for none, closing its list. A Unit that is not an option is
-    /// ignored.
-    UsualUnit(Option<UnitId>),
-    /// A click on the Usual unit's field: focuses it and opens or closes its list.
-    ToggleUnits,
-    /// Closes the Usual unit's open list without picking: the host's `back`.
-    CloseUnits,
-    /// A click on a field, which closes an open list.
+    /// A click on the Usual unit: on its field, which focuses it and opens or closes its list, on
+    /// a row of its open list, or outside that list.
+    Select(InstitutionField, SelectEvent),
+    /// A click on a field, which commits an open list's highlight.
     Focus(InstitutionField),
     /// A chip: checked becomes unchecked and back.
     ToggleProduct(InstitutionProduct),
@@ -147,12 +142,10 @@ pub struct InstitutionFormPresenter {
     /// The label's parts in stored order. A part that is no chip is kept as it was, so Edit never
     /// drops or reorders what it cannot show.
     products: Vec<String>,
-    /// The Usual unit picked, `None` for none.
-    usual_unit: Option<UnitId>,
-    /// The Usual unit's options, read when the Dialog opens: None, then the active Units.
-    units: Vec<Choice<Option<UnitId>>>,
+    /// The Usual unit, `None` for none, over the options read when the Dialog opens: None, then
+    /// the active Units.
+    usual_unit: Select<Option<UnitId>>,
     focused: InstitutionField,
-    unit_list: SelectList,
     /// The last refusal, with the name it refused.
     refusal: Option<(String, Error)>,
 }
@@ -168,10 +161,8 @@ impl InstitutionFormPresenter {
             editing: None,
             name: TextField::single_line(""),
             products: vec![InstitutionProduct::Savings.canonical().to_string()],
-            usual_unit: None,
-            units,
+            usual_unit: Select::new(units, Some(None)),
             focused: InstitutionField::Name,
-            unit_list: SelectList::default(),
             refusal: None,
         }
     }
@@ -193,10 +184,8 @@ impl InstitutionFormPresenter {
             editing: Some(id),
             name: TextField::single_line(institution.name),
             products,
-            usual_unit: institution.usual_unit,
-            units,
+            usual_unit: Select::new(units, Some(institution.usual_unit)),
             focused: InstitutionField::Name,
-            unit_list: SelectList::default(),
             refusal: None,
         })
     }
@@ -210,21 +199,14 @@ impl Presenter for InstitutionFormPresenter {
     fn handle(&mut self, event: InstitutionFormEvent, router: &mut Self::Router<'_>) {
         match event {
             InstitutionFormEvent::Input(input) => self.input(input, router),
-            InstitutionFormEvent::UsualUnit(unit) => {
-                self.unit_list.close();
-                self.pick(unit);
+            InstitutionFormEvent::Select(InstitutionField::UsualUnit, event) => {
+                if event == SelectEvent::Toggle {
+                    self.focus(InstitutionField::UsualUnit);
+                }
+                self.usual_unit.event(event);
             }
-            InstitutionFormEvent::ToggleUnits => {
-                self.focused = InstitutionField::UsualUnit;
-                self.unit_list.toggle(&self.units, Some(&self.usual_unit));
-            }
-            InstitutionFormEvent::CloseUnits => {
-                self.unit_list.close();
-            }
-            InstitutionFormEvent::Focus(field) => {
-                self.unit_list.close();
-                self.focused = field;
-            }
+            InstitutionFormEvent::Select(InstitutionField::Name, _) => {}
+            InstitutionFormEvent::Focus(field) => self.focus(field),
             InstitutionFormEvent::ToggleProduct(product) => {
                 match self
                     .products
@@ -260,13 +242,11 @@ impl Presenter for InstitutionFormPresenter {
                 hints: Vec::new(),
             },
             name: self.name_view(),
-            usual_unit: SelectView {
-                label: msg::institutions_usual_unit_label(),
-                options: self.units.clone(),
-                chosen: Some(self.usual_unit),
-                focused: self.focused == InstitutionField::UsualUnit,
-            },
-            usual_unit_list: self.unit_list,
+            usual_unit: self.usual_unit.view(
+                msg::institutions_usual_unit_label(),
+                self.focused == InstitutionField::UsualUnit,
+            ),
+            usual_unit_list: self.usual_unit.list(),
             focused: self.focused,
             name_error: self
                 .refusal
@@ -308,13 +288,12 @@ impl DialogPresenter for InstitutionFormPresenter {
         !self.name.text().trim().is_empty() && !self.products.is_empty()
     }
 
-    /// Closes the Usual unit's open list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = self.unit_list.is_open();
-        if open {
-            self.unit_list.close();
-        }
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.usual_unit]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.usual_unit]
     }
 
     /// The name, its only text field, while it is focused.
@@ -347,10 +326,7 @@ impl InstitutionFormPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<InstitutionsOutcome>) {
         match (input.clone(), self.focused) {
             (DialogInput::NextField | DialogInput::PreviousField, _) => {
-                // Leaving the select commits an open list's highlight, as a click elsewhere would.
-                if let Some(unit) = self.unit_list.commit(&self.units) {
-                    self.pick(unit);
-                }
+                self.leave_focused();
                 self.focused = match self.focused {
                     InstitutionField::Name => InstitutionField::UsualUnit,
                     InstitutionField::UsualUnit => InstitutionField::Name,
@@ -361,12 +337,7 @@ impl InstitutionFormPresenter {
             }
             (_, InstitutionField::UsualUnit) => {
                 // A select swallows typing, so it never reaches the name.
-                if let SelectMove::Chose(unit) =
-                    self.unit_list
-                        .input(input, &self.units, Some(&self.usual_unit))
-                {
-                    self.pick(unit);
-                }
+                self.usual_unit.input(input);
             }
             (input, InstitutionField::Name) => {
                 if let DialogInput::Text(edit) = input {
@@ -376,10 +347,17 @@ impl InstitutionFormPresenter {
         }
     }
 
-    /// Sets the Usual unit, ignoring a Unit that is not an option.
-    fn pick(&mut self, unit: Option<UnitId>) {
-        if self.units.iter().any(|choice| choice.value == unit) {
-            self.usual_unit = unit;
+    /// Focus moves to `field`, committing the select losing it.
+    fn focus(&mut self, field: InstitutionField) {
+        if field != self.focused {
+            self.leave_focused();
+        }
+        self.focused = field;
+    }
+
+    fn leave_focused(&mut self) {
+        if self.focused == InstitutionField::UsualUnit {
+            self.usual_unit.leave();
         }
     }
 
@@ -390,7 +368,7 @@ impl InstitutionFormPresenter {
         let draft = InstitutionDraft {
             name: self.name.text().to_owned(),
             products: self.products.join(PRODUCTS_SEPARATOR),
-            usual_unit: self.usual_unit,
+            usual_unit: self.usual_unit.chosen().copied().flatten(),
         };
         let saved = {
             let mut ports = self.ports.borrow_mut();
@@ -484,6 +462,21 @@ mod tests {
         fn send(&mut self, event: InstitutionFormEvent) -> Vec<RouterCall> {
             self.presenter.handle(event, &mut self.router);
             self.router.take()
+        }
+
+        /// A click on the row of the Usual unit's list that offers `unit`.
+        fn pick_unit(&mut self, unit: Option<UnitId>) {
+            let row = self
+                .view()
+                .usual_unit
+                .options
+                .iter()
+                .position(|choice| choice.value == unit)
+                .expect("an offered Usual unit");
+            self.send(InstitutionFormEvent::Select(
+                InstitutionField::UsualUnit,
+                SelectEvent::Choose(row),
+            ));
         }
 
         fn press(&mut self, input: DialogInput) -> Vec<RouterCall> {
@@ -907,19 +900,31 @@ mod tests {
     }
 
     #[test]
-    fn a_click_toggles_the_list_and_back_or_a_focus_click_closes_it() {
+    fn a_click_toggles_the_list_and_a_click_away_or_a_focus_click_closes_it() {
         let mut form = Form::new();
 
-        form.send(InstitutionFormEvent::ToggleUnits);
+        form.send(InstitutionFormEvent::Select(
+            InstitutionField::UsualUnit,
+            SelectEvent::Toggle,
+        ));
         assert!(form.view().usual_unit_list.is_open());
         assert_eq!(form.view().focused, InstitutionField::UsualUnit);
-        form.send(InstitutionFormEvent::CloseUnits);
+        form.send(InstitutionFormEvent::Select(
+            InstitutionField::UsualUnit,
+            SelectEvent::Dismiss,
+        ));
         assert!(!form.view().usual_unit_list.is_open());
-        form.send(InstitutionFormEvent::ToggleUnits);
+        form.send(InstitutionFormEvent::Select(
+            InstitutionField::UsualUnit,
+            SelectEvent::Toggle,
+        ));
         form.send(InstitutionFormEvent::Focus(InstitutionField::Name));
         assert!(!form.view().usual_unit_list.is_open());
-        form.send(InstitutionFormEvent::ToggleUnits);
-        form.send(InstitutionFormEvent::UsualUnit(Some(UnitId::SEED_BTC)));
+        form.send(InstitutionFormEvent::Select(
+            InstitutionField::UsualUnit,
+            SelectEvent::Toggle,
+        ));
+        form.pick_unit(Some(UnitId::SEED_BTC));
         assert!(!form.view().usual_unit_list.is_open());
     }
 
@@ -927,7 +932,7 @@ mod tests {
     fn a_picked_usual_unit_is_saved_with_a_new_institution() {
         let mut form = Form::new();
         form.type_name("Broker");
-        form.send(InstitutionFormEvent::UsualUnit(Some(UnitId::SEED_BTC)));
+        form.pick_unit(Some(UnitId::SEED_BTC));
         assert_eq!(form.view().usual_unit.chosen, Some(Some(UnitId::SEED_BTC)));
 
         form.send(InstitutionFormEvent::Confirm);
@@ -946,20 +951,11 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_that_is_not_an_option_is_ignored() {
-        let mut form = Form::new();
-
-        form.send(InstitutionFormEvent::UsualUnit(Some(UnitId::new())));
-
-        assert_eq!(form.view().usual_unit.chosen, Some(None));
-    }
-
-    #[test]
     fn edit_opens_on_the_usual_unit_and_clearing_it_to_none_is_saved() {
         let mut form = edit_form(InstitutionId::SEED_CRYPTO_EXCHANGE);
         assert_eq!(form.view().usual_unit.chosen, Some(Some(UnitId::SEED_BTC)));
 
-        form.send(InstitutionFormEvent::UsualUnit(None));
+        form.pick_unit(None);
         form.send(InstitutionFormEvent::Confirm);
 
         let saved = form.ports.borrow().institutions.institutions.clone();

@@ -8,6 +8,7 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_payees::presenter::{PayeeField, PayeeFormEvent, PayeeFormPresenter, PayeeFormViewModel};
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 
 use super::rules_field;
 use crate::form::viper::{chosen_label, drawn, labels};
@@ -76,20 +77,6 @@ fn render(view: &PayeeFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
         ("add-payee-name", "add-payee-category")
     };
     let options = labels(&view.default_category);
-    // A click on row `index` of the open list picks its Category.
-    let categories: Vec<_> = view
-        .default_category
-        .options
-        .iter()
-        .map(|choice| choice.value)
-        .collect();
-    let on_category = actions.option(move |index| {
-        categories
-            .get(index)
-            .map(|category| PayeeFormEvent::Category(*category))
-            .into_iter()
-            .collect()
-    });
     let card = div()
         .flex()
         .flex_col()
@@ -111,7 +98,10 @@ fn render(view: &PayeeFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
                 .into_any_element(),
             select_field::render(
                 SelectFieldProps {
-                    on_dismiss: None,
+                    on_dismiss: Some(actions.send(PayeeFormEvent::Select(
+                        PayeeField::DefaultCategory,
+                        SelectEvent::Dismiss,
+                    ))),
                     id: category_id.into(),
                     label: view.default_category.label.clone().into(),
                     options: &options,
@@ -120,8 +110,16 @@ fn render(view: &PayeeFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
                     accent: false,
                     read_only: None,
                     // A click on the closed field focuses it and toggles its list.
-                    on_field_click: actions.send(PayeeFormEvent::ToggleCategories),
-                    on_option_click: on_category,
+                    on_field_click: actions.send(PayeeFormEvent::Select(
+                        PayeeField::DefaultCategory,
+                        SelectEvent::Toggle,
+                    )),
+                    on_option_click: actions.option(|row| {
+                        vec![PayeeFormEvent::Select(
+                            PayeeField::DefaultCategory,
+                            SelectEvent::Choose(row),
+                        )]
+                    }),
                 },
                 cx,
             ),

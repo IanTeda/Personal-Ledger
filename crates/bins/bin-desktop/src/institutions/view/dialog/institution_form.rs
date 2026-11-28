@@ -17,6 +17,7 @@ use lib_institutions::presenter::{
     InstitutionField, InstitutionFormEvent, InstitutionFormPresenter, InstitutionFormViewModel,
 };
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 
 use crate::form::viper::{chosen_label, drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
@@ -75,20 +76,7 @@ fn render(
 ) -> AnyElement {
     let unit_options = labels(&view.usual_unit);
     let unit_state = drawn(&view.usual_unit, view.usual_unit_list, scroll);
-    // A click on row `index` of the open list picks its Unit.
-    let units: Vec<_> = view
-        .usual_unit
-        .options
-        .iter()
-        .map(|choice| choice.value)
-        .collect();
-    let on_unit = actions.option(move |index| {
-        units
-            .get(index)
-            .map(|unit| InstitutionFormEvent::UsualUnit(*unit))
-            .into_iter()
-            .collect()
-    });
+    let unit = |event| InstitutionFormEvent::Select(InstitutionField::UsualUnit, event);
     let card = div()
         .flex()
         .flex_col()
@@ -112,7 +100,7 @@ fn render(
             products_field(view, actions, cx).into_any_element(),
             select_field::render(
                 SelectFieldProps {
-                    on_dismiss: None,
+                    on_dismiss: Some(actions.send(unit(SelectEvent::Dismiss))),
                     id: "institution-usual-unit".into(),
                     label: view.usual_unit.label.clone().into(),
                     options: &unit_options,
@@ -121,8 +109,9 @@ fn render(
                     accent: false,
                     read_only: None,
                     // A click on the closed field focuses it and toggles its list.
-                    on_field_click: actions.send(InstitutionFormEvent::ToggleUnits),
-                    on_option_click: on_unit,
+                    on_field_click: actions.send(unit(SelectEvent::Toggle)),
+                    on_option_click: actions
+                        .option(move |row| vec![unit(SelectEvent::Choose(row))]),
                 },
                 cx,
             ),

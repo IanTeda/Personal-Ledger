@@ -21,10 +21,9 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent};
 use lib_viper::text_field::{TextEdit, TextField};
-use lib_viper::view::{
-    Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView, count,
-};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView, count};
 
 use super::refusal_text;
 use crate::interactor::{AddPayee, EditPayee};
@@ -49,17 +48,14 @@ impl PayeeField {
 pub enum PayeeFormEvent {
     /// A Dialog keymap command or a typed key, meaning what the focused field makes it.
     Input(DialogInput),
-    /// A click on a row of the Default category's open list: picks it and closes the list.
-    Category(Option<CategoryId>),
-    /// A click on the Default category's field: focuses it and opens or closes its list.
-    ToggleCategories,
-    /// Closes the Default category's open list without picking: the host's `back`.
-    CloseCategories,
+    /// A click on the Default category: on its field, which focuses it and opens or closes its
+    /// list, on a row of its open list, or outside that list.
+    Select(PayeeField, SelectEvent),
     /// **+ add**: the input becomes a chip.
     AddRule,
     /// A chip's `✕`.
     RemoveRule(usize),
-    /// A click on a field, which closes an open list.
+    /// A click on a field, which commits an open list's highlight.
     Focus(PayeeField),
     Confirm,
     Cancel,
@@ -111,14 +107,11 @@ pub struct PayeeFormPresenter {
     ports: SharedPorts,
     keys: DialogKeys,
     editing: Option<Editing>,
-    categories: Vec<Choice<Option<CategoryId>>>,
     name: TextField,
-    category: Option<CategoryId>,
+    category: Select<Option<CategoryId>>,
     rules: Vec<String>,
     rule_input: TextField,
     focused: PayeeField,
-    /// The Default category's list.
-    list: SelectList,
     error: Option<Error>,
 }
 
@@ -131,13 +124,11 @@ impl PayeeFormPresenter {
             ports,
             keys,
             editing: None,
-            categories,
             name: TextField::single_line(""),
-            category: None,
+            category: Select::new(categories, Some(None)),
             rules: Vec::new(),
             rule_input: TextField::single_line(""),
             focused: PayeeField::Name,
-            list: SelectList::default(),
             error: None,
         }
     }
@@ -153,9 +144,8 @@ impl PayeeFormPresenter {
             )
         };
         let mut form = Self::add(ports, keys);
-        form.category = payee
-            .default_category
-            .filter(|chosen| form.categories.iter().any(|c| c.value == Some(*chosen)));
+        // One that is no longer a leaf isn't offered, so the form stays on none.
+        form.category.choose_value(&payee.default_category);
         form.name = TextField::single_line(payee.name.clone());
         form.rules = payee.aliases;
         form.editing = Some(Editing {
@@ -188,19 +178,13 @@ impl Presenter for PayeeFormPresenter {
     fn handle(&mut self, event: PayeeFormEvent, router: &mut Self::Router<'_>) {
         match event {
             PayeeFormEvent::Input(input) => self.input(input, router),
-            PayeeFormEvent::Category(id) => {
-                self.list.close();
-                if self.categories.iter().any(|choice| choice.value == id) {
-                    self.category = id;
+            PayeeFormEvent::Select(PayeeField::DefaultCategory, event) => {
+                if event == SelectEvent::Toggle {
+                    self.focus(PayeeField::DefaultCategory);
                 }
+                self.category.event(event);
             }
-            PayeeFormEvent::ToggleCategories => {
-                self.focused = PayeeField::DefaultCategory;
-                self.list.toggle(&self.categories, Some(&self.category));
-            }
-            PayeeFormEvent::CloseCategories => {
-                self.list.close();
-            }
+            PayeeFormEvent::Select(..) => {}
             PayeeFormEvent::AddRule => {
                 self.focused = PayeeField::Rule;
                 self.add_rule();
@@ -210,10 +194,7 @@ impl Presenter for PayeeFormPresenter {
                     self.rules.remove(index);
                 }
             }
-            PayeeFormEvent::Focus(field) => {
-                self.list.close();
-                self.focused = field;
-            }
+            PayeeFormEvent::Focus(field) => self.focus(field),
             PayeeFormEvent::Confirm => self.save(router),
             PayeeFormEvent::Cancel => router.close(None),
         }
@@ -250,13 +231,11 @@ impl Presenter for PayeeFormPresenter {
                 Err(Error::NameRequired) | Ok(_) => None,
                 Err(error) => Some(refusal_text(&error)),
             },
-            default_category: SelectView {
-                label: msg::payees_field_default_category(),
-                options: self.categories.clone(),
-                chosen: Some(self.category),
-                focused: self.focused == PayeeField::DefaultCategory,
-            },
-            default_category_list: self.list,
+            default_category: self.category.view(
+                msg::payees_field_default_category(),
+                self.focused == PayeeField::DefaultCategory,
+            ),
+            default_category_list: self.category.list(),
             rules: self.rules.clone(),
             no_rules: msg::payees_no_rules(),
             rule_input: self.rule_view(),
@@ -291,13 +270,12 @@ impl DialogPresenter for PayeeFormPresenter {
         self.clean_name().is_ok()
     }
 
-    /// Closes the Default category's open list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = self.list.is_open();
-        if open {
-            self.list.close();
-        }
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.category]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.category]
     }
 
     /// The name or the match-rule input, whichever is focused.
@@ -340,12 +318,7 @@ impl PayeeFormPresenter {
             (DialogInput::Submit, _) => self.save(router),
             (_, PayeeField::DefaultCategory) => {
                 // A select swallows typing, so it never reaches another field.
-                if let SelectMove::Chose(id) =
-                    self.list
-                        .input(input, &self.categories, Some(&self.category))
-                {
-                    self.category = id;
-                }
+                self.category.input(input);
             }
             (DialogInput::Select, PayeeField::Rule) if !self.rule_input.is_empty() => {
                 self.add_rule();
@@ -367,12 +340,23 @@ impl PayeeFormPresenter {
         }
     }
 
-    /// Moves focus `by` fields along the `Tab` order, wrapping. Leaving the select commits an
-    /// open list's highlight, as a click on it would.
-    fn move_focus(&mut self, by: usize) {
-        if let Some(id) = self.list.commit(&self.categories) {
-            self.category = id;
+    /// Focus moves to `field`, committing the select losing it.
+    fn focus(&mut self, field: PayeeField) {
+        if field != self.focused {
+            self.leave_focused();
         }
+        self.focused = field;
+    }
+
+    fn leave_focused(&mut self) {
+        if self.focused == PayeeField::DefaultCategory {
+            self.category.leave();
+        }
+    }
+
+    /// Moves focus `by` fields along the `Tab` order, wrapping, committing the select left.
+    fn move_focus(&mut self, by: usize) {
+        self.leave_focused();
         let order = PayeeField::ORDER;
         let at = order.iter().position(|f| *f == self.focused).unwrap_or(0);
         self.focused = order[(at + by) % order.len()];
@@ -434,7 +418,7 @@ impl PayeeFormPresenter {
         }
         let draft = PayeeDraft {
             name: self.name.text().to_owned(),
-            default_category: self.category,
+            default_category: self.category.chosen().copied().flatten(),
             aliases: self.rules.clone(),
         };
         let saved = {
@@ -628,12 +612,19 @@ mod tests {
         let (ports, shared) = sample();
         let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
         let groceries = Some(CategoryId::seed(7));
+        let row = form
+            .view_model()
+            .default_category
+            .options
+            .iter()
+            .position(|choice| choice.value == groceries)
+            .expect("Groceries is a leaf");
 
         let calls = send(
             &mut form,
             events![
                 name("Corner Shop"),
-                PayeeFormEvent::Category(groceries),
+                PayeeFormEvent::Select(PayeeField::DefaultCategory, SelectEvent::Choose(row)),
                 rule("corner"),
                 PayeeFormEvent::AddRule,
                 PayeeFormEvent::Confirm,
@@ -655,9 +646,9 @@ mod tests {
     }
 
     #[test]
-    fn the_default_category_offers_none_then_every_leaf_and_ignores_others() {
+    fn the_default_category_offers_none_then_every_leaf() {
         let (_, shared) = sample();
-        let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
+        let form = PayeeFormPresenter::add(shared, DialogKeys::default());
         let view = form.view_model().default_category;
 
         assert_eq!(view.options[0].value, None);
@@ -665,14 +656,11 @@ mod tests {
         assert_eq!(view.options.len(), 10);
         assert_eq!(view.chosen, Some(None));
         assert_eq!(view.label, "Default category (optional)");
-
-        send(
-            &mut form,
-            events![PayeeFormEvent::Category(Some(CategoryId::seed(6)))],
-        );
-        assert_eq!(
-            form.view_model().default_category.chosen,
-            Some(None),
+        assert!(
+            !view
+                .options
+                .iter()
+                .any(|choice| choice.value == Some(CategoryId::seed(6))),
             "Food is a parent, so it isn't offered"
         );
     }
@@ -815,7 +803,7 @@ mod tests {
     }
 
     #[test]
-    fn leaving_the_select_commits_its_highlight_and_close_categories_drops_it() {
+    fn leaving_the_select_commits_its_highlight_and_a_click_away_drops_it() {
         let (_, shared) = sample();
         let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
 
@@ -824,7 +812,13 @@ mod tests {
         assert_eq!(form.view_model().focused, PayeeField::Rule);
 
         send(&mut form, events![SHIFT_TAB, SELECT, DOWN]);
-        send(&mut form, events![PayeeFormEvent::CloseCategories]);
+        send(
+            &mut form,
+            events![PayeeFormEvent::Select(
+                PayeeField::DefaultCategory,
+                SelectEvent::Dismiss
+            )],
+        );
         assert!(!form.view_model().default_category_list.is_open());
         assert_eq!(
             category_label(&form),
@@ -832,11 +826,20 @@ mod tests {
             "a closed list picked nothing"
         );
 
-        send(&mut form, events![PayeeFormEvent::ToggleCategories]);
+        send(
+            &mut form,
+            events![PayeeFormEvent::Select(
+                PayeeField::DefaultCategory,
+                SelectEvent::Toggle
+            )],
+        );
         assert!(form.view_model().default_category_list.is_open());
         send(
             &mut form,
-            events![PayeeFormEvent::Category(Some(CategoryId::seed(8)))],
+            events![PayeeFormEvent::Select(
+                PayeeField::DefaultCategory,
+                SelectEvent::Choose(1)
+            )],
         );
         assert!(!form.view_model().default_category_list.is_open());
         assert_eq!(category_label(&form), "Dining");

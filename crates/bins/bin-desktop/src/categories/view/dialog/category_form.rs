@@ -11,6 +11,7 @@ use lib_categories::presenter::{
 };
 use lib_core::CategoryTypes;
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 
 use crate::form::viper::{chosen_label, drawn, labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
@@ -92,20 +93,7 @@ fn render(
     let options = labels(&view.parent);
     let state = drawn(&view.parent, view.parent_list, scroll);
     let on_field = |field: CategoryField| actions.text_edits(Some(CategoryFormEvent::Focus(field)));
-    // A click on row `index` of the open list picks its parent.
-    let parents: Vec<_> = view
-        .parent
-        .options
-        .iter()
-        .map(|choice| choice.value)
-        .collect();
-    let on_parent = actions.option(move |index| {
-        parents
-            .get(index)
-            .map(|parent| CategoryFormEvent::Parent(*parent))
-            .into_iter()
-            .collect()
-    });
+    let parent = |event| CategoryFormEvent::Select(CategoryField::Parent, event);
     let name_field = if view.name_read_only {
         div()
             .child(label(view.name.label.clone()))
@@ -128,7 +116,7 @@ fn render(
         type_field(view, actions, cx),
         select_field::render(
             SelectFieldProps {
-                on_dismiss: None,
+                on_dismiss: Some(actions.send(parent(SelectEvent::Dismiss))),
                 id: parent_id.into(),
                 label: view.parent.label.clone().into(),
                 options: &options,
@@ -139,8 +127,8 @@ fn render(
                     .parent_read_only
                     .then(|| chosen_label(&view.parent).unwrap_or_default().into()),
                 // A click on the closed field focuses it and toggles its list.
-                on_field_click: actions.send(CategoryFormEvent::ToggleParents),
-                on_option_click: on_parent,
+                on_field_click: actions.send(parent(SelectEvent::Toggle)),
+                on_option_click: actions.option(move |row| vec![parent(SelectEvent::Choose(row))]),
             },
             cx,
         ),
