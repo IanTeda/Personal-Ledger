@@ -27,7 +27,7 @@ use lib_locale::format::{
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::{TextEdit, TextField, decimal_amount};
+use lib_viper::text_field::{TextEdit, TextField, decimal_amount, digit};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -690,7 +690,7 @@ impl FieldErrors {
 
 /// The attention lead's box holding `text`, which takes digits only, typed or pasted.
 fn lead_field(text: impl Into<String>) -> TextField {
-    TextField::single_line(text).accepting(|_, _, ch| ch.is_ascii_digit())
+    TextField::single_line(text).accepting(digit)
 }
 
 /// A refused Save. The form's own checks catch most of these first; what's left is a choice the

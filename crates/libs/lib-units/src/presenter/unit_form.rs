@@ -10,7 +10,7 @@ use lib_core::{PriceSourceId, UnitId, UnitKind};
 use lib_locale::Label as _;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
+use lib_viper::text_field::{TextField, digit};
 use lib_viper::view::{
     Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -229,7 +229,7 @@ impl UnitFormPresenter {
             name: TextField::single_line(""),
             kind: UnitKind::default(),
             precision: TextField::single_line(Precision::of_kind(UnitKind::default()).to_string())
-                .accepting(|_, _, ch| ch.is_ascii_digit()),
+                .accepting(digit),
             precision_typed: false,
             source: MANUAL_ENTRY,
             symbol: TextField::single_line(""),

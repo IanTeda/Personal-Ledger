@@ -128,6 +128,11 @@ enum Content {
     },
 }
 
+/// The digit rule: an ASCII digit only.
+pub fn digit(_before: &str, _after: &str, c: char) -> bool {
+    c.is_ascii_digit()
+}
+
 /// The decimal amount rule: digits, and a point only when the text, `before` and `after` where
 /// it goes, has none.
 pub fn decimal_amount(before: &str, after: &str, c: char) -> bool {
@@ -855,8 +860,15 @@ mod tests {
     }
 
     #[test]
+    fn the_digit_rule_takes_an_ascii_digit_and_refuses_other_digits_and_letters() {
+        assert!(digit("", "", '7'));
+        assert!(!digit("", "", '\u{663}'));
+        assert!(!digit("", "", 'a'));
+    }
+
+    #[test]
     fn an_accept_rule_filters_typing_and_pastes() {
-        let mut field = TextField::single_line("").accepting(|_, _, c| c.is_ascii_digit());
+        let mut field = TextField::single_line("").accepting(digit);
         field.edit(TextEdit::Paste("12a".to_string()));
         assert_eq!(field.text(), "12");
         field.edit(TextEdit::Insert('x'));
@@ -866,7 +878,7 @@ mod tests {
 
     #[test]
     fn a_paste_with_nothing_accepted_leaves_the_selection() {
-        let mut field = TextField::single_line("12").accepting(|_, _, c| c.is_ascii_digit());
+        let mut field = TextField::single_line("12").accepting(digit);
         field.edit(TextEdit::SelectAll);
         field.edit(TextEdit::Paste(" ab ".to_string()));
         assert_eq!(shown(&field), "[12]|");

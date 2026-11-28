@@ -19,7 +19,7 @@ use lib_units::presenter::upper_case;
 use lib_units::{Precision, PrecisionStep, PriceLink, UnitKind};
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextField;
+use lib_viper::text_field::{TextField, digit};
 use lib_viper::view::{
     Choice, DialogFrame, DialogHint, Hint, SelectList, SelectMove, SelectView, TextFieldView,
 };
@@ -214,8 +214,7 @@ impl CreateLedgerPresenter {
             code: TextField::single_line(base.code),
             name: TextField::single_line(base.name),
             kind: base.kind,
-            precision: TextField::single_line(base.precision.to_string())
-                .accepting(|_, _, ch| ch.is_ascii_digit()),
+            precision: TextField::single_line(base.precision.to_string()).accepting(digit),
             precision_typed: false,
             focused: LedgerField::default(),
             list: SelectList::default(),
