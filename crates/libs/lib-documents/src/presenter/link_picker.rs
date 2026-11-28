@@ -111,9 +111,6 @@ pub enum LinkPickerEvent {
     /// `←`/`→` step the Document Type while filing, and a character or `Backspace` edits the
     /// query.
     Input(DialogInput),
-    /// The query's whole new text, as the View's input holds it. The highlight goes back to the
-    /// top.
-    Query(String),
     /// `tab`: the next kind filter.
     CycleKind,
     /// The highlight down or up a row, stopping at either end.
@@ -585,10 +582,6 @@ impl Presenter for LinkPickerPresenter {
     fn handle(&mut self, event: LinkPickerEvent, router: &mut Self::Router<'_>) {
         match event {
             LinkPickerEvent::Input(input) => self.input(input, router),
-            LinkPickerEvent::Query(text) => {
-                self.query.set_text(text);
-                self.selected = 0;
-            }
             LinkPickerEvent::CycleKind => {
                 self.kind = self.kind.next();
                 self.selected = 0;
@@ -697,6 +690,14 @@ mod tests {
         router: RecordingDocumentsRouter,
     }
 
+    /// Types `query` over whatever the query holds, as a person selecting it all and typing does.
+    fn type_query(picker: &mut Picker, query: &str) {
+        let edits = std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(query));
+        for edit in edits {
+            picker.send(LinkPickerEvent::Input(DialogInput::Text(edit)));
+        }
+    }
+
     fn picker(purpose: impl Fn(DocumentId) -> Purpose, file: &str) -> Picker {
         let ports = dialog_ports(InMemoryFiles::default());
         let id = world().file(file).id;
@@ -783,7 +784,7 @@ mod tests {
                 .iter()
                 .all(|row| matches!(row.link, Some(DocumentLink::Payee(_))))
         );
-        picker.send(LinkPickerEvent::Query("woolw".to_string()));
+        type_query(&mut picker, "woolw");
         let rows = picker.rows();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].text, "Woolworths");
@@ -794,7 +795,7 @@ mod tests {
         let mut picker = picker(Purpose::Link, RECEIPT_FILED);
         picker.send(LinkPickerEvent::CycleKind);
         for query in ["212.40", "-212.40", "$212.4"] {
-            picker.send(LinkPickerEvent::Query(query.to_string()));
+            type_query(&mut picker, query);
             assert!(
                 picker
                     .rows()

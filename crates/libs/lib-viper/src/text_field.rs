@@ -325,14 +325,6 @@ impl TextField {
         }
     }
 
-    /// Replaces the whole text through the field's rules, as a paste over all of it would, the
-    /// caret going to its end: a whole-text event from outside the field. [`Self::set_text`]
-    /// stays the Presenter's own, unfiltered refill.
-    pub fn replace_text(&mut self, text: &str) {
-        self.set_text("");
-        self.edit(TextEdit::Paste(text.to_string()));
-    }
-
     /// Replaces the text, the caret going to its end: a Presenter clearing or refilling a field.
     pub fn set_text(&mut self, text: impl Into<String>) {
         let text = text.into();
@@ -1073,15 +1065,6 @@ mod tests {
         field.edit(TextEdit::TextStart { extend: false });
         field.edit(TextEdit::Insert('5'));
         assert_eq!(shown(&field), "|-12");
-    }
-
-    #[test]
-    fn replace_text_puts_the_whole_text_through_the_rule() {
-        let mut field = TextField::single_line("9").accepting(decimal_amount);
-        field.replace_text("1.2.3x");
-        assert_eq!(shown(&field), "1.23|");
-        field.replace_text("x");
-        assert_eq!(shown(&field), "|");
     }
 
     #[test]
