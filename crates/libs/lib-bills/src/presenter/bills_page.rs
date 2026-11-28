@@ -371,6 +371,7 @@ mod tests {
     use chrono::NaiveDate;
     use lib_core::TransactionId;
     use lib_core::configuration::KeyBindingConfig;
+    use lib_viper::select::SelectEvent;
 
     use super::*;
     use crate::fake::{InMemoryPorts, RecordingRouter, Routed};
@@ -871,7 +872,10 @@ mod tests {
             .map(|category| category.path)
             .collect();
         assert!(!expected.is_empty(), "the sample Plans use some Categories");
-        page.schedule(ScheduleEvent::ToggleFilter(FilterField::Category));
+        page.schedule(ScheduleEvent::FilterSelect(
+            FilterField::Category,
+            SelectEvent::Toggle,
+        ));
 
         let labels: Vec<String> = page.view().schedule.filters.selects[1]
             .view
@@ -887,7 +891,10 @@ mod tests {
     #[test]
     fn escape_on_the_filter_row_closes_an_open_list_then_leaves_the_row() {
         let mut page = Page::new();
-        page.schedule(ScheduleEvent::ToggleFilter(FilterField::Category));
+        page.schedule(ScheduleEvent::FilterSelect(
+            FilterField::Category,
+            SelectEvent::Toggle,
+        ));
         assert_eq!(
             page.view().schedule.filters.focused,
             Some(FilterField::Category)
@@ -907,7 +914,10 @@ mod tests {
     #[test]
     fn a_click_on_an_option_scopes_the_schedule_and_closes_the_list() {
         let mut page = Page::new();
-        page.schedule(ScheduleEvent::ToggleFilter(FilterField::Plan));
+        page.schedule(ScheduleEvent::FilterSelect(
+            FilterField::Plan,
+            SelectEvent::Toggle,
+        ));
         let telstra = page.view().schedule.rows[2].id.plan_id;
         let index = page.view().schedule.filters.selects[0]
             .view
@@ -916,7 +926,10 @@ mod tests {
             .position(|choice| choice.value == FilterChoice::Plan(telstra))
             .expect("Telstra is a scope");
 
-        page.schedule(ScheduleEvent::FilterOption(FilterField::Plan, index));
+        page.schedule(ScheduleEvent::FilterSelect(
+            FilterField::Plan,
+            SelectEvent::Choose(index),
+        ));
 
         let view = page.view().schedule;
         assert!(view.rows.iter().all(|row| row.name == "Telstra Internet"));

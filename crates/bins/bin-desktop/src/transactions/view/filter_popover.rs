@@ -36,6 +36,7 @@ use crate::{
     theme::color,
 };
 use lib_transactions::query::StatusFilter;
+use lib_viper::select::SelectEvent;
 
 /// The card's width: the bundle's own 400px.
 const WIDTH: Pixels = px(400.0);
@@ -80,21 +81,16 @@ pub fn render(
     );
     let (account_options, category_options) = (labels(&view.account), labels(&view.category));
     let can_apply = view.frame.can_confirm;
-    let click = |field: FilterField| clicks.click(filter(FilterEvent::Focus(field)));
     // A press on a text box focuses it, if it isn't, and places the caret in the one input.
     let edits = |field: FilterField, focused: bool| {
         clicks.text_edits((!focused).then(|| filter(FilterEvent::Focus(field))))
     };
-    // An option's index is its place in the select's options, as `select_labels` lists them.
-    let accounts: Vec<_> = view.account.options.iter().map(|o| o.value).collect();
-    let categories: Vec<_> = view.category.options.iter().map(|o| o.value).collect();
-    let account_option = clicks
-        .option(move |index| filter(FilterEvent::Account(accounts.get(index).copied().flatten())));
-    let category_option = clicks.option(move |index| {
-        filter(FilterEvent::Category(
-            categories.get(index).copied().flatten(),
-        ))
-    });
+    let select = |field: FilterField, event: SelectEvent| filter(FilterEvent::Select(field, event));
+    let option = |field: FilterField| {
+        clicks.option(move |index| filter(FilterEvent::Select(field, SelectEvent::Choose(index))))
+    };
+    let (account_option, category_option) =
+        (option(FilterField::Account), option(FilterField::Category));
     let on_status_click: OnSegmentClick<StatusFilter> = {
         let send =
             clicks.send_with(move |status: &StatusFilter| filter(FilterEvent::Status(*status)));
@@ -110,9 +106,9 @@ pub fn render(
             focused: view.account.focused,
             accent: false,
             read_only: None,
-            on_field_click: click(FilterField::Account),
+            on_field_click: clicks.click(select(FilterField::Account, SelectEvent::Toggle)),
             on_option_click: account_option,
-            on_dismiss: None,
+            on_dismiss: Some(clicks.click(select(FilterField::Account, SelectEvent::Dismiss))),
         },
         cx,
     );
@@ -125,9 +121,9 @@ pub fn render(
             focused: view.category.focused,
             accent: false,
             read_only: None,
-            on_field_click: click(FilterField::Category),
+            on_field_click: clicks.click(select(FilterField::Category, SelectEvent::Toggle)),
             on_option_click: category_option,
-            on_dismiss: None,
+            on_dismiss: Some(clicks.click(select(FilterField::Category, SelectEvent::Dismiss))),
         },
         cx,
     );

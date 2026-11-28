@@ -14,7 +14,8 @@ use lib_locale::Segment;
 use lib_locale::format::{format_month_day, format_year_month, upper};
 use lib_toast::Notice;
 use lib_viper::dialog::DialogInput;
-use lib_viper::view::{Choice, SelectList, SelectMove, SelectView, count};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
+use lib_viper::view::{Choice, SelectList, SelectView, count};
 
 use super::{money, paid_splits, status_chip_label};
 use crate::history::{BillFilters, PlanStats, STATUS_CHIPS, SamePeriod, plan_stats};
@@ -38,6 +39,14 @@ pub enum FilterField {
 
 impl FilterField {
     pub const ORDER: [FilterField; 3] = [Self::Plan, Self::Category, Self::Account];
+
+    fn index(self) -> usize {
+        match self {
+            Self::Plan => 0,
+            Self::Category => 1,
+            Self::Account => 2,
+        }
+    }
 
     fn next(self) -> Option<Self> {
         let at = Self::ORDER.iter().position(|field| *field == self)?;
@@ -80,10 +89,9 @@ pub enum ScheduleEvent {
     ToggleChip(BillStatus),
     /// `f`: the next scope select, then off the filter row.
     CycleFilter,
-    /// A click on a scope select: focuses it and opens its list, or closes its own open list.
-    ToggleFilter(FilterField),
-    /// A click on row `index` of a scope select's open list.
-    FilterOption(FilterField, usize),
+    /// A click on a scope select: on its field, which focuses it and opens its list or closes its
+    /// own open list, on a row of its open list, or outside that list.
+    FilterSelect(FilterField, SelectEvent),
     /// `Esc` on the filter row: closes an open list, else leaves the row.
     LeaveFilters,
     /// A scope select's option chosen.
@@ -251,8 +259,9 @@ pub struct SchedulePresenter {
     all: bool,
     filters: BillFilters,
     filter_focus: Option<FilterField>,
-    /// The focused scope select's list; it closes whenever focus leaves the select.
-    filter_list: SelectList,
+    /// The scope selects, in `FilterField::ORDER`. Their options and chosen scope follow the ports
+    /// and `filters` at the start of each event, so a Plan added elsewhere is offered.
+    selects: [Select<FilterChoice>; 3],
 }
 
 impl SchedulePresenter {
@@ -266,21 +275,55 @@ impl SchedulePresenter {
             all: false,
             filters: BillFilters::default(),
             filter_focus: None,
-            filter_list: SelectList::default(),
+            selects: std::array::from_fn(|_| Select::new(Vec::new(), Some(FilterChoice::All))),
         }
     }
 
-    /// Focuses scope select `field` (or none), closing an open list on another.
+    /// Brings each scope select's options and chosen scope up to the ports and `filters`, leaving
+    /// an open list alone when nothing changed.
+    fn sync_selects(&mut self) {
+        for field in FilterField::ORDER {
+            let now = self.filter_select(field);
+            let select = &mut self.selects[field.index()];
+            if select.options() != now.options.as_slice() {
+                select.set_options(now.options);
+            }
+            if let Some(chosen) = now.chosen
+                && select.chosen() != Some(&chosen)
+            {
+                select.choose_value(&chosen);
+            }
+        }
+    }
+
+    /// Focuses scope select `field` (or none), committing an open list's highlight on the select
+    /// losing focus.
     fn focus_filter(&mut self, field: Option<FilterField>) {
-        if self.filter_focus != field {
-            self.filter_list.close();
+        if self.filter_focus != field
+            && let Some(left) = self.filter_focus
+        {
+            let outcome = self.selects[left.index()].leave();
+            self.changed(left, outcome);
         }
         self.filter_focus = field;
     }
 
+    /// Scopes the rows by what scope select `field` now has chosen, when `outcome` says it
+    /// changed.
+    fn changed(&mut self, field: FilterField, outcome: SelectOutcome) {
+        if outcome != SelectOutcome::Changed {
+            return;
+        }
+        if let Some(choice) = self.selects[field.index()].chosen().copied() {
+            self.set_filter(field, choice);
+        }
+        self.selected = 0;
+    }
+
     /// Scopes the rows by `choice` on select `field`, which keeps focus.
     fn choose_filter(&mut self, field: FilterField, choice: FilterChoice) {
-        self.set_filter(field, choice);
+        let outcome = self.selects[field.index()].choose_value(&choice);
+        self.changed(field, outcome);
         self.filter_focus = Some(field);
         self.selected = 0;
     }
@@ -291,14 +334,8 @@ impl SchedulePresenter {
         let Some(field) = self.filter_focus else {
             return;
         };
-        let select = self.filter_select(field);
-        if let SelectMove::Chose(choice) =
-            self.filter_list
-                .input(input, &select.options, select.chosen.as_ref())
-            && select.chosen != Some(choice)
-        {
-            self.choose_filter(field, choice);
-        }
+        let outcome = self.selects[field.index()].input(input);
+        self.changed(field, outcome);
     }
 
     /// Scope select `field` as drawn now, read from the ports.
@@ -310,15 +347,19 @@ impl SchedulePresenter {
 
     /// Whether the focused scope select's list is open: the page's Filter mode.
     pub(super) fn filter_list_open(&self) -> bool {
-        self.filter_list.is_open()
+        self.selects.iter().any(|select| select.is_open())
     }
 
     /// The tab on `period` with every filter cleared, as a hand-off from another View shows it.
     pub(super) fn show_period(&mut self, period: Period) {
         self.period = period;
         self.all = false;
+        // Closed, not left, so a highlight isn't committed over the scopes just cleared.
+        for select in &mut self.selects {
+            select.close();
+        }
         self.filters = BillFilters::default();
-        self.focus_filter(None);
+        self.filter_focus = None;
         self.selected = 0;
     }
 
@@ -585,7 +626,7 @@ impl SchedulePresenter {
                     field: *field,
                     view: self.select_view(ports, plans, *field),
                     list: if self.filter_focus == Some(*field) {
-                        self.filter_list
+                        self.selects[field.index()].list()
                     } else {
                         SelectList::default()
                     },
@@ -778,6 +819,7 @@ impl Presenter for SchedulePresenter {
     type Router<'r> = dyn BillsRouter + 'r;
 
     fn handle(&mut self, event: ScheduleEvent, router: &mut Self::Router<'_>) {
+        self.sync_selects();
         match event {
             ScheduleEvent::Move(step) if self.filter_focus.is_some() => match step {
                 Step::Next => self.filter_input(DialogInput::SelectNext),
@@ -832,25 +874,29 @@ impl Presenter for SchedulePresenter {
                 };
                 self.focus_filter(next);
             }
-            ScheduleEvent::ToggleFilter(field) => {
-                self.focus_filter(Some(field));
-                let select = self.filter_select(field);
-                self.filter_list
-                    .toggle(&select.options, select.chosen.as_ref());
-            }
-            ScheduleEvent::FilterOption(field, index) => {
-                self.filter_list.close();
-                if let Some(choice) = self.filter_select(field).options.get(index) {
-                    self.choose_filter(field, choice.value);
+            ScheduleEvent::FilterSelect(field, event) => {
+                if event == SelectEvent::Toggle {
+                    self.focus_filter(Some(field));
                 }
+                let outcome = self.selects[field.index()].event(event);
+                if let SelectEvent::Choose(_) = event {
+                    self.filter_focus = Some(field);
+                }
+                self.changed(field, outcome);
             }
             ScheduleEvent::LeaveFilters => {
-                if !self.filter_list.close() {
+                let mut closed = false;
+                for select in &mut self.selects {
+                    if select.is_open() {
+                        select.close();
+                        closed = true;
+                    }
+                }
+                if !closed {
                     self.filter_focus = None;
                 }
             }
             ScheduleEvent::Filter(field, choice) => {
-                self.filter_list.close();
                 self.choose_filter(field, choice);
             }
         }

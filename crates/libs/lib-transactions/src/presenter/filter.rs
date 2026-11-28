@@ -14,8 +14,7 @@
 //!   the applied filters. **apply** hands the draft back as the filters; `cancel` discards it.
 //!
 //! The choices are read when the popover opens, as it is modal and nothing changes them under it.
-//! The focused select's open list and highlight are the Presenter's too, as `lib-viper`'s
-//! [`SelectList`]: `select` opens or commits it, the select steps move its highlight while it is
+//! Each select is a `lib-viper` [`Select`], which owns its options, choice and open list: `select` opens or commits it, the select steps move its highlight while it is
 //! open and its value while it is closed, leaving the field commits it, and `back` closes it before
 //! it cancels the popover. Only the list's scroll window is the View's.
 
@@ -26,10 +25,10 @@ use lib_locale::format::{
 };
 use lib_viper::dialog::DialogInput;
 use lib_viper::keymap::{BACK, Keymap, NEXT_FIELD, SELECT};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{
-    Choice, DialogFrame, DialogHint, Hint, SelectList, SelectMove, SelectView, TextFieldView,
-    legend,
+    Choice, DialogFrame, DialogHint, Hint, SelectList, SelectView, TextFieldView, legend,
 };
 
 use crate::keymap::RESET_FILTERS;
@@ -72,8 +71,11 @@ pub enum FilterEvent {
     /// `Tab`/`Shift-Tab`, wrapping.
     NextField,
     PreviousField,
-    /// A click on a field. On a select it opens the list, or closes it when it is open.
+    /// A click on a field, which commits an open list's highlight on the select losing focus.
     Focus(FilterField),
+    /// A click on a select (Account or Category): on its field, which focuses it and opens or
+    /// closes its list, on a row of its open list, or outside that list. Another field ignores it.
+    Select(FilterField, SelectEvent),
     /// `Down`/`Up` on a select: the next or previous option of a closed one, or the open list's
     /// highlight, wrapping. Nothing elsewhere.
     SelectNext,
@@ -86,9 +88,6 @@ pub enum FilterEvent {
     /// `Left` and `Right`: the previous or next Status while the Status control has focus.
     Left,
     Right,
-    /// An Account or Category picked from its open list, which closes it.
-    Account(Option<AccountId>),
-    Category(Option<CategoryId>),
     /// A click on a Status segment, which focuses the control.
     Status(StatusFilter),
     /// `Right`/`Space` and `Left` on the Status control: the next or previous Status, wrapping.
@@ -138,8 +137,6 @@ pub struct FilterViewModel {
 
 /// What the selects choose from, and the names a Payee or Tag hand-off pre-fills.
 struct Choices {
-    accounts: Vec<Choice<Option<AccountId>>>,
-    categories: Vec<Choice<Option<CategoryId>>>,
     payees: Vec<(PayeeId, String)>,
     tags: Vec<(TagId, String)>,
 }
@@ -148,11 +145,11 @@ pub struct FilterPresenter {
     today: NaiveDate,
     date_style: Option<DateStyle>,
     choices: Choices,
-    account: Option<AccountId>,
+    account: Select<Option<AccountId>>,
     /// A Budget's on-budget Accounts from the Budgets detail's hand-off, which no field shows: kept
     /// through the draft until the Account select is changed or the draft reset.
     account_ids: Vec<AccountId>,
-    category: Option<CategoryId>,
+    category: Select<Option<CategoryId>>,
     payee: TextField,
     /// The Payees page's hand-off id, kept while `payee` reads its name.
     payee_id: Option<PayeeId>,
@@ -164,8 +161,6 @@ pub struct FilterPresenter {
     to: TextField,
     status: StatusFilter,
     focused: FilterField,
-    /// The focused select's list.
-    list: SelectList,
 }
 
 impl FilterPresenter {
@@ -186,25 +181,25 @@ impl FilterPresenter {
             + TransactionPayees
             + TransactionTags,
     {
+        let accounts: Vec<Choice<Option<AccountId>>> = std::iter::once(Choice {
+            value: None,
+            label: msg::transactions_filter_all_accounts(),
+        })
+        .chain(reads.transaction_accounts().into_iter().map(|a| Choice {
+            value: Some(a.id),
+            label: a.name,
+        }))
+        .collect();
+        let categories: Vec<Choice<Option<CategoryId>>> = std::iter::once(Choice {
+            value: None,
+            label: msg::transactions_filter_any_category(),
+        })
+        .chain(reads.transaction_categories().into_iter().map(|c| Choice {
+            value: Some(c.id),
+            label: c.path,
+        }))
+        .collect();
         let choices = Choices {
-            accounts: std::iter::once(Choice {
-                value: None,
-                label: msg::transactions_filter_all_accounts(),
-            })
-            .chain(reads.transaction_accounts().into_iter().map(|a| Choice {
-                value: Some(a.id),
-                label: a.name,
-            }))
-            .collect(),
-            categories: std::iter::once(Choice {
-                value: None,
-                label: msg::transactions_filter_any_category(),
-            })
-            .chain(reads.transaction_categories().into_iter().map(|c| Choice {
-                value: Some(c.id),
-                label: c.path,
-            }))
-            .collect(),
             payees: reads
                 .transaction_payees()
                 .into_iter()
@@ -220,9 +215,9 @@ impl FilterPresenter {
             today,
             date_style,
             choices,
-            account: None,
+            account: Select::new(accounts, Some(None)),
             account_ids: Vec::new(),
-            category: None,
+            category: Select::new(categories, Some(None)),
             payee: TextField::single_line(""),
             payee_id: None,
             tag: TextField::single_line(""),
@@ -231,7 +226,6 @@ impl FilterPresenter {
             to: TextField::single_line(""),
             status: StatusFilter::All,
             focused: chip.map(ChipField::field).unwrap_or_default(),
-            list: SelectList::default(),
         };
         presenter.fill(applied);
         presenter
@@ -244,9 +238,10 @@ impl FilterPresenter {
             named(&self.choices.payees, filters.payee_id),
         );
         let (tag, tag_id) = prefill(&filters.tag, named(&self.choices.tags, filters.tag_id));
-        self.account = filters.account;
+        // Built anew, so an applied scope the options no longer offer still shows.
+        self.account = Select::new(self.account.options().to_vec(), Some(filters.account));
         self.account_ids.clone_from(&filters.account_ids);
-        self.category = filters.category;
+        self.category = Select::new(self.category.options().to_vec(), Some(filters.category));
         self.payee = TextField::single_line(payee);
         self.payee_id = payee_id;
         self.tag = TextField::single_line(tag);
@@ -296,7 +291,7 @@ impl FilterPresenter {
     pub fn handle(&mut self, event: FilterEvent) -> Option<FilterOutcome> {
         match event {
             FilterEvent::NextField | FilterEvent::PreviousField => {
-                self.commit_list();
+                self.leave_focused();
                 let order = FilterField::ORDER;
                 let index = order.iter().position(|f| *f == self.focused).unwrap_or(0);
                 let next = if event == FilterEvent::PreviousField {
@@ -306,19 +301,13 @@ impl FilterPresenter {
                 };
                 self.focused = order[next % order.len()];
             }
-            FilterEvent::Focus(field) => {
-                if field == self.focused {
-                    if field.is_select() {
-                        self.toggle_list();
-                    }
-                } else {
-                    // Leaving the select for another field commits its highlight, as `tab` does. The
-                    // mouse can't: a click outside an open list only closes it (#1530).
-                    self.commit_list();
-                    self.focused = field;
-                    if field.is_select() {
-                        self.toggle_list();
-                    }
+            FilterEvent::Focus(field) => self.focus(field),
+            FilterEvent::Select(field, event) => {
+                if event == SelectEvent::Toggle {
+                    self.focus(field);
+                }
+                if let Some(outcome) = self.select_mut(field).map(|select| select.event(event)) {
+                    self.changed(field, outcome);
                 }
             }
             FilterEvent::SelectNext => self.select_input(DialogInput::SelectNext),
@@ -328,7 +317,10 @@ impl FilterPresenter {
             }
             FilterEvent::Activate => return self.handle(FilterEvent::Apply),
             FilterEvent::Back => {
-                if !self.list.close() {
+                let open = self.account.is_open() || self.category.is_open();
+                self.account.close();
+                self.category.close();
+                if !open {
                     return Some(FilterOutcome::Cancelled);
                 }
             }
@@ -339,17 +331,8 @@ impl FilterPresenter {
                 return self.handle(FilterEvent::StatusNext);
             }
             FilterEvent::Left | FilterEvent::Right => {}
-            FilterEvent::Account(id) => {
-                self.list.close();
-                self.choose_account(id);
-            }
-            FilterEvent::Category(id) => {
-                self.list.close();
-                self.choose_category(id);
-            }
             FilterEvent::Status(status) => {
-                self.list.close();
-                self.focused = FilterField::Status;
+                self.focus(FilterField::Status);
                 self.status = status;
             }
             FilterEvent::StatusNext => self.status = stepped(&StatusFilter::ALL, self.status, 1),
@@ -366,7 +349,6 @@ impl FilterPresenter {
             FilterEvent::Backspace => self.edit_text(TextEdit::Backspace),
             FilterEvent::Edit(edit) => self.edit_text(edit),
             FilterEvent::Reset => {
-                self.list.close();
                 self.fill(&TransactionFilters::defaults(self.today));
             }
             FilterEvent::Apply => return self.filters().map(FilterOutcome::Applied),
@@ -378,69 +360,41 @@ impl FilterPresenter {
     /// `input` on the focused select's list: it opens or moves the list, or picks an option (a
     /// closed select stepped, an open list committed). Nothing on any other field.
     fn select_input(&mut self, input: DialogInput) {
-        match self.focused {
-            FilterField::Account => {
-                let picked = self
-                    .list
-                    .input(input, &self.choices.accounts, Some(&self.account));
-                if let SelectMove::Chose(id) = picked {
-                    self.choose_account(id);
-                }
-            }
-            FilterField::Category => {
-                let picked = self
-                    .list
-                    .input(input, &self.choices.categories, Some(&self.category));
-                if let SelectMove::Chose(id) = picked {
-                    self.choose_category(id);
-                }
-            }
-            _ => {}
+        let field = self.focused;
+        if let Some(outcome) = self.select_mut(field).map(|select| select.input(input)) {
+            self.changed(field, outcome);
         }
     }
 
-    /// A click on the focused select's field: opens its list on its choice, or closes it.
-    fn toggle_list(&mut self) {
-        match self.focused {
-            FilterField::Account => self
-                .list
-                .toggle(&self.choices.accounts, Some(&self.account)),
-            FilterField::Category => self
-                .list
-                .toggle(&self.choices.categories, Some(&self.category)),
-            _ => {}
+    /// The select `field` is: `None` for any other field.
+    fn select_mut(&mut self, field: FilterField) -> Option<SelectInput<'_>> {
+        match field {
+            FilterField::Account => Some(SelectInput::Account(&mut self.account)),
+            FilterField::Category => Some(SelectInput::Category(&mut self.category)),
+            _ => None,
+        }
+    }
+
+    /// Focus moves to `field`, committing the select losing it, as `tab` does.
+    fn focus(&mut self, field: FilterField) {
+        if field != self.focused {
+            self.leave_focused();
+            self.focused = field;
         }
     }
 
     /// Leaving a select commits its open list's highlight, as a click on it would.
-    fn commit_list(&mut self) {
-        match self.focused {
-            FilterField::Account => {
-                if let Some(id) = self.list.commit(&self.choices.accounts) {
-                    self.choose_account(id);
-                }
-            }
-            FilterField::Category => {
-                if let Some(id) = self.list.commit(&self.choices.categories) {
-                    self.choose_category(id);
-                }
-            }
-            _ => {
-                self.list.close();
-            }
+    fn leave_focused(&mut self) {
+        let field = self.focused;
+        if let Some(outcome) = self.select_mut(field).map(SelectInput::leave) {
+            self.changed(field, outcome);
         }
     }
 
-    fn choose_account(&mut self, id: Option<AccountId>) {
-        if self.choices.accounts.iter().any(|c| c.value == id) {
-            self.account = id;
+    /// A changed Account drops a Budget hand-off's Accounts, which the select no longer stands for.
+    fn changed(&mut self, field: FilterField, outcome: SelectOutcome) {
+        if field == FilterField::Account && outcome == SelectOutcome::Changed {
             self.account_ids.clear();
-        }
-    }
-
-    fn choose_category(&mut self, id: Option<CategoryId>) {
-        if self.choices.categories.iter().any(|c| c.value == id) {
-            self.category = id;
         }
     }
 
@@ -494,9 +448,9 @@ impl FilterPresenter {
         );
         let (tag, tag_id) = resolve(self.tag.text(), named(&self.choices.tags, self.tag_id));
         Some(TransactionFilters {
-            account: self.account,
+            account: self.account.chosen().copied().flatten(),
             account_ids: self.account_ids.clone(),
-            category: self.category,
+            category: self.category.chosen().copied().flatten(),
             payee,
             payee_id,
             tag,
@@ -543,18 +497,14 @@ impl FilterPresenter {
                 destructive: false,
                 hints: Self::dialog_hints(),
             },
-            account: SelectView {
-                label: lib_locale::msg::column_account(),
-                options: self.choices.accounts.clone(),
-                chosen: Some(self.account),
-                focused: self.focused == FilterField::Account,
-            },
-            category: SelectView {
-                label: lib_locale::msg::column_category(),
-                options: self.choices.categories.clone(),
-                chosen: Some(self.category),
-                focused: self.focused == FilterField::Category,
-            },
+            account: self.account.view(
+                lib_locale::msg::column_account(),
+                self.focused == FilterField::Account,
+            ),
+            category: self.category.view(
+                lib_locale::msg::column_category(),
+                self.focused == FilterField::Category,
+            ),
             payee: text(
                 lib_locale::msg::column_payee(),
                 &self.payee,
@@ -593,9 +543,42 @@ impl FilterPresenter {
                 chosen: Some(self.status),
                 focused: self.focused == FilterField::Status,
             },
-            list: self.list,
+            list: match self.focused {
+                FilterField::Account => self.account.list(),
+                FilterField::Category => self.category.list(),
+                _ => SelectList::default(),
+            },
             reset: msg::transactions_filter_reset(),
             focused: self.focused,
+        }
+    }
+}
+
+/// One of the draft's selects, by its value type.
+enum SelectInput<'a> {
+    Account(&'a mut Select<Option<AccountId>>),
+    Category(&'a mut Select<Option<CategoryId>>),
+}
+
+impl SelectInput<'_> {
+    fn input(self, input: DialogInput) -> SelectOutcome {
+        match self {
+            Self::Account(select) => select.input(input),
+            Self::Category(select) => select.input(input),
+        }
+    }
+
+    fn event(self, event: SelectEvent) -> SelectOutcome {
+        match self {
+            Self::Account(select) => select.event(event),
+            Self::Category(select) => select.event(event),
+        }
+    }
+
+    fn leave(self) -> SelectOutcome {
+        match self {
+            Self::Account(select) => select.leave(),
+            Self::Category(select) => select.leave(),
         }
     }
 }
@@ -871,6 +854,30 @@ mod tests {
         FilterPresenter::open(&reads(), applied, None, today(), None)
     }
 
+    /// A click on the row of `field`'s open list that holds `value`.
+    fn pick<T: PartialEq + Copy>(
+        presenter: &mut FilterPresenter,
+        field: FilterField,
+        options: &[Choice<T>],
+        value: T,
+    ) {
+        let row = options
+            .iter()
+            .position(|choice| choice.value == value)
+            .expect("the select offers it");
+        presenter.handle(FilterEvent::Select(field, SelectEvent::Choose(row)));
+    }
+
+    fn pick_account(presenter: &mut FilterPresenter, id: AccountId) {
+        let options = presenter.view_model().account.options;
+        pick(presenter, FilterField::Account, &options, Some(id));
+    }
+
+    fn pick_category(presenter: &mut FilterPresenter, id: CategoryId) {
+        let options = presenter.view_model().category.options;
+        pick(presenter, FilterField::Category, &options, Some(id));
+    }
+
     fn type_text(presenter: &mut FilterPresenter, text: &str) {
         for ch in text.chars() {
             presenter.handle(FilterEvent::Type(ch));
@@ -1010,15 +1017,24 @@ mod tests {
     #[test]
     fn a_click_toggles_a_select_s_list_and_leaving_the_field_commits_it() {
         let mut presenter = au(|| open(&TransactionFilters::defaults(today())));
-        presenter.handle(FilterEvent::Focus(FilterField::Category));
+        presenter.handle(FilterEvent::Select(
+            FilterField::Category,
+            SelectEvent::Toggle,
+        ));
         assert!(presenter.view_model().list.is_open());
-        presenter.handle(FilterEvent::Focus(FilterField::Category));
+        presenter.handle(FilterEvent::Select(
+            FilterField::Category,
+            SelectEvent::Toggle,
+        ));
         assert!(
             !presenter.view_model().list.is_open(),
             "a second click closes it"
         );
 
-        presenter.handle(FilterEvent::Focus(FilterField::Category));
+        presenter.handle(FilterEvent::Select(
+            FilterField::Category,
+            SelectEvent::Toggle,
+        ));
         presenter.handle(FilterEvent::SelectNext);
         presenter.handle(FilterEvent::NextField);
 
@@ -1030,7 +1046,10 @@ mod tests {
     #[test]
     fn a_click_on_another_field_commits_an_open_lists_highlight() {
         let mut presenter = au(|| open(&TransactionFilters::defaults(today())));
-        presenter.handle(FilterEvent::Focus(FilterField::Category));
+        presenter.handle(FilterEvent::Select(
+            FilterField::Category,
+            SelectEvent::Toggle,
+        ));
         presenter.handle(FilterEvent::SelectNext);
 
         presenter.handle(FilterEvent::Focus(FilterField::Payee));
@@ -1063,8 +1082,8 @@ mod tests {
     #[test]
     fn a_chosen_option_sets_its_select() {
         let mut presenter = au(|| open(&TransactionFilters::defaults(today())));
-        presenter.handle(FilterEvent::Account(Some(WALLET)));
-        presenter.handle(FilterEvent::Category(Some(GROCERIES)));
+        pick_account(&mut presenter, WALLET);
+        pick_category(&mut presenter, GROCERIES);
         let Some(FilterOutcome::Applied(filters)) = au(|| presenter.handle(FilterEvent::Apply))
         else {
             panic!("the draft applies");
@@ -1456,7 +1475,7 @@ mod tests {
                 "a draft that leaves the Account alone keeps the Budget's"
             );
 
-            presenter.handle(FilterEvent::Account(Some(WALLET)));
+            pick_account(&mut presenter, WALLET);
             let filters = applied(&mut presenter);
             assert_eq!(filters.account, Some(WALLET));
             assert!(filters.account_ids.is_empty(), "the select replaces them");

@@ -9,7 +9,8 @@
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 use lib_bills::presenter::{PlanField, PlanFormEvent, PlanFormPresenter, PlanFormViewModel};
 use lib_shell::Hint;
-use lib_viper::view::{Choice, SelectList, SelectView, TextFieldView};
+use lib_viper::select::SelectEvent;
+use lib_viper::view::{SelectList, SelectView, TextFieldView};
 
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
@@ -87,20 +88,9 @@ fn field_click(field: PlanField) -> PlanFormEvent {
         | PlanField::Unit
         | PlanField::Account
         | PlanField::Payee
-        | PlanField::Recurrence => PlanFormEvent::ToggleList(field),
+        | PlanField::Recurrence => PlanFormEvent::Select(field, SelectEvent::Toggle),
         _ => PlanFormEvent::Focus(field),
     }
-}
-
-/// A click on row `index` of a select's open list: the event choosing that row's value. The
-/// options are fixed while the Dialog is open.
-fn option_click<T: Clone + 'static>(
-    actions: &Clicks,
-    options: &[Choice<T>],
-    event: fn(T) -> PlanFormEvent,
-) -> OnOptionClick {
-    let values: Vec<T> = options.iter().map(|choice| choice.value.clone()).collect();
-    actions.option(move |index| values.get(index).cloned().map(event).into_iter().collect())
 }
 
 /// The form, its open list's window scrolled from `scroll`, which this draw moves to follow the
@@ -113,18 +103,11 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
         "add-bill-plan"
     };
     let click = |field: PlanField| actions.send(field_click(field));
-    let option = |field: PlanField| match field {
-        PlanField::Category => {
-            option_click(actions, &view.category.options, PlanFormEvent::Category)
-        }
-        PlanField::Unit => option_click(actions, &view.unit.options, PlanFormEvent::Unit),
-        PlanField::Account => option_click(actions, &view.account.options, PlanFormEvent::Account),
-        PlanField::Payee => option_click(actions, &view.payee.options, PlanFormEvent::Payee),
-        PlanField::Recurrence => {
-            option_click(actions, &view.recurrence.options, PlanFormEvent::Recurrence)
-        }
-        _ => actions.option(|_| Vec::new()),
+    let option = |field: PlanField| {
+        actions.option(move |index| vec![PlanFormEvent::Select(field, SelectEvent::Choose(index))])
     };
+    let dismiss =
+        |field: PlanField| actions.send(PlanFormEvent::Select(field, SelectEvent::Dismiss));
     let text = |id: &'static str, field: &TextFieldView, at: PlanField| {
         editable_text_field(
             id,
@@ -140,7 +123,11 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
         list: SelectList,
         scroll: &mut usize,
         read_only: Option<SharedString>,
-        (on_field_click, on_option_click): (dialog::OnClick, OnOptionClick),
+        (on_field_click, on_option_click, on_dismiss): (
+            dialog::OnClick,
+            OnOptionClick,
+            dialog::OnClick,
+        ),
         cx: &App,
     ) -> AnyElement {
         let options = labels(view);
@@ -163,7 +150,7 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 read_only,
                 on_field_click,
                 on_option_click,
-                on_dismiss: None,
+                on_dismiss: Some(on_dismiss),
             },
             cx,
         )
@@ -186,7 +173,11 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 view.list,
                 scroll,
                 None,
-                (click(PlanField::Category), option(PlanField::Category)),
+                (
+                    click(PlanField::Category),
+                    option(PlanField::Category),
+                    dismiss(PlanField::Category),
+                ),
                 cx,
             ),
             select_element(
@@ -195,7 +186,11 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 view.list,
                 scroll,
                 view.unit_locked.clone().map(SharedString::from),
-                (click(PlanField::Unit), option(PlanField::Unit)),
+                (
+                    click(PlanField::Unit),
+                    option(PlanField::Unit),
+                    dismiss(PlanField::Unit),
+                ),
                 cx,
             ),
         ]),
@@ -206,7 +201,11 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 view.list,
                 scroll,
                 view.no_accounts.clone().map(SharedString::from),
-                (click(PlanField::Account), option(PlanField::Account)),
+                (
+                    click(PlanField::Account),
+                    option(PlanField::Account),
+                    dismiss(PlanField::Account),
+                ),
                 cx,
             ),
             select_element(
@@ -215,7 +214,11 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 view.list,
                 scroll,
                 None,
-                (click(PlanField::Payee), option(PlanField::Payee)),
+                (
+                    click(PlanField::Payee),
+                    option(PlanField::Payee),
+                    dismiss(PlanField::Payee),
+                ),
                 cx,
             ),
         ]),
@@ -268,7 +271,11 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 view.list,
                 scroll,
                 None,
-                (click(PlanField::Recurrence), option(PlanField::Recurrence)),
+                (
+                    click(PlanField::Recurrence),
+                    option(PlanField::Recurrence),
+                    dismiss(PlanField::Recurrence),
+                ),
                 cx,
             ))
             .child(with_error(

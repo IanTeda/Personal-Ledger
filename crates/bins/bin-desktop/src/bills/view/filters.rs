@@ -14,6 +14,7 @@ use crate::form::select_field::{self, SelectFieldProps};
 use crate::form::viper::{drawn, labels};
 use crate::shell::view::page_clicks::PageClicks;
 use crate::theme::color;
+use lib_viper::select::SelectEvent;
 
 const SELECT_WIDTH: gpui::Pixels = px(180.0);
 
@@ -91,12 +92,18 @@ fn filter_row(
                         focused: select.view.focused,
                         accent: select.accent,
                         read_only: None,
-                        on_field_click: clicks
-                            .click(BillsPageEvent::Schedule(ScheduleEvent::ToggleFilter(field))),
+                        on_field_click: clicks.click(BillsPageEvent::Schedule(
+                            ScheduleEvent::FilterSelect(field, SelectEvent::Toggle),
+                        )),
                         on_option_click: clicks.option(move |index| {
-                            BillsPageEvent::Schedule(ScheduleEvent::FilterOption(field, index))
+                            BillsPageEvent::Schedule(ScheduleEvent::FilterSelect(
+                                field,
+                                SelectEvent::Choose(index),
+                            ))
                         }),
-                        on_dismiss: None,
+                        on_dismiss: Some(clicks.click(BillsPageEvent::Schedule(
+                            ScheduleEvent::FilterSelect(field, SelectEvent::Dismiss),
+                        ))),
                     },
                     cx,
                 ))

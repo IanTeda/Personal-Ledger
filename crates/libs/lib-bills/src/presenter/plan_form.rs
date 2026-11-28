@@ -27,10 +27,9 @@ use lib_locale::format::{
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextEdit, TextField, decimal_amount, digit};
-use lib_viper::view::{
-    Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
-};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
 use super::{cycle, recurrence_label};
 use crate::interactor::{AddBillPlan, EditBillPlan};
@@ -94,11 +93,12 @@ pub enum PlanFormEvent {
     AmountKind(AmountKind),
     /// A click on Active, which focuses it.
     ToggleActive,
-    /// A click on a select's field: focuses it and opens or closes its list.
-    ToggleList(PlanField),
-    /// Closes an open list without picking: the host's `back`.
-    CloseList,
-    /// A click on a field. A hidden field can't take focus, and an open list closes.
+    /// A click on a select (Category, Unit, Account, Payee or Recurrence): on its field, which
+    /// focuses it and opens or closes its list, on a row of its open list, or outside that list.
+    /// A field that is no select, or the Unit while Edit locks it, ignores it.
+    Select(PlanField, SelectEvent),
+    /// A click on a field, which commits an open list's highlight. A hidden field can't take
+    /// focus.
     Focus(PlanField),
     Confirm,
     Cancel,
@@ -168,20 +168,20 @@ pub struct PlanFormPresenter {
     date_style: Option<DateStyle>,
     choices: Choices,
     name: TextField,
-    category: Option<CategoryId>,
-    unit: Option<UnitId>,
-    account: Option<AccountId>,
-    payee: Option<PayeeId>,
+    category: Select<CategoryId>,
+    /// Locked on Edit: its list never opens.
+    unit: Select<UnitId>,
+    /// Offers only the Accounts in the chosen Unit.
+    account: Select<AccountId>,
+    payee: Select<Option<PayeeId>>,
     amount: TextField,
     amount_kind: AmountKind,
-    recurrence: Recurrence,
+    recurrence: Select<Recurrence>,
     first_due: TextField,
     ends_on: TextField,
     lead: TextField,
     is_active: bool,
     focused: PlanField,
-    /// The focused select's list; it closes whenever focus leaves.
-    list: SelectList,
     refusal: Option<String>,
 }
 
@@ -203,21 +203,23 @@ impl PlanFormPresenter {
             editing: None,
             clock,
             date_style,
-            category: choices.categories.first().map(|choice| choice.value),
-            unit,
-            account: None,
-            payee: None,
+            category: Select::new(
+                choices.categories.clone(),
+                choices.categories.first().map(|choice| choice.value),
+            ),
+            unit: Select::new(choices.units.clone(), unit),
+            account: Select::new(Vec::new(), None),
+            payee: Select::new(choices.payees.clone(), Some(None)),
             choices,
             name: TextField::single_line(""),
             amount: TextField::single_line("").accepting(decimal_amount),
             amount_kind: AmountKind::Fixed,
-            recurrence: Recurrence::Monthly,
+            recurrence: Select::new(recurrence_choices(), Some(Recurrence::Monthly)),
             first_due: TextField::single_line(lib_locale::msg::date_word_today()),
             ends_on: TextField::single_line(""),
             lead: lead_field(""),
             is_active: true,
             focused: PlanField::Name,
-            list: SelectList::default(),
             refusal: None,
         };
         form.keep_account_in_unit();
@@ -241,24 +243,35 @@ impl PlanFormPresenter {
             editing: Some((id, plan.name.clone())),
             clock,
             date_style,
-            category: choices
-                .categories
-                .iter()
-                .any(|c| c.value == plan.category_id)
-                .then_some(plan.category_id),
-            unit: Some(plan.unit),
-            account: choices
-                .accounts
-                .iter()
-                .any(|(unit, c)| *unit == plan.unit && c.value == plan.account_id)
-                .then_some(plan.account_id),
-            payee: plan.payee_id,
+            category: Select::new(
+                choices.categories.clone(),
+                choices
+                    .categories
+                    .iter()
+                    .any(|c| c.value == plan.category_id)
+                    .then_some(plan.category_id),
+            ),
+            unit: Select::new(choices.units.clone(), Some(plan.unit)),
+            account: Select::new(
+                choices
+                    .accounts
+                    .iter()
+                    .filter(|(unit, _)| *unit == plan.unit)
+                    .map(|(_, choice)| choice.clone())
+                    .collect(),
+                choices
+                    .accounts
+                    .iter()
+                    .any(|(unit, c)| *unit == plan.unit && c.value == plan.account_id)
+                    .then_some(plan.account_id),
+            ),
+            payee: Select::new(choices.payees.clone(), Some(plan.payee_id)),
             choices,
             name: TextField::single_line(plan.name),
             amount: TextField::single_line(plan.planned_amount.0.to_string())
                 .accepting(decimal_amount),
             amount_kind: plan.amount_kind,
-            recurrence: plan.recurrence,
+            recurrence: Select::new(recurrence_choices(), Some(plan.recurrence)),
             first_due: TextField::single_line(format_date_input(plan.first_due, date_style)),
             ends_on: TextField::single_line(
                 plan.ends_on
@@ -272,7 +285,6 @@ impl PlanFormPresenter {
             ),
             is_active: plan.is_active,
             focused: PlanField::Name,
-            list: SelectList::default(),
             refusal: None,
         })
     }
@@ -344,7 +356,11 @@ impl PlanFormPresenter {
             (DialogInput::NextField, _) => self.move_focus(false),
             (DialogInput::PreviousField, _) => self.move_focus(true),
             (DialogInput::Submit, _) => self.confirm(router),
-            (_, field) if self.is_select(field) => self.list_input(input),
+            (_, field) if self.is_select(field) => {
+                if let Some(outcome) = self.select_mut(field).map(|select| select.input(input)) {
+                    self.changed(field, outcome);
+                }
+            }
             (
                 DialogInput::Left | DialogInput::Right | DialogInput::Text(TextEdit::Insert(' ')),
                 PlanField::AmountKind,
@@ -369,19 +385,25 @@ impl PlanFormPresenter {
     /// Moves focus to the next (or, `backward`, previous) field shown, wrapping. Leaving a select
     /// commits an open list's highlight, as a click elsewhere would.
     fn move_focus(&mut self, backward: bool) {
-        self.commit_list();
+        self.leave_focused();
         self.focused = cycle(&PlanField::ORDER, self.focused, backward, |field| {
             self.shows(field)
         });
     }
 
-    /// Focuses `field` if it is shown, closing an open list on another select.
+    /// Focuses `field` if it is shown, committing an open list on the select losing focus.
     fn focus(&mut self, field: PlanField) {
-        if self.focused != field {
-            self.list.close();
+        if !self.shows(field) || field == self.focused {
+            return;
         }
-        if self.shows(field) {
-            self.focused = field;
+        self.leave_focused();
+        self.focused = field;
+    }
+
+    fn leave_focused(&mut self) {
+        let field = self.focused;
+        if let Some(outcome) = self.select_mut(field).map(SelectInput::leave) {
+            self.changed(field, outcome);
         }
     }
 
@@ -408,132 +430,104 @@ impl PlanFormPresenter {
         }
     }
 
-    /// Opens the focused select's list, or closes it when open.
-    fn toggle_list(&mut self) {
-        if self.list.is_open() {
-            self.list.close();
-        } else {
-            self.list_input(DialogInput::Select);
+    /// The select `field` is, as `Input` and `Select` reach it: `None` for a text field, a toggle
+    /// or the Unit while Edit locks it.
+    fn select_mut(&mut self, field: PlanField) -> Option<SelectInput<'_>> {
+        if !self.is_select(field) {
+            return None;
+        }
+        match field {
+            PlanField::Category => Some(SelectInput::Category(&mut self.category)),
+            PlanField::Unit => Some(SelectInput::Unit(&mut self.unit)),
+            PlanField::Account => Some(SelectInput::Account(&mut self.account)),
+            PlanField::Payee => Some(SelectInput::Payee(&mut self.payee)),
+            PlanField::Recurrence => Some(SelectInput::Recurrence(&mut self.recurrence)),
+            _ => None,
         }
     }
 
-    /// Commits an open list's highlight and closes it.
-    fn commit_list(&mut self) {
-        if self.list.is_open() {
-            self.list_input(DialogInput::Select);
-        }
-        self.list.close();
-    }
-
-    /// `input` on the focused select's list, applying a value it picks.
-    fn list_input(&mut self, input: DialogInput) {
+    /// The focused select's list, drawn beside its field; closed on anything else.
+    fn focused_list(&self) -> SelectList {
         match self.focused {
-            PlanField::Category => {
-                let moved =
-                    self.list
-                        .input(input, &self.choices.categories, self.category.as_ref());
-                if let SelectMove::Chose(id) = moved {
-                    self.set_category(id);
-                }
-            }
-            PlanField::Unit => {
-                let moved = self
-                    .list
-                    .input(input, &self.choices.units, self.unit.as_ref());
-                if let SelectMove::Chose(id) = moved {
-                    self.set_unit(id);
-                }
-            }
-            PlanField::Account => {
-                let accounts: Vec<Choice<AccountId>> = self.accounts_in_unit().cloned().collect();
-                let moved = self.list.input(input, &accounts, self.account.as_ref());
-                if let SelectMove::Chose(id) = moved {
-                    self.set_account(id);
-                }
-            }
-            PlanField::Payee => {
-                let moved = self
-                    .list
-                    .input(input, &self.choices.payees, Some(&self.payee));
-                if let SelectMove::Chose(id) = moved {
-                    self.set_payee(id);
-                }
-            }
-            PlanField::Recurrence => {
-                let options = recurrence_choices();
-                let moved = self.list.input(input, &options, Some(&self.recurrence));
-                if let SelectMove::Chose(recurrence) = moved {
-                    self.set_recurrence(recurrence);
-                }
+            PlanField::Category => self.category.list(),
+            PlanField::Unit => self.unit.list(),
+            PlanField::Account => self.account.list(),
+            PlanField::Payee => self.payee.list(),
+            PlanField::Recurrence => self.recurrence.list(),
+            _ => SelectList::default(),
+        }
+    }
+
+    /// A click on `field`'s select. One on its field moves focus there first, committing the
+    /// select losing it.
+    fn select_event(&mut self, field: PlanField, event: SelectEvent) {
+        if !self.is_select(field) {
+            return;
+        }
+        if event == SelectEvent::Toggle {
+            self.focus(field);
+        }
+        if let Some(outcome) = self.select_mut(field).map(|select| select.event(event)) {
+            self.changed(field, outcome);
+        }
+    }
+
+    /// The side effects of `field`'s select changing: a new Unit moves the Account into it, and a
+    /// Recurrence that can't end hides Ends On.
+    fn changed(&mut self, field: PlanField, outcome: SelectOutcome) {
+        if outcome != SelectOutcome::Changed {
+            return;
+        }
+        match field {
+            PlanField::Unit => self.keep_account_in_unit(),
+            PlanField::Recurrence if !self.shows(self.focused) => {
+                self.focused = PlanField::Recurrence;
             }
             _ => {}
         }
     }
 
-    fn set_category(&mut self, id: CategoryId) {
-        if self.choices.categories.iter().any(|c| c.value == id) {
-            self.category = Some(id);
-        }
-    }
-
-    fn set_unit(&mut self, id: UnitId) {
-        if self.editing.is_none() && self.choices.units.iter().any(|c| c.value == id) {
-            self.unit = Some(id);
-            self.keep_account_in_unit();
-        }
-    }
-
-    fn set_account(&mut self, id: AccountId) {
-        if self.accounts_in_unit().any(|c| c.value == id) {
-            self.account = Some(id);
-        }
-    }
-
-    fn set_payee(&mut self, id: Option<PayeeId>) {
-        if self.choices.payees.iter().any(|c| c.value == id) {
-            self.payee = id;
-        }
-    }
-
-    fn set_recurrence(&mut self, recurrence: Recurrence) {
-        self.recurrence = recurrence;
-        if !self.shows(self.focused) {
-            self.focused = PlanField::Recurrence;
-        }
+    fn recurrence(&self) -> Recurrence {
+        self.recurrence
+            .chosen()
+            .copied()
+            .unwrap_or(Recurrence::Monthly)
     }
 
     /// Flips Active, which Edit alone has, and focuses it.
     fn toggle_active(&mut self) {
         if self.editing.is_some() {
-            self.list.close();
-            self.focused = PlanField::Active;
+            self.focus(PlanField::Active);
             self.is_active = !self.is_active;
         }
     }
 
     fn accounts_in_unit(&self) -> impl Iterator<Item = &Choice<AccountId>> {
+        let unit = self.unit.chosen().copied();
         self.choices
             .accounts
             .iter()
-            .filter(|(unit, _)| Some(*unit) == self.unit)
+            .filter(move |(account_unit, _)| Some(*account_unit) == unit)
             .map(|(_, choice)| choice)
     }
 
-    /// Keeps the Account when it is in the Unit now chosen, else moves it to that Unit's first.
+    /// Offers the Accounts in the Unit now chosen, keeping the Account when it is one of them and
+    /// otherwise choosing that Unit's first.
     fn keep_account_in_unit(&mut self) {
-        let kept = self
-            .accounts_in_unit()
-            .any(|c| Some(c.value) == self.account);
-        if !kept {
-            let first = self.accounts_in_unit().next().map(|c| c.value);
-            self.account = first;
+        let options: Vec<Choice<AccountId>> = self.accounts_in_unit().cloned().collect();
+        let first = options.first().map(|choice| choice.value);
+        self.account.set_options(options);
+        if self.account.chosen().is_none()
+            && let Some(first) = first
+        {
+            self.account.choose_value(&first);
         }
     }
 
     /// Whether `field` is on the form: Ends On only when recurring, Active only on Edit.
     fn shows(&self, field: PlanField) -> bool {
         match field {
-            PlanField::EndsOn => self.recurrence != Recurrence::OneShot,
+            PlanField::EndsOn => self.recurrence() != Recurrence::OneShot,
             PlanField::Active => self.editing.is_some(),
             _ => true,
         }
@@ -591,13 +585,13 @@ impl PlanFormPresenter {
         }
         Some(BillPlanDraft {
             name: self.name.text().to_string(),
-            category_id: self.category?,
-            unit: self.unit?,
-            account_id: self.account?,
-            payee_id: self.payee,
+            category_id: *self.category.chosen()?,
+            unit: *self.unit.chosen()?,
+            account_id: *self.account.chosen()?,
+            payee_id: self.payee.chosen().copied().flatten(),
             planned_amount: self.amount_money()?,
             amount_kind: self.amount_kind,
-            recurrence: self.recurrence,
+            recurrence: self.recurrence(),
             first_due: self.parse(self.first_due.text()).ok()??,
             ends_on: if self.shows(PlanField::EndsOn) {
                 self.parse(self.ends_on.text()).ok()?
@@ -653,17 +647,45 @@ fn recurrence_choices() -> Vec<Choice<Recurrence>> {
         .collect()
 }
 
-fn select_view<T>(
-    label: String,
-    options: Vec<Choice<T>>,
-    chosen: Option<T>,
-    focused: bool,
-) -> SelectView<T> {
-    SelectView {
-        label,
-        options,
-        chosen,
-        focused,
+/// One of the form's selects, by its value type, so `Input` and `Select` reach whichever is
+/// focused through one match.
+enum SelectInput<'a> {
+    Category(&'a mut Select<CategoryId>),
+    Unit(&'a mut Select<UnitId>),
+    Account(&'a mut Select<AccountId>),
+    Payee(&'a mut Select<Option<PayeeId>>),
+    Recurrence(&'a mut Select<Recurrence>),
+}
+
+impl SelectInput<'_> {
+    fn input(self, input: DialogInput) -> SelectOutcome {
+        match self {
+            Self::Category(select) => select.input(input),
+            Self::Unit(select) => select.input(input),
+            Self::Account(select) => select.input(input),
+            Self::Payee(select) => select.input(input),
+            Self::Recurrence(select) => select.input(input),
+        }
+    }
+
+    fn event(self, event: SelectEvent) -> SelectOutcome {
+        match self {
+            Self::Category(select) => select.event(event),
+            Self::Unit(select) => select.event(event),
+            Self::Account(select) => select.event(event),
+            Self::Payee(select) => select.event(event),
+            Self::Recurrence(select) => select.event(event),
+        }
+    }
+
+    fn leave(self) -> SelectOutcome {
+        match self {
+            Self::Category(select) => select.leave(),
+            Self::Unit(select) => select.leave(),
+            Self::Account(select) => select.leave(),
+            Self::Payee(select) => select.leave(),
+            Self::Recurrence(select) => select.leave(),
+        }
     }
 }
 
@@ -720,50 +742,31 @@ impl Presenter for PlanFormPresenter {
         match event {
             PlanFormEvent::Input(input) => self.input(input, router),
             PlanFormEvent::Category(id) => {
-                self.list.close();
-                self.set_category(id);
+                self.category.choose_value(&id);
             }
             PlanFormEvent::Unit(id) => {
-                self.list.close();
-                self.set_unit(id);
+                if self.editing.is_none() {
+                    let outcome = self.unit.choose_value(&id);
+                    self.changed(PlanField::Unit, outcome);
+                }
             }
             PlanFormEvent::Account(id) => {
-                self.list.close();
-                self.set_account(id);
+                self.account.choose_value(&id);
             }
             PlanFormEvent::Payee(id) => {
-                self.list.close();
-                self.set_payee(id);
+                self.payee.choose_value(&id);
             }
             PlanFormEvent::Recurrence(recurrence) => {
-                self.list.close();
-                self.set_recurrence(recurrence);
+                let outcome = self.recurrence.choose_value(&recurrence);
+                self.changed(PlanField::Recurrence, outcome);
             }
             PlanFormEvent::AmountKind(kind) => {
-                self.focused = PlanField::AmountKind;
+                self.focus(PlanField::AmountKind);
                 self.amount_kind = kind;
             }
             PlanFormEvent::ToggleActive => self.toggle_active(),
-            PlanFormEvent::ToggleList(field) => {
-                if self.is_select(field) {
-                    // Only the clicked select's list opens; a second click closes it.
-                    if self.focused == field && self.list.is_open() {
-                        self.list.close();
-                    } else {
-                        self.focus(field);
-                        self.toggle_list();
-                    }
-                }
-            }
-            PlanFormEvent::CloseList => {
-                self.list.close();
-            }
-            PlanFormEvent::Focus(field) => {
-                self.list.close();
-                if self.shows(field) {
-                    self.focused = field;
-                }
-            }
+            PlanFormEvent::Select(field, event) => self.select_event(field, event),
+            PlanFormEvent::Focus(field) => self.focus(field),
             PlanFormEvent::Confirm => self.confirm(router),
             PlanFormEvent::Cancel => router.close(None),
         }
@@ -779,7 +782,7 @@ impl Presenter for PlanFormPresenter {
             ),
             None => (msg::bills_plan_add_title(), msg::bills_plan_add_submit()),
         };
-        let accounts: Vec<Choice<AccountId>> = self.accounts_in_unit().cloned().collect();
+        let no_accounts = self.account.options().is_empty();
         PlanFormViewModel {
             frame: DialogFrame {
                 title,
@@ -789,44 +792,33 @@ impl Presenter for PlanFormPresenter {
                 hints: Vec::new(),
             },
             name: self.name_view(),
-            category: select_view(
+            category: self.category.view(
                 msg::bills_plan_field_category(),
-                self.choices.categories.clone(),
-                self.category,
                 select(PlanField::Category),
             ),
-            unit: select_view(
-                lib_locale::msg::column_unit(),
-                self.choices.units.clone(),
-                self.unit,
-                select(PlanField::Unit),
-            ),
+            unit: self
+                .unit
+                .view(lib_locale::msg::column_unit(), select(PlanField::Unit)),
             unit_locked: self.editing.as_ref().map(|_| {
                 self.choices
                     .units
                     .iter()
-                    .find(|c| Some(c.value) == self.unit)
+                    .find(|c| Some(&c.value) == self.unit.chosen())
                     .map(|c| c.label.to_uppercase())
                     .unwrap_or_default()
             }),
-            no_accounts: accounts.is_empty().then(msg::bills_plan_no_accounts),
-            account: select_view(
-                msg::bills_column_account(),
-                accounts,
-                self.account,
-                select(PlanField::Account),
-            ),
-            payee: select_view(
-                msg::bills_plan_field_payee(),
-                self.choices.payees.clone(),
-                Some(self.payee),
-                select(PlanField::Payee),
-            ),
+            no_accounts: no_accounts.then(msg::bills_plan_no_accounts),
+            account: self
+                .account
+                .view(msg::bills_column_account(), select(PlanField::Account)),
+            payee: self
+                .payee
+                .view(msg::bills_plan_field_payee(), select(PlanField::Payee)),
             amount: self.amount_view(),
             amount_error: errors.amount,
-            amount_kind: select_view(
-                msg::bills_plan_field_amount_kind(),
-                [AmountKind::Fixed, AmountKind::Estimated]
+            amount_kind: SelectView {
+                label: msg::bills_plan_field_amount_kind(),
+                options: [AmountKind::Fixed, AmountKind::Estimated]
                     .into_iter()
                     .map(|value| Choice {
                         value,
@@ -836,13 +828,11 @@ impl Presenter for PlanFormPresenter {
                         },
                     })
                     .collect(),
-                Some(self.amount_kind),
-                select(PlanField::AmountKind),
-            ),
-            recurrence: select_view(
+                chosen: Some(self.amount_kind),
+                focused: select(PlanField::AmountKind),
+            },
+            recurrence: self.recurrence.view(
                 msg::bills_plan_field_recurrence(),
-                recurrence_choices(),
-                Some(self.recurrence),
                 select(PlanField::Recurrence),
             ),
             first_due: self.first_due_view(),
@@ -861,7 +851,7 @@ impl Presenter for PlanFormPresenter {
                 .into_iter()
                 .filter(|field| self.shows(*field))
                 .collect(),
-            list: self.list,
+            list: self.focused_list(),
             refusal: self.refusal.clone(),
             hints: vec![
                 self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),
@@ -894,8 +884,24 @@ impl DialogPresenter for PlanFormPresenter {
         self.draft().is_some()
     }
 
-    fn close_open_select(&mut self) -> bool {
-        self.list.close()
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![
+            &mut self.category,
+            &mut self.unit,
+            &mut self.account,
+            &mut self.payee,
+            &mut self.recurrence,
+        ]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![
+            &self.category,
+            &self.unit,
+            &self.account,
+            &self.payee,
+            &self.recurrence,
+        ]
     }
 
     /// The focused field, when it is a text field the form shows.
@@ -1416,7 +1422,10 @@ mod tests {
         form.send_all([TAB, SELECT, DOWN]);
         let chosen = form.view().category.chosen;
 
-        form.send(PlanFormEvent::CloseList);
+        form.send(PlanFormEvent::Select(
+            PlanField::Category,
+            SelectEvent::Dismiss,
+        ));
 
         assert!(!form.view().list.is_open());
         assert_eq!(form.view().category.chosen, chosen);
@@ -1486,28 +1495,34 @@ mod tests {
     #[test]
     fn a_click_toggles_one_selects_list_and_a_second_click_closes_it() {
         let mut form = Form::add();
-        form.send(PlanFormEvent::ToggleList(PlanField::Payee));
+        form.send(PlanFormEvent::Select(PlanField::Payee, SelectEvent::Toggle));
         assert!(form.view().payee.focused);
         assert!(form.view().list.is_open());
 
-        form.send(PlanFormEvent::ToggleList(PlanField::Recurrence));
+        form.send(PlanFormEvent::Select(
+            PlanField::Recurrence,
+            SelectEvent::Toggle,
+        ));
         assert!(form.view().recurrence.focused);
         assert!(
             form.view().list.is_open(),
             "the other list opened in its place"
         );
 
-        form.send(PlanFormEvent::ToggleList(PlanField::Recurrence));
+        form.send(PlanFormEvent::Select(
+            PlanField::Recurrence,
+            SelectEvent::Toggle,
+        ));
         assert!(!form.view().list.is_open());
 
-        form.send(PlanFormEvent::ToggleList(PlanField::Name));
+        form.send(PlanFormEvent::Select(PlanField::Name, SelectEvent::Toggle));
         assert!(form.view().recurrence.focused, "a text field has no list");
     }
 
     #[test]
     fn a_locked_unit_takes_no_list() {
         let mut form = Form::edit("Telstra Internet");
-        form.send(PlanFormEvent::ToggleList(PlanField::Unit));
+        form.send(PlanFormEvent::Select(PlanField::Unit, SelectEvent::Toggle));
         assert!(!form.view().list.is_open());
     }
 }
