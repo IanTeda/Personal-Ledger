@@ -1035,7 +1035,7 @@ fn a_click_in_the_key_box_places_the_caret_there(app: &mut TestAppContext) {
     assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("4"));
 
     let at = key_point(&mut ui, 2);
-    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 1);
+    ui.press_at(at);
     assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("2"));
     assert_eq!(ui.dialog_value("api_key_selection").as_deref(), Some(""));
 }
@@ -1049,7 +1049,7 @@ fn a_click_on_the_unfocused_key_box_focuses_it_with_the_caret_at_the_click(
     assert_eq!(ui.dialog_value("field").as_deref(), Some("Name"));
 
     let at = key_point(&mut ui, 1);
-    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 1);
+    ui.press_at(at);
     assert_eq!(ui.dialog_value("field").as_deref(), Some("ApiKey"));
     assert_eq!(ui.dialog_value("api_key_caret").as_deref(), Some("1"));
 }
@@ -1095,7 +1095,7 @@ fn a_drag_past_the_key_boxs_edges_selects_to_the_end_and_the_start(app: &mut Tes
 fn a_shift_click_in_the_key_box_extends_the_selection(app: &mut TestAppContext) {
     let mut ui = coingecko_key_typed(app, "d e m o");
     let at = key_point(&mut ui, 1);
-    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 1);
+    ui.press_at(at);
     let to = key_point(&mut ui, 3);
     ui.mouse_press(to, gpui::MouseButton::Left, gpui::Modifiers::shift(), 1);
     assert_eq!(
@@ -1108,7 +1108,7 @@ fn a_shift_click_in_the_key_box_extends_the_selection(app: &mut TestAppContext) 
 fn a_double_click_selects_a_word_of_a_shown_key_and_all_of_a_hidden_one(app: &mut TestAppContext) {
     let mut ui = coingecko_key_shown(app, "a b space c d");
     let at = key_point(&mut ui, 4);
-    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 1);
+    ui.press_at(at);
     ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 2);
     assert_eq!(
         ui.dialog_value("api_key_selection").as_deref(),
@@ -1119,7 +1119,7 @@ fn a_double_click_selects_a_word_of_a_shown_key_and_all_of_a_hidden_one(app: &mu
     ui.click("price-source-api-key");
     assert_eq!(ui.dialog_value("api_key_shown").as_deref(), Some("false"));
     let at = key_point(&mut ui, 4);
-    ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 1);
+    ui.press_at(at);
     ui.mouse_press(at, gpui::MouseButton::Left, gpui::Modifiers::none(), 2);
     assert_eq!(
         ui.dialog_value("api_key_selection").as_deref(),

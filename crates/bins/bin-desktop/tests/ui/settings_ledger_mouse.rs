@@ -200,13 +200,7 @@ fn a_click_in_the_field_being_edited_places_the_caret(app: &mut TestAppContext) 
     ui.click("settings-ledger-name");
     assert!(ledger(&mut ui).editing);
 
-    let at = ui.text_point_styled(
-        "settings-ledger-name-text",
-        "Sample Ledger",
-        6,
-        gpui::px(13.0),
-        |_| {},
-    );
+    let at = ui.text_point("settings-ledger-name", "Sample Ledger", 6);
     ui.press_at(at);
 
     assert!(
