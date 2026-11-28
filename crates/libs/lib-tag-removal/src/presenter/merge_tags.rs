@@ -19,8 +19,9 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::TextEdit;
-use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, count};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, count};
 
 use super::refusal_text;
 use crate::interactor::MergeTags;
@@ -43,17 +44,9 @@ pub enum MergeTagsEvent {
     /// the field keys move to the other select, first committing an open list's highlight. Typing
     /// goes nowhere.
     Input(DialogInput),
-    /// A pick for the source, closing the lists.
-    Source(TagId),
-    /// A pick for the target, closing the lists.
-    Target(TagId),
-    /// A click on a select's closed field: focuses it, closes the other's list and opens or
-    /// closes its own.
-    Toggle(MergeField),
-    /// A click on a field, which closes an open list.
-    Focus(MergeField),
-    /// Closes an open list without picking: the host's `back`.
-    CloseLists,
+    /// A click on a select: on its field, which focuses it and opens or closes its list, on a row
+    /// of its open list, or outside that list.
+    Select(MergeField, SelectEvent),
     /// Merges the pair; a Dialog without one does nothing, and a refusal stays in the Dialog.
     Confirm,
     Cancel,
@@ -95,11 +88,9 @@ pub struct MergeTagsPresenter {
     keys: DialogKeys,
     /// Every Tag in usage order.
     options: Vec<Offered>,
-    source: Option<TagId>,
-    target: Option<TagId>,
+    source: Select<TagId>,
+    target: Select<TagId>,
     focused: MergeField,
-    source_list: SelectList,
-    target_list: SelectList,
     refusal: Option<String>,
 }
 
@@ -127,7 +118,7 @@ impl MergeTagsPresenter {
         let target = target
             .filter(known)
             .filter(|target| Some(*target) != source);
-        Self {
+        let mut dialog = Self {
             removal,
             keys,
             focused: if source.is_some() && target.is_none() {
@@ -135,13 +126,18 @@ impl MergeTagsPresenter {
             } else {
                 MergeField::Source
             },
+            source: Select::new(Vec::new(), source),
+            target: Select::new(Vec::new(), target),
             options,
-            source,
-            target,
-            source_list: SelectList::default(),
-            target_list: SelectList::default(),
             refusal: None,
-        }
+        };
+        dialog
+            .source
+            .set_options(dialog.choices(MergeField::Source));
+        dialog
+            .target
+            .set_options(dialog.choices(MergeField::Target));
+        dialog
     }
 }
 
@@ -153,24 +149,7 @@ impl Presenter for MergeTagsPresenter {
     fn handle(&mut self, event: MergeTagsEvent, router: &mut Self::Router<'_>) {
         match event {
             MergeTagsEvent::Input(input) => self.input(input, router),
-            MergeTagsEvent::Source(id) => self.pick(MergeField::Source, id),
-            MergeTagsEvent::Target(id) => self.pick(MergeField::Target, id),
-            MergeTagsEvent::Toggle(field) => {
-                self.focused = field;
-                let other = match field {
-                    MergeField::Source => MergeField::Target,
-                    MergeField::Target => MergeField::Source,
-                };
-                self.list_mut(other).close();
-                let choices = self.choices(field);
-                let chosen = self.chosen(field);
-                self.list_mut(field).toggle(&choices, chosen.as_ref());
-            }
-            MergeTagsEvent::Focus(field) => {
-                self.close_lists();
-                self.focused = field;
-            }
-            MergeTagsEvent::CloseLists => self.close_lists(),
+            MergeTagsEvent::Select(field, event) => self.select_event(field, event),
             MergeTagsEvent::Confirm => self.merge(router),
             MergeTagsEvent::Cancel => router.close(None),
         }
@@ -205,15 +184,13 @@ impl Presenter for MergeTagsPresenter {
                 destructive: false,
                 hints: Vec::new(),
             },
-            source: self.select(
+            source: self.source.view(
                 msg::tags_merge_source_label(),
-                self.source,
-                MergeField::Source,
+                self.focused == MergeField::Source,
             ),
-            target: self.select(
+            target: self.target.view(
                 msg::tags_merge_target_label(),
-                self.target,
-                MergeField::Target,
+                self.focused == MergeField::Target,
             ),
             source_name: self.source_tag().map(|tag| tag.name.clone()),
             target_name: self.target_tag().map(|tag| tag.name.clone()),
@@ -221,8 +198,8 @@ impl Presenter for MergeTagsPresenter {
             choosing: pair.is_none(),
             refusal: self.refusal.clone(),
             focused: self.focused,
-            source_list: self.source_list,
-            target_list: self.target_list,
+            source_list: self.source.list(),
+            target_list: self.target.list(),
             hints: vec![
                 self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),
                 self.keys
@@ -255,10 +232,12 @@ impl DialogPresenter for MergeTagsPresenter {
         self.pair().is_some()
     }
 
-    fn close_open_select(&mut self) -> bool {
-        let open = self.source_list.is_open() || self.target_list.is_open();
-        self.close_lists();
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.source, &mut self.target]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.source, &self.target]
     }
 }
 
@@ -267,79 +246,72 @@ impl MergeTagsPresenter {
         let field = self.focused;
         match input {
             DialogInput::Submit => self.merge(router),
-            DialogInput::Select if !self.list(field).is_open() => self.merge(router),
+            DialogInput::Select if !self.select_of(field).is_open() => self.merge(router),
             DialogInput::NextField | DialogInput::PreviousField => {
-                let choices = self.choices(field);
-                if let Some(id) = self.list_mut(field).commit(&choices) {
-                    self.pick(field, id);
-                }
-                self.focused = match field {
-                    MergeField::Source => MergeField::Target,
-                    MergeField::Target => MergeField::Source,
-                };
+                let outcome = self.select_of_mut(field).leave();
+                self.changed(field, outcome);
+                self.focused = other(field);
             }
             DialogInput::Select
             | DialogInput::SelectNext
             | DialogInput::SelectPrevious
             | DialogInput::Text(TextEdit::Insert(' ')) => {
-                let choices = self.choices(field);
-                let chosen = self.chosen(field);
-                let moved = self.list_mut(field).input(input, &choices, chosen.as_ref());
-                if let SelectMove::Chose(id) = moved {
-                    self.pick(field, id);
-                }
+                let outcome = self.select_of_mut(field).input(input);
+                self.changed(field, outcome);
             }
             _ => {}
         }
     }
 
-    fn list(&self, field: MergeField) -> SelectList {
+    /// A click on `field`'s select. One on its field or a row moves focus there first, committing
+    /// the select losing it.
+    fn select_event(&mut self, field: MergeField, event: SelectEvent) {
+        if event != SelectEvent::Dismiss && field != self.focused {
+            let left = self.focused;
+            let outcome = self.select_of_mut(left).leave();
+            self.changed(left, outcome);
+            self.focused = field;
+        }
+        let outcome = self.select_of_mut(field).event(event);
+        self.changed(field, outcome);
+    }
+
+    fn select_of(&self, field: MergeField) -> &Select<TagId> {
         match field {
-            MergeField::Source => self.source_list,
-            MergeField::Target => self.target_list,
+            MergeField::Source => &self.source,
+            MergeField::Target => &self.target,
         }
     }
 
-    fn list_mut(&mut self, field: MergeField) -> &mut SelectList {
+    fn select_of_mut(&mut self, field: MergeField) -> &mut Select<TagId> {
         match field {
-            MergeField::Source => &mut self.source_list,
-            MergeField::Target => &mut self.target_list,
+            MergeField::Source => &mut self.source,
+            MergeField::Target => &mut self.target,
         }
     }
 
-    fn close_lists(&mut self) {
-        self.source_list.close();
-        self.target_list.close();
-    }
-
-    /// `field`'s options.
+    /// `field`'s options: every Tag for the source, every Tag but the source for the target.
     fn choices(&self, field: MergeField) -> Vec<Choice<TagId>> {
-        self.select(String::new(), None, field).options
+        let source = self.source.chosen().copied();
+        self.options
+            .iter()
+            .filter(|option| field == MergeField::Source || Some(option.tag.id) != source)
+            .map(|option| Choice {
+                value: option.tag.id,
+                label: msg::tags_merge_option(&option.tag.name, count(option.transactions)),
+            })
+            .collect()
     }
 
-    fn chosen(&self, field: MergeField) -> Option<TagId> {
-        match field {
-            MergeField::Source => self.source,
-            MergeField::Target => self.target,
-        }
-    }
-
-    /// Picks `id` for `field` and closes the lists. A Tag the select doesn't offer is ignored;
-    /// choosing as source the Tag already the target clears the target.
-    fn pick(&mut self, field: MergeField, id: TagId) {
-        self.close_lists();
-        if !self.offers(id) {
+    /// A select's value changed: a new source re-filters the target's options, clearing the target
+    /// when it was the Tag now the source.
+    fn changed(&mut self, field: MergeField, outcome: SelectOutcome) {
+        if outcome != SelectOutcome::Changed {
             return;
         }
-        match field {
-            MergeField::Source => {
-                self.source = Some(id);
-                if self.target == Some(id) {
-                    self.target = None;
-                }
-            }
-            MergeField::Target if self.source != Some(id) => self.target = Some(id),
-            MergeField::Target => return,
+        if field == MergeField::Source {
+            let options = self.choices(MergeField::Target);
+            self.target.set_options(options);
         }
         self.refusal = None;
     }
@@ -377,20 +349,19 @@ impl MergeTagsPresenter {
 
     /// The chosen source and target, once each is chosen and they differ.
     fn pair(&self) -> Option<(TagId, TagId)> {
-        let (source, target) = (self.source?, self.target?);
+        let (source, target) = (
+            self.source.chosen().copied()?,
+            self.target.chosen().copied()?,
+        );
         (source != target).then_some((source, target))
     }
 
-    fn offers(&self, id: TagId) -> bool {
-        self.options.iter().any(|option| option.tag.id == id)
-    }
-
     fn source_tag(&self) -> Option<&Tag> {
-        self.tag(self.source)
+        self.tag(self.source.chosen().copied())
     }
 
     fn target_tag(&self) -> Option<&Tag> {
-        self.tag(self.target)
+        self.tag(self.target.chosen().copied())
     }
 
     fn tag(&self, id: Option<TagId>) -> Option<&Tag> {
@@ -405,23 +376,12 @@ impl MergeTagsPresenter {
             .find(|option| option.tag.id == id)
             .map_or(0, |option| option.transactions)
     }
+}
 
-    /// `field`'s select: every Tag for the source, every Tag but the source for the target.
-    fn select(&self, label: String, chosen: Option<TagId>, field: MergeField) -> SelectView<TagId> {
-        SelectView {
-            label,
-            options: self
-                .options
-                .iter()
-                .filter(|option| field == MergeField::Source || Some(option.tag.id) != self.source)
-                .map(|option| Choice {
-                    value: option.tag.id,
-                    label: msg::tags_merge_option(&option.tag.name, count(option.transactions)),
-                })
-                .collect(),
-            chosen,
-            focused: self.focused == field,
-        }
+fn other(field: MergeField) -> MergeField {
+    match field {
+        MergeField::Source => MergeField::Target,
+        MergeField::Target => MergeField::Source,
     }
 }
 
@@ -543,23 +503,31 @@ mod tests {
     }
 
     #[test]
-    fn moving_the_source_onto_the_target_clears_the_target() {
+    fn choosing_the_target_as_source_clears_the_target_and_the_target_never_lists_it() {
         let (_, mut dialog) = open(Some(SHARED), Some(GIFT));
+        let row = dialog
+            .view_model()
+            .source
+            .options
+            .iter()
+            .position(|choice| choice.value == GIFT)
+            .expect("the source offers every Tag");
 
-        send(&mut dialog, vec![MergeTagsEvent::Source(GIFT)]);
+        send(
+            &mut dialog,
+            vec![MergeTagsEvent::Select(
+                MergeField::Source,
+                SelectEvent::Choose(row),
+            )],
+        );
+
         let view = dialog.view_model();
         assert_eq!((view.source.chosen, view.target.chosen), (Some(GIFT), None));
-        send(&mut dialog, vec![MergeTagsEvent::Target(GIFT)]);
-        assert_eq!(
-            dialog.view_model().target.chosen,
-            None,
-            "not the source itself"
-        );
-        send(&mut dialog, vec![MergeTagsEvent::Target(TagId::seed(999))]);
-        assert_eq!(
-            dialog.view_model().target.chosen,
-            None,
-            "not a Tag it offers"
+        assert!(
+            view.target
+                .options
+                .iter()
+                .all(|choice| choice.value != GIFT)
         );
     }
 
@@ -572,7 +540,13 @@ mod tests {
         assert!(dialog.view_model().target.focused);
         press(&mut dialog, &[DialogInput::PreviousField]);
         assert_eq!(dialog.view_model().focused, MergeField::Source);
-        send(&mut dialog, vec![MergeTagsEvent::Focus(MergeField::Target)]);
+        send(
+            &mut dialog,
+            vec![MergeTagsEvent::Select(
+                MergeField::Target,
+                SelectEvent::Toggle,
+            )],
+        );
         assert_eq!(dialog.view_model().focused, MergeField::Target);
     }
 
@@ -638,22 +612,38 @@ mod tests {
     }
 
     #[test]
-    fn a_click_toggles_one_list_and_closes_the_other_and_close_lists_shuts_both() {
+    fn a_click_opens_one_list_and_focus_leaving_commits_the_other() {
         let (_, mut dialog) = open(None, None);
 
         send(
             &mut dialog,
-            vec![MergeTagsEvent::Toggle(MergeField::Source)],
+            vec![MergeTagsEvent::Select(
+                MergeField::Source,
+                SelectEvent::Toggle,
+            )],
         );
         assert!(dialog.view_model().source_list.is_open());
         send(
             &mut dialog,
-            vec![MergeTagsEvent::Toggle(MergeField::Target)],
+            vec![MergeTagsEvent::Select(
+                MergeField::Target,
+                SelectEvent::Toggle,
+            )],
         );
         let view = dialog.view_model();
         assert!(!view.source_list.is_open() && view.target_list.is_open());
         assert_eq!(view.focused, MergeField::Target);
-        send(&mut dialog, vec![MergeTagsEvent::CloseLists]);
+        assert!(
+            view.source.chosen.is_some(),
+            "the source's highlight was committed"
+        );
+        send(
+            &mut dialog,
+            vec![MergeTagsEvent::Select(
+                MergeField::Target,
+                SelectEvent::Dismiss,
+            )],
+        );
         assert!(!dialog.view_model().target_list.is_open());
     }
 
@@ -724,15 +714,17 @@ mod tests {
     }
 
     #[test]
-    fn closing_an_open_select_says_whether_one_was_open() {
+    fn both_selects_are_listed_for_esc() {
         let (_, mut dialog) = open(None, None);
 
         assert!(!dialog.close_open_select(), "no list is open yet");
         send(
             &mut dialog,
-            vec![MergeTagsEvent::Toggle(MergeField::Target)],
+            vec![MergeTagsEvent::Select(
+                MergeField::Target,
+                SelectEvent::Toggle,
+            )],
         );
-        assert!(dialog.view_model().target_list.is_open());
         assert!(dialog.close_open_select());
         assert!(!dialog.view_model().target_list.is_open());
     }

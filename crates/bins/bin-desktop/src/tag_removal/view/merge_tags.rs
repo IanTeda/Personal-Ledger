@@ -15,6 +15,7 @@ use lib_shell::Hint;
 use lib_tag_removal::presenter::{
     MergeField, MergeTagsEvent, MergeTagsPresenter, MergeTagsViewModel,
 };
+use lib_viper::select::SelectEvent;
 use lib_viper::view::SelectView;
 
 use crate::form::colour_field::error_line;
@@ -63,24 +64,6 @@ impl DialogView for MergeTagsPresenter {
     }
 }
 
-/// A click on row `index` of `field`'s open list focuses it and picks that row's Tag, read from
-/// `select`'s options as drawn.
-fn click_option(
-    select: &SelectView<lib_core::TagId>,
-    field: MergeField,
-    actions: &Clicks,
-) -> select_field::OnOptionClick {
-    let tags: Vec<lib_core::TagId> = select.options.iter().map(|choice| choice.value).collect();
-    actions.option(move |index| {
-        let mut events = vec![MergeTagsEvent::Focus(field)];
-        events.extend(tags.get(index).map(|tag| match field {
-            MergeField::Source => MergeTagsEvent::Source(*tag),
-            MergeField::Target => MergeTagsEvent::Target(*tag),
-        }));
-        events
-    })
-}
-
 fn render(
     view: &MergeTagsViewModel,
     windows: &mut ListWindows,
@@ -99,7 +82,7 @@ fn render(
         let options = labels(select_view);
         select_field::render(
             SelectFieldProps {
-                on_dismiss: None,
+                on_dismiss: Some(actions.send(MergeTagsEvent::Select(field, SelectEvent::Dismiss))),
                 id: id.into(),
                 label: select_view.label.clone().into(),
                 options: &options,
@@ -108,8 +91,10 @@ fn render(
                 accent,
                 read_only: None,
                 // A click on a closed field focuses it and toggles its list, closing the other.
-                on_field_click: actions.send(MergeTagsEvent::Toggle(field)),
-                on_option_click: click_option(select_view, field, actions),
+                on_field_click: actions.send(MergeTagsEvent::Select(field, SelectEvent::Toggle)),
+                on_option_click: actions.option(move |row| {
+                    vec![MergeTagsEvent::Select(field, SelectEvent::Choose(row))]
+                }),
             },
             cx,
         )
