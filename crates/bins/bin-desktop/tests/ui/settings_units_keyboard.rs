@@ -972,6 +972,27 @@ fn each_units_key_commits_once_whether_or_not_it_writes(app: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_copy_with_nothing_selected_in_a_dialogs_text_field_commits_nothing(app: &mut TestAppContext) {
+    let mut ui = on_units(app);
+    ui.press("e");
+    assert_eq!(ui.dialog(), Some("EditUnit"));
+    ui.press("end");
+    let before = ui.commits();
+    ui.press("ctrl-c");
+    assert_eq!(
+        ui.commits(),
+        before,
+        "a copy with nothing selected sends no edit, so the Dialog commits nothing"
+    );
+    assert_eq!(
+        ui.dialog(),
+        Some("EditUnit"),
+        "the copy keeps the Dialog open"
+    );
+    assert_eq!(ui.dialog_value("code").as_deref(), Some("AUD"));
+}
+
+#[gpui::test]
 fn a_failed_reload_leaves_the_units_in_memory_with_an_error_toast(app: &mut TestAppContext) {
     let mut ui = Harness::arrange(app, |fakes| {
         fakes.fails.writes = vec![Domain::Units];
