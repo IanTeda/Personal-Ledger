@@ -99,3 +99,7 @@ Decided in [CORE: batching price fetches and backing off when a provider throttl
 ## Amendment: where fetching's code lives
 
 Decided in [CORE: which crates own the price fetch port, its HTTP adapter and the API key port](https://github.com/IanTeda/Personal-Ledger/issues/1378) and recorded as [ADR-0062](0062-price-fetching-lives-in-lib-units-behind-a-transport-port-and-adapter-crates-hold-the-io.md): `lib-units` owns every fetching rule behind a plain transport port, and a new adapter crate, `lib-price-feed`, is the only crate that runs HTTP.
+
+## Amendment (2026-11-28): the key field has a reveal
+
+Decided in [ADR-0063](0063-the-text-field-model-is-the-presenters-not-the-views.md) and built in [#1477](https://github.com/IanTeda/Personal-Ledger/issues/1477): the key field is masked by default, no longer always, and an eye button beside it reveals it. The key is a hidden `TextField` holding a `SecretString`; while hidden, its view model carries only the text's length, and a copy or a cut is refused with *The API key is hidden: show it to copy or cut.* The "always masked, with no reveal" in "API keys sync, encrypted with the API key secret" is superseded; the rest of the field's rules stand ([#1509](https://github.com/IanTeda/Personal-Ledger/issues/1509)).

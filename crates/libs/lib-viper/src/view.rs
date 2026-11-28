@@ -50,8 +50,9 @@ pub enum SecretView {
 }
 
 impl TextFieldView {
-    /// A field with the caret after its last character and nothing selected: a Presenter that
-    /// holds its text as a `String` rather than a [`TextField`].
+    /// The view of a field nobody is editing, with the caret after its last character and
+    /// nothing selected (Settings › Ledger's resting field). A field being edited is drawn from
+    /// its [`TextField`] instead.
     pub fn new(label: String, text: String, placeholder: String, focused: bool) -> Self {
         let caret = text.len();
         Self {
