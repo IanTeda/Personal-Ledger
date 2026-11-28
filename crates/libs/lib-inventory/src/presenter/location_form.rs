@@ -16,10 +16,9 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent};
 use lib_viper::text_field::{TextEdit, TextField};
-use lib_viper::view::{
-    Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
-};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
 use super::{location_name_error_text, location_refusal_text};
 use crate::interactor::{AddLocation, EditLocation};
@@ -44,12 +43,9 @@ pub enum LocationFormEvent {
     /// arrows open and step the Unit; typing edits the name and goes nowhere on the Unit; the
     /// field keys move focus, wrapping and closing an open list.
     Input(DialogInput),
-    /// The Unit picked, closing its list. Edit, and a Unit that is not an option, ignore it.
-    Unit(UnitId),
-    /// A click on the Unit's field: focuses it and opens or closes its list.
-    ToggleUnits,
-    /// Closes the Unit's open list without picking: the host's `back`.
-    CloseUnits,
+    /// A click on the Unit select: its field (which focuses it), a row of its list, or away from
+    /// it. Edit, which has no select, ignores it.
+    Select(SelectEvent),
     /// A click on a field, which closes an open list.
     Focus(LocationField),
     /// Saves a valid form, as its confirm button does.
@@ -105,13 +101,11 @@ enum Problem {
 pub struct LocationFormPresenter {
     keys: DialogKeys,
     inventory: SharedInventory,
-    /// The fiat Units, copied in when the Dialog opened.
-    choices: Vec<UnitRef>,
     editing: Option<Editing>,
     name: TextField,
-    unit: Option<UnitId>,
+    /// The fiat Units, copied in when the Dialog opened, and the one chosen.
+    unit: Select<UnitId>,
     focused: LocationField,
-    unit_list: SelectList,
     /// Whether the name has been typed in, which is when its error starts to show.
     touched: bool,
     refusal: Option<String>,
@@ -133,12 +127,10 @@ impl LocationFormPresenter {
         Self {
             keys,
             inventory: inventory.clone(),
-            choices,
             editing: None,
             name: TextField::single_line(""),
-            unit,
+            unit: Select::new(unit_options(&choices), unit),
             focused: LocationField::Name,
-            unit_list: SelectList::default(),
             touched: false,
             refusal: None,
         }
@@ -157,11 +149,13 @@ impl LocationFormPresenter {
         Some(Self {
             keys,
             inventory: inventory.clone(),
-            unit: choices
-                .iter()
-                .find(|choice| choice.id == location.unit)
-                .map(|choice| choice.id),
-            choices,
+            unit: Select::new(
+                unit_options(&choices),
+                choices
+                    .iter()
+                    .find(|choice| choice.id == location.unit)
+                    .map(|choice| choice.id),
+            ),
             editing: Some(Editing {
                 id,
                 kept: LocationDraft::from(&location),
@@ -169,7 +163,6 @@ impl LocationFormPresenter {
             }),
             name: TextField::single_line(location.name),
             focused: LocationField::Name,
-            unit_list: SelectList::default(),
             touched: false,
             refusal: None,
         })
@@ -184,22 +177,16 @@ impl Presenter for LocationFormPresenter {
     fn handle(&mut self, event: LocationFormEvent, router: &mut Self::Router<'_>) {
         match event {
             LocationFormEvent::Input(input) => self.input(input, router),
-            LocationFormEvent::Unit(id) => {
-                self.unit_list.close();
-                self.pick(id);
-            }
-            LocationFormEvent::ToggleUnits => {
+            LocationFormEvent::Select(event) => {
                 if self.order().contains(&LocationField::Unit) {
-                    self.focused = LocationField::Unit;
-                    let options = self.options();
-                    self.unit_list.toggle(&options, self.unit.as_ref());
+                    if event == SelectEvent::Toggle {
+                        self.focused = LocationField::Unit;
+                    }
+                    self.unit.event(event);
                 }
             }
-            LocationFormEvent::CloseUnits => {
-                self.unit_list.close();
-            }
             LocationFormEvent::Focus(field) => {
-                self.unit_list.close();
+                self.unit.close();
                 if self.order().contains(&field) {
                     self.focused = field;
                 }
@@ -238,20 +225,19 @@ impl Presenter for LocationFormPresenter {
                 _ => None,
             },
             unit: UnitField {
-                select: SelectView {
-                    label: msg::inventory_field_unit(),
-                    options: self.options(),
-                    chosen: self.unit,
-                    focused: self.focused == LocationField::Unit,
-                },
+                select: self.unit.view(
+                    msg::inventory_field_unit(),
+                    self.focused == LocationField::Unit,
+                ),
                 hint: msg::inventory_field_unit_hint(),
                 fixed: self
                     .editing
                     .as_ref()
                     .map(|editing| editing.fixed_unit.clone()),
-                error: (!editing && self.unit.is_none()).then(msg::inventory_error_unit_missing),
+                error: (!editing && self.unit.chosen().is_none())
+                    .then(msg::inventory_error_unit_missing),
             },
-            unit_list: self.unit_list,
+            unit_list: self.unit.list(),
             refusal: self.refusal.clone(),
             editing,
             focused: self.focused,
@@ -278,19 +264,29 @@ impl DialogPresenter for LocationFormPresenter {
         self.problem().is_none()
     }
 
-    /// Closes the open select's list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = self.unit_list.is_open();
-        if open {
-            self.unit_list.close();
-        }
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.unit]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.unit]
     }
 
     /// The name, its only text field, while it is focused.
     fn text_field(&self) -> Option<TextFieldView> {
         Some(self.name_view()).filter(|field| field.focused)
     }
+}
+
+/// The fiat Units as the select's options, labelled `AUD · Australian dollar`.
+fn unit_options(choices: &[UnitRef]) -> Vec<Choice<UnitId>> {
+    choices
+        .iter()
+        .map(|choice| Choice {
+            value: choice.id,
+            label: msg::inventory_unit_option(&choice.code.to_uppercase(), &choice.name),
+        })
+        .collect()
 }
 
 impl LocationFormPresenter {
@@ -324,19 +320,14 @@ impl LocationFormPresenter {
         match input {
             // Leaving the Unit closes its list, as a click elsewhere would.
             DialogInput::NextField | DialogInput::PreviousField => {
-                self.unit_list.close();
+                self.unit.close();
                 self.cycle(input == DialogInput::PreviousField);
             }
             DialogInput::Submit => self.save(router),
-            DialogInput::Select if !(on_unit && self.unit_list.is_open()) => self.save(router),
+            DialogInput::Select if !(on_unit && self.unit.is_open()) => self.save(router),
             _ if on_unit => {
                 // A select swallows typing, so it never reaches the name.
-                let options = self.options();
-                if let SelectMove::Chose(id) =
-                    self.unit_list.input(input, &options, self.unit.as_ref())
-                {
-                    self.pick(id);
-                }
+                self.unit.input(input);
             }
             input => {
                 if let DialogInput::Text(edit) = input {
@@ -354,24 +345,6 @@ impl LocationFormPresenter {
     fn touched(&mut self) {
         self.touched = true;
         self.refusal = None;
-    }
-
-    /// Sets the Unit on Add, ignoring a Unit that is not an option.
-    fn pick(&mut self, id: UnitId) {
-        if self.editing.is_none() && self.choices.iter().any(|choice| choice.id == id) {
-            self.unit = Some(id);
-        }
-    }
-
-    /// The fiat Units as the select's options, labelled `AUD · Australian dollar`.
-    fn options(&self) -> Vec<Choice<UnitId>> {
-        self.choices
-            .iter()
-            .map(|choice| Choice {
-                value: choice.id,
-                label: msg::inventory_unit_option(&choice.code.to_uppercase(), &choice.name),
-            })
-            .collect()
     }
 
     /// Saves the form through the Interactors, raises the Toast and closes the Dialog; a refusal
@@ -399,7 +372,7 @@ impl LocationFormPresenter {
                         msg::inventory_toast_location_saved(&name),
                     )
                 }),
-                None => match self.unit {
+                None => match self.unit.chosen().copied() {
                     Some(unit) => AddLocation {
                         draft: LocationDraft {
                             name: self.name.text().to_owned(),
@@ -475,13 +448,16 @@ impl LocationFormPresenter {
         let result = match &self.editing {
             Some(editing) => scratch.edit_location(editing.id, &draft),
             None => scratch
-                .add_location(&draft, self.unit.unwrap_or_else(UnitId::new))
+                .add_location(
+                    &draft,
+                    self.unit.chosen().copied().unwrap_or_else(UnitId::new),
+                )
                 .map(|_| ()),
         };
         if let Err(Error::Name(error)) = result {
             Some(Problem::Name(error))
         } else {
-            (self.editing.is_none() && self.unit.is_none()).then_some(Problem::UnitMissing)
+            (self.editing.is_none() && self.unit.chosen().is_none()).then_some(Problem::UnitMissing)
         }
     }
 }
@@ -545,6 +521,19 @@ mod tests {
 
         fn press(&mut self, input: DialogInput) -> Vec<RouterCall> {
             self.send(LocationFormEvent::Input(input))
+        }
+
+        /// Clicks the row of the Unit list holding `id`.
+        fn pick_unit(&mut self, id: UnitId) {
+            let row = self
+                .view()
+                .unit
+                .select
+                .options
+                .iter()
+                .position(|choice| choice.value == id)
+                .expect("an offered Unit");
+            self.send(LocationFormEvent::Select(SelectEvent::Choose(row)));
         }
 
         fn type_keys(&mut self, text: &str) {
@@ -637,7 +626,7 @@ mod tests {
     #[test]
     fn leaving_the_unit_closes_its_list_without_picking() {
         let mut form = Form::add();
-        form.send(LocationFormEvent::ToggleUnits);
+        form.send(LocationFormEvent::Select(SelectEvent::Toggle));
         assert_eq!(form.view().focused, LocationField::Unit);
         form.press(DialogInput::SelectNext);
         form.press(DialogInput::NextField);
@@ -645,9 +634,6 @@ mod tests {
         let view = form.view();
         assert!(!view.unit_list.is_open());
         assert_eq!(view.unit.select.chosen, Some(UnitId::SEED_AUD));
-        form.send(LocationFormEvent::ToggleUnits);
-        form.send(LocationFormEvent::CloseUnits);
-        assert!(!form.view().unit_list.is_open());
     }
 
     #[test]
@@ -693,13 +679,7 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_not_offered_is_ignored_and_none_to_pick_blocks_the_form() {
-        let mut form = Form::add();
-        form.send(LocationFormEvent::Unit(UnitId::seed(20)));
-        assert_eq!(form.view().unit.select.chosen, Some(UnitId::seed(20)));
-        form.send(LocationFormEvent::Unit(UnitId::SEED_BTC));
-        assert_eq!(form.view().unit.select.chosen, Some(UnitId::seed(20)));
-
+    fn none_to_pick_blocks_the_form() {
         let mut none = Form::add_with(&InMemoryUnits::default(), None);
         none.type_name("Cabin");
         let view = none.view();
@@ -747,14 +727,14 @@ mod tests {
         let mut edit = Form::edit();
         edit.press(DialogInput::NextField);
         edit.send(LocationFormEvent::Focus(LocationField::Unit));
-        edit.send(LocationFormEvent::ToggleUnits);
+        edit.send(LocationFormEvent::Select(SelectEvent::Toggle));
         assert_eq!(edit.view().focused, LocationField::Name);
     }
 
     #[test]
     fn adding_writes_the_location_in_its_unit_raises_its_toast_then_closes_on_it() {
         let mut form = Form::add();
-        form.send(LocationFormEvent::Unit(UnitId::seed(20)));
+        form.pick_unit(UnitId::seed(20));
         form.type_name(" Cabin ");
 
         let calls = form.confirm();

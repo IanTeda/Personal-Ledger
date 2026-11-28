@@ -8,6 +8,7 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_inventory::presenter::{RemoveAreaEvent, RemoveAreaPresenter, RemoveAreaViewModel};
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 
 use crate::dialog;
 use crate::form::colour_field::error_line;
@@ -60,15 +61,10 @@ fn render(
     ];
     body.extend(view.destination.as_ref().map(|destination| {
         let options = labels(destination);
-        let values: Vec<_> = destination
-            .options
-            .iter()
-            .map(|choice| choice.value)
-            .collect();
         let state = drawn(destination, view.destination_list, scroll);
         select_field::render(
             SelectFieldProps {
-                on_dismiss: None,
+                on_dismiss: Some(actions.send(RemoveAreaEvent::Select(SelectEvent::Dismiss))),
                 id: "area-destination".into(),
                 label: destination.label.clone().into(),
                 options: &options,
@@ -76,14 +72,9 @@ fn render(
                 focused: destination.focused,
                 accent: false,
                 read_only: None,
-                on_field_click: actions.send(RemoveAreaEvent::ToggleDestinations),
-                on_option_click: actions.option(move |row| {
-                    values
-                        .get(row)
-                        .map(|value| RemoveAreaEvent::Destination(*value))
-                        .into_iter()
-                        .collect()
-                }),
+                on_field_click: actions.send(RemoveAreaEvent::Select(SelectEvent::Toggle)),
+                on_option_click: actions
+                    .option(|row| vec![RemoveAreaEvent::Select(SelectEvent::Choose(row))]),
             },
             cx,
         )

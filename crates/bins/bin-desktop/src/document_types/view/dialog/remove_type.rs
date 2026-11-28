@@ -7,6 +7,7 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_documents::presenter::{RemoveTypeEvent, RemoveTypePresenter, RemoveTypeViewModel};
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 
 use crate::form::select_field::{self, SelectFieldProps};
 use crate::form::viper::{chosen_label, drawn, labels};
@@ -60,14 +61,9 @@ fn render(
             .into_any_element(),
     ];
     if let Some(destination) = &view.destination {
-        let names: Vec<String> = destination
-            .options
-            .iter()
-            .map(|choice| choice.value.clone())
-            .collect();
         body.push(select_field::render(
             SelectFieldProps {
-                on_dismiss: None,
+                on_dismiss: Some(actions.send(RemoveTypeEvent::Select(SelectEvent::Dismiss))),
                 id: "document-type-destination".into(),
                 label: destination.label.clone().into(),
                 options: &labels(destination),
@@ -76,15 +72,10 @@ fn render(
                 accent: false,
                 read_only: None,
                 // A click on the destination field opens or closes its list.
-                on_field_click: actions.send(RemoveTypeEvent::ToggleDestinations),
+                on_field_click: actions.send(RemoveTypeEvent::Select(SelectEvent::Toggle)),
                 // A click on row `index` of the open list picks that destination.
-                on_option_click: actions.option(move |index| {
-                    names
-                        .get(index)
-                        .map(|name| RemoveTypeEvent::Destination(name.clone()))
-                        .into_iter()
-                        .collect()
-                }),
+                on_option_click: actions
+                    .option(|index| vec![RemoveTypeEvent::Select(SelectEvent::Choose(index))]),
             },
             cx,
         ));

@@ -10,6 +10,7 @@ use lib_inventory::presenter::{
     LocationField, LocationFormEvent, LocationFormPresenter, LocationFormViewModel,
 };
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 
 use super::note;
 use crate::dialog;
@@ -67,13 +68,6 @@ fn render(
     };
     let options = labels(&view.unit.select);
     let state = drawn(&view.unit.select, view.unit_list, scroll);
-    let units: Vec<_> = view
-        .unit
-        .select
-        .options
-        .iter()
-        .map(|choice| choice.value)
-        .collect();
     let name_error = view.name_error.clone().map(|text| note(text, true, cx));
     let fields: Vec<AnyElement> = vec![
         div()
@@ -89,7 +83,7 @@ fn render(
         div()
             .child(select_field::render(
                 SelectFieldProps {
-                    on_dismiss: None,
+                    on_dismiss: Some(actions.send(LocationFormEvent::Select(SelectEvent::Dismiss))),
                     id: "location-unit".into(),
                     label: view.unit.select.label.clone().into(),
                     options: &options,
@@ -97,11 +91,11 @@ fn render(
                     focused: view.unit.select.focused,
                     accent: false,
                     read_only: view.unit.fixed.clone().map(SharedString::from),
-                    on_field_click: actions.send(LocationFormEvent::ToggleUnits),
+                    on_field_click: actions.send(LocationFormEvent::Select(SelectEvent::Toggle)),
                     on_option_click: actions.option(move |row| {
                         // A row click focuses the Unit field, then picks.
                         let mut events = vec![LocationFormEvent::Focus(LocationField::Unit)];
-                        events.extend(units.get(row).map(|unit| LocationFormEvent::Unit(*unit)));
+                        events.push(LocationFormEvent::Select(SelectEvent::Choose(row)));
                         events
                     }),
                 },

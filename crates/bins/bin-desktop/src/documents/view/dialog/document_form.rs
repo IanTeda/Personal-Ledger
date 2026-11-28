@@ -9,6 +9,7 @@ use lib_documents::presenter::{
     CheckboxView, DocumentField, DocumentFormEvent, DocumentFormPresenter, DocumentFormViewModel,
 };
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 use lib_viper::view::{SelectList, TextFieldView};
 
 use crate::dialog;
@@ -107,7 +108,9 @@ fn render(
                   on_option_click: select_field::OnOptionClick| {
         select_field::render(
             SelectFieldProps {
-                on_dismiss: None,
+                on_dismiss: Some(
+                    actions.send(DocumentFormEvent::Select(field, SelectEvent::Dismiss)),
+                ),
                 id: id.into(),
                 label: label.into(),
                 options: &options,
@@ -115,25 +118,13 @@ fn render(
                 focused,
                 accent: false,
                 read_only: None,
-                on_field_click: actions.send(DocumentFormEvent::ToggleList(field)),
+                on_field_click: actions.send(DocumentFormEvent::Select(field, SelectEvent::Toggle)),
                 on_option_click,
             },
             cx,
         )
     };
 
-    let types: Vec<_> = view
-        .doc_type
-        .options
-        .iter()
-        .map(|choice| choice.value)
-        .collect();
-    let kinds: Vec<_> = view
-        .key_kind
-        .options
-        .iter()
-        .map(|choice| choice.value)
-        .collect();
     let mut fields: Vec<AnyElement> = Vec::new();
     if let Some(path) = &view.path {
         fields.push(with_error(
@@ -159,11 +150,11 @@ fn render(
             ),
             view.doc_type.focused,
             view.doc_type.label.clone(),
-            actions.option(move |index| {
-                types
-                    .get(index)
-                    .map(|value| vec![DocumentFormEvent::Type(*value)])
-                    .unwrap_or_default()
+            actions.option(|index| {
+                vec![DocumentFormEvent::Select(
+                    DocumentField::Type,
+                    SelectEvent::Choose(index),
+                )]
             }),
         ),
         with_error(
@@ -187,11 +178,11 @@ fn render(
         ),
         view.key_kind.focused,
         view.key_kind.label.clone(),
-        actions.option(move |index| {
-            kinds
-                .get(index)
-                .map(|value| vec![DocumentFormEvent::KeyKind(*value)])
-                .unwrap_or_default()
+        actions.option(|index| {
+            vec![DocumentFormEvent::Select(
+                DocumentField::KeyKind,
+                SelectEvent::Choose(index),
+            )]
         }),
     ));
     if let Some(key_date) = &view.key_date {

@@ -12,7 +12,8 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, count};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, count};
 
 use super::area_refusal_text;
 use crate::default_destination;
@@ -26,12 +27,8 @@ pub enum RemoveAreaEvent {
     /// and `submit` only removes; `Space` and the arrows open and step the destination; typing
     /// goes nowhere.
     Input(DialogInput),
-    /// The Area that takes the Items, closing the list.
-    Destination(AreaId),
-    /// A click on the destination's field: opens or closes its list.
-    ToggleDestinations,
-    /// Closes the destination's open list without picking: the host's `back`.
-    CloseDestinations,
+    /// A click on the destination select: its field, a row of its list, or away from it.
+    Select(SelectEvent),
     /// Removes the Area, as its confirm button does.
     Confirm,
     Cancel,
@@ -59,10 +56,8 @@ pub struct RemoveAreaPresenter {
     name: String,
     location: LocationId,
     items: usize,
-    /// The Location's other Areas, in tab order.
-    destinations: Vec<(AreaId, String)>,
-    chosen: Option<AreaId>,
-    list: SelectList,
+    /// The Location's other Areas, in tab order, and the one chosen.
+    destination: Select<AreaId>,
     refusal: Option<String>,
 }
 
@@ -80,16 +75,20 @@ impl RemoveAreaPresenter {
             name: area.name.clone(),
             location: location.id,
             items,
-            destinations: location
-                .areas
-                .iter()
-                .filter(|other| other.id != id)
-                .map(|other| (other.id, other.name.clone()))
-                .collect(),
-            chosen: (items > 0)
-                .then(|| default_destination(&rows, id))
-                .flatten(),
-            list: SelectList::default(),
+            destination: Select::new(
+                location
+                    .areas
+                    .iter()
+                    .filter(|other| other.id != id)
+                    .map(|other| Choice {
+                        value: other.id,
+                        label: other.name.clone(),
+                    })
+                    .collect(),
+                (items > 0)
+                    .then(|| default_destination(&rows, id))
+                    .flatten(),
+            ),
             refusal: None,
         })
     }
@@ -103,18 +102,11 @@ impl Presenter for RemoveAreaPresenter {
     fn handle(&mut self, event: RemoveAreaEvent, router: &mut Self::Router<'_>) {
         match event {
             RemoveAreaEvent::Input(input) => self.input(input, router),
-            RemoveAreaEvent::Destination(id) => {
-                self.list.close();
-                self.pick(id);
-            }
-            RemoveAreaEvent::ToggleDestinations => {
-                if self.items > 0 {
-                    let options = self.options();
-                    self.list.toggle(&options, self.chosen.as_ref());
+            RemoveAreaEvent::Select(event) => {
+                // An empty Area shows no select, so nothing of it is clicked.
+                if self.items > 0 && self.destination.event(event) == SelectOutcome::Changed {
+                    self.refusal = None;
                 }
-            }
-            RemoveAreaEvent::CloseDestinations => {
-                self.list.close();
             }
             RemoveAreaEvent::Confirm => self.save(router),
             RemoveAreaEvent::Cancel => router.close(None),
@@ -140,13 +132,11 @@ impl Presenter for RemoveAreaPresenter {
             } else {
                 msg::inventory_area_remove_plain(&self.name)
             },
-            destination: holds_items.then(|| SelectView {
-                label: msg::inventory_area_remove_destination(),
-                options: self.options(),
-                chosen: self.chosen,
-                focused: true,
+            destination: holds_items.then(|| {
+                self.destination
+                    .view(msg::inventory_area_remove_destination(), true)
             }),
-            destination_list: self.list,
+            destination_list: self.destination.list(),
             refusal: self.refusal.clone(),
         }
     }
@@ -170,18 +160,20 @@ impl DialogPresenter for RemoveAreaPresenter {
     fn can_confirm(&self) -> bool {
         // An empty Area always; one with Items once a destination is chosen.
         self.items == 0
-            || self
-                .chosen
-                .is_some_and(|id| self.destinations.iter().any(|(area, _)| *area == id))
+            || self.destination.chosen().is_some_and(|id| {
+                self.destination
+                    .options()
+                    .iter()
+                    .any(|choice| choice.value == *id)
+            })
     }
 
-    /// Closes the open select's list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = self.list.is_open();
-        if open {
-            self.list.close();
-        }
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.destination]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.destination]
     }
 }
 
@@ -199,35 +191,12 @@ impl RemoveAreaPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<InventoryOutcome>) {
         match input {
             DialogInput::Submit => self.save(router),
-            DialogInput::Select if !self.list.is_open() => self.save(router),
-            _ if self.items > 0 => {
-                let options = self.options();
-                if let SelectMove::Chose(id) =
-                    self.list.input(input, &options, self.chosen.as_ref())
-                {
-                    self.pick(id);
-                }
+            DialogInput::Select if !self.destination.is_open() => self.save(router),
+            _ if self.items > 0 && self.destination.input(input) == SelectOutcome::Changed => {
+                self.refusal = None;
             }
             _ => {}
         }
-    }
-
-    fn pick(&mut self, id: AreaId) {
-        if self.destinations.iter().any(|(area, _)| *area == id) {
-            self.chosen = Some(id);
-            self.refusal = None;
-        }
-    }
-
-    /// The Location's other Areas, as the destination's options.
-    fn options(&self) -> Vec<Choice<AreaId>> {
-        self.destinations
-            .iter()
-            .map(|(id, name)| Choice {
-                value: *id,
-                label: name.clone(),
-            })
-            .collect()
     }
 
     /// Removes the Area, moving its Items, raises the Toast and closes the Dialog; a refusal stays
@@ -243,12 +212,19 @@ impl RemoveAreaPresenter {
             .and_then(|location| location.areas.iter().position(|area| area.id == self.id))
             .unwrap_or(0);
         let destination = self
-            .chosen
+            .destination
+            .chosen()
             .filter(|_| self.items > 0)
-            .and_then(|id| self.destinations.iter().find(|(area, _)| *area == id));
+            .and_then(|id| {
+                self.destination
+                    .options()
+                    .iter()
+                    .find(|choice| choice.value == *id)
+            })
+            .map(|choice| (choice.value, choice.label.clone()));
         let removed = RemoveArea {
             area: self.id,
-            destination: destination.map(|(id, _)| *id),
+            destination: destination.as_ref().map(|(id, _)| *id),
         }
         .run(&mut *self.inventory.borrow_mut());
         match removed {
@@ -257,7 +233,7 @@ impl RemoveAreaPresenter {
                     Some((_, to)) if self.items > 0 => msg::inventory_toast_area_removed_moved(
                         &self.name,
                         &msg::inventory_count_items(count(self.items)),
-                        to,
+                        &to,
                     ),
                     _ => msg::inventory_toast_area_removed(&self.name),
                 };
@@ -387,17 +363,25 @@ mod tests {
     }
 
     #[test]
-    fn the_destination_can_be_changed_but_only_to_another_area_of_the_location() {
+    fn the_destination_can_be_changed_to_another_area_of_the_location() {
         let mut dialog = Dialog::on(0);
         let areas = dialog.areas();
         let third_before = dialog.items_in(areas[2]);
         let moving = dialog.items_in(areas[0]);
 
-        dialog
+        let row = dialog
             .presenter
-            .handle(RemoveAreaEvent::Destination(areas[2]), &mut dialog.router);
+            .view_model()
+            .destination
+            .and_then(|select| {
+                select
+                    .options
+                    .iter()
+                    .position(|choice| choice.value == areas[2])
+            })
+            .expect("the third Area is an option");
         dialog.presenter.handle(
-            RemoveAreaEvent::Destination(AreaId::seed(9_999)),
+            RemoveAreaEvent::Select(SelectEvent::Choose(row)),
             &mut dialog.router,
         );
         assert_eq!(
@@ -513,20 +497,30 @@ mod tests {
         let mut dialog = Dialog::on(1);
         let areas = dialog.areas();
 
-        dialog
-            .presenter
-            .handle(RemoveAreaEvent::ToggleDestinations, &mut dialog.router);
+        let toggle = RemoveAreaEvent::Select(SelectEvent::Toggle);
+        dialog.presenter.handle(toggle.clone(), &mut dialog.router);
         assert!(dialog.presenter.view_model().destination_list.is_open());
-        dialog
-            .presenter
-            .handle(RemoveAreaEvent::CloseDestinations, &mut dialog.router);
+        dialog.presenter.handle(
+            RemoveAreaEvent::Select(SelectEvent::Dismiss),
+            &mut dialog.router,
+        );
         assert!(!dialog.presenter.view_model().destination_list.is_open());
-        dialog
+        dialog.presenter.handle(toggle, &mut dialog.router);
+        let row = dialog
             .presenter
-            .handle(RemoveAreaEvent::ToggleDestinations, &mut dialog.router);
-        dialog
-            .presenter
-            .handle(RemoveAreaEvent::Destination(areas[2]), &mut dialog.router);
+            .view_model()
+            .destination
+            .and_then(|select| {
+                select
+                    .options
+                    .iter()
+                    .position(|choice| choice.value == areas[2])
+            })
+            .expect("the third Area is an option");
+        dialog.presenter.handle(
+            RemoveAreaEvent::Select(SelectEvent::Choose(row)),
+            &mut dialog.router,
+        );
         assert!(!dialog.presenter.view_model().destination_list.is_open());
     }
 }

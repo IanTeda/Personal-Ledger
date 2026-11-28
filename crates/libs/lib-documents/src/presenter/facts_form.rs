@@ -11,16 +11,15 @@ use lib_locale::format::{
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent};
 use lib_viper::text_field::{TextEdit, TextField, decimal_amount};
-use lib_viper::view::{
-    Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
-};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
 use super::DialogPorts;
 use super::document_form::{document, form_legend};
 use crate::interactor::SetFacts;
 use crate::protocols::DocumentsOutcome;
-use crate::types::{DocumentTypeRow, fallback_id};
+use crate::types::fallback_id;
 use crate::{DocumentType, ExtractedFacts, msg};
 
 /// The form's fields, in `Tab` order.
@@ -44,12 +43,9 @@ pub enum FactsFormEvent {
     /// it, and typing does nothing; elsewhere `select` confirms a valid form and typing edits the
     /// field. `submit` confirms from any field.
     Input(DialogInput),
-    /// A click on a row of the Document type's open list: picks it and closes the list.
-    Type(DocumentType),
-    /// A click on the Document type field: focuses it and opens or closes its list.
-    ToggleTypeList,
-    /// Closes the open list without picking: the host's `back`.
-    CloseList,
+    /// A click on the Document type select: its field, a row of its list, or away from it. The
+    /// field and a row focus it.
+    Select(SelectEvent),
     /// `Tab`/`Shift-Tab`, wrapping.
     NextField,
     PrevField,
@@ -82,14 +78,11 @@ pub struct FactsFormPresenter {
     ports: DialogPorts,
     id: DocumentId,
     title: String,
-    types: Vec<DocumentTypeRow>,
     merchant: TextField,
     date: TextField,
     total: TextField,
-    doc_type: DocumentType,
+    doc_type: Select<DocumentType>,
     focused: FactsField,
-    /// The Document type's list.
-    list: SelectList,
 }
 
 impl FactsFormPresenter {
@@ -105,8 +98,16 @@ impl FactsFormPresenter {
             keys,
             id,
             title: document.title,
-            doc_type: facts.doc_type.unwrap_or(DocumentType(fallback_id(&types))),
-            types,
+            doc_type: Select::new(
+                types
+                    .iter()
+                    .map(|row| Choice {
+                        value: DocumentType(row.id),
+                        label: row.name.clone(),
+                    })
+                    .collect(),
+                Some(facts.doc_type.unwrap_or(DocumentType(fallback_id(&types)))),
+            ),
             merchant: TextField::single_line(facts.merchant.unwrap_or_default()),
             date: TextField::single_line(
                 facts
@@ -122,7 +123,6 @@ impl FactsFormPresenter {
             )
             .accepting(decimal_amount),
             focused: FactsField::Merchant,
-            list: SelectList::default(),
             ports,
         })
     }
@@ -140,12 +140,7 @@ impl FactsFormPresenter {
                 | DialogInput::SelectPrevious,
                 FactsField::Type,
             ) => {
-                let options = self.type_choices();
-                if let SelectMove::Chose(kind) =
-                    self.list.input(input, &options, Some(&self.doc_type))
-                {
-                    self.doc_type = kind;
-                }
+                self.doc_type.input(input);
             }
             (DialogInput::Select, _) => self.confirm(router),
             (input, field) => {
@@ -168,16 +163,6 @@ impl FactsFormPresenter {
         }
     }
 
-    fn type_choices(&self) -> Vec<Choice<DocumentType>> {
-        self.types
-            .iter()
-            .map(|row| Choice {
-                value: DocumentType(row.id),
-                label: row.name.clone(),
-            })
-            .collect()
-    }
-
     /// The status line's hints, their chords the Dialog keys': cancel, confirm and the key that moves field.
     fn hints(&self) -> Vec<Hint> {
         form_legend(&self.keys)
@@ -185,7 +170,7 @@ impl FactsFormPresenter {
 
     fn cycle_focus(&mut self, backward: bool) {
         // Leaving a select closes its list, as a click elsewhere would.
-        self.list.close();
+        self.doc_type.close();
         let order = FactsField::ORDER;
         let index = order
             .iter()
@@ -224,7 +209,7 @@ impl FactsFormPresenter {
             } else {
                 Some(parse_total(total)?)
             },
-            doc_type: Some(self.doc_type),
+            doc_type: self.doc_type.chosen().copied(),
         })
     }
 
@@ -262,23 +247,16 @@ impl Presenter for FactsFormPresenter {
     fn handle(&mut self, event: FactsFormEvent, router: &mut Self::Router<'_>) {
         match event {
             FactsFormEvent::Input(input) => self.input(input, router),
-            FactsFormEvent::Type(kind) => {
-                self.list.close();
-                self.focused = FactsField::Type;
-                self.doc_type = kind;
-            }
-            FactsFormEvent::ToggleTypeList => {
-                self.focused = FactsField::Type;
-                let options = self.type_choices();
-                self.list.toggle(&options, Some(&self.doc_type));
-            }
-            FactsFormEvent::CloseList => {
-                self.list.close();
+            FactsFormEvent::Select(event) => {
+                if event != SelectEvent::Dismiss {
+                    self.focused = FactsField::Type;
+                }
+                self.doc_type.event(event);
             }
             FactsFormEvent::NextField => self.cycle_focus(false),
             FactsFormEvent::PrevField => self.cycle_focus(true),
             FactsFormEvent::Focus(field) => {
-                self.list.close();
+                self.doc_type.close();
                 self.focused = field;
             }
             FactsFormEvent::Confirm => self.confirm(router),
@@ -306,13 +284,11 @@ impl Presenter for FactsFormPresenter {
             date_error: date_error.filter(|hint| !hint.is_empty()),
             total: self.total_view(),
             total_error,
-            doc_type: SelectView {
-                label: msg::documents_dialog_field_type(),
-                options: self.type_choices(),
-                chosen: Some(self.doc_type),
-                focused: self.focused == FactsField::Type,
-            },
-            doc_type_list: self.list,
+            doc_type: self.doc_type.view(
+                msg::documents_dialog_field_type(),
+                self.focused == FactsField::Type,
+            ),
+            doc_type_list: self.doc_type.list(),
             note: msg::documents_dialog_facts_note(),
             focused: self.focused,
         }
@@ -338,13 +314,12 @@ impl DialogPresenter for FactsFormPresenter {
         self.view_model().frame.can_confirm
     }
 
-    /// Closes the open select's list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = self.list.is_open();
-        if open {
-            self.list.close();
-        }
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.doc_type]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.doc_type]
     }
 
     /// The focused field, unless it is the type select.
@@ -690,14 +665,15 @@ mod tests {
     }
 
     #[test]
-    fn a_click_toggles_the_list_and_close_list_and_tab_close_it() {
+    fn a_click_focuses_and_toggles_the_list_and_tab_closes_it() {
         let (mut presenter, _, mut router, _) = facts();
-        presenter.handle(FactsFormEvent::ToggleTypeList, &mut router);
+        presenter.handle(FactsFormEvent::Select(SelectEvent::Toggle), &mut router);
         assert!(presenter.view_model().doc_type_list.is_open());
-        presenter.handle(FactsFormEvent::CloseList, &mut router);
+        assert_eq!(presenter.view_model().focused, FactsField::Type);
+        presenter.handle(FactsFormEvent::Select(SelectEvent::Dismiss), &mut router);
         assert!(!presenter.view_model().doc_type_list.is_open());
 
-        presenter.handle(FactsFormEvent::ToggleTypeList, &mut router);
+        presenter.handle(FactsFormEvent::Select(SelectEvent::Toggle), &mut router);
         input(&mut presenter, &mut router, DialogInput::NextField);
         assert!(!presenter.view_model().doc_type_list.is_open());
     }

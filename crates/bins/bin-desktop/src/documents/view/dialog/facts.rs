@@ -7,6 +7,7 @@ use lib_documents::presenter::{
     FactsField, FactsFormEvent, FactsFormPresenter, FactsFormViewModel,
 };
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 use lib_viper::view::TextFieldView;
 
 use super::document_form::with_error;
@@ -61,7 +62,7 @@ impl DialogView for FactsFormPresenter {
 /// A click on a field focuses it; the type select's toggles its list.
 fn click_field(field: FactsField) -> FactsFormEvent {
     if field == FactsField::Type {
-        FactsFormEvent::ToggleTypeList
+        FactsFormEvent::Select(SelectEvent::Toggle)
     } else {
         FactsFormEvent::Focus(field)
     }
@@ -77,15 +78,9 @@ fn render(view: &FactsFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
             cx,
         )
     };
-    let types: Vec<_> = view
-        .doc_type
-        .options
-        .iter()
-        .map(|choice| choice.value)
-        .collect();
     let type_field = select_field::render(
         SelectFieldProps {
-            on_dismiss: None,
+            on_dismiss: Some(actions.send(FactsFormEvent::Select(SelectEvent::Dismiss))),
             id: "facts-type".into(),
             label: view.doc_type.label.clone().into(),
             options: &labels(&view.doc_type),
@@ -94,12 +89,8 @@ fn render(view: &FactsFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
             accent: false,
             read_only: None,
             on_field_click: actions.send(click_field(FactsField::Type)),
-            on_option_click: actions.option(move |index| {
-                types
-                    .get(index)
-                    .map(|value| vec![FactsFormEvent::Type(*value)])
-                    .unwrap_or_default()
-            }),
+            on_option_click: actions
+                .option(|index| vec![FactsFormEvent::Select(SelectEvent::Choose(index))]),
         },
         cx,
     );

@@ -22,10 +22,9 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent};
 use lib_viper::text_field::{TextEdit, TextField};
-use lib_viper::view::{
-    Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
-};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
 use super::DialogPorts;
 use super::library::key_kind_label;
@@ -80,14 +79,10 @@ pub enum DocumentFormEvent {
     /// reminder swallows it. `select` elsewhere confirms a valid form, and `submit` confirms from
     /// any field.
     Input(DialogInput),
-    /// A click on a row of the Document type's open list: picks it and closes the list.
-    Type(DocumentType),
-    /// A click on a row of the Key date's open list: picks it and closes the list.
-    KeyKind(Option<KeyDateKind>),
-    /// A click on a select's field: focuses it and opens or closes its list, closing the other's.
-    ToggleList(DocumentField),
-    /// Closes the open list without picking: the host's `back`.
-    CloseList,
+    /// A click on the Document type or Key date select (`Type` or `KeyKind`; any other field has
+    /// none): its field, a row of its list, or away from it. The field and a row focus the select
+    /// and close the other's list; a hidden field is ignored.
+    Select(DocumentField, SelectEvent),
     /// The reminder checkbox, clicked or pressed.
     ToggleReminder,
     /// `Tab`/`Shift-Tab`, wrapping over the fields shown.
@@ -139,19 +134,18 @@ pub struct DocumentFormPresenter {
     ports: DialogPorts,
     /// The Document an Edit saves, `None` on Add.
     editing: Option<DocumentId>,
-    types: Vec<DocumentTypeRow>,
     path: TextField,
     title: TextField,
     /// Whether the Title has been typed in, which stops it following the file name.
     title_typed: bool,
-    doc_type: DocumentType,
+    doc_type: Select<DocumentType>,
+    /// The Default type, for a Select with nothing chosen (no types at all).
+    fallback_type: DocumentType,
     date: TextField,
-    key_kind: Option<KeyDateKind>,
+    key_kind: Select<Option<KeyDateKind>>,
     key_date: TextField,
     reminder: bool,
     focused: DocumentField,
-    /// The focused select's list; it closes whenever focus leaves.
-    list: SelectList,
 }
 
 impl DocumentFormPresenter {
@@ -174,17 +168,16 @@ impl DocumentFormPresenter {
             keys,
             ports,
             editing: None,
-            types,
             path: TextField::single_line(""),
             title: TextField::single_line(""),
             title_typed: false,
-            doc_type,
+            doc_type: Select::new(type_choices(&types), Some(doc_type)),
+            fallback_type: DocumentType(fallback_id(&types)),
             date: TextField::single_line(date),
-            key_kind: None,
+            key_kind: Select::new(key_kind_choices(), Some(None)),
             key_date: TextField::single_line(""),
             reminder: false,
             focused: DocumentField::Path,
-            list: SelectList::default(),
         }
     }
 
@@ -198,9 +191,9 @@ impl DocumentFormPresenter {
         form.path = TextField::single_line(document.path.to_string_lossy());
         form.title = TextField::single_line(document.title.clone());
         form.title_typed = true;
-        form.doc_type = document.doc_type;
+        form.doc_type = Select::new(form.doc_type.options().to_vec(), Some(document.doc_type));
         form.date = TextField::single_line(format_date_input(document.date, style));
-        form.key_kind = key.map(|key| key.kind);
+        form.key_kind = Select::new(key_kind_choices(), Some(key.map(|key| key.kind)));
         form.key_date = TextField::single_line(
             key.map(|key| format_date_input(key.date, style))
                 .unwrap_or_default(),
@@ -223,12 +216,7 @@ impl DocumentFormPresenter {
                 | DialogInput::SelectPrevious,
                 DocumentField::Type,
             ) => {
-                let options = self.type_choices();
-                if let SelectMove::Chose(kind) =
-                    self.list.input(input, &options, Some(&self.doc_type))
-                {
-                    self.doc_type = kind;
-                }
+                self.doc_type.input(input);
             }
             (
                 DialogInput::Select
@@ -237,12 +225,7 @@ impl DocumentFormPresenter {
                 | DialogInput::SelectPrevious,
                 DocumentField::KeyKind,
             ) => {
-                let options = self.key_kind_choices();
-                if let SelectMove::Chose(kind) =
-                    self.list.input(input, &options, Some(&self.key_kind))
-                {
-                    self.key_kind = kind;
-                }
+                self.key_kind.input(input);
             }
             (DialogInput::Select, _) => self.confirm(router),
             (DialogInput::Text(TextEdit::Insert(' ')), DocumentField::Reminder) => {
@@ -269,7 +252,7 @@ impl DocumentFormPresenter {
                 self.title_typed = true;
             }
             DocumentField::Date => self.date.edit(edit),
-            DocumentField::KeyDate if self.key_kind.is_some() => self.key_date.edit(edit),
+            DocumentField::KeyDate if self.key_kind().is_some() => self.key_date.edit(edit),
             _ => {}
         }
     }
@@ -282,47 +265,48 @@ impl DocumentFormPresenter {
         }
     }
 
-    /// A click on a select's field: focuses it and opens or closes its list, closing the other's.
-    fn toggle_list(&mut self, field: DocumentField) {
+    /// A click on a select: focuses it unless it is a click away, and closes the other's list.
+    fn select_event(&mut self, field: DocumentField, event: SelectEvent) {
         match field {
-            DocumentField::Type => {
-                if self.focused != field {
-                    self.list.close();
-                }
-                self.focused = field;
-                let options = self.type_choices();
-                self.list.toggle(&options, Some(&self.doc_type));
-            }
-            DocumentField::KeyKind => {
-                if self.focused != field {
-                    self.list.close();
-                }
-                self.focused = field;
-                let options = self.key_kind_choices();
-                self.list.toggle(&options, Some(&self.key_kind));
-            }
-            _ => {}
+            DocumentField::Type => self.key_kind.close(),
+            DocumentField::KeyKind => self.doc_type.close(),
+            _ => return,
+        }
+        if event != SelectEvent::Dismiss {
+            self.focused = field;
+        }
+        match field {
+            DocumentField::Type => self.doc_type.event(event),
+            _ => self.key_kind.event(event),
+        };
+    }
+
+    /// The Document type the form is set to.
+    fn doc_type(&self) -> DocumentType {
+        self.doc_type
+            .chosen()
+            .copied()
+            .unwrap_or(self.fallback_type)
+    }
+
+    /// The Key Date's kind, `None` while it has none.
+    fn key_kind(&self) -> Option<KeyDateKind> {
+        self.key_kind.chosen().copied().flatten()
+    }
+
+    /// The focused select's list, drawn beside its field; closed on any other field.
+    fn focused_list(&self) -> SelectList {
+        match self.focused {
+            DocumentField::Type => self.doc_type.list(),
+            DocumentField::KeyKind => self.key_kind.list(),
+            _ => SelectList::default(),
         }
     }
 
-    fn type_choices(&self) -> Vec<Choice<DocumentType>> {
-        self.types
-            .iter()
-            .map(|row| Choice {
-                value: DocumentType(row.id),
-                label: row.name.clone(),
-            })
-            .collect()
-    }
-
-    fn key_kind_choices(&self) -> Vec<Choice<Option<KeyDateKind>>> {
-        KEY_KINDS
-            .iter()
-            .map(|kind| Choice {
-                value: *kind,
-                label: kind.map_or_else(msg::documents_dialog_key_none, key_kind_label),
-            })
-            .collect()
+    /// Closes both lists, as focus leaving them does.
+    fn close_lists(&mut self) {
+        self.doc_type.close();
+        self.key_kind.close();
     }
 
     /// The status line's hints, their chords the Dialog keys': cancel, confirm and the key that moves field.
@@ -334,14 +318,14 @@ impl DocumentFormPresenter {
     fn shows(&self, field: DocumentField) -> bool {
         match field {
             DocumentField::Path => self.editing.is_none(),
-            DocumentField::KeyDate | DocumentField::Reminder => self.key_kind.is_some(),
+            DocumentField::KeyDate | DocumentField::Reminder => self.key_kind().is_some(),
             _ => true,
         }
     }
 
     fn cycle_focus(&mut self, backward: bool) {
         // Leaving a select closes its list, as a click elsewhere would.
-        self.list.close();
+        self.close_lists();
         let order = DocumentField::ORDER;
         let mut index = order
             .iter()
@@ -383,7 +367,7 @@ impl DocumentFormPresenter {
             let documents = self.ports.documents.borrow().documents();
             check_path(&*self.ports.files, &documents, typed).err()
         };
-        let key_date = match (self.key_kind, self.parse(self.key_date.text())) {
+        let key_date = match (self.key_kind(), self.parse(self.key_date.text())) {
             (None, _) | (Some(_), Ok(Some(_))) => None,
             (Some(_), Ok(None)) => Some(String::new()),
             (Some(_), Err(error)) => Some(self.date_message(&error)),
@@ -406,7 +390,7 @@ impl DocumentFormPresenter {
 
     /// The Key Date, `None` when there is none or the chosen one is unreadable.
     fn key_date_value(&self) -> Option<KeyDate> {
-        let kind = self.key_kind?;
+        let kind = self.key_kind()?;
         Some(KeyDate {
             kind,
             date: self.parse(self.key_date.text()).ok()??,
@@ -430,7 +414,7 @@ impl DocumentFormPresenter {
             Some(id) => EditDocument {
                 id,
                 title: title.clone(),
-                doc_type: self.doc_type,
+                doc_type: self.doc_type(),
                 date,
                 key_date,
             }
@@ -449,7 +433,7 @@ impl DocumentFormPresenter {
                     bytes: files.size(&path).unwrap_or(0),
                     path,
                     title: title.clone(),
-                    doc_type: self.doc_type,
+                    doc_type: self.doc_type(),
                     date,
                     key_date,
                 })
@@ -509,6 +493,28 @@ pub(super) fn document(ports: &DialogPorts, id: DocumentId) -> Option<Document> 
     get(&ports.documents.borrow().documents(), id).cloned()
 }
 
+/// The Document types as the select's options, in order.
+fn type_choices(types: &[DocumentTypeRow]) -> Vec<Choice<DocumentType>> {
+    types
+        .iter()
+        .map(|row| Choice {
+            value: DocumentType(row.id),
+            label: row.name.clone(),
+        })
+        .collect()
+}
+
+/// The Key Date's kinds as the select's options, with no Key Date first.
+fn key_kind_choices() -> Vec<Choice<Option<KeyDateKind>>> {
+    KEY_KINDS
+        .iter()
+        .map(|kind| Choice {
+            value: *kind,
+            label: kind.map_or_else(msg::documents_dialog_key_none, key_kind_label),
+        })
+        .collect()
+}
+
 impl Presenter for DocumentFormPresenter {
     type Event = DocumentFormEvent;
     type ViewModel = DocumentFormViewModel;
@@ -517,23 +523,10 @@ impl Presenter for DocumentFormPresenter {
     fn handle(&mut self, event: DocumentFormEvent, router: &mut Self::Router<'_>) {
         match event {
             DocumentFormEvent::Input(input) => self.input(input, router),
-            DocumentFormEvent::Type(kind) => {
-                self.list.close();
-                self.focused = DocumentField::Type;
-                self.doc_type = kind;
-            }
-            DocumentFormEvent::KeyKind(kind) => {
-                self.list.close();
-                self.focused = DocumentField::KeyKind;
-                self.key_kind = kind;
-            }
-            DocumentFormEvent::ToggleList(field) => self.toggle_list(field),
-            DocumentFormEvent::CloseList => {
-                self.list.close();
-            }
+            DocumentFormEvent::Select(field, event) => self.select_event(field, event),
             DocumentFormEvent::ToggleReminder => {
-                if self.key_kind.is_some() {
-                    self.list.close();
+                if self.key_kind().is_some() {
+                    self.close_lists();
                     self.focused = DocumentField::Reminder;
                     self.reminder = !self.reminder;
                 }
@@ -541,7 +534,7 @@ impl Presenter for DocumentFormPresenter {
             DocumentFormEvent::NextField => self.cycle_focus(false),
             DocumentFormEvent::PrevField => self.cycle_focus(true),
             DocumentFormEvent::Focus(field) => {
-                self.list.close();
+                self.close_lists();
                 if self.shows(field) {
                     self.focused = field;
                 }
@@ -564,7 +557,7 @@ impl Presenter for DocumentFormPresenter {
                 msg::documents_dialog_add_submit(),
             )
         };
-        let key_shown = self.key_kind.is_some();
+        let key_shown = self.key_kind().is_some();
         DocumentFormViewModel {
             hints: self.hints(),
             frame: DialogFrame {
@@ -594,21 +587,17 @@ impl Presenter for DocumentFormPresenter {
                 }
             }),
             title: self.title_view(),
-            doc_type: SelectView {
-                label: msg::documents_dialog_field_type(),
-                options: self.type_choices(),
-                chosen: Some(self.doc_type),
-                focused: self.focused == DocumentField::Type,
-            },
+            doc_type: self.doc_type.view(
+                msg::documents_dialog_field_type(),
+                self.focused == DocumentField::Type,
+            ),
             date: self.date_view(),
             date_error: problems.date,
-            key_kind: SelectView {
-                label: msg::documents_dialog_field_key_kind(),
-                options: self.key_kind_choices(),
-                chosen: Some(self.key_kind),
-                focused: self.focused == DocumentField::KeyKind,
-            },
-            list: self.list,
+            key_kind: self.key_kind.view(
+                msg::documents_dialog_field_key_kind(),
+                self.focused == DocumentField::KeyKind,
+            ),
+            list: self.focused_list(),
             key_date: self.key_date_view(),
             // A Key Date still to be typed refuses Save but says nothing.
             key_date_error: problems.key_date.filter(|hint| !hint.is_empty()),
@@ -642,13 +631,12 @@ impl DialogPresenter for DocumentFormPresenter {
         self.view_model().frame.can_confirm
     }
 
-    /// Closes the open select's list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = self.list.is_open();
-        if open {
-            self.list.close();
-        }
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.doc_type, &mut self.key_kind]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.doc_type, &self.key_kind]
     }
 
     /// The focused field, when it is a text field the form shows.
@@ -693,7 +681,7 @@ impl DocumentFormPresenter {
 
     /// The Key Date, shown once a kind is chosen.
     fn key_date_view(&self) -> Option<TextFieldView> {
-        self.key_kind.is_some().then(|| {
+        self.key_kind().is_some().then(|| {
             self.key_date.view(
                 msg::documents_dialog_field_key_date(),
                 String::new(),
@@ -747,6 +735,18 @@ mod tests {
             }
         }
 
+        /// Clicks the Key date list's row for `kind`.
+        fn pick_key_kind(&mut self, kind: Option<KeyDateKind>) {
+            let row = KEY_KINDS
+                .iter()
+                .position(|candidate| *candidate == kind)
+                .expect("a listed kind");
+            self.send(DocumentFormEvent::Select(
+                DocumentField::KeyKind,
+                SelectEvent::Choose(row),
+            ));
+        }
+
         fn send(&mut self, event: DocumentFormEvent) {
             self.presenter.handle(event, &mut self.router);
         }
@@ -768,7 +768,7 @@ mod tests {
         form.send(DocumentFormEvent::Focus(DocumentField::Type));
         assert_eq!(label(&form), None, "the type is a select");
 
-        form.send(DocumentFormEvent::KeyKind(Some(KeyDateKind::Renews)));
+        form.pick_key_kind(Some(KeyDateKind::Renews));
         form.send(DocumentFormEvent::Focus(DocumentField::KeyDate));
         assert_eq!(label(&form).as_deref(), Some("Key date on"));
     }
@@ -852,7 +852,7 @@ mod tests {
     fn an_add_files_the_document_says_so_and_shows_it() {
         let mut form = add();
         form.type_in(DocumentField::Path, "/tmp/policy.pdf");
-        form.send(DocumentFormEvent::KeyKind(Some(KeyDateKind::Renews)));
+        form.pick_key_kind(Some(KeyDateKind::Renews));
         assert!(
             !form.presenter.view_model().frame.can_confirm,
             "a Key date kind needs its date"
@@ -916,7 +916,7 @@ mod tests {
         form.send(DocumentFormEvent::NextField);
         assert_eq!(form.presenter.view_model().focused, DocumentField::Path);
 
-        form.send(DocumentFormEvent::KeyKind(Some(KeyDateKind::Ends)));
+        form.pick_key_kind(Some(KeyDateKind::Ends));
         form.send(DocumentFormEvent::NextField);
         assert_eq!(form.presenter.view_model().focused, DocumentField::KeyDate);
         form.send(DocumentFormEvent::NextField);
@@ -1093,20 +1093,32 @@ mod tests {
     }
 
     #[test]
-    fn tab_and_a_click_close_an_open_list_and_close_list_leaves_the_choice() {
+    fn tab_and_a_click_close_an_open_list_and_a_click_away_leaves_the_choice() {
         let mut form = add();
-        form.send(DocumentFormEvent::ToggleList(DocumentField::Type));
+        form.send(DocumentFormEvent::Select(
+            DocumentField::Type,
+            SelectEvent::Toggle,
+        ));
         assert!(form.presenter.view_model().list.is_open());
-        form.send(DocumentFormEvent::ToggleList(DocumentField::KeyKind));
+        form.send(DocumentFormEvent::Select(
+            DocumentField::KeyKind,
+            SelectEvent::Toggle,
+        ));
         let view = form.presenter.view_model();
         assert!(
             view.list.is_open() && view.key_kind.focused,
             "the other's list opens in its place"
         );
 
-        form.send(DocumentFormEvent::CloseList);
+        form.send(DocumentFormEvent::Select(
+            DocumentField::KeyKind,
+            SelectEvent::Dismiss,
+        ));
         assert!(!form.presenter.view_model().list.is_open());
-        form.send(DocumentFormEvent::ToggleList(DocumentField::KeyKind));
+        form.send(DocumentFormEvent::Select(
+            DocumentField::KeyKind,
+            SelectEvent::Toggle,
+        ));
         form.send(DocumentFormEvent::Input(DialogInput::NextField));
         assert!(!form.presenter.view_model().list.is_open());
     }

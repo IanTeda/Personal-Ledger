@@ -10,7 +10,8 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView};
 
 use crate::Error;
 use crate::interactor::RemoveDocumentType;
@@ -24,12 +25,8 @@ pub enum RemoveTypeEvent {
     /// and `submit` only removes; `Space` and the arrows open and step the destination; typing
     /// and the field keys go nowhere.
     Input(DialogInput),
-    /// A destination's name, as the select lists it, closing the list.
-    Destination(String),
-    /// A click on the destination's field: opens or closes its list.
-    ToggleDestinations,
-    /// Closes the destination's open list without picking: the host's `back`.
-    CloseDestinations,
+    /// A click on the destination select: its field, a row of its list, or away from it.
+    Select(SelectEvent),
     Confirm,
     Cancel,
 }
@@ -59,10 +56,8 @@ pub struct RemoveTypePresenter {
     id: DocumentTypeId,
     name: String,
     files: u32,
-    /// Where the files can move: every other type, in order.
-    destinations: Vec<String>,
-    destination: Option<String>,
-    list: SelectList,
+    /// Where the files can move: every other type, in order, and the one chosen.
+    destination: Select<String>,
     error: Option<Error>,
 }
 
@@ -75,7 +70,10 @@ impl RemoveTypePresenter {
         let destinations = types
             .iter()
             .filter(|other| other.id != id)
-            .map(|other| other.name.clone())
+            .map(|other| Choice {
+                value: other.name.clone(),
+                label: other.name.clone(),
+            })
             .collect();
         let destination = types
             .iter()
@@ -89,9 +87,7 @@ impl RemoveTypePresenter {
             id,
             name,
             files,
-            destinations,
-            destination,
-            list: SelectList::default(),
+            destination: Select::new(destinations, destination),
             error: None,
         })
     }
@@ -105,18 +101,11 @@ impl Presenter for RemoveTypePresenter {
     fn handle(&mut self, event: RemoveTypeEvent, router: &mut Self::Router<'_>) {
         match event {
             RemoveTypeEvent::Input(input) => self.input(input, router),
-            RemoveTypeEvent::Destination(name) => {
-                self.list.close();
-                self.pick(name);
-            }
-            RemoveTypeEvent::ToggleDestinations => {
-                if self.files > 0 {
-                    let options = self.options();
-                    self.list.toggle(&options, self.destination.as_ref());
+            RemoveTypeEvent::Select(event) => {
+                // A type with no files shows no select, so nothing of it is clicked.
+                if self.files > 0 && self.destination.event(event) == SelectOutcome::Changed {
+                    self.error = None;
                 }
-            }
-            RemoveTypeEvent::CloseDestinations => {
-                self.list.close();
             }
             RemoveTypeEvent::Confirm => self.save(router),
             RemoveTypeEvent::Cancel => router.close(None),
@@ -143,13 +132,11 @@ impl Presenter for RemoveTypePresenter {
             } else {
                 msg::documents_types_remove_no_files(&self.name)
             },
-            destination: has_files.then(|| SelectView {
-                label: msg::documents_types_remove_destination(),
-                options: self.options(),
-                chosen: self.destination.clone(),
-                focused: true,
+            destination: has_files.then(|| {
+                self.destination
+                    .view(msg::documents_types_remove_destination(), true)
             }),
-            destination_list: self.list,
+            destination_list: self.destination.list(),
             moved_note: has_files.then(msg::documents_types_remove_moved_note),
             refusal: self
                 .error
@@ -177,16 +164,15 @@ impl DialogPresenter for RemoveTypePresenter {
     }
 
     fn can_confirm(&self) -> bool {
-        self.files == 0 || self.destination.is_some()
+        self.files == 0 || self.destination.chosen().is_some()
     }
 
-    /// Closes the destination's open list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = self.list.is_open();
-        if open {
-            self.list.close();
-        }
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.destination]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.destination]
     }
 }
 
@@ -204,35 +190,12 @@ impl RemoveTypePresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<DocumentTypesOutcome>) {
         match input {
             DialogInput::Submit => self.save(router),
-            DialogInput::Select if !self.list.is_open() => self.save(router),
-            _ if self.files > 0 => {
-                let options = self.options();
-                if let SelectMove::Chose(name) =
-                    self.list.input(input, &options, self.destination.as_ref())
-                {
-                    self.pick(name);
-                }
+            DialogInput::Select if !self.destination.is_open() => self.save(router),
+            _ if self.files > 0 && self.destination.input(input) == SelectOutcome::Changed => {
+                self.error = None;
             }
             _ => {}
         }
-    }
-
-    fn pick(&mut self, name: String) {
-        if self.destinations.contains(&name) {
-            self.destination = Some(name);
-            self.error = None;
-        }
-    }
-
-    /// Every other type, as the destination's options.
-    fn options(&self) -> Vec<Choice<String>> {
-        self.destinations
-            .iter()
-            .map(|name| Choice {
-                value: name.clone(),
-                label: name.clone(),
-            })
-            .collect()
     }
 
     fn save(&mut self, router: &mut dyn DialogRouter<DocumentTypesOutcome>) {
@@ -247,7 +210,7 @@ impl RemoveTypePresenter {
             .unwrap_or_default();
         let removed = RemoveDocumentType {
             id: self.id,
-            destination: self.destination.clone(),
+            destination: self.destination.chosen().cloned(),
         }
         .run(&mut *repository);
         let after = repository.document_types();
@@ -348,34 +311,27 @@ mod tests {
         );
     }
 
+    /// Clicks the row of the destination list named `name`.
+    fn choose(presenter: &mut RemoveTypePresenter, name: &str, router: &mut RecordingRouter) {
+        let row = presenter
+            .view_model()
+            .destination
+            .and_then(|select| select.options.iter().position(|c| c.value == name))
+            .expect("an option of that name");
+        presenter.handle(RemoveTypeEvent::Select(SelectEvent::Choose(row)), router);
+    }
+
     #[test]
     fn another_destination_takes_the_files() {
         let (mut presenter, documents) = open(3);
         let mut router = RecordingRouter::default();
 
-        presenter.handle(RemoveTypeEvent::Destination("Receipts".into()), &mut router);
+        choose(&mut presenter, "Receipts", &mut router);
         presenter.handle(RemoveTypeEvent::Confirm, &mut router);
 
         let types = documents.borrow().types.clone();
         assert_eq!(types[0].files, 186 + 31);
         assert_eq!(types.last().map(|row| row.files), Some(2));
-    }
-
-    #[test]
-    fn a_destination_that_is_not_listed_is_ignored() {
-        let (mut presenter, _) = open(3);
-        let mut router = RecordingRouter::default();
-
-        presenter.handle(RemoveTypeEvent::Destination("Tax".into()), &mut router);
-        presenter.handle(RemoveTypeEvent::Destination("Nowhere".into()), &mut router);
-
-        assert_eq!(
-            presenter
-                .view_model()
-                .destination
-                .and_then(|select| select.chosen),
-            Some("Other".to_string())
-        );
     }
 
     #[test]
@@ -481,12 +437,12 @@ mod tests {
         let (mut presenter, _) = open(3);
         let mut router = RecordingRouter::default();
 
-        presenter.handle(RemoveTypeEvent::ToggleDestinations, &mut router);
+        presenter.handle(RemoveTypeEvent::Select(SelectEvent::Toggle), &mut router);
         assert!(presenter.view_model().destination_list.is_open());
-        presenter.handle(RemoveTypeEvent::CloseDestinations, &mut router);
+        presenter.handle(RemoveTypeEvent::Select(SelectEvent::Dismiss), &mut router);
         assert!(!presenter.view_model().destination_list.is_open());
-        presenter.handle(RemoveTypeEvent::ToggleDestinations, &mut router);
-        presenter.handle(RemoveTypeEvent::Destination("Receipts".into()), &mut router);
+        presenter.handle(RemoveTypeEvent::Select(SelectEvent::Toggle), &mut router);
+        choose(&mut presenter, "Receipts", &mut router);
         let view = presenter.view_model();
         assert!(!view.destination_list.is_open());
         assert_eq!(
