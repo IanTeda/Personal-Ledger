@@ -423,12 +423,14 @@ impl AccountFormPresenter {
     /// `input` on the focused select's list.
     fn select_input(&mut self, input: DialogInput) {
         let field = self.focused;
+        let was_open = self.focused_list().is_open();
         let outcome = match field {
             AccountField::Institution => self.institution.input(input),
             AccountField::Type => self.account_type.input(input),
             AccountField::Unit => self.unit.input(input),
             _ => return,
         };
+        let outcome = self.commit_pick(field, was_open, outcome);
         self.changed(field, outcome);
     }
 
@@ -443,13 +445,33 @@ impl AccountFormPresenter {
     /// Commits the focused select's open highlight, as a click on it would.
     fn leave_focused(&mut self) {
         let field = self.focused;
+        let was_open = self.focused_list().is_open();
         let outcome = match field {
             AccountField::Institution => self.institution.leave(),
             AccountField::Type => self.account_type.leave(),
             AccountField::Unit => self.unit.leave(),
             _ => return,
         };
+        let outcome = self.commit_pick(field, was_open, outcome);
         self.changed(field, outcome);
+    }
+
+    /// An Institution or Unit list committing its highlight is a pick even of the value already
+    /// chosen, as a row click is (`chosen`), so the pick keeps it over a later default. A commit
+    /// is an input or leave that finds the list open and leaves it closed. Opening, moving the
+    /// highlight, and closing without a choice are not picks.
+    fn commit_pick(
+        &self,
+        field: AccountField,
+        was_open: bool,
+        outcome: SelectOutcome,
+    ) -> SelectOutcome {
+        let committed =
+            was_open && !self.focused_list().is_open() && outcome != SelectOutcome::Ignored;
+        match field {
+            AccountField::Institution | AccountField::Unit if committed => chosen(outcome),
+            _ => outcome,
+        }
     }
 
     /// The side effects of `field`'s select changing: a picked Institution is kept over a Type's
@@ -1269,6 +1291,104 @@ mod tests {
             ],
         );
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_AUD));
+    }
+
+    #[test]
+    fn confirming_the_unit_already_chosen_keeps_it_over_a_later_institution() {
+        let (ports, shared) = sample();
+        give_usual_unit(&ports, InstitutionId::SEED_ANZ, UnitId::SEED_BTC);
+        give_usual_unit(&ports, InstitutionId::SEED_VANGUARD, UnitId::SEED_VAS);
+        let mut form = add(shared);
+        press(
+            &mut form,
+            &[
+                DialogInput::NextField,
+                DialogInput::NextField,
+                DialogInput::NextField,
+                DialogInput::Select,
+                DialogInput::Select,
+            ],
+        );
+        assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_BTC));
+
+        send(
+            &mut form,
+            events![AccountFormEvent::Institution(InstitutionId::SEED_VANGUARD)],
+        );
+
+        assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_BTC));
+    }
+
+    #[test]
+    fn tabbing_off_the_open_unit_list_on_the_unit_chosen_keeps_it() {
+        let (ports, shared) = sample();
+        give_usual_unit(&ports, InstitutionId::SEED_ANZ, UnitId::SEED_BTC);
+        give_usual_unit(&ports, InstitutionId::SEED_VANGUARD, UnitId::SEED_VAS);
+        let mut form = add(shared);
+        press(
+            &mut form,
+            &[
+                DialogInput::NextField,
+                DialogInput::NextField,
+                DialogInput::NextField,
+                DialogInput::Select,
+                DialogInput::NextField,
+            ],
+        );
+        assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_BTC));
+
+        send(
+            &mut form,
+            events![AccountFormEvent::Institution(InstitutionId::SEED_VANGUARD)],
+        );
+
+        assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_BTC));
+    }
+
+    #[test]
+    fn confirming_the_institution_already_chosen_keeps_it_over_a_later_type() {
+        let (_, shared) = sample();
+        let mut form = add(shared);
+        press(
+            &mut form,
+            &[
+                DialogInput::NextField,
+                DialogInput::Select,
+                DialogInput::Select,
+            ],
+        );
+        let chosen = form.view_model().institution.chosen;
+        assert!(chosen.is_some());
+
+        send(
+            &mut form,
+            events![AccountFormEvent::Type(AccountType::Cash)],
+        );
+
+        assert_eq!(form.view_model().institution.chosen, chosen);
+    }
+
+    #[test]
+    fn tabbing_off_the_open_institution_list_on_the_institution_chosen_keeps_it() {
+        let (_, shared) = sample();
+        let mut form = add(shared);
+        press(
+            &mut form,
+            &[
+                DialogInput::NextField,
+                DialogInput::Select,
+                DialogInput::NextField,
+            ],
+        );
+        let chosen = form.view_model().institution.chosen;
+        assert!(chosen.is_some());
+
+        send(
+            &mut form,
+            events![AccountFormEvent::Type(AccountType::Cash)],
+        );
+
+        assert_eq!(form.view_model().institution.chosen, chosen);
     }
 
     #[test]
