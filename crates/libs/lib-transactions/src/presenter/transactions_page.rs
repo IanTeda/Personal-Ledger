@@ -222,7 +222,7 @@ impl TransactionsPagePresenter {
             selected: 0,
             half_page: lib_list_cursor::HALF_PAGE,
             filters,
-            search: TextField::single_line("").accepting(|_, _, c| !c.is_control()),
+            search: TextField::single_line(""),
             searching: false,
             filter: None,
             date_style: None,

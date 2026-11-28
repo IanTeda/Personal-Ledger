@@ -223,12 +223,12 @@ impl FilterPresenter {
             account: None,
             account_ids: Vec::new(),
             category: None,
-            payee: text_box(""),
+            payee: TextField::single_line(""),
             payee_id: None,
-            tag: text_box(""),
+            tag: TextField::single_line(""),
             tag_id: None,
-            from: text_box(""),
-            to: text_box(""),
+            from: TextField::single_line(""),
+            to: TextField::single_line(""),
             status: StatusFilter::All,
             focused: chip.map(ChipField::field).unwrap_or_default(),
             list: SelectList::default(),
@@ -247,17 +247,17 @@ impl FilterPresenter {
         self.account = filters.account;
         self.account_ids.clone_from(&filters.account_ids);
         self.category = filters.category;
-        self.payee = text_box(payee);
+        self.payee = TextField::single_line(payee);
         self.payee_id = payee_id;
-        self.tag = text_box(tag);
+        self.tag = TextField::single_line(tag);
         self.tag_id = tag_id;
-        self.from = text_box(
+        self.from = TextField::single_line(
             filters
                 .from
                 .map(|date| format_date_input(date, self.date_style))
                 .unwrap_or_default(),
         );
-        self.to = text_box(self.to_text(filters.to));
+        self.to = TextField::single_line(self.to_text(filters.to));
         self.status = filters.status;
     }
 
@@ -770,12 +770,6 @@ fn date_label(
 
 /// The value `delta` places from `current` in `values`, wrapping; the first when `current` is
 /// missing from them.
-/// A popover text box: a single line refusing control characters, so a paste goes through the
-/// typing rule.
-fn text_box(text: impl Into<String>) -> TextField {
-    TextField::single_line(text).accepting(|_, _, c| !c.is_control())
-}
-
 fn stepped<T: Copy + PartialEq>(values: &[T], current: T, delta: isize) -> T {
     let Some(index) = values.iter().position(|value| *value == current) else {
         return values.first().copied().unwrap_or(current);

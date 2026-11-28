@@ -54,7 +54,7 @@ impl ImportPresenter {
         Self {
             keys,
             ports,
-            paths: TextField::multi_line("").accepting(path_character),
+            paths: TextField::multi_line(""),
             notes: Vec::new(),
         }
     }
@@ -116,11 +116,6 @@ impl ImportPresenter {
         router.notify(Notice::Toast(ToastKind::Success, toast));
         router.close(Some(DocumentsOutcome::Imported));
     }
-}
-
-/// A paste keeps its newlines but drops any other control character, as typing does.
-fn path_character(_: &str, _: &str, c: char) -> bool {
-    c == '\n' || !c.is_control()
 }
 
 /// Why each line of an import that didn't land didn't.

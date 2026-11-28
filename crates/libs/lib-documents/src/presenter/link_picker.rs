@@ -222,7 +222,7 @@ impl LinkPickerPresenter {
             types,
             current: document.links,
             anchor,
-            query: TextField::single_line("").accepting(|_, _, c| !c.is_control()),
+            query: TextField::single_line(""),
             kind: KindFilter::All,
             selected: 0,
             doc_type,

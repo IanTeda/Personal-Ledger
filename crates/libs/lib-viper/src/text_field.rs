@@ -193,7 +193,9 @@ impl TextField {
     /// side of where it goes: `before` it, the text ahead of the selection being replaced with
     /// the characters of this edit already kept, and `after` it, the text behind the selection. A
     /// refused character drops and the rest of a paste is kept, so a rule such as "one decimal
-    /// point" can be written once. The text it already holds is not filtered.
+    /// point" can be written once. The rule sees only what the field keeps: a control character,
+    /// but for a newline in a multi-line field, has already dropped. The text it already holds is
+    /// not filtered.
     #[must_use]
     pub fn accepting(mut self, rule: fn(&str, &str, char) -> bool) -> Self {
         self.accept = Some(rule);
@@ -383,10 +385,12 @@ impl TextField {
             .then(|| self.caret.min(self.anchor)..self.caret.max(self.anchor))
     }
 
-    /// The characters of `typed` the field keeps. A text rule judges each against the text
-    /// ahead of the selection with the ones kept before it, and the text behind the selection;
-    /// the text ahead is copied only when the field has a rule, so a hidden field, which has none,
-    /// never copies its secret.
+    /// The characters of `typed` the field keeps. A control character drops, but for a newline
+    /// in a multi-line field, before any text rule: typing can't produce one, but a paste can,
+    /// and no box wants an escape or a null. A text rule judges each remaining character against
+    /// the text ahead of the selection with the ones kept before it, and the text behind the
+    /// selection; the text ahead is copied only when the field has a rule, so a hidden field,
+    /// which has none, never copies its secret.
     fn kept(&self, typed: &str) -> String {
         let range = self.selection().unwrap_or(self.caret..self.caret);
         let raw = self.raw();
@@ -394,8 +398,8 @@ impl TextField {
         let mut ahead: Option<String> = None;
         let mut kept = String::new();
         for c in typed.chars() {
-            let line_break = matches!(c, '\n' | '\r' | '\t') && !(self.multi_line && c == '\n');
-            let accepted = !line_break
+            let control = c.is_control() && !(self.multi_line && c == '\n');
+            let accepted = !control
                 && match self.accept {
                     None => true,
                     Some(rule) => rule(ahead.get_or_insert_with(|| before.to_string()), after, c),
@@ -411,7 +415,7 @@ impl TextField {
     }
 
     /// A paste as this field takes it: one line trimmed for a single-line field, newlines kept
-    /// (a `\r\n` or lone `\r` read as one) for a multi-line one, then the accept rule.
+    /// (a `\r\n` or lone `\r` read as one) for a multi-line one, then what [`Self::kept`] keeps.
     fn clean(&self, text: &str) -> String {
         let text = if self.multi_line {
             text.replace("\r\n", "\n").replace('\r', "\n")
@@ -826,6 +830,17 @@ mod tests {
         let mut field = TextField::multi_line("");
         field.edit(TextEdit::Paste("/a\r\n/b\n/c".to_string()));
         assert_eq!(field.text(), "/a\n/b\n/c");
+    }
+
+    #[test]
+    fn a_paste_loses_its_control_characters_but_a_multi_line_field_keeps_its_newlines() {
+        let mut single = TextField::single_line("");
+        single.edit(TextEdit::Paste("a\x1bb\x00c".to_string()));
+        assert_eq!(single.text(), "abc");
+
+        let mut multi = TextField::multi_line("");
+        multi.edit(TextEdit::Paste("a\nb\x07".to_string()));
+        assert_eq!(multi.text(), "a\nb");
     }
 
     #[test]

@@ -274,8 +274,7 @@ impl LedgerPresenter {
     fn open_field(&mut self, field: LedgerField, seed: Option<char>) {
         self.focus = field;
         if field.is_text() {
-            let mut draft = TextField::single_line(self.stored_text(field))
-                .accepting(|_, _, c| !c.is_control());
+            let mut draft = TextField::single_line(self.stored_text(field));
             // A typed character replaces what is stored: the text starts selected under it.
             if let Some(ch) = seed {
                 draft.edit(TextEdit::SelectAll);
