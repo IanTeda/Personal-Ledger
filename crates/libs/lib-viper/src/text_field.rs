@@ -12,7 +12,8 @@
 use std::fmt;
 use std::ops::Range;
 
-use secrecy::{ExposeSecret, SecretString};
+use secrecy::zeroize::Zeroize;
+use secrecy::{ExposeSecret, ExposeSecretMut, SecretBox, SecretString};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::view::{SecretView, TextFieldView};
@@ -117,15 +118,52 @@ impl fmt::Debug for TextEdit {
     }
 }
 
-#[derive(Clone)]
+/// The bytes a hidden field reserves up front, so typing a key never lets its `String`
+/// reallocate and leave a copy behind in the freed buffer.
+const HIDDEN_CAPACITY: usize = 256;
+
 enum Content {
     Plain(String),
     /// A credential: its text never reaches the view model while hidden, and even shown it is
-    /// held as a secret so it zeroes on drop.
+    /// held as a secret so it zeroes on drop. It is edited in place, growing only through
+    /// [`grow_hidden`], so no copy of it is left unzeroed in freed memory.
     Hidden {
-        text: SecretString,
+        text: SecretBox<String>,
         shown: bool,
     },
+}
+
+impl Clone for Content {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Plain(text) => Self::Plain(text.clone()),
+            Self::Hidden { text, shown } => Self::Hidden {
+                text: hidden_text(text.expose_secret()),
+                shown: *shown,
+            },
+        }
+    }
+}
+
+/// `text` in a new secret buffer with room to be typed into.
+fn hidden_text(text: &str) -> SecretBox<String> {
+    SecretBox::init_with_mut(|buffer: &mut String| {
+        buffer.reserve_exact(text.len().max(HIDDEN_CAPACITY));
+        buffer.push_str(text);
+    })
+}
+
+/// Makes room for `needed` bytes in a hidden field's buffer. A `String` outgrowing its capacity
+/// would copy itself and free the old buffer unzeroed, so a bigger buffer is made here and the
+/// old one zeroed before it goes.
+fn grow_hidden(text: &mut String, needed: usize) {
+    if needed <= text.capacity() {
+        return;
+    }
+    let mut grown = String::with_capacity(needed.max(text.capacity() * 2));
+    grown.push_str(text);
+    std::mem::swap(text, &mut grown);
+    grown.zeroize();
 }
 
 /// The digit rule: an ASCII digit only.
@@ -192,6 +230,7 @@ impl TextField {
     /// A one-line field for a credential, starting hidden. It takes no accept rule: a credential
     /// is opaque, and the field refuses control characters itself.
     pub fn hidden(text: SecretString) -> Self {
+        let text = hidden_text(text.expose_secret());
         Self::new(Content::Hidden { text, shown: false }, false)
     }
 
@@ -237,7 +276,7 @@ impl TextField {
     }
 
     /// A hidden field's text, `None` for any other.
-    pub fn secret(&self) -> Option<&SecretString> {
+    pub fn secret(&self) -> Option<&SecretBox<String>> {
         match &self.content {
             Content::Plain(_) => None,
             Content::Hidden { text, .. } => Some(text),
@@ -312,16 +351,19 @@ impl TextField {
         }
         match edit {
             TextEdit::Insert(c) => {
-                let kept = self.kept(&c.to_string());
+                let mut kept = self.kept(c.encode_utf8(&mut [0; 4]));
                 if !kept.is_empty() {
                     self.replace_selection(&kept);
                 }
+                self.forget(&mut kept);
             }
-            TextEdit::Paste(text) => {
-                let cleaned = self.clean(&text);
+            TextEdit::Paste(mut text) => {
+                let mut cleaned = self.clean(&text);
                 if !cleaned.is_empty() {
                     self.replace_selection(&cleaned);
                 }
+                self.forget(&mut cleaned);
+                self.forget(&mut text);
             }
             TextEdit::Backspace => self.delete_or(Self::previous_boundary),
             TextEdit::Delete => self.delete_or(Self::next_boundary),
@@ -383,10 +425,25 @@ impl TextField {
         }
     }
 
-    fn store(&mut self, text: String) {
+    /// Replaces the whole text. A hidden field copies it into its own buffer and zeroes the
+    /// `String` it was handed, so the caller's copy doesn't outlive the edit.
+    fn store(&mut self, mut text: String) {
         match &mut self.content {
             Content::Plain(plain) => *plain = text,
-            Content::Hidden { text: secret, .. } => *secret = SecretString::from(text),
+            Content::Hidden { text: secret, .. } => {
+                let secret = secret.expose_secret_mut();
+                secret.zeroize();
+                grow_hidden(secret, text.len());
+                secret.push_str(&text);
+                text.zeroize();
+            }
+        }
+    }
+
+    /// Zeroes a working copy of typed or pasted text once a hidden field has taken it in.
+    fn forget(&self, text: &mut String) {
+        if matches!(self.content, Content::Hidden { .. }) {
+            text.zeroize();
         }
     }
 
@@ -427,23 +484,30 @@ impl TextField {
     /// A paste as this field takes it: one line trimmed for a single-line field, newlines kept
     /// (a `\r\n` or lone `\r` read as one) for a multi-line one, then what [`Self::kept`] keeps.
     fn clean(&self, text: &str) -> String {
-        let text = if self.multi_line {
-            text.replace("\r\n", "\n").replace('\r', "\n")
-        } else {
-            text.chars()
-                .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
-                .collect::<String>()
-                .trim()
-                .to_string()
-        };
-        self.kept(&text)
+        if self.multi_line {
+            return self.kept(&text.replace("\r\n", "\n").replace('\r', "\n"));
+        }
+        let mut one_line: String = text
+            .chars()
+            .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
+            .collect();
+        let kept = self.kept(one_line.trim());
+        self.forget(&mut one_line);
+        kept
     }
 
+    /// Replaces the selection with `with`. A hidden field edits its buffer in place, with room
+    /// made first so the splice can't reallocate.
     fn replace_selection(&mut self, with: &str) {
         let range = self.selection().unwrap_or(self.caret..self.caret);
-        let mut text = self.raw().to_string();
-        text.replace_range(range.clone(), with);
-        self.store(text);
+        match &mut self.content {
+            Content::Plain(text) => text.replace_range(range.clone(), with),
+            Content::Hidden { text, .. } => {
+                let text = text.expose_secret_mut();
+                grow_hidden(text, text.len() - range.len() + with.len());
+                text.replace_range(range.clone(), with);
+            }
+        }
         self.caret = range.start + with.len();
         self.anchor = self.caret;
     }
@@ -958,7 +1022,7 @@ mod tests {
         assert_eq!(view.caret, 3 * DOT.len_utf8(), "the caret indexes the dots");
         assert_eq!(field.text(), "", "the plain text accessor never gives it");
         assert_eq!(
-            field.secret().map(ExposeSecret::expose_secret),
+            field.secret().map(|text| text.expose_secret().as_str()),
             Some("k\u{e9}y")
         );
         assert!(!format!("{field:?}").contains("k\u{e9}y"));
@@ -1028,10 +1092,28 @@ mod tests {
         field.edit(TextEdit::Paste(" CG-key\n".to_string()));
         assert_eq!(shown(&field), "••••••|");
         assert_eq!(
-            field.secret().map(ExposeSecret::expose_secret),
+            field.secret().map(|text| text.expose_secret().as_str()),
             Some("CG-key")
         );
         assert!(!format!("{:?}", TextEdit::Paste("CG-key".to_string())).contains("CG-key"));
+    }
+
+    #[test]
+    fn a_hidden_field_grows_past_its_reserved_capacity_and_keeps_the_whole_key() {
+        let mut field = secret("");
+        let key: String = ('a'..='z').cycle().take(HIDDEN_CAPACITY * 2 + 3).collect();
+        edits(&mut field, key.chars().map(TextEdit::Insert));
+        field.edit(TextEdit::Paste("-tail".to_string()));
+
+        assert_eq!(
+            field.secret().map(|text| text.expose_secret().as_str()),
+            Some(format!("{key}-tail").as_str())
+        );
+        field.set_text(key.repeat(3));
+        assert_eq!(
+            field.secret().map(|text| text.expose_secret().as_str()),
+            Some(key.repeat(3).as_str())
+        );
     }
 
     #[test]
@@ -1101,7 +1183,7 @@ mod tests {
         assert_eq!(shown(&field), "••[•]|•");
         field.edit(TextEdit::Insert('x'));
         assert_eq!(
-            field.secret().map(ExposeSecret::expose_secret),
+            field.secret().map(|text| text.expose_secret().as_str()),
             Some("abxd"),
             "the dot's offset reached the accented letter's bytes"
         );
