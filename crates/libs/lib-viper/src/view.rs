@@ -1,8 +1,8 @@
 //! The pieces a Presenter builds a form or Dialog's view model from, as plain data a View only
 //! draws. A text field's caret and selection are here too, from its [`TextField`] (ADR-0063), so
 //! the View draws them where the model put them rather than keeping its own. A select's open
-//! list and highlight are, as [`SelectList`], for a Dialog whose Presenter takes [`DialogInput`]s
-//! and so must know whether its select is open.
+//! list is here too, as [`SelectList`], held by [`crate::select::Select`] (ADR-0064): the View
+//! draws the list it was handed, and only `Select` changes it.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -100,12 +100,10 @@ pub struct SelectView<T> {
     pub focused: bool,
 }
 
-/// A select's list as a Presenter whose Dialog takes [`DialogInput`]s holds it: whether it is
-/// open and, while it is, the option highlighted, with the moves a Dialog input makes on them. The
-/// Presenter hands it to the View beside the select's [`SelectView`]; the View only draws the list
-/// (its scroll window too) and hit-tests a click on a row.
-///
-/// A Dialog still on the bin's key path (#991) keeps its list in the bin's `SelectState` instead.
+/// A select's open list as drawn: whether it is open and, while it is, the option highlighted.
+/// [`crate::select::Select`] holds it and is the only thing that changes it, through the crate's
+/// own mutators. A Presenter hands it to the View beside the select's [`SelectView`]; the View
+/// only draws the list (its scroll window too) and hit-tests a click on a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SelectList {
     /// The highlighted option while open, `None` while closed.
@@ -114,7 +112,7 @@ pub struct SelectList {
 
 /// What a Dialog input did on a focused select.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SelectMove<T> {
+pub(crate) enum SelectMove<T> {
     /// It picked this option: stepped a closed select's value, or committed an open list's
     /// highlight.
     Chose(T),
@@ -136,27 +134,27 @@ impl SelectList {
 
     /// Opens the list on `chosen`, or on the first option when none of `options` is chosen. An
     /// empty select has no list to open.
-    pub fn open<T: PartialEq>(&mut self, options: &[Choice<T>], chosen: Option<&T>) {
+    pub(crate) fn open<T: PartialEq>(&mut self, options: &[Choice<T>], chosen: Option<&T>) {
         if !options.is_empty() {
             self.highlight = Some(position(options, chosen).unwrap_or(0));
         }
     }
 
     /// Opens a closed list, or closes an open one: a click on the select's field.
-    pub fn toggle<T: PartialEq>(&mut self, options: &[Choice<T>], chosen: Option<&T>) {
+    pub(crate) fn toggle<T: PartialEq>(&mut self, options: &[Choice<T>], chosen: Option<&T>) {
         if !self.close() {
             self.open(options, chosen);
         }
     }
 
     /// Closes the list without choosing. Returns whether it was open.
-    pub fn close(&mut self) -> bool {
+    pub(crate) fn close(&mut self) -> bool {
         self.highlight.take().is_some()
     }
 
     /// Closes the list, returning its highlighted option when it was open: leaving the select
     /// commits the highlight, as a click on it would.
-    pub fn commit<T: Clone>(&mut self, options: &[Choice<T>]) -> Option<T> {
+    pub(crate) fn commit<T: Clone>(&mut self, options: &[Choice<T>]) -> Option<T> {
         self.highlight
             .take()
             .and_then(|index| options.get(index))
@@ -167,7 +165,7 @@ impl SelectList {
     /// `Space`) opens a closed list and commits an open one's highlight; `SelectNext` and
     /// `SelectPrevious` step a closed select's value or move an open list's highlight, wrapping at
     /// either end. A closed select with nothing chosen steps onto the first or last option.
-    pub fn input<T: Clone + PartialEq>(
+    pub(crate) fn input<T: Clone + PartialEq>(
         &mut self,
         input: DialogInput,
         options: &[Choice<T>],
@@ -299,7 +297,6 @@ mod tests {
 
     use super::*;
     use crate::keymap::{BACK, BACK_DEFAULT, Binding, SELECT_NEXT, SELECT_PREVIOUS};
-    use crate::text_field::TextEdit;
 
     const BINDINGS: &[Binding<()>] = &[
         Binding::hidden(BACK, BACK_DEFAULT, ()),
@@ -352,112 +349,6 @@ mod tests {
             frame().legend(&keymap)[1],
             pairs(&[("ctrl+h", "cancel")])[0]
         );
-    }
-
-    fn options(n: usize) -> Vec<Choice<usize>> {
-        (0..n)
-            .map(|value| Choice {
-                value,
-                label: format!("option {value}"),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn a_closed_select_steps_its_value_and_wraps() {
-        let options = options(3);
-        let mut list = SelectList::default();
-
-        assert_eq!(
-            list.input(DialogInput::SelectNext, &options, Some(&1)),
-            SelectMove::Chose(2)
-        );
-        assert_eq!(
-            list.input(DialogInput::SelectNext, &options, Some(&2)),
-            SelectMove::Chose(0)
-        );
-        assert_eq!(
-            list.input(DialogInput::SelectPrevious, &options, Some(&0)),
-            SelectMove::Chose(2)
-        );
-        assert!(!list.is_open());
-    }
-
-    #[test]
-    fn a_closed_select_with_nothing_chosen_steps_onto_either_end() {
-        let options = options(3);
-        let mut list = SelectList::default();
-
-        assert_eq!(
-            list.input(DialogInput::SelectNext, &options, None),
-            SelectMove::Chose(0)
-        );
-        assert_eq!(
-            list.input(DialogInput::SelectPrevious, &options, Some(&7)),
-            SelectMove::Chose(2),
-            "a value not offered counts as nothing chosen"
-        );
-    }
-
-    #[test]
-    fn select_opens_on_the_chosen_option_the_arrows_move_and_select_picks() {
-        let options = options(3);
-        let mut list = SelectList::default();
-
-        assert_eq!(
-            list.input(DialogInput::Select, &options, Some(&1)),
-            SelectMove::Moved
-        );
-        assert_eq!(list.highlight(), Some(1));
-        list.input(DialogInput::SelectNext, &options, Some(&1));
-        list.input(DialogInput::SelectNext, &options, Some(&1));
-        assert_eq!(list.highlight(), Some(0), "the highlight wraps");
-        assert_eq!(
-            list.input(DialogInput::SelectPrevious, &options, Some(&1)),
-            SelectMove::Moved
-        );
-
-        assert_eq!(
-            list.input(DialogInput::Text(TextEdit::Insert(' ')), &options, Some(&1)),
-            SelectMove::Chose(2),
-            "space picks as select does"
-        );
-        assert!(!list.is_open());
-    }
-
-    #[test]
-    fn typing_is_no_selects_and_an_empty_select_never_opens() {
-        let mut list = SelectList::default();
-        assert_eq!(
-            list.input(DialogInput::Text(TextEdit::Insert('x')), &options(3), None),
-            SelectMove::Ignored
-        );
-        assert_eq!(
-            list.input(DialogInput::Select, &options(0), None),
-            SelectMove::Ignored
-        );
-        list.open(&options(0), None);
-        assert!(!list.is_open());
-    }
-
-    #[test]
-    fn close_and_toggle_report_and_flip_the_list_and_commit_takes_the_highlight() {
-        let options = options(3);
-        let mut list = SelectList::default();
-        assert!(!list.close(), "nothing was open");
-
-        list.toggle(&options, Some(&2));
-        assert_eq!(list.highlight(), Some(2));
-        list.toggle(&options, Some(&2));
-        assert!(!list.is_open());
-
-        list.open(&options, None);
-        assert_eq!(list.highlight(), Some(0));
-        assert!(list.close());
-        assert_eq!(list.commit(&options), None, "a closed list commits nothing");
-        list.open(&options, Some(&1));
-        assert_eq!(list.commit(&options), Some(1));
-        assert!(!list.is_open());
     }
 
     #[test]

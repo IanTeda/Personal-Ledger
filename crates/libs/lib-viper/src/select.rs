@@ -260,6 +260,14 @@ mod tests {
         let mut empty = Select::new(options(&[0, 1, 2]), None);
         empty.input(DialogInput::SelectPrevious);
         assert_eq!(empty.chosen(), Some(&2));
+
+        let mut unoffered = Select::new(options(&[0, 1, 2]), Some(7));
+        unoffered.input(DialogInput::SelectPrevious);
+        assert_eq!(
+            unoffered.chosen(),
+            Some(&2),
+            "a value not offered counts as nothing chosen"
+        );
     }
 
     #[test]
