@@ -592,8 +592,16 @@ impl<P: PageView> ModulePage<P> {
     /// On Linux and FreeBSD a handle that leaves the focused text field with a new, non-empty
     /// selection writes it to the primary selection, as the Dialog host does.
     fn handle(&mut self, event: P::Event, cx: &mut Context<'_, Self>) -> Option<ViewEvent> {
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let field = self.presenter.text_field();
+        crate::form::text_box::with_primary(
+            self,
+            cx,
+            |this| this.presenter.text_field(),
+            |this, cx| this.handle_input(event, cx),
+        )
+    }
+
+    /// [`Self::handle`] without the primary selection's write.
+    fn handle_input(&mut self, event: P::Event, cx: &mut Context<'_, Self>) -> Option<ViewEvent> {
         let mode = self.presenter.mode();
         let before = self.presenter.before(&event, &self.widgets);
         let Self {
@@ -610,12 +618,6 @@ impl<P: PageView> ModulePage<P> {
             });
         }
         let followed = self.presenter.after(before, &self.setup, &mut self.widgets);
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        crate::form::text_box::write_primary(
-            field.as_ref(),
-            self.presenter.text_field().as_ref(),
-            cx,
-        );
         cx.notify();
         followed
     }

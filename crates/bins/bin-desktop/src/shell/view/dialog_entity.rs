@@ -425,20 +425,19 @@ impl<P: DialogView> ModuleDialog<P> {
         events: impl IntoIterator<Item = P::Event>,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let before = self.presenter.text_field();
-        for event in events {
-            if self.handle(event, cx) {
-                return true;
-            }
-        }
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        crate::form::text_box::write_primary(
-            before.as_ref(),
-            self.presenter.text_field().as_ref(),
+        crate::form::text_box::with_primary(
+            self,
             cx,
-        );
-        false
+            |this| this.presenter.text_field(),
+            |this, cx| {
+                for event in events {
+                    if this.handle(event, cx) {
+                        return true;
+                    }
+                }
+                false
+            },
+        )
     }
 
     /// Hands `event` to the Presenter. Once it has closed the Dialog, hands a confirm's outcome

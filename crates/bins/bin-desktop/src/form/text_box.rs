@@ -14,8 +14,10 @@
 //! tagged `<id>-line-<n>`.
 //!
 //! On Linux and FreeBSD a middle-click places the caret, clearing any selection without deleting
-//! it, then pastes the primary selection. Writing the primary selection is the Dialog host's, after
-//! each input (`shell/view/dialog_entity.rs`).
+//! it, then pastes the primary selection. Writing the primary selection is each text-field host's,
+//! around each input, through [`with_primary`]: the Dialog host (`shell/view/dialog_entity.rs`), a
+//! page (`shell/view/module_page.rs`) and the Shell's palette or explorer
+//! (`shell/router/key_dispatch.rs`).
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -303,14 +305,36 @@ fn middle_click(
     frame
 }
 
+/// Runs `run` on `host` as one input and, on Linux and FreeBSD, writes the primary selection if it
+/// left the field `read` takes from the host with a new selection: the one place a host's
+/// before-read and write live. Other platforms have no primary selection, so it only runs.
+pub(crate) fn with_primary<H, C, R>(
+    host: &mut H,
+    cx: &mut C,
+    read: impl Fn(&H) -> Option<TextFieldView>,
+    run: impl FnOnce(&mut H, &mut C) -> R,
+) -> R
+where
+    C: std::ops::Deref<Target = App>,
+{
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        let before = read(host);
+        let out = run(host, cx);
+        write_primary(before.as_ref(), read(host).as_ref(), cx);
+        out
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    {
+        let _ = read;
+        run(host, cx)
+    }
+}
+
 /// Writes `after`'s selected text to the primary selection when the input changed which text is
 /// selected: `None` for a hidden field or nothing selected, so neither writes.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-pub(crate) fn write_primary(
-    before: Option<&TextFieldView>,
-    after: Option<&TextFieldView>,
-    cx: &App,
-) {
+fn write_primary(before: Option<&TextFieldView>, after: Option<&TextFieldView>, cx: &App) {
     let Some(text) = after.and_then(TextFieldView::selected_text) else {
         return;
     };

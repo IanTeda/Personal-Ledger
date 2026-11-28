@@ -177,21 +177,20 @@ impl Root {
         if edits.is_empty() {
             return false;
         }
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let before = self.presenter.text_field();
-        let changed = self.send_with_router(window_size, cx, |presenter, router| {
-            // Every edit goes, so a press's placing and selecting both land.
-            let mut changed = false;
-            for edit in edits {
-                changed |= presenter.text_edit(edit, router);
-            }
-            changed
-        });
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        crate::form::text_box::write_primary(
-            before.as_ref(),
-            self.presenter.text_field().as_ref(),
+        let changed = crate::form::text_box::with_primary(
+            self,
             cx,
+            |this| this.presenter.text_field(),
+            |this, cx| {
+                this.send_with_router(window_size, cx, |presenter, router| {
+                    // Every edit goes, so a press's placing and selecting both land.
+                    let mut changed = false;
+                    for edit in edits {
+                        changed |= presenter.text_edit(edit, router);
+                    }
+                    changed
+                })
+            },
         );
         self.keep_palette_scroll();
         changed
