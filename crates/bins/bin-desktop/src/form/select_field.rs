@@ -142,7 +142,7 @@ pub fn parts(props: SelectFieldProps<'_>, cx: &App) -> SelectParts {
             )
         })
         // Unpadded and unbordered, so the bounds it records are the field's own.
-        .child(div().relative().child(field).child(anchor.recorder()))
+        .child(div().relative().child(anchor.recorder()).child(field))
         .into_any_element();
     let shown = state.is_open() && read_only.is_none() && !floating_list::lists_hidden(cx);
     let list = shown.then(|| {

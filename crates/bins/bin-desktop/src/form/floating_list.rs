@@ -37,7 +37,9 @@ pub struct Anchor(Rc<Cell<Option<Bounds<Pixels>>>>);
 
 impl Anchor {
     /// An invisible child filling its parent, which must be positioned and have no padding or
-    /// border, that records the parent's bounds: the field's, when the field is its only child.
+    /// border, that records the parent's bounds: the field's, when the field is its only other
+    /// child. It goes first, so it starts at the parent's top-left corner: insets don't move it,
+    /// and after the field it would sit below it.
     pub fn recorder(&self) -> impl IntoElement {
         let anchor = self.0.clone();
         gpui::canvas(
