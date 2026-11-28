@@ -475,15 +475,18 @@ impl TextField {
     /// and no box wants an escape or a null. A text rule judges each remaining character against
     /// the text ahead of the selection with the ones kept before it, and the text behind the
     /// selection; the text ahead is copied only when the field has a rule, and a hidden field
-    /// never has one, so it never copies its secret.
+    /// never has one, so it never copies its secret. Nor does a hidden field have a transform,
+    /// so `typed` is the only copy coming in, and `kept` is reserved at its length (the most it
+    /// can keep) so it never reallocates and frees an unzeroed copy of a secret.
     fn kept(&self, typed: &str) -> String {
         let range = self.selection().unwrap_or(self.caret..self.caret);
         let raw = self.raw();
         let (before, after) = (&raw[..range.start], &raw[range.end..]);
         let mut ahead: Option<String> = None;
-        let mut kept = String::new();
         let transformed = self.transform.map(|transform| transform(typed));
-        for c in transformed.as_deref().unwrap_or(typed).chars() {
+        let source = transformed.as_deref().unwrap_or(typed);
+        let mut kept = String::with_capacity(source.len());
+        for c in source.chars() {
             let control = c.is_control() && !(self.multi_line && c == '\n');
             let accepted = !control
                 && match self.accept {
@@ -502,14 +505,20 @@ impl TextField {
 
     /// A paste as this field takes it: one line trimmed for a single-line field, newlines kept
     /// (a `\r\n` or lone `\r` read as one) for a multi-line one, then what [`Self::kept`] keeps.
+    /// `one_line` is reserved at the paste's length, so a hidden field's working copy never
+    /// reallocates and is zeroed once read.
     fn clean(&self, text: &str) -> String {
         if self.multi_line {
+            // These copies are never zeroed, which is safe only because a hidden field is
+            // single-line and never takes this path.
             return self.kept(&text.replace("\r\n", "\n").replace('\r', "\n"));
         }
-        let mut one_line: String = text
-            .chars()
-            .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
-            .collect();
+        let mut one_line = String::with_capacity(text.len());
+        for c in text.chars() {
+            if !matches!(c, '\n' | '\r' | '\t') {
+                one_line.push(c);
+            }
+        }
         let kept = self.kept(one_line.trim());
         self.forget(&mut one_line);
         kept
@@ -1187,6 +1196,19 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_field_cleans_a_long_paste_of_control_characters_and_a_trailing_newline() {
+        let key: String = ('a'..='z').cycle().take(HIDDEN_CAPACITY + 40).collect();
+        let (head, tail) = key.split_at(HIDDEN_CAPACITY / 2);
+        let mut field = secret("");
+        field.edit(TextEdit::Paste(format!(" {head}\u{1b}\t\0{tail}\r\n")));
+
+        assert_eq!(
+            field.secret().map(|text| text.expose_secret().as_str()),
+            Some(key.as_str())
+        );
+    }
+
+    #[test]
     fn reveal_is_ignored_by_a_field_that_isnt_hidden() {
         let mut field = TextField::single_line("abc");
         field.edit(TextEdit::Reveal);
@@ -1390,5 +1412,12 @@ mod tests {
     #[should_panic]
     fn a_hidden_field_refuses_an_accept_rule_in_a_debug_build() {
         let _ = secret("k").accepting(decimal_amount);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "a hidden field takes no transform")]
+    fn a_hidden_field_refuses_a_transform_in_a_debug_build() {
+        let _ = secret("k").transforming(str::to_uppercase);
     }
 }
