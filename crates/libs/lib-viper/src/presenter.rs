@@ -15,6 +15,7 @@
 use crate::dialog::{DialogInput, DialogRouter};
 use crate::display::PageDisplay;
 use crate::keymap::{KeyBindingConfig, KeyBound, Keymap};
+use crate::select::OpenList;
 use crate::text_field::TextEdit;
 use crate::view::TextFieldView;
 
@@ -173,16 +174,35 @@ pub trait DialogPresenter:
     /// Whether the form would confirm now, which enables its confirm button.
     fn can_confirm(&self) -> bool;
 
+    /// The Dialog's selects (ADR-0064), each its `Select`, so the defaults below close whichever
+    /// is open and say whether one is. A Dialog without a select has none, the default.
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        Vec::new()
+    }
+
+    /// [`Self::selects`] for a read: the same selects, which [`Self::steps_list`] reads from
+    /// `&self`.
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        Vec::new()
+    }
+
     /// Closes an open select's list, for `back` to do before it cancels. Returns whether one was
-    /// open; a Dialog without a select never has one.
+    /// open. Only one is open at a time, since focus routes input to one select.
     fn close_open_select(&mut self) -> bool {
-        false
+        let mut closed = false;
+        for select in self.selects() {
+            if select.is_open() {
+                select.close();
+                closed = true;
+            }
+        }
+        closed
     }
 
     /// Whether the Dialog steps a list right now, so the host sends the Dialog keymap's list step
-    /// (`j`/`k` by default) as a select step rather than as typing.
+    /// (`j`/`k` by default) as a select step rather than as typing: while a select is open.
     fn steps_list(&self) -> bool {
-        false
+        self.selects_ref().iter().any(|select| select.is_open())
     }
 
     /// The focused text field, while the Dialog holds it on a `TextField` (ADR-0063), as its view
@@ -200,6 +220,8 @@ mod tests {
 
     use super::*;
     use crate::keymap::{Binding, EDIT, NEW};
+    use crate::select::{Select, SelectEvent};
+    use crate::view::Choice;
 
     /// A toy page: a count it bumps on `New`, and an Edit it takes only once there is a count.
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -463,6 +485,90 @@ mod tests {
         assert!(!dialog.close_open_select());
         assert!(!dialog.steps_list());
         assert!(dialog.takes(&DialogEvent::Cancel));
+    }
+
+    /// A toy Dialog of two selects, whose defaults read them through `selects`.
+    struct TwoSelects {
+        first: Select<u8>,
+        second: Select<u8>,
+    }
+
+    impl Presenter for TwoSelects {
+        type Event = DialogEvent;
+        type ViewModel = ();
+        type Router<'r> = dyn DialogRouter<&'static str> + 'r;
+
+        fn handle(&mut self, _event: DialogEvent, _router: &mut Self::Router<'_>) {}
+
+        fn view_model(&self) {}
+    }
+
+    impl DialogPresenter for TwoSelects {
+        type Outcome = &'static str;
+
+        fn input_event(input: DialogInput) -> DialogEvent {
+            DialogEvent::Input(input)
+        }
+
+        fn confirm_event() -> DialogEvent {
+            DialogEvent::Confirm
+        }
+
+        fn cancel_event() -> DialogEvent {
+            DialogEvent::Cancel
+        }
+
+        fn can_confirm(&self) -> bool {
+            true
+        }
+
+        fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+            vec![&mut self.first, &mut self.second]
+        }
+
+        fn selects_ref(&self) -> Vec<&dyn OpenList> {
+            vec![&self.first, &self.second]
+        }
+    }
+
+    fn two_selects() -> TwoSelects {
+        let options = || {
+            (0..3)
+                .map(|value| Choice {
+                    value,
+                    label: value.to_string(),
+                })
+                .collect()
+        };
+        TwoSelects {
+            first: Select::new(options(), Some(0)),
+            second: Select::new(options(), Some(1)),
+        }
+    }
+
+    #[test]
+    fn close_open_select_closes_the_one_open_select_and_says_whether_one_was() {
+        let mut dialog = two_selects();
+        assert!(!dialog.close_open_select(), "nothing was open");
+
+        dialog.second.event(SelectEvent::Toggle);
+        dialog.second.input(DialogInput::SelectNext);
+
+        assert!(dialog.close_open_select());
+        assert!(!dialog.second.is_open());
+        assert_eq!(dialog.second.chosen(), Some(&1), "closing chooses nothing");
+        assert!(!dialog.close_open_select());
+    }
+
+    #[test]
+    fn a_dialog_steps_a_list_while_one_of_its_selects_is_open() {
+        let mut dialog = two_selects();
+        assert!(!dialog.steps_list());
+
+        dialog.first.event(SelectEvent::Toggle);
+        assert!(dialog.steps_list());
+        dialog.first.event(SelectEvent::Dismiss);
+        assert!(!dialog.steps_list());
     }
 
     #[test]

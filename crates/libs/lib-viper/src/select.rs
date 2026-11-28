@@ -1,0 +1,378 @@
+//! The select model every select edits through (ADR-0064): its options, the value chosen and its
+//! open list, answering the whole select event set once, as [`crate::text_field::TextField`]
+//! answers a text field's (ADR-0063). A Presenter holds one [`Select`] per select, routes its
+//! clicks, the focused select's Dialog inputs and focus leaving it to it, and on
+//! [`SelectOutcome::Changed`] reads [`Select::chosen`] and runs its own side effects.
+//!
+//! Focus stays the Presenter's: a [`Select`] knows nothing of it, so a Presenter calls
+//! [`Select::leave`] on the select losing focus before it focuses another field.
+
+use crate::dialog::DialogInput;
+use crate::view::{Choice, SelectList, SelectMove, SelectView};
+
+/// A click on a select, as every module wraps it once (`Select(Field, SelectEvent)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectEvent {
+    /// A click on the select's field: opens a closed list, closes an open one.
+    Toggle,
+    /// A click outside the open list, as `esc`: closes it without choosing.
+    Dismiss,
+    /// A click on the open list's row, by index.
+    Choose(usize),
+}
+
+/// What a select's input did to its chosen value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectOutcome {
+    /// The chosen value is now different: the Presenter reads [`Select::chosen`] and runs its
+    /// side effects.
+    Changed,
+    /// It opened, moved, closed, or re-chose the value already chosen.
+    Unchanged,
+    /// Not a select input (typing, or a row that isn't there); the Presenter decides what it means.
+    Ignored,
+}
+
+/// A select's open list, whatever its value type: what a `DialogPresenter` hands its host so
+/// `esc` closes whichever select is open (`DialogPresenter::selects`).
+pub trait OpenList {
+    fn is_open(&self) -> bool;
+
+    /// Closes the list without choosing.
+    fn close(&mut self);
+
+    /// Focus leaves the select, committing an open list's highlight. Returns whether that changed
+    /// the chosen value.
+    fn leave(&mut self) -> bool;
+}
+
+/// One select: its options, the value chosen, and whether its list is open and on which option.
+/// Only one select is open at a time because focus routes input to one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Select<T> {
+    options: Vec<Choice<T>>,
+    chosen: Option<T>,
+    list: SelectList,
+}
+
+impl<T: Clone + PartialEq> Select<T> {
+    /// A closed select over `options` with `chosen` chosen. `chosen` is kept even when it isn't
+    /// one of `options`, so a form opening on a stored value that no longer fits (a Unit's source
+    /// that can't price its Type) shows it until the options change.
+    pub fn new(options: Vec<Choice<T>>, chosen: Option<T>) -> Self {
+        Self {
+            options,
+            chosen,
+            list: SelectList::default(),
+        }
+    }
+
+    pub fn chosen(&self) -> Option<&T> {
+        self.chosen.as_ref()
+    }
+
+    pub fn options(&self) -> &[Choice<T>] {
+        &self.options
+    }
+
+    /// Its list as the View draws it beside [`Self::view`]: open, and its highlight.
+    pub fn list(&self) -> SelectList {
+        self.list
+    }
+
+    /// Replaces the options, closing the list, as its highlight indexed the old ones. Returns
+    /// whether the chosen value survived; when it didn't, nothing is chosen and the Presenter
+    /// picks a default if it wants one. Nothing chosen survives.
+    pub fn set_options(&mut self, options: Vec<Choice<T>>) -> bool {
+        self.options = options;
+        self.list.close();
+        let survived = self
+            .chosen
+            .as_ref()
+            .is_none_or(|chosen| self.offers(chosen));
+        if !survived {
+            self.chosen = None;
+        }
+        survived
+    }
+
+    pub fn view(&self, label: String, focused: bool) -> SelectView<T> {
+        SelectView {
+            label,
+            options: self.options.clone(),
+            chosen: self.chosen.clone(),
+            focused,
+        }
+    }
+
+    /// A click on the select.
+    pub fn event(&mut self, event: SelectEvent) -> SelectOutcome {
+        match event {
+            SelectEvent::Toggle => {
+                self.list.toggle(&self.options, self.chosen.as_ref());
+                SelectOutcome::Unchanged
+            }
+            SelectEvent::Dismiss => {
+                self.list.close();
+                SelectOutcome::Unchanged
+            }
+            SelectEvent::Choose(row) => match self.options.get(row) {
+                Some(choice) => {
+                    let value = choice.value.clone();
+                    self.list.close();
+                    self.set(value)
+                }
+                None => SelectOutcome::Ignored,
+            },
+        }
+    }
+
+    /// A Dialog input on the focused select. `Select` (or `Space`) opens a closed list and
+    /// commits an open one's highlight; `SelectNext` and `SelectPrevious` step a closed select's
+    /// value or move an open list's highlight, wrapping at either end.
+    pub fn input(&mut self, input: DialogInput) -> SelectOutcome {
+        match self.list.input(input, &self.options, self.chosen.as_ref()) {
+            SelectMove::Chose(value) => self.set(value),
+            SelectMove::Moved => SelectOutcome::Unchanged,
+            SelectMove::Ignored => SelectOutcome::Ignored,
+        }
+    }
+
+    /// Focus leaves the select: an open list's highlight is chosen, as a click on it would be.
+    pub fn leave(&mut self) -> SelectOutcome {
+        match self.list.commit(&self.options) {
+            Some(value) => self.set(value),
+            None => SelectOutcome::Unchanged,
+        }
+    }
+
+    /// Chooses `value` directly, closing the list: the TUI's step of a closed select. A value that
+    /// isn't an option is ignored.
+    pub fn choose_value(&mut self, value: &T) -> SelectOutcome {
+        if !self.offers(value) {
+            return SelectOutcome::Ignored;
+        }
+        self.list.close();
+        self.set(value.clone())
+    }
+
+    fn offers(&self, value: &T) -> bool {
+        self.options.iter().any(|choice| &choice.value == value)
+    }
+
+    fn set(&mut self, value: T) -> SelectOutcome {
+        if self.chosen.as_ref() == Some(&value) {
+            return SelectOutcome::Unchanged;
+        }
+        self.chosen = Some(value);
+        SelectOutcome::Changed
+    }
+}
+
+impl<T: Clone + PartialEq> OpenList for Select<T> {
+    fn is_open(&self) -> bool {
+        self.list.is_open()
+    }
+
+    fn close(&mut self) {
+        self.list.close();
+    }
+
+    fn leave(&mut self) -> bool {
+        Select::leave(self) == SelectOutcome::Changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text_field::TextEdit;
+
+    fn options(values: &[usize]) -> Vec<Choice<usize>> {
+        values
+            .iter()
+            .map(|value| Choice {
+                value: *value,
+                label: format!("option {value}"),
+            })
+            .collect()
+    }
+
+    fn select(chosen: Option<usize>) -> Select<usize> {
+        Select::new(options(&[0, 1, 2]), chosen)
+    }
+
+    #[test]
+    fn toggle_opens_on_the_chosen_option_and_closes_without_choosing() {
+        let mut select = select(Some(1));
+
+        assert_eq!(select.event(SelectEvent::Toggle), SelectOutcome::Unchanged);
+        assert_eq!(select.list().highlight(), Some(1));
+        assert_eq!(select.event(SelectEvent::Toggle), SelectOutcome::Unchanged);
+        assert!(!select.is_open());
+        assert_eq!(select.chosen(), Some(&1));
+    }
+
+    #[test]
+    fn an_open_list_wraps_at_either_end_and_select_commits_its_highlight() {
+        let mut select = select(Some(2));
+        assert_eq!(
+            select.input(DialogInput::Select),
+            SelectOutcome::Unchanged,
+            "select opens a closed list"
+        );
+
+        select.input(DialogInput::SelectNext);
+        assert_eq!(
+            select.list().highlight(),
+            Some(0),
+            "past the last wraps to the first"
+        );
+        select.input(DialogInput::SelectPrevious);
+        select.input(DialogInput::SelectPrevious);
+        assert_eq!(select.list().highlight(), Some(1));
+
+        assert_eq!(
+            select.input(DialogInput::Text(TextEdit::Insert(' '))),
+            SelectOutcome::Changed,
+            "space commits as select does"
+        );
+        assert_eq!(select.chosen(), Some(&1));
+        assert!(!select.is_open());
+    }
+
+    #[test]
+    fn a_closed_select_steps_its_value_wrapping_and_from_nothing_onto_either_end() {
+        let mut select = select(Some(2));
+
+        assert_eq!(
+            select.input(DialogInput::SelectNext),
+            SelectOutcome::Changed
+        );
+        assert_eq!(select.chosen(), Some(&0));
+        assert_eq!(
+            select.input(DialogInput::SelectPrevious),
+            SelectOutcome::Changed
+        );
+        assert_eq!(select.chosen(), Some(&2));
+        assert!(!select.is_open());
+
+        let mut empty = Select::new(options(&[0, 1, 2]), None);
+        empty.input(DialogInput::SelectPrevious);
+        assert_eq!(empty.chosen(), Some(&2));
+    }
+
+    #[test]
+    fn typing_is_ignored_and_an_empty_select_never_opens() {
+        let mut select = select(Some(0));
+        assert_eq!(
+            select.input(DialogInput::Text(TextEdit::Insert('x'))),
+            SelectOutcome::Ignored
+        );
+
+        let mut empty: Select<usize> = Select::new(Vec::new(), None);
+        assert_eq!(empty.input(DialogInput::Select), SelectOutcome::Ignored);
+        empty.event(SelectEvent::Toggle);
+        assert!(!empty.is_open());
+    }
+
+    #[test]
+    fn leaving_commits_an_open_highlight_and_a_closed_select_keeps_its_value() {
+        let mut select = select(Some(0));
+        assert_eq!(select.leave(), SelectOutcome::Unchanged);
+
+        select.event(SelectEvent::Toggle);
+        select.input(DialogInput::SelectNext);
+        assert_eq!(select.leave(), SelectOutcome::Changed);
+        assert_eq!(select.chosen(), Some(&1));
+        assert!(!select.is_open());
+
+        select.event(SelectEvent::Toggle);
+        assert!(
+            !OpenList::leave(&mut select),
+            "an untouched highlight re-chooses the value"
+        );
+    }
+
+    #[test]
+    fn dismiss_closes_without_choosing() {
+        let mut select = select(Some(0));
+        select.event(SelectEvent::Toggle);
+        select.input(DialogInput::SelectNext);
+
+        assert_eq!(select.event(SelectEvent::Dismiss), SelectOutcome::Unchanged);
+        assert!(!select.is_open());
+        assert_eq!(select.chosen(), Some(&0));
+    }
+
+    #[test]
+    fn choose_picks_a_row_and_closes_and_a_row_out_of_range_is_ignored() {
+        let mut select = select(Some(0));
+        select.event(SelectEvent::Toggle);
+
+        assert_eq!(select.event(SelectEvent::Choose(3)), SelectOutcome::Ignored);
+        assert!(select.is_open(), "an ignored row leaves the list as it was");
+        assert_eq!(select.event(SelectEvent::Choose(2)), SelectOutcome::Changed);
+        assert_eq!(select.chosen(), Some(&2));
+        assert!(!select.is_open());
+    }
+
+    #[test]
+    fn re_choosing_the_chosen_value_is_unchanged() {
+        let mut select = select(Some(1));
+
+        assert_eq!(
+            select.event(SelectEvent::Choose(1)),
+            SelectOutcome::Unchanged
+        );
+        assert_eq!(select.choose_value(&1), SelectOutcome::Unchanged);
+    }
+
+    #[test]
+    fn choose_value_ignores_a_value_that_isnt_an_option() {
+        let mut select = select(Some(1));
+
+        assert_eq!(select.choose_value(&7), SelectOutcome::Ignored);
+        assert_eq!(select.chosen(), Some(&1));
+        assert_eq!(select.choose_value(&2), SelectOutcome::Changed);
+        assert_eq!(select.chosen(), Some(&2));
+    }
+
+    #[test]
+    fn set_options_keeps_a_choice_still_offered_and_drops_one_that_isnt() {
+        let mut select = select(Some(1));
+        select.event(SelectEvent::Toggle);
+
+        assert!(select.set_options(options(&[1, 5])));
+        assert_eq!(select.chosen(), Some(&1));
+        assert!(!select.is_open(), "new options close the list");
+
+        assert!(!select.set_options(options(&[5])));
+        assert_eq!(select.chosen(), None);
+        assert!(select.set_options(options(&[6])), "nothing chosen survives");
+    }
+
+    #[test]
+    fn a_value_off_its_options_is_kept_until_the_options_change() {
+        let mut select = Select::new(options(&[0, 1]), Some(9));
+        assert_eq!(select.view("Label".into(), true).chosen, Some(9));
+
+        assert!(!select.set_options(options(&[0, 1])));
+        assert_eq!(select.chosen(), None);
+    }
+
+    #[test]
+    fn its_view_draws_its_label_options_choice_and_focus() {
+        let view = select(Some(2)).view("Type".into(), true);
+
+        assert_eq!(
+            view,
+            SelectView {
+                label: "Type".into(),
+                options: options(&[0, 1, 2]),
+                chosen: Some(2),
+                focused: true,
+            }
+        );
+    }
+}

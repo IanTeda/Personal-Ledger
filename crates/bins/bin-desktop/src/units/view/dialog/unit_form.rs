@@ -6,6 +6,7 @@ use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_shell::Hint;
 use lib_units::PrecisionStep;
 use lib_units::presenter::{UnitField, UnitFormEvent, UnitFormPresenter, UnitFormViewModel};
+use lib_viper::select::SelectEvent;
 use lib_viper::view::{SelectList, SelectView, TextFieldView};
 
 use super::{drawn, help, refusal, test_not_built};
@@ -142,14 +143,7 @@ fn render(
                 &view.kind,
                 list_of(view, &view.kind),
                 kind_scroll,
-                (
-                    UnitField::Type,
-                    view.kind
-                        .options
-                        .iter()
-                        .map(|choice| UnitFormEvent::Kind(choice.value))
-                        .collect(),
-                ),
+                UnitField::Type,
                 actions,
                 cx,
             ),
@@ -176,14 +170,7 @@ fn render(
                 &view.source,
                 list_of(view, &view.source),
                 source_scroll,
-                (
-                    UnitField::Source,
-                    view.source
-                        .options
-                        .iter()
-                        .map(|choice| UnitFormEvent::Source(choice.value))
-                        .collect(),
-                ),
+                UnitField::Source,
                 actions,
                 cx,
             ))
@@ -203,14 +190,7 @@ fn render(
                 quote,
                 list_of(view, quote),
                 quote_scroll,
-                (
-                    UnitField::Quote,
-                    quote
-                        .options
-                        .iter()
-                        .map(|choice| UnitFormEvent::Quote(choice.value))
-                        .collect(),
-                ),
+                UnitField::Quote,
                 actions,
                 cx,
             ),
@@ -267,14 +247,14 @@ fn select_field_of<T: PartialEq>(
     select: &SelectView<T>,
     list: SelectList,
     scroll: &mut usize,
-    (field, choices): (UnitField, Vec<UnitFormEvent>),
+    field: UnitField,
     actions: &Clicks,
     cx: &App,
 ) -> AnyElement {
     let options = super::labels(select);
     select_field::render(
         SelectFieldProps {
-            on_dismiss: None,
+            on_dismiss: Some(actions.send(UnitFormEvent::Select(field, SelectEvent::Dismiss))),
             id: id.into(),
             label: select.label.clone().into(),
             options: &options,
@@ -282,9 +262,9 @@ fn select_field_of<T: PartialEq>(
             focused: select.focused,
             accent: false,
             read_only: None,
-            on_field_click: actions.send(UnitFormEvent::ToggleList(field)),
+            on_field_click: actions.send(UnitFormEvent::Select(field, SelectEvent::Toggle)),
             on_option_click: actions
-                .option(move |row| choices.get(row).cloned().into_iter().collect()),
+                .option(move |row| vec![UnitFormEvent::Select(field, SelectEvent::Choose(row))]),
         },
         cx,
     )

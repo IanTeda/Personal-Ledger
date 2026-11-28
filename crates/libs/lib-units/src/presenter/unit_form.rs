@@ -10,10 +10,9 @@ use lib_core::{PriceSourceId, UnitId, UnitKind};
 use lib_locale::Label as _;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextField, digit};
-use lib_viper::view::{
-    Choice, DialogFrame, Hint, SelectList, SelectMove, SelectView, TextFieldView,
-};
+use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
 use super::{UnitChange, UnitsOutcome, cycle, unique_label, uses_text};
 use crate::interactor::{AddUnit, EditUnit};
@@ -56,20 +55,21 @@ pub enum UnitFormEvent {
     Input(DialogInput),
     /// A click on one of the Precision field's arrows: focuses it and steps it a place.
     StepPrecision(PrecisionStep),
-    /// A select's chosen option, closing its list.
+    /// A select's value, closing its list: the TUI's step of a closed select, until it moves onto
+    /// `Input` in its redesign (#805). A value the select doesn't offer is ignored.
     Kind(UnitKind),
     Source(PriceSourceId),
     Quote(UnitId),
-    /// A click on a select's field (Type, Source or Quoted in): focuses it and opens or closes its
-    /// list. A hidden field can't take focus.
-    ToggleList(UnitField),
-    /// Closes the open list without picking: the Desktop host's `back`.
-    CloseList,
+    /// A click on a select (Type, Source or Quoted in): on its field, which focuses it and opens or
+    /// closes its list, on a row of its open list, or outside that list. A hidden field can't take
+    /// focus.
+    Select(UnitField, SelectEvent),
     /// `Tab`/`Shift-Tab`, skipping hidden fields and wrapping: the TUI's, which reads its own keys
     /// until its redesign (#805).
     NextField,
     PrevField,
-    /// A click on a field, which closes an open list. A hidden field can't take focus.
+    /// A click on a field, which commits an open list's highlight. A hidden field can't take
+    /// focus.
     Focus(UnitField),
     Confirm,
     Cancel,
@@ -122,19 +122,17 @@ pub struct UnitFormPresenter {
     editing: Option<UnitId>,
     code: TextField,
     name: TextField,
-    kind: UnitKind,
+    kind: Select<UnitKind>,
     /// The Precision as typed, so a half-typed one shows as it is: digits only.
     precision: TextField,
     /// Whether a person has typed a Precision, which stops Add following Type.
     precision_typed: bool,
-    source: PriceSourceId,
+    /// Offers only the sources able to price the chosen Type.
+    source: Select<PriceSourceId>,
     symbol: TextField,
-    quote: Option<UnitId>,
+    quote: Select<UnitId>,
     focused: UnitField,
-    /// The focused select's list; only one is ever open.
-    list: SelectList,
     sources: Vec<SourceOption>,
-    quotes: Vec<Choice<UnitId>>,
     /// What names the Unit being edited, read when the Dialog opens.
     usage: Option<UnitUse>,
     refusal: Option<String>,
@@ -145,7 +143,9 @@ impl UnitFormPresenter {
     /// `keys` are the Dialog keymap's chords, which its hints show.
     pub fn add(ports: SharedPorts, keys: DialogKeys) -> Self {
         let mut form = Self::blank(ports, keys);
-        form.quote = form.base();
+        if let Some(base) = form.base() {
+            form.quote.choose_value(&base);
+        }
         form
     }
 
@@ -155,18 +155,19 @@ impl UnitFormPresenter {
     pub fn edit(ports: SharedPorts, id: UnitId, keys: DialogKeys) -> Option<Self> {
         let unit = ports.borrow().units().unit(id)?;
         let mut form = Self::blank(ports, keys);
-        let quote = form
-            .quotes
-            .iter()
-            .any(|choice| choice.value == unit.link.quote)
-            .then_some(unit.link.quote);
-        form.quote = quote.or_else(|| form.base());
+        if let Some(quote) = Some(unit.link.quote)
+            .filter(|quote| form.quote.options().iter().any(|c| c.value == *quote))
+            .or_else(|| form.base())
+        {
+            form.quote.choose_value(&quote);
+        }
         form.editing = Some(id);
         form.code.set_text(unit.code);
         form.name.set_text(unit.name);
-        form.kind = unit.kind;
+        form.kind.choose_value(&unit.kind);
         form.precision.set_text(unit.precision.to_string());
-        form.source = unit.link.source_id;
+        // Built anew rather than chosen, so a stored source that can't price the Kind shows.
+        form.source = Select::new(form.source_options(unit.kind), Some(unit.link.source_id));
         form.symbol.set_text(unit.link.symbol);
         form.usage = Some(form.ports.borrow().usage().unit_usage(id));
         Some(form)
@@ -216,35 +217,43 @@ impl UnitFormPresenter {
                 .collect();
             (sources, quotes)
         };
-        Self {
+        let kinds = UnitKind::all()
+            .iter()
+            .map(|kind| Choice {
+                value: *kind,
+                label: kind.label(),
+            })
+            .collect();
+        let mut form = Self {
             ports,
             keys,
             editing: None,
             code: TextField::single_line("").transforming(str::to_uppercase),
             name: TextField::single_line(""),
-            kind: UnitKind::default(),
+            kind: Select::new(kinds, Some(UnitKind::default())),
             precision: TextField::single_line(Precision::of_kind(UnitKind::default()).to_string())
                 .accepting(digit),
             precision_typed: false,
-            source: MANUAL_ENTRY,
+            source: Select::new(Vec::new(), Some(MANUAL_ENTRY)),
             symbol: TextField::single_line(""),
-            quote: None,
+            quote: Select::new(quotes, None),
             focused: UnitField::default(),
-            list: SelectList::default(),
             sources,
-            quotes,
             usage: None,
             refusal: None,
-        }
+        };
+        form.source = Select::new(form.source_options(form.kind()), Some(MANUAL_ENTRY));
+        form
     }
 
     /// The Unit a new link is quoted in: the base Unit, or the first while the base is gone.
     fn base(&self) -> Option<UnitId> {
         let base = self.ports.borrow().base_unit().base_unit();
-        self.quotes
+        let quotes = self.quote.options();
+        quotes
             .iter()
             .find(|choice| choice.value == base)
-            .or(self.quotes.first())
+            .or(quotes.first())
             .map(|choice| choice.value)
     }
 }
@@ -255,42 +264,28 @@ impl Presenter for UnitFormPresenter {
     type Router<'r> = dyn DialogRouter<UnitsOutcome> + 'r;
 
     fn handle(&mut self, event: UnitFormEvent, router: &mut Self::Router<'_>) {
-        let closes_list = matches!(
-            event,
-            UnitFormEvent::Kind(_)
-                | UnitFormEvent::Source(_)
-                | UnitFormEvent::Quote(_)
-                | UnitFormEvent::CloseList
-                | UnitFormEvent::NextField
-                | UnitFormEvent::PrevField
-                | UnitFormEvent::Focus(_)
-                | UnitFormEvent::StepPrecision(_)
-        );
-        if closes_list {
-            self.list.close();
-        }
         match event {
             UnitFormEvent::Input(input) => self.input(input, router),
-            UnitFormEvent::ToggleList(field) => self.toggle_list(field),
-            UnitFormEvent::CloseList => {}
+            UnitFormEvent::Select(field, event) => self.select_event(field, event),
             UnitFormEvent::StepPrecision(step) => {
-                self.focused = UnitField::Precision;
+                self.focus(UnitField::Precision);
                 self.step_precision(step);
             }
-            UnitFormEvent::Kind(kind) => self.pick_kind(kind),
-            UnitFormEvent::Source(id) => self.pick_source(id),
-            UnitFormEvent::Quote(id) => self.pick_quote(id),
+            UnitFormEvent::Kind(kind) => {
+                let outcome = self.kind.choose_value(&kind);
+                self.changed(UnitField::Type, outcome);
+            }
+            UnitFormEvent::Source(id) => {
+                let outcome = self.source.choose_value(&id);
+                self.changed(UnitField::Source, outcome);
+            }
+            UnitFormEvent::Quote(id) => {
+                self.quote.choose_value(&id);
+            }
             UnitFormEvent::NextField | UnitFormEvent::PrevField => {
-                let backward = event == UnitFormEvent::PrevField;
-                self.focused = cycle(&UnitField::ORDER, self.focused, backward, |field| {
-                    self.shows(field)
-                });
+                self.cycle_focus(event == UnitFormEvent::PrevField);
             }
-            UnitFormEvent::Focus(field) => {
-                if self.shows(field) {
-                    self.focused = field;
-                }
-            }
+            UnitFormEvent::Focus(field) => self.focus(field),
             UnitFormEvent::Confirm => self.save(router),
             UnitFormEvent::Cancel => router.close(None),
         }
@@ -315,45 +310,26 @@ impl Presenter for UnitFormPresenter {
             },
             hints: super::dialog_legend(&self.keys, &super::form_hints()),
             code: self.code_view(),
-            kind: SelectView {
-                label: lib_locale::msg::column_type(),
-                options: UnitKind::all()
-                    .iter()
-                    .map(|kind| Choice {
-                        value: *kind,
-                        label: kind.label(),
-                    })
-                    .collect(),
-                chosen: Some(self.kind),
-                focused: self.focused == UnitField::Type,
-            },
+            kind: self.kind.view(
+                lib_locale::msg::column_type(),
+                self.focused == UnitField::Type,
+            ),
             name: self.name_view(),
             precision: self.precision_view(),
             precision_help: msg::units_precision_help(),
             source_group: msg::units_group_source(),
-            source: SelectView {
-                label: msg::units_field_source(),
-                options: self
-                    .sources_for_kind()
-                    .map(|source| Choice {
-                        value: source.id,
-                        label: source.label.clone(),
-                    })
-                    .collect(),
-                chosen: Some(self.source),
-                focused: self.focused == UnitField::Source,
-            },
+            source: self
+                .source
+                .view(msg::units_field_source(), self.focused == UnitField::Source),
             source_help: msg::units_source_help(),
             symbol: self.symbol_view(),
             symbol_help: fetching.then(|| msg::units_symbol_help(self.source_label())),
-            quote: fetching.then(|| SelectView {
-                label: msg::units_field_quote(),
-                options: self.quotes.clone(),
-                chosen: self.quote,
-                focused: self.focused == UnitField::Quote,
+            quote: fetching.then(|| {
+                self.quote
+                    .view(msg::units_field_quote(), self.focused == UnitField::Quote)
             }),
             test_price: fetching.then(msg::units_test_price),
-            list: self.list,
+            list: self.focused_list(),
             fields: UnitField::ORDER
                 .into_iter()
                 .filter(|field| self.shows(*field))
@@ -389,13 +365,12 @@ impl DialogPresenter for UnitFormPresenter {
         self.is_valid()
     }
 
-    /// Closes the open select's list without picking: the host's `back`.
-    fn close_open_select(&mut self) -> bool {
-        let open = self.list.is_open();
-        if open {
-            self.list.close();
-        }
-        open
+    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        vec![&mut self.kind, &mut self.source, &mut self.quote]
+    }
+
+    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        vec![&self.kind, &self.source, &self.quote]
     }
 
     /// The focused field, when it is a text field the form shows.
@@ -454,16 +429,16 @@ impl UnitFormPresenter {
         );
         match input {
             DialogInput::NextField | DialogInput::PreviousField => {
-                // Leaving a select closes its list, as a click elsewhere would.
-                self.list.close();
-                let backward = input == DialogInput::PreviousField;
-                self.focused = cycle(&UnitField::ORDER, self.focused, backward, |field| {
-                    self.shows(field)
-                });
+                self.cycle_focus(input == DialogInput::PreviousField);
             }
             DialogInput::Submit => self.save(router),
             // A select swallows typing, so it never reaches a text field.
-            _ if on_select => self.select_input(input),
+            _ if on_select => {
+                let field = self.focused;
+                if let Some(outcome) = self.select_mut(field).map(|select| select.input(input)) {
+                    self.changed(field, outcome);
+                }
+            }
             DialogInput::Select => self.save(router),
             // `↑` and `↓` step the Precision, as its arrows do.
             DialogInput::SelectPrevious if self.focused == UnitField::Precision => {
@@ -505,120 +480,124 @@ impl UnitFormPresenter {
     /// Steps the Precision a place, from the Type's when what is typed is no number. A stepped
     /// Precision is a chosen one, so Add stops following Type, as it does for a typed one.
     fn step_precision(&mut self, step: PrecisionStep) {
-        let stepped = Precision::step(self.precision.text(), step, Precision::of_kind(self.kind));
+        let stepped = Precision::step(self.precision.text(), step, Precision::of_kind(self.kind()));
         self.precision.set_text(stepped.to_string());
         self.precision_typed = true;
     }
 
-    /// `input` on the focused select's list, a pick sent as the select's own event.
-    fn select_input(&mut self, input: DialogInput) {
-        let view = self.view_model();
+    fn kind(&self) -> UnitKind {
+        self.kind.chosen().copied().unwrap_or_default()
+    }
+
+    /// The select `field` is, as `Input` and `Select` reach it: `None` for a text field.
+    fn select_mut(&mut self, field: UnitField) -> Option<SelectInput<'_>> {
+        match field {
+            UnitField::Type => Some(SelectInput::Kind(&mut self.kind)),
+            UnitField::Source => Some(SelectInput::Source(&mut self.source)),
+            UnitField::Quote => Some(SelectInput::Quote(&mut self.quote)),
+            UnitField::Code | UnitField::Name | UnitField::Precision | UnitField::Symbol => None,
+        }
+    }
+
+    /// The focused select's list, drawn beside its field; closed on a text field.
+    fn focused_list(&self) -> SelectList {
         match self.focused {
-            UnitField::Type => {
-                if let Some(kind) = pick(&mut self.list, input, &view.kind) {
-                    self.pick_kind(kind);
-                }
+            UnitField::Type => self.kind.list(),
+            UnitField::Source => self.source.list(),
+            UnitField::Quote => self.quote.list(),
+            UnitField::Code | UnitField::Name | UnitField::Precision | UnitField::Symbol => {
+                SelectList::default()
             }
-            UnitField::Source => {
-                if let Some(id) = pick(&mut self.list, input, &view.source) {
-                    self.pick_source(id);
-                }
-            }
-            UnitField::Quote => {
-                if let Some(id) = view
-                    .quote
-                    .as_ref()
-                    .and_then(|quote| pick(&mut self.list, input, quote))
-                {
-                    self.pick_quote(id);
-                }
-            }
-            _ => {}
         }
     }
 
-    fn pick_kind(&mut self, kind: UnitKind) {
-        self.kind = kind;
-        if self.editing.is_none() && !self.precision_typed {
-            self.precision
-                .set_text(Precision::of_kind(kind).to_string());
-        }
-        self.sync_source();
-    }
-
-    fn pick_source(&mut self, id: PriceSourceId) {
-        if self.sources_for_kind().any(|source| source.id == id) {
-            self.source = id;
-            self.sync_source();
-        }
-    }
-
-    fn pick_quote(&mut self, id: UnitId) {
-        if self.quotes.iter().any(|choice| choice.value == id) {
-            self.quote = Some(id);
-        }
-    }
-
-    /// A click on `field`'s select: focuses it and opens or closes its list.
-    fn toggle_list(&mut self, field: UnitField) {
+    /// A click on `field`'s select. One on its field moves focus there first, committing the
+    /// select losing it. A hidden field can't take focus.
+    fn select_event(&mut self, field: UnitField, event: SelectEvent) {
         if !self.shows(field) {
             return;
         }
-        if self.focused != field {
-            self.list.close();
-            self.focused = field;
+        if event == SelectEvent::Toggle {
+            self.focus(field);
         }
-        let view = self.view_model();
-        match field {
-            UnitField::Type => self
-                .list
-                .toggle(&view.kind.options, view.kind.chosen.as_ref()),
-            UnitField::Source => self
-                .list
-                .toggle(&view.source.options, view.source.chosen.as_ref()),
-            UnitField::Quote => {
-                if let Some(quote) = &view.quote {
-                    self.list.toggle(&quote.options, quote.chosen.as_ref());
-                }
-            }
-            _ => {}
+        if let Some(outcome) = self.select_mut(field).map(|select| select.event(event)) {
+            self.changed(field, outcome);
         }
     }
 
-    fn sources_for_kind(&self) -> impl Iterator<Item = &SourceOption> {
+    /// Focus moves to `field`, committing the select losing it. A hidden field can't take focus.
+    fn focus(&mut self, field: UnitField) {
+        if !self.shows(field) || field == self.focused {
+            return;
+        }
+        self.leave_focused();
+        if self.shows(field) {
+            self.focused = field;
+        }
+    }
+
+    /// `Tab` or `Shift-Tab`, skipping hidden fields and wrapping, committing the select left.
+    fn cycle_focus(&mut self, backward: bool) {
+        self.leave_focused();
+        self.focused = cycle(&UnitField::ORDER, self.focused, backward, |field| {
+            self.shows(field)
+        });
+    }
+
+    fn leave_focused(&mut self) {
+        let field = self.focused;
+        if let Some(outcome) = self.select_mut(field).map(SelectInput::leave) {
+            self.changed(field, outcome);
+        }
+    }
+
+    /// The side effects of `field`'s select changing: a new Type re-defaults an Add's untyped
+    /// Precision and re-filters Source, and either may hide the focused field.
+    fn changed(&mut self, field: UnitField, outcome: SelectOutcome) {
+        if outcome != SelectOutcome::Changed {
+            return;
+        }
+        if field == UnitField::Type {
+            let kind = self.kind();
+            if self.editing.is_none() && !self.precision_typed {
+                self.precision
+                    .set_text(Precision::of_kind(kind).to_string());
+            }
+            if !self.source.set_options(self.source_options(kind)) {
+                self.source.choose_value(&MANUAL_ENTRY);
+            }
+        }
+        if !self.shows(self.focused) {
+            self.focused = UnitField::Source;
+        }
+    }
+
+    /// The Source select's options for `kind`: the sources able to price it.
+    fn source_options(&self, kind: UnitKind) -> Vec<Choice<PriceSourceId>> {
         self.sources
             .iter()
-            .filter(|source| source.kinds.contains(&self.kind))
+            .filter(|source| source.kinds.contains(&kind))
+            .map(|source| Choice {
+                value: source.id,
+                label: source.label.clone(),
+            })
+            .collect()
     }
 
     fn source_label(&self) -> &str {
         self.sources
             .iter()
-            .find(|source| source.id == self.source)
+            .find(|source| Some(&source.id) == self.source.chosen())
             .map_or("", |source| source.label.as_str())
     }
 
     fn is_manual(&self) -> bool {
-        self.source == MANUAL_ENTRY
+        self.source.chosen() == Some(&MANUAL_ENTRY)
     }
 
     /// Whether `field` is on screen: Manual entry hides Symbol and Quoted in.
     fn shows(&self, field: UnitField) -> bool {
         !(self.is_manual() && matches!(field, UnitField::Symbol | UnitField::Quote))
-    }
-
-    /// Falls back to Manual entry when the chosen source can't price the chosen Type, and moves
-    /// focus off a field that fallback hid.
-    fn sync_source(&mut self) {
-        if !self
-            .sources_for_kind()
-            .any(|source| source.id == self.source)
-        {
-            self.source = MANUAL_ENTRY;
-        }
-        if !self.shows(self.focused) {
-            self.focused = UnitField::Source;
-        }
     }
 
     /// Code, Name and a Precision in range are required, and a source that fetches needs a Unit to
@@ -627,18 +606,18 @@ impl UnitFormPresenter {
         !self.code.text().trim().is_empty()
             && !self.name.text().trim().is_empty()
             && Precision::parse(self.precision.text()).is_some()
-            && (self.is_manual() || self.quote.is_some())
+            && (self.is_manual() || self.quote.chosen().is_some())
     }
 
     /// The link the form describes for Unit `id`. A Manual entry link keeps no Symbol and never
     /// reads its quote, so with no Units at all the Unit is quoted in itself.
     fn link(&self, id: UnitId) -> PriceLink {
-        let quote = self.quote.unwrap_or(id);
+        let quote = self.quote.chosen().copied().unwrap_or(id);
         if self.is_manual() {
             PriceLink::manual(quote)
         } else {
             PriceLink {
-                source_id: self.source,
+                source_id: self.source.chosen().copied().unwrap_or(MANUAL_ENTRY),
                 symbol: self.symbol.text().trim().to_string(),
                 quote,
             }
@@ -654,7 +633,7 @@ impl UnitFormPresenter {
         let (code, name, kind, link) = (
             self.code.text().to_string(),
             self.name.text().to_string(),
-            self.kind,
+            self.kind(),
             self.link(id),
         );
         let saved = {
@@ -710,15 +689,37 @@ fn refusal_text(refusal: Error) -> String {
     }
 }
 
-/// `input` on an open or closed select over `view`'s options: the value it picked, if any.
-fn pick<T: Clone + PartialEq>(
-    list: &mut SelectList,
-    input: DialogInput,
-    view: &SelectView<T>,
-) -> Option<T> {
-    match list.input(input, &view.options, view.chosen.as_ref()) {
-        SelectMove::Chose(value) => Some(value),
-        SelectMove::Moved | SelectMove::Ignored => None,
+/// One of the form's selects, by its value type, so `Input` and `Select` reach whichever is
+/// focused through one match.
+enum SelectInput<'a> {
+    Kind(&'a mut Select<UnitKind>),
+    Source(&'a mut Select<PriceSourceId>),
+    Quote(&'a mut Select<UnitId>),
+}
+
+impl SelectInput<'_> {
+    fn input(self, input: DialogInput) -> SelectOutcome {
+        match self {
+            Self::Kind(select) => select.input(input),
+            Self::Source(select) => select.input(input),
+            Self::Quote(select) => select.input(input),
+        }
+    }
+
+    fn event(self, event: SelectEvent) -> SelectOutcome {
+        match self {
+            Self::Kind(select) => select.event(event),
+            Self::Source(select) => select.event(event),
+            Self::Quote(select) => select.event(event),
+        }
+    }
+
+    fn leave(self) -> SelectOutcome {
+        match self {
+            Self::Kind(select) => select.leave(),
+            Self::Source(select) => select.leave(),
+            Self::Quote(select) => select.leave(),
+        }
     }
 }
 
@@ -1297,8 +1298,7 @@ mod tests {
         let calls = send(
             &mut form,
             vec![
-                UnitFormEvent::Focus(UnitField::Type),
-                UnitFormEvent::ToggleList(UnitField::Type),
+                UnitFormEvent::Select(UnitField::Type, SelectEvent::Toggle),
                 UnitFormEvent::Input(DialogInput::SelectNext),
                 UnitFormEvent::Input(DialogInput::Select),
             ],
@@ -1308,6 +1308,115 @@ mod tests {
         let view = form.view_model();
         assert!(!view.list.is_open());
         assert_ne!(view.kind.chosen, before);
+    }
+
+    #[test]
+    fn a_click_on_a_select_focuses_it_and_a_row_click_picks_with_its_side_effects() {
+        let (_, ports) = sample();
+        let mut form = UnitFormPresenter::add(ports, DialogKeys::default());
+        let crypto = UnitKind::all()
+            .iter()
+            .position(|kind| *kind == UnitKind::Crypto)
+            .expect("Crypto is a Kind");
+        send(
+            &mut form,
+            vec![UnitFormEvent::Select(UnitField::Type, SelectEvent::Toggle)],
+        );
+        let view = form.view_model();
+        assert!(view.kind.focused && view.list.is_open());
+
+        send(
+            &mut form,
+            vec![UnitFormEvent::Select(
+                UnitField::Type,
+                SelectEvent::Choose(crypto),
+            )],
+        );
+        let view = form.view_model();
+        assert_eq!(view.kind.chosen, Some(UnitKind::Crypto));
+        assert!(!view.list.is_open());
+        assert_eq!(view.precision.text, "8", "Precision follows Type");
+        assert_eq!(source_labels(&form), ["CoinGecko", "Manual entry"]);
+
+        send(
+            &mut form,
+            vec![
+                UnitFormEvent::Select(UnitField::Source, SelectEvent::Toggle),
+                UnitFormEvent::Select(UnitField::Source, SelectEvent::Choose(0)),
+            ],
+        );
+        let view = form.view_model();
+        assert_eq!(view.source.chosen, Some(COINGECKO));
+        assert!(view.quote.is_some(), "a fetching source shows Quoted in");
+    }
+
+    #[test]
+    fn a_hidden_select_takes_no_click_and_a_click_away_closes_without_picking() {
+        let (_, ports) = sample();
+        let mut form = UnitFormPresenter::add(ports, DialogKeys::default());
+        send(
+            &mut form,
+            vec![UnitFormEvent::Select(UnitField::Quote, SelectEvent::Toggle)],
+        );
+        assert!(
+            form.view_model().code.focused,
+            "Manual entry hides Quoted in"
+        );
+
+        send(
+            &mut form,
+            vec![
+                UnitFormEvent::Select(UnitField::Type, SelectEvent::Toggle),
+                UnitFormEvent::Input(DialogInput::SelectNext),
+                UnitFormEvent::Select(UnitField::Type, SelectEvent::Dismiss),
+            ],
+        );
+        let view = form.view_model();
+        assert!(!view.list.is_open());
+        assert_eq!(view.kind.chosen, Some(UnitKind::default()));
+    }
+
+    #[test]
+    fn leaving_an_open_type_list_commits_it_and_re_filters_the_source() {
+        let (_, ports) = sample();
+        let mut form = UnitFormPresenter::add(ports, DialogKeys::default());
+        send(
+            &mut form,
+            vec![
+                UnitFormEvent::Select(UnitField::Type, SelectEvent::Toggle),
+                UnitFormEvent::Input(DialogInput::SelectNext),
+                UnitFormEvent::Focus(UnitField::Name),
+            ],
+        );
+
+        let view = form.view_model();
+        assert!(view.name.focused);
+        assert_eq!(
+            view.kind.chosen,
+            Some(UnitKind::Crypto),
+            "the highlight, Currency's next, was committed"
+        );
+        assert_eq!(view.precision.text, "8", "Precision follows Type");
+        assert_eq!(source_labels(&form), ["CoinGecko", "Manual entry"]);
+    }
+
+    #[test]
+    fn esc_closes_whichever_select_is_open_and_j_k_step_it_meanwhile() {
+        let (_, ports) = sample();
+        let mut form = UnitFormPresenter::add(ports, DialogKeys::default());
+        send(
+            &mut form,
+            vec![
+                UnitFormEvent::Kind(UnitKind::Crypto),
+                UnitFormEvent::Source(COINGECKO),
+                UnitFormEvent::Select(UnitField::Quote, SelectEvent::Toggle),
+            ],
+        );
+        assert!(form.steps_list());
+
+        assert!(form.close_open_select());
+        assert!(!form.view_model().list.is_open());
+        assert!(!form.steps_list());
     }
 
     #[test]
