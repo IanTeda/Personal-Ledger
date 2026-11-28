@@ -189,7 +189,8 @@ impl TextField {
         Self::new(Content::Plain(text.into()), true)
     }
 
-    /// A one-line field for a credential, starting hidden.
+    /// A one-line field for a credential, starting hidden. It takes no accept rule: a credential
+    /// is opaque, and the field refuses control characters itself.
     pub fn hidden(text: SecretString) -> Self {
         Self::new(Content::Hidden { text, shown: false }, false)
     }
@@ -200,9 +201,13 @@ impl TextField {
     /// refused character drops and the rest of a paste is kept, so a rule such as "one decimal
     /// point" can be written once. The rule sees only what the field keeps: a control character,
     /// but for a newline in a multi-line field, has already dropped. The text it already holds is
-    /// not filtered.
+    /// not filtered. A hidden field takes no rule, and asserts it in debug builds.
     #[must_use]
     pub fn accepting(mut self, rule: fn(&str, &str, char) -> bool) -> Self {
+        debug_assert!(
+            !matches!(self.content, Content::Hidden { .. }),
+            "a hidden field takes no accept rule"
+        );
         self.accept = Some(rule);
         self
     }
@@ -394,8 +399,8 @@ impl TextField {
     /// in a multi-line field, before any text rule: typing can't produce one, but a paste can,
     /// and no box wants an escape or a null. A text rule judges each remaining character against
     /// the text ahead of the selection with the ones kept before it, and the text behind the
-    /// selection; the text ahead is copied only when the field has a rule, so a hidden field,
-    /// which has none, never copies its secret.
+    /// selection; the text ahead is copied only when the field has a rule, and a hidden field
+    /// never has one, so it never copies its secret.
     fn kept(&self, typed: &str) -> String {
         let range = self.selection().unwrap_or(self.caret..self.caret);
         let raw = self.raw();
@@ -1226,5 +1231,12 @@ mod tests {
         field.set_text("");
         assert_eq!(shown(&field), "|");
         assert!(field.is_empty());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic]
+    fn a_hidden_field_refuses_an_accept_rule_in_a_debug_build() {
+        let _ = secret("k").accepting(decimal_amount);
     }
 }
