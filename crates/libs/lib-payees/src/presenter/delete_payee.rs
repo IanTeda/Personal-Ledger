@@ -54,8 +54,6 @@ impl DeleteAction {
 pub enum DeletePayeeEvent {
     /// A Dialog keymap command or a typed key.
     Input(DialogInput),
-    /// The confirmation field's whole new text.
-    ConfirmText(String),
     Confirm,
     Cancel,
 }
@@ -127,7 +125,6 @@ impl Presenter for DeletePayeePresenter {
             }
             // One field, and no select.
             DeletePayeeEvent::Input(_) => {}
-            DeletePayeeEvent::ConfirmText(text) => self.confirm.set_text(text),
             DeletePayeeEvent::Cancel => router.close(None),
         }
     }
@@ -311,8 +308,17 @@ mod tests {
         router.calls
     }
 
-    fn typed(text: &str) -> DeletePayeeEvent {
-        DeletePayeeEvent::ConfirmText(text.to_string())
+    /// `text` typed over whatever the confirmation field holds.
+    fn typed(text: &str) -> Vec<DeletePayeeEvent> {
+        std::iter::once(TextEdit::SelectAll)
+            .chain(lib_viper::typed(text))
+            .map(|edit| DeletePayeeEvent::Input(DialogInput::Text(edit)))
+            .collect()
+    }
+
+    fn then(mut events: Vec<DeletePayeeEvent>, event: DeletePayeeEvent) -> Vec<DeletePayeeEvent> {
+        events.push(event);
+        events
     }
 
     fn toast(text: &str) -> RouterCall {
@@ -368,7 +374,7 @@ mod tests {
         let field = delete.text_field().expect("deleting asks for the name");
         assert_eq!(field.label, "Type Netflix to confirm");
         assert!(field.focused);
-        send(&mut delete, vec![typed("Net")]);
+        send(&mut delete, typed("Net"));
         assert_eq!(
             delete.text_field().map(|field| field.text).as_deref(),
             Some("Net")
@@ -389,7 +395,7 @@ mod tests {
         assert_eq!(
             send(
                 &mut dialog,
-                vec![typed("netflix"), DeletePayeeEvent::Confirm]
+                then(typed("netflix"), DeletePayeeEvent::Confirm)
             ),
             []
         );
@@ -397,7 +403,7 @@ mod tests {
 
         let calls = send(
             &mut dialog,
-            vec![typed("Netflix"), DeletePayeeEvent::Confirm],
+            then(typed("Netflix"), DeletePayeeEvent::Confirm),
         );
 
         assert_eq!(
@@ -425,7 +431,7 @@ mod tests {
 
         let calls = send(
             &mut deactivate,
-            vec![typed("Woolworths"), DeletePayeeEvent::Confirm],
+            then(typed("Woolworths"), DeletePayeeEvent::Confirm),
         );
         assert_eq!(calls[1], toast("Deactivated payee Woolworths"));
         assert!(
@@ -459,7 +465,7 @@ mod tests {
         assert_eq!(
             send(
                 &mut dialog,
-                vec![typed("Netflix"), DeletePayeeEvent::Confirm]
+                then(typed("Netflix"), DeletePayeeEvent::Confirm)
             ),
             []
         );
@@ -524,7 +530,7 @@ mod tests {
         assert_eq!(
             send(
                 &mut dialog,
-                vec![typed("Netflix"), DeletePayeeEvent::Confirm]
+                then(typed("Netflix"), DeletePayeeEvent::Confirm)
             ),
             []
         );
@@ -548,7 +554,7 @@ mod tests {
         assert_eq!(
             send(
                 &mut dialog,
-                vec![typed("Netflix"), DeletePayeeEvent::Confirm]
+                then(typed("Netflix"), DeletePayeeEvent::Confirm)
             ),
             []
         );

@@ -29,8 +29,6 @@ pub enum RemoveTagEvent {
     /// A Dialog command or typed key: `select` and `submit` confirm once the Dialog allows it,
     /// and typing goes to the typed-back name, the only field, which an unused Tag doesn't have.
     Input(DialogInput),
-    /// The confirmation field's whole new text.
-    ConfirmText(String),
     /// Removes the Tag once the Dialog allows it; a refusal stays in the Dialog.
     Confirm,
     Cancel,
@@ -90,7 +88,6 @@ impl Presenter for RemoveTagPresenter {
     fn handle(&mut self, event: RemoveTagEvent, router: &mut Self::Router<'_>) {
         match event {
             RemoveTagEvent::Input(input) => self.input(input, router),
-            RemoveTagEvent::ConfirmText(text) => self.confirm.set_text(text),
             RemoveTagEvent::Confirm => self.remove(router),
             RemoveTagEvent::Cancel => router.close(None),
         }
@@ -207,10 +204,12 @@ mod tests {
     use lib_viper::text_field::TextEdit;
 
     fn typed(dialog: &mut RemoveTagPresenter, text: &str) {
-        dialog.handle(
-            RemoveTagEvent::ConfirmText(text.to_string()),
-            &mut RecordingRouter::default(),
-        );
+        for edit in std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(text)) {
+            dialog.handle(
+                RemoveTagEvent::Input(DialogInput::Text(edit)),
+                &mut RecordingRouter::default(),
+            );
+        }
     }
 
     fn strong(segments: &[Segment]) -> Vec<&str> {

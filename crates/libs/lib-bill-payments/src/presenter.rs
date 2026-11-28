@@ -73,10 +73,6 @@ pub enum PayEvent {
     Input(DialogInput),
     /// A click on a Match row; "None of these" switches to Pay it directly at once.
     Choose(MatchChoice),
-    /// A text field's whole new text, as its View's input holds it. The amount keeps only a
-    /// decimal's characters.
-    Amount(String),
-    Date(String),
     /// A click on a text field.
     Focus(PayField),
     /// Pays or Matches from the active panel. On "None of these" it switches to Pay it directly
@@ -469,8 +465,6 @@ impl Presenter for PayPresenter {
             PayEvent::Input(input) => self.input(input, router),
             PayEvent::Mode(mode) => self.mode = mode,
             PayEvent::Choose(choice) => self.choose(choice),
-            PayEvent::Amount(text) => self.amount.replace_text(&text),
-            PayEvent::Date(text) => self.date.set_text(text),
             PayEvent::Focus(field) => self.focused = field,
             PayEvent::Confirm => self.confirm(router),
             PayEvent::Cancel => router.close(None),
@@ -650,6 +644,18 @@ mod tests {
             self.presenter.handle(event, &mut self.router);
         }
 
+        /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
+        fn type_in(&mut self, field: PayField, text: &str) {
+            self.send(PayEvent::Focus(field));
+            let cleared = text.is_empty().then_some(TextEdit::Backspace);
+            for edit in std::iter::once(TextEdit::SelectAll)
+                .chain(cleared)
+                .chain(lib_viper::typed(text))
+            {
+                self.send(PayEvent::Input(DialogInput::Text(edit)));
+            }
+        }
+
         fn view(&self) -> PayViewModel {
             self.presenter.view_model()
         }
@@ -776,7 +782,7 @@ mod tests {
         assert_eq!(label(&dialog), None, "Match types into nothing");
 
         dialog.send(PayEvent::Mode(PayMode::Direct));
-        dialog.send(PayEvent::Amount("12.50".into()));
+        dialog.type_in(PayField::Amount, "12.50");
         let field = dialog
             .presenter
             .text_field()
@@ -798,7 +804,7 @@ mod tests {
         dialog.send(PayEvent::Input(DialogInput::SelectNext));
         let chosen = dialog.view().choice;
         dialog.send(PayEvent::Mode(PayMode::Direct));
-        dialog.send(PayEvent::Amount("12.50".into()));
+        dialog.type_in(PayField::Amount, "12.50");
         dialog.send(PayEvent::Input(DialogInput::NextField));
 
         dialog.send(PayEvent::Mode(PayMode::Match));
@@ -818,16 +824,16 @@ mod tests {
     fn the_amount_keeps_a_decimal_and_refuses_zero_and_the_date_must_parse() {
         let mut dialog = Dialog::open_with(no_candidates);
 
-        dialog.send(PayEvent::Amount("1x2.5.".into()));
+        dialog.type_in(PayField::Amount, "1x2.5.");
         assert_eq!(dialog.view().amount.text, "12.5");
-        dialog.send(PayEvent::Amount("0".into()));
+        dialog.type_in(PayField::Amount, "0");
         let view = dialog.view();
         assert_eq!(
             view.amount_error.as_deref(),
             Some("Enter an amount greater than zero.")
         );
         assert!(!view.frame.can_confirm);
-        dialog.send(PayEvent::Amount(String::new()));
+        dialog.type_in(PayField::Amount, "");
         assert_eq!(
             dialog.view().amount_error,
             None,
@@ -835,9 +841,9 @@ mod tests {
         );
         assert!(!dialog.view().frame.can_confirm);
 
-        dialog.send(PayEvent::Amount("10".into()));
+        dialog.type_in(PayField::Amount, "10");
         dialog.send(PayEvent::Focus(PayField::Date));
-        dialog.send(PayEvent::Date("not a date".into()));
+        dialog.type_in(PayField::Date, "not a date");
         let view = dialog.view();
         assert!(view.date_error.is_some());
         assert!(!view.frame.can_confirm);
@@ -848,7 +854,7 @@ mod tests {
     #[test]
     fn confirming_pay_it_directly_pays_the_entry_and_closes() {
         let mut dialog = Dialog::open_with(no_candidates);
-        dialog.send(PayEvent::Amount("42.50".into()));
+        dialog.type_in(PayField::Amount, "42.50");
 
         dialog.send(PayEvent::Confirm);
 

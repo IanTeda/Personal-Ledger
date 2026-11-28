@@ -80,11 +80,6 @@ pub enum DocumentFormEvent {
     /// reminder swallows it. `select` elsewhere confirms a valid form, and `submit` confirms from
     /// any field.
     Input(DialogInput),
-    /// A text field's whole new text, as its View's input holds it.
-    Path(String),
-    Title(String),
-    Date(String),
-    KeyDate(String),
     /// A click on a row of the Document type's open list: picks it and closes the list.
     Type(DocumentType),
     /// A click on a row of the Key date's open list: picks it and closes the list.
@@ -522,16 +517,6 @@ impl Presenter for DocumentFormPresenter {
     fn handle(&mut self, event: DocumentFormEvent, router: &mut Self::Router<'_>) {
         match event {
             DocumentFormEvent::Input(input) => self.input(input, router),
-            DocumentFormEvent::Path(text) => {
-                self.path.set_text(text);
-                self.follow_path();
-            }
-            DocumentFormEvent::Title(text) => {
-                self.title.set_text(text);
-                self.title_typed = true;
-            }
-            DocumentFormEvent::Date(text) => self.date.set_text(text),
-            DocumentFormEvent::KeyDate(text) => self.key_date.set_text(text),
             DocumentFormEvent::Type(kind) => {
                 self.list.close();
                 self.focused = DocumentField::Type;
@@ -754,6 +739,18 @@ mod tests {
     }
 
     impl Form {
+        /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
+        fn type_in(&mut self, field: DocumentField, text: &str) {
+            self.send(DocumentFormEvent::Focus(field));
+            let cleared = text.is_empty().then_some(TextEdit::Backspace);
+            for edit in std::iter::once(TextEdit::SelectAll)
+                .chain(cleared)
+                .chain(lib_viper::typed(text))
+            {
+                self.send(DocumentFormEvent::Input(DialogInput::Text(edit)));
+            }
+        }
+
         fn send(&mut self, event: DocumentFormEvent) {
             self.presenter.handle(event, &mut self.router);
         }
@@ -765,7 +762,7 @@ mod tests {
         let label = |form: &Form| form.presenter.text_field().map(|field| field.label);
         assert_eq!(label(&form).as_deref(), Some("File path"));
         form.send(DocumentFormEvent::Focus(DocumentField::Title));
-        form.send(DocumentFormEvent::Title("Rates".to_string()));
+        form.type_in(DocumentField::Title, "Rates");
         let field = form.presenter.text_field().expect("the title is focused");
         assert_eq!(
             (field.label.as_str(), field.text.as_str()),
@@ -783,11 +780,11 @@ mod tests {
     #[test]
     fn the_title_follows_the_path_until_it_is_typed_over() {
         let mut form = add();
-        form.send(DocumentFormEvent::Path("/tmp/rates-notice.pdf".to_string()));
+        form.type_in(DocumentField::Path, "/tmp/rates-notice.pdf");
         assert_eq!(form.presenter.view_model().title.text, "rates-notice");
 
-        form.send(DocumentFormEvent::Title("Rates notice".to_string()));
-        form.send(DocumentFormEvent::Path("/tmp/policy.pdf".to_string()));
+        form.type_in(DocumentField::Title, "Rates notice");
+        form.type_in(DocumentField::Path, "/tmp/policy.pdf");
         assert_eq!(form.presenter.view_model().title.text, "Rates notice");
     }
 
@@ -827,7 +824,7 @@ mod tests {
     #[test]
     fn a_missing_unsupported_or_duplicate_path_says_why_and_refuses() {
         let mut first = add();
-        first.send(DocumentFormEvent::Path("/tmp/policy.pdf".to_string()));
+        first.type_in(DocumentField::Path, "/tmp/policy.pdf");
         first.send(DocumentFormEvent::Confirm);
         let mut form = Form {
             presenter: DocumentFormPresenter::add(
@@ -846,7 +843,7 @@ mod tests {
             ),
             ("/tmp/policy.pdf", "Already in the Library as policy."),
         ] {
-            form.send(DocumentFormEvent::Path(typed.to_string()));
+            form.type_in(DocumentField::Path, typed);
             let view = form.presenter.view_model();
             assert_eq!(view.path_error.as_deref(), Some(said), "{typed}");
             assert!(!view.frame.can_confirm, "{typed}");
@@ -858,13 +855,13 @@ mod tests {
     #[test]
     fn an_add_files_the_document_says_so_and_shows_it() {
         let mut form = add();
-        form.send(DocumentFormEvent::Path("/tmp/policy.pdf".to_string()));
+        form.type_in(DocumentField::Path, "/tmp/policy.pdf");
         form.send(DocumentFormEvent::KeyKind(Some(KeyDateKind::Renews)));
         assert!(
             !form.presenter.view_model().frame.can_confirm,
             "a Key date kind needs its date"
         );
-        form.send(DocumentFormEvent::KeyDate("2027-01-14".to_string()));
+        form.type_in(DocumentField::KeyDate, "2027-01-14");
         form.send(DocumentFormEvent::ToggleReminder);
 
         form.send(DocumentFormEvent::Confirm);
@@ -903,14 +900,14 @@ mod tests {
     #[test]
     fn an_unreadable_date_says_why_and_a_blank_title_refuses() {
         let mut form = add();
-        form.send(DocumentFormEvent::Path("/tmp/policy.pdf".to_string()));
-        form.send(DocumentFormEvent::Date("not a date".to_string()));
+        form.type_in(DocumentField::Path, "/tmp/policy.pdf");
+        form.type_in(DocumentField::Date, "not a date");
         let view = form.presenter.view_model();
         assert!(view.date_error.is_some());
         assert!(!view.frame.can_confirm);
 
-        form.send(DocumentFormEvent::Date("today".to_string()));
-        form.send(DocumentFormEvent::Title("  ".to_string()));
+        form.type_in(DocumentField::Date, "today");
+        form.type_in(DocumentField::Title, "  ");
         assert!(!form.presenter.view_model().frame.can_confirm);
     }
 
@@ -952,7 +949,7 @@ mod tests {
             "back from Title wraps past the hidden Path"
         );
 
-        form.send(DocumentFormEvent::Title("Car policy".to_string()));
+        form.type_in(DocumentField::Title, "Car policy");
         form.send(DocumentFormEvent::Confirm);
 
         let saved = document(&form.ports, id).expect("still there");
@@ -973,7 +970,7 @@ mod tests {
     #[test]
     fn cancel_closes_having_written_nothing() {
         let mut form = add();
-        form.send(DocumentFormEvent::Path("/tmp/policy.pdf".to_string()));
+        form.type_in(DocumentField::Path, "/tmp/policy.pdf");
         let before = form.ports.documents.borrow().documents();
 
         form.send(DocumentFormEvent::Cancel);
@@ -1085,7 +1082,7 @@ mod tests {
         form.send(DocumentFormEvent::Input(DialogInput::Select));
         assert!(form.router.calls.is_empty(), "no path yet");
 
-        form.send(DocumentFormEvent::Path("/tmp/policy.pdf".to_string()));
+        form.type_in(DocumentField::Path, "/tmp/policy.pdf");
         form.send(DocumentFormEvent::Focus(DocumentField::Type));
         form.send(DocumentFormEvent::Input(DialogInput::Submit));
 

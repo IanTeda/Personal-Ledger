@@ -75,8 +75,6 @@ pub enum TypeFormEvent {
     /// `Space` toggles the Financial year chip; typing edits the Name and goes nowhere on a
     /// control; the field keys move focus, wrapping and skipping Remind while it is disabled.
     Input(DialogInput),
-    /// The Name field's whole new text, as its View's input holds it.
-    Name(String),
     /// A click on a Tracks date option.
     TracksDate(Option<TracksDate>),
     /// A click on a Remind option; inert while no date is tracked.
@@ -189,10 +187,6 @@ impl Presenter for TypeFormPresenter {
     fn handle(&mut self, event: TypeFormEvent, router: &mut Self::Router<'_>) {
         match event {
             TypeFormEvent::Input(input) => self.input(input, router),
-            TypeFormEvent::Name(text) => {
-                self.name.set_text(text);
-                self.touched = true;
-            }
             TypeFormEvent::TracksDate(option) => {
                 self.focused = DocumentTypeField::TracksDate;
                 self.set_tracks_date(option);
@@ -523,7 +517,12 @@ mod tests {
         }
 
         fn type_name(&mut self, name: &str) {
-            self.send(TypeFormEvent::Name(name.to_string()));
+            for edit in std::iter::once(TextEdit::SelectAll)
+                .chain((name.is_empty()).then_some(TextEdit::Backspace))
+                .chain(lib_viper::typed(name))
+            {
+                self.send(TypeFormEvent::Input(DialogInput::Text(edit)));
+            }
         }
 
         fn view(&self) -> TypeFormViewModel {

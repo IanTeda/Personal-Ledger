@@ -62,8 +62,6 @@ pub enum LimitFormEvent {
     /// the arrows and `Space` drive the Category and Starting selects, `←`/`→` step Applies to and
     /// Rollover, and the Amount takes digits and one decimal point. The rest swallow text.
     Input(DialogInput),
-    /// The Amount's whole new text, as its View's input holds it.
-    Amount(String),
     /// A click on a row of the Category's or Starting's open list: picks it and closes the list.
     Category(CategoryId),
     Starting(Period),
@@ -539,10 +537,6 @@ impl Presenter for LimitFormPresenter {
     fn handle(&mut self, event: LimitFormEvent, router: &mut Self::Router<'_>) {
         match event {
             LimitFormEvent::Input(input) => self.input(input, router),
-            LimitFormEvent::Amount(text) => {
-                self.amount.replace_text(&text);
-                self.error = None;
-            }
             LimitFormEvent::Category(id) => {
                 self.list.close();
                 self.pick_category(id);
@@ -779,6 +773,18 @@ mod tests {
             self.presenter.handle(event, &mut self.router);
         }
 
+        /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
+        fn type_in(&mut self, field: LimitField, text: &str) {
+            self.send(LimitFormEvent::Focus(field));
+            let cleared = text.is_empty().then_some(TextEdit::Backspace);
+            for edit in std::iter::once(TextEdit::SelectAll)
+                .chain(cleared)
+                .chain(lib_viper::typed(text))
+            {
+                self.send(LimitFormEvent::Input(DialogInput::Text(edit)));
+            }
+        }
+
         fn view(&self) -> LimitFormViewModel {
             self.presenter.view_model()
         }
@@ -843,7 +849,7 @@ mod tests {
         assert!(!category.options.is_empty());
 
         form.send(LimitFormEvent::Category(category.options[0].value));
-        form.send(LimitFormEvent::Amount("120".into()));
+        form.type_in(LimitField::Amount, "120");
         assert!(form.view().frame.can_confirm);
         assert!(form.view().stop.is_none(), "nothing to stop yet");
     }
@@ -852,21 +858,21 @@ mod tests {
     fn an_unreadable_amount_shows_its_error_and_blocks_confirm() {
         let mut form = Form::edit();
 
-        form.send(LimitFormEvent::Amount(".".into()));
+        form.type_in(LimitField::Amount, ".");
         assert_eq!(
             form.view().amount_error.as_deref(),
             Some("Enter an amount of 0.00 or more.")
         );
         assert!(!form.view().frame.can_confirm);
 
-        form.send(LimitFormEvent::Amount("-5x".into()));
+        form.type_in(LimitField::Amount, "-5x");
         assert_eq!(
             form.view().amount.text,
             "5",
             "the whole amount goes through the field's rule"
         );
 
-        form.send(LimitFormEvent::Amount(String::new()));
+        form.type_in(LimitField::Amount, "");
         assert_eq!(
             form.view().amount_error,
             None,
@@ -918,7 +924,7 @@ mod tests {
     fn the_summary_is_the_save_run_on_a_copy_and_shows_the_current_month_left_alone_for_a_later_start()
      {
         let mut form = Form::edit();
-        form.send(LimitFormEvent::Amount("700".into()));
+        form.type_in(LimitField::Amount, "700");
         let now = form.view().preview;
         assert_eq!(now.len(), 2, "this month's change and the total");
         assert!(now[0].strong);
@@ -941,7 +947,7 @@ mod tests {
     #[test]
     fn confirming_writes_the_amount_raises_the_toast_then_closes() {
         let mut form = Form::edit();
-        form.send(LimitFormEvent::Amount("700.456".into()));
+        form.type_in(LimitField::Amount, "700.456");
 
         form.presenter
             .handle(LimitFormEvent::Confirm, &mut form.router);
@@ -1036,7 +1042,7 @@ mod tests {
     #[test]
     fn the_amount_takes_digits_and_one_point_and_backspace_takes_one_back() {
         let mut form = Form::edit();
-        form.send(LimitFormEvent::Amount(String::new()));
+        form.type_in(LimitField::Amount, "");
 
         type_into(&mut form, "1a2.3.4-");
         assert_eq!(form.view().amount.text, "12.34");
@@ -1133,7 +1139,7 @@ mod tests {
     fn a_paste_keeps_only_what_the_amount_accepts_and_a_selection_replace_edits_it() {
         let mut form = Form::edit();
         let text = |edit| LimitFormEvent::Input(DialogInput::Text(edit));
-        form.send(LimitFormEvent::Amount(String::new()));
+        form.type_in(LimitField::Amount, "");
 
         form.send(text(TextEdit::Paste("1,234.5x".into())));
         assert_eq!(form.view().amount.text, "1234.5");

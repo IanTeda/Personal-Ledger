@@ -32,8 +32,6 @@ pub enum DeleteAccountEvent {
     /// A Dialog command or typed key: `select` and `submit` delete once the Dialog allows it, and
     /// typing goes to the typed-back name, the only field.
     Input(DialogInput),
-    /// The confirmation field's whole new text.
-    ConfirmText(String),
     /// Deletes once the name is typed back and nothing pays from the Account.
     Confirm,
     Cancel,
@@ -119,7 +117,6 @@ impl Presenter for DeleteAccountPresenter {
                     self.confirm.edit(edit);
                 }
             }
-            DeleteAccountEvent::ConfirmText(text) => self.confirm.set_text(text),
             DeleteAccountEvent::Confirm => self.save(router),
             DeleteAccountEvent::Cancel => router.close(None),
         }
@@ -276,7 +273,9 @@ mod tests {
         }
 
         fn typed(&mut self, text: &str) {
-            self.send(DeleteAccountEvent::ConfirmText(text.into()));
+            for edit in std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(text)) {
+                self.send(DeleteAccountEvent::Input(DialogInput::Text(edit)));
+            }
         }
 
         fn view(&self) -> DeleteAccountViewModel {

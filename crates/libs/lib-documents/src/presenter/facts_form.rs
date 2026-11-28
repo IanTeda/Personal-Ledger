@@ -44,10 +44,6 @@ pub enum FactsFormEvent {
     /// it, and typing does nothing; elsewhere `select` confirms a valid form and typing edits the
     /// field. `submit` confirms from any field.
     Input(DialogInput),
-    /// A text field's whole new text, as its View's input holds it.
-    Merchant(String),
-    Date(String),
-    Total(String),
     /// A click on a row of the Document type's open list: picks it and closes the list.
     Type(DocumentType),
     /// A click on the Document type field: focuses it and opens or closes its list.
@@ -266,9 +262,6 @@ impl Presenter for FactsFormPresenter {
     fn handle(&mut self, event: FactsFormEvent, router: &mut Self::Router<'_>) {
         match event {
             FactsFormEvent::Input(input) => self.input(input, router),
-            FactsFormEvent::Merchant(text) => self.merchant.set_text(text),
-            FactsFormEvent::Date(text) => self.date.set_text(text),
-            FactsFormEvent::Total(text) => self.total.replace_text(&text),
             FactsFormEvent::Type(kind) => {
                 self.list.close();
                 self.focused = FactsField::Type;
@@ -402,6 +395,23 @@ mod tests {
     /// The Woolworths receipt the Inbox reads a merchant, date and total off.
     const RECEIPT: &str = "IMG_4471.jpg";
 
+    /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
+    fn type_in(
+        presenter: &mut FactsFormPresenter,
+        router: &mut RecordingDocumentsRouter,
+        field: FactsField,
+        text: &str,
+    ) {
+        presenter.handle(FactsFormEvent::Focus(field), router);
+        let cleared = text.is_empty().then_some(TextEdit::Backspace);
+        for edit in std::iter::once(TextEdit::SelectAll)
+            .chain(cleared)
+            .chain(lib_viper::typed(text))
+        {
+            presenter.handle(FactsFormEvent::Input(DialogInput::Text(edit)), router);
+        }
+    }
+
     fn facts() -> (
         FactsFormPresenter,
         DialogPorts,
@@ -477,7 +487,7 @@ mod tests {
         }
         assert_eq!(total(&presenter), "12.00");
 
-        presenter.handle(FactsFormEvent::Total("$1,2a3.4.5".into()), &mut router);
+        type_in(&mut presenter, &mut router, FactsField::Total, "$1,2a3.4.5");
         assert_eq!(total(&presenter), "123.45");
     }
 
@@ -495,7 +505,7 @@ mod tests {
     #[test]
     fn an_unreadable_total_says_why_and_refuses() {
         let (mut presenter, _, mut router, _) = facts();
-        presenter.handle(FactsFormEvent::Total(".".to_string()), &mut router);
+        type_in(&mut presenter, &mut router, FactsField::Total, ".");
         let view = presenter.view_model();
         assert_eq!(
             view.total_error.as_deref(),
@@ -530,9 +540,9 @@ mod tests {
     #[test]
     fn saving_blank_facts_makes_the_document_unreadable_and_says_so() {
         let (mut presenter, ports, mut router, id) = facts();
-        presenter.handle(FactsFormEvent::Total(String::new()), &mut router);
-        presenter.handle(FactsFormEvent::Date(String::new()), &mut router);
-        presenter.handle(FactsFormEvent::Merchant("  ".to_string()), &mut router);
+        type_in(&mut presenter, &mut router, FactsField::Total, "");
+        type_in(&mut presenter, &mut router, FactsField::Date, "");
+        type_in(&mut presenter, &mut router, FactsField::Merchant, "  ");
 
         presenter.handle(FactsFormEvent::Confirm, &mut router);
 
@@ -677,7 +687,7 @@ mod tests {
         assert!(!router.take().is_empty());
 
         let (mut presenter, _, mut router, _) = facts();
-        presenter.handle(FactsFormEvent::Total(".".to_string()), &mut router);
+        type_in(&mut presenter, &mut router, FactsField::Total, ".");
         input(&mut presenter, &mut router, DialogInput::Select);
         input(&mut presenter, &mut router, DialogInput::Submit);
         assert!(router.take().is_empty(), "an invalid form never confirms");

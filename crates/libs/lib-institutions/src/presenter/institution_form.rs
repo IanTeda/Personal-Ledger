@@ -97,8 +97,6 @@ pub enum InstitutionFormEvent {
     /// it; typing edits the name and goes nowhere on the select; the arrows step the select; the
     /// field keys move focus, committing an open list's highlight.
     Input(DialogInput),
-    /// The name field's whole new text, as its View's input holds it.
-    Name(String),
     /// The Usual unit picked, `None` for none, closing its list. A Unit that is not an option is
     /// ignored.
     UsualUnit(Option<UnitId>),
@@ -212,7 +210,6 @@ impl Presenter for InstitutionFormPresenter {
     fn handle(&mut self, event: InstitutionFormEvent, router: &mut Self::Router<'_>) {
         match event {
             InstitutionFormEvent::Input(input) => self.input(input, router),
-            InstitutionFormEvent::Name(text) => self.name.set_text(text),
             InstitutionFormEvent::UsualUnit(unit) => {
                 self.unit_list.close();
                 self.pick(unit);
@@ -504,7 +501,12 @@ mod tests {
         }
 
         fn type_name(&mut self, name: &str) {
-            self.send(InstitutionFormEvent::Name(name.to_string()));
+            for edit in std::iter::once(TextEdit::SelectAll)
+                .chain((name.is_empty()).then_some(TextEdit::Backspace))
+                .chain(lib_viper::typed(name))
+            {
+                self.send(InstitutionFormEvent::Input(DialogInput::Text(edit)));
+            }
         }
     }
 

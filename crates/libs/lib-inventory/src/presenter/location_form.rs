@@ -44,8 +44,6 @@ pub enum LocationFormEvent {
     /// arrows open and step the Unit; typing edits the name and goes nowhere on the Unit; the
     /// field keys move focus, wrapping and closing an open list.
     Input(DialogInput),
-    /// The name's whole new text, as its View's input holds it.
-    Name(String),
     /// The Unit picked, closing its list. Edit, and a Unit that is not an option, ignore it.
     Unit(UnitId),
     /// A click on the Unit's field: focuses it and opens or closes its list.
@@ -186,10 +184,6 @@ impl Presenter for LocationFormPresenter {
     fn handle(&mut self, event: LocationFormEvent, router: &mut Self::Router<'_>) {
         match event {
             LocationFormEvent::Input(input) => self.input(input, router),
-            LocationFormEvent::Name(text) => {
-                self.name.set_text(text);
-                self.touched();
-            }
             LocationFormEvent::Unit(id) => {
                 self.unit_list.close();
                 self.pick(id);
@@ -560,7 +554,12 @@ mod tests {
         }
 
         fn type_name(&mut self, name: &str) {
-            self.send(LocationFormEvent::Name(name.into()));
+            for edit in std::iter::once(TextEdit::SelectAll)
+                .chain((name.is_empty()).then_some(TextEdit::Backspace))
+                .chain(lib_viper::typed(name))
+            {
+                self.send(LocationFormEvent::Input(DialogInput::Text(edit)));
+            }
         }
 
         fn confirm(&mut self) -> Vec<RouterCall> {
@@ -575,7 +574,7 @@ mod tests {
         let mut form = Form::add();
         let field = form.presenter.text_field().expect("the name opens focused");
         assert_eq!(field.label, "Name");
-        form.send(LocationFormEvent::Name("Shed".into()));
+        form.type_name("Shed");
         assert_eq!(
             form.presenter
                 .text_field()

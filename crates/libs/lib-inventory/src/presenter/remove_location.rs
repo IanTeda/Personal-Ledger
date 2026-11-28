@@ -29,8 +29,6 @@ pub enum RemoveLocationEvent {
     /// allows it, and typing goes to the typed-back name, the only field, which an empty Location
     /// doesn't have.
     Input(DialogInput),
-    /// The confirmation field's whole new text.
-    ConfirmText(String),
     /// Removes the Location once the Dialog allows it, as its confirm button does.
     Confirm,
     Cancel,
@@ -96,7 +94,6 @@ impl Presenter for RemoveLocationPresenter {
     fn handle(&mut self, event: RemoveLocationEvent, router: &mut Self::Router<'_>) {
         match event {
             RemoveLocationEvent::Input(input) => self.input(input, router),
-            RemoveLocationEvent::ConfirmText(text) => self.confirm.set_text(text),
             RemoveLocationEvent::Confirm => self.save(router),
             RemoveLocationEvent::Cancel => router.close(None),
         }
@@ -271,10 +268,9 @@ mod tests {
         }
 
         fn typed(&mut self, text: &str) {
-            self.presenter.handle(
-                RemoveLocationEvent::ConfirmText(text.into()),
-                &mut self.router,
-            );
+            for edit in std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(text)) {
+                self.press(DialogInput::Text(edit));
+            }
         }
 
         fn confirm(&mut self) -> Vec<RouterCall> {

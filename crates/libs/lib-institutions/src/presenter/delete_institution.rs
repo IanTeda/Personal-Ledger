@@ -29,8 +29,6 @@ pub enum DeleteInstitutionEvent {
     /// A Dialog command or typed key: `select` deletes once the name is typed back, or closes a
     /// refusal; `submit` only deletes; typing fills the confirmation, which a refusal has none of.
     Input(DialogInput),
-    /// The confirmation field's whole new text.
-    ConfirmText(String),
     /// Deletes once the name is typed back; in a refusal, closes the Dialog.
     Confirm,
     Cancel,
@@ -108,11 +106,6 @@ impl Presenter for DeleteInstitutionPresenter {
     fn handle(&mut self, event: DeleteInstitutionEvent, router: &mut Self::Router<'_>) {
         match event {
             DeleteInstitutionEvent::Input(input) => self.input(input, router),
-            DeleteInstitutionEvent::ConfirmText(text) => {
-                if matches!(self.state, State::Unused) {
-                    self.confirm.set_text(text);
-                }
-            }
             DeleteInstitutionEvent::Confirm => self.save(router),
             DeleteInstitutionEvent::Cancel => router.close(None),
         }
@@ -311,7 +304,9 @@ mod tests {
         }
 
         fn type_text(&mut self, text: &str) {
-            self.send(DeleteInstitutionEvent::ConfirmText(text.to_string()));
+            for edit in std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(text)) {
+                self.send(DeleteInstitutionEvent::Input(DialogInput::Text(edit)));
+            }
         }
 
         fn view(&self) -> DeleteInstitutionViewModel {

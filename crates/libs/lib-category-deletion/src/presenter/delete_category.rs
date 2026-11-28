@@ -24,8 +24,6 @@ use crate::protocols::{CategoryDeletionReads, SharedCategoryDeletion};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeleteCategoryEvent {
-    /// The confirmation field's whole new text.
-    ConfirmText(String),
     /// A Dialog command or typed key, which the Presenter reads itself.
     Input(DialogInput),
     /// Deletes the Category once its name is typed back; a refusal stays in the Dialog.
@@ -93,7 +91,6 @@ impl Presenter for DeleteCategoryPresenter {
         match event {
             DeleteCategoryEvent::Input(input) => self.input(input, router),
             DeleteCategoryEvent::Confirm => self.delete(router),
-            DeleteCategoryEvent::ConfirmText(text) => self.confirm.set_text(text),
             DeleteCategoryEvent::Cancel => router.close(None),
         }
     }
@@ -219,10 +216,12 @@ mod tests {
     use lib_viper::text_field::TextEdit;
 
     fn typed(dialog: &mut DeleteCategoryPresenter, text: &str) {
-        dialog.handle(
-            DeleteCategoryEvent::ConfirmText(text.to_string()),
-            &mut RecordingRouter::default(),
-        );
+        for edit in std::iter::once(TextEdit::SelectAll).chain(lib_viper::typed(text)) {
+            dialog.handle(
+                DeleteCategoryEvent::Input(DialogInput::Text(edit)),
+                &mut RecordingRouter::default(),
+            );
+        }
     }
 
     fn plain(segments: &[Segment]) -> String {

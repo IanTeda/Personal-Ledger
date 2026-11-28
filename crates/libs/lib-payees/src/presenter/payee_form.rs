@@ -49,9 +49,6 @@ impl PayeeField {
 pub enum PayeeFormEvent {
     /// A Dialog keymap command or a typed key, meaning what the focused field makes it.
     Input(DialogInput),
-    /// A text field's whole new text.
-    Name(String),
-    RuleInput(String),
     /// A click on a row of the Default category's open list: picks it and closes the list.
     Category(Option<CategoryId>),
     /// A click on the Default category's field: focuses it and opens or closes its list.
@@ -191,14 +188,6 @@ impl Presenter for PayeeFormPresenter {
     fn handle(&mut self, event: PayeeFormEvent, router: &mut Self::Router<'_>) {
         match event {
             PayeeFormEvent::Input(input) => self.input(input, router),
-            PayeeFormEvent::Name(text) => {
-                self.name.set_text(text);
-                self.error = None;
-            }
-            PayeeFormEvent::RuleInput(text) => {
-                self.rule_input.set_text(text);
-                self.error = None;
-            }
             PayeeFormEvent::Category(id) => {
                 self.list.close();
                 if self.categories.iter().any(|choice| choice.value == id) {
@@ -478,6 +467,31 @@ impl PayeeFormPresenter {
 mod tests {
     use super::super::test_support::sample;
     use super::*;
+
+    /// One event or several, so a typed field and plain events share one list.
+    trait Steps {
+        fn steps(self) -> Vec<PayeeFormEvent>;
+    }
+
+    impl Steps for PayeeFormEvent {
+        fn steps(self) -> Vec<PayeeFormEvent> {
+            vec![self]
+        }
+    }
+
+    impl Steps for Vec<PayeeFormEvent> {
+        fn steps(self) -> Vec<PayeeFormEvent> {
+            self
+        }
+    }
+
+    macro_rules! events {
+        ($($step:expr),* $(,)?) => {{
+            let mut all = Vec::new();
+            $(all.extend(Steps::steps($step));)*
+            all
+        }};
+    }
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::{PayeeRepository as _, PayeeUse};
 
@@ -489,12 +503,25 @@ mod tests {
         router.calls
     }
 
-    fn name(text: &str) -> PayeeFormEvent {
-        PayeeFormEvent::Name(text.to_string())
+    /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
+    fn typed_in(field: PayeeField, text: &str) -> Vec<PayeeFormEvent> {
+        let cleared = text.is_empty().then_some(TextEdit::Backspace);
+        std::iter::once(PayeeFormEvent::Focus(field))
+            .chain(
+                std::iter::once(TextEdit::SelectAll)
+                    .chain(cleared)
+                    .chain(lib_viper::typed(text))
+                    .map(|edit| PayeeFormEvent::Input(DialogInput::Text(edit))),
+            )
+            .collect()
     }
 
-    fn rule(text: &str) -> PayeeFormEvent {
-        PayeeFormEvent::RuleInput(text.to_string())
+    fn name(text: &str) -> Vec<PayeeFormEvent> {
+        typed_in(PayeeField::Name, text)
+    }
+
+    fn rule(text: &str) -> Vec<PayeeFormEvent> {
+        typed_in(PayeeField::Rule, text)
     }
 
     fn input(input: DialogInput) -> PayeeFormEvent {
@@ -522,15 +549,15 @@ mod tests {
         let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
         let label = |form: &PayeeFormPresenter| form.text_field().map(|field| field.label);
 
-        send(&mut form, vec![name("Aldi")]);
+        send(&mut form, events![name("Aldi")]);
         assert_eq!(label(&form).as_deref(), Some("Name"));
         assert_eq!(
             form.text_field().map(|field| field.text).as_deref(),
             Some("Aldi")
         );
-        send(&mut form, vec![TAB]);
+        send(&mut form, events![TAB]);
         assert_eq!(label(&form), None, "the Default category is a select");
-        send(&mut form, vec![TAB, rule("ALDI")]);
+        send(&mut form, events![TAB, rule("ALDI")]);
         let field = form.text_field().expect("the rule input is focused");
         assert_eq!(
             (field.label.as_str(), field.text.as_str()),
@@ -548,13 +575,13 @@ mod tests {
         assert!(!view.frame.can_confirm);
         assert_eq!(view.name_error, None);
 
-        send(&mut form, vec![name("coles")]);
+        send(&mut form, events![name("coles")]);
         let view = form.view_model();
         assert_eq!(view.name_error.as_deref(), Some("Coles already exists"));
         assert!(!view.frame.can_confirm);
-        assert_eq!(send(&mut form, vec![PayeeFormEvent::Confirm]), []);
+        assert_eq!(send(&mut form, events![PayeeFormEvent::Confirm]), []);
 
-        send(&mut form, vec![name("woolies")]);
+        send(&mut form, events![name("woolies")]);
         assert_eq!(
             form.view_model().name_error.as_deref(),
             Some("WOOLIES is already a match rule on Woolworths")
@@ -568,7 +595,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![
+            events![
                 rule(" aussie candle "),
                 PayeeFormEvent::AddRule,
                 rule("AUSSIE CANDLE"),
@@ -582,7 +609,7 @@ mod tests {
         assert_eq!(view.rule_input.text, "");
         assert!(view.rule_input.focused);
 
-        send(&mut form, vec![rule("woolies"), PayeeFormEvent::AddRule]);
+        send(&mut form, events![rule("woolies"), PayeeFormEvent::AddRule]);
         let view = form.view_model();
         assert_eq!(view.rules, ["AUSSIE CANDLE"]);
         assert_eq!(view.rule_input.text, "woolies");
@@ -590,10 +617,10 @@ mod tests {
             view.rule_error.as_deref(),
             Some("WOOLIES is already a match rule on Woolworths")
         );
-        send(&mut form, vec![rule("woolie")]);
+        send(&mut form, events![rule("woolie")]);
         assert_eq!(form.view_model().rule_error, None, "typing clears it");
 
-        send(&mut form, vec![rule(""), BACKSPACE]);
+        send(&mut form, events![rule(""), BACKSPACE]);
         assert!(
             form.view_model().rules.is_empty(),
             "backspace in the empty rule input takes the last chip back"
@@ -608,7 +635,7 @@ mod tests {
 
         let calls = send(
             &mut form,
-            vec![
+            events![
                 name("Corner Shop"),
                 PayeeFormEvent::Category(groceries),
                 rule("corner"),
@@ -645,7 +672,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![PayeeFormEvent::Category(Some(CategoryId::seed(6)))],
+            events![PayeeFormEvent::Category(Some(CategoryId::seed(6)))],
         );
         assert_eq!(
             form.view_model().default_category.chosen,
@@ -681,7 +708,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![name("Woolies Metro"), PayeeFormEvent::Confirm],
+            events![name("Woolies Metro"), PayeeFormEvent::Confirm],
         );
         let payee = ports.borrow().payees.payee(PayeeId::seed(1)).expect("kept");
         assert_eq!(payee.name, "Woolies Metro");
@@ -700,7 +727,7 @@ mod tests {
             .expect("sample");
         ports.borrow_mut().payees.delete_payee(PayeeId::seed(8));
 
-        assert_eq!(send(&mut form, vec![PayeeFormEvent::Confirm]), []);
+        assert_eq!(send(&mut form, events![PayeeFormEvent::Confirm]), []);
         assert_eq!(
             form.view_model().rule_error.as_deref(),
             Some("This payee has since been deleted.")
@@ -714,18 +741,21 @@ mod tests {
         let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
         let focused = |form: &PayeeFormPresenter| form.view_model().focused;
 
-        send(&mut form, vec![TAB]);
+        send(&mut form, events![TAB]);
         assert_eq!(focused(&form), PayeeField::DefaultCategory);
         assert!(form.view_model().default_category.focused);
-        send(&mut form, vec![TAB]);
+        send(&mut form, events![TAB]);
         assert_eq!(focused(&form), PayeeField::Rule);
-        send(&mut form, vec![TAB]);
+        send(&mut form, events![TAB]);
         assert_eq!(focused(&form), PayeeField::Name);
-        send(&mut form, vec![SHIFT_TAB]);
+        send(&mut form, events![SHIFT_TAB]);
         assert_eq!(focused(&form), PayeeField::Rule);
 
         assert_eq!(
-            send(&mut form, vec![name("Corner Shop"), PayeeFormEvent::Cancel]),
+            send(
+                &mut form,
+                events![name("Corner Shop"), PayeeFormEvent::Cancel]
+            ),
             [RouterCall::CloseDialog(None)]
         );
         assert_eq!(*ports.borrow(), before, "a cancel writes nothing");
@@ -746,9 +776,9 @@ mod tests {
         let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
 
         send(&mut form, typing("Zoox"));
-        send(&mut form, vec![BACKSPACE, UP, DOWN]);
+        send(&mut form, events![BACKSPACE, UP, DOWN]);
         assert_eq!(form.view_model().name.text, "Zoo", "the arrows do nothing");
-        send(&mut form, vec![SHIFT_TAB]);
+        send(&mut form, events![SHIFT_TAB]);
         send(&mut form, typing("zoo"));
         let view = form.view_model();
         assert_eq!(view.rule_input.text, "zoo");
@@ -760,7 +790,7 @@ mod tests {
         let (_, shared) = sample();
         let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
 
-        send(&mut form, vec![TAB, DOWN]);
+        send(&mut form, events![TAB, DOWN]);
         assert_eq!(category_label(&form), "Dining", "a closed select steps");
         send(&mut form, typing("x"));
         assert_eq!(
@@ -770,20 +800,20 @@ mod tests {
         );
 
         assert_eq!(
-            send(&mut form, vec![SELECT]),
+            send(&mut form, events![SELECT]),
             [],
             "select opens, never confirms"
         );
         let list = form.view_model().default_category_list;
         assert!(list.is_open());
         assert_eq!(list.highlight(), Some(1), "on the chosen option");
-        send(&mut form, vec![DOWN, DOWN]);
+        send(&mut form, events![DOWN, DOWN]);
         assert_eq!(
             category_label(&form),
             "Dining",
             "moving the highlight picks nothing"
         );
-        send(&mut form, vec![SELECT]);
+        send(&mut form, events![SELECT]);
         assert!(!form.view_model().default_category_list.is_open());
         assert_eq!(category_label(&form), "Household");
     }
@@ -793,12 +823,12 @@ mod tests {
         let (_, shared) = sample();
         let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
 
-        send(&mut form, vec![TAB, SELECT, DOWN, TAB]);
+        send(&mut form, events![TAB, SELECT, DOWN, TAB]);
         assert_eq!(category_label(&form), "Dining");
         assert_eq!(form.view_model().focused, PayeeField::Rule);
 
-        send(&mut form, vec![SHIFT_TAB, SELECT, DOWN]);
-        send(&mut form, vec![PayeeFormEvent::CloseCategories]);
+        send(&mut form, events![SHIFT_TAB, SELECT, DOWN]);
+        send(&mut form, events![PayeeFormEvent::CloseCategories]);
         assert!(!form.view_model().default_category_list.is_open());
         assert_eq!(
             category_label(&form),
@@ -806,11 +836,11 @@ mod tests {
             "a closed list picked nothing"
         );
 
-        send(&mut form, vec![PayeeFormEvent::ToggleCategories]);
+        send(&mut form, events![PayeeFormEvent::ToggleCategories]);
         assert!(form.view_model().default_category_list.is_open());
         send(
             &mut form,
-            vec![PayeeFormEvent::Category(Some(CategoryId::seed(8)))],
+            events![PayeeFormEvent::Category(Some(CategoryId::seed(8)))],
         );
         assert!(!form.view_model().default_category_list.is_open());
         assert_eq!(category_label(&form), "Dining");
@@ -821,14 +851,14 @@ mod tests {
         let (ports, shared) = sample();
         let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
 
-        assert_eq!(send(&mut form, vec![SELECT]), [], "a blank name waits");
+        assert_eq!(send(&mut form, events![SELECT]), [], "a blank name waits");
         send(&mut form, typing("Zoo"));
-        send(&mut form, vec![SHIFT_TAB]);
+        send(&mut form, events![SHIFT_TAB]);
         send(&mut form, typing("zoox"));
-        assert_eq!(send(&mut form, vec![SELECT]), [], "select adds the rule");
+        assert_eq!(send(&mut form, events![SELECT]), [], "select adds the rule");
         assert_eq!(form.view_model().rules, ["ZOOX"]);
 
-        let calls = send(&mut form, vec![SELECT]);
+        let calls = send(&mut form, events![SELECT]);
         let [
             RouterCall::Notice(_),
             RouterCall::CloseDialog(Some(outcome)),
@@ -846,15 +876,15 @@ mod tests {
         for field in 0..3 {
             let (_, shared) = sample();
             let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
-            assert_eq!(send(&mut form, vec![SUBMIT]), [], "a blank name waits");
+            assert_eq!(send(&mut form, events![SUBMIT]), [], "a blank name waits");
             send(&mut form, typing("Zoo"));
             send(&mut form, std::iter::repeat_n(TAB, field).collect());
             if field == 1 {
-                send(&mut form, vec![SELECT]);
+                send(&mut form, events![SELECT]);
                 assert!(form.view_model().default_category_list.is_open());
             }
 
-            let calls = send(&mut form, vec![SUBMIT]);
+            let calls = send(&mut form, events![SUBMIT]);
             assert!(
                 matches!(
                     calls.as_slice(),
@@ -886,11 +916,11 @@ mod tests {
         let mut form = PayeeFormPresenter::add(shared, DialogKeys::default());
         let text = |edit| input(DialogInput::Text(edit));
 
-        send(&mut form, vec![text(TextEdit::Paste("Aldi\n".into()))]);
+        send(&mut form, events![text(TextEdit::Paste("Aldi\n".into()))]);
         assert_eq!(form.view_model().name.text, "Aldi");
         send(
             &mut form,
-            vec![
+            events![
                 text(TextEdit::SelectAll),
                 text(TextEdit::Paste("IGA".into())),
             ],
@@ -899,7 +929,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![TAB, TAB, text(TextEdit::Paste("iga x".into()))],
+            events![TAB, TAB, text(TextEdit::Paste("iga x".into()))],
         );
         let view = form.view_model();
         assert_eq!(view.rule_input.text, "iga x");
@@ -907,7 +937,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![SHIFT_TAB, text(TextEdit::Paste("zz".into()))],
+            events![SHIFT_TAB, text(TextEdit::Paste("zz".into()))],
         );
         let view = form.view_model();
         assert_eq!(
@@ -924,11 +954,11 @@ mod tests {
 
         send(
             &mut form,
-            vec![rule("aussie"), PayeeFormEvent::AddRule, rule("")],
+            events![rule("aussie"), PayeeFormEvent::AddRule, rule("")],
         );
         send(
             &mut form,
-            vec![input(DialogInput::Text(TextEdit::Backspace))],
+            events![input(DialogInput::Text(TextEdit::Backspace))],
         );
         assert!(form.view_model().rules.is_empty());
     }

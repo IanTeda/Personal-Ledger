@@ -59,8 +59,6 @@ pub enum BudgetFormEvent {
     /// the cursor, and `←`/`→` walk the chips and Start from. Name takes text; the other fields
     /// swallow it.
     Input(DialogInput),
-    /// The name's whole new text, as its View's input holds it.
-    Name(String),
     /// A click on a row of the Unit's open list: picks it and closes the list.
     Unit(UnitId),
     /// A click on the Unit field: focuses it and opens or closes its list. Edit's is locked.
@@ -539,10 +537,6 @@ impl Presenter for BudgetFormPresenter {
     fn handle(&mut self, event: BudgetFormEvent, router: &mut Self::Router<'_>) {
         match event {
             BudgetFormEvent::Input(input) => self.input(input, router),
-            BudgetFormEvent::Name(text) => {
-                self.name.set_text(text);
-                self.error = None;
-            }
             BudgetFormEvent::Unit(unit) => {
                 self.list.close();
                 self.set_unit(unit);
@@ -793,6 +787,18 @@ mod tests {
             self.presenter.handle(event, &mut self.router);
         }
 
+        /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
+        fn type_in(&mut self, field: BudgetField, text: &str) {
+            self.send(BudgetFormEvent::Focus(field));
+            let cleared = text.is_empty().then_some(TextEdit::Backspace);
+            for edit in std::iter::once(TextEdit::SelectAll)
+                .chain(cleared)
+                .chain(lib_viper::typed(text))
+            {
+                self.send(BudgetFormEvent::Input(DialogInput::Text(edit)));
+            }
+        }
+
         fn view(&self) -> BudgetFormViewModel {
             self.presenter.view_model()
         }
@@ -807,7 +813,7 @@ mod tests {
         let mut form = Form::new();
         let field = form.presenter.text_field().expect("the name opens focused");
         assert_eq!(field.label, "Name");
-        form.send(BudgetFormEvent::Name("Holiday".into()));
+        form.type_in(BudgetField::Name, "Holiday");
         assert_eq!(
             form.presenter
                 .text_field()
@@ -855,10 +861,10 @@ mod tests {
     #[test]
     fn the_form_confirms_with_a_name_a_unit_and_an_account() {
         let mut form = Form::new();
-        form.send(BudgetFormEvent::Name("  ".into()));
+        form.type_in(BudgetField::Name, "  ");
         assert!(!form.view().frame.can_confirm);
 
-        form.send(BudgetFormEvent::Name("Trip".into()));
+        form.type_in(BudgetField::Name, "Trip");
         assert!(form.view().frame.can_confirm);
 
         let accounts: Vec<_> = form.view().accounts.iter().map(|chip| chip.id).collect();
@@ -917,7 +923,7 @@ mod tests {
     fn creating_writes_the_budget_raises_the_toast_then_closes_on_it() {
         let mut form = Form::new();
         let stored = form.budgets().len();
-        form.send(BudgetFormEvent::Name("Trip".into()));
+        form.type_in(BudgetField::Name, "Trip");
 
         form.presenter
             .handle(BudgetFormEvent::Confirm, &mut form.router);
@@ -944,7 +950,7 @@ mod tests {
         let mut form = Form::new();
         let taken = form.budgets()[0].name.clone();
         let stored = form.budgets();
-        form.send(BudgetFormEvent::Name(taken));
+        form.type_in(BudgetField::Name, &taken);
 
         form.presenter
             .handle(BudgetFormEvent::Confirm, &mut form.router);
@@ -955,7 +961,7 @@ mod tests {
             Some("Another budget already has that name.")
         );
         assert_eq!(form.budgets(), stored);
-        form.send(BudgetFormEvent::Name("Fresh".into()));
+        form.type_in(BudgetField::Name, "Fresh");
         assert_eq!(form.view().error, None, "a change clears a stale error");
     }
 
@@ -968,7 +974,7 @@ mod tests {
         assert!(view.start.is_none());
         assert_eq!(view.frame.submit, "Save");
 
-        form.send(BudgetFormEvent::Name("Household".into()));
+        form.type_in(BudgetField::Name, "Household");
         form.presenter
             .handle(BudgetFormEvent::Confirm, &mut form.router);
 

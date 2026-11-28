@@ -25,8 +25,6 @@ pub enum AreaFormEvent {
     /// A Dialog command or typed key: `select` and `submit` confirm a valid form, and typing edits
     /// the Name, the only field.
     Input(DialogInput),
-    /// The name's whole new text, as its View's input holds it.
-    Name(String),
     /// Saves a valid form, as its confirm button does.
     Confirm,
     Cancel,
@@ -114,10 +112,6 @@ impl Presenter for AreaFormPresenter {
                     }
                 }
             },
-            AreaFormEvent::Name(text) => {
-                self.name.set_text(text);
-                self.touched();
-            }
             AreaFormEvent::Confirm => self.save(router),
             AreaFormEvent::Cancel => router.close(None),
         }
@@ -332,7 +326,12 @@ mod tests {
         }
 
         fn type_name(&mut self, name: &str) {
-            self.send(AreaFormEvent::Name(name.into()));
+            for edit in std::iter::once(TextEdit::SelectAll)
+                .chain((name.is_empty()).then_some(TextEdit::Backspace))
+                .chain(lib_viper::typed(name))
+            {
+                self.send(AreaFormEvent::Input(DialogInput::Text(edit)));
+            }
         }
 
         fn confirm(&mut self) -> Vec<RouterCall> {

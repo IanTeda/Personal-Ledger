@@ -84,13 +84,6 @@ impl PlanField {
 pub enum PlanFormEvent {
     /// A Dialog keymap command or a typed key, meaning what the focused field makes it.
     Input(DialogInput),
-    /// A text field's whole new text, as its View's input holds it. The amount keeps only a
-    /// decimal's characters and the lead only digits.
-    Name(String),
-    Amount(String),
-    FirstDue(String),
-    EndsOn(String),
-    Lead(String),
     Category(CategoryId),
     /// Ignored on Edit, where the Unit is locked.
     Unit(UnitId),
@@ -726,11 +719,6 @@ impl Presenter for PlanFormPresenter {
         }
         match event {
             PlanFormEvent::Input(input) => self.input(input, router),
-            PlanFormEvent::Name(text) => self.name.set_text(text),
-            PlanFormEvent::Amount(text) => self.amount.replace_text(&text),
-            PlanFormEvent::FirstDue(text) => self.first_due.set_text(text),
-            PlanFormEvent::EndsOn(text) => self.ends_on.set_text(text),
-            PlanFormEvent::Lead(text) => self.lead.replace_text(&text),
             PlanFormEvent::Category(id) => {
                 self.list.close();
                 self.set_category(id);
@@ -1047,6 +1035,18 @@ mod tests {
             self.presenter.handle(event, &mut self.router);
         }
 
+        /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
+        fn type_in(&mut self, field: PlanField, text: &str) {
+            self.send(PlanFormEvent::Focus(field));
+            let cleared = text.is_empty().then_some(TextEdit::Backspace);
+            for edit in std::iter::once(TextEdit::SelectAll)
+                .chain(cleared)
+                .chain(lib_viper::typed(text))
+            {
+                self.send(PlanFormEvent::Input(DialogInput::Text(edit)));
+            }
+        }
+
         fn send_all(&mut self, events: impl IntoIterator<Item = PlanFormEvent>) {
             for event in events {
                 self.send(event);
@@ -1066,7 +1066,7 @@ mod tests {
         form.send(PlanFormEvent::Focus(PlanField::Category));
         assert_eq!(label(&form), None, "the Category is a select");
         form.send(PlanFormEvent::Focus(PlanField::Amount));
-        form.send(PlanFormEvent::Amount("80".into()));
+        form.type_in(PlanField::Amount, "80");
         let field = form.presenter.text_field().expect("the amount is focused");
         assert_eq!(
             (field.label.as_str(), field.text.as_str()),
@@ -1119,9 +1119,9 @@ mod tests {
     #[test]
     fn a_filled_add_form_saves_the_plan_and_its_schedule() {
         let mut form = Form::add();
-        form.send(PlanFormEvent::Name("Water".into()));
-        form.send(PlanFormEvent::Amount("90.50".into()));
-        form.send(PlanFormEvent::Lead("3".into()));
+        form.type_in(PlanField::Name, "Water");
+        form.type_in(PlanField::Amount, "90.50");
+        form.type_in(PlanField::AttentionLead, "3");
         assert!(form.view().frame.can_confirm);
 
         form.send(PlanFormEvent::Confirm);
@@ -1146,8 +1146,8 @@ mod tests {
     #[test]
     fn the_amount_takes_a_decimal_and_the_lead_digits_only() {
         let mut form = Form::add();
-        form.send(PlanFormEvent::Amount("1a2.3.4-".into()));
-        form.send(PlanFormEvent::Lead("x5.".into()));
+        form.type_in(PlanField::Amount, "1a2.3.4-");
+        form.type_in(PlanField::AttentionLead, "x5.");
         let view = form.view();
         assert_eq!(view.amount.text, "12.34");
         assert_eq!(view.lead.text, "5");
@@ -1156,23 +1156,23 @@ mod tests {
     #[test]
     fn field_problems_show_under_their_fields_and_hold_save() {
         let mut form = Form::add();
-        form.send(PlanFormEvent::Name("Water".into()));
-        form.send(PlanFormEvent::Amount("0".into()));
+        form.type_in(PlanField::Name, "Water");
+        form.type_in(PlanField::Amount, "0");
         assert_eq!(
             form.view().amount_error.as_deref(),
             Some("Enter an amount greater than zero.")
         );
-        form.send(PlanFormEvent::Amount("12".into()));
-        form.send(PlanFormEvent::FirstDue("2026-10-01".into()));
-        form.send(PlanFormEvent::EndsOn("2026-09-01".into()));
+        form.type_in(PlanField::Amount, "12");
+        form.type_in(PlanField::FirstDue, "2026-10-01");
+        form.type_in(PlanField::EndsOn, "2026-09-01");
         assert_eq!(
             form.view().ends_on_error.as_deref(),
             Some("Ends on can't be before first due.")
         );
         assert!(!form.view().frame.can_confirm);
-        form.send(PlanFormEvent::EndsOn("not a date".into()));
+        form.type_in(PlanField::EndsOn, "not a date");
         assert!(form.view().ends_on_error.is_some());
-        form.send(PlanFormEvent::EndsOn(String::new()));
+        form.type_in(PlanField::EndsOn, "");
         assert!(form.view().frame.can_confirm);
     }
 
@@ -1231,7 +1231,7 @@ mod tests {
             assert_eq!(form.view().unit.chosen, unit, "the Unit is locked");
         }
 
-        form.send(PlanFormEvent::Name("Telstra NBN".into()));
+        form.type_in(PlanField::Name, "Telstra NBN");
         form.send(PlanFormEvent::ToggleActive);
         assert_eq!(
             form.view().frame.title,
@@ -1266,7 +1266,7 @@ mod tests {
             Some("This bill plan no longer exists.")
         );
         assert!(form.router.routed.is_empty(), "it stays open");
-        form.send(PlanFormEvent::Name("Telstra".into()));
+        form.type_in(PlanField::Name, "Telstra");
         assert_eq!(form.view().refusal, None, "a change clears it");
     }
 
@@ -1274,7 +1274,7 @@ mod tests {
     fn cancel_closes_with_nothing_written() {
         let mut form = Form::add();
         let before = form.ports.borrow().bills.clone();
-        form.send(PlanFormEvent::Name("Water".into()));
+        form.type_in(PlanField::Name, "Water");
 
         form.send(PlanFormEvent::Cancel);
 
@@ -1459,7 +1459,7 @@ mod tests {
         assert!(form.router.routed.is_empty(), "no name or amount yet");
 
         form.send_all(typing("Water"));
-        form.send(PlanFormEvent::Amount("90".into()));
+        form.type_in(PlanField::Amount, "90");
         form.send(TAB);
         form.send(SUBMIT);
 
@@ -1476,8 +1476,8 @@ mod tests {
     #[test]
     fn select_on_a_valid_text_field_confirms() {
         let mut form = Form::add();
-        form.send(PlanFormEvent::Name("Water".into()));
-        form.send(PlanFormEvent::Amount("90".into()));
+        form.type_in(PlanField::Name, "Water");
+        form.type_in(PlanField::Amount, "90");
 
         form.send(SELECT);
 

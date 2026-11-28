@@ -58,10 +58,6 @@ pub enum TagFormEvent {
     /// `←`/`→` step the swatch row, stopping at either end (from a custom colour they start at
     /// "none"); `Space` toggles Active on Edit; the field keys move focus, wrapping.
     Input(DialogInput),
-    /// The name's whole new text, as its View's input holds it.
-    Name(String),
-    /// The hex box's whole new text.
-    Hex(String),
     /// A click on a swatch: 0 for "none", `1..=6` for a preset.
     Pick(usize),
     /// `Space` on, or a click of, the Active checkbox.
@@ -190,13 +186,6 @@ impl Presenter for TagFormPresenter {
     fn handle(&mut self, event: TagFormEvent, router: &mut Self::Router<'_>) {
         match event {
             TagFormEvent::Input(input) => self.input(input, router),
-            TagFormEvent::Name(text) => {
-                self.name.set_text(text);
-                self.refusal = None;
-            }
-            TagFormEvent::Hex(text) => self
-                .hex
-                .set_text(text.chars().take(HEX_LEN).collect::<String>()),
             TagFormEvent::Pick(index) => self.pick(index),
             TagFormEvent::ToggleActive => {
                 if self.editing.is_some() {
@@ -510,6 +499,31 @@ impl TagFormPresenter {
 mod tests {
     use super::super::test_support::{dialog_keys, sample};
     use super::*;
+
+    /// One event or several, so a typed field and plain events share one list.
+    trait Steps {
+        fn steps(self) -> Vec<TagFormEvent>;
+    }
+
+    impl Steps for TagFormEvent {
+        fn steps(self) -> Vec<TagFormEvent> {
+            vec![self]
+        }
+    }
+
+    impl Steps for Vec<TagFormEvent> {
+        fn steps(self) -> Vec<TagFormEvent> {
+            self
+        }
+    }
+
+    macro_rules! events {
+        ($($step:expr),* $(,)?) => {{
+            let mut all = Vec::new();
+            $(all.extend(Steps::steps($step));)*
+            all
+        }};
+    }
     use crate::TagRepository as _;
     use crate::fake::{RecordingRouter, RouterCall};
 
@@ -537,12 +551,29 @@ mod tests {
         router.calls
     }
 
-    fn name(text: &str) -> TagFormEvent {
-        TagFormEvent::Name(text.to_string())
+    /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
+    fn typed_in(field: TagField, text: &str) -> Vec<TagFormEvent> {
+        let cleared = text.is_empty().then_some(TextEdit::Backspace);
+        std::iter::once(TagFormEvent::Focus(field))
+            .chain(
+                std::iter::once(TextEdit::SelectAll)
+                    .chain(cleared)
+                    .chain(lib_viper::typed(text))
+                    .map(|edit| TagFormEvent::Input(DialogInput::Text(edit))),
+            )
+            .collect()
+    }
+
+    fn name(text: &str) -> Vec<TagFormEvent> {
+        typed_in(TagField::Name, text)
+    }
+
+    fn hex(text: &str) -> Vec<TagFormEvent> {
+        typed_in(TagField::Hex, text)
     }
 
     fn confirm(form: &mut TagFormPresenter) -> Vec<RouterCall> {
-        send(form, vec![TagFormPresenter::confirm_event()])
+        send(form, events![TagFormPresenter::confirm_event()])
     }
 
     #[test]
@@ -557,9 +588,9 @@ mod tests {
             form.text_field().map(|field| field.text).as_deref(),
             Some("bali")
         );
-        send(&mut form, vec![TagFormEvent::Focus(TagField::Swatches)]);
+        send(&mut form, events![TagFormEvent::Focus(TagField::Swatches)]);
         assert_eq!(label(&form), None, "the swatches are no text field");
-        send(&mut form, vec![TagFormEvent::Focus(TagField::Hex)]);
+        send(&mut form, events![TagFormEvent::Focus(TagField::Hex)]);
         let field = form.text_field().expect("the hex is focused");
         assert_eq!(field.label, "Colour");
         assert!(field.focused);
@@ -588,25 +619,25 @@ mod tests {
         let mut form = TagFormPresenter::add(shared, DialogKeys::default());
         let error = |form: &TagFormPresenter| form.view_model().name_error;
 
-        send(&mut form, vec![name("Tax Deductible")]);
+        send(&mut form, events![name("Tax Deductible")]);
         assert_eq!(
             error(&form).as_deref(),
             Some("tax-deductible already exists")
         );
         assert!(!form.view_model().frame.can_confirm);
-        send(&mut form, vec![name("- !")]);
+        send(&mut form, events![name("- !")]);
         assert_eq!(
             error(&form).as_deref(),
             Some("A tag name needs a letter or a digit")
         );
         assert!(!form.view_model().frame.can_confirm);
-        send(&mut form, vec![name("bali-2025")]);
+        send(&mut form, events![name("bali-2025")]);
         assert_eq!(
             error(&form).as_deref(),
             Some("Bali 2025 already exists"),
             "an inactive Tag's name stays taken"
         );
-        send(&mut form, vec![name("holiday")]);
+        send(&mut form, events![name("holiday")]);
         assert_eq!(error(&form), None);
         assert!(form.view_model().frame.can_confirm);
     }
@@ -616,14 +647,14 @@ mod tests {
         let (_, shared) = sample();
         let mut form = TagFormPresenter::add(shared, DialogKeys::default());
 
-        send(&mut form, vec![TagFormEvent::Pick(4)]);
+        send(&mut form, events![TagFormEvent::Pick(4)]);
         let view = form.view_model();
         assert_eq!(view.colour.hex.text, "#4A7C9E");
         assert_eq!(view.colour.picked, Some(4));
         assert_eq!(view.colour.preview, Some(swatches()[3].clone()));
-        send(&mut form, vec![TagFormEvent::Pick(0)]);
+        send(&mut form, events![TagFormEvent::Pick(0)]);
         assert_eq!(form.view_model().colour.hex.text, "");
-        send(&mut form, vec![TagFormEvent::Pick(99)]);
+        send(&mut form, events![TagFormEvent::Pick(99)]);
         assert_eq!(form.view_model().colour.picked, Some(0), "no such pick");
     }
 
@@ -637,7 +668,7 @@ mod tests {
             } else {
                 DialogInput::Left
             };
-            send(form, vec![TagFormEvent::Focus(TagField::Swatches)]);
+            send(form, events![TagFormEvent::Focus(TagField::Swatches)]);
             input(form, &[arrow]);
             form.view_model().colour.picked
         };
@@ -647,7 +678,7 @@ mod tests {
             step(&mut form, true);
         }
         assert_eq!(form.view_model().colour.picked, Some(PICKS - 1));
-        send(&mut form, vec![TagFormEvent::Hex("#123456".into())]);
+        send(&mut form, events![hex("#123456")]);
         assert_eq!(form.view_model().colour.picked, None);
         assert_eq!(step(&mut form, true), Some(0));
     }
@@ -723,7 +754,7 @@ mod tests {
         let (_, shared) = sample();
         let mut form =
             TagFormPresenter::edit(shared, SHARED, DialogKeys::default()).expect("a sample Tag");
-        send(&mut form, vec![TagFormEvent::Focus(TagField::Active)]);
+        send(&mut form, events![TagFormEvent::Focus(TagField::Active)]);
 
         type_text(&mut form, "x");
         assert!(form.view_model().active.is_some_and(|a| a.checked));
@@ -761,21 +792,21 @@ mod tests {
     fn a_typed_hex_is_any_colour_and_an_unfinished_one_blocks_confirming() {
         let (_, shared) = sample();
         let mut form = TagFormPresenter::add(shared, DialogKeys::default());
-        send(&mut form, vec![name("camping")]);
+        send(&mut form, events![name("camping")]);
 
-        send(&mut form, vec![TagFormEvent::Hex("#12".into())]);
+        send(&mut form, events![hex("#12")]);
         let view = form.view_model();
         assert_eq!(
             view.colour.error.as_deref(),
             Some("A colour is # and six hex digits, e.g. #4A7C9E")
         );
         assert!(!view.frame.can_confirm);
-        send(&mut form, vec![TagFormEvent::Hex("#123456".into())]);
+        send(&mut form, events![hex("#123456")]);
         let view = form.view_model();
         assert_eq!(view.colour.error, None);
         assert!(view.colour.preview.is_some());
         assert!(view.frame.can_confirm);
-        send(&mut form, vec![TagFormEvent::Hex("#1234567890".into())]);
+        send(&mut form, events![hex("#1234567890")]);
         assert_eq!(
             form.view_model().colour.hex.text,
             "#123456",
@@ -792,7 +823,7 @@ mod tests {
         let walk = |form: &mut TagFormPresenter, event: TagFormEvent, times| {
             let mut seen = Vec::new();
             for _ in 0..times {
-                send(form, vec![event.clone()]);
+                send(form, events![event.clone()]);
                 seen.push(form.view_model().focused);
             }
             seen
@@ -824,13 +855,13 @@ mod tests {
             ),
             [TagField::Active]
         );
-        send(&mut add, vec![TagFormEvent::Focus(TagField::Active)]);
+        send(&mut add, events![TagFormEvent::Focus(TagField::Active)]);
         assert_eq!(
             add.view_model().focused,
             TagField::Swatches,
             "Add has no Active"
         );
-        send(&mut add, vec![TagFormEvent::ToggleActive]);
+        send(&mut add, events![TagFormEvent::ToggleActive]);
         assert_eq!(add.view_model().active, None);
     }
 
@@ -864,9 +895,9 @@ mod tests {
         );
         assert!(view.callout.starts_with("Used by 9 transactions."));
         assert!(view.frame.can_confirm);
-        send(&mut form, vec![name("Shared")]);
+        send(&mut form, events![name("Shared")]);
         assert_eq!(form.view_model().name_error, None);
-        send(&mut form, vec![name("gift!")]);
+        send(&mut form, events![name("gift!")]);
         assert_eq!(
             form.view_model().name_error.as_deref(),
             Some("gift already exists")
@@ -880,7 +911,7 @@ mod tests {
         let mut form = TagFormPresenter::add(shared, DialogKeys::default());
         send(
             &mut form,
-            vec![
+            events![
                 name("  holiday "),
                 TagFormEvent::Pick(2),
                 TagFormEvent::Cancel,
@@ -919,10 +950,7 @@ mod tests {
         let mut form = TagFormPresenter::add(shared, DialogKeys::default());
 
         assert_eq!(confirm(&mut form), []);
-        send(
-            &mut form,
-            vec![name("holiday"), TagFormEvent::Hex("#12".into())],
-        );
+        send(&mut form, events![name("holiday"), hex("#12")]);
         assert_eq!(confirm(&mut form), []);
         assert_eq!(ports.borrow().tags, before);
     }
@@ -934,7 +962,7 @@ mod tests {
             TagFormPresenter::edit(shared, SHARED, DialogKeys::default()).expect("a sample Tag");
         send(
             &mut form,
-            vec![
+            events![
                 name("Shared costs"),
                 TagFormEvent::Pick(0),
                 TagFormEvent::ToggleActive,
@@ -973,7 +1001,7 @@ mod tests {
                 .is_some_and(|active| active.checked)
         );
 
-        send(&mut form, vec![TagFormEvent::ToggleActive]);
+        send(&mut form, events![TagFormEvent::ToggleActive]);
         confirm(&mut form);
 
         assert!(
@@ -998,7 +1026,7 @@ mod tests {
             Some("This tag has since been removed.")
         );
         assert_eq!(
-            send(&mut form, vec![TagFormEvent::Cancel]),
+            send(&mut form, events![TagFormEvent::Cancel]),
             [RouterCall::CloseDialog(None)]
         );
     }

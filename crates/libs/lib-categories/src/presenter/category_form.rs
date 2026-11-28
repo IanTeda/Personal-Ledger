@@ -57,10 +57,6 @@ impl CategoryField {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CategoryFormEvent {
-    /// A text field's whole new text, as its View's input holds it.
-    Name(String),
-    /// The Monthly budget's new text: only its digits and `.` are kept.
-    Budget(String),
     /// The parent picked, closing its list. One that is not offered is ignored.
     Parent(Option<CategoryId>),
     /// A click on the type's segmented control, closing the parent's list.
@@ -293,8 +289,6 @@ impl Presenter for CategoryFormPresenter {
         match event {
             CategoryFormEvent::Input(input) => self.input(input, router),
             CategoryFormEvent::Confirm => self.save(router),
-            CategoryFormEvent::Name(text) => self.set_name(text),
-            CategoryFormEvent::Budget(text) => self.set_budget(&text),
             CategoryFormEvent::Parent(id) => {
                 self.parent_list.close();
                 self.pick_parent(id);
@@ -442,21 +436,6 @@ impl CategoryFormPresenter {
                 }
             }
             _ => {}
-        }
-    }
-
-    fn set_name(&mut self, text: String) {
-        if self.fixed() {
-            return;
-        }
-        self.name.set_text(text);
-        self.refusal = None;
-    }
-
-    /// Puts the text through the amount rule, while the Monthly budget can be typed into.
-    fn set_budget(&mut self, text: &str) {
-        if self.lock.is_none() {
-            self.budget.replace_text(text);
         }
     }
 
@@ -788,6 +767,31 @@ mod tests {
 
     use super::super::test_support::sample;
     use super::*;
+
+    /// One event or several, so a typed field and plain events share one list.
+    trait Steps {
+        fn steps(self) -> Vec<CategoryFormEvent>;
+    }
+
+    impl Steps for CategoryFormEvent {
+        fn steps(self) -> Vec<CategoryFormEvent> {
+            vec![self]
+        }
+    }
+
+    impl Steps for Vec<CategoryFormEvent> {
+        fn steps(self) -> Vec<CategoryFormEvent> {
+            self
+        }
+    }
+
+    macro_rules! events {
+        ($($step:expr),* $(,)?) => {{
+            let mut all = Vec::new();
+            $(all.extend(Steps::steps($step));)*
+            all
+        }};
+    }
     use crate::CategoryRepository as _;
     use crate::Error;
     use crate::fake::{InMemoryCategoryBudget, RecordingRouter, RouterCall};
@@ -821,7 +825,7 @@ mod tests {
     }
 
     fn confirm(form: &mut CategoryFormPresenter) -> Vec<RouterCall> {
-        send(form, vec![CategoryFormEvent::Confirm])
+        send(form, events![CategoryFormEvent::Confirm])
     }
 
     fn press(form: &mut CategoryFormPresenter, inputs: &[DialogInput]) -> Vec<RouterCall> {
@@ -840,8 +844,25 @@ mod tests {
             .collect()
     }
 
-    fn name(text: &str) -> CategoryFormEvent {
-        CategoryFormEvent::Name(text.to_string())
+    /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
+    fn typed_in(field: CategoryField, text: &str) -> Vec<CategoryFormEvent> {
+        let cleared = text.is_empty().then_some(TextEdit::Backspace);
+        std::iter::once(CategoryFormEvent::Focus(field))
+            .chain(
+                std::iter::once(TextEdit::SelectAll)
+                    .chain(cleared)
+                    .chain(lib_viper::typed(text))
+                    .map(|edit| CategoryFormEvent::Input(DialogInput::Text(edit))),
+            )
+            .collect()
+    }
+
+    fn name(text: &str) -> Vec<CategoryFormEvent> {
+        typed_in(CategoryField::Name, text)
+    }
+
+    fn budget_text(text: &str) -> Vec<CategoryFormEvent> {
+        typed_in(CategoryField::Budget, text)
     }
 
     fn labels(view: &SelectView<Option<CategoryId>>) -> Vec<String> {
@@ -859,7 +880,7 @@ mod tests {
             CategoryFormPresenter::add(shared, budget.clone(), Some(FOOD), DialogKeys::default());
         assert!(!form.view_model().frame.can_confirm);
 
-        send(&mut form, vec![name("groceries")]);
+        send(&mut form, events![name("groceries")]);
         let view = form.view_model();
         assert!(!view.frame.can_confirm);
         assert_eq!(
@@ -868,7 +889,7 @@ mod tests {
         );
         assert_eq!(confirm(&mut form), []);
 
-        send(&mut form, vec![name("Takeaway")]);
+        send(&mut form, events![name("Takeaway")]);
         let calls = confirm(&mut form);
 
         let added = categories
@@ -913,7 +934,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![
+            events![
                 CategoryFormEvent::Parent(Some(SALARY)),
                 CategoryFormEvent::Type(CategoryTypes::Expense),
             ],
@@ -941,10 +962,10 @@ mod tests {
             &[DialogInput::PreviousField, DialogInput::PreviousField],
         );
         assert_eq!(form.view_model().focused, CategoryField::Budget);
-        send(&mut form, vec![CategoryFormEvent::Budget("1a2.5".into())]);
+        send(&mut form, events![budget_text("1a2.5")]);
         assert_eq!(form.view_model().budget.field.text, "12.5");
         assert_eq!(
-            send(&mut form, vec![CategoryFormEvent::Cancel]),
+            send(&mut form, events![CategoryFormEvent::Cancel]),
             [RouterCall::CloseDialog(None)]
         );
     }
@@ -972,7 +993,7 @@ mod tests {
         );
         assert_eq!(form.view_model().budget.field.text, "1.23");
 
-        send(&mut form, vec![CategoryFormEvent::Budget("1.2.3x".into())]);
+        send(&mut form, events![budget_text("1.2.3x")]);
         assert_eq!(form.view_model().budget.field.text, "1.23");
     }
 
@@ -1123,14 +1144,14 @@ mod tests {
         let mut form =
             CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
 
-        send(&mut form, vec![CategoryFormEvent::ToggleParents]);
+        send(&mut form, events![CategoryFormEvent::ToggleParents]);
         assert!(form.view_model().parent_list.is_open());
         assert_eq!(form.view_model().focused, CategoryField::Parent);
-        send(&mut form, vec![CategoryFormEvent::CloseParents]);
+        send(&mut form, events![CategoryFormEvent::CloseParents]);
         assert!(!form.view_model().parent_list.is_open());
         send(
             &mut form,
-            vec![
+            events![
                 CategoryFormEvent::ToggleParents,
                 CategoryFormEvent::Focus(CategoryField::Name),
             ],
@@ -1138,7 +1159,7 @@ mod tests {
         assert!(!form.view_model().parent_list.is_open());
         send(
             &mut form,
-            vec![
+            events![
                 CategoryFormEvent::ToggleParents,
                 CategoryFormEvent::Parent(Some(FOOD)),
             ],
@@ -1241,7 +1262,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![CategoryFormEvent::Type(CategoryTypes::Income)],
+            events![CategoryFormEvent::Type(CategoryTypes::Income)],
         );
         assert_eq!(
             categories
@@ -1278,7 +1299,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![CategoryFormEvent::Type(CategoryTypes::Income)],
+            events![CategoryFormEvent::Type(CategoryTypes::Income)],
         );
 
         assert_eq!(
@@ -1306,7 +1327,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![CategoryFormEvent::Type(CategoryTypes::Income)],
+            events![CategoryFormEvent::Type(CategoryTypes::Income)],
         );
         let said = "Food can't become Income: 2 Budgets and 1 Bill Plan use its Categories.";
         assert_eq!(form.view_model().notice, said);
@@ -1321,7 +1342,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![CategoryFormEvent::Type(CategoryTypes::Expense)],
+            events![CategoryFormEvent::Type(CategoryTypes::Expense)],
         );
         assert!(!form.view_model().notice.contains("can't become"));
     }
@@ -1336,7 +1357,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![CategoryFormEvent::Type(CategoryTypes::Income)],
+            events![CategoryFormEvent::Type(CategoryTypes::Income)],
         );
 
         assert!(!form.view_model().notice.contains("can't become"));
@@ -1353,7 +1374,7 @@ mod tests {
         )
         .expect("seeded");
 
-        send(&mut form, vec![CategoryFormEvent::Parent(None)]);
+        send(&mut form, events![CategoryFormEvent::Parent(None)]);
         assert!(form.view_model().type_locked, "it opened under Food");
     }
 
@@ -1409,10 +1430,7 @@ mod tests {
             Some("\u{2014} \u{b7} Personal spending is archived, so its amounts are read-only")
         );
 
-        send(
-            &mut form,
-            vec![name("Pets"), CategoryFormEvent::Budget("40".into())],
-        );
+        send(&mut form, events![name("Pets"), budget_text("40")]);
         assert_eq!(form.view_model().budget.field.text, "");
         let calls = confirm(&mut form);
         assert!(matches!(
@@ -1431,10 +1449,10 @@ mod tests {
 
         send(
             &mut form,
-            vec![
+            events![
                 name("Bonus"),
                 CategoryFormEvent::Type(CategoryTypes::Income),
-                CategoryFormEvent::Budget("40".into()),
+                budget_text("40"),
             ],
         );
         assert_eq!(confirm(&mut form), []);
@@ -1461,7 +1479,7 @@ mod tests {
             CategoryFormPresenter::edit(shared, budget.clone(), GROCERIES, DialogKeys::default())
                 .expect("seeded");
 
-        send(&mut form, vec![CategoryFormEvent::Budget(String::new())]);
+        send(&mut form, events![budget_text("")]);
         confirm(&mut form);
 
         assert!(budget.borrow_mut().amounts.is_empty());
@@ -1483,7 +1501,10 @@ mod tests {
             "Picking a parent will lock the type control to the parent's type."
         );
 
-        send(&mut form, vec![CategoryFormEvent::Parent(Some(TRANSPORT))]);
+        send(
+            &mut form,
+            events![CategoryFormEvent::Parent(Some(TRANSPORT))],
+        );
         let notice = form.view_model().notice;
         assert!(
             notice.starts_with("Transport' budget stops from Nov in 2 budgets"),
@@ -1491,10 +1512,13 @@ mod tests {
         );
 
         // Food already has children, so it is a parent that only rolls up.
-        send(&mut form, vec![CategoryFormEvent::Parent(Some(FOOD))]);
+        send(&mut form, events![CategoryFormEvent::Parent(Some(FOOD))]);
         assert!(!form.view_model().notice.contains("stops from"));
 
-        send(&mut form, vec![CategoryFormEvent::Parent(Some(UTILITIES))]);
+        send(
+            &mut form,
+            events![CategoryFormEvent::Parent(Some(UTILITIES))],
+        );
         assert!(
             !form.view_model().notice.contains("stops from"),
             "unbudgeted"
@@ -1510,7 +1534,10 @@ mod tests {
             CategoryFormPresenter::edit(shared, budget.clone(), GROCERIES, DialogKeys::default())
                 .expect("seeded");
 
-        send(&mut form, vec![CategoryFormEvent::Parent(Some(TRANSPORT))]);
+        send(
+            &mut form,
+            events![CategoryFormEvent::Parent(Some(TRANSPORT))],
+        );
 
         assert!(
             form.view_model()
@@ -1538,7 +1565,7 @@ mod tests {
             Some(TRANSPORT),
             DialogKeys::default(),
         );
-        send(&mut form, vec![CategoryFormEvent::Name("Fuel".into())]);
+        send(&mut form, events![name("Fuel")]);
 
         assert_eq!(
             form.view_model().notice,
@@ -1601,7 +1628,10 @@ mod tests {
             CategoryFormPresenter::edit(shared, budget.clone(), GROCERIES, DialogKeys::default())
                 .expect("seeded");
 
-        send(&mut form, vec![CategoryFormEvent::Parent(Some(TRANSPORT))]);
+        send(
+            &mut form,
+            events![CategoryFormEvent::Parent(Some(TRANSPORT))],
+        );
 
         assert_eq!(
             form.view_model().notice,
@@ -1659,7 +1689,7 @@ mod tests {
         let mut form =
             CategoryFormPresenter::add(shared.clone(), budget, None, DialogKeys::default());
         let label = |form: &CategoryFormPresenter| form.text_field().map(|field| field.label);
-        send(&mut form, vec![name("Pets")]);
+        send(&mut form, events![name("Pets")]);
         assert_eq!(label(&form).as_deref(), Some("Name"));
         assert_eq!(
             form.text_field().map(|field| field.text).as_deref(),
@@ -1667,12 +1697,12 @@ mod tests {
         );
         send(
             &mut form,
-            vec![CategoryFormEvent::Focus(CategoryField::Parent)],
+            events![CategoryFormEvent::Focus(CategoryField::Parent)],
         );
         assert_eq!(label(&form), None, "the parent is a select");
         send(
             &mut form,
-            vec![CategoryFormEvent::Focus(CategoryField::Budget)],
+            events![CategoryFormEvent::Focus(CategoryField::Budget)],
         );
         let field = form.text_field().expect("the budget is focused");
         assert_eq!(field.label, "Monthly budget");
@@ -1685,7 +1715,7 @@ mod tests {
         let mut locked = CategoryFormPresenter::add(shared, archived, None, DialogKeys::default());
         send(
             &mut locked,
-            vec![CategoryFormEvent::Focus(CategoryField::Budget)],
+            events![CategoryFormEvent::Focus(CategoryField::Budget)],
         );
         assert_eq!(label(&locked), None, "an archived budget is read-only");
 
@@ -1723,7 +1753,7 @@ mod tests {
         // Nothing the user does changes the fixed fields.
         send(
             &mut form,
-            vec![
+            events![
                 name("Misc"),
                 CategoryFormEvent::Parent(Some(FOOD)),
                 CategoryFormEvent::Type(CategoryTypes::Income),
@@ -1738,7 +1768,7 @@ mod tests {
         assert!(!view.parent_list.is_open());
 
         // The Monthly budget saves, and the Category stays as it was.
-        send(&mut form, vec![CategoryFormEvent::Budget("25".into())]);
+        send(&mut form, events![budget_text("25")]);
         let calls = confirm(&mut form);
         assert_eq!(calls.len(), 2, "changed, then closed: {calls:?}");
         assert_eq!(
@@ -1759,7 +1789,10 @@ mod tests {
         let mut form =
             CategoryFormPresenter::edit(shared, budget.clone(), FOOD, DialogKeys::default())
                 .expect("seeded");
-        send(&mut form, vec![CategoryFormEvent::Parent(Some(TRANSPORT))]);
+        send(
+            &mut form,
+            events![CategoryFormEvent::Parent(Some(TRANSPORT))],
+        );
 
         let calls = confirm(&mut form);
 

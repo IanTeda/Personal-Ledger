@@ -101,15 +101,9 @@ pub enum CreateLedgerEvent {
     /// `submit` confirm a valid stage (`select` opens and commits a select's list on that field),
     /// and typing edits the focused text field.
     Input(DialogInput),
-    /// A text field's whole new text.
-    Code(String),
-    Name(String),
-    Precision(String),
     /// A click on one of the Precision field's arrows: focuses it, closing an open list, and steps
     /// it a place.
     StepPrecision(PrecisionStep),
-    LedgerName(String),
-    Owner(String),
     /// A Type picked, closing its list.
     Kind(UnitKind),
     /// A click on the Type select: focuses it and opens or closes its list.
@@ -425,19 +419,11 @@ impl Presenter for CreateLedgerPresenter {
     fn handle(&mut self, event: CreateLedgerEvent, router: &mut Self::Router<'_>) {
         match event {
             CreateLedgerEvent::Input(input) => self.input(input, router),
-            CreateLedgerEvent::Code(text) => self.code.set_text(text.to_uppercase()),
-            CreateLedgerEvent::Name(text) => self.name.set_text(text),
-            CreateLedgerEvent::Precision(text) => {
-                self.precision.set_text(text);
-                self.precision_typed = true;
-            }
             CreateLedgerEvent::StepPrecision(step) => {
                 self.list.close();
                 self.focused = LedgerField::Precision;
                 self.step_precision(step);
             }
-            CreateLedgerEvent::LedgerName(text) => self.ledger_name.set_text(text),
-            CreateLedgerEvent::Owner(text) => self.owner.set_text(text),
             CreateLedgerEvent::Kind(kind) => {
                 self.list.close();
                 self.pick_kind(kind);
@@ -639,6 +625,31 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    /// One event or several, so a typed field and plain events share one list.
+    trait Steps {
+        fn steps(self) -> Vec<CreateLedgerEvent>;
+    }
+
+    impl Steps for CreateLedgerEvent {
+        fn steps(self) -> Vec<CreateLedgerEvent> {
+            vec![self]
+        }
+    }
+
+    impl Steps for Vec<CreateLedgerEvent> {
+        fn steps(self) -> Vec<CreateLedgerEvent> {
+            self
+        }
+    }
+
+    macro_rules! events {
+        ($($step:expr),* $(,)?) => {{
+            let mut all = Vec::new();
+            $(all.extend(Steps::steps($step));)*
+            all
+        }};
+    }
     use crate::fake::InMemoryLedgerCreation;
     use lib_viper::text_field::TextEdit;
 
@@ -692,6 +703,19 @@ mod tests {
             }
         }
 
+        /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
+        fn type_in(field: LedgerField, text: &str) -> Vec<CreateLedgerEvent> {
+            let cleared = text.is_empty().then_some(TextEdit::Backspace);
+            std::iter::once(CreateLedgerEvent::Focus(field))
+                .chain(
+                    std::iter::once(TextEdit::SelectAll)
+                        .chain(cleared)
+                        .chain(lib_viper::typed(text))
+                        .map(|edit| CreateLedgerEvent::Input(DialogInput::Text(edit))),
+                )
+                .collect()
+        }
+
         fn press(&mut self, inputs: impl IntoIterator<Item = DialogInput>) {
             self.send(inputs.into_iter().map(CreateLedgerEvent::Input));
         }
@@ -729,9 +753,9 @@ mod tests {
             .expect("the code opens focused");
         assert_eq!((field.label.as_str(), field.text.as_str()), ("Code", "AUD"));
         assert!(field.focused);
-        dialog.send([CreateLedgerEvent::Focus(LedgerField::Type)]);
+        dialog.send(events![CreateLedgerEvent::Focus(LedgerField::Type)]);
         assert_eq!(label(&dialog), None, "the Type is a select");
-        dialog.send([CreateLedgerEvent::Focus(LedgerField::Precision)]);
+        dialog.send(events![CreateLedgerEvent::Focus(LedgerField::Precision)]);
         assert_eq!(
             dialog
                 .presenter
@@ -742,14 +766,16 @@ mod tests {
             "the precision"
         );
 
-        dialog.send([
+        dialog.send(events![
             CreateLedgerEvent::Step(LedgerStage::Ledger),
             CreateLedgerEvent::Focus(LedgerField::LedgerName),
         ]);
         assert_eq!(label(&dialog).as_deref(), Some("Ledger name"));
-        dialog.send([CreateLedgerEvent::Focus(LedgerField::Owner)]);
+        dialog.send(events![CreateLedgerEvent::Focus(LedgerField::Owner)]);
         assert_eq!(label(&dialog).as_deref(), Some("Owner"));
-        dialog.send([CreateLedgerEvent::Focus(LedgerField::FinancialYearStart)]);
+        dialog.send(events![CreateLedgerEvent::Focus(
+            LedgerField::FinancialYearStart
+        )]);
         assert_eq!(label(&dialog), None);
     }
 
@@ -769,12 +795,12 @@ mod tests {
     fn create_is_off_while_a_field_is_invalid_and_confirming_writes_nothing() {
         let mut dialog = Dialog::new(Currency::Aud);
         for (event, label) in [
-            (CreateLedgerEvent::Code("  ".into()), "code"),
-            (CreateLedgerEvent::Name(String::new()), "name"),
-            (CreateLedgerEvent::Precision("19".into()), "precision"),
+            (Dialog::type_in(LedgerField::Code, "  "), "code"),
+            (Dialog::type_in(LedgerField::Name, ""), "name"),
+            (Dialog::type_in(LedgerField::Precision, "19"), "precision"),
         ] {
             let mut dialog_one = Dialog::new(Currency::Aud);
-            dialog_one.send([event, CreateLedgerEvent::Confirm]);
+            dialog_one.send(events![event, CreateLedgerEvent::Confirm]);
             let view = dialog_one.presenter.view_model();
             assert!(!view.frame.can_confirm, "{label}");
             assert_eq!(
@@ -785,7 +811,7 @@ mod tests {
             assert_eq!(dialog_one.port.borrow().calls, 0, "{label}");
             assert!(dialog_one.router.closed.is_empty(), "{label}");
         }
-        dialog.send([CreateLedgerEvent::Precision("x".into())]);
+        dialog.send(events![Dialog::type_in(LedgerField::Precision, "")]);
         dialog.press([DialogInput::Submit, DialogInput::Submit]);
         assert_eq!(dialog.port.borrow().calls, 0);
         assert_eq!(dialog.presenter.view_model().stage, LedgerStage::BaseUnit);
@@ -794,7 +820,7 @@ mod tests {
     #[test]
     fn esc_writes_nothing() {
         let mut dialog = Dialog::new(Currency::Usd);
-        dialog.send([CreateLedgerEvent::Cancel]);
+        dialog.send(events![CreateLedgerEvent::Cancel]);
 
         assert_eq!(dialog.router.closed, [None]);
         assert_eq!(dialog.port.borrow().calls, 0);
@@ -803,9 +829,9 @@ mod tests {
     #[test]
     fn create_calls_the_port_once_with_the_edited_base_unit_and_closes_with_it() {
         let mut dialog = Dialog::new(Currency::Aud);
-        dialog.send([
-            CreateLedgerEvent::Code("BTC".into()),
-            CreateLedgerEvent::Name("Bitcoin".into()),
+        dialog.send(events![
+            Dialog::type_in(LedgerField::Code, "BTC"),
+            Dialog::type_in(LedgerField::Name, "Bitcoin"),
             CreateLedgerEvent::Kind(UnitKind::Crypto),
         ]);
         assert_eq!(dialog.presenter.view_model().precision.text, "8");
@@ -874,8 +900,8 @@ mod tests {
     #[test]
     fn a_typed_precision_stops_following_the_type() {
         let mut dialog = Dialog::new(Currency::Aud);
-        dialog.send([
-            CreateLedgerEvent::Precision("4".into()),
+        dialog.send(events![
+            Dialog::type_in(LedgerField::Precision, "4"),
             CreateLedgerEvent::Kind(UnitKind::Crypto),
         ]);
         assert_eq!(dialog.presenter.view_model().precision.text, "4");
@@ -898,7 +924,7 @@ mod tests {
             "down takes one"
         );
 
-        dialog.send([CreateLedgerEvent::Kind(UnitKind::Crypto)]);
+        dialog.send(events![CreateLedgerEvent::Kind(UnitKind::Crypto)]);
         assert_eq!(
             dialog.presenter.view_model().precision.text,
             "3",
@@ -906,7 +932,9 @@ mod tests {
         );
 
         let mut dialog = Dialog::new(Currency::Aud);
-        dialog.send([CreateLedgerEvent::StepPrecision(PrecisionStep::Down)]);
+        dialog.send(events![CreateLedgerEvent::StepPrecision(
+            PrecisionStep::Down
+        )]);
         let view = dialog.presenter.view_model();
         assert!(view.precision.focused, "an arrow focuses the field");
         assert_eq!(view.precision.text, "1");
@@ -1015,9 +1043,9 @@ mod tests {
             ),
         ] {
             let mut dialog = on_ledger();
-            dialog.send([CreateLedgerEvent::LedgerName(text.into())]);
+            dialog.send(events![Dialog::type_in(LedgerField::LedgerName, text)]);
             dialog.press([DialogInput::Submit]);
-            dialog.send([CreateLedgerEvent::Confirm]);
+            dialog.send(events![CreateLedgerEvent::Confirm]);
 
             let view = dialog.presenter.view_model();
             assert!(!view.frame.can_confirm, "{error}");
@@ -1033,7 +1061,10 @@ mod tests {
             assert!(dialog.router.closed.is_empty());
         }
         let mut dialog = on_ledger();
-        dialog.send([CreateLedgerEvent::LedgerName("x".repeat(60))]);
+        dialog.send(events![Dialog::type_in(
+            LedgerField::LedgerName,
+            &"x".repeat(60)
+        )]);
         assert!(dialog.presenter.view_model().frame.can_confirm, "60 fits");
     }
 
@@ -1051,7 +1082,7 @@ mod tests {
                 .chars()
                 .map(|c| DialogInput::Text(TextEdit::Insert(c))),
         );
-        dialog.send([CreateLedgerEvent::Month(FinancialYearStart::JULY)]);
+        dialog.send(events![CreateLedgerEvent::Month(FinancialYearStart::JULY)]);
 
         dialog.press([DialogInput::Submit]);
 
@@ -1068,14 +1099,14 @@ mod tests {
     #[test]
     fn back_keeps_everything_typed_both_ways() {
         let mut dialog = Dialog::new(Currency::Aud);
-        dialog.send([CreateLedgerEvent::Code("BTC".into())]);
+        dialog.send(events![Dialog::type_in(LedgerField::Code, "BTC")]);
         dialog.press([DialogInput::Submit]);
-        dialog.send([
-            CreateLedgerEvent::LedgerName("Household".into()),
-            CreateLedgerEvent::Owner("Ian".into()),
+        dialog.send(events![
+            Dialog::type_in(LedgerField::LedgerName, "Household"),
+            Dialog::type_in(LedgerField::Owner, "Ian"),
         ]);
 
-        dialog.send([CreateLedgerEvent::Back]);
+        dialog.send(events![CreateLedgerEvent::Back]);
         let view = dialog.presenter.view_model();
         assert_eq!(view.stage, LedgerStage::BaseUnit);
         assert!(view.code.focused, "its first field");
@@ -1094,11 +1125,11 @@ mod tests {
     #[test]
     fn back_on_the_base_unit_cancels_and_the_cancel_event_always_does() {
         let mut dialog = Dialog::new(Currency::Aud);
-        dialog.send([CreateLedgerPresenter::back_event()]);
+        dialog.send(events![CreateLedgerPresenter::back_event()]);
         assert_eq!(dialog.router.closed, [None]);
 
         let mut dialog = on_ledger();
-        dialog.send([CreateLedgerPresenter::cancel_event()]);
+        dialog.send(events![CreateLedgerPresenter::cancel_event()]);
         assert_eq!(dialog.router.closed, [None], "Cancel on Ledger cancels");
         assert_eq!(dialog.port.borrow().calls, 0);
     }
@@ -1137,7 +1168,7 @@ mod tests {
             dialog.presenter.close_open_select(),
             "back closes the list first"
         );
-        dialog.send([CreateLedgerEvent::ToggleMonth]);
+        dialog.send(events![CreateLedgerEvent::ToggleMonth]);
         dialog.press([DialogInput::SelectNext, DialogInput::Select]);
 
         let view = dialog.presenter.view_model();
@@ -1149,27 +1180,27 @@ mod tests {
     #[test]
     fn a_step_click_goes_back_or_on_only_when_next_would() {
         let mut dialog = Dialog::new(Currency::Aud);
-        dialog.send([
-            CreateLedgerEvent::Code(String::new()),
+        dialog.send(events![
+            Dialog::type_in(LedgerField::Code, ""),
             CreateLedgerEvent::Step(LedgerStage::Ledger),
         ]);
         assert_eq!(dialog.presenter.view_model().stage, LedgerStage::BaseUnit);
 
-        dialog.send([
-            CreateLedgerEvent::Code("AUD".into()),
+        dialog.send(events![
+            Dialog::type_in(LedgerField::Code, "AUD"),
             CreateLedgerEvent::Step(LedgerStage::Ledger),
         ]);
         assert_eq!(dialog.presenter.view_model().stage, LedgerStage::Ledger);
-        dialog.send([CreateLedgerEvent::Step(LedgerStage::Ledger)]);
+        dialog.send(events![CreateLedgerEvent::Step(LedgerStage::Ledger)]);
         assert_eq!(
             dialog.port.borrow().calls,
             0,
             "the current step creates nothing"
         );
 
-        dialog.send([CreateLedgerEvent::Step(LedgerStage::BaseUnit)]);
+        dialog.send(events![CreateLedgerEvent::Step(LedgerStage::BaseUnit)]);
         assert_eq!(dialog.presenter.view_model().stage, LedgerStage::BaseUnit);
-        dialog.send([CreateLedgerEvent::Step(LedgerStage::BaseUnit)]);
+        dialog.send(events![CreateLedgerEvent::Step(LedgerStage::BaseUnit)]);
         assert!(
             dialog.router.closed.is_empty(),
             "the current step cancels nothing"

@@ -67,11 +67,6 @@ pub enum AccountFormEvent {
     /// select; the field keys move focus, wrapping, skipping the fields that can't take focus and
     /// committing an open list's highlight.
     Input(DialogInput),
-    /// A text field's whole new text, as its View's input holds it.
-    Name(String),
-    /// Ignored unless the text could be part of a decimal amount.
-    OpeningBalance(String),
-    AccountNumber(String),
     /// A select's chosen option, closing its list. Ignored when it isn't one of the options.
     Institution(InstitutionId),
     Type(AccountType),
@@ -305,9 +300,6 @@ impl Presenter for AccountFormPresenter {
         self.error = None;
         match event {
             AccountFormEvent::Input(input) => self.input(input, router),
-            AccountFormEvent::Name(text) => self.name.set_text(text),
-            AccountFormEvent::OpeningBalance(text) => self.set_balance(&text),
-            AccountFormEvent::AccountNumber(text) => self.account_number.set_text(text),
             AccountFormEvent::Institution(id) => {
                 self.list.close();
                 self.pick_institution(id);
@@ -488,13 +480,6 @@ impl AccountFormPresenter {
             }
             AccountField::AccountNumber => self.account_number.edit(edit),
             AccountField::Institution | AccountField::Type | AccountField::Unit => {}
-        }
-    }
-
-    /// The whole balance, through the field's rule as a paste over all of it would be.
-    fn set_balance(&mut self, text: &str) {
-        if self.editing.is_none() {
-            self.opening_balance.replace_text(text);
         }
     }
 
@@ -766,6 +751,31 @@ fn refusal_text(error: Error) -> String {
 mod tests {
     use super::super::test_support::sample;
     use super::*;
+
+    /// One event or several, so a typed field and plain events share one list.
+    trait Steps {
+        fn steps(self) -> Vec<AccountFormEvent>;
+    }
+
+    impl Steps for AccountFormEvent {
+        fn steps(self) -> Vec<AccountFormEvent> {
+            vec![self]
+        }
+    }
+
+    impl Steps for Vec<AccountFormEvent> {
+        fn steps(self) -> Vec<AccountFormEvent> {
+            self
+        }
+    }
+
+    macro_rules! events {
+        ($($step:expr),* $(,)?) => {{
+            let mut all = Vec::new();
+            $(all.extend(Steps::steps($step));)*
+            all
+        }};
+    }
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::{AccountRepository as _, AccountUse};
 
@@ -798,12 +808,23 @@ mod tests {
             .collect()
     }
 
-    fn name(text: &str) -> AccountFormEvent {
-        AccountFormEvent::Name(text.to_string())
+    /// `text` typed over the whole of `field`, as a person clicks it, selects all and types.
+    fn typed_in(field: AccountField, text: &str) -> Vec<AccountFormEvent> {
+        std::iter::once(AccountFormEvent::Focus(field))
+            .chain(
+                std::iter::once(TextEdit::SelectAll)
+                    .chain(lib_viper::typed(text))
+                    .map(|edit| AccountFormEvent::Input(DialogInput::Text(edit))),
+            )
+            .collect()
     }
 
-    fn balance(text: &str) -> AccountFormEvent {
-        AccountFormEvent::OpeningBalance(text.to_string())
+    fn name(text: &str) -> Vec<AccountFormEvent> {
+        typed_in(AccountField::Name, text)
+    }
+
+    fn balance(text: &str) -> Vec<AccountFormEvent> {
+        typed_in(AccountField::OpeningBalance, text)
     }
 
     fn add(shared: SharedPorts) -> AccountFormPresenter {
@@ -815,13 +836,16 @@ mod tests {
         let (_, shared) = sample();
         let mut form = add(shared);
         let label = |form: &AccountFormPresenter| form.text_field().map(|field| field.label);
-        send(&mut form, vec![name("Wallet")]);
+        send(&mut form, events![name("Wallet")]);
         assert_eq!(label(&form).as_deref(), Some("Name"));
-        send(&mut form, vec![AccountFormEvent::Focus(AccountField::Type)]);
+        send(
+            &mut form,
+            events![AccountFormEvent::Focus(AccountField::Type)],
+        );
         assert_eq!(label(&form), None, "the Type is a select");
         send(
             &mut form,
-            vec![
+            events![
                 AccountFormEvent::Focus(AccountField::OpeningBalance),
                 balance("-12"),
             ],
@@ -834,7 +858,7 @@ mod tests {
         assert!(field.focused);
         send(
             &mut form,
-            vec![AccountFormEvent::Focus(AccountField::AccountNumber)],
+            events![AccountFormEvent::Focus(AccountField::AccountNumber)],
         );
         assert_eq!(label(&form).as_deref(), Some("Account number"));
     }
@@ -1014,22 +1038,22 @@ mod tests {
 
         send(
             &mut form,
-            vec![AccountFormEvent::ToggleList(AccountField::Unit)],
+            events![AccountFormEvent::ToggleList(AccountField::Unit)],
         );
         assert!(form.view_model().list.is_open());
         assert_eq!(form.view_model().focused, AccountField::Unit);
         send(
             &mut form,
-            vec![AccountFormEvent::ToggleList(AccountField::Type)],
+            events![AccountFormEvent::ToggleList(AccountField::Type)],
         );
         let view = form.view_model();
         assert_eq!(view.focused, AccountField::Type);
         assert!(view.list.is_open(), "the Type's list, the Unit's closed");
-        send(&mut form, vec![AccountFormEvent::CloseList]);
+        send(&mut form, events![AccountFormEvent::CloseList]);
         assert!(!form.view_model().list.is_open());
         send(
             &mut form,
-            vec![
+            events![
                 AccountFormEvent::ToggleList(AccountField::Institution),
                 AccountFormEvent::Focus(AccountField::Name),
             ],
@@ -1091,7 +1115,7 @@ mod tests {
         let mut form = add(shared);
         send(
             &mut form,
-            vec![name("Tin"), AccountFormEvent::Type(AccountType::Cash)],
+            events![name("Tin"), AccountFormEvent::Type(AccountType::Cash)],
         );
         assert_eq!(
             form.view_model().institution.chosen,
@@ -1104,7 +1128,10 @@ mod tests {
             AccountField::Institution,
             "Tab no longer skips it"
         );
-        send(&mut form, vec![AccountFormEvent::Type(AccountType::Loan)]);
+        send(
+            &mut form,
+            events![AccountFormEvent::Type(AccountType::Loan)],
+        );
         assert_eq!(
             form.view_model().institution.chosen,
             Some(InstitutionId::SEED_ANZ)
@@ -1112,7 +1139,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![
+            events![
                 AccountFormEvent::Type(AccountType::Cash),
                 AccountFormEvent::Confirm,
             ],
@@ -1130,7 +1157,7 @@ mod tests {
         let mut form = add(shared);
         send(
             &mut form,
-            vec![
+            events![
                 name("Float"),
                 AccountFormEvent::Institution(InstitutionId::SEED_AMEX),
                 AccountFormEvent::Type(AccountType::Cash),
@@ -1141,7 +1168,7 @@ mod tests {
             Some(InstitutionId::SEED_AMEX)
         );
 
-        send(&mut form, vec![AccountFormEvent::Confirm]);
+        send(&mut form, events![AccountFormEvent::Confirm]);
         let float = ports.borrow().accounts.accounts().last().cloned();
         assert_eq!(
             float.map(|float| (float.institution, float.account_type)),
@@ -1178,7 +1205,7 @@ mod tests {
         let mut form = add(shared);
         send(
             &mut form,
-            vec![AccountFormEvent::Institution(InstitutionId::SEED_AMEX)],
+            events![AccountFormEvent::Institution(InstitutionId::SEED_AMEX)],
         );
 
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_AUD));
@@ -1207,19 +1234,19 @@ mod tests {
 
         send(
             &mut form,
-            vec![AccountFormEvent::Institution(InstitutionId::SEED_VANGUARD)],
+            events![AccountFormEvent::Institution(InstitutionId::SEED_VANGUARD)],
         );
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_VAS));
 
         send(
             &mut form,
-            vec![AccountFormEvent::Institution(InstitutionId::SEED_AMEX)],
+            events![AccountFormEvent::Institution(InstitutionId::SEED_AMEX)],
         );
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_AUD));
 
         send(
             &mut form,
-            vec![
+            events![
                 AccountFormEvent::Unit(UnitId::SEED_AUD),
                 AccountFormEvent::Institution(InstitutionId::SEED_VANGUARD),
             ],
@@ -1233,7 +1260,10 @@ mod tests {
         give_usual_unit(&ports, InstitutionId::SEED_PERSONAL, UnitId::SEED_VAS);
         let mut form = add(shared);
 
-        send(&mut form, vec![AccountFormEvent::Type(AccountType::Cash)]);
+        send(
+            &mut form,
+            events![AccountFormEvent::Type(AccountType::Cash)],
+        );
 
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_VAS));
     }
@@ -1249,7 +1279,7 @@ mod tests {
 
         send(
             &mut form,
-            vec![AccountFormEvent::Institution(InstitutionId::SEED_AMEX)],
+            events![AccountFormEvent::Institution(InstitutionId::SEED_AMEX)],
         );
 
         assert_eq!(form.view_model().unit.chosen, before);
@@ -1267,7 +1297,7 @@ mod tests {
         let mut form = add(shared);
         send(
             &mut form,
-            vec![name("Tin"), AccountFormEvent::Type(AccountType::Cash)],
+            events![name("Tin"), AccountFormEvent::Type(AccountType::Cash)],
         );
 
         let view = form.view_model();
@@ -1275,7 +1305,7 @@ mod tests {
         assert!(!view.frame.can_confirm, "an Institution is required");
         send(
             &mut form,
-            vec![AccountFormEvent::Institution(InstitutionId::SEED_WESTPAC)],
+            events![AccountFormEvent::Institution(InstitutionId::SEED_WESTPAC)],
         );
         assert!(form.view_model().frame.can_confirm);
     }
@@ -1285,20 +1315,20 @@ mod tests {
         let (_, shared) = sample();
         let mut form = add(shared);
         assert!(!form.view_model().frame.can_confirm);
-        send(&mut form, vec![name("   ")]);
+        send(&mut form, events![name("   ")]);
         assert!(
             !form.view_model().frame.can_confirm,
             "a blank name only waits"
         );
-        send(&mut form, vec![name("Savings")]);
+        send(&mut form, events![name("Savings")]);
         assert!(form.view_model().frame.can_confirm);
-        send(&mut form, vec![balance("-")]);
+        send(&mut form, events![balance("-")]);
         assert!(
             !form.view_model().frame.can_confirm,
             "a lone minus isn't an amount"
         );
-        assert_eq!(send(&mut form, vec![AccountFormEvent::Confirm]), []);
-        send(&mut form, vec![balance("-5")]);
+        assert_eq!(send(&mut form, events![AccountFormEvent::Confirm]), []);
+        send(&mut form, events![balance("-5")]);
         assert!(form.view_model().frame.can_confirm);
     }
 
@@ -1311,12 +1341,13 @@ mod tests {
             ("1.2.3", "1.23"),
             ("1-", "1"),
             ("--1", "-1"),
-            ("x", ""),
+            // A refused character leaves the selected text as it was.
+            ("x", "12"),
         ] {
-            send(&mut form, vec![balance("12"), balance(text)]);
+            send(&mut form, events![balance("12"), balance(text)]);
             assert_eq!(form.view_model().opening_balance.text, kept, "{text}");
         }
-        send(&mut form, vec![balance("-12.50")]);
+        send(&mut form, events![balance("-12.50")]);
         assert_eq!(form.view_model().opening_balance.text, "-12.50");
     }
 
@@ -1326,7 +1357,7 @@ mod tests {
         let mut form = add(shared.clone());
         send(
             &mut form,
-            vec![
+            events![
                 name(name_text),
                 AccountFormEvent::Unit(unit),
                 balance(typed),
@@ -1350,10 +1381,10 @@ mod tests {
         let mut form = add(shared);
         let calls = send(
             &mut form,
-            vec![
+            events![
                 name("Rainy Day"),
                 balance("1500"),
-                AccountFormEvent::AccountNumber(" 42 ".into()),
+                typed_in(AccountField::AccountNumber, " 42 "),
                 AccountFormEvent::Confirm,
             ],
         );
@@ -1429,7 +1460,7 @@ mod tests {
         // Tab skips the fixed Unit and Opening balance; focus and typing are refused.
         send(
             &mut form,
-            vec![
+            events![
                 AccountFormEvent::Focus(AccountField::Type),
                 AccountFormEvent::Input(DialogInput::NextField),
             ],
@@ -1437,7 +1468,7 @@ mod tests {
         assert_eq!(form.view_model().focused, AccountField::AccountNumber);
         send(
             &mut form,
-            vec![
+            events![
                 AccountFormEvent::Focus(AccountField::Unit),
                 balance("9"),
                 AccountFormEvent::Unit(UnitId::SEED_BTC),
@@ -1448,7 +1479,10 @@ mod tests {
         assert_eq!(view.opening_balance.text, "");
         assert_eq!(view.unit.chosen, Some(UnitId::SEED_AUD));
 
-        send(&mut form, vec![name("Everyday"), AccountFormEvent::Confirm]);
+        send(
+            &mut form,
+            events![name("Everyday"), AccountFormEvent::Confirm],
+        );
         let saved = ports
             .borrow()
             .accounts
@@ -1516,7 +1550,10 @@ mod tests {
             Some(InstitutionId::SEED_PERSONAL)
         );
 
-        send(&mut form, vec![AccountFormEvent::Type(AccountType::Bank)]);
+        send(
+            &mut form,
+            events![AccountFormEvent::Type(AccountType::Bank)],
+        );
         assert_eq!(
             form.view_model().institution.chosen,
             Some(InstitutionId::SEED_PERSONAL)
@@ -1550,11 +1587,14 @@ mod tests {
         let view = form.view_model();
         assert_eq!(view.institution.chosen, None, "not the Type's default");
         assert!(!view.frame.can_confirm);
-        send(&mut form, vec![AccountFormEvent::Type(AccountType::Cash)]);
+        send(
+            &mut form,
+            events![AccountFormEvent::Type(AccountType::Cash)],
+        );
         assert_eq!(form.view_model().institution.chosen, None);
         send(
             &mut form,
-            vec![AccountFormEvent::Institution(InstitutionId::SEED_ANZ)],
+            events![AccountFormEvent::Institution(InstitutionId::SEED_ANZ)],
         );
         assert!(form.view_model().frame.can_confirm);
     }
@@ -1570,12 +1610,12 @@ mod tests {
             .accounts
             .delete_account(AccountId::seed(3));
 
-        assert_eq!(send(&mut form, vec![AccountFormEvent::Confirm]), []);
+        assert_eq!(send(&mut form, events![AccountFormEvent::Confirm]), []);
         assert_eq!(
             form.view_model().error.as_deref(),
             Some("This account has since been deleted.")
         );
-        send(&mut form, vec![name("Typing clears it")]);
+        send(&mut form, events![name("Typing clears it")]);
         assert_eq!(form.view_model().error, None);
     }
 
@@ -1586,7 +1626,7 @@ mod tests {
         let mut form = add(shared);
 
         assert_eq!(
-            send(&mut form, vec![name("Draft"), AccountFormEvent::Cancel]),
+            send(&mut form, events![name("Draft"), AccountFormEvent::Cancel]),
             [RouterCall::CloseDialog(None)]
         );
         assert_eq!(*ports.borrow(), before);
