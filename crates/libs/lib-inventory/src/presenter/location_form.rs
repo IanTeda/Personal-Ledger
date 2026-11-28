@@ -186,7 +186,7 @@ impl Presenter for LocationFormPresenter {
                 }
             }
             LocationFormEvent::Focus(field) => {
-                self.unit.close();
+                self.unit.leave();
                 if self.order().contains(&field) {
                     self.focused = field;
                 }
@@ -318,9 +318,9 @@ impl LocationFormPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<InventoryOutcome>) {
         let on_unit = self.focused == LocationField::Unit;
         match input {
-            // Leaving the Unit closes its list, as a click elsewhere would.
+            // Leaving the Unit chooses its highlight, as a click on it would.
             DialogInput::NextField | DialogInput::PreviousField => {
-                self.unit.close();
+                self.unit.leave();
                 self.cycle(input == DialogInput::PreviousField);
             }
             DialogInput::Submit => self.save(router),
@@ -624,16 +624,17 @@ mod tests {
     }
 
     #[test]
-    fn leaving_the_unit_closes_its_list_without_picking() {
+    fn leaving_the_unit_commits_its_highlight() {
         let mut form = Form::add();
         form.send(LocationFormEvent::Select(SelectEvent::Toggle));
         assert_eq!(form.view().focused, LocationField::Unit);
+        let before = form.view().unit.select.chosen;
         form.press(DialogInput::SelectNext);
         form.press(DialogInput::NextField);
 
         let view = form.view();
         assert!(!view.unit_list.is_open());
-        assert_eq!(view.unit.select.chosen, Some(UnitId::SEED_AUD));
+        assert_ne!(view.unit.select.chosen, before, "Tab commits the highlight");
     }
 
     #[test]

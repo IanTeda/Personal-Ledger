@@ -319,7 +319,7 @@ impl Deleting {
         match input {
             DialogInput::NextField | DialogInput::PreviousField => {
                 if count > 0 {
-                    // Leaving a select closes its list, as a click elsewhere would.
+                    // Leaving a select chooses its highlight, as a click on it would.
                     self.close_lists();
                     self.focus = if input == DialogInput::NextField {
                         (self.focus + 1) % count
@@ -384,7 +384,7 @@ impl Deleting {
 
     fn close_lists(&mut self) {
         for select in self.selects() {
-            select.close();
+            select.leave();
         }
     }
 
@@ -994,7 +994,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_and_back_close_an_open_list_without_picking() {
+    fn tab_commits_an_open_list_and_back_closes_it_without_picking() {
         let mut dialog = Dialog::open(BTC);
         dialog.send(DeleteUnitEvent::Select(
             DeleteUnitField::UsualUnit(COINSPOT),
@@ -1006,13 +1006,23 @@ mod tests {
         );
         let view = dialog.view();
         assert!(!view.list.is_open());
-        assert_eq!(chosen(&view), [None, None]);
+        assert_eq!(
+            chosen(&view),
+            [Some(AUD), None],
+            "Tab commits the highlight"
+        );
 
         dialog.send(DeleteUnitEvent::Select(
             DeleteUnitField::UsualUnit(KRAKEN),
             SelectEvent::Toggle,
         ));
+        input(&mut dialog, &[DialogInput::SelectNext]);
         assert!(dialog.presenter.close_open_select());
+        assert_eq!(
+            chosen(&dialog.view()),
+            [Some(AUD), None],
+            "back picks nothing"
+        );
         assert!(!dialog.view().list.is_open());
     }
 

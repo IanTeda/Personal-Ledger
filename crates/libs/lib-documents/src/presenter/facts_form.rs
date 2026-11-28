@@ -169,8 +169,8 @@ impl FactsFormPresenter {
     }
 
     fn cycle_focus(&mut self, backward: bool) {
-        // Leaving a select closes its list, as a click elsewhere would.
-        self.doc_type.close();
+        // Leaving a select chooses its highlight, as a click on it would.
+        self.doc_type.leave();
         let order = FactsField::ORDER;
         let index = order
             .iter()
@@ -256,7 +256,7 @@ impl Presenter for FactsFormPresenter {
             FactsFormEvent::NextField => self.cycle_focus(false),
             FactsFormEvent::PrevField => self.cycle_focus(true),
             FactsFormEvent::Focus(field) => {
-                self.doc_type.close();
+                self.doc_type.leave();
                 self.focused = field;
             }
             FactsFormEvent::Confirm => self.confirm(router),
@@ -665,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_focuses_and_toggles_the_list_and_tab_closes_it() {
+    fn a_click_focuses_and_toggles_the_list_and_tab_commits_its_highlight() {
         let (mut presenter, _, mut router, _) = facts();
         presenter.handle(FactsFormEvent::Select(SelectEvent::Toggle), &mut router);
         assert!(presenter.view_model().doc_type_list.is_open());
@@ -674,7 +674,11 @@ mod tests {
         assert!(!presenter.view_model().doc_type_list.is_open());
 
         presenter.handle(FactsFormEvent::Select(SelectEvent::Toggle), &mut router);
+        let before = presenter.view_model().doc_type.chosen;
+        input(&mut presenter, &mut router, DialogInput::SelectNext);
         input(&mut presenter, &mut router, DialogInput::NextField);
-        assert!(!presenter.view_model().doc_type_list.is_open());
+        let view = presenter.view_model();
+        assert!(!view.doc_type_list.is_open());
+        assert_ne!(view.doc_type.chosen, before, "Tab commits the highlight");
     }
 }

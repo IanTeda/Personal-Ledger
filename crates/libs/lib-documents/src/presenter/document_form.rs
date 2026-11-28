@@ -267,10 +267,15 @@ impl DocumentFormPresenter {
 
     /// A click on a select: focuses it unless it is a click away, and closes the other's list.
     fn select_event(&mut self, field: DocumentField, event: SelectEvent) {
-        match field {
-            DocumentField::Type => self.key_kind.close(),
-            DocumentField::KeyKind => self.doc_type.close(),
+        let other = match field {
+            DocumentField::Type => &mut self.key_kind as &mut dyn OpenList,
+            DocumentField::KeyKind => &mut self.doc_type,
             _ => return,
+        };
+        if event == SelectEvent::Dismiss {
+            other.close();
+        } else {
+            other.leave();
         }
         if event != SelectEvent::Dismiss {
             self.focused = field;
@@ -303,10 +308,10 @@ impl DocumentFormPresenter {
         }
     }
 
-    /// Closes both lists, as focus leaving them does.
+    /// Leaves both selects, choosing an open list's highlight, as focus leaving them does.
     fn close_lists(&mut self) {
-        self.doc_type.close();
-        self.key_kind.close();
+        self.doc_type.leave();
+        self.key_kind.leave();
     }
 
     /// The status line's hints, their chords the Dialog keys': cancel, confirm and the key that moves field.
@@ -1093,7 +1098,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_and_a_click_close_an_open_list_and_a_click_away_leaves_the_choice() {
+    fn tab_and_a_click_commit_an_open_list_and_a_click_away_leaves_the_choice() {
         let mut form = add();
         form.send(DocumentFormEvent::Select(
             DocumentField::Type,
@@ -1119,7 +1124,14 @@ mod tests {
             DocumentField::KeyKind,
             SelectEvent::Toggle,
         ));
+        form.send(DocumentFormEvent::Input(DialogInput::SelectNext));
+        let highlighted = form.presenter.view_model().key_kind.chosen;
         form.send(DocumentFormEvent::Input(DialogInput::NextField));
-        assert!(!form.presenter.view_model().list.is_open());
+        let view = form.presenter.view_model();
+        assert!(!view.list.is_open());
+        assert_ne!(
+            view.key_kind.chosen, highlighted,
+            "Tab commits the highlight"
+        );
     }
 }
