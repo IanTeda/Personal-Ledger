@@ -164,7 +164,7 @@ struct Editing {
 
 /// The select whose list is open, and its highlighted option.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct OpenList {
+struct ListOpen {
     field: LedgerField,
     highlight: usize,
 }
@@ -198,7 +198,7 @@ pub struct LedgerPresenter {
     page_focused: bool,
     focus: LedgerField,
     edit: Option<Editing>,
-    list: Option<OpenList>,
+    list: Option<ListOpen>,
 }
 
 impl LedgerPresenter {
@@ -286,7 +286,7 @@ impl LedgerPresenter {
                 refused: false,
             });
         } else if self.option_count(field) > 0 {
-            self.list = Some(OpenList {
+            self.list = Some(ListOpen {
                 field,
                 highlight: self.chosen_index(field),
             });
@@ -502,7 +502,7 @@ impl Presenter for LedgerPresenter {
             LedgerEvent::Step(step) => match self.list {
                 Some(list) => {
                     let len = self.option_count(list.field);
-                    self.list = Some(OpenList {
+                    self.list = Some(ListOpen {
                         highlight: lib_list_cursor::step(list.highlight, len, step),
                         ..list
                     });

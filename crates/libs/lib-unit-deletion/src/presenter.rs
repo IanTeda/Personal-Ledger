@@ -28,7 +28,7 @@ use lib_units::{SharedPorts, UnitUse};
 use lib_viper::TypedBack;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::select::{OpenList, Select, SelectEvent};
+use lib_viper::select::{AnySelect, Select, SelectEvent};
 use lib_viper::view::{Choice, Hint, SelectList, TextFieldView, count};
 
 use crate::error::Error;
@@ -276,17 +276,17 @@ impl DialogPresenter for DeleteUnitPresenter {
         }
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
-        match &mut self.mode {
-            Mode::Delete(dialog) => dialog.selects(),
-            Mode::Deactivate(_) => Vec::new(),
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        match &self.mode {
+            Mode::Delete(dialog) => dialog.select(dialog.focus),
+            Mode::Deactivate(_) => None,
         }
     }
 
-    fn selects_ref(&self) -> Vec<&dyn OpenList> {
-        match &self.mode {
-            Mode::Delete(dialog) => dialog.selects_ref(),
-            Mode::Deactivate(_) => Vec::new(),
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        match &mut self.mode {
+            Mode::Delete(dialog) => dialog.focused_select_mut(),
+            Mode::Deactivate(_) => None,
         }
     }
 }
@@ -320,7 +320,7 @@ impl Deleting {
             DialogInput::NextField | DialogInput::PreviousField => {
                 if count > 0 {
                     // Leaving a select chooses its highlight, as a click on it would.
-                    self.close_lists();
+                    self.leave_focused();
                     self.focus = if input == DialogInput::NextField {
                         (self.focus + 1) % count
                     } else {
@@ -355,60 +355,57 @@ impl Deleting {
         (n < self.named.len()).then_some(n)
     }
 
-    /// The selects, the New base unit first when it shows, then one per Institution.
-    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
-        let new_base = (!self.candidates.options().is_empty())
-            .then_some(&mut self.candidates as &mut dyn OpenList);
-        new_base
-            .into_iter()
-            .chain(
-                self.named
-                    .iter_mut()
-                    .map(|named| &mut named.usual_unit as &mut dyn OpenList),
-            )
-            .collect()
+    /// The select at `index`, the New base unit first when it shows, then one per Institution;
+    /// `None` past the last.
+    fn select(&self, index: usize) -> Option<&dyn AnySelect> {
+        match self.named_at(index) {
+            Some(n) => Some(&self.named[n].usual_unit),
+            None if index == 0 && !self.candidates.options().is_empty() => Some(&self.candidates),
+            None => None,
+        }
     }
 
-    fn selects_ref(&self) -> Vec<&dyn OpenList> {
-        let new_base =
-            (!self.candidates.options().is_empty()).then_some(&self.candidates as &dyn OpenList);
-        new_base
-            .into_iter()
-            .chain(
-                self.named
-                    .iter()
-                    .map(|named| &named.usual_unit as &dyn OpenList),
-            )
-            .collect()
+    /// [`Self::select`] for a write, as `Input` and `Select` reach it.
+    fn select_mut(&mut self, index: usize) -> Option<&mut dyn AnySelect> {
+        match self.named_at(index) {
+            Some(n) => Some(&mut self.named[n].usual_unit),
+            None if index == 0 && !self.candidates.options().is_empty() => {
+                Some(&mut self.candidates)
+            }
+            None => None,
+        }
     }
 
-    fn close_lists(&mut self) {
-        for select in self.selects() {
+    /// The focused select, checking first that no other is open: the hook relies on the open
+    /// select being the focused one.
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        debug_assert!(
+            (0..self.select_count())
+                .filter(|index| *index != self.focus)
+                .all(|index| !self.select(index).is_some_and(AnySelect::is_open)),
+            "only the focused select is open"
+        );
+        self.select_mut(self.focus)
+    }
+
+    /// Focus leaves the focused select, choosing an open list's highlight.
+    fn leave_focused(&mut self) {
+        if let Some(select) = self.select_mut(self.focus) {
             select.leave();
         }
     }
 
     /// The focused select's list: open, and its highlight.
     fn list(&self) -> SelectList {
-        match self.named_at(self.focus) {
-            Some(n) => self.named[n].usual_unit.list(),
-            None if self.focus == 0 && !self.candidates.options().is_empty() => {
-                self.candidates.list()
-            }
-            None => SelectList::default(),
-        }
+        self.select(self.focus)
+            .map(AnySelect::list)
+            .unwrap_or_default()
     }
 
     /// `input` on the focused select, whose pick it reads from the select itself.
     fn select_input(&mut self, input: DialogInput) {
-        match self.named_at(self.focus) {
-            Some(n) => {
-                self.named[n].usual_unit.input(input);
-            }
-            None if self.focus == 0 && !self.candidates.options().is_empty() => {
-                self.candidates.input(input);
-            }
-            None => {}
+        if let Some(select) = self.select_mut(self.focus) {
+            select.input(input);
         }
     }
 
@@ -426,13 +423,12 @@ impl Deleting {
             }
         };
         if event == SelectEvent::Toggle && index != self.focus {
-            self.close_lists();
+            self.leave_focused();
             self.focus = index;
         }
-        match self.named_at(index) {
-            Some(n) => self.named[n].usual_unit.event(event),
-            None => self.candidates.event(event),
-        };
+        if let Some(select) = self.select_mut(index) {
+            select.event(event);
+        }
     }
 
     fn view_model(&self) -> DeleteUnitViewModel {

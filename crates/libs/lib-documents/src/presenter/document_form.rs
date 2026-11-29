@@ -22,7 +22,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::select::{OpenList, Select, SelectEvent};
+use lib_viper::select::{AnySelect, Select, SelectEvent};
 use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
@@ -265,7 +265,7 @@ impl DocumentFormPresenter {
     /// A click on a select: focuses it unless it is a click away, and closes the other's list.
     fn select_event(&mut self, field: DocumentField, event: SelectEvent) {
         let other = match field {
-            DocumentField::Type => &mut self.key_kind as &mut dyn OpenList,
+            DocumentField::Type => &mut self.key_kind as &mut dyn AnySelect,
             DocumentField::KeyKind => &mut self.doc_type,
             _ => return,
         };
@@ -637,11 +637,11 @@ impl DialogPresenter for DocumentFormPresenter {
         self.view_model().frame.can_confirm
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
         vec![&mut self.doc_type, &mut self.key_kind]
     }
 
-    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
         vec![&self.doc_type, &self.key_kind]
     }
 

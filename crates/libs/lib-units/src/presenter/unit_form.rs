@@ -10,7 +10,7 @@ use lib_core::{PriceSourceId, UnitId, UnitKind};
 use lib_locale::Label as _;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
+use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextField, digit};
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
@@ -329,7 +329,10 @@ impl Presenter for UnitFormPresenter {
                     .view(msg::units_field_quote(), self.focused == UnitField::Quote)
             }),
             test_price: fetching.then(msg::units_test_price),
-            list: self.focused_list(),
+            list: self
+                .focused_select()
+                .map(AnySelect::list)
+                .unwrap_or_default(),
             fields: UnitField::ORDER
                 .into_iter()
                 .filter(|field| self.shows(*field))
@@ -365,12 +368,21 @@ impl DialogPresenter for UnitFormPresenter {
         self.is_valid()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
-        vec![&mut self.kind, &mut self.source, &mut self.quote]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn OpenList> {
-        vec![&self.kind, &self.source, &self.quote]
+    /// The focused select, checking first that no other is open: the hook relies on the open
+    /// select being the focused one.
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        debug_assert!(
+            UnitField::ORDER
+                .into_iter()
+                .filter(|field| *field != self.focused)
+                .all(|field| !self.select(field).is_some_and(AnySelect::is_open)),
+            "only the focused select is open"
+        );
+        self.select_mut(self.focused)
     }
 
     /// The focused field, when it is a text field the form shows.
@@ -489,25 +501,23 @@ impl UnitFormPresenter {
         self.kind.chosen().copied().unwrap_or_default()
     }
 
-    /// The select `field` is, as `Input` and `Select` reach it: `None` for a text field.
-    fn select_mut(&mut self, field: UnitField) -> Option<SelectInput<'_>> {
+    /// The select `field` is, as the view model's list reads it: `None` for a text field.
+    fn select(&self, field: UnitField) -> Option<&dyn AnySelect> {
         match field {
-            UnitField::Type => Some(SelectInput::Kind(&mut self.kind)),
-            UnitField::Source => Some(SelectInput::Source(&mut self.source)),
-            UnitField::Quote => Some(SelectInput::Quote(&mut self.quote)),
+            UnitField::Type => Some(&self.kind),
+            UnitField::Source => Some(&self.source),
+            UnitField::Quote => Some(&self.quote),
             UnitField::Code | UnitField::Name | UnitField::Precision | UnitField::Symbol => None,
         }
     }
 
-    /// The focused select's list, drawn beside its field; closed on a text field.
-    fn focused_list(&self) -> SelectList {
-        match self.focused {
-            UnitField::Type => self.kind.list(),
-            UnitField::Source => self.source.list(),
-            UnitField::Quote => self.quote.list(),
-            UnitField::Code | UnitField::Name | UnitField::Precision | UnitField::Symbol => {
-                SelectList::default()
-            }
+    /// The select `field` is, as `Input` and `Select` reach it: `None` for a text field.
+    fn select_mut(&mut self, field: UnitField) -> Option<&mut dyn AnySelect> {
+        match field {
+            UnitField::Type => Some(&mut self.kind),
+            UnitField::Source => Some(&mut self.source),
+            UnitField::Quote => Some(&mut self.quote),
+            UnitField::Code | UnitField::Name | UnitField::Precision | UnitField::Symbol => None,
         }
     }
 
@@ -546,7 +556,7 @@ impl UnitFormPresenter {
 
     fn leave_focused(&mut self) {
         let field = self.focused;
-        if let Some(outcome) = self.select_mut(field).map(SelectInput::leave) {
+        if let Some(outcome) = self.select_mut(field).map(AnySelect::leave) {
             self.changed(field, outcome);
         }
     }
@@ -685,40 +695,6 @@ fn refusal_text(refusal: Error) -> String {
         refusal => {
             debug_assert!(false, "AddUnit and EditUnit don't return {refusal:?}");
             msg::units_refusal_unit_gone()
-        }
-    }
-}
-
-/// One of the form's selects, by its value type, so `Input` and `Select` reach whichever is
-/// focused through one match.
-enum SelectInput<'a> {
-    Kind(&'a mut Select<UnitKind>),
-    Source(&'a mut Select<PriceSourceId>),
-    Quote(&'a mut Select<UnitId>),
-}
-
-impl SelectInput<'_> {
-    fn input(self, input: DialogInput) -> SelectOutcome {
-        match self {
-            Self::Kind(select) => select.input(input),
-            Self::Source(select) => select.input(input),
-            Self::Quote(select) => select.input(input),
-        }
-    }
-
-    fn event(self, event: SelectEvent) -> SelectOutcome {
-        match self {
-            Self::Kind(select) => select.event(event),
-            Self::Source(select) => select.event(event),
-            Self::Quote(select) => select.event(event),
-        }
-    }
-
-    fn leave(self) -> SelectOutcome {
-        match self {
-            Self::Kind(select) => select.leave(),
-            Self::Source(select) => select.leave(),
-            Self::Quote(select) => select.leave(),
         }
     }
 }

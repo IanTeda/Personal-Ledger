@@ -27,7 +27,7 @@ use lib_locale::format::{
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
+use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextEdit, TextField, decimal_amount, digit};
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
@@ -859,7 +859,7 @@ impl DialogPresenter for PlanFormPresenter {
         self.draft().is_some()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
         vec![
             &mut self.category,
             &mut self.unit,
@@ -869,7 +869,7 @@ impl DialogPresenter for PlanFormPresenter {
         ]
     }
 
-    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
         vec![
             &self.category,
             &self.unit,

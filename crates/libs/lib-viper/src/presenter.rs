@@ -15,7 +15,7 @@
 use crate::dialog::{DialogInput, DialogRouter};
 use crate::display::PageDisplay;
 use crate::keymap::{KeyBindingConfig, KeyBound, Keymap};
-use crate::select::OpenList;
+use crate::select::AnySelect;
 use crate::text_field::TextEdit;
 use crate::view::TextFieldView;
 
@@ -174,21 +174,41 @@ pub trait DialogPresenter:
     /// Whether the form would confirm now, which enables its confirm button.
     fn can_confirm(&self) -> bool;
 
-    /// The Dialog's selects (ADR-0064), each its `Select`, so the defaults below close whichever
-    /// is open and say whether one is. A Dialog without a select has none, the default.
-    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+    /// The focused field's select (ADR-0064), as the Dialog dispatches to it. The open select is
+    /// always the focused one: a select opens only through `SelectEvent::Toggle`, which focuses
+    /// its field first, or through a Dialog input, which reaches only the focused select. So the
+    /// defaults below need only this one. `None` while a text field is focused, and for a Dialog
+    /// without a select, the default.
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        None
+    }
+
+    /// [`Self::focused_select`] for a write, which [`Self::close_open_select`] closes through.
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        None
+    }
+
+    /// The Dialog's selects, for a Presenter not yet on [`Self::focused_select`]: the defaults
+    /// below read these too, closing whichever is open. Empty by default.
+    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
         Vec::new()
     }
 
     /// [`Self::selects`] for a read: the same selects, which [`Self::steps_list`] reads from
     /// `&self`.
-    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
         Vec::new()
     }
 
     /// Closes an open select's list, for `back` to do before it cancels. Returns whether one was
     /// open. Only one is open at a time, since focus routes input to one select.
     fn close_open_select(&mut self) -> bool {
+        if let Some(select) = self.focused_select_mut()
+            && select.is_open()
+        {
+            select.close();
+            return true;
+        }
         let mut closed = false;
         for select in self.selects() {
             if select.is_open() {
@@ -202,7 +222,8 @@ pub trait DialogPresenter:
     /// Whether the Dialog steps a list right now, so the host sends the Dialog keymap's list step
     /// (`j`/`k` by default) as a select step rather than as typing: while a select is open.
     fn steps_list(&self) -> bool {
-        self.selects_ref().iter().any(|select| select.is_open())
+        self.focused_select().is_some_and(AnySelect::is_open)
+            || self.selects_ref().iter().any(|select| select.is_open())
     }
 
     /// The focused text field, while the Dialog holds it on a `TextField` (ADR-0063), as its view
@@ -487,7 +508,7 @@ mod tests {
         assert!(dialog.takes(&DialogEvent::Cancel));
     }
 
-    /// A toy Dialog of two selects, whose defaults read them through `selects`.
+    /// A toy Dialog of two selects, whose defaults read them through the old `selects` hook.
     struct TwoSelects {
         first: Select<u8>,
         second: Select<u8>,
@@ -522,11 +543,11 @@ mod tests {
             true
         }
 
-        fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+        fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
             vec![&mut self.first, &mut self.second]
         }
 
-        fn selects_ref(&self) -> Vec<&dyn OpenList> {
+        fn selects_ref(&self) -> Vec<&dyn AnySelect> {
             vec![&self.first, &self.second]
         }
     }
@@ -563,6 +584,105 @@ mod tests {
     #[test]
     fn a_dialog_steps_a_list_while_one_of_its_selects_is_open() {
         let mut dialog = two_selects();
+        assert!(!dialog.steps_list());
+
+        dialog.first.event(SelectEvent::Toggle);
+        assert!(dialog.steps_list());
+        dialog.first.event(SelectEvent::Dismiss);
+        assert!(!dialog.steps_list());
+    }
+
+    /// A toy Dialog of two selects of different types, whose defaults read the focused one
+    /// through `focused_select`.
+    struct FocusedSelect {
+        first: Select<u8>,
+        second: Select<char>,
+        focused_second: bool,
+    }
+
+    impl Presenter for FocusedSelect {
+        type Event = DialogEvent;
+        type ViewModel = ();
+        type Router<'r> = dyn DialogRouter<&'static str> + 'r;
+
+        fn handle(&mut self, _event: DialogEvent, _router: &mut Self::Router<'_>) {}
+
+        fn view_model(&self) {}
+    }
+
+    impl DialogPresenter for FocusedSelect {
+        type Outcome = &'static str;
+
+        fn input_event(input: DialogInput) -> DialogEvent {
+            DialogEvent::Input(input)
+        }
+
+        fn confirm_event() -> DialogEvent {
+            DialogEvent::Confirm
+        }
+
+        fn cancel_event() -> DialogEvent {
+            DialogEvent::Cancel
+        }
+
+        fn can_confirm(&self) -> bool {
+            true
+        }
+
+        fn focused_select(&self) -> Option<&dyn AnySelect> {
+            Some(if self.focused_second {
+                &self.second
+            } else {
+                &self.first
+            })
+        }
+
+        fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+            Some(if self.focused_second {
+                &mut self.second
+            } else {
+                &mut self.first
+            })
+        }
+    }
+
+    fn choice<T: ToString>(value: T) -> Choice<T> {
+        Choice {
+            label: value.to_string(),
+            value,
+        }
+    }
+
+    fn focused_select() -> FocusedSelect {
+        FocusedSelect {
+            first: Select::new((0..3).map(choice).collect(), Some(0)),
+            second: Select::new(['a', 'b'].into_iter().map(choice).collect(), Some('a')),
+            focused_second: false,
+        }
+    }
+
+    #[test]
+    fn close_open_select_closes_the_focused_select_and_says_whether_it_was_open() {
+        let mut dialog = focused_select();
+        dialog.focused_second = true;
+        assert!(!dialog.close_open_select(), "nothing was open");
+
+        dialog.second.event(SelectEvent::Toggle);
+        dialog.second.input(DialogInput::SelectNext);
+
+        assert!(dialog.close_open_select());
+        assert!(!dialog.second.is_open());
+        assert_eq!(
+            dialog.second.chosen(),
+            Some(&'a'),
+            "closing chooses nothing"
+        );
+        assert!(!dialog.close_open_select());
+    }
+
+    #[test]
+    fn a_dialog_steps_a_list_while_its_focused_select_is_open() {
+        let mut dialog = focused_select();
         assert!(!dialog.steps_list());
 
         dialog.first.event(SelectEvent::Toggle);

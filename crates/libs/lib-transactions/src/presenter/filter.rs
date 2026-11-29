@@ -25,7 +25,7 @@ use lib_locale::format::{
 };
 use lib_viper::dialog::DialogInput;
 use lib_viper::keymap::{BACK, Keymap, NEXT_FIELD, SELECT};
-use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
+use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{
     Choice, DialogFrame, DialogHint, Hint, SelectList, SelectView, TextFieldView, legend,

@@ -27,7 +27,7 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
+use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextEdit, TextField, signed_decimal_amount};
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView, count};
 
@@ -354,7 +354,7 @@ impl DialogPresenter for AccountFormPresenter {
         self.is_valid()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
         vec![
             &mut self.institution,
             &mut self.account_type,
@@ -362,7 +362,7 @@ impl DialogPresenter for AccountFormPresenter {
         ]
     }
 
-    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
         vec![&self.institution, &self.account_type, &self.unit]
     }
 

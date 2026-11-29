@@ -16,7 +16,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::select::{OpenList, Select, SelectEvent};
+use lib_viper::select::{AnySelect, Select, SelectEvent};
 use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFieldView};
 
@@ -264,11 +264,11 @@ impl DialogPresenter for LocationFormPresenter {
         self.problem().is_none()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
         vec![&mut self.unit]
     }
 
-    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
         vec![&self.unit]
     }
 

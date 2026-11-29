@@ -15,7 +15,7 @@ use lib_list_cursor::Step;
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogInput;
 use lib_viper::keymap::{Keymap, MOVE_DOWN, MOVE_UP, SELECT};
-use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
+use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
 use lib_viper::view::{Choice, Hint, SelectList};
 
 use super::device::{device_status, shadowed_note};

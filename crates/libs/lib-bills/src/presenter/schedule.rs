@@ -14,7 +14,7 @@ use lib_locale::Segment;
 use lib_locale::format::{format_month_day, format_year_month, upper};
 use lib_toast::Notice;
 use lib_viper::dialog::DialogInput;
-use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
+use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
 use lib_viper::view::{Choice, SelectList, SelectView, count};
 
 use super::{money, paid_splits, status_chip_label};

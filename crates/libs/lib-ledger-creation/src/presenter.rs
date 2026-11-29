@@ -18,7 +18,7 @@ use lib_units::interactor::AddUnit;
 use lib_units::{Precision, PrecisionStep, PriceLink, UnitKind};
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::select::{OpenList, Select, SelectEvent, SelectOutcome};
+use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextField, digit};
 use lib_viper::view::{
     Choice, DialogFrame, DialogHint, Hint, SelectList, SelectView, TextFieldView,
@@ -543,11 +543,11 @@ impl DialogPresenter for CreateLedgerPresenter {
         self.is_valid()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn OpenList> {
+    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
         vec![&mut self.kind, &mut self.financial_year_start]
     }
 
-    fn selects_ref(&self) -> Vec<&dyn OpenList> {
+    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
         vec![&self.kind, &self.financial_year_start]
     }
 

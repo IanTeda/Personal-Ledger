@@ -6,6 +6,11 @@
 //!
 //! Focus stays the Presenter's: a [`Select`] knows nothing of it, so a Presenter calls
 //! [`Select::leave`] on the select losing focus before it focuses another field.
+//!
+//! [`AnySelect`] is every part of a [`Select`] that doesn't depend on its value type, so a
+//! Presenter whose selects hold different types reaches the focused one through one
+//! `&mut dyn AnySelect` rather than a match per input; only the chosen value, the options and the
+//! view stay typed.
 
 use crate::dialog::DialogInput;
 use crate::view::{Choice, SelectList, SelectMove, SelectView};
@@ -33,17 +38,26 @@ pub enum SelectOutcome {
     Ignored,
 }
 
-/// A select's open list, whatever its value type: what a `DialogPresenter` hands its host so
-/// `esc` closes whichever select is open (`DialogPresenter::selects`).
-pub trait OpenList {
+/// A select, whatever its value type: its list and every input it takes, so a Presenter hands
+/// the focused one to its host (`DialogPresenter::focused_select`) and dispatches to it without
+/// knowing its type. Each method is the [`Select`] method of the same name.
+pub trait AnySelect {
     fn is_open(&self) -> bool;
 
     /// Closes the list without choosing.
     fn close(&mut self);
 
-    /// Focus leaves the select, committing an open list's highlight. Returns whether that changed
-    /// the chosen value.
-    fn leave(&mut self) -> bool;
+    /// Its list as the View draws it: open, and its highlight.
+    fn list(&self) -> SelectList;
+
+    /// A click on the select.
+    fn event(&mut self, event: SelectEvent) -> SelectOutcome;
+
+    /// A Dialog input on the focused select.
+    fn input(&mut self, input: DialogInput) -> SelectOutcome;
+
+    /// Focus leaves the select, committing an open list's highlight.
+    fn leave(&mut self) -> SelectOutcome;
 }
 
 /// One select: its options, the value chosen, and whether its list is open and on which option.
@@ -176,7 +190,7 @@ impl<T: Clone + PartialEq> Select<T> {
     }
 }
 
-impl<T: Clone + PartialEq> OpenList for Select<T> {
+impl<T: Clone + PartialEq> AnySelect for Select<T> {
     fn is_open(&self) -> bool {
         self.list.is_open()
     }
@@ -185,8 +199,20 @@ impl<T: Clone + PartialEq> OpenList for Select<T> {
         self.list.close();
     }
 
-    fn leave(&mut self) -> bool {
-        Select::leave(self) == SelectOutcome::Changed
+    fn list(&self) -> SelectList {
+        Select::list(self)
+    }
+
+    fn event(&mut self, event: SelectEvent) -> SelectOutcome {
+        Select::event(self, event)
+    }
+
+    fn input(&mut self, input: DialogInput) -> SelectOutcome {
+        Select::input(self, input)
+    }
+
+    fn leave(&mut self) -> SelectOutcome {
+        Select::leave(self)
     }
 }
 
@@ -303,10 +329,38 @@ mod tests {
         assert!(!select.is_open());
 
         select.event(SelectEvent::Toggle);
-        assert!(
-            !OpenList::leave(&mut select),
+        assert_eq!(
+            select.leave(),
+            SelectOutcome::Unchanged,
             "an untouched highlight re-chooses the value"
         );
+    }
+
+    #[test]
+    fn any_select_reaches_a_selects_list_and_inputs_without_its_type() {
+        let mut typed = select(Some(0));
+        let erased: &mut dyn AnySelect = &mut typed;
+
+        assert_eq!(erased.event(SelectEvent::Toggle), SelectOutcome::Unchanged);
+        assert!(erased.is_open());
+        assert_eq!(erased.list().highlight(), Some(0));
+        assert_eq!(
+            erased.input(DialogInput::SelectNext),
+            SelectOutcome::Unchanged
+        );
+        assert_eq!(erased.list().highlight(), Some(1));
+        assert_eq!(erased.leave(), SelectOutcome::Changed, "leaving commits");
+        assert!(!erased.list().is_open());
+        assert_eq!(
+            erased.input(DialogInput::Text(TextEdit::Insert('x'))),
+            SelectOutcome::Ignored
+        );
+        assert_eq!(erased.event(SelectEvent::Choose(2)), SelectOutcome::Changed);
+        erased.event(SelectEvent::Toggle);
+        erased.close();
+        assert!(!erased.is_open());
+
+        assert_eq!(typed.chosen(), Some(&2));
     }
 
     #[test]
