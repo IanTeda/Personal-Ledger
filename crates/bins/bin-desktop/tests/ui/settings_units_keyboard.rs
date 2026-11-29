@@ -314,6 +314,27 @@ fn a_select_opens_on_enter_moves_on_down_and_commits_on_enter(app: &mut TestAppC
 }
 
 #[gpui::test]
+fn tab_off_an_open_type_list_commits_its_highlight_and_escape_chooses_nothing(
+    app: &mut TestAppContext,
+) {
+    let mut ui = on_units(app);
+    ui.press("n tab");
+    let before = ui.dialog_value("kind");
+    ui.press("enter down");
+    assert_eq!(ui.dialog_value("select_open").as_deref(), Some("true"));
+    ui.press("tab");
+    assert_eq!(ui.dialog_value("select_open").as_deref(), Some("false"));
+    assert_eq!(ui.dialog_value("kind").as_deref(), Some("Crypto"));
+    assert_ne!(before.as_deref(), Some("Crypto"));
+    assert_ne!(ui.dialog_value("field").as_deref(), Some("Type"));
+
+    ui.press("shift-tab enter up escape");
+    assert_eq!(ui.dialog_value("select_open").as_deref(), Some("false"));
+    assert_eq!(ui.dialog_value("kind").as_deref(), Some("Crypto"));
+    assert_eq!(ui.dialog(), Some("AddUnit"));
+}
+
+#[gpui::test]
 fn a_unit_in_use_opens_delete_as_deactivate_with_its_counts_and_enter_deactivates(
     app: &mut TestAppContext,
 ) {
