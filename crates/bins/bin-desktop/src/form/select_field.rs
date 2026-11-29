@@ -62,9 +62,13 @@ pub struct SelectField {
     id: SharedString,
     /// Drawn above the field; an empty label draws none (a table cell's select).
     label: SharedString,
-    /// The text in the field: the chosen option's label.
+    /// The text in the field: the chosen option's label, or whatever `shown` replaced it with.
     shown: SharedString,
+    /// The labels of the options, collected only while the list is open: only an open list draws
+    /// them.
     options: Vec<SharedString>,
+    /// The position of the chosen option, which its row is drawn bold at (whatever `shown` says).
+    chosen: Option<usize>,
     highlight: Option<usize>,
     focused: bool,
     /// Keeps the accent border on while unfocused.
@@ -93,16 +97,25 @@ impl SelectField {
         highlight: Option<usize>,
         on_select: OnSelect,
     ) -> Self {
+        let highlight = highlight.filter(|_| !view.options.is_empty());
         Self {
             id: id.into(),
             label: view.label.clone().into(),
             shown: chosen_label(view).unwrap_or_default().into(),
-            options: view
-                .options
-                .iter()
-                .map(|choice| choice.label.clone().into())
-                .collect(),
-            highlight: highlight.filter(|_| !view.options.is_empty()),
+            options: if highlight.is_some() {
+                view.options
+                    .iter()
+                    .map(|choice| choice.label.clone().into())
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            chosen: view.chosen.as_ref().and_then(|chosen| {
+                view.options
+                    .iter()
+                    .position(|choice| &choice.value == chosen)
+            }),
+            highlight,
             focused: view.focused,
             accent: false,
             read_only: None,
@@ -117,15 +130,17 @@ impl SelectField {
         self
     }
 
-    /// The accent border while nothing is chosen yet (an Import row's select).
-    pub fn missing(mut self, missing: bool) -> Self {
-        self.accent |= missing;
+    /// The accent border while unfocused: Merge tags' source select marks the Tag that goes, and
+    /// an Import row's select while nothing is chosen yet.
+    pub fn accent(mut self, accent: bool) -> Self {
+        self.accent |= accent;
         self
     }
 
-    /// The accent border while unfocused: Merge tags' source select marks the Tag that goes.
-    pub fn accent(mut self, accent: bool) -> Self {
-        self.accent |= accent;
+    /// Draws no label above the field whatever the `view` it was built from says: a table cell's
+    /// select, whose column heading is already drawn.
+    pub fn unlabelled(mut self) -> Self {
+        self.label = SharedString::default();
         self
     }
 
@@ -165,8 +180,14 @@ impl SelectField {
         self.highlight.is_some() && self.read_only.is_none() && !floating_list::lists_hidden(cx)
     }
 
+    /// Whether the option at `index` is drawn bold: the chosen one, unless the highlight is on it.
+    fn bolds(&self, index: usize) -> bool {
+        Some(index) == self.chosen && Some(index) != self.highlight
+    }
+
     /// The rows the open list shows this frame, following the highlight from the window this
-    /// select's element state kept. A closed list resets it.
+    /// select's element state kept. Called only while the list shows: a closed select's element
+    /// state goes unread, so gpui drops it at the frame's end and the next open starts over.
     fn window(&self, window: &mut Window, cx: &mut App) -> Range<usize> {
         let len = self.options.len();
         let highlight = self.highlight;
@@ -271,7 +292,6 @@ impl SelectField {
             .border_color(color::border(cx))
             .children(rows.map(|index| {
                 let highlighted = Some(index) == self.highlight;
-                let current = self.shown == self.options[index];
                 let on_select = self.on_select.clone();
                 div()
                     .id(SharedString::from(format!("{id}-option-{index}")))
@@ -288,7 +308,7 @@ impl SelectField {
                         this.bg(color::selection_background(cx))
                             .text_color(color::selection_text(cx))
                     })
-                    .when(current && !highlighted, |this| {
+                    .when(self.bolds(index), |this| {
                         this.font_weight(gpui::FontWeight::EXTRA_BOLD)
                     })
                     .on_click(move |_event, window, cx| {
@@ -306,11 +326,13 @@ impl SelectField {
 
 impl RenderOnce for SelectField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let rows = self.window(window, cx);
-        // Only a floating list reads where its field is.
+        // Only a floating list reads where its field is, and only an open list reads its window.
         let anchor = self.shows_list(cx).then(Anchor::default);
         let field = self.field(anchor.as_ref(), cx);
-        let list = anchor.map(|anchor| self.list(anchor, rows, cx));
+        let list = anchor.map(|anchor| {
+            let rows = self.window(window, cx);
+            self.list(anchor, rows, cx)
+        });
         div()
             .flex_1()
             .min_w(px(0.0))
@@ -334,10 +356,10 @@ impl RenderOnce for SplitField {
         let Some(select) = self.0.field.borrow_mut().take() else {
             return gpui::Empty.into_any_element();
         };
-        let rows = select.window(window, cx);
         let anchor = select.shows_list(cx).then(Anchor::default);
         let field = select.field(anchor.as_ref(), cx);
         if let Some(anchor) = anchor {
+            let rows = select.window(window, cx);
             *self.0.list.borrow_mut() = Some((select, anchor, rows));
         }
         field
@@ -353,5 +375,74 @@ impl RenderOnce for SplitList {
             Some((select, anchor, rows)) => select.list(anchor, rows, cx),
             None => gpui::Empty.into_any_element(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lib_viper::view::Choice;
+
+    /// Two options sharing the label "Same", the second chosen.
+    fn two_same_labels(chosen: Option<usize>) -> SelectView<usize> {
+        SelectView {
+            label: "Pick".to_string(),
+            options: vec![
+                Choice {
+                    value: 0,
+                    label: "Same".to_string(),
+                },
+                Choice {
+                    value: 1,
+                    label: "Same".to_string(),
+                },
+            ],
+            chosen,
+            focused: false,
+        }
+    }
+
+    fn on_select() -> OnSelect {
+        Rc::new(|_, _, _| {})
+    }
+
+    #[test]
+    fn only_the_chosen_row_is_bold_even_when_labels_repeat() {
+        let select = SelectField::open_on("pick", &two_same_labels(Some(1)), Some(0), on_select());
+        assert!(
+            !select.bolds(0),
+            "the highlighted row is not the chosen one"
+        );
+        assert!(
+            select.bolds(1),
+            "the chosen row is bold, not the row with its label"
+        );
+
+        let closed_on_first =
+            SelectField::open_on("pick", &two_same_labels(Some(0)), None, on_select());
+        assert!(closed_on_first.bolds(0));
+        assert!(!closed_on_first.bolds(1));
+    }
+
+    #[test]
+    fn replacing_the_text_leaves_the_chosen_row_bold() {
+        let select = SelectField::open_on("pick", &two_same_labels(Some(1)), Some(0), on_select())
+            .shown("choose one");
+        assert_eq!(select.shown.as_ref(), "choose one");
+        assert!(select.bolds(1));
+        assert!(!select.bolds(0));
+    }
+
+    #[test]
+    fn nothing_is_bold_without_a_chosen_option() {
+        let select = SelectField::open_on("pick", &two_same_labels(None), Some(0), on_select());
+        assert!(!select.bolds(0) && !select.bolds(1));
+    }
+
+    #[test]
+    fn a_closed_select_keeps_no_option_labels() {
+        let select = SelectField::open_on("pick", &two_same_labels(Some(1)), None, on_select());
+        assert!(select.options.is_empty());
+        assert!(select.bolds(1));
     }
 }

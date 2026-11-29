@@ -162,7 +162,7 @@ fn render_row(
     };
 
     let payee_cell = if show_selects {
-        cell_select(
+        import_cell(
             SelectCell {
                 id: format!("import-payee-{index}"),
                 text: row.payee.clone(),
@@ -180,7 +180,7 @@ fn render_row(
             .into_any_element()
     };
     let category_cell = if show_selects {
-        cell_select(
+        import_cell(
             SelectCell {
                 id: format!("import-category-{index}"),
                 text: row.category.clone(),
@@ -265,9 +265,10 @@ struct SelectCell<'a> {
     event: ImportEvent,
 }
 
-/// The shared dropdown at a table cell's size, accent-bordered while `missing`. A click on its
-/// field sends the cell's `event`, and a click outside its open list closes it, as `esc` does.
-fn cell_select(cell: SelectCell<'_>, clicks: &PageClicks<ImportPage>) -> AnyElement {
+/// A row's select at a table cell's size, accent-bordered while `missing`, showing the row's text
+/// in its field. A click on its field sends the cell's `event`, and a click outside its open list
+/// closes it, as `esc` does.
+fn import_cell(cell: SelectCell<'_>, clicks: &PageClicks<ImportPage>) -> AnyElement {
     let SelectCell {
         id,
         text,
@@ -276,31 +277,26 @@ fn cell_select(cell: SelectCell<'_>, clicks: &PageClicks<ImportPage>) -> AnyElem
         event,
     } = cell;
     // A closed cell has no options to show, only the row's text.
-    let (view, highlight) = match open {
-        Some(open) => (open.select.clone(), Some(open.highlight)),
-        None => (
-            SelectView {
-                label: String::new(),
-                options: Vec::new(),
-                chosen: None,
-                focused: false,
-            },
-            None,
-        ),
-    };
-    let view = SelectView {
+    let closed = SelectView {
         label: String::new(),
-        ..view
+        options: Vec::new(),
+        chosen: None,
+        focused: false,
+    };
+    let (view, highlight) = match open {
+        Some(open) => (&open.select, Some(open.highlight)),
+        None => (&closed, None),
     };
     let on_select = clicks.select(move |select| match select {
         SelectEvent::Toggle => event.clone(),
         SelectEvent::Dismiss => ImportEvent::Cancel,
         SelectEvent::Choose(index) => ImportEvent::Choose(index),
     });
-    SelectField::open_on(id, &view, highlight, on_select)
+    SelectField::open_on(id, view, highlight, on_select)
+        .unlabelled()
         .shown(text)
         .compact()
-        .missing(missing)
+        .accent(missing)
         .into_any_element()
 }
 
