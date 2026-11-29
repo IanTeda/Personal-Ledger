@@ -61,7 +61,8 @@ pub enum BillsPageEvent {
     Planner(PlannerEvent),
     /// The page became the destination.
     Entered,
-    /// The Bills, Accounts or Categories changed: the Schedule's scope selects re-read their options.
+    /// A domain the Bills page repaints on changed (Bills, Accounts, Categories, Payees, Transactions,
+    /// Units or the Ledger): the Schedule's scope selects re-read their options.
     LedgerChanged,
     /// A hand-off from another View: an entry in the month that shows it, a Plan on the Planner,
     /// or a month of the Schedule, with no filter hiding it.
@@ -726,10 +727,41 @@ mod tests {
             .retain(|e| e.id().plan_id != telstra);
         page.send(BillsPageEvent::LedgerChanged);
 
+        let all_rows_after_removal = {
+            let mut fresh = Page::new();
+            fresh
+                .ports
+                .borrow_mut()
+                .bills
+                .plans
+                .retain(|p| p.id != telstra);
+            fresh
+                .ports
+                .borrow_mut()
+                .bills
+                .entries
+                .retain(|e| e.id().plan_id != telstra);
+            fresh.send(BillsPageEvent::LedgerChanged);
+            fresh.rows()
+        };
         let view = page.view().schedule;
         assert_eq!(view.filters.selects[0].view.chosen, Some(FilterChoice::All));
         assert!(!view.filters.narrowed);
-        assert!(!view.rows.is_empty());
+        assert_eq!(page.rows(), all_rows_after_removal);
+    }
+
+    #[test]
+    fn a_ledger_change_that_leaves_the_options_alone_keeps_an_open_list() {
+        let mut page = Page::new();
+        page.schedule(ScheduleEvent::CycleFilter);
+        page.send(BillsPageEvent::Open);
+        page.send(BillsPageEvent::Move(Step::Next));
+        let list = page.view().schedule.filters.selects[0].list;
+        assert!(list.is_open());
+
+        page.send(BillsPageEvent::LedgerChanged);
+
+        assert_eq!(page.view().schedule.filters.selects[0].list, list);
     }
 
     #[test]

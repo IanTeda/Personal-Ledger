@@ -309,6 +309,9 @@ impl SchedulePresenter {
         for field in FilterField::ORDER {
             let options = select_options(&*ports, &plans, field);
             let select = &mut self.selects[field.index()];
+            if select.options() == options.as_slice() {
+                continue;
+            }
             if !select.set_options(options) {
                 select.set_chosen(Some(FilterChoice::All));
                 self.selected = 0;

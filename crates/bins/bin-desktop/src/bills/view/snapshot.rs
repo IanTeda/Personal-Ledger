@@ -28,6 +28,8 @@ pub struct BillsSnapshot {
     pub plans: Vec<String>,
     /// Each Bill Plan's Category name, parallel to `plans`.
     pub plan_categories: Vec<String>,
+    /// The Schedule's Plan select's option labels, All first.
+    pub plan_options: Vec<String>,
     /// The status chips switched on, e.g. `Paid`.
     pub statuses_on: Vec<String>,
     /// The focused Schedule filter select, e.g. `Plan`; `None` while none is.
@@ -86,6 +88,12 @@ impl BillsPage {
                 .rows
                 .iter()
                 .map(|row| row.category.clone())
+                .collect(),
+            plan_options: schedule.filters.selects[0]
+                .view
+                .options
+                .iter()
+                .map(|option| option.label.clone())
                 .collect(),
             statuses_on: schedule
                 .filters

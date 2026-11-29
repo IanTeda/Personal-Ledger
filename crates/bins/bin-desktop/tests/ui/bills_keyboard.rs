@@ -307,6 +307,20 @@ fn the_add_dialog_saves_a_new_plan(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_added_plan_is_offered_in_the_plan_select_after_the_repaint(app: &mut TestAppContext) {
+    let mut ui = on_bills(app);
+    assert!(!ui.bills().plan_options.iter().any(|o| o.contains("toll")));
+
+    ui.press("n");
+    ui.press("t o l l");
+    ui.press("tab tab tab tab tab");
+    ui.press("4 5");
+    ui.press("enter");
+
+    assert!(ui.bills().plan_options.iter().any(|o| o.contains("toll")));
+}
+
+#[gpui::test]
 fn e_on_the_planner_edits_the_selected_plan(app: &mut TestAppContext) {
     let mut ui = on_bills(app);
 
