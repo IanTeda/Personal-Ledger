@@ -229,3 +229,25 @@ fn a_drag_in_the_name_box_selects_what_it_crosses(app: &mut TestAppContext) {
     ui.press("x");
     assert_eq!(ui.dialog_value("name").as_deref(), Some("axd"));
 }
+
+/// A Bills filter select's list floats (#1530): opening it leaves the filter row and the rows
+/// beneath it where they were, and the list hangs from the field's bottom edge.
+#[gpui::test]
+fn a_filter_select_list_floats_and_moves_nothing_beneath_it(app: &mut TestAppContext) {
+    let mut ui = on_bills(app);
+    let field = ui.bounds("bills-filter-plan");
+    let row = ui.bounds("bills-row-0");
+
+    ui.click("bills-filter-plan");
+
+    assert_eq!(ui.bills().filter_focus.as_deref(), Some("Plan"));
+    assert_eq!(ui.bounds("bills-filter-plan"), field, "the filter row");
+    assert_eq!(ui.bounds("bills-row-0"), row, "the list beneath");
+    let list = ui.bounds("bills-filter-plan-list");
+    assert_eq!(list.origin.x, field.origin.x, "aligned with its field");
+    assert_eq!(
+        list.origin.y,
+        field.origin.y + field.size.height - gpui::px(1.0),
+        "just below its field, overlapping its border"
+    );
+}

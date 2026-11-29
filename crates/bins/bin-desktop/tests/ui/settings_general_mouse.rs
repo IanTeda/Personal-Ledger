@@ -327,3 +327,27 @@ fn an_open_dropdown_hides_under_the_palette_and_comes_back_after(app: &mut TestA
         Some(0)
     );
 }
+
+/// The Start view list floats over Settings › General (#1530): opening it moves the Locale
+/// beneath it, and the list hangs from the field's bottom edge.
+#[gpui::test]
+fn the_start_view_list_floats_and_moves_nothing_beneath_it(app: &mut TestAppContext) {
+    let mut ui = on_general(app);
+    let locale = ui.bounds("general-locale-select");
+
+    ui.click("general-start-view");
+
+    assert_eq!(
+        ui.settings::<SettingsGeneralSnapshot>().start_view_list,
+        Some(0)
+    );
+    assert_eq!(ui.bounds("general-locale-select"), locale);
+    let field = ui.bounds("general-start-view");
+    let list = ui.bounds("general-start-view-list");
+    assert_eq!(list.origin.x, field.origin.x, "aligned with its field");
+    assert_eq!(
+        list.origin.y,
+        field.origin.y + field.size.height - gpui::px(1.0),
+        "just below its field, overlapping its border"
+    );
+}

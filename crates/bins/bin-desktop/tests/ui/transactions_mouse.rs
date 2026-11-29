@@ -388,3 +388,27 @@ fn a_click_in_a_popover_text_box_focuses_it_and_places_the_caret(app: &mut TestA
     ui.press("z");
     assert_eq!(ui.transactions().filter_text.as_deref(), Some("kuzra"));
 }
+
+/// The filter popover's Account list floats (#1530): opening it leaves the popover and its
+/// Apply button where they were, and the list hangs from the field's bottom edge.
+#[gpui::test]
+fn the_account_list_floats_and_moves_nothing_beneath_it(app: &mut TestAppContext) {
+    let mut ui = on_transactions(app);
+    ui.press("f");
+    let apply = ui.bounds("filter-apply");
+    let reset = ui.bounds("filter-reset");
+
+    ui.click("filter-account");
+
+    assert!(ui.transactions().account_list_open);
+    assert_eq!(ui.bounds("filter-apply"), apply);
+    assert_eq!(ui.bounds("filter-reset"), reset);
+    let field = ui.bounds("filter-account");
+    let list = ui.bounds("filter-account-list");
+    assert_eq!(list.origin.x, field.origin.x, "aligned with its field");
+    assert_eq!(
+        list.origin.y,
+        field.origin.y + field.size.height - px(1.0),
+        "just below its field, overlapping its border"
+    );
+}
