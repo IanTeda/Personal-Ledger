@@ -139,8 +139,6 @@ pub struct DocumentFormPresenter {
     /// Whether the Title has been typed in, which stops it following the file name.
     title_typed: bool,
     doc_type: Select<DocumentType>,
-    /// The Default type, for a Select with nothing chosen (no types at all).
-    fallback_type: DocumentType,
     date: TextField,
     key_kind: Select<Option<KeyDateKind>>,
     key_date: TextField,
@@ -172,7 +170,6 @@ impl DocumentFormPresenter {
             title: TextField::single_line(""),
             title_typed: false,
             doc_type: Select::new(type_choices(&types), Some(doc_type)),
-            fallback_type: DocumentType(fallback_id(&types)),
             date: TextField::single_line(date),
             key_kind: Select::new(key_kind_choices(), Some(None)),
             key_date: TextField::single_line(""),
@@ -191,7 +188,7 @@ impl DocumentFormPresenter {
         form.path = TextField::single_line(document.path.to_string_lossy());
         form.title = TextField::single_line(document.title.clone());
         form.title_typed = true;
-        form.doc_type = Select::new(form.doc_type.options().to_vec(), Some(document.doc_type));
+        form.doc_type.set_chosen(Some(document.doc_type));
         form.date = TextField::single_line(format_date_input(document.date, style));
         form.key_kind = Select::new(key_kind_choices(), Some(key.map(|key| key.kind)));
         form.key_date = TextField::single_line(
@@ -287,11 +284,15 @@ impl DocumentFormPresenter {
     }
 
     /// The Document type the form is set to.
+    #[expect(
+        clippy::expect_used,
+        reason = "the form opens on a Document type and only a row click changes it, so one is always chosen"
+    )]
     fn doc_type(&self) -> DocumentType {
         self.doc_type
             .chosen()
             .copied()
-            .unwrap_or(self.fallback_type)
+            .expect("a Document type is always chosen")
     }
 
     /// The Key Date's kind, `None` while it has none.

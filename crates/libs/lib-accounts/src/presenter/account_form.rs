@@ -499,7 +499,7 @@ impl AccountFormPresenter {
 
     /// Chooses `id`, or nothing, among the Institutions offered.
     fn set_institution(&mut self, id: Option<InstitutionId>) {
-        self.institution = Select::new(self.institution.options().to_vec(), id);
+        self.institution.set_chosen(id);
     }
 
     fn account_type(&self) -> AccountType {

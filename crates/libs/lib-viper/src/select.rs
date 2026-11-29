@@ -96,6 +96,13 @@ impl<T: Clone + PartialEq> Select<T> {
         survived
     }
 
+    /// Sets the chosen value without a pick, closing the list: a form filled from a stored value
+    /// or reset to a default. Like [`Self::new`], it keeps a value the options don't offer.
+    pub fn set_chosen(&mut self, chosen: Option<T>) {
+        self.chosen = chosen;
+        self.list.close();
+    }
+
     pub fn view(&self, label: String, focused: bool) -> SelectView<T> {
         SelectView {
             label,
@@ -367,6 +374,18 @@ mod tests {
 
         assert!(!select.set_options(options(&[0, 1])));
         assert_eq!(select.chosen(), None);
+    }
+
+    #[test]
+    fn set_chosen_keeps_the_options_closes_the_list_and_keeps_a_value_off_them() {
+        let mut select = select(Some(0));
+        select.event(SelectEvent::Toggle);
+
+        select.set_chosen(Some(9));
+
+        assert!(!select.is_open());
+        assert_eq!(select.chosen(), Some(&9));
+        assert_eq!(select.options(), options(&[0, 1, 2]).as_slice());
     }
 
     #[test]

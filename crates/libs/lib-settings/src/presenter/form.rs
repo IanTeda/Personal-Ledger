@@ -771,7 +771,7 @@ impl<F: Copy + Eq> DeviceForm<F> {
 impl<F> Field<F> {
     /// Puts the select back on the value shown: a choice is shown only once saved.
     fn sync(&mut self) {
-        self.select = Select::new(self.decl.choices.clone(), Some(self.value.clone()));
+        self.select.set_chosen(Some(self.value.clone()));
     }
 }
 

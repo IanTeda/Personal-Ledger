@@ -239,9 +239,9 @@ impl FilterPresenter {
         );
         let (tag, tag_id) = prefill(&filters.tag, named(&self.choices.tags, filters.tag_id));
         // Built anew, so an applied scope the options no longer offer still shows.
-        self.account = Select::new(self.account.options().to_vec(), Some(filters.account));
+        self.account.set_chosen(Some(filters.account));
         self.account_ids.clone_from(&filters.account_ids);
-        self.category = Select::new(self.category.options().to_vec(), Some(filters.category));
+        self.category.set_chosen(Some(filters.category));
         self.payee = TextField::single_line(payee);
         self.payee_id = payee_id;
         self.tag = TextField::single_line(tag);
