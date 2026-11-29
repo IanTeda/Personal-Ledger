@@ -89,7 +89,8 @@ pub enum GeneralEvent {
     Select,
     /// A click on a field's select, its row or away from its open list.
     Pick(GeneralField, SelectEvent),
-    /// A click on a field: opens a dropdown's list, or closes it while open.
+    /// A click on a checkbox or an action; a dropdown ignores it, its field click coming as
+    /// `Pick(field, SelectEvent::Toggle)`.
     Press(GeneralField),
     /// `:toasts on|off`, which writes the setting even when it holds already.
     SetToasts(bool),
@@ -470,7 +471,8 @@ impl Presenter for GeneralPresenter {
         }
         if let GeneralEvent::Focused(focused) = event {
             self.page_focused = focused;
-            self.form.set_focused(focused);
+            let answer = self.form.set_focused(focused, router);
+            self.answered(answer, router);
             return;
         }
         let Some(input) = event.form_input() else {
@@ -492,8 +494,9 @@ impl Presenter for GeneralPresenter {
             }
             return;
         };
-        let answer = self.form.handle(input, router);
-        self.answered(answer, router);
+        for answer in self.form.handle(input, router) {
+            self.answered(Some(answer), router);
+        }
     }
 
     fn view_model(&self) -> GeneralViewModel {
@@ -1449,7 +1452,7 @@ mod tests {
             &mut general,
             [
                 GeneralEvent::SetToasts(false),
-                GeneralEvent::Press(GeneralField::StartView),
+                GeneralEvent::Pick(GeneralField::StartView, SelectEvent::Toggle),
             ],
         );
         assert!(general.view_model().fields.list_open());
@@ -1597,5 +1600,73 @@ mod tests {
         );
 
         assert_eq!(reloaded(&mut general, &shadowed), []);
+    }
+
+    /// Locale's list open with its highlight moved a row on from the System shown.
+    fn locale_open_one_down(general: &mut GeneralPresenter) {
+        send(
+            general,
+            [
+                GeneralEvent::Pick(GeneralField::Locale, SelectEvent::Toggle),
+                GeneralEvent::Move(Step::Next),
+            ],
+        );
+        assert!(general.view_model().fields.list_open());
+    }
+
+    #[test]
+    fn a_click_on_start_view_saves_the_locales_highlight_and_opens_its_list() {
+        let device = Rc::new(InMemoryDeviceFile::writable());
+        let mut general = general_on(device.clone());
+        locale_open_one_down(&mut general);
+
+        let router = send(
+            &mut general,
+            [GeneralEvent::Pick(
+                GeneralField::StartView,
+                SelectEvent::Toggle,
+            )],
+        );
+
+        assert_eq!(
+            device.stored().get(ConfigKey::Locale),
+            Some(&ConfigValue::Locale("en-AU".to_string()))
+        );
+        assert_eq!(changes(&router).len(), 1);
+        assert_eq!(
+            general.view_model().fields.open_field(),
+            Some(GeneralField::StartView)
+        );
+    }
+
+    #[test]
+    fn the_page_losing_the_keyboard_saves_the_locales_highlight() {
+        let device = Rc::new(InMemoryDeviceFile::writable());
+        let mut general = general_on(device.clone());
+        send(&mut general, [GeneralEvent::Focused(true)]);
+        locale_open_one_down(&mut general);
+
+        let router = send(&mut general, [GeneralEvent::Focused(false)]);
+
+        assert!(device.stored().get(ConfigKey::Locale).is_some());
+        assert_eq!(changes(&router).len(), 1);
+        assert!(!general.view_model().fields.list_open());
+    }
+
+    #[test]
+    fn esc_a_dismissal_toasts_test_and_change_close_the_locales_list_without_writing() {
+        let device = Rc::new(InMemoryDeviceFile::writable());
+        let mut general = general_on(device.clone());
+        for event in [
+            GeneralEvent::Pick(GeneralField::Locale, SelectEvent::Dismiss),
+            GeneralEvent::SetToasts(true),
+            GeneralEvent::PressTest,
+            GeneralEvent::PressChange,
+        ] {
+            locale_open_one_down(&mut general);
+            send(&mut general, [event]);
+            assert!(!general.view_model().fields.list_open());
+            assert_eq!(device.stored().get(ConfigKey::Locale), None);
+        }
     }
 }

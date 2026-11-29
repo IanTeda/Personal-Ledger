@@ -361,57 +361,50 @@ impl Presenter for DisplayPresenter {
             self.grid_key(index, event, router);
             return;
         }
-        let answer = match event {
+        let answers = match event {
             DisplayEvent::Back => {
                 self.leave_grid_up();
-                None
+                Vec::new()
             }
             DisplayEvent::LeaveGrid => {
                 self.grid = None;
-                None
+                Vec::new()
             }
             DisplayEvent::SetGridColumns(columns) => {
                 self.columns = columns.max(1);
-                None
+                Vec::new()
             }
             DisplayEvent::Focused(focused) => {
                 self.page_focused = focused;
-                self.form.set_focused(focused);
+                let answer = self.form.set_focused(focused, router);
                 self.grid = None;
-                None
+                answer.into_iter().collect()
             }
             DisplayEvent::ClickColourTheme(id) => {
                 self.grid = None;
                 self.choose_theme(id, router);
-                None
+                Vec::new()
             }
             DisplayEvent::ChooseColour(ColourChoice::Theme(id)) => {
                 self.choose_theme(id, router);
-                None
+                Vec::new()
             }
             // A Command writes and reports even the value shown, as `:toasts` and a theme do.
-            DisplayEvent::ChooseColour(ColourChoice::Appearance(appearance)) => self.form.write(
-                DisplayField::Appearance,
-                FieldValue::Set(ConfigValue::ColourAppearance(appearance)),
-                router,
-            ),
+            DisplayEvent::ChooseColour(ColourChoice::Appearance(appearance)) => self
+                .form
+                .write(
+                    DisplayField::Appearance,
+                    FieldValue::Set(ConfigValue::ColourAppearance(appearance)),
+                    router,
+                )
+                .into_iter()
+                .collect(),
             event => event
                 .form_input()
-                .and_then(|input| self.form.handle(input, router)),
+                .map_or_else(Vec::new, |input| self.form.handle(input, router)),
         };
-        match answer {
-            Some(FormAnswer::Saved(field, FieldValue::Set(value))) => {
-                router.notify(Notice::Changed(self.change_label(field, &value)));
-                self.saved(&value, router);
-            }
-            // `j` past the last field enters the grid, on the Colour Theme drawn now.
-            Some(FormAnswer::LeftEnd(Step::Next)) => {
-                self.form.set_focused(false);
-                self.grid = Some(self.chosen_theme());
-            }
-            // The walk stops at the top, and Display has no action.
-            Some(FormAnswer::Saved(..) | FormAnswer::LeftEnd(_) | FormAnswer::Activated(_))
-            | None => {}
+        for answer in answers {
+            self.answered(answer, router);
         }
     }
 
@@ -533,6 +526,27 @@ impl PagePresenter for DisplayPresenter {
 }
 
 impl DisplayPresenter {
+    /// Routes what the form answered: a saved field's History entry and effect, and `j` past the
+    /// last field into the Colour Theme grid.
+    fn answered(&mut self, answer: FormAnswer<DisplayField>, router: &mut dyn DeviceRouter) {
+        match answer {
+            FormAnswer::Saved(field, FieldValue::Set(value)) => {
+                router.notify(Notice::Changed(self.change_label(field, &value)));
+                self.saved(&value, router);
+            }
+            // `j` past the last field enters the grid, on the Colour Theme drawn now.
+            FormAnswer::LeftEnd(Step::Next) => {
+                let left = self.form.set_focused(false, router);
+                if let Some(left) = left {
+                    self.answered(left, router);
+                }
+                self.grid = Some(self.chosen_theme());
+            }
+            // The walk stops at the top, and Display has no action.
+            FormAnswer::Saved(..) | FormAnswer::LeftEnd(_) | FormAnswer::Activated(_) => {}
+        }
+    }
+
     /// Shows what `snapshot` reads after Undo or Redo put a Display key back (#1246): an open list
     /// and the grid's focus close, and the fields' values, notes, in-file flags and the Colour Theme
     /// are read again. Nothing is written, and nothing raised.
