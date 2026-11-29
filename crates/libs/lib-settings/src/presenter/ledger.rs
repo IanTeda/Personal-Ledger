@@ -8,9 +8,13 @@
 //! Its keys are the decision on #1343: `j`/`k` walk the four fields, stopping at the ends. A text
 //! field edits on `enter`, a click or a typed character, in Insert mode, where every key types but
 //! `enter` (save), `esc` (discard), `tab` (save and move on) and `backspace`. A select opens on
-//! `enter` or a click, `j`/`k` move its highlight without saving, and it saves as it collapses
-//! (`enter`, a click on an option, a click away); `esc` collapses it unsaved. Leaving a field
-//! however the page is left saves it. The Presenter, not the ports, refuses a blank or over-long
+//! `enter` or a click, `j`/`k` move its highlight without saving, wrapping from the last option to
+//! the first and back as every Dialog select does, and it saves as it collapses (`enter`, a click
+//! on an option, a click away); `esc` collapses it unsaved. Leaving a field however the page is
+//! left saves it.
+//!
+//! An open list is a `lib_viper` [`Select`] built from the reads as it opens and dropped as it
+//! closes (ADR-0064's #1564 amendment), so the page keeps no copy of the choices while closed. The Presenter, not the ports, refuses a blank or over-long
 //! name, since [`LedgerPreferences`]' writes are unrefusable.
 
 use std::convert::Infallible;
@@ -19,10 +23,12 @@ use std::rc::Rc;
 use lib_core::{FinancialYearStart, LedgerName, LedgerNameError, Owner, UnitId};
 use lib_list_cursor::Step;
 use lib_toast::Notice;
+use lib_viper::dialog::DialogInput;
 use lib_viper::keymap::{KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_UP, SELECT};
 use lib_viper::presenter::{PageMode, PagePresenter, Presenter, TextKey};
+use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
 use lib_viper::text_field::{TextEdit, TextField};
-use lib_viper::view::{Choice, Hint, SelectView, TextFieldView};
+use lib_viper::view::{Choice, Hint, SelectList, SelectView, TextFieldView};
 
 use lib_locale::format::format_count;
 
@@ -52,17 +58,18 @@ impl LedgerField {
 /// What Settings › Ledger is told and the person asks of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerEvent {
-    /// `j`/`k`: the field below or above, or an open list's highlight, stopping at the ends.
+    /// `j`/`k`: the field below or above, stopping at the ends, or an open list's highlight,
+    /// wrapping round.
     Step(Step),
     /// `enter`: edits a text field, opens a select's list, or saves an open list's highlight.
     Open,
     /// A click on a field: edits a text field, opens a select's list or saves one open. Whatever
     /// another field had open is saved first.
     Press(LedgerField),
-    /// A click on a Unit of the open Base unit list.
-    ChooseBaseUnit(UnitId),
-    /// A click on a month of the open Financial year starts list.
-    ChooseMonth(FinancialYearStart),
+    /// A click on a select: its field (as [`Self::Press`]), outside its open list (as `esc`), or a
+    /// row of its open list, which saves that option; a row that isn't there is ignored. Named
+    /// `Pick`, as the Device forms name it, since `Select` is `enter`.
+    Pick(LedgerField, SelectEvent),
     /// A click on the page away from the fields: saves what is open.
     ClickAway,
     /// `esc` with a field open: discards the draft, or collapses the list unsaved.
@@ -96,10 +103,8 @@ pub struct BaseUnitView {
     /// The Units in code order, each labelled `code — name`, and the base one chosen; focused
     /// while the keyboard is on the select, which draws it in the accent.
     pub select: SelectView<UnitId>,
-    /// Each option's Unit code, in the options' order.
-    pub codes: Vec<String>,
-    /// The open list's highlighted option, `None` while it is closed.
-    pub highlight: Option<usize>,
+    /// Its list: closed, or open on its highlighted option.
+    pub list: SelectList,
 }
 
 /// The Financial year starts select: the twelve months, each labelled as the Locale writes it,
@@ -107,8 +112,8 @@ pub struct BaseUnitView {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FinancialYearView {
     pub select: SelectView<FinancialYearStart>,
-    /// The open list's highlighted month, `None` while it is closed.
-    pub highlight: Option<usize>,
+    /// Its list: closed, or open on its highlighted month.
+    pub list: SelectList,
 }
 
 /// A text field: what is stored, or the draft while it is being edited, its placeholder shown
@@ -140,8 +145,8 @@ impl LedgerViewModel {
     pub fn open(&self) -> bool {
         self.name.editing
             || self.owner.editing
-            || self.financial_year.highlight.is_some()
-            || self.base_unit.highlight.is_some()
+            || self.financial_year.list.is_open()
+            || self.base_unit.list.is_open()
     }
 }
 
@@ -153,11 +158,35 @@ struct Editing {
     refused: bool,
 }
 
-/// The select whose list is open, and its highlighted option.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ListOpen {
-    field: LedgerField,
-    highlight: usize,
+/// The select whose list is open, built from the reads as it opened: the Financial year starts
+/// over the twelve months, or the Base unit over the active Units.
+#[derive(Debug, Clone)]
+enum OpenList {
+    FinancialYear(Select<FinancialYearStart>),
+    BaseUnit(Select<UnitId>),
+}
+
+impl OpenList {
+    fn field(&self) -> LedgerField {
+        match self {
+            Self::FinancialYear(_) => LedgerField::FinancialYear,
+            Self::BaseUnit(_) => LedgerField::BaseUnit,
+        }
+    }
+
+    fn select(&mut self) -> &mut dyn AnySelect {
+        match self {
+            Self::FinancialYear(select) => select,
+            Self::BaseUnit(select) => select,
+        }
+    }
+
+    fn list(&self) -> SelectList {
+        match self {
+            Self::FinancialYear(select) => select.list(),
+            Self::BaseUnit(select) => select.list(),
+        }
+    }
 }
 
 /// The page's keymaps: its own, and the editor's, which binds nothing so that every key types.
@@ -189,7 +218,7 @@ pub struct LedgerPresenter {
     page_focused: bool,
     focus: LedgerField,
     edit: Option<Editing>,
-    list: Option<ListOpen>,
+    list: Option<OpenList>,
 }
 
 impl LedgerPresenter {
@@ -224,39 +253,41 @@ impl LedgerPresenter {
         }
     }
 
-    /// The active Units' ids, the Base unit list's options in order.
-    fn unit_ids(&self) -> Vec<UnitId> {
-        self.units
-            .ledger_choices()
+    /// The twelve months, January first, each labelled as the Locale writes it.
+    fn financial_year_options() -> Vec<Choice<FinancialYearStart>> {
+        FinancialYearStart::ALL
             .into_iter()
-            .map(|unit| unit.id)
+            .map(|start| Choice {
+                value: start,
+                label: lib_locale::format::format_month_name(start.month()),
+            })
             .collect()
     }
 
-    /// The chosen option's place in `field`'s list.
-    fn chosen_index(&self, field: LedgerField) -> usize {
-        match field {
-            LedgerField::FinancialYear => {
-                let start = self.units.ledger_financial_year_start();
-                FinancialYearStart::ALL
-                    .iter()
-                    .position(|month| *month == start)
-                    .unwrap_or(0)
-            }
-            LedgerField::BaseUnit => self
-                .units
-                .ledger_base_unit()
-                .and_then(|base| self.unit_ids().iter().position(|id| *id == base))
-                .unwrap_or(0),
-            LedgerField::Name | LedgerField::Owner => 0,
-        }
+    /// The active Units in code order, each labelled `code — name`.
+    fn base_unit_options(&self) -> Vec<Choice<UnitId>> {
+        self.units
+            .ledger_choices()
+            .into_iter()
+            .map(|unit| Choice {
+                label: msg::settings_ledger_base_unit_option(&unit.code, &unit.name),
+                value: unit.id,
+            })
+            .collect()
     }
 
-    fn option_count(&self, field: LedgerField) -> usize {
+    /// `field`'s select as the reads have it now, its list closed; `None` for a text field.
+    fn closed_select(&self, field: LedgerField) -> Option<OpenList> {
         match field {
-            LedgerField::FinancialYear => FinancialYearStart::ALL.len(),
-            LedgerField::BaseUnit => self.unit_ids().len(),
-            LedgerField::Name | LedgerField::Owner => 0,
+            LedgerField::FinancialYear => Some(OpenList::FinancialYear(Select::new(
+                Self::financial_year_options(),
+                Some(self.units.ledger_financial_year_start()),
+            ))),
+            LedgerField::BaseUnit => Some(OpenList::BaseUnit(Select::new(
+                self.base_unit_options(),
+                self.units.ledger_base_unit(),
+            ))),
+            LedgerField::Name | LedgerField::Owner => None,
         }
     }
 
@@ -276,11 +307,10 @@ impl LedgerPresenter {
                 draft,
                 refused: false,
             });
-        } else if self.option_count(field) > 0 {
-            self.list = Some(ListOpen {
-                field,
-                highlight: self.chosen_index(field),
-            });
+        } else if let Some(mut list) = self.closed_select(field) {
+            list.select().event(SelectEvent::Toggle);
+            // An empty select has no list to open.
+            self.list = list.select().is_open().then_some(list);
         }
     }
 
@@ -297,9 +327,27 @@ impl LedgerPresenter {
         if self.edit.is_some() {
             self.save(true, router);
         }
-        if let Some(list) = self.list.take() {
-            self.choose(list.field, list.highlight, router);
+        self.on_list(|select| select.leave(), router);
+    }
+
+    /// Hands the open list `input`, saving the option it chose on [`SelectOutcome::Changed`] and
+    /// dropping the list once it has closed. Returns what the list did; with none open, `Ignored`.
+    fn on_list(
+        &mut self,
+        input: impl FnOnce(&mut dyn AnySelect) -> SelectOutcome,
+        router: &mut dyn LedgerRouter,
+    ) -> SelectOutcome {
+        let Some(mut list) = self.list.take() else {
+            return SelectOutcome::Ignored;
+        };
+        let outcome = input(list.select());
+        if outcome == SelectOutcome::Changed {
+            self.save_chosen(&list, router);
         }
+        if list.select().is_open() {
+            self.list = Some(list);
+        }
+        outcome
     }
 
     /// Saves the draft, trimmed: text equal to what is stored writes nothing. A blank or
@@ -349,20 +397,33 @@ impl LedgerPresenter {
         true
     }
 
-    /// Saves option `index` of `field`'s list; the one chosen already writes nothing.
-    fn choose(&mut self, field: LedgerField, index: usize, router: &mut dyn LedgerRouter) {
-        match field {
-            LedgerField::FinancialYear => {
-                if let Some(start) = FinancialYearStart::ALL.get(index).copied() {
+    /// Saves the option `list` has chosen; the one stored already writes nothing.
+    fn save_chosen(&mut self, list: &OpenList, router: &mut dyn LedgerRouter) {
+        match list {
+            OpenList::FinancialYear(select) => {
+                if let Some(start) = select.chosen().copied() {
                     self.set_financial_year_start(start, router);
                 }
             }
-            LedgerField::BaseUnit => {
-                if let Some(id) = self.unit_ids().get(index).copied() {
+            OpenList::BaseUnit(select) => {
+                if let Some(id) = select.chosen().copied() {
                     self.set_base_unit(id, router);
                 }
             }
-            LedgerField::Name | LedgerField::Owner => {}
+        }
+    }
+
+    /// A click on the field: edits a text field or opens a select's list, saving whatever else was
+    /// open first; a click on the select whose list is open saves its highlight.
+    fn press(&mut self, field: LedgerField, router: &mut dyn LedgerRouter) {
+        let reopened = self.list.as_ref().is_some_and(|list| list.field() == field);
+        if self.edit.as_ref().is_some_and(|edit| edit.field == field) {
+            return;
+        }
+        self.leave(router);
+        self.focus = field;
+        if !reopened {
+            self.open_field(field, None);
         }
     }
 
@@ -415,7 +476,7 @@ impl LedgerPresenter {
     /// Whether the keyboard is on `field`, or it is the one open.
     fn has_focus(&self, field: LedgerField) -> bool {
         self.edit.as_ref().is_some_and(|edit| edit.field == field)
-            || self.list.is_some_and(|list| list.field == field)
+            || self.list.as_ref().is_some_and(|list| list.field() == field)
             || (self.page_focused && self.focus == field)
     }
 
@@ -436,10 +497,29 @@ impl LedgerPresenter {
         }
     }
 
-    fn highlight(&self, field: LedgerField) -> Option<usize> {
+    /// `field`'s list as drawn: the open one's, or closed.
+    fn list_of(&self, field: LedgerField) -> SelectList {
         self.list
-            .filter(|list| list.field == field)
-            .map(|list| list.highlight)
+            .as_ref()
+            .filter(|list| list.field() == field)
+            .map(OpenList::list)
+            .unwrap_or_default()
+    }
+
+    /// `field`'s select as drawn: the open list's own options while it is open, so the rows it
+    /// highlights are the ones drawn, else the reads as they are now.
+    fn select_view<T: Clone + PartialEq>(
+        &self,
+        field: LedgerField,
+        label: String,
+        open: impl Fn(&OpenList) -> Option<&Select<T>>,
+        closed: impl FnOnce() -> Select<T>,
+    ) -> SelectView<T> {
+        let focused = self.has_focus(field);
+        match self.list.as_ref().and_then(open) {
+            Some(select) => select.view(label, focused),
+            None => closed().view(label, focused),
+        }
     }
 
     /// The legend for what the keyboard is on: the editor's keys, an open list's, or the walk's
@@ -490,42 +570,32 @@ impl Presenter for LedgerPresenter {
             return;
         }
         match event {
-            LedgerEvent::Step(step) => match self.list {
-                Some(list) => {
-                    let len = self.option_count(list.field);
-                    self.list = Some(ListOpen {
-                        highlight: lib_list_cursor::step(list.highlight, len, step),
-                        ..list
-                    });
-                }
-                None => self.step_focus(step),
-            },
-            LedgerEvent::Open => match self.list.take() {
-                Some(list) => self.choose(list.field, list.highlight, router),
-                None => self.open_field(self.focus, None),
-            },
-            LedgerEvent::Press(field) => {
-                let reopened = self.list.is_some_and(|list| list.field == field);
-                if self.edit.as_ref().is_some_and(|edit| edit.field == field) {
-                    return;
-                }
-                self.leave(router);
-                self.focus = field;
-                if !reopened {
-                    self.open_field(field, None);
+            LedgerEvent::Step(step) if self.list.is_some() => {
+                let input = match step {
+                    Step::Next => DialogInput::SelectNext,
+                    Step::Prev => DialogInput::SelectPrevious,
+                    // The page binds only `j`/`k` and the arrows.
+                    _ => return,
+                };
+                self.on_list(|select| select.input(input), router);
+            }
+            LedgerEvent::Step(step) => self.step_focus(step),
+            LedgerEvent::Open => {
+                if self.list.is_some() {
+                    self.on_list(|select| select.input(DialogInput::Select), router);
+                } else {
+                    self.open_field(self.focus, None);
                 }
             }
-            LedgerEvent::ChooseBaseUnit(id) => {
-                self.edit = None;
-                self.list = None;
-                self.focus = LedgerField::BaseUnit;
-                self.set_base_unit(id, router);
+            LedgerEvent::Press(field) | LedgerEvent::Pick(field, SelectEvent::Toggle) => {
+                self.press(field, router);
             }
-            LedgerEvent::ChooseMonth(start) => {
-                self.edit = None;
-                self.list = None;
-                self.focus = LedgerField::FinancialYear;
-                self.set_financial_year_start(start, router);
+            LedgerEvent::Pick(_, SelectEvent::Dismiss) => self.list = None,
+            LedgerEvent::Pick(field, event @ SelectEvent::Choose(_)) => {
+                if self.list.as_ref().is_some_and(|list| list.field() == field) {
+                    self.focus = field;
+                    self.on_list(|select| select.event(event), router);
+                }
             }
             LedgerEvent::ClickAway => self.leave(router),
             LedgerEvent::Cancel => {
@@ -576,40 +646,33 @@ impl Presenter for LedgerPresenter {
                 msg::settings_ledger_owner_none(),
             ),
             financial_year: FinancialYearView {
-                select: SelectView {
-                    label: msg::settings_ledger_financial_year(),
-                    options: FinancialYearStart::ALL
-                        .into_iter()
-                        .map(|start| Choice {
-                            value: start,
-                            label: lib_locale::format::format_month_name(start.month()),
-                        })
-                        .collect(),
-                    chosen: Some(self.units.ledger_financial_year_start()),
-                    focused: self.has_focus(LedgerField::FinancialYear),
-                },
-                highlight: self.highlight(LedgerField::FinancialYear),
-            },
-            base_unit: {
-                let units = self.units.ledger_choices();
-                BaseUnitView {
-                    select: SelectView {
-                        label: msg::settings_ledger_base_unit(),
-                        options: units
-                            .iter()
-                            .map(|unit| Choice {
-                                label: msg::settings_ledger_base_unit_option(
-                                    &unit.code, &unit.name,
-                                ),
-                                value: unit.id,
-                            })
-                            .collect(),
-                        chosen: self.units.ledger_base_unit(),
-                        focused: self.has_focus(LedgerField::BaseUnit),
+                select: self.select_view(
+                    LedgerField::FinancialYear,
+                    msg::settings_ledger_financial_year(),
+                    |list| match list {
+                        OpenList::FinancialYear(select) => Some(select),
+                        OpenList::BaseUnit(_) => None,
                     },
-                    codes: units.into_iter().map(|unit| unit.code).collect(),
-                    highlight: self.highlight(LedgerField::BaseUnit),
-                }
+                    || {
+                        Select::new(
+                            Self::financial_year_options(),
+                            Some(self.units.ledger_financial_year_start()),
+                        )
+                    },
+                ),
+                list: self.list_of(LedgerField::FinancialYear),
+            },
+            base_unit: BaseUnitView {
+                select: self.select_view(
+                    LedgerField::BaseUnit,
+                    msg::settings_ledger_base_unit(),
+                    |list| match list {
+                        OpenList::BaseUnit(select) => Some(select),
+                        OpenList::FinancialYear(_) => None,
+                    },
+                    || Select::new(self.base_unit_options(), self.units.ledger_base_unit()),
+                ),
+                list: self.list_of(LedgerField::BaseUnit),
             },
             summary_title: msg::settings_ledger_summary_title(),
             summary: {
@@ -656,10 +719,7 @@ impl Presenter for LedgerPresenter {
             | LedgerEvent::Edit(_)
             | LedgerEvent::Save(_) => self.edit.is_some(),
             LedgerEvent::Cancel => self.edit.is_some() || self.list.is_some(),
-            LedgerEvent::Press(_)
-            | LedgerEvent::ChooseBaseUnit(_)
-            | LedgerEvent::ChooseMonth(_)
-            | LedgerEvent::ClickAway => true,
+            LedgerEvent::Press(_) | LedgerEvent::Pick(..) | LedgerEvent::ClickAway => true,
             LedgerEvent::Focused(focused) => *focused != self.page_focused,
         }
     }
@@ -1057,7 +1117,7 @@ mod tests {
         let routed = send(&mut presenter, &[LedgerEvent::Press(LedgerField::BaseUnit)]);
 
         assert_eq!(routed, [changed("Owner changed to Sam Sample!")]);
-        assert_eq!(presenter.view_model().base_unit.highlight, Some(0));
+        assert_eq!(presenter.view_model().base_unit.list.highlight(), Some(0));
         assert_eq!(presenter.mode(), None);
     }
 
@@ -1072,7 +1132,7 @@ mod tests {
 
         send(&mut presenter, &[LedgerEvent::Open]);
         let view = presenter.view_model().financial_year;
-        assert_eq!(view.highlight, Some(6), "the list opens on July");
+        assert_eq!(view.list.highlight(), Some(6), "the list opens on July");
         assert_eq!(view.select.options[0].label, "January");
         let routed = send(
             &mut presenter,
@@ -1090,7 +1150,43 @@ mod tests {
             [changed("Financial year starts changed to October")]
         );
         assert_eq!(units.ledger_financial_year_start().month(), 10);
-        assert_eq!(presenter.view_model().financial_year.highlight, None);
+        assert!(!presenter.view_model().financial_year.list.is_open());
+    }
+
+    #[test]
+    fn an_open_list_wraps_from_the_last_option_to_the_first_and_back() {
+        let units = InMemoryLedgerUnits::sample();
+        let mut presenter = presenter(&units);
+        let highlight =
+            |presenter: &LedgerPresenter| presenter.view_model().financial_year.list.highlight();
+        send(
+            &mut presenter,
+            &[
+                LedgerEvent::Step(Step::Next),
+                LedgerEvent::Step(Step::Next),
+                LedgerEvent::Open,
+            ],
+        );
+
+        send(
+            &mut presenter,
+            &[const { LedgerEvent::Step(Step::Prev) }; 7],
+        );
+        assert_eq!(
+            highlight(&presenter),
+            Some(11),
+            "July back past January is December"
+        );
+        send(&mut presenter, &[LedgerEvent::Step(Step::Next)]);
+        assert_eq!(highlight(&presenter), Some(0), "past December is January");
+        send(&mut presenter, &[LedgerEvent::Step(Step::Prev)]);
+        assert_eq!(highlight(&presenter), Some(11));
+
+        let routed = send(&mut presenter, &[LedgerEvent::Open]);
+        assert_eq!(
+            routed,
+            [changed("Financial year starts changed to December")]
+        );
     }
 
     #[test]
@@ -1138,7 +1234,10 @@ mod tests {
         );
         let routed = send(
             &mut presenter,
-            &[LedgerEvent::ChooseMonth(FinancialYearStart::APRIL)],
+            &[LedgerEvent::Pick(
+                LedgerField::FinancialYear,
+                SelectEvent::Choose(3),
+            )],
         );
 
         assert_eq!(routed, [changed("Financial year starts changed to April")]);
@@ -1155,7 +1254,8 @@ mod tests {
 
         let view = presenter(&units).view_model().base_unit;
 
-        assert_eq!(view.codes, ["AUD", "BTC"]);
+        let offered: Vec<_> = view.select.options.iter().map(|o| o.value).collect();
+        assert_eq!(offered, [UnitId::SEED_AUD, UnitId::SEED_BTC]);
         assert_eq!(view.select.chosen, Some(UnitId::SEED_AUD));
         assert!(view.select.options[0].label.starts_with("AUD — "));
     }
@@ -1173,7 +1273,6 @@ mod tests {
             &mut presenter,
             &[
                 LedgerEvent::Open,
-                LedgerEvent::Step(Step::Next),
                 LedgerEvent::Step(Step::Next),
                 LedgerEvent::Step(Step::Next),
                 LedgerEvent::Open,
@@ -1210,20 +1309,26 @@ mod tests {
     }
 
     #[test]
-    fn clicking_a_unit_makes_it_the_base_and_a_gone_unit_is_ignored() {
+    fn clicking_a_unit_makes_it_the_base_and_a_row_out_of_range_writes_nothing() {
         let units = InMemoryLedgerUnits::sample();
         let mut presenter = presenter(&units);
+        let pick = |event| LedgerEvent::Pick(LedgerField::BaseUnit, event);
 
         let mut routed = send(
             &mut presenter,
-            &[LedgerEvent::ChooseBaseUnit(UnitId::SEED_BTC)],
+            &[pick(SelectEvent::Toggle), pick(SelectEvent::Choose(1))],
         );
         assert_eq!(base(&presenter), Some(UnitId::SEED_BTC));
+        assert!(!presenter.view_model().base_unit.list.is_open());
         routed.extend(send(
             &mut presenter,
-            &[LedgerEvent::ChooseBaseUnit(UnitId::new())],
+            &[pick(SelectEvent::Toggle), pick(SelectEvent::Choose(3))],
         ));
         assert_eq!(base(&presenter), Some(UnitId::SEED_BTC));
+        assert!(
+            presenter.view_model().base_unit.list.is_open(),
+            "a row that isn't there leaves the list as it was"
+        );
         assert_eq!(
             routed,
             [changed("Base unit changed to BTC"), Routed::BaseUnitChanged]

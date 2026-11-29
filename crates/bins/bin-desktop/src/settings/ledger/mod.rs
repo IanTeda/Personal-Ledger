@@ -9,9 +9,14 @@
 
 mod render;
 
+use std::rc::Rc;
+
 use gpui::{AnyElement, App, Context, Entity, Window};
+use lib_core::UnitId;
 use lib_database::Domain;
-use lib_settings::{LedgerEvent, LedgerPresenter, LedgerSetup, LedgerViewModel, SettingsLedger};
+use lib_settings::{
+    LedgerEvent, LedgerPresenter, LedgerReads, LedgerSetup, LedgerViewModel, SettingsLedger,
+};
 use lib_viper::keymap::KeyBindingConfig;
 
 use crate::announcer::Announcer;
@@ -34,6 +39,7 @@ pub fn ledger_page(
     announcer: &Entity<Announcer>,
     cx: &mut Context<'_, LedgerPage>,
 ) -> LedgerPage {
+    let reads = ledger.ledger.clone();
     let presenter = LedgerPresenter::new(
         LedgerSetup {
             ledger: ledger.ledger,
@@ -42,11 +48,13 @@ pub fn ledger_page(
         },
         config,
     );
-    ModulePage::new(presenter, (), announcer, cx)
+    ModulePage::new(presenter, reads, announcer, cx)
 }
 
 impl PageView for LedgerPresenter {
-    type Setup = ();
+    /// The Ledger's reads, which the Router doesn't use: only [`SettingsLedgerSnapshot`] reads
+    /// them, for each offered Unit's code.
+    type Setup = Rc<dyn LedgerReads>;
     type Widgets = ();
     type Before = ();
 
@@ -112,6 +120,13 @@ impl PageSnapshot for SettingsLedgerSnapshot {
     /// The fields' state for a test: what each shows, which has the keyboard, and the selects.
     fn read(page: &LedgerPage, _cx: &App) -> Self {
         let view = page.view_model();
+        let units = page.setup().ledger_choices();
+        let code = |id: UnitId| {
+            units
+                .iter()
+                .find(|unit| unit.id == id)
+                .map(|unit| unit.code.clone())
+        };
         let focused = [
             ("name", view.name.field.focused),
             ("owner", view.owner.field.focused),
@@ -136,17 +151,15 @@ impl PageSnapshot for SettingsLedgerSnapshot {
                 .iter()
                 .find(|option| Some(option.value) == view.financial_year.select.chosen)
                 .map(|option| option.label.clone()),
-            list_open: view.financial_year.highlight.is_some() || select.highlight.is_some(),
-            base_unit: select.select.chosen.and_then(|chosen| {
-                select
-                    .select
-                    .options
-                    .iter()
-                    .position(|option| option.value == chosen)
-                    .and_then(|at| select.codes.get(at).cloned())
-            }),
+            list_open: view.financial_year.list.is_open() || select.list.is_open(),
+            base_unit: select.select.chosen.and_then(code),
             summary,
-            options: select.codes,
+            options: select
+                .select
+                .options
+                .iter()
+                .filter_map(|option| code(option.value))
+                .collect(),
         }
     }
 }

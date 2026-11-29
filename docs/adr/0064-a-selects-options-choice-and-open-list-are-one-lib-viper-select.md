@@ -29,3 +29,9 @@ Twenty-one Presenters held a `lib_viper::view::SelectList`, which wrapped only a
 - `Select::row_of` is the row of a value among the options, the lookup `offers` makes, so a test sends `Choose(row_of(v))` through the event path.
 - The field-to-select map stays hand-written by decision: each Presenter keeps its `select`/`select_mut` pair, as `TextField`'s `text_mut` does (ADR-0063). No macro and no `SelectFields` trait.
 - The rule that only the focused select is ever open, which `close_open_select`, `steps_list` and `leave_focused` rely on, is stated once, in `DialogPresenter`'s doc.
+
+## Amendment, 2026-11-29 (#1564)
+
+- A Presenter that reads its values live (Settings › Ledger, ADR-0061) holds a `Select` only while its list is open: it builds one from the reads as the list opens and drops it as the list closes, so it keeps no copy of the choices while closed. A Presenter whose select is a per-row cell (the Import step) does the same, building the `Select` from the row's options. A closed select draws through `SelectField::new` with `SelectList::default()`.
+- Their open lists wrap from the last option to the first and back, as every Dialog select's does, and a `Choose` of a row that isn't there is ignored, with no fallback to another value.
+- `SelectField::open_on`, which drew a highlight such a Presenter kept itself, is gone: every select draws through `SelectField::new`.

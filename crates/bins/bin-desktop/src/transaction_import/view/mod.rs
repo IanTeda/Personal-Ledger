@@ -16,11 +16,11 @@ use gpui::{AnyElement, App, Rgba, SharedString, div, prelude::*, px};
 use lib_locale::format::upper;
 use lib_transaction_import::RowStatus;
 use lib_transaction_import::presenter::{
-    ImportEvent, ImportViewModel, OpenSelectView, RowLine, RowSelect,
+    ImportEvent, ImportViewModel, OpenChoices, OpenSelectView, RowLine, RowSelect,
 };
 
 use lib_viper::select::SelectEvent;
-use lib_viper::view::SelectView;
+use lib_viper::view::{SelectList, SelectView};
 
 use crate::form::select_field::SelectField;
 use crate::{shell::view::page_clicks::PageClicks, theme::color};
@@ -276,23 +276,28 @@ fn import_cell(cell: SelectCell<'_>, clicks: &PageClicks<ImportPage>) -> AnyElem
         open,
         event,
     } = cell;
-    // A closed cell has no options to show, only the row's text.
-    let closed = SelectView {
-        label: String::new(),
-        options: Vec::new(),
-        chosen: None,
-        focused: false,
-    };
-    let (view, highlight) = match open {
-        Some(open) => (&open.select, Some(open.highlight)),
-        None => (&closed, None),
-    };
     let on_select = clicks.select(move |select| match select {
         SelectEvent::Toggle => event.clone(),
         SelectEvent::Dismiss => ImportEvent::Cancel,
         SelectEvent::Choose(index) => ImportEvent::Choose(index),
     });
-    SelectField::open_on(id, view, highlight, on_select)
+    let field = match open {
+        Some(open) => match &open.select {
+            OpenChoices::Payee(view) => SelectField::new(id, view, open.list, on_select),
+            OpenChoices::Category(view) => SelectField::new(id, view, open.list, on_select),
+        },
+        // A closed cell has no options to show, only the row's text.
+        None => {
+            let closed: SelectView<()> = SelectView {
+                label: String::new(),
+                options: Vec::new(),
+                chosen: None,
+                focused: false,
+            };
+            SelectField::new(id, &closed, SelectList::default(), on_select)
+        }
+    };
+    field
         .unlabelled()
         .shown(text)
         .compact()

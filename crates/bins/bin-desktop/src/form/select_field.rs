@@ -86,18 +86,7 @@ impl SelectField {
         list: SelectList,
         on_select: OnSelect,
     ) -> Self {
-        Self::open_on(id, view, list.highlight(), on_select)
-    }
-
-    /// [`Self::new`] for a Presenter that keeps an open list's highlight itself rather than in a
-    /// `lib_viper` `Select` (Settings › Ledger, the Import step): open on `highlight` when `Some`.
-    pub fn open_on<T: PartialEq>(
-        id: impl Into<SharedString>,
-        view: &SelectView<T>,
-        highlight: Option<usize>,
-        on_select: OnSelect,
-    ) -> Self {
-        let highlight = highlight.filter(|_| !view.options.is_empty());
+        let highlight = list.highlight().filter(|_| !view.options.is_empty());
         Self {
             id: id.into(),
             label: view.label.clone().into(),
@@ -396,6 +385,7 @@ impl RenderOnce for SplitList {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lib_viper::select::Select;
     use lib_viper::view::Choice;
 
     /// Two options sharing the label "Same", the second chosen.
@@ -421,9 +411,22 @@ mod tests {
         Rc::new(|_, _, _| {})
     }
 
+    /// `view` drawn with its list closed, or open on `highlight`: a `Select` over its options
+    /// opened on the first and stepped down to it, since only a `Select` opens a list.
+    fn drawn(view: &SelectView<usize>, highlight: Option<usize>) -> SelectField {
+        let mut select = Select::new(view.options.clone(), None);
+        if let Some(row) = highlight {
+            select.event(SelectEvent::Toggle);
+            for _ in 0..row {
+                select.input(lib_viper::dialog::DialogInput::SelectNext);
+            }
+        }
+        SelectField::new("pick", view, select.list(), on_select())
+    }
+
     #[test]
     fn only_the_chosen_row_is_bold_even_when_labels_repeat() {
-        let select = SelectField::open_on("pick", &two_same_labels(Some(1)), Some(0), on_select());
+        let select = drawn(&two_same_labels(Some(1)), Some(0));
         assert!(
             !select.bolds(0),
             "the highlighted row is not the chosen one"
@@ -433,16 +436,14 @@ mod tests {
             "the chosen row is bold, not the row with its label"
         );
 
-        let closed_on_first =
-            SelectField::open_on("pick", &two_same_labels(Some(0)), None, on_select());
+        let closed_on_first = drawn(&two_same_labels(Some(0)), None);
         assert!(closed_on_first.bolds(0));
         assert!(!closed_on_first.bolds(1));
     }
 
     #[test]
     fn replacing_the_text_leaves_the_chosen_row_bold() {
-        let select = SelectField::open_on("pick", &two_same_labels(Some(1)), Some(0), on_select())
-            .shown("choose one");
+        let select = drawn(&two_same_labels(Some(1)), Some(0)).shown("choose one");
         assert_eq!(select.shown.as_ref(), "choose one");
         assert!(select.bolds(1));
         assert!(!select.bolds(0));
@@ -450,13 +451,13 @@ mod tests {
 
     #[test]
     fn nothing_is_bold_without_a_chosen_option() {
-        let select = SelectField::open_on("pick", &two_same_labels(None), Some(0), on_select());
+        let select = drawn(&two_same_labels(None), Some(0));
         assert!(!select.bolds(0) && !select.bolds(1));
     }
 
     #[test]
     fn a_closed_select_keeps_no_option_labels() {
-        let select = SelectField::open_on("pick", &two_same_labels(Some(1)), None, on_select());
+        let select = drawn(&two_same_labels(Some(1)), None);
         assert!(select.options.is_empty());
         assert!(select.bolds(1));
     }

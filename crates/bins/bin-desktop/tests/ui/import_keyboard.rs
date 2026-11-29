@@ -72,6 +72,29 @@ fn c_opens_the_category_select(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_open_list_wraps_from_the_first_option_to_the_last_and_back(app: &mut TestAppContext) {
+    let mut ui = on_import(app);
+    let candle = ui
+        .import()
+        .expect("import is open")
+        .rows
+        .iter()
+        .position(|row| row.raw == "SP AUSSIE CANDLE CO")
+        .expect("the seeded statement has the candle shop");
+    select_row(&mut ui, candle);
+
+    // The Category list opens on "choose category…", its first option: `k` comes round to the
+    // last leaf, `j` back to the first option and `k` to the last leaf again.
+    ui.press("c k j k enter");
+    let import = ui.import().expect("import is open");
+    assert_eq!(import.open_select, None, "enter chose and closed the list");
+    assert_eq!(
+        import.rows[candle].status, "NewPayee",
+        "a leaf was chosen, not \"choose category…\""
+    );
+}
+
+#[gpui::test]
 fn enter_does_nothing_while_a_row_needs_review(app: &mut TestAppContext) {
     let mut ui = on_import(app);
 

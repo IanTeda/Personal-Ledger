@@ -403,6 +403,30 @@ fn the_financial_year_list_moves_without_saving_and_enter_saves_it(app: &mut Tes
 }
 
 #[gpui::test]
+fn an_open_list_wraps_from_the_first_option_to_the_last_and_back(app: &mut TestAppContext) {
+    let mut ui = on_ledger(app);
+    // The Base unit list opens on AUD, the first of AUD, BTC and VAS.
+    ui.press("l j j j enter k");
+    assert!(ledger(&mut ui).list_open);
+    assert_eq!(
+        ledger(&mut ui).base_unit.as_deref(),
+        Some("AUD"),
+        "moving writes nothing"
+    );
+
+    ui.press("enter");
+    assert_eq!(
+        ledger(&mut ui).base_unit.as_deref(),
+        Some("VAS"),
+        "before AUD is VAS"
+    );
+
+    // From VAS, the last, `j` comes round to AUD.
+    ui.press("enter j enter");
+    assert_eq!(ledger(&mut ui).base_unit.as_deref(), Some("AUD"));
+}
+
+#[gpui::test]
 fn esc_collapses_the_list_without_saving_and_l_changes_nothing(app: &mut TestAppContext) {
     let mut ui = on_ledger(app);
     ui.press("l j j enter k escape");

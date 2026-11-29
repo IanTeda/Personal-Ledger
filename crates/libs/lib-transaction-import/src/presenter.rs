@@ -9,6 +9,9 @@
 //!   nothing.
 //! - The Payees and Categories the selects offer are read when the step opens: it is the only
 //!   thing on screen, so nothing changes them under it.
+//! - The open select is a `lib_viper` [`Select`] built from its row's options as it opens and
+//!   dropped as it closes (ADR-0064's #1564 amendment); its highlight wraps from the last option
+//!   to the first and back, as every Dialog select's does.
 //! - [`ImportStepPresenter`] (`step.rs`) is the page a Client hosts: closed until `:import` opens
 //!   it ([`ImportEvent::OpenStep`]), it holds this Presenter while open, and the keymap for its state.
 
@@ -21,9 +24,11 @@ use lib_list_cursor::Step;
 use lib_locale::format::{AmountStyle, format_amount};
 use lib_payees::{Payee, PayeeCategory};
 use lib_toast::{Notice, ToastKind};
+use lib_viper::dialog::DialogInput;
 use lib_viper::keymap::{ARROW_DOWN, ARROW_UP, BACK, MOVE_DOWN, MOVE_UP, SELECT};
 use lib_viper::presenter::Presenter;
-use lib_viper::view::{Choice, DialogHint, SelectView, count};
+use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
+use lib_viper::view::{Choice, DialogHint, SelectList, SelectView, count};
 
 use crate::entity::{ImportRow, PayeeChoices, RowPayee, RowStatus, cleaned_name, summary};
 use crate::error::Error;
@@ -49,12 +54,12 @@ pub enum ImportEvent {
     Open(RowSelect),
     /// A click on a row's select cell: selects the row and opens it.
     OpenRow(usize, RowSelect),
-    /// The open select's highlight, clamped at either end.
+    /// The open select's highlight, wrapping from the last option to the first and back.
     Highlight(Step),
     /// `enter`/`space` in an open select: chooses the highlighted option. Committing the Import is
     /// [`Continue`](Self::Continue).
     ChooseHighlighted,
-    /// A click on option `index` of the open select.
+    /// A click on option `index` of the open select; an option that isn't there is ignored.
     Choose(usize),
     /// `n`: the selected row creates a Payee from its cleaned name, if that name is free.
     NewPayee,
@@ -87,14 +92,46 @@ pub struct RowLine {
     pub negative: bool,
 }
 
-/// The one open select: its row, which select, and its options as `lib-viper`'s [`SelectView`].
-/// An option's value is its index in the list; `chosen` is the row's current value.
+/// The one open select: its row, which select, its options and the row's current value, and its
+/// list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenSelectView {
     pub row: usize,
     pub which: RowSelect,
-    pub select: SelectView<usize>,
-    pub highlight: usize,
+    pub select: OpenChoices,
+    pub list: SelectList,
+}
+
+/// An open select's options and the row's current value, typed by which select it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenChoices {
+    /// Create (when the cleaned name is free), then every active Payee.
+    Payee(SelectView<RowPayee>),
+    /// "choose category…" (`None`), then the leaves.
+    Category(SelectView<Option<CategoryId>>),
+}
+
+/// The open select, typed by which of the row's selects it is.
+#[derive(Debug, Clone)]
+enum RowChoices {
+    Payee(Select<RowPayee>),
+    Category(Select<Option<CategoryId>>),
+}
+
+impl RowChoices {
+    fn which(&self) -> RowSelect {
+        match self {
+            Self::Payee(_) => RowSelect::Payee,
+            Self::Category(_) => RowSelect::Category,
+        }
+    }
+
+    fn select(&mut self) -> &mut dyn AnySelect {
+        match self {
+            Self::Payee(select) => select,
+            Self::Category(select) => select,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,8 +176,7 @@ pub struct ImportViewModel {
 
 struct OpenSelect {
     row: usize,
-    which: RowSelect,
-    highlight: usize,
+    select: RowChoices,
 }
 
 pub struct ImportPresenter {
@@ -194,40 +230,36 @@ impl ImportPresenter {
         PayeeChoices::new(&self.payees, raw, create_label)
     }
 
-    /// Labels of the select `target` names (a row and which select); empty when closed.
-    fn options(&self, target: Option<(usize, RowSelect)>) -> Vec<String> {
-        let Some((row, which)) = target else {
-            return Vec::new();
-        };
-        match which {
-            RowSelect::Payee => self
-                .rows
-                .get(row)
-                .map(|row| self.payee_choices(&row.raw).labels)
-                .unwrap_or_default(),
-            RowSelect::Category => std::iter::once(msg::transaction_import_choose_category())
-                .chain(self.categories.iter().map(|leaf| leaf.label.clone()))
-                .collect(),
-        }
-    }
-
-    /// The option index holding `row`'s current value in `which`, if it has one.
-    fn current_option(&self, row: &ImportRow, which: RowSelect) -> Option<usize> {
+    /// Row `row`'s `which` select over its options, on the row's current value and closed. A rule
+    /// match is chosen as its Payee, which the options offer as an existing one.
+    fn row_select(&self, row: &ImportRow, which: RowSelect) -> RowChoices {
         match which {
             RowSelect::Payee => {
                 let choices = self.payee_choices(&row.raw);
-                let wanted = match row.payee.as_ref()? {
+                let options = choices
+                    .choices
+                    .into_iter()
+                    .zip(choices.labels)
+                    .map(|(value, label)| Choice { value, label })
+                    .collect();
+                let chosen = row.payee.as_ref().map(|payee| match payee {
                     RowPayee::Rule(id) => RowPayee::Existing(*id),
                     other => other.clone(),
-                };
-                choices.choices.iter().position(|choice| *choice == wanted)
+                });
+                RowChoices::Payee(Select::new(options, chosen))
             }
             RowSelect::Category => {
-                let id = row.category?;
-                self.categories
-                    .iter()
-                    .position(|leaf| leaf.id == id)
-                    .map(|index| index + 1)
+                let options = std::iter::once(Choice {
+                    value: None,
+                    label: msg::transaction_import_choose_category(),
+                })
+                .chain(self.categories.iter().map(|leaf| Choice {
+                    value: Some(leaf.id),
+                    label: leaf.label.clone(),
+                }))
+                .collect();
+                // Nothing chosen yet opens on "choose category…", the first option.
+                RowChoices::Category(Select::new(options, row.category.map(Some)))
             }
         }
     }
@@ -237,27 +269,35 @@ impl ImportPresenter {
         let Some(row) = self.rows.get(index) else {
             return;
         };
-        let highlight = self.current_option(row, which).unwrap_or(0);
+        let mut select = self.row_select(row, which);
+        select.select().event(SelectEvent::Toggle);
         self.selected = index;
-        self.open = Some(OpenSelect {
-            row: index,
-            which,
-            highlight,
-        });
+        self.open = select
+            .select()
+            .is_open()
+            .then_some(OpenSelect { row: index, select });
     }
 
-    /// Writes option `index` of the open select into its row and closes it. Picking an existing
-    /// Payee pre-fills an empty Category with its default; picking "choose category…" clears it.
-    fn apply(&mut self, index: usize) {
-        let Some(open) = self.open.take() else {
+    /// Hands the open select `input`, writing the value it chose into its row on
+    /// [`SelectOutcome::Changed`] and dropping it once its list has closed.
+    fn on_select(&mut self, input: impl FnOnce(&mut dyn AnySelect) -> SelectOutcome) {
+        let Some(mut open) = self.open.take() else {
             return;
         };
-        let Some(raw) = self.rows.get(open.row).map(|row| row.raw.clone()) else {
-            return;
-        };
-        match open.which {
-            RowSelect::Payee => {
-                let Some(choice) = self.payee_choices(&raw).choices.get(index).cloned() else {
+        if input(open.select.select()) == SelectOutcome::Changed {
+            self.write_chosen(&open);
+        }
+        if open.select.select().is_open() {
+            self.open = Some(open);
+        }
+    }
+
+    /// Writes `open`'s chosen value into its row. Picking an existing Payee pre-fills an empty
+    /// Category with its default; picking "choose category…" clears it.
+    fn write_chosen(&mut self, open: &OpenSelect) {
+        match &open.select {
+            RowChoices::Payee(select) => {
+                let Some(choice) = select.chosen().cloned() else {
                     return;
                 };
                 let default = choice
@@ -271,13 +311,9 @@ impl ImportPresenter {
                     }
                 }
             }
-            RowSelect::Category => {
-                let category = match index.checked_sub(1) {
-                    None => None,
-                    Some(leaf) => match self.categories.get(leaf) {
-                        Some(leaf) => Some(leaf.id),
-                        None => return,
-                    },
+            RowChoices::Category(select) => {
+                let Some(category) = select.chosen().copied() else {
+                    return;
                 };
                 if let Some(row) = self.rows.get_mut(open.row) {
                     row.category = category;
@@ -413,26 +449,21 @@ impl ImportPresenter {
 
     fn open_select_view(&self) -> Option<OpenSelectView> {
         let open = self.open.as_ref()?;
-        let row = self.rows.get(open.row)?;
-        let label = match open.which {
-            RowSelect::Payee => msg::transaction_import_column_payee(),
-            RowSelect::Category => msg::transaction_import_column_category(),
+        let (select, list) = match &open.select {
+            RowChoices::Payee(select) => (
+                OpenChoices::Payee(select.view(msg::transaction_import_column_payee(), true)),
+                select.list(),
+            ),
+            RowChoices::Category(select) => (
+                OpenChoices::Category(select.view(msg::transaction_import_column_category(), true)),
+                select.list(),
+            ),
         };
         Some(OpenSelectView {
             row: open.row,
-            which: open.which,
-            select: SelectView {
-                label,
-                options: self
-                    .options(Some((open.row, open.which)))
-                    .into_iter()
-                    .enumerate()
-                    .map(|(value, label)| Choice { value, label })
-                    .collect(),
-                chosen: self.current_option(row, open.which),
-                focused: true,
-            },
-            highlight: open.highlight,
+            which: open.select.which(),
+            select,
+            list,
         })
     }
 
@@ -476,19 +507,20 @@ impl Presenter for ImportPresenter {
             ImportEvent::Open(which) => self.open(self.selected, which),
             ImportEvent::OpenRow(index, which) => self.open(index, which),
             ImportEvent::Highlight(step) => {
-                let len = self
-                    .options(self.open.as_ref().map(|open| (open.row, open.which)))
-                    .len();
-                if let Some(open) = self.open.as_mut() {
-                    open.highlight = lib_list_cursor::step(open.highlight, len, step);
-                }
+                let input = match step {
+                    Step::Next => DialogInput::SelectNext,
+                    Step::Prev => DialogInput::SelectPrevious,
+                    // An open select binds only `j`/`k` and the arrows.
+                    _ => return,
+                };
+                self.on_select(|select| select.input(input));
             }
             ImportEvent::ChooseHighlighted => {
-                if let Some(open) = &self.open {
-                    self.apply(open.highlight);
-                }
+                self.on_select(|select| select.input(DialogInput::Select));
             }
-            ImportEvent::Choose(index) => self.apply(index),
+            ImportEvent::Choose(index) => {
+                self.on_select(|select| select.event(SelectEvent::Choose(index)));
+            }
             ImportEvent::NewPayee => self.create_new_payee(),
             ImportEvent::ToggleRemember => self.remember = !self.remember,
             ImportEvent::Continue => self.commit(router),
@@ -663,19 +695,24 @@ mod tests {
 
         let open = step.presenter.view_model().open_select.expect("open");
         assert_eq!((open.row, open.which), (aussie, RowSelect::Payee));
-        assert_eq!(open.highlight, 0, "the create option is the current value");
-        assert_eq!(open.select.chosen, Some(0));
         assert_eq!(
-            open.select.options[0].label,
-            "+ create \"Aussie Candle Co\""
+            open.list.highlight(),
+            Some(0),
+            "the create option is the current value"
         );
+        let OpenChoices::Payee(select) = open.select else {
+            panic!("the Payee select is open");
+        };
+        assert_eq!(
+            select.chosen,
+            Some(RowPayee::Create("Aussie Candle Co".to_string()))
+        );
+        assert_eq!(select.options[0].label, "+ create \"Aussie Candle Co\"");
 
-        let coles = open
-            .select
+        let coles = select
             .options
             .iter()
-            .find(|choice| choice.label == "Coles")
-            .map(|choice| choice.value)
+            .position(|choice| choice.label == "Coles")
             .expect("an active Payee is offered");
         step.send(ImportEvent::Choose(coles));
 
@@ -698,7 +735,9 @@ mod tests {
                 .view_model()
                 .open_select
                 .expect("open")
-                .highlight
+                .list
+                .highlight()
+                .expect("the list is open")
         };
         // Row 0 is Woolworths, so the select opens on its default Category.
         let opened = highlight(&step);
@@ -727,12 +766,86 @@ mod tests {
             "committing the highlighted current value keeps it"
         );
         step.send(ImportEvent::Open(RowSelect::Category));
-        step.send(ImportEvent::Highlight(Step::First));
-        step.send(ImportEvent::ChooseHighlighted);
+        step.send(ImportEvent::Choose(0));
         assert_eq!(
             step.presenter.view_model().rows[0].category,
             "choose category…",
             "the lead option clears the Category"
+        );
+    }
+
+    #[test]
+    fn an_open_list_wraps_from_the_last_option_to_the_first_and_back() {
+        let mut step = Harness::new();
+        let aussie = step.row_of("SP AUSSIE CANDLE CO");
+        let leaves = step.presenter.categories.len();
+        step.send(ImportEvent::OpenRow(aussie, RowSelect::Category));
+        let highlight = |step: &Harness| {
+            step.presenter
+                .view_model()
+                .open_select
+                .and_then(|open| open.list.highlight())
+        };
+        assert_eq!(
+            highlight(&step),
+            Some(0),
+            "nothing chosen opens on the first"
+        );
+
+        step.send(ImportEvent::Highlight(Step::Prev));
+        assert_eq!(
+            highlight(&step),
+            Some(leaves),
+            "before the first is the last"
+        );
+        step.send(ImportEvent::Highlight(Step::Next));
+        assert_eq!(highlight(&step), Some(0), "past the last is the first");
+        step.send(ImportEvent::Highlight(Step::Prev));
+        step.send(ImportEvent::ChooseHighlighted);
+
+        assert_eq!(
+            step.presenter.rows[aussie].category,
+            step.presenter.categories.last().map(|leaf| leaf.id)
+        );
+    }
+
+    #[test]
+    fn a_choose_out_of_range_writes_nothing_and_leaves_the_list_open() {
+        let mut step = Harness::new();
+        let aussie = step.row_of("SP AUSSIE CANDLE CO");
+        let before = step.presenter.rows[aussie].clone();
+        step.send(ImportEvent::OpenRow(aussie, RowSelect::Payee));
+
+        step.send(ImportEvent::Choose(999));
+
+        assert_eq!(step.presenter.rows[aussie], before);
+        assert!(step.presenter.view_model().open_select.is_some());
+    }
+
+    #[test]
+    fn a_rule_row_opens_on_its_payee_as_an_existing_one() {
+        let mut step = Harness::new();
+        let Some(RowPayee::Rule(id)) = step.presenter.rows[0].payee.clone() else {
+            panic!("row 0 is matched by a rule");
+        };
+        step.send(ImportEvent::Open(RowSelect::Payee));
+
+        let open = step.presenter.view_model().open_select.expect("open");
+        let OpenChoices::Payee(select) = open.select else {
+            panic!("the Payee select is open");
+        };
+        assert_eq!(select.chosen, Some(RowPayee::Existing(id)));
+        let row = select
+            .options
+            .iter()
+            .position(|choice| choice.value == RowPayee::Existing(id));
+        assert_eq!(open.list.highlight(), row, "it opens on that Payee's row");
+
+        step.send(ImportEvent::ChooseHighlighted);
+        assert_eq!(
+            step.presenter.rows[0].payee,
+            Some(RowPayee::Rule(id)),
+            "re-choosing its Payee leaves the rule match as it was"
         );
     }
 

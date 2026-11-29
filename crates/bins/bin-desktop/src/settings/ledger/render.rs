@@ -112,20 +112,12 @@ fn text_field(
 
 /// The *Financial year starts* select: the twelve months, the chosen one shown.
 fn financial_year_select(view: &FinancialYearView, clicks: &PageClicks<LedgerPage>) -> AnyElement {
-    let starts: Vec<_> = view.select.options.iter().map(|o| o.value).collect();
     select(
-        SelectField::open_on(
+        SelectField::new(
             "settings-ledger-financial-year",
             &view.select,
-            view.highlight,
-            on_select(
-                clicks,
-                LedgerField::FinancialYear,
-                move |index| match starts.get(index).copied() {
-                    Some(start) => LedgerEvent::ChooseMonth(start),
-                    None => LedgerEvent::ClickAway,
-                },
-            ),
+            view.list,
+            on_select(clicks, LedgerField::FinancialYear),
         ),
         "settings-ledger-financial-year",
     )
@@ -133,39 +125,27 @@ fn financial_year_select(view: &FinancialYearView, clicks: &PageClicks<LedgerPag
 
 /// The *Base unit* select: every active Unit, the base one shown.
 fn base_unit_select(view: &BaseUnitView, clicks: &PageClicks<LedgerPage>) -> AnyElement {
-    let ids: Vec<_> = view.select.options.iter().map(|o| o.value).collect();
-    let fallback = view.select.chosen;
     select(
-        SelectField::open_on(
+        SelectField::new(
             "settings-ledger-base-unit",
             &view.select,
-            view.highlight,
-            on_select(clicks, LedgerField::BaseUnit, move |index| {
-                match ids.get(index).copied().or(fallback) {
-                    Some(id) => LedgerEvent::ChooseBaseUnit(id),
-                    None => LedgerEvent::ClickAway,
-                }
-            }),
+            view.list,
+            on_select(clicks, LedgerField::BaseUnit),
         ),
         "settings-ledger-base-unit",
     )
 }
 
-/// A select's clicks: a click on its field presses `field` and one outside its open list cancels
-/// it, each then letting the page take the keyboard as a row's click does; a click on a row sends
-/// the event `choose` builds from its index.
-fn on_select(
-    clicks: &PageClicks<LedgerPage>,
-    field: LedgerField,
-    choose: impl Fn(usize) -> LedgerEvent + 'static,
-) -> OnSelect {
-    let toggle = clicks.row::<_, ()>(LedgerEvent::Press(field));
-    let dismiss = clicks.row::<_, ()>(LedgerEvent::Cancel);
-    let choose = clicks.send_with(move |index: &usize| choose(*index));
+/// A select's clicks, each sent to the Presenter as it came: a click on its field or outside its
+/// open list then lets the page take the keyboard, as a row's click does.
+fn on_select(clicks: &PageClicks<LedgerPage>, field: LedgerField) -> OnSelect {
+    let toggle = clicks.row::<_, ()>(LedgerEvent::Pick(field, SelectEvent::Toggle));
+    let dismiss = clicks.row::<_, ()>(LedgerEvent::Pick(field, SelectEvent::Dismiss));
+    let choose = clicks.select(move |event| LedgerEvent::Pick(field, event));
     Rc::new(move |event, window, cx| match event {
         SelectEvent::Toggle => toggle(&(), window, cx),
         SelectEvent::Dismiss => dismiss(&(), window, cx),
-        SelectEvent::Choose(index) => choose(&index, window, cx),
+        SelectEvent::Choose(_) => choose(event, window, cx),
     })
 }
 
