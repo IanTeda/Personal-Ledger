@@ -56,9 +56,6 @@ impl CategoryField {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CategoryFormEvent {
-    /// The parent set directly, closing its list: the TUI's step of a closed select, until it moves
-    /// onto `Input` in its redesign (#805). One that is not offered is ignored.
-    Parent(Option<CategoryId>),
     /// A click on the type's segmented control, closing the parent's list.
     Type(CategoryTypes),
     /// A click on the Parent category: on its field, which focuses it and opens or closes its
@@ -283,12 +280,6 @@ impl Presenter for CategoryFormPresenter {
         match event {
             CategoryFormEvent::Input(input) => self.input(input, router),
             CategoryFormEvent::Confirm => self.save(router),
-            CategoryFormEvent::Parent(id) => {
-                if !self.fixed() {
-                    let outcome = self.parent.choose_value(&id);
-                    self.parent_changed(outcome);
-                }
-            }
             CategoryFormEvent::Type(category_type) => {
                 self.parent.close();
                 self.pick_type(category_type);
@@ -824,6 +815,23 @@ mod tests {
         router.calls
     }
 
+    /// Picks `parent` through a click on its row among the options the form offers, or on a row
+    /// past them when it isn't offered.
+    fn pick_parent(form: &mut CategoryFormPresenter, parent: Option<CategoryId>) {
+        let options = form.view_model().parent.options;
+        let row = options
+            .iter()
+            .position(|choice| choice.value == parent)
+            .unwrap_or(options.len());
+        send(
+            form,
+            events![CategoryFormEvent::Select(
+                CategoryField::Parent,
+                SelectEvent::Choose(row)
+            )],
+        );
+    }
+
     /// The ports a form is handed, with the handle the test reads and sets them through.
     type Ports = Rc<RefCell<InMemoryCategoryBudget>>;
 
@@ -936,12 +944,10 @@ mod tests {
         );
         assert!(labels(&view.parent).contains(&"Housing \u{203a} Utilities".to_string()));
 
+        pick_parent(&mut form, Some(SALARY));
         send(
             &mut form,
-            events![
-                CategoryFormEvent::Parent(Some(SALARY)),
-                CategoryFormEvent::Type(CategoryTypes::Expense),
-            ],
+            events![CategoryFormEvent::Type(CategoryTypes::Expense)],
         );
         let view = form.view_model();
         assert!(view.type_locked);
@@ -1175,11 +1181,12 @@ mod tests {
         assert!(!form.view_model().parent_list.is_open());
         send(
             &mut form,
-            events![
-                CategoryFormEvent::Select(CategoryField::Parent, SelectEvent::Toggle),
-                CategoryFormEvent::Parent(Some(FOOD)),
-            ],
+            events![CategoryFormEvent::Select(
+                CategoryField::Parent,
+                SelectEvent::Toggle
+            )],
         );
+        pick_parent(&mut form, Some(FOOD));
         assert!(!form.view_model().parent_list.is_open());
         assert_eq!(form.view_model().parent.chosen, Some(Some(FOOD)));
     }
@@ -1390,7 +1397,7 @@ mod tests {
         )
         .expect("seeded");
 
-        send(&mut form, events![CategoryFormEvent::Parent(None)]);
+        pick_parent(&mut form, None);
         assert!(form.view_model().type_locked, "it opened under Food");
     }
 
@@ -1517,10 +1524,7 @@ mod tests {
             "Picking a parent will lock the type control to the parent's type."
         );
 
-        send(
-            &mut form,
-            events![CategoryFormEvent::Parent(Some(TRANSPORT))],
-        );
+        pick_parent(&mut form, Some(TRANSPORT));
         let notice = form.view_model().notice;
         assert!(
             notice.starts_with("Transport' budget stops from Nov in 2 budgets"),
@@ -1528,13 +1532,10 @@ mod tests {
         );
 
         // Food already has children, so it is a parent that only rolls up.
-        send(&mut form, events![CategoryFormEvent::Parent(Some(FOOD))]);
+        pick_parent(&mut form, Some(FOOD));
         assert!(!form.view_model().notice.contains("stops from"));
 
-        send(
-            &mut form,
-            events![CategoryFormEvent::Parent(Some(UTILITIES))],
-        );
+        pick_parent(&mut form, Some(UTILITIES));
         assert!(
             !form.view_model().notice.contains("stops from"),
             "unbudgeted"
@@ -1550,10 +1551,7 @@ mod tests {
             CategoryFormPresenter::edit(shared, budget.clone(), GROCERIES, DialogKeys::default())
                 .expect("seeded");
 
-        send(
-            &mut form,
-            events![CategoryFormEvent::Parent(Some(TRANSPORT))],
-        );
+        pick_parent(&mut form, Some(TRANSPORT));
 
         assert!(
             form.view_model()
@@ -1644,10 +1642,7 @@ mod tests {
             CategoryFormPresenter::edit(shared, budget.clone(), GROCERIES, DialogKeys::default())
                 .expect("seeded");
 
-        send(
-            &mut form,
-            events![CategoryFormEvent::Parent(Some(TRANSPORT))],
-        );
+        pick_parent(&mut form, Some(TRANSPORT));
 
         assert_eq!(
             form.view_model().notice,
@@ -1767,11 +1762,11 @@ mod tests {
         assert!(view.budget.read_only.is_none(), "the budget is settable");
 
         // Nothing the user does changes the fixed fields.
+        send(&mut form, events![name("Misc")]);
+        pick_parent(&mut form, Some(FOOD));
         send(
             &mut form,
             events![
-                name("Misc"),
-                CategoryFormEvent::Parent(Some(FOOD)),
                 CategoryFormEvent::Type(CategoryTypes::Income),
                 CategoryFormEvent::Select(CategoryField::Parent, SelectEvent::Toggle),
             ],
@@ -1805,10 +1800,7 @@ mod tests {
         let mut form =
             CategoryFormPresenter::edit(shared, budget.clone(), FOOD, DialogKeys::default())
                 .expect("seeded");
-        send(
-            &mut form,
-            events![CategoryFormEvent::Parent(Some(TRANSPORT))],
-        );
+        pick_parent(&mut form, Some(TRANSPORT));
 
         let calls = confirm(&mut form);
 

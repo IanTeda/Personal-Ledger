@@ -83,12 +83,6 @@ impl PlanField {
 pub enum PlanFormEvent {
     /// A Dialog keymap command or a typed key, meaning what the focused field makes it.
     Input(DialogInput),
-    Category(CategoryId),
-    /// Ignored on Edit, where the Unit is locked.
-    Unit(UnitId),
-    Account(AccountId),
-    Payee(Option<PayeeId>),
-    Recurrence(Recurrence),
     /// A click on a Fixed/Estimated segment, which focuses it.
     AmountKind(AmountKind),
     /// A click on Active, which focuses it.
@@ -741,25 +735,6 @@ impl Presenter for PlanFormPresenter {
         }
         match event {
             PlanFormEvent::Input(input) => self.input(input, router),
-            PlanFormEvent::Category(id) => {
-                self.category.choose_value(&id);
-            }
-            PlanFormEvent::Unit(id) => {
-                if self.editing.is_none() {
-                    let outcome = self.unit.choose_value(&id);
-                    self.changed(PlanField::Unit, outcome);
-                }
-            }
-            PlanFormEvent::Account(id) => {
-                self.account.choose_value(&id);
-            }
-            PlanFormEvent::Payee(id) => {
-                self.payee.choose_value(&id);
-            }
-            PlanFormEvent::Recurrence(recurrence) => {
-                let outcome = self.recurrence.choose_value(&recurrence);
-                self.changed(PlanField::Recurrence, outcome);
-            }
             PlanFormEvent::AmountKind(kind) => {
                 self.focus(PlanField::AmountKind);
                 self.amount_kind = kind;
@@ -1049,6 +1024,25 @@ mod tests {
             }
         }
 
+        /// A click on the row of `value` among `field`'s options, or past them when it isn't offered.
+        fn pick<T: PartialEq>(&mut self, field: PlanField, options: &[Choice<T>], value: &T) {
+            let row = options
+                .iter()
+                .position(|choice| &choice.value == value)
+                .unwrap_or(options.len());
+            self.send(PlanFormEvent::Select(field, SelectEvent::Choose(row)));
+        }
+
+        fn pick_unit(&mut self, unit: UnitId) {
+            let options = self.view().unit.options;
+            self.pick(PlanField::Unit, &options, &unit);
+        }
+
+        fn pick_recurrence(&mut self, recurrence: Recurrence) {
+            let options = self.view().recurrence.options;
+            self.pick(PlanField::Recurrence, &options, &recurrence);
+        }
+
         fn send_all(&mut self, events: impl IntoIterator<Item = PlanFormEvent>) {
             for event in events {
                 self.send(event);
@@ -1080,7 +1074,7 @@ mod tests {
 
         form.send(PlanFormEvent::Focus(PlanField::EndsOn));
         assert_eq!(label(&form).as_deref(), Some("Ends on"));
-        form.send(PlanFormEvent::Recurrence(Recurrence::OneShot));
+        form.pick_recurrence(Recurrence::OneShot);
         form.send(PlanFormEvent::Focus(PlanField::EndsOn));
         assert_eq!(label(&form), None, "a one-shot Plan never ends");
     }
@@ -1182,7 +1176,7 @@ mod tests {
     fn a_one_shot_hides_ends_on_from_the_form_and_tab() {
         let mut form = Form::add();
         form.send(PlanFormEvent::Focus(PlanField::EndsOn));
-        form.send(PlanFormEvent::Recurrence(Recurrence::OneShot));
+        form.pick_recurrence(Recurrence::OneShot);
 
         let view = form.view();
         assert!(view.ends_on.is_none());
@@ -1208,7 +1202,7 @@ mod tests {
             return;
         };
 
-        form.send(PlanFormEvent::Unit(other.value));
+        form.pick_unit(other.value);
 
         let view = form.view();
         assert_eq!(view.unit.chosen, Some(other.value));
@@ -1229,7 +1223,7 @@ mod tests {
         assert!(view.frame.can_confirm, "a stored Plan is a valid draft");
         let unit = view.unit.chosen;
         if let Some(other) = view.unit.options.iter().find(|c| Some(c.value) != unit) {
-            form.send(PlanFormEvent::Unit(other.value));
+            form.pick_unit(other.value);
             assert_eq!(form.view().unit.chosen, unit, "the Unit is locked");
         }
 

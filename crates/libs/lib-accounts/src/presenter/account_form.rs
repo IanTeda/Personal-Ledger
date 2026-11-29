@@ -66,11 +66,6 @@ pub enum AccountFormEvent {
     /// select; the field keys move focus, wrapping, skipping the fields that can't take focus and
     /// committing an open list's highlight.
     Input(DialogInput),
-    /// A select's value, closing its list: the TUI's step of a closed select, until it moves onto
-    /// `Input` in its redesign (#805). Ignored when it isn't one of the options.
-    Institution(InstitutionId),
-    Type(AccountType),
-    Unit(UnitId),
     /// A click on a select (Institution, Type or Unit): on its field, which focuses it and opens or
     /// closes its list, on a row of its open list, or outside that list. Ignored for a field that
     /// can't take focus.
@@ -305,20 +300,6 @@ impl Presenter for AccountFormPresenter {
         self.error = None;
         match event {
             AccountFormEvent::Input(input) => self.input(input, router),
-            AccountFormEvent::Institution(id) => {
-                let outcome = self.institution.choose_value(&id);
-                self.changed(AccountField::Institution, chosen(outcome));
-            }
-            AccountFormEvent::Type(account_type) => {
-                let outcome = self.account_type.choose_value(&account_type);
-                self.changed(AccountField::Type, chosen(outcome));
-            }
-            AccountFormEvent::Unit(id) => {
-                if self.editing.is_none() {
-                    let outcome = self.unit.choose_value(&id);
-                    self.changed(AccountField::Unit, chosen(outcome));
-                }
-            }
             AccountFormEvent::Select(field, event) => {
                 if self.is_skipped(field) {
                     return;
@@ -819,6 +800,47 @@ mod tests {
         router.calls
     }
 
+    /// The row of `value` among a select's options, or one past them when it isn't offered.
+    fn row_of<T: PartialEq>(options: &[Choice<T>], value: &T) -> usize {
+        options
+            .iter()
+            .position(|choice| &choice.value == value)
+            .unwrap_or(options.len())
+    }
+
+    fn pick_institution(form: &mut AccountFormPresenter, id: InstitutionId) {
+        let row = row_of(&form.view_model().institution.options, &id);
+        send(
+            form,
+            events![AccountFormEvent::Select(
+                AccountField::Institution,
+                SelectEvent::Choose(row)
+            )],
+        );
+    }
+
+    fn pick_type(form: &mut AccountFormPresenter, account_type: AccountType) {
+        let row = row_of(&form.view_model().account_type.options, &account_type);
+        send(
+            form,
+            events![AccountFormEvent::Select(
+                AccountField::Type,
+                SelectEvent::Choose(row)
+            )],
+        );
+    }
+
+    fn pick_unit(form: &mut AccountFormPresenter, id: UnitId) {
+        let row = row_of(&form.view_model().unit.options, &id);
+        send(
+            form,
+            events![AccountFormEvent::Select(
+                AccountField::Unit,
+                SelectEvent::Choose(row)
+            )],
+        );
+    }
+
     fn press(form: &mut AccountFormPresenter, inputs: &[DialogInput]) -> Vec<RouterCall> {
         send(
             form,
@@ -1152,10 +1174,8 @@ mod tests {
     fn cash_starts_on_the_personal_institution_and_another_type_on_the_first_other_one() {
         let (ports, shared) = sample();
         let mut form = add(shared);
-        send(
-            &mut form,
-            events![name("Tin"), AccountFormEvent::Type(AccountType::Cash)],
-        );
+        send(&mut form, events![name("Tin")]);
+        pick_type(&mut form, AccountType::Cash);
         assert_eq!(
             form.view_model().institution.chosen,
             Some(InstitutionId::SEED_PERSONAL)
@@ -1167,22 +1187,14 @@ mod tests {
             AccountField::Institution,
             "Tab no longer skips it"
         );
-        send(
-            &mut form,
-            events![AccountFormEvent::Type(AccountType::Loan)],
-        );
+        pick_type(&mut form, AccountType::Loan);
         assert_eq!(
             form.view_model().institution.chosen,
             Some(InstitutionId::SEED_ANZ)
         );
 
-        send(
-            &mut form,
-            events![
-                AccountFormEvent::Type(AccountType::Cash),
-                AccountFormEvent::Confirm,
-            ],
-        );
+        pick_type(&mut form, AccountType::Cash);
+        send(&mut form, events![AccountFormEvent::Confirm]);
         let tin = ports.borrow().accounts.accounts().last().cloned();
         assert_eq!(
             tin.map(|tin| tin.institution),
@@ -1194,14 +1206,9 @@ mod tests {
     fn a_cash_account_may_name_any_institution_and_a_pick_stays_through_a_change_of_type() {
         let (ports, shared) = sample();
         let mut form = add(shared);
-        send(
-            &mut form,
-            events![
-                name("Float"),
-                AccountFormEvent::Institution(InstitutionId::SEED_AMEX),
-                AccountFormEvent::Type(AccountType::Cash),
-            ],
-        );
+        send(&mut form, events![name("Float")]);
+        pick_institution(&mut form, InstitutionId::SEED_AMEX);
+        pick_type(&mut form, AccountType::Cash);
         assert_eq!(
             form.view_model().institution.chosen,
             Some(InstitutionId::SEED_AMEX)
@@ -1242,10 +1249,7 @@ mod tests {
     fn with_no_usual_unit_the_unit_starts_on_the_base_unit() {
         let (_, shared) = sample();
         let mut form = add(shared);
-        send(
-            &mut form,
-            events![AccountFormEvent::Institution(InstitutionId::SEED_AMEX)],
-        );
+        pick_institution(&mut form, InstitutionId::SEED_AMEX);
 
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_AUD));
     }
@@ -1271,25 +1275,14 @@ mod tests {
         give_usual_unit(&ports, InstitutionId::SEED_VANGUARD, UnitId::SEED_VAS);
         let mut form = add(shared);
 
-        send(
-            &mut form,
-            events![AccountFormEvent::Institution(InstitutionId::SEED_VANGUARD)],
-        );
+        pick_institution(&mut form, InstitutionId::SEED_VANGUARD);
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_VAS));
 
-        send(
-            &mut form,
-            events![AccountFormEvent::Institution(InstitutionId::SEED_AMEX)],
-        );
+        pick_institution(&mut form, InstitutionId::SEED_AMEX);
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_AUD));
 
-        send(
-            &mut form,
-            events![
-                AccountFormEvent::Unit(UnitId::SEED_AUD),
-                AccountFormEvent::Institution(InstitutionId::SEED_VANGUARD),
-            ],
-        );
+        pick_unit(&mut form, UnitId::SEED_AUD);
+        pick_institution(&mut form, InstitutionId::SEED_VANGUARD);
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_AUD));
     }
 
@@ -1311,10 +1304,7 @@ mod tests {
         );
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_BTC));
 
-        send(
-            &mut form,
-            events![AccountFormEvent::Institution(InstitutionId::SEED_VANGUARD)],
-        );
+        pick_institution(&mut form, InstitutionId::SEED_VANGUARD);
 
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_BTC));
     }
@@ -1337,10 +1327,7 @@ mod tests {
         );
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_BTC));
 
-        send(
-            &mut form,
-            events![AccountFormEvent::Institution(InstitutionId::SEED_VANGUARD)],
-        );
+        pick_institution(&mut form, InstitutionId::SEED_VANGUARD);
 
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_BTC));
     }
@@ -1360,10 +1347,7 @@ mod tests {
         let chosen = form.view_model().institution.chosen;
         assert!(chosen.is_some());
 
-        send(
-            &mut form,
-            events![AccountFormEvent::Type(AccountType::Cash)],
-        );
+        pick_type(&mut form, AccountType::Cash);
 
         assert_eq!(form.view_model().institution.chosen, chosen);
     }
@@ -1383,10 +1367,7 @@ mod tests {
         let chosen = form.view_model().institution.chosen;
         assert!(chosen.is_some());
 
-        send(
-            &mut form,
-            events![AccountFormEvent::Type(AccountType::Cash)],
-        );
+        pick_type(&mut form, AccountType::Cash);
 
         assert_eq!(form.view_model().institution.chosen, chosen);
     }
@@ -1397,10 +1378,7 @@ mod tests {
         give_usual_unit(&ports, InstitutionId::SEED_PERSONAL, UnitId::SEED_VAS);
         let mut form = add(shared);
 
-        send(
-            &mut form,
-            events![AccountFormEvent::Type(AccountType::Cash)],
-        );
+        pick_type(&mut form, AccountType::Cash);
 
         assert_eq!(form.view_model().unit.chosen, Some(UnitId::SEED_VAS));
     }
@@ -1414,10 +1392,7 @@ mod tests {
                 .expect("sample");
         let before = form.view_model().unit.chosen;
 
-        send(
-            &mut form,
-            events![AccountFormEvent::Institution(InstitutionId::SEED_AMEX)],
-        );
+        pick_institution(&mut form, InstitutionId::SEED_AMEX);
 
         assert_eq!(form.view_model().unit.chosen, before);
         assert_eq!(before, Some(UnitId::SEED_VAS));
@@ -1432,18 +1407,13 @@ mod tests {
             .institutions
             .retain(|row| row.id != InstitutionId::SEED_PERSONAL);
         let mut form = add(shared);
-        send(
-            &mut form,
-            events![name("Tin"), AccountFormEvent::Type(AccountType::Cash)],
-        );
+        send(&mut form, events![name("Tin")]);
+        pick_type(&mut form, AccountType::Cash);
 
         let view = form.view_model();
         assert_eq!(view.institution.chosen, None);
         assert!(!view.frame.can_confirm, "an Institution is required");
-        send(
-            &mut form,
-            events![AccountFormEvent::Institution(InstitutionId::SEED_WESTPAC)],
-        );
+        pick_institution(&mut form, InstitutionId::SEED_WESTPAC);
         assert!(form.view_model().frame.can_confirm);
     }
 
@@ -1492,14 +1462,11 @@ mod tests {
     /// balance it was stored with.
     fn added_balance(shared: &SharedPorts, name_text: &str, unit: UnitId, typed: &str) -> String {
         let mut form = add(shared.clone());
+        send(&mut form, events![name(name_text)]);
+        pick_unit(&mut form, unit);
         send(
             &mut form,
-            events![
-                name(name_text),
-                AccountFormEvent::Unit(unit),
-                balance(typed),
-                AccountFormEvent::Confirm,
-            ],
+            events![balance(typed), AccountFormEvent::Confirm],
         );
         let ports = shared.borrow();
         ports
@@ -1605,12 +1572,9 @@ mod tests {
         assert_eq!(form.view_model().focused, AccountField::AccountNumber);
         send(
             &mut form,
-            events![
-                AccountFormEvent::Focus(AccountField::Unit),
-                balance("9"),
-                AccountFormEvent::Unit(UnitId::SEED_BTC),
-            ],
+            events![AccountFormEvent::Focus(AccountField::Unit), balance("9")],
         );
+        pick_unit(&mut form, UnitId::SEED_BTC);
         let view = form.view_model();
         assert_eq!(view.focused, AccountField::AccountNumber);
         assert_eq!(view.opening_balance.text, "");
@@ -1687,10 +1651,7 @@ mod tests {
             Some(InstitutionId::SEED_PERSONAL)
         );
 
-        send(
-            &mut form,
-            events![AccountFormEvent::Type(AccountType::Bank)],
-        );
+        pick_type(&mut form, AccountType::Bank);
         assert_eq!(
             form.view_model().institution.chosen,
             Some(InstitutionId::SEED_PERSONAL)
@@ -1724,15 +1685,9 @@ mod tests {
         let view = form.view_model();
         assert_eq!(view.institution.chosen, None, "not the Type's default");
         assert!(!view.frame.can_confirm);
-        send(
-            &mut form,
-            events![AccountFormEvent::Type(AccountType::Cash)],
-        );
+        pick_type(&mut form, AccountType::Cash);
         assert_eq!(form.view_model().institution.chosen, None);
-        send(
-            &mut form,
-            events![AccountFormEvent::Institution(InstitutionId::SEED_ANZ)],
-        );
+        pick_institution(&mut form, InstitutionId::SEED_ANZ);
         assert!(form.view_model().frame.can_confirm);
     }
 
