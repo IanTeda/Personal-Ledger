@@ -320,7 +320,7 @@ impl Deleting {
             DialogInput::NextField | DialogInput::PreviousField => {
                 if count > 0 {
                     // Leaving a select chooses its highlight, as a click on it would.
-                    self.leave_focused();
+                    self.focused_select_mut().map(AnySelect::leave);
                     self.focus = if input == DialogInput::NextField {
                         (self.focus + 1) % count
                     } else {
@@ -388,13 +388,6 @@ impl Deleting {
         self.select_mut(self.focus)
     }
 
-    /// Focus leaves the focused select, choosing an open list's highlight.
-    fn leave_focused(&mut self) {
-        if let Some(select) = self.select_mut(self.focus) {
-            select.leave();
-        }
-    }
-
     /// The focused select's list: open, and its highlight.
     fn list(&self) -> SelectList {
         self.select(self.focus)
@@ -423,7 +416,7 @@ impl Deleting {
             }
         };
         if event == SelectEvent::Toggle && index != self.focus {
-            self.leave_focused();
+            self.focused_select_mut().map(AnySelect::leave);
             self.focus = index;
         }
         if let Some(select) = self.select_mut(index) {

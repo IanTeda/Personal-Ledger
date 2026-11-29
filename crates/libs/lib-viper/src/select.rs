@@ -177,8 +177,16 @@ impl<T: Clone + PartialEq> Select<T> {
         self.set(value.clone())
     }
 
+    /// The row of `value` among the options, `None` when it isn't offered: what a click on its
+    /// row sends as `SelectEvent::Choose`.
+    pub fn row_of(&self, value: &T) -> Option<usize> {
+        self.options
+            .iter()
+            .position(|choice| &choice.value == value)
+    }
+
     fn offers(&self, value: &T) -> bool {
-        self.options.iter().any(|choice| &choice.value == value)
+        self.row_of(value).is_some()
     }
 
     fn set(&mut self, value: T) -> SelectOutcome {
@@ -233,6 +241,14 @@ mod tests {
 
     fn select(chosen: Option<usize>) -> Select<usize> {
         Select::new(options(&[0, 1, 2]), chosen)
+    }
+
+    #[test]
+    fn row_of_finds_an_offered_value_and_not_one_that_is_missing() {
+        let select = select(Some(0));
+
+        assert_eq!(select.row_of(&2), Some(2));
+        assert_eq!(select.row_of(&9), None);
     }
 
     #[test]

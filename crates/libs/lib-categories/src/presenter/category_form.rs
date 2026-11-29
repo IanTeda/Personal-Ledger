@@ -382,7 +382,7 @@ impl CategoryFormPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<CategoriesOutcome>) {
         match (input.clone(), self.focused) {
             (DialogInput::NextField | DialogInput::PreviousField, _) => {
-                self.leave_focused();
+                self.leave_field();
                 let order = CategoryField::ORDER;
                 let at = order.iter().position(|f| *f == self.focused).unwrap_or(0);
                 let next = if input == DialogInput::PreviousField {
@@ -444,14 +444,14 @@ impl CategoryFormPresenter {
     /// Focus moves to `field`, committing the select losing it.
     fn focus(&mut self, field: CategoryField) {
         if field != self.focused {
-            self.leave_focused();
+            self.leave_field();
         }
         self.focused = field;
     }
 
-    fn leave_focused(&mut self) {
+    fn leave_field(&mut self) {
         if self.focused == CategoryField::Parent && !self.fixed() {
-            let outcome = self.parent.leave();
+            let outcome = self.leave_focused();
             self.parent_changed(outcome);
         }
     }
@@ -828,11 +828,10 @@ mod tests {
     /// Picks `parent` through a click on its row among the options the form offers, or on a row
     /// past them when it isn't offered.
     fn pick_parent(form: &mut CategoryFormPresenter, parent: Option<CategoryId>) {
-        let options = form.view_model().parent.options;
-        let row = options
-            .iter()
-            .position(|choice| choice.value == parent)
-            .unwrap_or(options.len());
+        let row = form
+            .parent
+            .row_of(&parent)
+            .unwrap_or(form.parent.options().len());
         send(
             form,
             events![CategoryFormEvent::Select(

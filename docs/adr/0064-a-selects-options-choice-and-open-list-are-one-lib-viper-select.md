@@ -22,3 +22,10 @@ Twenty-one Presenters held a `lib_viper::view::SelectList`, which wrapped only a
 - Presenters migrated one ticket at a time, `SelectList` and `Select` side by side.
 - Amended ([#1545](https://github.com/IanTeda/Personal-Ledger/issues/1545)): `SelectList` stays as `Select`'s read-only drawn list, so the earlier plan to delete it and `SelectMove` no longer holds. Their mutators and `SelectMove` are crate-private ([#1541](https://github.com/IanTeda/Personal-Ledger/issues/1541)). `set_chosen` sets a value without a pick and keeps one the options don't offer; `choose_value` chooses only an offered value, for a pick or a fill that should drop a value no longer offered.
 - Amended ([#1553](https://github.com/IanTeda/Personal-Ledger/issues/1553), 2026-11-29): `lib-settings`' `DeviceForm` follows commit-on-leave though its commit writes at once: focus leaving an open list (a click on another field, the page losing the keyboard) commits its highlight, and `esc`, `Dismiss`, a reload and the like close it without choosing. A commit and the click that caused it return as two answers, the commit's first. The Desktop's backdrop sends `Dismiss` before a click on another field reaches the form, so there the commit comes from the page losing the keyboard. `lib-settings` names its click wrapper `Pick`.
+
+## Amendment, 2026-11-29 (#1558)
+
+- `leave_focused` is a `DialogPresenter` default: it leaves the focused select and answers its `SelectOutcome`, so a Presenter routes the outcome to its own side effects rather than keeping a private copy. A Page gets no hook.
+- `Select::row_of` is the row of a value among the options, the lookup `offers` makes, so a test sends `Choose(row_of(v))` through the event path.
+- The field-to-select map stays hand-written by decision: each Presenter keeps its `select`/`select_mut` pair, as `TextField`'s `text_mut` does (ADR-0063). No macro and no `SelectFields` trait.
+- The rule that only the focused select is ever open, which `close_open_select`, `steps_list` and `leave_focused` rely on, is stated once, in `DialogPresenter`'s doc.

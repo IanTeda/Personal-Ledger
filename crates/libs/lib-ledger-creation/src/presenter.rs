@@ -230,7 +230,7 @@ impl CreateLedgerPresenter {
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<LedgerCreated>) {
         match input {
             DialogInput::NextField | DialogInput::PreviousField => {
-                self.leave_focused();
+                self.leave_field();
                 let order = self.stage.order();
                 let count = order.len();
                 let at = order
@@ -278,12 +278,10 @@ impl CreateLedgerPresenter {
     }
 
     /// Focus leaves the focused select, committing an open list's highlight.
-    fn leave_focused(&mut self) {
+    fn leave_field(&mut self) {
         let field = self.focused;
-        if let Some(select) = self.select_mut(field) {
-            let outcome = select.leave();
-            self.changed(field, outcome);
-        }
+        let outcome = self.leave_focused();
+        self.changed(field, outcome);
     }
 
     /// The select `field` is, `None` for a text field.
@@ -436,7 +434,7 @@ impl CreateLedgerPresenter {
             return;
         }
         if self.focused != field {
-            self.leave_focused();
+            self.leave_field();
             self.focused = field;
         }
         if let Some(select) = self.select_mut(field) {
@@ -455,13 +453,13 @@ impl Presenter for CreateLedgerPresenter {
         match event {
             CreateLedgerEvent::Input(input) => self.input(input, router),
             CreateLedgerEvent::StepPrecision(step) => {
-                self.leave_focused();
+                self.leave_field();
                 self.focused = LedgerField::Precision;
                 self.step_precision(step);
             }
             CreateLedgerEvent::Select(field, event) => self.select_event(field, event),
             CreateLedgerEvent::Focus(field) => {
-                self.leave_focused();
+                self.leave_field();
                 self.focused = field;
             }
             CreateLedgerEvent::Step(LedgerStage::BaseUnit) => {

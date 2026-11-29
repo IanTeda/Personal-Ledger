@@ -338,7 +338,7 @@ impl LimitFormPresenter {
             return;
         }
         if event == SelectEvent::Toggle && self.focused != field {
-            self.leave_focused();
+            self.leave_field();
             self.focused = field;
         }
         if let Some(select) = self.select_mut(field) {
@@ -348,18 +348,15 @@ impl LimitFormPresenter {
     }
 
     /// Focus leaves the focused field, committing an open list's highlight.
-    fn leave_focused(&mut self) {
-        let focused = self.focused;
-        if let Some(select) = self.select_mut(focused) {
-            let outcome = select.leave();
-            self.changed(outcome);
-        }
+    fn leave_field(&mut self) {
+        let outcome = self.leave_focused();
+        self.changed(outcome);
     }
 
     /// `Tab` / `Shift+Tab`, wrapping, skipping the fixed Category. Leaving a select closes its
     /// list, as a click elsewhere would.
     fn cycle(&mut self, back: bool) {
-        self.leave_focused();
+        self.leave_field();
         let order: Vec<LimitField> = LimitField::ORDER
             .into_iter()
             .filter(|field| *field != LimitField::Category || self.is_pick())
@@ -535,19 +532,19 @@ impl Presenter for LimitFormPresenter {
             LimitFormEvent::Input(input) => self.input(input, router),
             LimitFormEvent::Select(field, event) => self.select_event(field, event),
             LimitFormEvent::Span(span) => {
-                self.leave_focused();
+                self.leave_field();
                 self.focused = LimitField::Span;
                 self.span = span;
                 self.error = None;
             }
             LimitFormEvent::Rollover(rollover) => {
-                self.leave_focused();
+                self.leave_field();
                 self.focused = LimitField::Rollover;
                 self.rollover = rollover;
                 self.error = None;
             }
             LimitFormEvent::Focus(field) => {
-                self.leave_focused();
+                self.leave_field();
                 if field != LimitField::Category || self.is_pick() {
                     self.focused = field;
                 }

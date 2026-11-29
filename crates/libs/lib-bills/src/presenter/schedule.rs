@@ -261,7 +261,7 @@ pub struct SchedulePresenter {
     /// The scope selects, in `FilterField::ORDER`: their `chosen()` is the Plan, Category and
     /// Account scope. Their options are read from the ports when built, on `Entered` and on
     /// `LedgerChanged`, not per event.
-    selects: [Select<FilterChoice>; 3],
+    pub(super) selects: [Select<FilterChoice>; 3],
 }
 
 impl SchedulePresenter {

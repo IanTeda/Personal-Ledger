@@ -358,12 +358,6 @@ impl PayeeFormPresenter {
         self.focused = field;
     }
 
-    fn leave_focused(&mut self) {
-        if self.focused == PayeeField::DefaultCategory {
-            self.category.leave();
-        }
-    }
-
     /// Moves focus `by` fields along the `Tab` order, wrapping, committing the select left.
     fn move_focus(&mut self, by: usize) {
         self.leave_focused();

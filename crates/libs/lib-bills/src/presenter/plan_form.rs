@@ -379,7 +379,7 @@ impl PlanFormPresenter {
     /// Moves focus to the next (or, `backward`, previous) field shown, wrapping. Leaving a select
     /// commits an open list's highlight, as a click elsewhere would.
     fn move_focus(&mut self, backward: bool) {
-        self.leave_focused();
+        self.leave_field();
         self.focused = cycle(&PlanField::ORDER, self.focused, backward, |field| {
             self.shows(field)
         });
@@ -390,15 +390,15 @@ impl PlanFormPresenter {
         if !self.shows(field) || field == self.focused {
             return;
         }
-        self.leave_focused();
+        self.leave_field();
         self.focused = field;
     }
 
-    fn leave_focused(&mut self) {
+    /// Focus leaves the focused select, routing what that did to its side effects.
+    fn leave_field(&mut self) {
         let field = self.focused;
-        if let Some(outcome) = self.select_mut(field).map(|select| select.leave()) {
-            self.changed(field, outcome);
-        }
+        let outcome = self.leave_focused();
+        self.changed(field, outcome);
     }
 
     /// Whether `field` is a select that takes list input: the Unit's is locked on Edit.
@@ -976,22 +976,20 @@ mod tests {
         }
 
         /// A click on the row of `value` among `field`'s options, or past them when it isn't offered.
-        fn pick<T: PartialEq>(&mut self, field: PlanField, options: &[Choice<T>], value: &T) {
-            let row = options
-                .iter()
-                .position(|choice| &choice.value == value)
-                .unwrap_or(options.len());
+        fn pick(&mut self, field: PlanField, row: usize) {
             self.send(PlanFormEvent::Select(field, SelectEvent::Choose(row)));
         }
 
         fn pick_unit(&mut self, unit: UnitId) {
-            let options = self.view().unit.options;
-            self.pick(PlanField::Unit, &options, &unit);
+            let select = &self.presenter.unit;
+            let row = select.row_of(&unit).unwrap_or(select.options().len());
+            self.pick(PlanField::Unit, row);
         }
 
         fn pick_recurrence(&mut self, recurrence: Recurrence) {
-            let options = self.view().recurrence.options;
-            self.pick(PlanField::Recurrence, &options, &recurrence);
+            let select = &self.presenter.recurrence;
+            let row = select.row_of(&recurrence).unwrap_or(select.options().len());
+            self.pick(PlanField::Recurrence, row);
         }
 
         fn send_all(&mut self, events: impl IntoIterator<Item = PlanFormEvent>) {

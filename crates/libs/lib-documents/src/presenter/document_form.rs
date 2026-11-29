@@ -312,14 +312,6 @@ impl DocumentFormPresenter {
         }
     }
 
-    /// Focus leaves the focused select, choosing an open list's highlight.
-    fn leave_focused(&mut self) {
-        let focused = self.focused;
-        if let Some(select) = self.select_mut(focused) {
-            select.leave();
-        }
-    }
-
     /// The status line's hints, their chords the Dialog keys': cancel, confirm and the key that moves field.
     fn hints(&self) -> Vec<Hint> {
         form_legend(&self.keys)

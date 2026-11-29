@@ -413,11 +413,8 @@ mod tests {
 
         /// Picks `choice` on the Plan select through its option row.
         fn pick_plan(&mut self, choice: FilterChoice) {
-            let row = self.view().schedule.filters.selects[0]
-                .view
-                .options
-                .iter()
-                .position(|option| option.value == choice)
+            let row = self.presenter.schedule.selects[0]
+                .row_of(&choice)
                 .expect("the Plan select offers the choice");
             self.schedule(ScheduleEvent::FilterSelect(
                 FilterField::Plan,

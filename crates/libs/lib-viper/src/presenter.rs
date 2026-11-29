@@ -15,7 +15,7 @@
 use crate::dialog::{DialogInput, DialogRouter};
 use crate::display::PageDisplay;
 use crate::keymap::{KeyBindingConfig, KeyBound, Keymap};
-use crate::select::AnySelect;
+use crate::select::{AnySelect, SelectOutcome};
 use crate::text_field::TextEdit;
 use crate::view::TextFieldView;
 
@@ -174,9 +174,10 @@ pub trait DialogPresenter:
     /// Whether the form would confirm now, which enables its confirm button.
     fn can_confirm(&self) -> bool;
 
-    /// The focused field's select (ADR-0064), as the Dialog dispatches to it. The open select is
-    /// always the focused one: a select opens only through `SelectEvent::Toggle`, which focuses
-    /// its field first, or through a Dialog input, which reaches only the focused select. So the
+    /// The focused field's select (ADR-0064), as the Dialog dispatches to it. Only the focused
+    /// select is ever open, which [`Self::close_open_select`], [`Self::steps_list`] and
+    /// [`Self::leave_focused`] rely on: a select opens only through
+    /// `SelectEvent::Toggle`, which focuses its field first, or through a Dialog input, which reaches only the focused select. So the
     /// defaults below need only this one. `None` while a text field is focused, and for a Dialog
     /// without a select, the default.
     fn focused_select(&self) -> Option<&dyn AnySelect> {
@@ -198,6 +199,16 @@ pub trait DialogPresenter:
             return true;
         }
         false
+    }
+
+    /// Focus leaves the focused select, committing an open list's highlight as a click on it
+    /// would, and answers what that did to the chosen value so the Presenter routes it to its own
+    /// side effects. [`SelectOutcome::Ignored`] when no select is focused.
+    fn leave_focused(&mut self) -> SelectOutcome {
+        match self.focused_select_mut() {
+            Some(select) => select.leave(),
+            None => SelectOutcome::Ignored,
+        }
     }
 
     /// Whether the Dialog steps a list right now, so the host sends the Dialog keymap's list step
@@ -555,6 +566,20 @@ mod tests {
             second: Select::new(['a', 'b'].into_iter().map(choice).collect(), Some('a')),
             focused_second: false,
         }
+    }
+
+    #[test]
+    fn leaving_the_focused_select_commits_its_highlight_and_ignores_nothing_focused() {
+        let mut dialog = focused_select();
+        dialog.focused_second = true;
+        dialog.second.event(SelectEvent::Toggle);
+        dialog.second.input(DialogInput::SelectNext);
+
+        assert_eq!(dialog.leave_focused(), SelectOutcome::Changed);
+        assert_eq!(dialog.second.chosen(), Some(&'b'));
+        assert!(!dialog.second.is_open());
+
+        assert_eq!(ToyDialog::default().leave_focused(), SelectOutcome::Ignored);
     }
 
     #[test]

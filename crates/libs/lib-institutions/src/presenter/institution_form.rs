@@ -365,12 +365,6 @@ impl InstitutionFormPresenter {
         self.focused = field;
     }
 
-    fn leave_focused(&mut self) {
-        if self.focused == InstitutionField::UsualUnit {
-            self.usual_unit.leave();
-        }
-    }
-
     fn save(&mut self, router: &mut dyn DialogRouter<InstitutionsOutcome>) {
         if !self.can_confirm() {
             return;

@@ -314,9 +314,8 @@ mod tests {
     /// Clicks the row of the destination list named `name`.
     fn choose(presenter: &mut RemoveTypePresenter, name: &str, router: &mut RecordingRouter) {
         let row = presenter
-            .view_model()
             .destination
-            .and_then(|select| select.options.iter().position(|c| c.value == name))
+            .row_of(&name.to_owned())
             .expect("an option of that name");
         presenter.handle(RemoveTypeEvent::Select(SelectEvent::Choose(row)), router);
     }

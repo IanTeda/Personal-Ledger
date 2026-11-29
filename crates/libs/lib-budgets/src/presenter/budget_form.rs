@@ -390,16 +390,14 @@ impl BudgetFormPresenter {
     }
 
     /// Focus leaves the Unit, committing its open list's highlight.
-    fn leave_focused(&mut self) {
-        if self.focused == BudgetField::Unit {
-            let outcome = self.unit.leave();
-            self.changed(outcome);
-        }
+    fn leave_field(&mut self) {
+        let outcome = self.leave_focused();
+        self.changed(outcome);
     }
 
     /// `Tab` / `Shift+Tab`, wrapping. Leaving the Unit closes its list, as a click elsewhere would.
     fn cycle(&mut self, back: bool) {
-        self.leave_focused();
+        self.leave_field();
         let stops = self.stops();
         let at = stops.iter().position(|f| *f == self.focused).unwrap_or(0);
         let next = if back {
@@ -464,7 +462,7 @@ impl BudgetFormPresenter {
     }
 
     fn toggle_account(&mut self, id: AccountId) {
-        self.leave_focused();
+        self.leave_field();
         self.focused = BudgetField::Accounts;
         if let Some(at) = self.offered().iter().position(|each| each.id == id) {
             self.account_cursor = at;
@@ -569,7 +567,7 @@ impl Presenter for BudgetFormPresenter {
                 }
             }
             BudgetFormEvent::StartFrom(choice) => {
-                self.leave_focused();
+                self.leave_field();
                 if self.is_edit() || (choice == StartChoice::Copy && !self.can_copy()) {
                     return;
                 }
@@ -578,7 +576,7 @@ impl Presenter for BudgetFormPresenter {
                 self.error = None;
             }
             BudgetFormEvent::Focus(field) => {
-                self.leave_focused();
+                self.leave_field();
                 if self.stops().contains(&field) {
                     self.focused = field;
                 }

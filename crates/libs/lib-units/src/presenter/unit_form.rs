@@ -540,7 +540,7 @@ impl UnitFormPresenter {
         if !self.shows(field) || field == self.focused {
             return;
         }
-        self.leave_focused();
+        self.leave_field();
         if self.shows(field) {
             self.focused = field;
         }
@@ -548,17 +548,17 @@ impl UnitFormPresenter {
 
     /// `Tab` or `Shift-Tab`, skipping hidden fields and wrapping, committing the select left.
     fn cycle_focus(&mut self, backward: bool) {
-        self.leave_focused();
+        self.leave_field();
         self.focused = cycle(&UnitField::ORDER, self.focused, backward, |field| {
             self.shows(field)
         });
     }
 
-    fn leave_focused(&mut self) {
+    /// Focus leaves the focused select, routing what that did to its side effects.
+    fn leave_field(&mut self) {
         let field = self.focused;
-        if let Some(outcome) = self.select_mut(field).map(AnySelect::leave) {
-            self.changed(field, outcome);
-        }
+        let outcome = self.leave_focused();
+        self.changed(field, outcome);
     }
 
     /// The side effects of `field`'s select changing: a new Type re-defaults an Add's untyped

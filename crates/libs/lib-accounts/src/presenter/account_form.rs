@@ -380,7 +380,7 @@ impl AccountFormPresenter {
         );
         match input {
             DialogInput::NextField | DialogInput::PreviousField => {
-                self.leave_focused();
+                self.leave_field();
                 self.cycle(input == DialogInput::PreviousField);
             }
             DialogInput::Submit => self.save(router),
@@ -410,19 +410,16 @@ impl AccountFormPresenter {
     /// Focus moves to `field`, committing the select losing it.
     fn focus(&mut self, field: AccountField) {
         if field != self.focused {
-            self.leave_focused();
+            self.leave_field();
         }
         self.focused = field;
     }
 
     /// Commits the focused select's open highlight, as a click on it would.
-    fn leave_focused(&mut self) {
+    fn leave_field(&mut self) {
         let field = self.focused;
         let was_open = self.focused_is_open();
-        let Some(select) = self.select_mut(field) else {
-            return;
-        };
-        let outcome = select.leave();
+        let outcome = self.leave_focused();
         let outcome = self.commit_pick(field, was_open, outcome);
         self.changed(field, outcome);
     }
@@ -802,15 +799,11 @@ mod tests {
     }
 
     /// The row of `value` among a select's options, or one past them when it isn't offered.
-    fn row_of<T: PartialEq>(options: &[Choice<T>], value: &T) -> usize {
-        options
-            .iter()
-            .position(|choice| &choice.value == value)
-            .unwrap_or(options.len())
-    }
-
     fn pick_institution(form: &mut AccountFormPresenter, id: InstitutionId) {
-        let row = row_of(&form.view_model().institution.options, &id);
+        let row = form
+            .institution
+            .row_of(&id)
+            .unwrap_or(form.institution.options().len());
         send(
             form,
             events![AccountFormEvent::Select(
@@ -821,7 +814,10 @@ mod tests {
     }
 
     fn pick_type(form: &mut AccountFormPresenter, account_type: AccountType) {
-        let row = row_of(&form.view_model().account_type.options, &account_type);
+        let row = form
+            .account_type
+            .row_of(&account_type)
+            .unwrap_or(form.account_type.options().len());
         send(
             form,
             events![AccountFormEvent::Select(
@@ -832,7 +828,7 @@ mod tests {
     }
 
     fn pick_unit(form: &mut AccountFormPresenter, id: UnitId) {
-        let row = row_of(&form.view_model().unit.options, &id);
+        let row = form.unit.row_of(&id).unwrap_or(form.unit.options().len());
         send(
             form,
             events![AccountFormEvent::Select(
