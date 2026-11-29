@@ -94,8 +94,6 @@ pub enum ScheduleEvent {
     FilterSelect(FilterField, SelectEvent),
     /// `Esc` on the filter row: closes an open list, else leaves the row.
     LeaveFilters,
-    /// A scope select's option chosen.
-    Filter(FilterField, FilterChoice),
 }
 
 /// The tab as drawn.
@@ -257,41 +255,65 @@ pub struct SchedulePresenter {
     /// Kept while `all` shows every entry, so leaving All returns to it.
     period: Period,
     all: bool,
-    filters: BillFilters,
+    /// The toggled-on status chips; the scope is the selects'.
+    statuses: Vec<BillStatus>,
     filter_focus: Option<FilterField>,
-    /// The scope selects, in `FilterField::ORDER`. Their options and chosen scope follow the ports
-    /// and `filters` at the start of each event, so a Plan added elsewhere is offered.
+    /// The scope selects, in `FilterField::ORDER`: their `chosen()` is the Plan, Category and
+    /// Account scope. Their options are read from the ports when built, on `Entered` and on
+    /// `LedgerChanged`, not per event.
     selects: [Select<FilterChoice>; 3],
 }
 
 impl SchedulePresenter {
     /// The tab on the month `clock` reads, every status on and no scope.
     pub fn new(ports: SharedPorts, clock: Clock) -> Self {
-        Self {
+        let mut presenter = Self {
             ports,
             selected: 0,
             period: Period::of(clock.today()),
             clock,
             all: false,
-            filters: BillFilters::default(),
+            statuses: BillFilters::default().statuses,
             filter_focus: None,
             selects: std::array::from_fn(|_| Select::new(Vec::new(), Some(FilterChoice::All))),
+        };
+        presenter.refresh_selects();
+        presenter
+    }
+
+    /// The whole filter value: the status chips and the selects' scope.
+    fn filters(&self) -> BillFilters {
+        let chosen = |field: FilterField| self.selects[field.index()].chosen().copied();
+        BillFilters {
+            statuses: self.statuses.clone(),
+            plan_id: match chosen(FilterField::Plan) {
+                Some(FilterChoice::Plan(id)) => Some(id),
+                _ => None,
+            },
+            category_id: match chosen(FilterField::Category) {
+                Some(FilterChoice::Category(id)) => Some(id),
+                _ => None,
+            },
+            account_id: match chosen(FilterField::Account) {
+                Some(FilterChoice::Account(id)) => Some(id),
+                _ => None,
+            },
         }
     }
 
-    /// Brings each scope select's options and chosen scope up to the ports and `filters`, leaving
-    /// an open list alone when nothing changed.
-    fn sync_selects(&mut self) {
+    /// Reads each scope select's options from the ports. A scope whose row has gone falls to All
+    /// and the selection returns to the top.
+    pub(super) fn refresh_selects(&mut self) {
         for field in FilterField::ORDER {
-            let now = self.filter_select(field);
+            let options = {
+                let ports = self.ports.borrow();
+                let plans = ports.bills().bill_plans();
+                select_options(&*ports, &plans, field)
+            };
             let select = &mut self.selects[field.index()];
-            if select.options() != now.options.as_slice() {
-                select.set_options(now.options);
-            }
-            if let Some(chosen) = now.chosen
-                && select.chosen() != Some(&chosen)
-            {
-                select.choose_value(&chosen);
+            if !select.set_options(options) {
+                select.set_chosen(Some(FilterChoice::All));
+                self.selected = 0;
             }
         }
     }
@@ -303,29 +325,17 @@ impl SchedulePresenter {
             && let Some(left) = self.filter_focus
         {
             let outcome = self.selects[left.index()].leave();
-            self.changed(left, outcome);
+            self.changed(outcome);
         }
         self.filter_focus = field;
     }
 
     /// Scopes the rows by what scope select `field` now has chosen, when `outcome` says it
     /// changed.
-    fn changed(&mut self, field: FilterField, outcome: SelectOutcome) {
-        if outcome != SelectOutcome::Changed {
-            return;
+    fn changed(&mut self, outcome: SelectOutcome) {
+        if outcome == SelectOutcome::Changed {
+            self.selected = 0;
         }
-        if let Some(choice) = self.selects[field.index()].chosen().copied() {
-            self.set_filter(field, choice);
-        }
-        self.selected = 0;
-    }
-
-    /// Scopes the rows by `choice` on select `field`, which keeps focus.
-    fn choose_filter(&mut self, field: FilterField, choice: FilterChoice) {
-        let outcome = self.selects[field.index()].choose_value(&choice);
-        self.changed(field, outcome);
-        self.filter_focus = Some(field);
-        self.selected = 0;
     }
 
     /// `input` on the focused scope select: steps its value, or opens, moves or commits its list.
@@ -335,14 +345,7 @@ impl SchedulePresenter {
             return;
         };
         let outcome = self.selects[field.index()].input(input);
-        self.changed(field, outcome);
-    }
-
-    /// Scope select `field` as drawn now, read from the ports.
-    fn filter_select(&self, field: FilterField) -> SelectView<FilterChoice> {
-        let ports = self.ports.borrow();
-        let plans = ports.bills().bill_plans();
-        self.select_view(&*ports, &plans, field)
+        self.changed(outcome);
     }
 
     /// Whether the focused scope select's list is open: the page's Filter mode.
@@ -358,7 +361,10 @@ impl SchedulePresenter {
         for select in &mut self.selects {
             select.close();
         }
-        self.filters = BillFilters::default();
+        self.statuses = BillFilters::default().statuses;
+        for select in &mut self.selects {
+            select.set_chosen(Some(FilterChoice::All));
+        }
         self.filter_focus = None;
         self.selected = 0;
     }
@@ -403,7 +409,7 @@ impl SchedulePresenter {
     /// The rows shown on `today`.
     fn rows(&self, today: NaiveDate) -> Vec<ScheduleRow> {
         let plans = self.ports.borrow().bills().bill_plans();
-        self.filters.apply(&self.unfiltered(today), &plans)
+        self.filters().apply(&self.unfiltered(today), &plans)
     }
 
     fn selected_row(&self) -> Option<ScheduleRow> {
@@ -467,30 +473,6 @@ impl SchedulePresenter {
             .map(|found| found.resolution);
         if let Some(Resolution::Paid(split)) = resolution {
             router.show_transaction(split.transaction_id);
-        }
-    }
-
-    fn set_filter(&mut self, field: FilterField, choice: FilterChoice) {
-        let filters = &mut self.filters;
-        match field {
-            FilterField::Plan => {
-                filters.plan_id = match choice {
-                    FilterChoice::Plan(id) => Some(id),
-                    _ => None,
-                };
-            }
-            FilterField::Category => {
-                filters.category_id = match choice {
-                    FilterChoice::Category(id) => Some(id),
-                    _ => None,
-                };
-            }
-            FilterField::Account => {
-                filters.account_id = match choice {
-                    FilterChoice::Account(id) => Some(id),
-                    _ => None,
-                };
-            }
         }
     }
 
@@ -566,51 +548,8 @@ impl SchedulePresenter {
         clauses
     }
 
-    /// Scope select `field`: its options, the scope chosen and whether it has focus.
-    fn select_view(
-        &self,
-        ports: &dyn BillsPorts,
-        plans: &[BillPlan],
-        field: FilterField,
-    ) -> SelectView<FilterChoice> {
-        let filters = &self.filters;
-        let (label, all, chosen) = match field {
-            FilterField::Plan => (
-                msg::bills_column_bill(),
-                msg::bills_filter_all_bills(),
-                filters.plan_id.map(FilterChoice::Plan),
-            ),
-            FilterField::Category => (
-                msg::bills_column_category(),
-                msg::bills_filter_all_categories(),
-                filters.category_id.map(FilterChoice::Category),
-            ),
-            FilterField::Account => (
-                msg::bills_column_account(),
-                msg::bills_filter_all_accounts(),
-                filters.account_id.map(FilterChoice::Account),
-            ),
-        };
-        let options: Vec<Choice<FilterChoice>> = std::iter::once(Choice {
-            value: FilterChoice::All,
-            label: all,
-        })
-        .chain(filter_choices(ports, plans, field))
-        .collect();
-        // A scope whose row has gone reads as All.
-        let chosen = chosen
-            .filter(|value| options.iter().any(|choice| choice.value == *value))
-            .unwrap_or(FilterChoice::All);
-        SelectView {
-            label,
-            options,
-            chosen: Some(chosen),
-            focused: self.filter_focus == Some(field),
-        }
-    }
-
-    fn filters_view(&self, ports: &dyn BillsPorts, plans: &[BillPlan]) -> FiltersView {
-        let filters = &self.filters;
+    fn filters_view(&self) -> FiltersView {
+        let filters = self.filters();
         FiltersView {
             chips: STATUS_CHIPS
                 .iter()
@@ -624,7 +563,8 @@ impl SchedulePresenter {
                 .iter()
                 .map(|field| FilterSelectView {
                     field: *field,
-                    view: self.select_view(ports, plans, *field),
+                    view: self.selects[field.index()]
+                        .view(select_label(*field), self.filter_focus == Some(*field)),
                     list: if self.filter_focus == Some(*field) {
                         self.selects[field.index()].list()
                     } else {
@@ -637,6 +577,33 @@ impl SchedulePresenter {
             narrowed: filters.is_narrowed(),
         }
     }
+}
+
+fn select_label(field: FilterField) -> String {
+    match field {
+        FilterField::Plan => msg::bills_column_bill(),
+        FilterField::Category => msg::bills_column_category(),
+        FilterField::Account => msg::bills_column_account(),
+    }
+}
+
+/// Scope select `field`'s options: its All option, then [`filter_choices`].
+fn select_options(
+    ports: &dyn BillsPorts,
+    plans: &[BillPlan],
+    field: FilterField,
+) -> Vec<Choice<FilterChoice>> {
+    let all = match field {
+        FilterField::Plan => msg::bills_filter_all_bills(),
+        FilterField::Category => msg::bills_filter_all_categories(),
+        FilterField::Account => msg::bills_filter_all_accounts(),
+    };
+    std::iter::once(Choice {
+        value: FilterChoice::All,
+        label: all,
+    })
+    .chain(filter_choices(ports, plans, field))
+    .collect()
 }
 
 /// A scope select's choices after its All option: the Bill Plans in Planner order, the Categories
@@ -819,7 +786,6 @@ impl Presenter for SchedulePresenter {
     type Router<'r> = dyn BillsRouter + 'r;
 
     fn handle(&mut self, event: ScheduleEvent, router: &mut Self::Router<'_>) {
-        self.sync_selects();
         match event {
             ScheduleEvent::Move(step) if self.filter_focus.is_some() => match step {
                 Step::Next => self.filter_input(DialogInput::SelectNext),
@@ -864,7 +830,9 @@ impl Presenter for SchedulePresenter {
                 self.selected = 0;
             }
             ScheduleEvent::ToggleChip(status) => {
-                self.filters.toggle(status);
+                let mut filters = self.filters();
+                filters.toggle(status);
+                self.statuses = filters.statuses;
                 self.selected = 0;
             }
             ScheduleEvent::CycleFilter => {
@@ -882,7 +850,7 @@ impl Presenter for SchedulePresenter {
                 if let SelectEvent::Choose(_) = event {
                     self.filter_focus = Some(field);
                 }
-                self.changed(field, outcome);
+                self.changed(outcome);
             }
             ScheduleEvent::LeaveFilters => {
                 let mut closed = false;
@@ -896,9 +864,6 @@ impl Presenter for SchedulePresenter {
                     self.filter_focus = None;
                 }
             }
-            ScheduleEvent::Filter(field, choice) => {
-                self.choose_filter(field, choice);
-            }
         }
     }
 
@@ -908,7 +873,8 @@ impl Presenter for SchedulePresenter {
         let ports = &*ports;
         let (plans, entries) = (ports.bills().bill_plans(), ports.bills().entries());
         let unfiltered = schedule_rows(&plans, &entries, (!self.all).then_some(self.period), today);
-        let rows = self.filters.apply(&unfiltered, &plans);
+        let filters = self.filters();
+        let rows = filters.apply(&unfiltered, &plans);
         let splits = paid_splits(ports, &entries);
         let selected = (!rows.is_empty()).then(|| self.clamped(rows.len()));
         let accounts = ports.accounts().bill_accounts();
@@ -933,21 +899,17 @@ impl Presenter for SchedulePresenter {
                 }))
             })
             .collect();
-        let stats = self
-            .filters
-            .plan_id
-            .and_then(|id| get(&plans, id))
-            .map(|plan| {
-                let stats = plan_stats(
-                    plan,
-                    &plans,
-                    &entries,
-                    &splits,
-                    today,
-                    ports.financial_year().bill_financial_year_start(),
-                );
-                stats_view(ports, plan, &stats)
-            });
+        let stats = filters.plan_id.and_then(|id| get(&plans, id)).map(|plan| {
+            let stats = plan_stats(
+                plan,
+                &plans,
+                &entries,
+                &splits,
+                today,
+                ports.financial_year().bill_financial_year_start(),
+            );
+            stats_view(ports, plan, &stats)
+        });
         ScheduleViewModel {
             status: self.status(rows.len(), unfiltered.len()),
             period: self.period,
@@ -955,7 +917,7 @@ impl Presenter for SchedulePresenter {
             all: self.all,
             all_label: msg::bills_period_all(),
             meta: self.meta(ports, &rows, &plans, &entries, &splits),
-            filters: self.filters_view(ports, &plans),
+            filters: self.filters_view(),
             history_footnote: stats.is_some().then(msg::bills_history_footnote),
             stats,
             columns: ScheduleColumns {
@@ -969,7 +931,7 @@ impl Presenter for SchedulePresenter {
                 actions: upper(&lib_locale::msg::column_actions()),
             },
             empty: rows.is_empty().then(|| {
-                if self.filters.is_narrowed() {
+                if filters.is_narrowed() {
                     msg::bills_filter_empty()
                 } else {
                     msg::bills_schedule_empty()

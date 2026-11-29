@@ -61,6 +61,8 @@ pub enum BillsPageEvent {
     Planner(PlannerEvent),
     /// The page became the destination.
     Entered,
+    /// The Bills, Accounts or Categories changed: the Schedule's scope selects re-read their options.
+    LedgerChanged,
     /// A hand-off from another View: an entry in the month that shows it, a Plan on the Planner,
     /// or a month of the Schedule, with no filter hiding it.
     RevealEntry(EntryId),
@@ -217,7 +219,9 @@ impl Presenter for BillsPagePresenter {
             }
             BillsPageEvent::Schedule(event) => self.schedule.handle(event, router),
             BillsPageEvent::Planner(event) => self.planner.handle(event, router),
-            BillsPageEvent::Entered => {}
+            BillsPageEvent::Entered | BillsPageEvent::LedgerChanged => {
+                self.schedule.refresh_selects();
+            }
             // A hand-off to a row that has gone leaves the page as it was.
             BillsPageEvent::RevealEntry(id) => {
                 if self.ports.borrow().bills().entry(id).is_some() {
@@ -404,6 +408,20 @@ mod tests {
 
         fn schedule(&mut self, event: ScheduleEvent) {
             self.send(BillsPageEvent::Schedule(event));
+        }
+
+        /// Picks `choice` on the Plan select through its option row.
+        fn pick_plan(&mut self, choice: FilterChoice) {
+            let row = self.view().schedule.filters.selects[0]
+                .view
+                .options
+                .iter()
+                .position(|option| option.value == choice)
+                .expect("the Plan select offers the choice");
+            self.schedule(ScheduleEvent::FilterSelect(
+                FilterField::Plan,
+                SelectEvent::Choose(row),
+            ));
         }
 
         fn view(&self) -> BillsPageViewModel {
@@ -673,10 +691,7 @@ mod tests {
         assert_eq!(page.view().schedule.filters.focused, None);
 
         let telstra = page.view().schedule.rows[2].id.plan_id;
-        page.schedule(ScheduleEvent::Filter(
-            FilterField::Plan,
-            FilterChoice::Plan(telstra),
-        ));
+        page.pick_plan(FilterChoice::Plan(telstra));
 
         let view = page.view().schedule;
         assert!(view.rows.iter().all(|row| row.name == "Telstra Internet"));
@@ -692,13 +707,55 @@ mod tests {
     }
 
     #[test]
+    fn a_scoped_plan_removed_falls_to_all_on_a_ledger_change() {
+        let mut page = Page::new();
+        let all_rows = page.rows();
+        let telstra = page.view().schedule.rows[2].id.plan_id;
+        page.pick_plan(FilterChoice::Plan(telstra));
+        assert!(page.rows().len() < all_rows.len());
+
+        page.ports
+            .borrow_mut()
+            .bills
+            .plans
+            .retain(|p| p.id != telstra);
+        page.ports
+            .borrow_mut()
+            .bills
+            .entries
+            .retain(|e| e.id().plan_id != telstra);
+        page.send(BillsPageEvent::LedgerChanged);
+
+        let view = page.view().schedule;
+        assert_eq!(view.filters.selects[0].view.chosen, Some(FilterChoice::All));
+        assert!(!view.filters.narrowed);
+        assert!(!view.rows.is_empty());
+    }
+
+    #[test]
+    fn a_plan_added_through_the_ports_is_offered_after_a_ledger_change() {
+        let mut page = Page::new();
+        let mut plan = page.ports.borrow().bills.plans[0].clone();
+        plan.id = BillPlanId::new();
+        plan.name = "Brand new plan".to_owned();
+        let offered = |page: &Page| {
+            page.view().schedule.filters.selects[0]
+                .view
+                .options
+                .iter()
+                .any(|option| option.label == "Brand new plan")
+        };
+        crate::BillPlanRepository::upsert_bill_plan(&mut page.ports.borrow_mut().bills, plan);
+        assert!(!offered(&page));
+        page.send(BillsPageEvent::LedgerChanged);
+        assert!(offered(&page));
+    }
+
+    #[test]
     fn the_average_reads_the_year_by_the_ledgers_financial_year_start() {
         let mut page = Page::new();
         let telstra = page.view().schedule.rows[2].id.plan_id;
-        page.schedule(ScheduleEvent::Filter(
-            FilterField::Plan,
-            FilterChoice::Plan(telstra),
-        ));
+        page.pick_plan(FilterChoice::Plan(telstra));
         let average = |page: &Page| {
             page.view()
                 .schedule

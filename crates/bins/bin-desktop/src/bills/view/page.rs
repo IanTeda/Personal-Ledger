@@ -108,7 +108,8 @@ impl PageView for BillsPagePresenter {
                 Reveal::BillsPeriod(period) => Some(BillsPageEvent::RevealPeriod(period)),
                 Reveal::Account(_) | Reveal::Payee(_) => None,
             },
-            PageCue::LedgerChanged | PageCue::Framed(_) | PageCue::Focused(_) => None,
+            PageCue::LedgerChanged => Some(BillsPageEvent::LedgerChanged),
+            PageCue::Framed(_) | PageCue::Focused(_) => None,
         }
     }
 
