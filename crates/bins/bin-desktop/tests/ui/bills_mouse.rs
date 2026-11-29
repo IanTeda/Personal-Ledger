@@ -245,9 +245,5 @@ fn a_filter_select_list_floats_and_moves_nothing_beneath_it(app: &mut TestAppCon
     assert_eq!(ui.bounds("bills-row-0"), row, "the list beneath");
     let list = ui.bounds("bills-filter-plan-list");
     assert_eq!(list.origin.x, field.origin.x, "aligned with its field");
-    assert_eq!(
-        list.origin.y,
-        field.origin.y + field.size.height - gpui::px(1.0),
-        "just below its field, overlapping its border"
-    );
+    assert_eq!(list.origin.y, field.bottom(), "flush below its field");
 }

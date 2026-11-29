@@ -20,7 +20,7 @@ use lib_viper::select::SelectEvent;
 use lib_viper::view::{SelectList, SelectView};
 
 use crate::assets::icon::DesktopIcon;
-use crate::form::floating_list::{self, Anchor, FloatingList};
+use crate::form::floating_list::{self, Anchor, FloatingList, Side};
 use crate::form::list_window::ListWindow;
 use crate::form::viper::chosen_label;
 use crate::theme::color;
@@ -275,11 +275,25 @@ impl SelectField {
             .into_any_element()
     }
 
-    /// The open list floating at `anchor`, showing the rows in `rows`.
-    fn list(&self, anchor: Anchor, rows: Range<usize>, cx: &App) -> AnyElement {
+    /// The open list floating at `anchor`, showing the rows in `rows`, built for the side it opens
+    /// on by [`Self::list`].
+    fn floating(self, anchor: Anchor, rows: Range<usize>) -> AnyElement {
+        let id = self.id.clone();
+        let on_select = self.on_select.clone();
+        let on_dismiss: crate::dialog::OnClick =
+            Rc::new(move |window, cx| on_select(SelectEvent::Dismiss, window, cx));
+        let select = Rc::new(self);
+        let build: floating_list::ListBuilder =
+            Box::new(move |side, cx| select.list(side, rows.clone(), cx));
+        FloatingList::new(id, anchor, build, on_dismiss).into_any_element()
+    }
+
+    /// The open list's rows in `rows`, bordered on every side but its field's: the field's own
+    /// edge is the seam between them.
+    fn list(&self, side: Side, rows: Range<usize>, cx: &App) -> AnyElement {
         let id = &self.id;
         let metrics = self.metrics;
-        let list = div()
+        div()
             .id(SharedString::from(format!("{id}-list")))
             .debug_selector({
                 let id = id.clone();
@@ -288,7 +302,11 @@ impl SelectField {
             .flex()
             .flex_col()
             .bg(color::background(cx))
-            .border_1()
+            .border_x_1()
+            .map(|this| match side {
+                Side::Below => this.border_b_1(),
+                Side::Above => this.border_t_1(),
+            })
             .border_color(color::border(cx))
             .children(rows.map(|index| {
                 let highlighted = Some(index) == self.highlight;
@@ -316,11 +334,7 @@ impl SelectField {
                     })
                     .child(self.options[index].clone())
             }))
-            .into_any_element();
-        let on_select = self.on_select.clone();
-        let on_dismiss: crate::dialog::OnClick =
-            Rc::new(move |window, cx| on_select(SelectEvent::Dismiss, window, cx));
-        FloatingList::new(id.clone(), anchor, list, on_dismiss).into_any_element()
+            .into_any_element()
     }
 }
 
@@ -331,8 +345,9 @@ impl RenderOnce for SelectField {
         let field = self.field(anchor.as_ref(), cx);
         let list = anchor.map(|anchor| {
             let rows = self.window(window, cx);
-            self.list(anchor, rows, cx)
+            (anchor, rows)
         });
+        let list = list.map(|(anchor, rows)| self.floating(anchor, rows));
         div()
             .flex_1()
             .min_w(px(0.0))
@@ -370,9 +385,9 @@ impl RenderOnce for SplitField {
 struct SplitList(Rc<Split>);
 
 impl RenderOnce for SplitList {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         match self.0.list.borrow_mut().take() {
-            Some((select, anchor, rows)) => select.list(anchor, rows, cx),
+            Some((select, anchor, rows)) => select.floating(anchor, rows),
             None => gpui::Empty.into_any_element(),
         }
     }

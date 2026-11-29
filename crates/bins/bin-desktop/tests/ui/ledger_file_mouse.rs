@@ -830,11 +830,7 @@ fn the_create_ledger_type_list_floats_and_a_click_outside_only_closes_it(app: &m
     let list = ui.bounds("create-ledger-type-list");
     assert_eq!(list.origin.x, field.origin.x, "aligned with its field");
     assert_eq!(list.size.width, field.size.width, "as wide as its field");
-    assert_eq!(
-        list.origin.y,
-        field.origin.y + field.size.height - gpui::px(1.0),
-        "just below its field, overlapping its border"
-    );
+    assert_eq!(list.origin.y, field.bottom(), "flush below its field");
     assert!(list.intersects(&precision), "drawn over the field beneath");
 
     ui.click("create-ledger-code");

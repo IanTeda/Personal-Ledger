@@ -406,9 +406,5 @@ fn the_account_list_floats_and_moves_nothing_beneath_it(app: &mut TestAppContext
     let field = ui.bounds("filter-account");
     let list = ui.bounds("filter-account-list");
     assert_eq!(list.origin.x, field.origin.x, "aligned with its field");
-    assert_eq!(
-        list.origin.y,
-        field.origin.y + field.size.height - px(1.0),
-        "just below its field, overlapping its border"
-    );
+    assert_eq!(list.origin.y, field.bottom(), "flush below its field");
 }
