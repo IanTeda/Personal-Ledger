@@ -304,12 +304,10 @@ impl SchedulePresenter {
     /// Reads each scope select's options from the ports. A scope whose row has gone falls to All
     /// and the selection returns to the top.
     pub(super) fn refresh_selects(&mut self) {
+        let ports = self.ports.borrow();
+        let plans = ports.bills().bill_plans();
         for field in FilterField::ORDER {
-            let options = {
-                let ports = self.ports.borrow();
-                let plans = ports.bills().bill_plans();
-                select_options(&*ports, &plans, field)
-            };
+            let options = select_options(&*ports, &plans, field);
             let select = &mut self.selects[field.index()];
             if !select.set_options(options) {
                 select.set_chosen(Some(FilterChoice::All));
@@ -330,8 +328,7 @@ impl SchedulePresenter {
         self.filter_focus = field;
     }
 
-    /// Scopes the rows by what scope select `field` now has chosen, when `outcome` says it
-    /// changed.
+    /// Returns the selection to the top when `outcome` says a scope changed.
     fn changed(&mut self, outcome: SelectOutcome) {
         if outcome == SelectOutcome::Changed {
             self.selected = 0;
@@ -360,11 +357,9 @@ impl SchedulePresenter {
         // Closed, not left, so a highlight isn't committed over the scopes just cleared.
         for select in &mut self.selects {
             select.close();
-        }
-        self.statuses = BillFilters::default().statuses;
-        for select in &mut self.selects {
             select.set_chosen(Some(FilterChoice::All));
         }
+        self.statuses = BillFilters::default().statuses;
         self.filter_focus = None;
         self.selected = 0;
     }
