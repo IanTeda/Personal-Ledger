@@ -167,8 +167,8 @@ impl<T: Clone + PartialEq> Select<T> {
         }
     }
 
-    /// Chooses `value` directly, closing the list: the TUI's step of a closed select. A value that
-    /// isn't an option is ignored.
+    /// Chooses an offered `value` directly, closing the list: a pick, or a fill that should drop a
+    /// value no longer offered. A value that isn't an option is ignored; `set_chosen` keeps one.
     pub fn choose_value(&mut self, value: &T) -> SelectOutcome {
         if !self.offers(value) {
             return SelectOutcome::Ignored;
