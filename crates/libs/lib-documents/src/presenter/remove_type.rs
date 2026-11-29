@@ -167,12 +167,12 @@ impl DialogPresenter for RemoveTypePresenter {
         self.files == 0 || self.destination.chosen().is_some()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.destination]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        Some(&self.destination)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.destination]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        Some(&mut self.destination)
     }
 }
 

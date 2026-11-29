@@ -112,6 +112,16 @@ pub struct LocationFormPresenter {
 }
 
 impl LocationFormPresenter {
+    /// The select `field` is, `None` for a text field.
+    fn select(&self, field: LocationField) -> Option<&dyn AnySelect> {
+        (field == LocationField::Unit).then_some(&self.unit as &dyn AnySelect)
+    }
+
+    /// [`Self::select`] for a write.
+    fn select_mut(&mut self, field: LocationField) -> Option<&mut dyn AnySelect> {
+        (field == LocationField::Unit).then_some(&mut self.unit as &mut dyn AnySelect)
+    }
+
     /// A fresh Add form: no name, and `preferred` chosen as the Unit when it is a fiat one, else
     /// the first. `keys` are the Dialog keymap's chords, which its hints show.
     pub fn add(
@@ -264,12 +274,12 @@ impl DialogPresenter for LocationFormPresenter {
         self.problem().is_none()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.unit]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.unit]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        self.select_mut(self.focused)
     }
 
     /// The name, its only text field, while it is focused.

@@ -270,7 +270,11 @@ impl LimitFormPresenter {
             (DialogInput::Left, _) => self.step(false),
             (DialogInput::Right, _) => self.step(true),
             // `select` confirms except where it commits an open list.
-            (DialogInput::Select, _) if !self.focused_list().is_open() => self.submit(router),
+            (DialogInput::Select, _)
+                if !self.select(self.focused).is_some_and(AnySelect::is_open) =>
+            {
+                self.submit(router)
+            }
             (_, LimitField::Category) => {
                 if self.is_pick() {
                     let outcome = self.category.input(input);
@@ -304,12 +308,21 @@ impl LimitFormPresenter {
             .unwrap_or_else(|| Period::of(self.clock.today()))
     }
 
-    /// The focused select's list, drawn beside its field; closed on any other field.
-    fn focused_list(&self) -> SelectList {
-        match self.focused {
-            LimitField::Category => self.category.list(),
-            LimitField::Starting => self.starting.list(),
-            _ => SelectList::default(),
+    /// The select `field` is, `None` for the amount.
+    fn select(&self, field: LimitField) -> Option<&dyn AnySelect> {
+        match field {
+            LimitField::Category => Some(&self.category),
+            LimitField::Starting => Some(&self.starting),
+            _ => None,
+        }
+    }
+
+    /// [`Self::select`] for a write.
+    fn select_mut(&mut self, field: LimitField) -> Option<&mut dyn AnySelect> {
+        match field {
+            LimitField::Category => Some(&mut self.category),
+            LimitField::Starting => Some(&mut self.starting),
+            _ => None,
         }
     }
 
@@ -328,21 +341,19 @@ impl LimitFormPresenter {
             self.leave_focused();
             self.focused = field;
         }
-        let outcome = match field {
-            LimitField::Category => self.category.event(event),
-            _ => self.starting.event(event),
-        };
-        self.changed(outcome);
+        if let Some(select) = self.select_mut(field) {
+            let outcome = select.event(event);
+            self.changed(outcome);
+        }
     }
 
     /// Focus leaves the focused field, committing an open list's highlight.
     fn leave_focused(&mut self) {
-        let outcome = match self.focused {
-            LimitField::Category => self.category.leave(),
-            LimitField::Starting => self.starting.leave(),
-            _ => SelectOutcome::Unchanged,
-        };
-        self.changed(outcome);
+        let focused = self.focused;
+        if let Some(select) = self.select_mut(focused) {
+            let outcome = select.leave();
+            self.changed(outcome);
+        }
     }
 
     /// `Tab` / `Shift+Tab`, wrapping, skipping the fixed Category. Leaving a select closes its
@@ -586,7 +597,10 @@ impl Presenter for LimitFormPresenter {
                 msg::budgets_limit_field_starting(),
                 option(LimitField::Starting),
             ),
-            list: self.focused_list(),
+            list: self
+                .select(self.focused)
+                .map(AnySelect::list)
+                .unwrap_or_default(),
             span: SelectView {
                 label: msg::budgets_limit_field_span(),
                 options: SPANS
@@ -655,12 +669,12 @@ impl DialogPresenter for LimitFormPresenter {
         self.draft().is_some()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.category, &mut self.starting]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.category, &self.starting]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        self.select_mut(self.focused)
     }
 
     /// The amount, its only text field, while it is focused.

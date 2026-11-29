@@ -151,6 +151,16 @@ pub struct InstitutionFormPresenter {
 }
 
 impl InstitutionFormPresenter {
+    /// The select `field` is, `None` for a text field.
+    fn select(&self, field: InstitutionField) -> Option<&dyn AnySelect> {
+        (field == InstitutionField::UsualUnit).then_some(&self.usual_unit as &dyn AnySelect)
+    }
+
+    /// [`Self::select`] for a write.
+    fn select_mut(&mut self, field: InstitutionField) -> Option<&mut dyn AnySelect> {
+        (field == InstitutionField::UsualUnit).then_some(&mut self.usual_unit as &mut dyn AnySelect)
+    }
+
     /// A fresh Add form: no name and Savings checked. `keys` are the Dialog keymap's chords, which
     /// its hints show.
     pub fn add(ports: SharedPorts, keys: DialogKeys) -> Self {
@@ -288,12 +298,12 @@ impl DialogPresenter for InstitutionFormPresenter {
         !self.name.text().trim().is_empty() && !self.products.is_empty()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.usual_unit]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.usual_unit]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        self.select_mut(self.focused)
     }
 
     /// The name, its only text field, while it is focused.

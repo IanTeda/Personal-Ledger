@@ -162,6 +162,16 @@ pub struct BudgetFormPresenter {
 }
 
 impl BudgetFormPresenter {
+    /// The select `field` is, `None` for a text field.
+    fn select(&self, field: BudgetField) -> Option<&dyn AnySelect> {
+        (field == BudgetField::Unit).then_some(&self.unit as &dyn AnySelect)
+    }
+
+    /// [`Self::select`] for a write.
+    fn select_mut(&mut self, field: BudgetField) -> Option<&mut dyn AnySelect> {
+        (field == BudgetField::Unit).then_some(&mut self.unit as &mut dyn AnySelect)
+    }
+
     /// A new Budget in the Unit of Budget `current` (or the first Unit on offer), every Account
     /// preselected; `current` is the Budget Copy categories names.
     pub fn new_budget(
@@ -718,12 +728,12 @@ impl DialogPresenter for BudgetFormPresenter {
             && !self.account_ids.is_empty()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.unit]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.unit]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        self.select_mut(self.focused)
     }
 
     /// The name, its only text field, while it is focused.

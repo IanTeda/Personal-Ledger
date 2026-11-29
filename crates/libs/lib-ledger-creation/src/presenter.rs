@@ -270,17 +270,43 @@ impl CreateLedgerPresenter {
     /// `input` on the focused select: `select` opens a closed list and commits an open one, the
     /// arrows step the value or the highlight, and `submit` alone confirms from here.
     fn select_input(&mut self, input: DialogInput) {
-        if self.focused == LedgerField::FinancialYearStart {
-            self.financial_year_start.input(input);
-        } else if self.kind.input(input) == SelectOutcome::Changed {
-            self.kind_changed();
+        let field = self.focused;
+        if let Some(select) = self.select_mut(field) {
+            let outcome = select.input(input);
+            self.changed(field, outcome);
         }
     }
 
     /// Focus leaves the focused select, committing an open list's highlight.
     fn leave_focused(&mut self) {
-        self.financial_year_start.leave();
-        if self.kind.leave() == SelectOutcome::Changed {
+        let field = self.focused;
+        if let Some(select) = self.select_mut(field) {
+            let outcome = select.leave();
+            self.changed(field, outcome);
+        }
+    }
+
+    /// The select `field` is, `None` for a text field.
+    fn select(&self, field: LedgerField) -> Option<&dyn AnySelect> {
+        match field {
+            LedgerField::Type => Some(&self.kind),
+            LedgerField::FinancialYearStart => Some(&self.financial_year_start),
+            _ => None,
+        }
+    }
+
+    /// [`Self::select`] for a write.
+    fn select_mut(&mut self, field: LedgerField) -> Option<&mut dyn AnySelect> {
+        match field {
+            LedgerField::Type => Some(&mut self.kind),
+            LedgerField::FinancialYearStart => Some(&mut self.financial_year_start),
+            _ => None,
+        }
+    }
+
+    /// A change to the Type moves the Precision with it.
+    fn changed(&mut self, field: LedgerField, outcome: SelectOutcome) {
+        if field == LedgerField::Type && outcome == SelectOutcome::Changed {
             self.kind_changed();
         }
     }
@@ -413,10 +439,9 @@ impl CreateLedgerPresenter {
             self.leave_focused();
             self.focused = field;
         }
-        if field == LedgerField::FinancialYearStart {
-            self.financial_year_start.event(event);
-        } else if self.kind.event(event) == SelectOutcome::Changed {
-            self.kind_changed();
+        if let Some(select) = self.select_mut(field) {
+            let outcome = select.event(event);
+            self.changed(field, outcome);
         }
     }
 }
@@ -543,12 +568,12 @@ impl DialogPresenter for CreateLedgerPresenter {
         self.is_valid()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.kind, &mut self.financial_year_start]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.kind, &self.financial_year_start]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        self.select_mut(self.focused)
     }
 
     /// The focused field, when it is a text field.

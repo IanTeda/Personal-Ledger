@@ -116,6 +116,16 @@ pub struct PayeeFormPresenter {
 }
 
 impl PayeeFormPresenter {
+    /// The select `field` is, `None` for a text field.
+    fn select(&self, field: PayeeField) -> Option<&dyn AnySelect> {
+        (field == PayeeField::DefaultCategory).then_some(&self.category as &dyn AnySelect)
+    }
+
+    /// [`Self::select`] for a write.
+    fn select_mut(&mut self, field: PayeeField) -> Option<&mut dyn AnySelect> {
+        (field == PayeeField::DefaultCategory).then_some(&mut self.category as &mut dyn AnySelect)
+    }
+
     /// A fresh Add form: no name, no Default category, no rules. `keys` are the Dialog keymap's
     /// chords, which its hints show.
     pub fn add(ports: SharedPorts, keys: DialogKeys) -> Self {
@@ -270,12 +280,12 @@ impl DialogPresenter for PayeeFormPresenter {
         self.clean_name().is_ok()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.category]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.category]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        self.select_mut(self.focused)
     }
 
     /// The name or the match-rule input, whichever is focused.

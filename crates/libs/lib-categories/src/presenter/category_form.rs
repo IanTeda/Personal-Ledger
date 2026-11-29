@@ -155,6 +155,16 @@ pub struct CategoryFormPresenter {
 }
 
 impl CategoryFormPresenter {
+    /// The select `field` is, `None` for a text field.
+    fn select(&self, field: CategoryField) -> Option<&dyn AnySelect> {
+        (field == CategoryField::Parent).then_some(&self.parent as &dyn AnySelect)
+    }
+
+    /// [`Self::select`] for a write.
+    fn select_mut(&mut self, field: CategoryField) -> Option<&mut dyn AnySelect> {
+        (field == CategoryField::Parent).then_some(&mut self.parent as &mut dyn AnySelect)
+    }
+
     /// A fresh Add form, at top level as an Expense or under `parent` as its type. `ports` are what
     /// it reads now and its confirm writes through; `keys` are the Dialog keymap's chords, which
     /// its hints show.
@@ -323,12 +333,12 @@ impl DialogPresenter for CategoryFormPresenter {
         !self.name.text().trim().is_empty() && !self.name_taken()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.parent]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.parent]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        self.select_mut(self.focused)
     }
 
     /// The focused field, when it is a text field that takes typing: a fixed Category's name and

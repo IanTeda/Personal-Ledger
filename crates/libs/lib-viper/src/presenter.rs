@@ -188,18 +188,6 @@ pub trait DialogPresenter:
         None
     }
 
-    /// The Dialog's selects, for a Presenter not yet on [`Self::focused_select`]: the defaults
-    /// below read these too, closing whichever is open. Empty by default.
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        Vec::new()
-    }
-
-    /// [`Self::selects`] for a read: the same selects, which [`Self::steps_list`] reads from
-    /// `&self`.
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        Vec::new()
-    }
-
     /// Closes an open select's list, for `back` to do before it cancels. Returns whether one was
     /// open. Only one is open at a time, since focus routes input to one select.
     fn close_open_select(&mut self) -> bool {
@@ -209,21 +197,13 @@ pub trait DialogPresenter:
             select.close();
             return true;
         }
-        let mut closed = false;
-        for select in self.selects() {
-            if select.is_open() {
-                select.close();
-                closed = true;
-            }
-        }
-        closed
+        false
     }
 
     /// Whether the Dialog steps a list right now, so the host sends the Dialog keymap's list step
     /// (`j`/`k` by default) as a select step rather than as typing: while a select is open.
     fn steps_list(&self) -> bool {
         self.focused_select().is_some_and(AnySelect::is_open)
-            || self.selects_ref().iter().any(|select| select.is_open())
     }
 
     /// The focused text field, while the Dialog holds it on a `TextField` (ADR-0063), as its view
@@ -506,90 +486,6 @@ mod tests {
         assert!(!dialog.close_open_select());
         assert!(!dialog.steps_list());
         assert!(dialog.takes(&DialogEvent::Cancel));
-    }
-
-    /// A toy Dialog of two selects, whose defaults read them through the old `selects` hook.
-    struct TwoSelects {
-        first: Select<u8>,
-        second: Select<u8>,
-    }
-
-    impl Presenter for TwoSelects {
-        type Event = DialogEvent;
-        type ViewModel = ();
-        type Router<'r> = dyn DialogRouter<&'static str> + 'r;
-
-        fn handle(&mut self, _event: DialogEvent, _router: &mut Self::Router<'_>) {}
-
-        fn view_model(&self) {}
-    }
-
-    impl DialogPresenter for TwoSelects {
-        type Outcome = &'static str;
-
-        fn input_event(input: DialogInput) -> DialogEvent {
-            DialogEvent::Input(input)
-        }
-
-        fn confirm_event() -> DialogEvent {
-            DialogEvent::Confirm
-        }
-
-        fn cancel_event() -> DialogEvent {
-            DialogEvent::Cancel
-        }
-
-        fn can_confirm(&self) -> bool {
-            true
-        }
-
-        fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-            vec![&mut self.first, &mut self.second]
-        }
-
-        fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-            vec![&self.first, &self.second]
-        }
-    }
-
-    fn two_selects() -> TwoSelects {
-        let options = || {
-            (0..3)
-                .map(|value| Choice {
-                    value,
-                    label: value.to_string(),
-                })
-                .collect()
-        };
-        TwoSelects {
-            first: Select::new(options(), Some(0)),
-            second: Select::new(options(), Some(1)),
-        }
-    }
-
-    #[test]
-    fn close_open_select_closes_the_one_open_select_and_says_whether_one_was() {
-        let mut dialog = two_selects();
-        assert!(!dialog.close_open_select(), "nothing was open");
-
-        dialog.second.event(SelectEvent::Toggle);
-        dialog.second.input(DialogInput::SelectNext);
-
-        assert!(dialog.close_open_select());
-        assert!(!dialog.second.is_open());
-        assert_eq!(dialog.second.chosen(), Some(&1), "closing chooses nothing");
-        assert!(!dialog.close_open_select());
-    }
-
-    #[test]
-    fn a_dialog_steps_a_list_while_one_of_its_selects_is_open() {
-        let mut dialog = two_selects();
-        assert!(!dialog.steps_list());
-
-        dialog.first.event(SelectEvent::Toggle);
-        assert!(dialog.steps_list());
-        dialog.first.event(SelectEvent::Dismiss);
-        assert!(!dialog.steps_list());
     }
 
     /// A toy Dialog of two selects of different types, whose defaults read the focused one

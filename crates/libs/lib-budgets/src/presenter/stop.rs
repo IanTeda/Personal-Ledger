@@ -260,12 +260,12 @@ impl DialogPresenter for StopPresenter {
         true
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.from]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        Some(&self.from)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.from]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        Some(&mut self.from)
     }
 
     /// The From select is a list throughout.

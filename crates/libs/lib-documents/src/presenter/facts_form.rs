@@ -86,6 +86,16 @@ pub struct FactsFormPresenter {
 }
 
 impl FactsFormPresenter {
+    /// The select `field` is, `None` for a text field.
+    fn select(&self, field: FactsField) -> Option<&dyn AnySelect> {
+        (field == FactsField::Type).then_some(&self.doc_type as &dyn AnySelect)
+    }
+
+    /// [`Self::select`] for a write.
+    fn select_mut(&mut self, field: FactsField) -> Option<&mut dyn AnySelect> {
+        (field == FactsField::Type).then_some(&mut self.doc_type as &mut dyn AnySelect)
+    }
+
     /// The form pre-filled from Document `id`'s Extracted Facts, or `None` when it has gone.
     pub fn new(ports: DialogPorts, id: DocumentId, keys: DialogKeys) -> Option<Self> {
         let document = document(&ports, id)?;
@@ -314,12 +324,12 @@ impl DialogPresenter for FactsFormPresenter {
         self.view_model().frame.can_confirm
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.doc_type]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.doc_type]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        self.select_mut(self.focused)
     }
 
     /// The focused field, unless it is the type select.

@@ -232,12 +232,12 @@ impl DialogPresenter for MergeTagsPresenter {
         self.pair().is_some()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.source, &mut self.target]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        Some(self.select_of(self.focused))
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.source, &self.target]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        Some(self.select_of_mut(self.focused))
     }
 }
 

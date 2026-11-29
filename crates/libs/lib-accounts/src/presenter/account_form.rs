@@ -307,12 +307,10 @@ impl Presenter for AccountFormPresenter {
                 if event == SelectEvent::Toggle {
                     self.focus(field);
                 }
-                let outcome = match field {
-                    AccountField::Institution => self.institution.event(event),
-                    AccountField::Type => self.account_type.event(event),
-                    AccountField::Unit => self.unit.event(event),
-                    _ => return,
+                let Some(select) = self.select_mut(field) else {
+                    return;
                 };
+                let outcome = select.event(event);
                 // A click on a row is a pick even of the value already chosen.
                 let outcome = match event {
                     SelectEvent::Choose(_) => chosen(outcome),
@@ -354,16 +352,12 @@ impl DialogPresenter for AccountFormPresenter {
         self.is_valid()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![
-            &mut self.institution,
-            &mut self.account_type,
-            &mut self.unit,
-        ]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.institution, &self.account_type, &self.unit]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        self.select_mut(self.focused)
     }
 
     /// The focused field, when it is a text field.
@@ -404,13 +398,11 @@ impl AccountFormPresenter {
     /// `input` on the focused select's list.
     fn select_input(&mut self, input: DialogInput) {
         let field = self.focused;
-        let was_open = self.focused_list().is_open();
-        let outcome = match field {
-            AccountField::Institution => self.institution.input(input),
-            AccountField::Type => self.account_type.input(input),
-            AccountField::Unit => self.unit.input(input),
-            _ => return,
+        let was_open = self.focused_is_open();
+        let Some(select) = self.select_mut(field) else {
+            return;
         };
+        let outcome = select.input(input);
         let outcome = self.commit_pick(field, was_open, outcome);
         self.changed(field, outcome);
     }
@@ -426,13 +418,11 @@ impl AccountFormPresenter {
     /// Commits the focused select's open highlight, as a click on it would.
     fn leave_focused(&mut self) {
         let field = self.focused;
-        let was_open = self.focused_list().is_open();
-        let outcome = match field {
-            AccountField::Institution => self.institution.leave(),
-            AccountField::Type => self.account_type.leave(),
-            AccountField::Unit => self.unit.leave(),
-            _ => return,
+        let was_open = self.focused_is_open();
+        let Some(select) = self.select_mut(field) else {
+            return;
         };
+        let outcome = select.leave();
         let outcome = self.commit_pick(field, was_open, outcome);
         self.changed(field, outcome);
     }
@@ -447,8 +437,7 @@ impl AccountFormPresenter {
         was_open: bool,
         outcome: SelectOutcome,
     ) -> SelectOutcome {
-        let committed =
-            was_open && !self.focused_list().is_open() && outcome != SelectOutcome::Ignored;
+        let committed = was_open && !self.focused_is_open() && outcome != SelectOutcome::Ignored;
         match field {
             AccountField::Institution | AccountField::Unit if committed => chosen(outcome),
             _ => outcome,
@@ -490,14 +479,28 @@ impl AccountFormPresenter {
             .unwrap_or(AccountType::Bank)
     }
 
-    /// The focused select's list; closed on a text field.
-    fn focused_list(&self) -> SelectList {
-        match self.focused {
-            AccountField::Institution => self.institution.list(),
-            AccountField::Type => self.account_type.list(),
-            AccountField::Unit => self.unit.list(),
-            _ => SelectList::default(),
+    /// The select `field` is, `None` for a text field.
+    fn select(&self, field: AccountField) -> Option<&dyn AnySelect> {
+        match field {
+            AccountField::Institution => Some(&self.institution),
+            AccountField::Type => Some(&self.account_type),
+            AccountField::Unit => Some(&self.unit),
+            _ => None,
         }
+    }
+
+    /// [`Self::select`] for a write.
+    fn select_mut(&mut self, field: AccountField) -> Option<&mut dyn AnySelect> {
+        match field {
+            AccountField::Institution => Some(&mut self.institution),
+            AccountField::Type => Some(&mut self.account_type),
+            AccountField::Unit => Some(&mut self.unit),
+            _ => None,
+        }
+    }
+
+    fn focused_is_open(&self) -> bool {
+        self.select(self.focused).is_some_and(AnySelect::is_open)
     }
 
     /// Applies `edit` to the focused text field's text, through the same checks as its event.
@@ -546,7 +549,10 @@ impl AccountFormPresenter {
                 format_amount(&editing.balance, balance_style(editing.precision)).text
             }),
             account_number: self.account_number_view(),
-            list: self.focused_list(),
+            list: self
+                .select(self.focused)
+                .map(AnySelect::list)
+                .unwrap_or_default(),
             usage: self.editing.as_ref().map(|editing| editing.usage.clone()),
             error: self.error.map(refusal_text),
             editing: self.editing.is_some(),

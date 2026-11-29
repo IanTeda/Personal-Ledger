@@ -396,7 +396,7 @@ impl PlanFormPresenter {
 
     fn leave_focused(&mut self) {
         let field = self.focused;
-        if let Some(outcome) = self.select_mut(field).map(SelectInput::leave) {
+        if let Some(outcome) = self.select_mut(field).map(|select| select.leave()) {
             self.changed(field, outcome);
         }
     }
@@ -424,31 +424,33 @@ impl PlanFormPresenter {
         }
     }
 
-    /// The select `field` is, as `Input` and `Select` reach it: `None` for a text field, a toggle
-    /// or the Unit while Edit locks it.
-    fn select_mut(&mut self, field: PlanField) -> Option<SelectInput<'_>> {
+    /// The select `field` is: `None` for a text field, a toggle or the Unit while Edit locks it.
+    fn select(&self, field: PlanField) -> Option<&dyn AnySelect> {
         if !self.is_select(field) {
             return None;
         }
         match field {
-            PlanField::Category => Some(SelectInput::Category(&mut self.category)),
-            PlanField::Unit => Some(SelectInput::Unit(&mut self.unit)),
-            PlanField::Account => Some(SelectInput::Account(&mut self.account)),
-            PlanField::Payee => Some(SelectInput::Payee(&mut self.payee)),
-            PlanField::Recurrence => Some(SelectInput::Recurrence(&mut self.recurrence)),
+            PlanField::Category => Some(&self.category),
+            PlanField::Unit => Some(&self.unit),
+            PlanField::Account => Some(&self.account),
+            PlanField::Payee => Some(&self.payee),
+            PlanField::Recurrence => Some(&self.recurrence),
             _ => None,
         }
     }
 
-    /// The focused select's list, drawn beside its field; closed on anything else.
-    fn focused_list(&self) -> SelectList {
-        match self.focused {
-            PlanField::Category => self.category.list(),
-            PlanField::Unit => self.unit.list(),
-            PlanField::Account => self.account.list(),
-            PlanField::Payee => self.payee.list(),
-            PlanField::Recurrence => self.recurrence.list(),
-            _ => SelectList::default(),
+    /// [`Self::select`] for a write, as `Input` and `Select` reach it.
+    fn select_mut(&mut self, field: PlanField) -> Option<&mut dyn AnySelect> {
+        if !self.is_select(field) {
+            return None;
+        }
+        match field {
+            PlanField::Category => Some(&mut self.category),
+            PlanField::Unit => Some(&mut self.unit),
+            PlanField::Account => Some(&mut self.account),
+            PlanField::Payee => Some(&mut self.payee),
+            PlanField::Recurrence => Some(&mut self.recurrence),
+            _ => None,
         }
     }
 
@@ -641,48 +643,6 @@ fn recurrence_choices() -> Vec<Choice<Recurrence>> {
         .collect()
 }
 
-/// One of the form's selects, by its value type, so `Input` and `Select` reach whichever is
-/// focused through one match.
-enum SelectInput<'a> {
-    Category(&'a mut Select<CategoryId>),
-    Unit(&'a mut Select<UnitId>),
-    Account(&'a mut Select<AccountId>),
-    Payee(&'a mut Select<Option<PayeeId>>),
-    Recurrence(&'a mut Select<Recurrence>),
-}
-
-impl SelectInput<'_> {
-    fn input(self, input: DialogInput) -> SelectOutcome {
-        match self {
-            Self::Category(select) => select.input(input),
-            Self::Unit(select) => select.input(input),
-            Self::Account(select) => select.input(input),
-            Self::Payee(select) => select.input(input),
-            Self::Recurrence(select) => select.input(input),
-        }
-    }
-
-    fn event(self, event: SelectEvent) -> SelectOutcome {
-        match self {
-            Self::Category(select) => select.event(event),
-            Self::Unit(select) => select.event(event),
-            Self::Account(select) => select.event(event),
-            Self::Payee(select) => select.event(event),
-            Self::Recurrence(select) => select.event(event),
-        }
-    }
-
-    fn leave(self) -> SelectOutcome {
-        match self {
-            Self::Category(select) => select.leave(),
-            Self::Unit(select) => select.leave(),
-            Self::Account(select) => select.leave(),
-            Self::Payee(select) => select.leave(),
-            Self::Recurrence(select) => select.leave(),
-        }
-    }
-}
-
 #[derive(Debug, Default, PartialEq, Eq)]
 struct FieldErrors {
     amount: Option<String>,
@@ -826,7 +786,10 @@ impl Presenter for PlanFormPresenter {
                 .into_iter()
                 .filter(|field| self.shows(*field))
                 .collect(),
-            list: self.focused_list(),
+            list: self
+                .select(self.focused)
+                .map(AnySelect::list)
+                .unwrap_or_default(),
             refusal: self.refusal.clone(),
             hints: vec![
                 self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),
@@ -859,24 +822,12 @@ impl DialogPresenter for PlanFormPresenter {
         self.draft().is_some()
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![
-            &mut self.category,
-            &mut self.unit,
-            &mut self.account,
-            &mut self.payee,
-            &mut self.recurrence,
-        ]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![
-            &self.category,
-            &self.unit,
-            &self.account,
-            &self.payee,
-            &self.recurrence,
-        ]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        self.select_mut(self.focused)
     }
 
     /// The focused field, when it is a text field the form shows.

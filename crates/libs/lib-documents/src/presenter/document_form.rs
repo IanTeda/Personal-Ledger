@@ -211,18 +211,11 @@ impl DocumentFormPresenter {
                 | DialogInput::Text(TextEdit::Insert(' '))
                 | DialogInput::SelectNext
                 | DialogInput::SelectPrevious,
-                DocumentField::Type,
+                DocumentField::Type | DocumentField::KeyKind,
             ) => {
-                self.doc_type.input(input);
-            }
-            (
-                DialogInput::Select
-                | DialogInput::Text(TextEdit::Insert(' '))
-                | DialogInput::SelectNext
-                | DialogInput::SelectPrevious,
-                DocumentField::KeyKind,
-            ) => {
-                self.key_kind.input(input);
+                if let Some(select) = self.select_mut(self.focused) {
+                    select.input(input);
+                }
             }
             (DialogInput::Select, _) => self.confirm(router),
             (DialogInput::Text(TextEdit::Insert(' ')), DocumentField::Reminder) => {
@@ -265,22 +258,23 @@ impl DocumentFormPresenter {
     /// A click on a select: focuses it unless it is a click away, and closes the other's list.
     fn select_event(&mut self, field: DocumentField, event: SelectEvent) {
         let other = match field {
-            DocumentField::Type => &mut self.key_kind as &mut dyn AnySelect,
-            DocumentField::KeyKind => &mut self.doc_type,
+            DocumentField::Type => DocumentField::KeyKind,
+            DocumentField::KeyKind => DocumentField::Type,
             _ => return,
         };
-        if event == SelectEvent::Dismiss {
-            other.close();
-        } else {
-            other.leave();
+        if let Some(other) = self.select_mut(other) {
+            if event == SelectEvent::Dismiss {
+                other.close();
+            } else {
+                other.leave();
+            }
         }
         if event != SelectEvent::Dismiss {
             self.focused = field;
         }
-        match field {
-            DocumentField::Type => self.doc_type.event(event),
-            _ => self.key_kind.event(event),
-        };
+        if let Some(select) = self.select_mut(field) {
+            select.event(event);
+        }
     }
 
     /// The Document type the form is set to.
@@ -300,19 +294,30 @@ impl DocumentFormPresenter {
         self.key_kind.chosen().copied().flatten()
     }
 
-    /// The focused select's list, drawn beside its field; closed on any other field.
-    fn focused_list(&self) -> SelectList {
-        match self.focused {
-            DocumentField::Type => self.doc_type.list(),
-            DocumentField::KeyKind => self.key_kind.list(),
-            _ => SelectList::default(),
+    /// The select `field` is, `None` for any other field.
+    fn select(&self, field: DocumentField) -> Option<&dyn AnySelect> {
+        match field {
+            DocumentField::Type => Some(&self.doc_type),
+            DocumentField::KeyKind => Some(&self.key_kind),
+            _ => None,
         }
     }
 
-    /// Leaves both selects, choosing an open list's highlight, as focus leaving them does.
-    fn close_lists(&mut self) {
-        self.doc_type.leave();
-        self.key_kind.leave();
+    /// [`Self::select`] for a write.
+    fn select_mut(&mut self, field: DocumentField) -> Option<&mut dyn AnySelect> {
+        match field {
+            DocumentField::Type => Some(&mut self.doc_type),
+            DocumentField::KeyKind => Some(&mut self.key_kind),
+            _ => None,
+        }
+    }
+
+    /// Focus leaves the focused select, choosing an open list's highlight.
+    fn leave_focused(&mut self) {
+        let focused = self.focused;
+        if let Some(select) = self.select_mut(focused) {
+            select.leave();
+        }
     }
 
     /// The status line's hints, their chords the Dialog keys': cancel, confirm and the key that moves field.
@@ -331,7 +336,7 @@ impl DocumentFormPresenter {
 
     fn cycle_focus(&mut self, backward: bool) {
         // Leaving a select closes its list, as a click elsewhere would.
-        self.close_lists();
+        self.leave_focused();
         let order = DocumentField::ORDER;
         let mut index = order
             .iter()
@@ -532,7 +537,7 @@ impl Presenter for DocumentFormPresenter {
             DocumentFormEvent::Select(field, event) => self.select_event(field, event),
             DocumentFormEvent::ToggleReminder => {
                 if self.key_kind().is_some() {
-                    self.close_lists();
+                    self.leave_focused();
                     self.focused = DocumentField::Reminder;
                     self.reminder = !self.reminder;
                 }
@@ -540,7 +545,7 @@ impl Presenter for DocumentFormPresenter {
             DocumentFormEvent::NextField => self.cycle_focus(false),
             DocumentFormEvent::PrevField => self.cycle_focus(true),
             DocumentFormEvent::Focus(field) => {
-                self.close_lists();
+                self.leave_focused();
                 if self.shows(field) {
                     self.focused = field;
                 }
@@ -603,7 +608,10 @@ impl Presenter for DocumentFormPresenter {
                 msg::documents_dialog_field_key_kind(),
                 self.focused == DocumentField::KeyKind,
             ),
-            list: self.focused_list(),
+            list: self
+                .select(self.focused)
+                .map(AnySelect::list)
+                .unwrap_or_default(),
             key_date: self.key_date_view(),
             // A Key Date still to be typed refuses Save but says nothing.
             key_date_error: problems.key_date.filter(|hint| !hint.is_empty()),
@@ -637,12 +645,12 @@ impl DialogPresenter for DocumentFormPresenter {
         self.view_model().frame.can_confirm
     }
 
-    fn selects(&mut self) -> Vec<&mut dyn AnySelect> {
-        vec![&mut self.doc_type, &mut self.key_kind]
+    fn focused_select(&self) -> Option<&dyn AnySelect> {
+        self.select(self.focused)
     }
 
-    fn selects_ref(&self) -> Vec<&dyn AnySelect> {
-        vec![&self.doc_type, &self.key_kind]
+    fn focused_select_mut(&mut self) -> Option<&mut dyn AnySelect> {
+        self.select_mut(self.focused)
     }
 
     /// The focused field, when it is a text field the form shows.

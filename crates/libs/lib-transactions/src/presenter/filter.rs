@@ -367,10 +367,19 @@ impl FilterPresenter {
     }
 
     /// The select `field` is: `None` for any other field.
-    fn select_mut(&mut self, field: FilterField) -> Option<SelectInput<'_>> {
+    fn select(&self, field: FilterField) -> Option<&dyn AnySelect> {
         match field {
-            FilterField::Account => Some(SelectInput::Account(&mut self.account)),
-            FilterField::Category => Some(SelectInput::Category(&mut self.category)),
+            FilterField::Account => Some(&self.account),
+            FilterField::Category => Some(&self.category),
+            _ => None,
+        }
+    }
+
+    /// [`Self::select`] for a write, as `Input` and `Select` reach it.
+    fn select_mut(&mut self, field: FilterField) -> Option<&mut dyn AnySelect> {
+        match field {
+            FilterField::Account => Some(&mut self.account),
+            FilterField::Category => Some(&mut self.category),
             _ => None,
         }
     }
@@ -386,7 +395,7 @@ impl FilterPresenter {
     /// Leaving a select commits its open list's highlight, as a click on it would.
     fn leave_focused(&mut self) {
         let field = self.focused;
-        if let Some(outcome) = self.select_mut(field).map(SelectInput::leave) {
+        if let Some(outcome) = self.select_mut(field).map(|select| select.leave()) {
             self.changed(field, outcome);
         }
     }
@@ -543,42 +552,12 @@ impl FilterPresenter {
                 chosen: Some(self.status),
                 focused: self.focused == FilterField::Status,
             },
-            list: match self.focused {
-                FilterField::Account => self.account.list(),
-                FilterField::Category => self.category.list(),
-                _ => SelectList::default(),
-            },
+            list: self
+                .select(self.focused)
+                .map(AnySelect::list)
+                .unwrap_or_default(),
             reset: msg::transactions_filter_reset(),
             focused: self.focused,
-        }
-    }
-}
-
-/// One of the draft's selects, by its value type.
-enum SelectInput<'a> {
-    Account(&'a mut Select<Option<AccountId>>),
-    Category(&'a mut Select<Option<CategoryId>>),
-}
-
-impl SelectInput<'_> {
-    fn input(self, input: DialogInput) -> SelectOutcome {
-        match self {
-            Self::Account(select) => select.input(input),
-            Self::Category(select) => select.input(input),
-        }
-    }
-
-    fn event(self, event: SelectEvent) -> SelectOutcome {
-        match self {
-            Self::Account(select) => select.event(event),
-            Self::Category(select) => select.event(event),
-        }
-    }
-
-    fn leave(self) -> SelectOutcome {
-        match self {
-            Self::Account(select) => select.leave(),
-            Self::Category(select) => select.leave(),
         }
     }
 }
