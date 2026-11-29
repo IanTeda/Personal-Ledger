@@ -148,6 +148,25 @@ fi
 echo "Every open issue's labels follow the rules"
 '''
 
+# The tripwire paths of docs/agents/ticket-labels.md "This project" (tripwires 1-5) a commit or
+# range touched, so /implement-parent checks a child's diff rather than the implementer's own list.
+# Tripwire 3 (Sync Server auth) is the auth module, its sync_users table already under
+# migrations/; tripwire 6 is the run's, not a path. Keep this list and that section in step.
+[tasks.tripwires]
+description = "List the files a commit or range touched that fire a ticket-labels.md tripwire"
+usage = 'arg "<range>" help="A commit (checked against its parent) or a range such as BASE...HEAD"'
+run = '''
+set -eu
+range="${usage_range}"
+case "$range" in *..*) ;; *) range="$range^..$range" ;; esac
+git diff --name-only "$range" -- \
+  'migrations/' '.sqlx/' \
+  'crates/libs/lib-core/' 'crates/libs/lib-database/' 'crates/libs/lib-rpc/proto/' \
+  'crates/bins/bin-sync-server/src/auth/' \
+  'Cargo.toml' 'deny.toml' 'mise.toml' '.githooks/' '.github/workflows/' \
+  'docs/adr/' 'GLOSSARY.md'
+'''
+
 # Opt this checkout into the repo's git hooks (`.githooks/pre-push` runs `mise run lint`).
 [tasks.install-hooks]
 description = "Point git at the repo's .githooks directory"
@@ -155,10 +174,21 @@ run = "git config core.hooksPath .githooks"
 
 # -------------------------------[MD BOOK]--------------------------------------
 
+# The static root path needs nightly. Where nightly isn't installed (a sandboxed agent can't add
+# it), build on stable without it, so a doc-comment change is still checked; the published
+# rustdoc only ever comes from a nightly build.
 [tasks.docs-rustdoc]
-description = "Build Rust docs (with RUSTDOCFLAGS to set asset root)"
-env = { RUSTDOCFLAGS = "-Z unstable-options --static-root-path /rust-docs" }
-run = "cargo +nightly doc --no-deps --target-dir target/rustdoc"
+description = "Build Rust docs (with RUSTDOCFLAGS to set asset root; stable fallback without nightly)"
+run = '''
+set -eu
+if rustup run nightly rustc --version >/dev/null 2>&1; then
+  RUSTDOCFLAGS="-Z unstable-options --static-root-path /rust-docs" \
+    cargo +nightly doc --no-deps --target-dir target/rustdoc
+else
+  echo "docs-rustdoc: no nightly toolchain, checking on stable without --static-root-path" >&2
+  cargo doc --no-deps --target-dir target/rustdoc
+fi
+'''
 
 # mdBook copies every non-Markdown file under docs/ into the book, gitignored or not, so a local
 # build would carry the Archify receipts (with absolute home paths) beside docs/diagrams/. Delete

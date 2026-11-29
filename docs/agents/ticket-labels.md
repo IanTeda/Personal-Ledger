@@ -96,4 +96,6 @@ Tripwire paths for Personal Ledger:
 4. **Build and guardrails:** the root `Cargo.toml`, `deny.toml`, `mise.toml`, `.githooks/` or `.github/workflows/`.
 5. **Decisions:** `docs/adr/` or `GLOSSARY.md`.
 
+`mise run tripwires <commit or range>` lists the files a change touched under these paths, and `mise.toml` holds the same list, so a change to one is a change to both. Tripwire 3 is the auth module there; JWT wiring elsewhere in `bin-sync-server` (its `main.rs` and `error.rs`) is still checked by reading the diff.
+
 Issue titles carry a bin-crate prefix (`TUI: `, `DESKTOP: `, `SYNC: `, or `CORE: `), set by [Issue tracker](issue-tracker.md), so area is never a label.
