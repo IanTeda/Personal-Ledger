@@ -235,6 +235,23 @@ fn enter_opens_start_views_dropdown_and_j_and_enter_pick_the_next_choice(app: &m
 }
 
 #[gpui::test]
+fn a_g_jump_away_saves_an_open_start_view_list(app: &mut TestAppContext) {
+    let mut ui = in_general(app);
+    ui.press("j enter j");
+    assert_eq!(
+        ui.settings::<SettingsGeneralSnapshot>().start_view_list,
+        Some(1)
+    );
+    assert_eq!(ui.conf(), "", "nothing picked yet");
+
+    ui.press("g d");
+    ui.press("g s");
+
+    assert_eq!(ui.settings::<SettingsGeneralSnapshot>().start_view, "last");
+    assert_eq!(ui.conf(), "[General]\nstart_view = last\n");
+}
+
+#[gpui::test]
 fn escape_closes_an_open_dropdown_without_leaving_the_page(app: &mut TestAppContext) {
     let mut ui = in_general(app);
     ui.press("j enter j j");

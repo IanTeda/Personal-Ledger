@@ -1613,7 +1613,7 @@ mod tests {
         assert_eq!(form.open_field(), Some(Toy::Lang));
 
         // A click on an action answers the commit's `Saved`, then its own `Activated`.
-        start_open_on_dashboard_again(&mut form);
+        start_open_with_settings_highlighted(&mut form);
         let answers = form.handle(FormInput::Press(Toy::Folder), &mut Vec::new());
         assert_eq!(
             answers,
@@ -1625,7 +1625,7 @@ mod tests {
     }
 
     /// The Start list open with its highlight moved on from Dashboard to Settings.
-    fn start_open_on_dashboard_again(form: &mut DeviceForm<Toy>) {
+    fn start_open_with_settings_highlighted(form: &mut DeviceForm<Toy>) {
         form.close_list();
         send(
             form,
@@ -1675,7 +1675,7 @@ mod tests {
             &|form| form.reload(&InMemoryDeviceFile::writable().read()),
         ];
         for close in closers {
-            start_open_on_dashboard_again(&mut form);
+            start_open_with_settings_highlighted(&mut form);
             close(&mut form);
             assert!(!form.list_open());
             assert_eq!(start_stored(&device), None);
