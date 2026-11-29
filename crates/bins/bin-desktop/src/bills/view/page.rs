@@ -29,11 +29,10 @@ use crate::{
 pub type BillsPage = ModulePage<BillsPagePresenter>;
 
 /// The widget state the page keeps beside its Presenter: its scroll, back at the top as it becomes
-/// the destination and as its tab changes, and the open scope list's window.
+/// the destination and as its tab changes.
 #[derive(Default)]
 pub struct BillsWidgets {
     scroll: ScrollHandle,
-    filter_window: usize,
 }
 
 /// What [`PageView::before`] notes: the tab shown, and whether the event shows a tab, which a
@@ -158,7 +157,7 @@ fn render(
     let (meta, body) = match view.tab {
         BillsTab::Schedule => (
             schedule::meta_line(&view.schedule.meta, cx),
-            schedule::render(&view.schedule, &mut widgets.filter_window, clicks, cx),
+            schedule::render(&view.schedule, clicks, cx),
         ),
         BillsTab::Planner => (
             planner::meta_line(&view.planner, cx),

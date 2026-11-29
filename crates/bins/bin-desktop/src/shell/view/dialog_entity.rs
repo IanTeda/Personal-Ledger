@@ -35,9 +35,10 @@ use lib_viper::text_field::TextEdit;
 use lib_viper::view::{DialogFrame, TextFieldView};
 
 use crate::dialog::OnClick;
-use crate::form::select_field::OnOptionClick;
+use crate::form::select_field::{OnOptionClick, OnSelect};
 use crate::view::event::ViewEvent;
 use lib_shell::Hint;
+use lib_viper::select::SelectEvent;
 
 /// A keystroke as a Dialog sees it, already stripped of modifiers by `Root`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -332,7 +333,8 @@ pub type OnChoose<T> = Rc<dyn Fn(T, &mut Window, &mut App)>;
 /// itself, so a module has no Dialog Entity of its own.
 pub trait DialogView: DialogPresenter + Sized + 'static {
     /// The widget state that is gpui's to keep beside the Presenter, which the Presenter never
-    /// sees: a select's list window, a scroll handle. `()` for a Dialog with none.
+    /// sees and the host reaches: a scroll handle, a Dialog's edge. `()` for a Dialog with none;
+    /// a select's list window is the select element's own (ADR-0056, settled in #1532).
     type Widgets: Default + 'static;
 
     /// Which Dialog is open, as the UI tests name it (`AddTag`).
@@ -513,6 +515,11 @@ impl<P: DialogView> ModuleDialogClicks<P> {
         Rc::new(move |value, _window: &mut Window, cx: &mut App| {
             deliver(&this, events(value), cx);
         })
+    }
+
+    /// A select's clicks, each sent as the event `event` builds from the [`SelectEvent`] it is.
+    pub fn select(&self, event: impl Fn(SelectEvent) -> P::Event + 'static) -> OnSelect {
+        self.choose(move |select: SelectEvent| vec![event(select)])
     }
 
     /// A text box's mouse edits (ADR-0063), each sent as the Presenter's `DialogInput::Text`, after

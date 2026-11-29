@@ -4,16 +4,18 @@
 //! click is a Presenter event through [`PageClicks`]; a click on the page away from the fields
 //! saves what is open.
 
+use std::rc::Rc;
+
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 use lib_settings::LedgerEvent;
 use lib_settings::presenter::{
     BaseUnitView, FinancialYearView, LedgerField, LedgerTextView, LedgerViewModel,
 };
+use lib_viper::select::SelectEvent;
 
-use super::{LedgerPage, LedgerWidgets};
+use super::LedgerPage;
 use crate::form::fields::field_label;
-use crate::form::select::SelectState;
-use crate::form::select_field::{self, SelectFieldProps};
+use crate::form::select_field::{OnSelect, SelectField};
 use crate::form::text_box::editable;
 use crate::shell::view::page_clicks::PageClicks;
 use crate::theme::color;
@@ -22,7 +24,6 @@ use crate::theme::color;
 pub(super) fn page(
     model: &LedgerViewModel,
     clicks: &PageClicks<LedgerPage>,
-    widgets: &mut LedgerWidgets,
     cx: &App,
 ) -> AnyElement {
     div()
@@ -31,7 +32,7 @@ pub(super) fn page(
         .flex()
         .gap(px(40.0))
         .on_click(clicks.send(LedgerEvent::ClickAway))
-        .child(field_column(model, clicks, widgets, cx))
+        .child(field_column(model, clicks, cx))
         .child(summary_panel(model, cx))
         .into_any_element()
 }
@@ -41,7 +42,6 @@ pub(super) fn page(
 fn field_column(
     model: &LedgerViewModel,
     clicks: &PageClicks<LedgerPage>,
-    widgets: &mut LedgerWidgets,
     cx: &App,
 ) -> impl IntoElement {
     div()
@@ -64,18 +64,8 @@ fn field_column(
             clicks,
             cx,
         ))
-        .child(financial_year_select(
-            &model.financial_year,
-            clicks,
-            &mut widgets.financial_year_scroll,
-            cx,
-        ))
-        .child(base_unit_select(
-            &model.base_unit,
-            clicks,
-            &mut widgets.base_unit_scroll,
-            cx,
-        ))
+        .child(financial_year_select(&model.financial_year, clicks))
+        .child(base_unit_select(&model.base_unit, clicks))
 }
 
 /// A text field: what is stored, or the draft and a caret while it is edited. The border is the
@@ -121,105 +111,71 @@ fn text_field(
 }
 
 /// The *Financial year starts* select: the twelve months, the chosen one shown.
-fn financial_year_select(
-    view: &FinancialYearView,
-    clicks: &PageClicks<LedgerPage>,
-    scroll: &mut usize,
-    cx: &App,
-) -> AnyElement {
-    let months = &view.select;
-    let labels: Vec<String> = months.options.iter().map(|o| o.label.clone()).collect();
-    let starts: Vec<_> = months.options.iter().map(|o| o.value).collect();
-    let chosen = months
-        .options
-        .iter()
-        .find(|option| Some(option.value) == months.chosen)
-        .map(|option| option.label.clone());
-    let state = drawn(chosen, view.highlight, labels.len(), scroll);
+fn financial_year_select(view: &FinancialYearView, clicks: &PageClicks<LedgerPage>) -> AnyElement {
+    let starts: Vec<_> = view.select.options.iter().map(|o| o.value).collect();
     select(
-        SelectFieldProps {
-            id: "settings-ledger-financial-year".into(),
-            label: months.label.clone().into(),
-            options: &labels,
-            state: &state,
-            focused: months.focused,
-            accent: false,
-            read_only: None,
-            on_dismiss: Some(pressed(clicks, LedgerEvent::Cancel)),
-            on_field_click: pressed(clicks, LedgerEvent::Press(LedgerField::FinancialYear)),
-            on_option_click: clicks.option(move |index| match starts.get(index).copied() {
-                Some(start) => LedgerEvent::ChooseMonth(start),
-                None => LedgerEvent::ClickAway,
-            }),
-        },
-        cx,
+        SelectField::open_on(
+            "settings-ledger-financial-year",
+            &view.select,
+            view.highlight,
+            on_select(
+                clicks,
+                LedgerField::FinancialYear,
+                move |index| match starts.get(index).copied() {
+                    Some(start) => LedgerEvent::ChooseMonth(start),
+                    None => LedgerEvent::ClickAway,
+                },
+            ),
+        ),
+        "settings-ledger-financial-year",
     )
 }
 
 /// The *Base unit* select: every active Unit, the base one shown.
-fn base_unit_select(
-    view: &BaseUnitView,
-    clicks: &PageClicks<LedgerPage>,
-    scroll: &mut usize,
-    cx: &App,
-) -> AnyElement {
-    let labels: Vec<String> = view.options.iter().map(|o| o.label.clone()).collect();
-    let ids: Vec<_> = view.options.iter().map(|o| o.id).collect();
-    let chosen = view
-        .options
-        .iter()
-        .find(|option| Some(option.id) == view.chosen)
-        .map(|option| option.label.clone());
-    let state = drawn(chosen, view.highlight, labels.len(), scroll);
-    let fallback = view.chosen;
+fn base_unit_select(view: &BaseUnitView, clicks: &PageClicks<LedgerPage>) -> AnyElement {
+    let ids: Vec<_> = view.select.options.iter().map(|o| o.value).collect();
+    let fallback = view.select.chosen;
     select(
-        SelectFieldProps {
-            id: "settings-ledger-base-unit".into(),
-            label: view.label.clone().into(),
-            options: &labels,
-            state: &state,
-            focused: view.focused,
-            accent: false,
-            read_only: None,
-            on_dismiss: Some(pressed(clicks, LedgerEvent::Cancel)),
-            on_field_click: pressed(clicks, LedgerEvent::Press(LedgerField::BaseUnit)),
-            on_option_click: clicks.option(move |index| {
+        SelectField::open_on(
+            "settings-ledger-base-unit",
+            &view.select,
+            view.highlight,
+            on_select(clicks, LedgerField::BaseUnit, move |index| {
                 match ids.get(index).copied().or(fallback) {
                     Some(id) => LedgerEvent::ChooseBaseUnit(id),
                     None => LedgerEvent::ClickAway,
                 }
             }),
-        },
-        cx,
+        ),
+        "settings-ledger-base-unit",
     )
 }
 
-/// A click on a field: `event`, then the page takes the keyboard, as a row's click hands it.
-fn pressed(clicks: &PageClicks<LedgerPage>, event: LedgerEvent) -> crate::dialog::OnClick {
-    let send = clicks.row::<_, ()>(event);
-    std::rc::Rc::new(move |window, cx| send(&(), window, cx))
-}
-
-/// A select of `len` options showing `chosen`, its list open on `highlight`. `scroll` is the
-/// open list's window, kept between draws so it follows the highlight.
-fn drawn(
-    chosen: Option<String>,
-    highlight: Option<usize>,
-    len: usize,
-    scroll: &mut usize,
-) -> SelectState {
-    let state = SelectState::drawn(chosen, highlight, *scroll, len);
-    *scroll = state.scroll();
-    state
+/// A select's clicks: a click on its field presses `field` and one outside its open list cancels
+/// it, each then letting the page take the keyboard as a row's click does; a click on a row sends
+/// the event `choose` builds from its index.
+fn on_select(
+    clicks: &PageClicks<LedgerPage>,
+    field: LedgerField,
+    choose: impl Fn(usize) -> LedgerEvent + 'static,
+) -> OnSelect {
+    let toggle = clicks.row::<_, ()>(LedgerEvent::Press(field));
+    let dismiss = clicks.row::<_, ()>(LedgerEvent::Cancel);
+    let choose = clicks.send_with(move |index: &usize| choose(*index));
+    Rc::new(move |event, window, cx| match event {
+        SelectEvent::Toggle => toggle(&(), window, cx),
+        SelectEvent::Dismiss => dismiss(&(), window, cx),
+        SelectEvent::Choose(index) => choose(&index, window, cx),
+    })
 }
 
 /// The shared dropdown, wrapped so a click on it reaches no click-away behind it.
-fn select(props: SelectFieldProps<'_>, cx: &App) -> AnyElement {
-    let id: SharedString = format!("{}-box", props.id).into();
+fn select(field: SelectField, id: &str) -> AnyElement {
+    let id: SharedString = format!("{id}-box").into();
     div()
         .id(id)
         .on_click(|_event, _window, cx| cx.stop_propagation())
-        .child(select_field::render(props, cx))
+        .child(field)
         .into_any_element()
 }
 

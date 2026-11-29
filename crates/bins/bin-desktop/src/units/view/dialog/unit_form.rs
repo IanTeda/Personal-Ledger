@@ -6,17 +6,16 @@ use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_shell::Hint;
 use lib_units::PrecisionStep;
 use lib_units::presenter::{UnitField, UnitFormEvent, UnitFormPresenter, UnitFormViewModel};
-use lib_viper::select::SelectEvent;
 use lib_viper::view::{SelectList, SelectView, TextFieldView};
 
-use super::{drawn, help, refusal, test_not_built};
+use super::{help, refusal, test_not_built};
 use crate::form::text_box::editable;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
     form::{
         dialog_fields::{editable_stepper_field, editable_text_field, label, two_up},
-        select_field::{self, SelectFieldProps},
+        select_field::SelectField,
     },
     theme::color,
 };
@@ -28,9 +27,8 @@ const MONOSPACE: &str = "monospace";
 type Clicks = ModuleDialogClicks<UnitFormPresenter>;
 
 /// The `lib-units` Unit form Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056).
-/// Its widget state is the top row of each select's list window: Type, Source, Quoted in.
 impl DialogView for UnitFormPresenter {
-    type Widgets = [usize; 3];
+    type Widgets = ();
 
     /// Edit shows the usage notice; Add has none.
     fn kind(view: &UnitFormViewModel) -> &'static str {
@@ -43,11 +41,11 @@ impl DialogView for UnitFormPresenter {
 
     fn render(
         view: &UnitFormViewModel,
-        scrolls: &mut [usize; 3],
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, scrolls, clicks, cx)
+        render(view, clicks, cx)
     }
 
     fn readback(view: &UnitFormViewModel) -> Vec<(&'static str, String)> {
@@ -117,14 +115,8 @@ fn list_of<T>(view: &UnitFormViewModel, select: &SelectView<T>) -> SelectList {
     }
 }
 
-fn render(
-    view: &UnitFormViewModel,
-    scrolls: &mut [usize; 3],
-    actions: &Clicks,
-    cx: &App,
-) -> AnyElement {
+fn render(view: &UnitFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let ids = if view.usage.is_some() { EDIT } else { ADD };
-    let [kind_scroll, source_scroll, quote_scroll] = scrolls;
     let text = |id: &'static str, field: &TextFieldView, unit_field: UnitField| {
         editable_text_field(
             id,
@@ -142,10 +134,8 @@ fn render(
                 ids.kind,
                 &view.kind,
                 list_of(view, &view.kind),
-                kind_scroll,
                 UnitField::Type,
                 actions,
-                cx,
             ),
         ]),
         div()
@@ -169,10 +159,8 @@ fn render(
                 ids.source,
                 &view.source,
                 list_of(view, &view.source),
-                source_scroll,
                 UnitField::Source,
                 actions,
-                cx,
             ))
             .child(help(view.source_help.clone(), cx))
             .into_any_element(),
@@ -189,10 +177,8 @@ fn render(
                 ids.quote,
                 quote,
                 list_of(view, quote),
-                quote_scroll,
                 UnitField::Quote,
                 actions,
-                cx,
             ),
         ]));
     }
@@ -246,28 +232,16 @@ fn select_field_of<T: PartialEq>(
     id: &'static str,
     select: &SelectView<T>,
     list: SelectList,
-    scroll: &mut usize,
     field: UnitField,
     actions: &Clicks,
-    cx: &App,
 ) -> AnyElement {
-    let options = super::labels(select);
-    select_field::render(
-        SelectFieldProps {
-            on_dismiss: Some(actions.send(UnitFormEvent::Select(field, SelectEvent::Dismiss))),
-            id: id.into(),
-            label: select.label.clone().into(),
-            options: &options,
-            state: &drawn(select, list, scroll),
-            focused: select.focused,
-            accent: false,
-            read_only: None,
-            on_field_click: actions.send(UnitFormEvent::Select(field, SelectEvent::Toggle)),
-            on_option_click: actions
-                .option(move |row| vec![UnitFormEvent::Select(field, SelectEvent::Choose(row))]),
-        },
-        cx,
+    SelectField::new(
+        id,
+        select,
+        list,
+        actions.select(move |event| UnitFormEvent::Select(field, event)),
     )
+    .into_any_element()
 }
 
 /// The caps label heading the PRICE SOURCE group, over a 2px rule.
@@ -315,7 +289,7 @@ fn readback(view: &UnitFormViewModel) -> Vec<(&'static str, String)> {
             "source",
             super::chosen_label(&view.source).unwrap_or_default(),
         ),
-        ("sources", super::labels(&view.source).join("|")),
+        ("sources", super::joined_labels(&view.source)),
         (
             "symbol",
             view.symbol

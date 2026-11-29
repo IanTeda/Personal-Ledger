@@ -16,17 +16,16 @@ use super::note;
 use crate::dialog;
 use crate::form::colour_field::error_line;
 use crate::form::fields::editable_text_field;
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::{drawn, labels};
+use crate::form::select_field::SelectField;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 
 /// The open form's clicks.
 type Clicks = ModuleDialogClicks<LocationFormPresenter>;
 
 /// The `lib-inventory` Location form Presenter's [`DialogView`], hosted in a `ModuleDialog`
-/// (ADR-0056). Its widget state is the Unit list's top row.
+/// (ADR-0056).
 impl DialogView for LocationFormPresenter {
-    type Widgets = usize;
+    type Widgets = ();
 
     fn kind(view: &LocationFormViewModel) -> &'static str {
         if view.editing {
@@ -38,11 +37,11 @@ impl DialogView for LocationFormPresenter {
 
     fn render(
         view: &LocationFormViewModel,
-        scroll: &mut usize,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, scroll, clicks, cx)
+        render(view, clicks, cx)
     }
 
     fn readback(view: &LocationFormViewModel) -> Vec<(&'static str, String)> {
@@ -54,20 +53,13 @@ impl DialogView for LocationFormPresenter {
     }
 }
 
-fn render(
-    view: &LocationFormViewModel,
-    scroll: &mut usize,
-    actions: &Clicks,
-    cx: &App,
-) -> AnyElement {
+fn render(view: &LocationFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     // `text_field` and the buttons take a `'static` id, so these are spelt out.
     let prefix = if view.editing {
         "edit-location"
     } else {
         "add-location"
     };
-    let options = labels(&view.unit.select);
-    let state = drawn(&view.unit.select, view.unit_list, scroll);
     let name_error = view.name_error.clone().map(|text| note(text, true, cx));
     let fields: Vec<AnyElement> = vec![
         div()
@@ -81,26 +73,22 @@ fn render(
             .children(name_error)
             .into_any_element(),
         div()
-            .child(select_field::render(
-                SelectFieldProps {
-                    on_dismiss: Some(actions.send(LocationFormEvent::Select(SelectEvent::Dismiss))),
-                    id: "location-unit".into(),
-                    label: view.unit.select.label.clone().into(),
-                    options: &options,
-                    state: &state,
-                    focused: view.unit.select.focused,
-                    accent: false,
-                    read_only: view.unit.fixed.clone().map(SharedString::from),
-                    on_field_click: actions.send(LocationFormEvent::Select(SelectEvent::Toggle)),
-                    on_option_click: actions.option(move |row| {
+            .child(
+                SelectField::new(
+                    "location-unit",
+                    &view.unit.select,
+                    view.unit_list,
+                    actions.choose(|event| match event {
                         // A row click focuses the Unit field, then picks.
-                        let mut events = vec![LocationFormEvent::Focus(LocationField::Unit)];
-                        events.push(LocationFormEvent::Select(SelectEvent::Choose(row)));
-                        events
+                        SelectEvent::Choose(_) => vec![
+                            LocationFormEvent::Focus(LocationField::Unit),
+                            LocationFormEvent::Select(event),
+                        ],
+                        _ => vec![LocationFormEvent::Select(event)],
                     }),
-                },
-                cx,
-            ))
+                )
+                .read_only(view.unit.fixed.clone()),
+            )
             .child(note(view.unit.hint.clone(), false, cx))
             .children(view.unit.error.clone().map(|text| note(text, true, cx)))
             .into_any_element(),

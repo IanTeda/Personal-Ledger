@@ -68,16 +68,9 @@ pub fn general_page(
     ModulePage::detached(presenter, (), cx)
 }
 
-/// What the View keeps between draws: each dropdown's open list's scroll, as widget mechanics.
-#[derive(Default)]
-pub struct GeneralWidgets {
-    start_view_scroll: usize,
-    locale_scroll: usize,
-}
-
 impl PageView for GeneralPresenter {
     type Setup = ();
-    type Widgets = GeneralWidgets;
+    type Widgets = ();
     type Before = ();
 
     /// General reads Configuration, not the Ledger.
@@ -99,7 +92,7 @@ impl PageView for GeneralPresenter {
         _window: &mut Window,
         cx: &mut Context<'_, GeneralPage>,
     ) -> AnyElement {
-        render::page(view, page.clicks, page.widgets, cx)
+        render::page(view, page.clicks, cx)
     }
 
     /// The Presenter's legend, rebound keys included, which the `?` cheat sheet reads.

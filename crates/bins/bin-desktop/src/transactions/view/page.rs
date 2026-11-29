@@ -40,8 +40,6 @@ pub struct TransactionsWidgets {
     pub(super) filter_anchor: Option<ChipField>,
     /// Where each chip was last painted; the header writes it, the popover reads it.
     pub(super) chip_bounds: ChipBounds,
-    /// The first drawn option of the popover's open select.
-    pub(super) select_window: usize,
 }
 
 /// How a handle moves the table's scroll.

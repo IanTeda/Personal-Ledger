@@ -12,14 +12,12 @@ use lib_budgets::presenter::{
 };
 use lib_locale::format::upper;
 use lib_shell::Hint;
-use lib_viper::select::SelectEvent;
 
 use super::{help, picker, segmented};
 use crate::dialog;
 use crate::form::colour_field::error_line;
 use crate::form::dialog_fields::{editable_text_field, label, two_up};
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::{drawn, labels};
+use crate::form::select_field::SelectField;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::theme::color;
 
@@ -30,9 +28,9 @@ const WIDTH: gpui::Pixels = px(640.0);
 type Clicks = ModuleDialogClicks<BudgetFormPresenter>;
 
 /// The `lib-budgets` Budget form Presenter's [`DialogView`], hosted in a `ModuleDialog`
-/// (ADR-0056). Its widget state is the top row of the Unit list's window.
+/// (ADR-0056).
 impl DialogView for BudgetFormPresenter {
-    type Widgets = usize;
+    type Widgets = ();
 
     fn kind(_view: &BudgetFormViewModel) -> &'static str {
         "Budget"
@@ -40,11 +38,11 @@ impl DialogView for BudgetFormPresenter {
 
     fn render(
         view: &BudgetFormViewModel,
-        scroll: &mut usize,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, scroll, clicks, cx)
+        render(view, clicks, cx)
     }
 
     /// The Name draft.
@@ -169,12 +167,7 @@ fn account_chips(view: &BudgetFormViewModel, actions: &Clicks, cx: &App) -> AnyE
         .into_any_element()
 }
 
-fn render(
-    view: &BudgetFormViewModel,
-    scroll: &mut usize,
-    actions: &Clicks,
-    cx: &App,
-) -> AnyElement {
+fn render(view: &BudgetFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let mut fields = vec![
         two_up([
             div()
@@ -191,32 +184,15 @@ fn render(
             div()
                 .flex_1()
                 .min_w(px(0.0))
-                .child(select_field::render(
-                    SelectFieldProps {
-                        id: "budgets-new-unit".into(),
-                        label: view.unit.label.clone().into(),
-                        options: &labels(&view.unit),
-                        state: &drawn(&view.unit, view.unit_list, scroll),
-                        focused: view.unit.focused,
-                        accent: false,
-                        read_only: view.unit_fixed.clone().map(SharedString::from),
-                        on_field_click: actions.send(BudgetFormEvent::Select(
-                            BudgetField::Unit,
-                            SelectEvent::Toggle,
-                        )),
-                        on_option_click: actions.option(|row| {
-                            vec![BudgetFormEvent::Select(
-                                BudgetField::Unit,
-                                SelectEvent::Choose(row),
-                            )]
-                        }),
-                        on_dismiss: Some(actions.send(BudgetFormEvent::Select(
-                            BudgetField::Unit,
-                            SelectEvent::Dismiss,
-                        ))),
-                    },
-                    cx,
-                ))
+                .child(
+                    SelectField::new(
+                        "budgets-new-unit",
+                        &view.unit,
+                        view.unit_list,
+                        actions.select(|event| BudgetFormEvent::Select(BudgetField::Unit, event)),
+                    )
+                    .read_only(view.unit_fixed.clone()),
+                )
                 .into_any_element(),
         ]),
         method_grid(view, cx),

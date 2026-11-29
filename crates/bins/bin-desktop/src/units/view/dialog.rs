@@ -15,7 +15,7 @@ mod unit_form;
 
 use gpui::{AnyElement, App, div, prelude::*, px};
 
-use crate::form::viper::{chosen_label, drawn, labels};
+use crate::form::viper::{chosen_label, joined_labels};
 use crate::theme::color;
 
 /// Why the last confirm was refused, in the danger colour under the fields.

@@ -99,13 +99,7 @@ fn popover(
         }
         None => (px(300.0), px(200.0)),
     };
-    let card = filter_popover::render(
-        view,
-        &mut widgets.select_window,
-        point(left, top),
-        clicks,
-        cx,
-    );
+    let card = filter_popover::render(view, point(left, top), clicks, cx);
     // A window-sized layer at the window's origin, painted after everything else, so the card's
     // window coordinates hold wherever the page itself sits.
     gpui::deferred(

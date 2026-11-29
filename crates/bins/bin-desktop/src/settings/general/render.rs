@@ -1,7 +1,7 @@
 //! Settings › General drawn from its view model (DESKTOP-178): the field column (On start, Start
 //! view, Toasts, the Locale and the Data folder) beside the THIS DEVICE box. Every click is a
 //! Presenter event through [`PageClicks`]. Start view and the Locale are the shared dropdown, their
-//! lists the Presenter's; the View keeps only each open list's scroll ([`GeneralWidgets`]).
+//! lists the Presenter's.
 
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_settings::presenter::{DataFolderView, FieldView, ThisDeviceView};
@@ -9,11 +9,10 @@ use lib_settings::{GeneralEvent, GeneralField, GeneralViewModel};
 use lib_viper::select::SelectEvent;
 use lib_viper::view::Hint;
 
-use super::{GeneralPage, GeneralWidgets};
+use super::GeneralPage;
 use crate::{
     form::fields::{UNIFORM_OPTION_WIDTH, field_label, field_value},
-    form::select_field::{self, SelectFieldProps},
-    form::viper::drawn_list,
+    form::select_field::SelectField,
     settings::controls::{focus_mark, hint, segmented_choices, shadowed},
     shell::view::page_clicks::PageClicks,
     theme::color,
@@ -23,7 +22,6 @@ use crate::{
 pub(super) fn page(
     model: &GeneralViewModel,
     clicks: &PageClicks<GeneralPage>,
-    widgets: &mut GeneralWidgets,
     cx: &App,
 ) -> AnyElement {
     let field = |field| model.fields.view(field);
@@ -50,13 +48,7 @@ pub(super) fn page(
                     )
                 }))
                 .children(field(GeneralField::StartView).map(|view| {
-                    start_view_field(
-                        view,
-                        model.start_view_unlisted.as_deref(),
-                        clicks,
-                        &mut widgets.start_view_scroll,
-                        cx,
-                    )
+                    start_view_field(view, model.start_view_unlisted.as_deref(), clicks, cx)
                 }))
                 .children(field(GeneralField::Toasts).map(|view| {
                     segmented(
@@ -69,15 +61,11 @@ pub(super) fn page(
                         cx,
                     )
                 }))
-                .children(field(GeneralField::Locale).map(|view| {
-                    locale_field(
-                        view,
-                        model.locale_fallback.as_deref(),
-                        clicks,
-                        &mut widgets.locale_scroll,
-                        cx,
-                    )
-                }))
+                .children(
+                    field(GeneralField::Locale).map(|view| {
+                        locale_field(view, model.locale_fallback.as_deref(), clicks, cx)
+                    }),
+                )
                 .children(
                     field(GeneralField::DataFolder)
                         .map(|view| data_folder_field(view, &model.data_folder, clicks, cx)),
@@ -98,8 +86,8 @@ fn segmented(
     beside: Option<AnyElement>,
     cx: &App,
 ) -> impl IntoElement {
-    focus_mark(view.focused, cx)
-        .child(field_label(view.label.clone()))
+    focus_mark(view.select.focused, cx)
+        .child(field_label(view.select.label.clone()))
         .child(
             div()
                 .flex()
@@ -120,35 +108,18 @@ fn segmented(
         .children(shadowed(view, cx))
 }
 
-/// A dropdown field as the shared select draws it, its list the Presenter's. `scroll` is the open
-/// list's window, which the View keeps between draws so the window follows the highlight.
+/// A dropdown field as the shared select draws it, its list the Presenter's.
 fn dropdown(
     id: &'static str,
     view: &FieldView,
     field: GeneralField,
     clicks: &PageClicks<GeneralPage>,
-    scroll: &mut usize,
-    cx: &App,
 ) -> impl IntoElement {
-    let chosen = view
-        .chosen
-        .and_then(|index| view.options.get(index).cloned());
-    let state = drawn_list(chosen, view.list, view.options.len(), scroll);
-    select_field::render(
-        SelectFieldProps {
-            on_dismiss: Some(clicks.click(GeneralEvent::Pick(field, SelectEvent::Dismiss))),
-            id: id.into(),
-            label: view.label.clone().into(),
-            options: &view.options,
-            state: &state,
-            focused: view.focused,
-            accent: false,
-            read_only: None,
-            on_field_click: clicks.click(GeneralEvent::Pick(field, SelectEvent::Toggle)),
-            on_option_click: clicks
-                .option(move |index| GeneralEvent::Pick(field, SelectEvent::Choose(index))),
-        },
-        cx,
+    SelectField::new(
+        id,
+        &view.select,
+        view.list,
+        clicks.select(move |event| GeneralEvent::Pick(field, event)),
     )
 }
 
@@ -222,7 +193,6 @@ fn start_view_field(
     view: &FieldView,
     unlisted: Option<&str>,
     clicks: &PageClicks<GeneralPage>,
-    scroll: &mut usize,
     cx: &App,
 ) -> impl IntoElement {
     let unlisted = unlisted.map(|text| {
@@ -230,14 +200,12 @@ fn start_view_field(
             .debug_selector(|| "general-start-view-unlisted".to_string())
             .child(hint(text.to_string(), cx))
     });
-    focus_mark(view.focused, cx)
+    focus_mark(view.select.focused, cx)
         .child(dropdown(
             "general-start-view",
             view,
             GeneralField::StartView,
             clicks,
-            scroll,
-            cx,
         ))
         .children(unlisted)
         .children(view.hint.clone().map(|text| hint(text, cx)))
@@ -251,21 +219,18 @@ fn locale_field(
     view: &FieldView,
     fallback: Option<&str>,
     clicks: &PageClicks<GeneralPage>,
-    scroll: &mut usize,
     cx: &App,
 ) -> impl IntoElement {
     let note = view
         .own_note()
         .map(|text| note(text.to_string(), "general-locale-note", cx));
-    focus_mark(view.focused, cx)
+    focus_mark(view.select.focused, cx)
         .debug_selector(|| "general-locale".to_string())
         .child(dropdown(
             "general-locale-select",
             view,
             GeneralField::Locale,
             clicks,
-            scroll,
-            cx,
         ))
         .children(note)
         .children(fallback.map(|text| hint(text.to_string(), cx)))
@@ -280,9 +245,9 @@ fn data_folder_field(
     clicks: &PageClicks<GeneralPage>,
     cx: &App,
 ) -> impl IntoElement {
-    focus_mark(view.focused, cx)
+    focus_mark(view.select.focused, cx)
         .debug_selector(|| "general-data-folder".to_string())
-        .child(field_label(view.label.clone()))
+        .child(field_label(view.select.label.clone()))
         .child(
             div()
                 .flex()

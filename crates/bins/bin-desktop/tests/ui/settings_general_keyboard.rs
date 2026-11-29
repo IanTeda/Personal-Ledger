@@ -234,6 +234,54 @@ fn enter_opens_start_views_dropdown_and_j_and_enter_pick_the_next_choice(app: &m
     assert_eq!(ui.conf(), "[General]\nstart_view = last\n");
 }
 
+/// Start view's seven choices are more than the six rows an open list shows (the Locale's five fit),
+/// so its list scrolls. The window is the select's own (#1532): it follows the highlight, holds
+/// while something else redraws the page, and starts over on the chosen row once the list closes.
+/// Which row tops the window is read from where it is drawn, since a row no longer drawn keeps the
+/// bounds it last had.
+#[gpui::test]
+fn the_start_view_lists_window_follows_its_highlight_and_starts_over_when_reopened(
+    app: &mut TestAppContext,
+) {
+    let mut ui = in_general(app);
+    ui.press("j enter");
+    assert!(tops_the_list(&mut ui, 0), "the window opens at the top");
+
+    ui.press("j j j j j j");
+    assert_eq!(
+        ui.settings::<SettingsGeneralSnapshot>().start_view_list,
+        Some(6)
+    );
+    assert!(ui.is_drawn("general-start-view-option-6"));
+    assert!(
+        tops_the_list(&mut ui, 1),
+        "the window followed the highlight"
+    );
+
+    ui.press("k");
+    ui.raise_toast(lib_toast::ToastKind::Info, "redraw");
+    assert!(
+        tops_the_list(&mut ui, 1),
+        "the window holds where it was as the highlight moves back inside it and the page redraws"
+    );
+
+    ui.press("escape enter");
+    assert_eq!(
+        ui.settings::<SettingsGeneralSnapshot>().start_view_list,
+        Some(0),
+        "reopened on the chosen Dashboard"
+    );
+    assert!(tops_the_list(&mut ui, 0), "the window starts over");
+    assert!(!tops_the_list(&mut ui, 1));
+}
+
+/// Whether Start view's option `row` is the first row its open list draws.
+fn tops_the_list(ui: &mut Harness<'_>, row: usize) -> bool {
+    let list = ui.bounds("general-start-view-list");
+    let option = ui.bounds(&format!("general-start-view-option-{row}"));
+    (option.origin.y - list.origin.y).abs() < option.size.height / 2.0
+}
+
 #[gpui::test]
 fn a_g_jump_away_saves_an_open_start_view_list(app: &mut TestAppContext) {
     let mut ui = in_general(app);

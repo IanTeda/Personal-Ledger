@@ -11,15 +11,14 @@ use lib_categories::presenter::{
 };
 use lib_core::CategoryTypes;
 use lib_shell::Hint;
-use lib_viper::select::SelectEvent;
 
-use crate::form::viper::{chosen_label, drawn, labels};
+use crate::form::viper::chosen_label;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
     form::{
         dialog_fields::{editable_text_field, label, suffixed_label},
-        select_field::{self, SelectFieldProps},
+        select_field::SelectField,
         text_box::OnTextEdits,
     },
     theme::color,
@@ -31,11 +30,9 @@ const WIDTH: gpui::Pixels = px(440.0);
 /// The open form's clicks.
 type Clicks = ModuleDialogClicks<CategoryFormPresenter>;
 
-/// The `lib-categories` form Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056). Its
-/// widget state is the top row of the Parent category list's window, which the View keeps between
-/// draws.
+/// The `lib-categories` form Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056).
 impl DialogView for CategoryFormPresenter {
-    type Widgets = usize;
+    type Widgets = ();
 
     fn kind(view: &CategoryFormViewModel) -> &'static str {
         if view.editing {
@@ -47,11 +44,11 @@ impl DialogView for CategoryFormPresenter {
 
     fn render(
         view: &CategoryFormViewModel,
-        scroll: &mut usize,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, scroll, clicks, cx)
+        render(view, clicks, cx)
     }
 
     /// The fields the form draws, between its title and whether it would confirm.
@@ -64,12 +61,7 @@ impl DialogView for CategoryFormPresenter {
     }
 }
 
-fn render(
-    view: &CategoryFormViewModel,
-    scroll: &mut usize,
-    actions: &Clicks,
-    cx: &App,
-) -> AnyElement {
+fn render(view: &CategoryFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let id = if view.editing {
         "edit-category"
     } else {
@@ -90,10 +82,7 @@ fn render(
             "add-category-budget",
         )
     };
-    let options = labels(&view.parent);
-    let state = drawn(&view.parent, view.parent_list, scroll);
     let on_field = |field: CategoryField| actions.text_edits(Some(CategoryFormEvent::Focus(field)));
-    let parent = |event| CategoryFormEvent::Select(CategoryField::Parent, event);
     let name_field = if view.name_read_only {
         div()
             .child(label(view.name.label.clone()))
@@ -114,24 +103,18 @@ fn render(
             .children(view.name_error.clone().map(|error| error_line(error, cx)))
             .into_any_element(),
         type_field(view, actions, cx),
-        select_field::render(
-            SelectFieldProps {
-                on_dismiss: Some(actions.send(parent(SelectEvent::Dismiss))),
-                id: parent_id.into(),
-                label: view.parent.label.clone().into(),
-                options: &options,
-                state: &state,
-                focused: view.parent.focused,
-                accent: false,
-                read_only: view
-                    .parent_read_only
-                    .then(|| chosen_label(&view.parent).unwrap_or_default().into()),
-                // A click on the closed field focuses it and toggles its list.
-                on_field_click: actions.send(parent(SelectEvent::Toggle)),
-                on_option_click: actions.option(move |row| vec![parent(SelectEvent::Choose(row))]),
-            },
-            cx,
-        ),
+        // A click on the closed field focuses it and toggles its list.
+        SelectField::new(
+            parent_id,
+            &view.parent,
+            view.parent_list,
+            actions.select(|event| CategoryFormEvent::Select(CategoryField::Parent, event)),
+        )
+        .read_only(
+            view.parent_read_only
+                .then(|| chosen_label(&view.parent).unwrap_or_default()),
+        )
+        .into_any_element(),
         budget_field(view, budget_id, on_field(CategoryField::Budget), cx),
         notice(view.notice.clone(), cx),
     ];

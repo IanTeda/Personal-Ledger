@@ -13,16 +13,15 @@ use lib_viper::view::TextFieldView;
 use super::document_form::with_error;
 use crate::dialog;
 use crate::form::dialog_fields::{editable_text_field, label, two_up};
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::{drawn, labels};
+use crate::form::select_field::SelectField;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 
 type Clicks = ModuleDialogClicks<FactsFormPresenter>;
 
 /// The `lib-documents` Edit extracted facts Presenter's [`DialogView`], hosted in a
-/// `ModuleDialog` (ADR-0056). Its widget state is the Document type list's scroll window.
+/// `ModuleDialog` (ADR-0056).
 impl DialogView for FactsFormPresenter {
-    type Widgets = usize;
+    type Widgets = ();
 
     fn kind(_view: &FactsFormViewModel) -> &'static str {
         "facts"
@@ -30,11 +29,11 @@ impl DialogView for FactsFormPresenter {
 
     fn render(
         view: &FactsFormViewModel,
-        scroll: &mut usize,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, scroll, clicks, cx)
+        render(view, clicks, cx)
     }
 
     fn readback(view: &FactsFormViewModel) -> Vec<(&'static str, String)> {
@@ -68,7 +67,7 @@ fn click_field(field: FactsField) -> FactsFormEvent {
     }
 }
 
-fn render(view: &FactsFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &App) -> AnyElement {
+fn render(view: &FactsFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let text = |id: &'static str, field: &TextFieldView, which: FactsField| {
         editable_text_field(
             id,
@@ -78,22 +77,13 @@ fn render(view: &FactsFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
             cx,
         )
     };
-    let type_field = select_field::render(
-        SelectFieldProps {
-            on_dismiss: Some(actions.send(FactsFormEvent::Select(SelectEvent::Dismiss))),
-            id: "facts-type".into(),
-            label: view.doc_type.label.clone().into(),
-            options: &labels(&view.doc_type),
-            state: &drawn(&view.doc_type, view.doc_type_list, scroll),
-            focused: view.doc_type.focused,
-            accent: false,
-            read_only: None,
-            on_field_click: actions.send(click_field(FactsField::Type)),
-            on_option_click: actions
-                .option(|index| vec![FactsFormEvent::Select(SelectEvent::Choose(index))]),
-        },
-        cx,
-    );
+    let type_field = SelectField::new(
+        "facts-type",
+        &view.doc_type,
+        view.doc_type_list,
+        actions.select(FactsFormEvent::Select),
+    )
+    .into_any_element();
     let fields = vec![
         text("facts-merchant", &view.merchant, FactsField::Merchant),
         two_up([

@@ -19,9 +19,10 @@ use lib_transaction_import::presenter::{
     ImportEvent, ImportViewModel, OpenSelectView, RowLine, RowSelect,
 };
 
-use crate::form::select::SelectState;
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::labels;
+use lib_viper::select::SelectEvent;
+use lib_viper::view::SelectView;
+
+use crate::form::select_field::SelectField;
 use crate::{shell::view::page_clicks::PageClicks, theme::color};
 use page::ImportPage;
 
@@ -33,12 +34,10 @@ const AMOUNT_WIDTH: gpui::Pixels = px(90.0);
 /// The gap between the fixed columns, so a select never touches its neighbour.
 const COLUMN_GAP: gpui::Pixels = px(8.0);
 
-/// Draws the open step from `view`. `select_window` is the open select's window, which follows
-/// its highlight between draws.
+/// Draws the open step from `view`.
 pub(super) fn render(
     view: &ImportViewModel,
     continue_chord: String,
-    select_window: &mut usize,
     scroll: &gpui::ScrollHandle,
     clicks: &PageClicks<ImportPage>,
     cx: &App,
@@ -53,7 +52,7 @@ pub(super) fn render(
             view.rows
                 .iter()
                 .enumerate()
-                .map(|(index, row)| render_row(index, row, view, select_window, clicks, cx)),
+                .map(|(index, row)| render_row(index, row, view, clicks, cx)),
         );
     div()
         .id("import")
@@ -145,7 +144,6 @@ fn render_row(
     index: usize,
     row: &RowLine,
     view: &ImportViewModel,
-    select_window: &mut usize,
     clicks: &PageClicks<ImportPage>,
     cx: &App,
 ) -> AnyElement {
@@ -172,9 +170,7 @@ fn render_row(
                 open: open_list(RowSelect::Payee),
                 event: select_click(RowSelect::Payee),
             },
-            select_window,
             clicks,
-            cx,
         )
     } else {
         div()
@@ -192,9 +188,7 @@ fn render_row(
                 open: open_list(RowSelect::Category),
                 event: select_click(RowSelect::Category),
             },
-            select_window,
             clicks,
-            cx,
         )
     } else {
         div()
@@ -271,14 +265,9 @@ struct SelectCell<'a> {
     event: ImportEvent,
 }
 
-/// The shared dropdown at a table cell's size, accent-bordered while `missing`. A click outside
-/// its open list closes it, as `esc` does.
-fn cell_select(
-    cell: SelectCell<'_>,
-    select_window: &mut usize,
-    clicks: &PageClicks<ImportPage>,
-    cx: &App,
-) -> AnyElement {
+/// The shared dropdown at a table cell's size, accent-bordered while `missing`. A click on its
+/// field sends the cell's `event`, and a click outside its open list closes it, as `esc` does.
+fn cell_select(cell: SelectCell<'_>, clicks: &PageClicks<ImportPage>) -> AnyElement {
     let SelectCell {
         id,
         text,
@@ -286,33 +275,33 @@ fn cell_select(
         open,
         event,
     } = cell;
-    let options = open.map(|open| labels(&open.select)).unwrap_or_default();
-    let state = SelectState::drawn(
-        Some(text),
-        open.map(|open| open.highlight),
-        *select_window,
-        options.len(),
-    );
-    if open.is_some() {
-        *select_window = state.scroll();
-    }
-    let on_field_click = clicks.click(event);
-    let on_option_click = clicks.option(ImportEvent::Choose);
-    select_field::render_compact(
-        SelectFieldProps {
-            id: id.into(),
-            label: SharedString::default(),
-            options: &options,
-            state: &state,
-            focused: open.is_some(),
-            accent: missing,
-            read_only: None,
-            on_dismiss: Some(clicks.click(ImportEvent::Cancel)),
-            on_field_click,
-            on_option_click,
-        },
-        cx,
-    )
+    // A closed cell has no options to show, only the row's text.
+    let (view, highlight) = match open {
+        Some(open) => (open.select.clone(), Some(open.highlight)),
+        None => (
+            SelectView {
+                label: String::new(),
+                options: Vec::new(),
+                chosen: None,
+                focused: false,
+            },
+            None,
+        ),
+    };
+    let view = SelectView {
+        label: String::new(),
+        ..view
+    };
+    let on_select = clicks.select(move |select| match select {
+        SelectEvent::Toggle => event.clone(),
+        SelectEvent::Dismiss => ImportEvent::Cancel,
+        SelectEvent::Choose(index) => ImportEvent::Choose(index),
+    });
+    SelectField::open_on(id, &view, highlight, on_select)
+        .shown(text)
+        .compact()
+        .missing(missing)
+        .into_any_element()
 }
 
 /// `.tag` 10px, `padding:2px 7px`: neutral for a rule match or a hand-picked Payee, accent for a

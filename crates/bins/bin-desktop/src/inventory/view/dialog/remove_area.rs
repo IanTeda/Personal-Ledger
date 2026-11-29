@@ -8,21 +8,19 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_inventory::presenter::{RemoveAreaEvent, RemoveAreaPresenter, RemoveAreaViewModel};
 use lib_shell::Hint;
-use lib_viper::select::SelectEvent;
 
 use crate::dialog;
 use crate::form::colour_field::error_line;
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::{drawn, labels};
+use crate::form::select_field::SelectField;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 
 /// The open Dialog's clicks.
 type Clicks = ModuleDialogClicks<RemoveAreaPresenter>;
 
 /// The `lib-inventory` Remove area Presenter's [`DialogView`], hosted in a `ModuleDialog`
-/// (ADR-0056). Its widget state is the destination list's top row.
+/// (ADR-0056).
 impl DialogView for RemoveAreaPresenter {
-    type Widgets = usize;
+    type Widgets = ();
 
     fn kind(_view: &RemoveAreaViewModel) -> &'static str {
         "RemoveArea"
@@ -30,11 +28,11 @@ impl DialogView for RemoveAreaPresenter {
 
     fn render(
         view: &RemoveAreaViewModel,
-        scroll: &mut usize,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, scroll, clicks, cx)
+        render(view, clicks, cx)
     }
 
     fn readback(view: &RemoveAreaViewModel) -> Vec<(&'static str, String)> {
@@ -46,12 +44,7 @@ impl DialogView for RemoveAreaPresenter {
     }
 }
 
-fn render(
-    view: &RemoveAreaViewModel,
-    scroll: &mut usize,
-    actions: &Clicks,
-    cx: &App,
-) -> AnyElement {
+fn render(view: &RemoveAreaViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let destructive = view.frame.destructive;
     let mut body = vec![
         div()
@@ -60,24 +53,13 @@ fn render(
             .into_any_element(),
     ];
     body.extend(view.destination.as_ref().map(|destination| {
-        let options = labels(destination);
-        let state = drawn(destination, view.destination_list, scroll);
-        select_field::render(
-            SelectFieldProps {
-                on_dismiss: Some(actions.send(RemoveAreaEvent::Select(SelectEvent::Dismiss))),
-                id: "area-destination".into(),
-                label: destination.label.clone().into(),
-                options: &options,
-                state: &state,
-                focused: destination.focused,
-                accent: false,
-                read_only: None,
-                on_field_click: actions.send(RemoveAreaEvent::Select(SelectEvent::Toggle)),
-                on_option_click: actions
-                    .option(|row| vec![RemoveAreaEvent::Select(SelectEvent::Choose(row))]),
-            },
-            cx,
+        SelectField::new(
+            "area-destination",
+            destination,
+            view.destination_list,
+            actions.select(RemoveAreaEvent::Select),
         )
+        .into_any_element()
     }));
     body.extend(view.refusal.clone().map(|text| error_line(text, cx)));
     let card = div()

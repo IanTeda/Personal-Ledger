@@ -18,14 +18,12 @@ use lib_unit_deletion::presenter::{
     DeleteUnitEvent, DeleteUnitField, DeleteUnitPresenter, DeleteUnitViewModel, UsualUnitSelect,
 };
 use lib_units::presenter::NewBaseView;
-use lib_viper::select::SelectEvent;
-use lib_viper::view::SelectList;
+use lib_viper::view::{SelectList, SelectView};
 
 use crate::dialog;
 use crate::form::fields::editable_text_field;
-use crate::form::select::SelectState;
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::{chosen_label, drawn, labels};
+use crate::form::select_field::{OnSelect, SelectField};
+use crate::form::viper::{chosen_label, joined_labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks};
 use crate::theme::color;
 use crate::units::{help, refusal};
@@ -74,18 +72,30 @@ impl Select<'_> {
         }
     }
 
-    fn options(&self) -> Vec<String> {
-        match self {
-            Self::NewBase(new_base) => labels(&new_base.select),
-            Self::UsualUnit(_, named) => labels(&named.select),
+    /// The select as drawn, open on `list`, its focus ring on while `focused`.
+    fn element(
+        &self,
+        id: String,
+        list: SelectList,
+        focused: bool,
+        on_select: OnSelect,
+    ) -> SelectField {
+        fn ringed<T: Clone + PartialEq>(
+            id: String,
+            view: &SelectView<T>,
+            list: SelectList,
+            focused: bool,
+            on_select: OnSelect,
+        ) -> SelectField {
+            let view = SelectView {
+                focused,
+                ..view.clone()
+            };
+            SelectField::new(id, &view, list, on_select)
         }
-    }
-
-    /// The list as the shared dropdown draws it: open on `list` when the select is focused.
-    fn drawn(&self, list: SelectList, scroll: &mut usize) -> SelectState {
         match self {
-            Self::NewBase(new_base) => drawn(&new_base.select, list, scroll),
-            Self::UsualUnit(_, named) => drawn(&named.select, list, scroll),
+            Self::NewBase(new_base) => ringed(id, &new_base.select, list, focused, on_select),
+            Self::UsualUnit(_, named) => ringed(id, &named.select, list, focused, on_select),
         }
     }
 
@@ -98,10 +108,9 @@ impl Select<'_> {
     }
 }
 
-/// The `lib-unit-deletion` Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056). Its
-/// widget state is each select's open-list scroll window by position, a position in [`select`].
+/// The `lib-unit-deletion` Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056).
 impl DialogView for DeleteUnitPresenter {
-    type Widgets = Vec<usize>;
+    type Widgets = ();
 
     fn kind(_view: &DeleteUnitViewModel) -> &'static str {
         "DeleteUnit"
@@ -109,15 +118,11 @@ impl DialogView for DeleteUnitPresenter {
 
     fn render(
         view: &DeleteUnitViewModel,
-        scrolls: &mut Vec<usize>,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        let count = select_count(view);
-        if scrolls.len() < count {
-            scrolls.resize(count, 0);
-        }
-        render(view, scrolls, clicks, cx)
+        render(view, clicks, cx)
     }
 
     /// The open Dialog's title, the fields it draws and whether it would confirm, for a test.
@@ -162,7 +167,7 @@ fn readback(view: &DeleteUnitViewModel) -> Vec<(&'static str, String)> {
             "new_base_options",
             unit.new_base
                 .as_ref()
-                .map(|new_base| labels(&new_base.select).join("|"))
+                .map(|new_base| joined_labels(&new_base.select))
                 .unwrap_or_default(),
         ),
         (
@@ -192,7 +197,7 @@ fn readback(view: &DeleteUnitViewModel) -> Vec<(&'static str, String)> {
             "usual_unit_options",
             usual_units
                 .and_then(|usual_units| usual_units.selects.first())
-                .map(|named| labels(&named.select).join("|"))
+                .map(|named| joined_labels(&named.select))
                 .unwrap_or_default(),
         ),
         ("focused", focused.unwrap_or_default()),
@@ -202,12 +207,7 @@ fn readback(view: &DeleteUnitViewModel) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn render(
-    view: &DeleteUnitViewModel,
-    scrolls: &mut [usize],
-    actions: &Clicks,
-    cx: &App,
-) -> AnyElement {
+fn render(view: &DeleteUnitViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let unit = &view.unit;
     let note = |text: String| {
         div()
@@ -237,23 +237,18 @@ fn render(
     }
     // The focus ring shows which select the arrow keys drive, needed only when there are two.
     let ring = select_count(view) > 1;
-    let count = select_count(view);
-    for (index, scroll) in scrolls.iter_mut().enumerate().take(count) {
+    for index in 0..select_count(view) {
         let Some(select) = select(view, index) else {
             continue;
         };
         let field_id = select.field();
-        let on_field_click = actions.send(DeleteUnitEvent::Select(field_id, SelectEvent::Toggle));
-        let on_option_click = actions
-            .option(move |row| vec![DeleteUnitEvent::Select(field_id, SelectEvent::Choose(row))]);
+        let on_select = actions.select(move |event| DeleteUnitEvent::Select(field_id, event));
         let focused = ring && index == view.focus;
-        let options = select.options();
         let list = if index == view.focus {
             view.list
         } else {
             SelectList::default()
         };
-        let state = select.drawn(list, scroll);
         let (id, help_line) = match &select {
             Select::NewBase(new_base) => (
                 "delete-unit-new-base".to_string(),
@@ -272,23 +267,9 @@ fn render(
                     .into_any_element(),
             );
         }
-        let field = select_field::render(
-            SelectFieldProps {
-                on_dismiss: Some(
-                    actions.send(DeleteUnitEvent::Select(field_id, SelectEvent::Dismiss)),
-                ),
-                id: id.into(),
-                label: select.label().to_string().into(),
-                options: &options,
-                state: &state,
-                focused,
-                accent: false,
-                read_only: None,
-                on_field_click,
-                on_option_click,
-            },
-            cx,
-        );
+        let field = select
+            .element(id, list, focused, on_select)
+            .into_any_element();
         body.push(match help_line {
             Some(help_line) => div().child(field).child(help_line).into_any_element(),
             None => field,

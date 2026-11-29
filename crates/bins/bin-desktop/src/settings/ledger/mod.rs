@@ -45,16 +45,9 @@ pub fn ledger_page(
     ModulePage::new(presenter, (), announcer, cx)
 }
 
-/// What the View keeps between draws: each select's open list's scroll, as widget mechanics.
-#[derive(Default)]
-pub struct LedgerWidgets {
-    financial_year_scroll: usize,
-    base_unit_scroll: usize,
-}
-
 impl PageView for LedgerPresenter {
     type Setup = ();
-    type Widgets = LedgerWidgets;
+    type Widgets = ();
     type Before = ();
 
     /// The Presenter reads the Units and the Ledger's Preferences on each draw, so a write
@@ -83,7 +76,7 @@ impl PageView for LedgerPresenter {
         _window: &mut Window,
         cx: &mut Context<'_, LedgerPage>,
     ) -> AnyElement {
-        render::page(view, page.clicks, page.widgets, cx)
+        render::page(view, page.clicks, cx)
     }
 
     /// `Esc` discards a draft or collapses an open list; with nothing open it steps back to the
@@ -123,7 +116,7 @@ impl PageSnapshot for SettingsLedgerSnapshot {
             ("name", view.name.field.focused),
             ("owner", view.owner.field.focused),
             ("financial_year", view.financial_year.select.focused),
-            ("base_unit", view.base_unit.focused),
+            ("base_unit", view.base_unit.select.focused),
         ]
         .into_iter()
         .find(|(_, focused)| *focused)
@@ -144,19 +137,16 @@ impl PageSnapshot for SettingsLedgerSnapshot {
                 .find(|option| Some(option.value) == view.financial_year.select.chosen)
                 .map(|option| option.label.clone()),
             list_open: view.financial_year.highlight.is_some() || select.highlight.is_some(),
-            base_unit: select.chosen.and_then(|chosen| {
+            base_unit: select.select.chosen.and_then(|chosen| {
                 select
+                    .select
                     .options
                     .iter()
-                    .find(|option| option.id == chosen)
-                    .map(|option| option.code.clone())
+                    .position(|option| option.value == chosen)
+                    .and_then(|at| select.codes.get(at).cloned())
             }),
             summary,
-            options: select
-                .options
-                .into_iter()
-                .map(|option| option.code)
-                .collect(),
+            options: select.codes,
         }
     }
 }

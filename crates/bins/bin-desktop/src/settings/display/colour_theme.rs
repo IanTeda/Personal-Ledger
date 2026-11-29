@@ -102,7 +102,7 @@ pub fn render(
         .w_full()
         .flex()
         .flex_col()
-        .child(field_label(appearance.label.clone(), cx))
+        .child(field_label(appearance.select.label.clone(), cx))
         .child(segmented_choices(
             "display-colour-appearance",
             appearance,

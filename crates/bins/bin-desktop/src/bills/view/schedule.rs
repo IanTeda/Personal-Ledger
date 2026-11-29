@@ -57,10 +57,9 @@ pub(super) fn meta_line(clauses: &[MetaClause], cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The Schedule tab; `filter_window` is the open scope list's window, which the page keeps.
+/// The Schedule tab.
 pub(super) fn render(
     view: &ScheduleViewModel,
-    filter_window: &mut usize,
     clicks: &PageClicks<BillsPage>,
     cx: &App,
 ) -> AnyElement {
@@ -71,7 +70,6 @@ pub(super) fn render(
         .child(filters::render(
             &view.filters,
             view.stats.as_ref(),
-            filter_window,
             clicks,
             cx,
         ))

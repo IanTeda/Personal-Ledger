@@ -57,7 +57,7 @@ pub struct ShellOverlay(pub bool);
 
 impl Global for ShellOverlay {}
 
-/// Whether a covered page is drawing now: set by `ModulePage` around its page's render, so a
+/// Whether a covered page is drawing now: set by [`CoveredPage`] around its page's layout, so a
 /// select drawn then draws no list.
 #[derive(Clone, Copy, Default)]
 pub struct PageRender {
@@ -65,6 +65,77 @@ pub struct PageRender {
 }
 
 impl Global for PageRender {}
+
+/// A page an overlay covers, as `ModulePage` draws it: [`PageRender`] is set while the page lays
+/// out, which is when a `form::select_field::SelectField` on it draws, after the page's own
+/// render has returned.
+pub struct CoveredPage(AnyElement);
+
+impl CoveredPage {
+    pub fn new(page: AnyElement) -> Self {
+        Self(page)
+    }
+}
+
+impl IntoElement for CoveredPage {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for CoveredPage {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    /// The page's own layout, so wrapping it changes nothing of where it goes.
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        cx.set_global(PageRender { covered: true });
+        let layout = self.0.request_layout(window, cx);
+        cx.set_global(PageRender::default());
+        (layout, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.0.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0.paint(window, cx);
+    }
+}
 
 /// Whether a select drawn now leaves its open list out: it is on a page an overlay covers.
 pub fn lists_hidden(cx: &App) -> bool {

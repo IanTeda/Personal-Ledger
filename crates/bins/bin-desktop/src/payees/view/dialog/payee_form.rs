@@ -8,16 +8,15 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_payees::presenter::{PayeeField, PayeeFormEvent, PayeeFormPresenter, PayeeFormViewModel};
 use lib_shell::Hint;
-use lib_viper::select::SelectEvent;
 
 use super::rules_field;
-use crate::form::viper::{chosen_label, drawn, labels};
+use crate::form::viper::chosen_label;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
     form::{
         dialog_fields::{editable_text_field, label},
-        select_field::{self, SelectFieldProps},
+        select_field::SelectField,
     },
     theme::color,
 };
@@ -28,11 +27,9 @@ const WIDTH: gpui::Pixels = px(460.0);
 /// The open form's clicks.
 type Clicks = ModuleDialogClicks<PayeeFormPresenter>;
 
-/// The `lib-payees` form Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056). Its
-/// widget state is the top row of the Default category list's window, which the View keeps between
-/// draws.
+/// The `lib-payees` form Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056).
 impl DialogView for PayeeFormPresenter {
-    type Widgets = usize;
+    type Widgets = ();
 
     fn kind(view: &PayeeFormViewModel) -> &'static str {
         if view.editing {
@@ -44,11 +41,11 @@ impl DialogView for PayeeFormPresenter {
 
     fn render(
         view: &PayeeFormViewModel,
-        scroll: &mut usize,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, scroll, clicks, cx)
+        render(view, clicks, cx)
     }
 
     /// The fields the form draws, between its title and whether it would confirm.
@@ -61,9 +58,7 @@ impl DialogView for PayeeFormPresenter {
     }
 }
 
-/// The form, its Default category list's window scrolled from `scroll`, which this draw moves to
-/// follow the highlight.
-fn render(view: &PayeeFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &App) -> AnyElement {
+fn render(view: &PayeeFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let id = if view.editing {
         "edit-payee"
     } else {
@@ -76,7 +71,6 @@ fn render(view: &PayeeFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
     } else {
         ("add-payee-name", "add-payee-category")
     };
-    let options = labels(&view.default_category);
     let card = div()
         .flex()
         .flex_col()
@@ -96,33 +90,14 @@ fn render(view: &PayeeFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
                         .map(|error| rules_field::error_line(error, cx)),
                 )
                 .into_any_element(),
-            select_field::render(
-                SelectFieldProps {
-                    on_dismiss: Some(actions.send(PayeeFormEvent::Select(
-                        PayeeField::DefaultCategory,
-                        SelectEvent::Dismiss,
-                    ))),
-                    id: category_id.into(),
-                    label: view.default_category.label.clone().into(),
-                    options: &options,
-                    state: &drawn(&view.default_category, view.default_category_list, scroll),
-                    focused: view.default_category.focused,
-                    accent: false,
-                    read_only: None,
-                    // A click on the closed field focuses it and toggles its list.
-                    on_field_click: actions.send(PayeeFormEvent::Select(
-                        PayeeField::DefaultCategory,
-                        SelectEvent::Toggle,
-                    )),
-                    on_option_click: actions.option(|row| {
-                        vec![PayeeFormEvent::Select(
-                            PayeeField::DefaultCategory,
-                            SelectEvent::Choose(row),
-                        )]
-                    }),
-                },
-                cx,
-            ),
+            // A click on the closed field focuses it and toggles its list.
+            SelectField::new(
+                category_id,
+                &view.default_category,
+                view.default_category_list,
+                actions.select(|event| PayeeFormEvent::Select(PayeeField::DefaultCategory, event)),
+            )
+            .into_any_element(),
             div()
                 .child(rules_field::render(
                     id,

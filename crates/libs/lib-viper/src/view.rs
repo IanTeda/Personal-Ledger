@@ -103,7 +103,8 @@ pub struct SelectView<T> {
 /// A select's open list as drawn: whether it is open and, while it is, the option highlighted.
 /// [`crate::select::Select`] holds it and is the only thing that changes it, through the crate's
 /// own mutators. A Presenter hands it to the View beside the select's [`SelectView`]; the View
-/// only draws the list (its scroll window too) and hit-tests a click on a row.
+/// draws the list, keeping which of its rows show as its own widget state, and sends each click
+/// on the select as a [`crate::select::SelectEvent`], a row's as `Choose(row)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SelectList {
     /// The highlighted option while open, `None` while closed.

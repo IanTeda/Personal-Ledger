@@ -11,31 +11,24 @@ use lib_ledger_creation::presenter::{
 };
 use lib_shell::Hint;
 use lib_units::{PrecisionStep, UnitKind};
-use lib_viper::select::SelectEvent;
 use lib_viper::view::{SelectList, SelectView, TextFieldView};
 
 use crate::dialog::{self, OnClick};
 use crate::form::dialog_fields::{
     editable_stepper_field, editable_text_field, label, optional_label, two_up,
 };
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::{chosen_label, drawn, labels};
+use crate::form::select_field::SelectField;
+use crate::form::viper::{chosen_label, joined_labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks};
 use crate::theme::color;
 use crate::units::help;
 
 type Clicks = ModuleDialogClicks<CreateLedgerPresenter>;
 
-/// The open select's list scroll window, the widget state the View keeps beside the Presenter.
-#[derive(Default)]
-pub struct CreateLedgerWidgets {
-    scroll: usize,
-}
-
 /// `lib-ledger-creation`'s [`CreateLedgerPresenter`] hosted in a `ModuleDialog`: a confirmed
 /// create lands on the root Router, which opens the new Ledger.
 impl DialogView for CreateLedgerPresenter {
-    type Widgets = CreateLedgerWidgets;
+    type Widgets = ();
 
     fn kind(_view: &CreateLedgerViewModel) -> &'static str {
         "CreateLedger"
@@ -43,11 +36,11 @@ impl DialogView for CreateLedgerPresenter {
 
     fn render(
         view: &CreateLedgerViewModel,
-        widgets: &mut CreateLedgerWidgets,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, &mut widgets.scroll, clicks, cx)
+        render(view, clicks, cx)
     }
 
     fn readback(view: &CreateLedgerViewModel) -> Vec<(&'static str, String)> {
@@ -83,7 +76,7 @@ impl DialogView for CreateLedgerPresenter {
             ("name", view.name.text.clone()),
             ("precision", view.precision.text.clone()),
             ("kind", chosen_label(&view.kind).unwrap_or_default()),
-            ("kinds", labels(&view.kind).join("|")),
+            ("kinds", joined_labels(&view.kind)),
             ("ledger_name", view.ledger_name.text.clone()),
             (
                 "ledger_name_error",
@@ -94,7 +87,7 @@ impl DialogView for CreateLedgerPresenter {
                 "financial_year",
                 chosen_label(&view.financial_year).unwrap_or_default(),
             ),
-            ("months", labels(&view.financial_year).join("|")),
+            ("months", joined_labels(&view.financial_year)),
             ("field", focused),
             ("select_open", view.list.is_open().to_string()),
             ("can_confirm", view.frame.can_confirm.to_string()),
@@ -107,15 +100,10 @@ impl DialogView for CreateLedgerPresenter {
     }
 }
 
-fn render(
-    view: &CreateLedgerViewModel,
-    scroll: &mut usize,
-    actions: &Clicks,
-    cx: &App,
-) -> AnyElement {
+fn render(view: &CreateLedgerViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let body = match view.stage {
-        LedgerStage::BaseUnit => base_unit_body(view, scroll, actions, cx),
-        LedgerStage::Ledger => ledger_body(view, scroll, actions, cx),
+        LedgerStage::BaseUnit => base_unit_body(view, actions, cx),
+        LedgerStage::Ledger => ledger_body(view, actions, cx),
     };
     let mut buttons = vec![
         dialog::cancel_button("create-ledger-cancel", actions.cancel.clone(), cx)
@@ -233,49 +221,31 @@ fn text(
 fn select<T: Copy + PartialEq + 'static>(
     id: &'static str,
     field: &SelectView<T>,
-    (list, scroll): (SelectList, &mut usize),
+    list: SelectList,
     which: LedgerField,
     actions: &Clicks,
-    cx: &App,
 ) -> AnyElement {
     let list = if field.focused {
         list
     } else {
         SelectList::default()
     };
-    let options = labels(field);
-    select_field::render(
-        SelectFieldProps {
-            on_dismiss: Some(actions.send(CreateLedgerEvent::Select(which, SelectEvent::Dismiss))),
-            id: id.into(),
-            label: field.label.clone().into(),
-            options: &options,
-            state: &drawn(field, list, scroll),
-            focused: field.focused,
-            accent: false,
-            read_only: None,
-            on_field_click: actions.send(CreateLedgerEvent::Select(which, SelectEvent::Toggle)),
-            on_option_click: actions.option(move |index| {
-                vec![CreateLedgerEvent::Select(which, SelectEvent::Choose(index))]
-            }),
-        },
-        cx,
+    SelectField::new(
+        id,
+        field,
+        list,
+        actions.select(move |event| CreateLedgerEvent::Select(which, event)),
     )
+    .into_any_element()
 }
 
-fn base_unit_body(
-    view: &CreateLedgerViewModel,
-    scroll: &mut usize,
-    actions: &Clicks,
-    cx: &App,
-) -> Vec<AnyElement> {
+fn base_unit_body(view: &CreateLedgerViewModel, actions: &Clicks, cx: &App) -> Vec<AnyElement> {
     let kind = select::<UnitKind>(
         "create-ledger-type",
         &view.kind,
-        (view.list, scroll),
+        view.list,
         LedgerField::Type,
         actions,
-        cx,
     );
     vec![
         div().child(view.help.clone()).into_any_element(),
@@ -315,12 +285,7 @@ fn base_unit_body(
     ]
 }
 
-fn ledger_body(
-    view: &CreateLedgerViewModel,
-    scroll: &mut usize,
-    actions: &Clicks,
-    cx: &App,
-) -> Vec<AnyElement> {
+fn ledger_body(view: &CreateLedgerViewModel, actions: &Clicks, cx: &App) -> Vec<AnyElement> {
     let name = div()
         .child(text(
             "create-ledger-ledger-name",
@@ -357,10 +322,9 @@ fn ledger_body(
         .child(select::<FinancialYearStart>(
             "create-ledger-financial-year",
             &view.financial_year,
-            (view.list, scroll),
+            view.list,
             LedgerField::FinancialYearStart,
             actions,
-            cx,
         ))
         .child(help(view.financial_year_help.clone(), cx))
         .into_any_element();

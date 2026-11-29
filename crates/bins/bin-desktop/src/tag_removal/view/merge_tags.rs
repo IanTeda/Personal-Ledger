@@ -7,21 +7,17 @@
 //! list, else merges, and typing goes nowhere, rather than reaching the Shell.
 //!
 //! The `lib-tag-removal` Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056). The
-//! selects' scroll windows are the View's widget state ([`ListWindows`]), which the Presenter
-//! never sees; their open lists and highlights are the Presenter's.
+//! selects' open lists and highlights are the Presenter's.
 
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_shell::Hint;
 use lib_tag_removal::presenter::{
     MergeField, MergeTagsEvent, MergeTagsPresenter, MergeTagsViewModel,
 };
-use lib_viper::select::SelectEvent;
-use lib_viper::view::SelectView;
+use lib_viper::view::{SelectList, SelectView};
 
 use crate::form::colour_field::error_line;
-use crate::form::select::SelectState;
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::{drawn, labels};
+use crate::form::select_field::SelectField;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{dialog, theme::color};
 
@@ -31,15 +27,8 @@ const WIDTH: gpui::Pixels = px(460.0);
 /// The open Dialog's clicks.
 type Clicks = ModuleDialogClicks<MergeTagsPresenter>;
 
-/// The top row of the source's and of the target's list window.
-#[derive(Debug, Default)]
-pub struct ListWindows {
-    source: usize,
-    target: usize,
-}
-
 impl DialogView for MergeTagsPresenter {
-    type Widgets = ListWindows;
+    type Widgets = ();
 
     fn kind(_view: &MergeTagsViewModel) -> &'static str {
         "MergeTags"
@@ -47,11 +36,11 @@ impl DialogView for MergeTagsPresenter {
 
     fn render(
         view: &MergeTagsViewModel,
-        windows: &mut ListWindows,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, windows, clicks, cx)
+        render(view, clicks, cx)
     }
 
     /// The chosen Tags' names and any refusal, between the title and whether it would confirm.
@@ -64,40 +53,20 @@ impl DialogView for MergeTagsPresenter {
     }
 }
 
-fn render(
-    view: &MergeTagsViewModel,
-    windows: &mut ListWindows,
-    actions: &Clicks,
-    cx: &App,
-) -> AnyElement {
-    let (source, target) = (
-        drawn(&view.source, view.source_list, &mut windows.source),
-        drawn(&view.target, view.target_list, &mut windows.target),
-    );
+fn render(view: &MergeTagsViewModel, actions: &Clicks, cx: &App) -> AnyElement {
+    // A click on a closed field focuses it and toggles its list, closing the other.
     let select = |id: &'static str,
                   select_view: &SelectView<lib_core::TagId>,
-                  state: &SelectState,
+                  list: SelectList,
                   field: MergeField,
                   accent: bool| {
-        let options = labels(select_view);
-        select_field::render(
-            SelectFieldProps {
-                on_dismiss: Some(actions.send(MergeTagsEvent::Select(field, SelectEvent::Dismiss))),
-                id: id.into(),
-                label: select_view.label.clone().into(),
-                options: &options,
-                state,
-                focused: select_view.focused,
-                accent,
-                read_only: None,
-                // A click on a closed field focuses it and toggles its list, closing the other.
-                on_field_click: actions.send(MergeTagsEvent::Select(field, SelectEvent::Toggle)),
-                on_option_click: actions.option(move |row| {
-                    vec![MergeTagsEvent::Select(field, SelectEvent::Choose(row))]
-                }),
-            },
-            cx,
+        SelectField::new(
+            id,
+            select_view,
+            list,
+            actions.select(move |event| MergeTagsEvent::Select(field, event)),
         )
+        .accent(accent)
     };
     let selects = div()
         .flex()
@@ -106,7 +75,7 @@ fn render(
         .child(select(
             "merge-tags-source",
             &view.source,
-            &source,
+            view.source_list,
             MergeField::Source,
             true,
         ))
@@ -122,7 +91,7 @@ fn render(
         .child(select(
             "merge-tags-target",
             &view.target,
-            &target,
+            view.target_list,
             MergeField::Target,
             false,
         ))

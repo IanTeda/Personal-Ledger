@@ -8,14 +8,12 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_budgets::presenter::{LimitField, LimitFormEvent, LimitFormPresenter, LimitFormViewModel};
 use lib_shell::Hint;
-use lib_viper::select::SelectEvent;
 
 use super::{picker, segmented};
 use crate::dialog;
 use crate::form::colour_field::error_line;
 use crate::form::dialog_fields::{editable_text_field, label};
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::{drawn, labels};
+use crate::form::select_field::SelectField;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::theme::color;
 
@@ -26,9 +24,9 @@ const WIDTH: gpui::Pixels = px(480.0);
 type Clicks = ModuleDialogClicks<LimitFormPresenter>;
 
 /// The `lib-budgets` Edit budget Presenter's [`DialogView`], hosted in a `ModuleDialog`
-/// (ADR-0056). Its widget state is the top row of the open Category or Starting list's window.
+/// (ADR-0056).
 impl DialogView for LimitFormPresenter {
-    type Widgets = usize;
+    type Widgets = ();
 
     fn kind(_view: &LimitFormViewModel) -> &'static str {
         "EditLimit"
@@ -36,11 +34,11 @@ impl DialogView for LimitFormPresenter {
 
     fn render(
         view: &LimitFormViewModel,
-        scroll: &mut usize,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, scroll, clicks, cx)
+        render(view, clicks, cx)
     }
 
     /// The Amount draft.
@@ -71,42 +69,18 @@ fn preview_line(what: String, figures: String, strong: bool, cx: &App) -> AnyEle
         .into_any_element()
 }
 
-fn render(view: &LimitFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &App) -> AnyElement {
+fn render(view: &LimitFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let mut fields = Vec::new();
-    // Only the focused select's list can be open, and only its window is kept.
-    let mut unused = 0;
     if let Some(select) = &view.category {
-        let scroll = if select.focused {
-            &mut *scroll
-        } else {
-            &mut unused
-        };
-        fields.push(select_field::render(
-            SelectFieldProps {
-                id: "budgets-limit-category".into(),
-                label: select.label.clone().into(),
-                options: &labels(select),
-                state: &drawn(select, view.list, scroll),
-                focused: select.focused,
-                accent: false,
-                read_only: None,
-                on_field_click: actions.send(LimitFormEvent::Select(
-                    LimitField::Category,
-                    SelectEvent::Toggle,
-                )),
-                on_option_click: actions.option(|row| {
-                    vec![LimitFormEvent::Select(
-                        LimitField::Category,
-                        SelectEvent::Choose(row),
-                    )]
-                }),
-                on_dismiss: Some(actions.send(LimitFormEvent::Select(
-                    LimitField::Category,
-                    SelectEvent::Dismiss,
-                ))),
-            },
-            cx,
-        ));
+        fields.push(
+            SelectField::new(
+                "budgets-limit-category",
+                select,
+                view.list,
+                actions.select(|event| LimitFormEvent::Select(LimitField::Category, event)),
+            )
+            .into_any_element(),
+        );
     }
     if let Some(none) = &view.no_categories {
         fields.push(dialog::info_panel(none.clone(), cx).into_any_element());
@@ -123,38 +97,15 @@ fn render(view: &LimitFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &
             .children(view.amount_error.clone().map(|text| error_line(text, cx)))
             .into_any_element(),
     );
-    let mut unused = 0;
-    let scroll = if view.starting.focused {
-        scroll
-    } else {
-        &mut unused
-    };
-    fields.push(select_field::render(
-        SelectFieldProps {
-            id: "budgets-limit-starting".into(),
-            label: view.starting.label.clone().into(),
-            options: &labels(&view.starting),
-            state: &drawn(&view.starting, view.list, scroll),
-            focused: view.starting.focused,
-            accent: false,
-            read_only: None,
-            on_field_click: actions.send(LimitFormEvent::Select(
-                LimitField::Starting,
-                SelectEvent::Toggle,
-            )),
-            on_option_click: actions.option(|row| {
-                vec![LimitFormEvent::Select(
-                    LimitField::Starting,
-                    SelectEvent::Choose(row),
-                )]
-            }),
-            on_dismiss: Some(actions.send(LimitFormEvent::Select(
-                LimitField::Starting,
-                SelectEvent::Dismiss,
-            ))),
-        },
-        cx,
-    ));
+    fields.push(
+        SelectField::new(
+            "budgets-limit-starting",
+            &view.starting,
+            view.list,
+            actions.select(|event| LimitFormEvent::Select(LimitField::Starting, event)),
+        )
+        .into_any_element(),
+    );
     let on_span = actions.choose(|span| vec![LimitFormEvent::Span(span)]);
     fields.push(segmented(
         "budgets-limit-span",

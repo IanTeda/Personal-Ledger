@@ -1,7 +1,7 @@
 //! The Documents page's Dialogs, each its `lib-documents` Presenter in a `ModuleDialog`
 //! (ADR-0056): Add and Edit, Import, Edit extracted facts, Accept all, Delete document and the link
 //! picker. Each file is one Presenter's `DialogView`: how it draws, names and reads back its view
-//! model, and the widget state gpui keeps beside it (a select's list window).
+//! model.
 //!
 //! A Presenter closes its Dialog through the host's Router with what the page does next, which
 //! lands on the page that opened it inside the closing input. A Toast or status message the

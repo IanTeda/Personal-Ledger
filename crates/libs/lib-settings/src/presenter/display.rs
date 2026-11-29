@@ -586,7 +586,7 @@ impl DisplayPresenter {
         let view = self.form.view(field);
         let name = view
             .as_ref()
-            .map(|view| view.label.clone())
+            .map(|view| view.select.label.clone())
             .unwrap_or_default();
         // A checkbox draws no choice labels, so its value reads as on or off.
         let value = view
@@ -596,7 +596,12 @@ impl DisplayPresenter {
                 } else {
                     lib_locale::msg::toast_setting_off()
                 }),
-                _ => view.chosen.and_then(|at| view.options.get(at).cloned()),
+                _ => view.select.chosen.and_then(|at| {
+                    view.select
+                        .options
+                        .get(at)
+                        .map(|choice| choice.label.clone())
+                }),
             })
             .unwrap_or_default();
         msg::settings_changed(&name, &value)
@@ -954,7 +959,7 @@ mod tests {
             .view_model()
             .fields
             .view(field)
-            .and_then(|view| view.chosen)
+            .and_then(|view| view.select.chosen)
     }
 
     const DOWN: DisplayEvent = DisplayEvent::Move(Step::Next);
@@ -1372,7 +1377,15 @@ mod tests {
     fn the_labels_are_messages() {
         let (_, display) = writable();
         let view = display.view_model();
-        let options = |field| view.fields.view(field).map(|view| view.options.clone());
+        let options = |field| {
+            view.fields.view(field).map(|view| {
+                view.select
+                    .options
+                    .iter()
+                    .map(|choice| choice.label.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
         assert_eq!(
             options(DisplayField::DateStyle),
             Some(

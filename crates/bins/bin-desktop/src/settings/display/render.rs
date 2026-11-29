@@ -89,7 +89,7 @@ pub(super) fn page(
                         status_glyphs_field(view, clicks, cx).children(shadowed(view, cx))
                     }))
                     .children(field(DisplayField::StartSidebar).map(|view| {
-                        focus_mark(view.focused, cx)
+                        focus_mark(view.select.focused, cx)
                             .child(start_sidebar_minimised_toggle(view, clicks, cx))
                             .children(shadowed(view, cx))
                     })),
@@ -114,8 +114,8 @@ fn segmented(
     clicks: &PageClicks<DisplayPage>,
     cx: &App,
 ) -> gpui::Div {
-    focus_mark(view.focused, cx)
-        .child(field_label(view.label.clone(), cx))
+    focus_mark(view.select.focused, cx)
+        .child(field_label(view.select.label.clone(), cx))
         .child(segmented_choices(
             id,
             view,
@@ -156,17 +156,18 @@ fn start_sidebar_minimised_toggle(
                     color::background(cx)
                 }),
         )
-        .child(div().text_size(px(12.0)).child(view.label.clone()))
+        .child(div().text_size(px(12.0)).child(view.select.label.clone()))
 }
 
 /// Display's own field label, lighter than the form fields' bold one, which sits over
 /// `Input`/`select` pairs.
 fn status_glyphs_field(view: &FieldView, clicks: &PageClicks<DisplayPage>, cx: &App) -> gpui::Div {
     let field = DisplayField::StatusGlyphs;
-    focus_mark(view.focused, cx)
-        .child(field_label(view.label.clone(), cx))
+    focus_mark(view.select.focused, cx)
+        .child(field_label(view.select.label.clone(), cx))
         .child(div().flex().flex_col().gap(px(7.0)).mt(px(2.0)).children(
-            view.options.iter().enumerate().map(|(index, label)| {
+            view.select.options.iter().map(|choice| {
+                let (index, label) = (choice.value, &choice.label);
                 div()
                     .debug_selector(move || format!("display-status-glyphs-{index}"))
                     .id(SharedString::from(format!("display-status-glyphs-{index}")))
@@ -175,7 +176,7 @@ fn status_glyphs_field(view: &FieldView, clicks: &PageClicks<DisplayPage>, cx: &
                     .items_center()
                     .gap(px(8.0))
                     .on_click(clicks.send(DisplayEvent::Pick(field, SelectEvent::Choose(index))))
-                    .child(radio_dot(view.chosen == Some(index), cx))
+                    .child(radio_dot(view.select.chosen == Some(index), cx))
                     .child(div().text_size(px(12.0)).child(label.clone()))
             }),
         ))

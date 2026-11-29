@@ -17,15 +17,14 @@ use lib_institutions::presenter::{
     InstitutionField, InstitutionFormEvent, InstitutionFormPresenter, InstitutionFormViewModel,
 };
 use lib_shell::Hint;
-use lib_viper::select::SelectEvent;
 
-use crate::form::viper::{chosen_label, drawn, labels};
+use crate::form::viper::chosen_label;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
     form::colour_field::error_line,
     form::fields::{editable_text_field, field_label},
-    form::select_field::{self, SelectFieldProps},
+    form::select_field::SelectField,
     theme::color,
 };
 
@@ -35,10 +34,8 @@ const WIDTH: gpui::Pixels = px(460.0);
 type Clicks = ModuleDialogClicks<InstitutionFormPresenter>;
 
 /// The `lib-institutions` form Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056).
-/// Its widget state is the top row of the Usual unit list's window, which the View keeps between
-/// draws.
 impl DialogView for InstitutionFormPresenter {
-    type Widgets = usize;
+    type Widgets = ();
 
     fn kind(view: &InstitutionFormViewModel) -> &'static str {
         if view.editing {
@@ -50,11 +47,11 @@ impl DialogView for InstitutionFormPresenter {
 
     fn render(
         view: &InstitutionFormViewModel,
-        scroll: &mut usize,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, scroll, clicks, cx)
+        render(view, clicks, cx)
     }
 
     /// The Name draft, the checked products (comma-joined variant names) and the chosen Usual
@@ -68,15 +65,7 @@ impl DialogView for InstitutionFormPresenter {
     }
 }
 
-fn render(
-    view: &InstitutionFormViewModel,
-    scroll: &mut usize,
-    actions: &Clicks,
-    cx: &App,
-) -> AnyElement {
-    let unit_options = labels(&view.usual_unit);
-    let unit_state = drawn(&view.usual_unit, view.usual_unit_list, scroll);
-    let unit = |event| InstitutionFormEvent::Select(InstitutionField::UsualUnit, event);
+fn render(view: &InstitutionFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let card = div()
         .flex()
         .flex_col()
@@ -98,23 +87,16 @@ fn render(
                 .children(view.name_error.clone().map(|error| error_line(error, cx)))
                 .into_any_element(),
             products_field(view, actions, cx).into_any_element(),
-            select_field::render(
-                SelectFieldProps {
-                    on_dismiss: Some(actions.send(unit(SelectEvent::Dismiss))),
-                    id: "institution-usual-unit".into(),
-                    label: view.usual_unit.label.clone().into(),
-                    options: &unit_options,
-                    state: &unit_state,
-                    focused: view.usual_unit.focused,
-                    accent: false,
-                    read_only: None,
-                    // A click on the closed field focuses it and toggles its list.
-                    on_field_click: actions.send(unit(SelectEvent::Toggle)),
-                    on_option_click: actions
-                        .option(move |row| vec![unit(SelectEvent::Choose(row))]),
-                },
-                cx,
-            ),
+            // A click on the closed field focuses it and toggles its list.
+            SelectField::new(
+                "institution-usual-unit",
+                &view.usual_unit,
+                view.usual_unit_list,
+                actions.select(|event| {
+                    InstitutionFormEvent::Select(InstitutionField::UsualUnit, event)
+                }),
+            )
+            .into_any_element(),
         ]))
         .child(dialog::action_row(
             [

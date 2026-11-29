@@ -18,7 +18,7 @@
 //! hand-written ones. A Settings page is a [`SettingsPageView`] too, naming its place in the index.
 
 use gpui::{AnyElement, App, Context, Entity, EventEmitter, Keystroke, Pixels, Point};
-use gpui::{Render, Subscription, Window};
+use gpui::{IntoElement as _, Render, Subscription, Window};
 use lib_database::Domain;
 use lib_viper::keymap::SEARCH;
 use lib_viper::presenter::{PageMode, PagePresenter, TextKey};
@@ -28,7 +28,7 @@ use super::page_clicks::{PageClicks, PresenterPage};
 use super::page_handle::PageKey;
 use super::statusline::PageStatus;
 use crate::announcer::{Announcer, LedgerChanged, notify_on};
-use crate::form::floating_list::{PageRender, ShellOverlay};
+use crate::form::floating_list::{CoveredPage, ShellOverlay};
 use crate::form::text_box::OnTextEdits;
 use crate::navigation::chord::chord;
 use crate::settings::SettingsPage;
@@ -680,13 +680,12 @@ impl<P: PageView> Render for ModulePage<P> {
         let covered = cx
             .try_global::<ShellOverlay>()
             .is_some_and(|overlay| overlay.0);
-        if !covered {
-            return P::render(&view, page, window, cx);
-        }
-        cx.set_global(PageRender { covered });
         let drawn = P::render(&view, page, window, cx);
-        cx.set_global(PageRender::default());
-        drawn
+        if covered {
+            CoveredPage::new(drawn).into_any_element()
+        } else {
+            drawn
+        }
     }
 }
 

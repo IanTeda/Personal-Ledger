@@ -18,8 +18,8 @@ use crate::{
     form::{
         dialog_fields::{editable_text_field, label, suffixed_label, two_up},
         fields::segmented_labelled,
-        select_field::{self, OnOptionClick, SelectFieldProps},
-        viper::{chosen_label, drawn, labels},
+        select_field::SelectField,
+        viper::chosen_label,
     },
     theme::color,
 };
@@ -28,9 +28,8 @@ use crate::{
 type Clicks = ModuleDialogClicks<PlanFormPresenter>;
 
 /// The `lib-bills` Plan form Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056).
-/// Its widget state is the top row of the open list's window, which the View keeps between draws.
 impl DialogView for PlanFormPresenter {
-    type Widgets = usize;
+    type Widgets = ();
 
     /// Edit shows Active; Add doesn't.
     fn kind(view: &PlanFormViewModel) -> &'static str {
@@ -39,11 +38,11 @@ impl DialogView for PlanFormPresenter {
 
     fn render(
         view: &PlanFormViewModel,
-        scroll: &mut usize,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, scroll, clicks, cx)
+        render(view, clicks, cx)
     }
 
     /// The focused field, the drafts, the selects, whether a list is open and the refusal.
@@ -54,6 +53,30 @@ impl DialogView for PlanFormPresenter {
     fn hints(view: &PlanFormViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
+}
+
+/// A select of the form, its list `list` while it is the focused one, else closed.
+fn select_element<T: PartialEq>(
+    id: &'static str,
+    select: &SelectView<T>,
+    list: SelectList,
+    read_only: Option<String>,
+    field: PlanField,
+    actions: &Clicks,
+) -> AnyElement {
+    let list = if select.focused {
+        list
+    } else {
+        SelectList::default()
+    };
+    SelectField::new(
+        id,
+        select,
+        list,
+        actions.select(move |event| PlanFormEvent::Select(field, event)),
+    )
+    .read_only(read_only)
+    .into_any_element()
 }
 
 /// The Dialog's width: 8c's, wider than the other Dialogs for its field count.
@@ -93,9 +116,7 @@ fn field_click(field: PlanField) -> PlanFormEvent {
     }
 }
 
-/// The form, its open list's window scrolled from `scroll`, which this draw moves to follow the
-/// highlight.
-fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &App) -> AnyElement {
+fn render(view: &PlanFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let editing = view.active.is_some();
     let prefix = if editing {
         "edit-bill-plan"
@@ -103,11 +124,6 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
         "add-bill-plan"
     };
     let click = |field: PlanField| actions.send(field_click(field));
-    let option = |field: PlanField| {
-        actions.option(move |index| vec![PlanFormEvent::Select(field, SelectEvent::Choose(index))])
-    };
-    let dismiss =
-        |field: PlanField| actions.send(PlanFormEvent::Select(field, SelectEvent::Dismiss));
     let text = |id: &'static str, field: &TextFieldView, at: PlanField| {
         editable_text_field(
             id,
@@ -117,44 +133,6 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
             cx,
         )
     };
-    fn select_element<T: PartialEq>(
-        id: &'static str,
-        view: &SelectView<T>,
-        list: SelectList,
-        scroll: &mut usize,
-        read_only: Option<SharedString>,
-        (on_field_click, on_option_click, on_dismiss): (
-            dialog::OnClick,
-            OnOptionClick,
-            dialog::OnClick,
-        ),
-        cx: &App,
-    ) -> AnyElement {
-        let options = labels(view);
-        // Only the focused select's list can be open, and only its window is kept.
-        let list = if view.focused {
-            list
-        } else {
-            SelectList::default()
-        };
-        let mut unused = 0;
-        let scroll = if list.is_open() { scroll } else { &mut unused };
-        select_field::render(
-            SelectFieldProps {
-                id: id.into(),
-                label: view.label.clone().into(),
-                options: &options,
-                state: &drawn(view, list, scroll),
-                focused: view.focused,
-                accent: false,
-                read_only,
-                on_field_click,
-                on_option_click,
-                on_dismiss: Some(on_dismiss),
-            },
-            cx,
-        )
-    }
     let with_error = |field: AnyElement, error: Option<&String>| -> AnyElement {
         div()
             .flex_1()
@@ -171,27 +149,17 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 "bill-plan-category",
                 &view.category,
                 view.list,
-                scroll,
                 None,
-                (
-                    click(PlanField::Category),
-                    option(PlanField::Category),
-                    dismiss(PlanField::Category),
-                ),
-                cx,
+                PlanField::Category,
+                actions,
             ),
             select_element(
                 "bill-plan-unit",
                 &view.unit,
                 view.list,
-                scroll,
-                view.unit_locked.clone().map(SharedString::from),
-                (
-                    click(PlanField::Unit),
-                    option(PlanField::Unit),
-                    dismiss(PlanField::Unit),
-                ),
-                cx,
+                view.unit_locked.clone(),
+                PlanField::Unit,
+                actions,
             ),
         ]),
         two_up([
@@ -199,27 +167,17 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 "bill-plan-account",
                 &view.account,
                 view.list,
-                scroll,
-                view.no_accounts.clone().map(SharedString::from),
-                (
-                    click(PlanField::Account),
-                    option(PlanField::Account),
-                    dismiss(PlanField::Account),
-                ),
-                cx,
+                view.no_accounts.clone(),
+                PlanField::Account,
+                actions,
             ),
             select_element(
                 "bill-plan-payee",
                 &view.payee,
                 view.list,
-                scroll,
                 None,
-                (
-                    click(PlanField::Payee),
-                    option(PlanField::Payee),
-                    dismiss(PlanField::Payee),
-                ),
-                cx,
+                PlanField::Payee,
+                actions,
             ),
         ]),
         div()
@@ -269,14 +227,9 @@ fn render(view: &PlanFormViewModel, scroll: &mut usize, actions: &Clicks, cx: &A
                 "bill-plan-recurrence",
                 &view.recurrence,
                 view.list,
-                scroll,
                 None,
-                (
-                    click(PlanField::Recurrence),
-                    option(PlanField::Recurrence),
-                    dismiss(PlanField::Recurrence),
-                ),
-                cx,
+                PlanField::Recurrence,
+                actions,
             ))
             .child(with_error(
                 text("bill-plan-first-due", &view.first_due, PlanField::FirstDue),

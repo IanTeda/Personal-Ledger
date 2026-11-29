@@ -9,29 +9,20 @@ use lib_documents::presenter::{
     CheckboxView, DocumentField, DocumentFormEvent, DocumentFormPresenter, DocumentFormViewModel,
 };
 use lib_shell::Hint;
-use lib_viper::select::SelectEvent;
-use lib_viper::view::{SelectList, TextFieldView};
+use lib_viper::view::{SelectList, SelectView, TextFieldView};
 
 use crate::dialog;
 use crate::form::dialog_fields::{editable_text_field, label, two_up};
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::{drawn, labels};
+use crate::form::select_field::SelectField;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::theme::color;
 
 type Clicks = ModuleDialogClicks<DocumentFormPresenter>;
 
-/// The Document type and Key date selects' list scroll windows.
-#[derive(Default)]
-pub struct FormWidgets {
-    doc_type: usize,
-    key_kind: usize,
-}
-
 /// The `lib-documents` Add and Edit document Presenter's [`DialogView`], hosted in a
 /// `ModuleDialog` (ADR-0056).
 impl DialogView for DocumentFormPresenter {
-    type Widgets = FormWidgets;
+    type Widgets = ();
 
     fn kind(view: &DocumentFormViewModel) -> &'static str {
         if view.editing { "edit" } else { "add" }
@@ -39,17 +30,11 @@ impl DialogView for DocumentFormPresenter {
 
     fn render(
         view: &DocumentFormViewModel,
-        widgets: &mut FormWidgets,
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(
-            view,
-            &mut widgets.doc_type,
-            &mut widgets.key_kind,
-            clicks,
-            cx,
-        )
+        render(view, clicks, cx)
     }
 
     fn readback(view: &DocumentFormViewModel) -> Vec<(&'static str, String)> {
@@ -74,6 +59,28 @@ impl DialogView for DocumentFormPresenter {
     }
 }
 
+/// A select of the form, its list `list` while it is the focused one, else closed.
+fn select<T: PartialEq>(
+    id: &'static str,
+    view: &SelectView<T>,
+    field: DocumentField,
+    list: SelectList,
+    actions: &Clicks,
+) -> AnyElement {
+    let list = if view.focused {
+        list
+    } else {
+        SelectList::default()
+    };
+    SelectField::new(
+        id,
+        view,
+        list,
+        actions.select(move |event| DocumentFormEvent::Select(field, event)),
+    )
+    .into_any_element()
+}
+
 /// A click on a text field or the reminder focuses it; the reminder's also flips it.
 fn click_field(field: DocumentField) -> Vec<DocumentFormEvent> {
     let mut events = vec![DocumentFormEvent::Focus(field)];
@@ -83,13 +90,7 @@ fn click_field(field: DocumentField) -> Vec<DocumentFormEvent> {
     events
 }
 
-fn render(
-    view: &DocumentFormViewModel,
-    doc_type_scroll: &mut usize,
-    key_kind_scroll: &mut usize,
-    actions: &Clicks,
-    cx: &App,
-) -> AnyElement {
+fn render(view: &DocumentFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let text = |id: &'static str, field: &TextFieldView, which: DocumentField| {
         editable_text_field(
             id,
@@ -99,32 +100,6 @@ fn render(
             cx,
         )
     };
-    let select = |id: &'static str,
-                  field: DocumentField,
-                  options: Vec<String>,
-                  state: crate::form::select::SelectState,
-                  focused: bool,
-                  label: String,
-                  on_option_click: select_field::OnOptionClick| {
-        select_field::render(
-            SelectFieldProps {
-                on_dismiss: Some(
-                    actions.send(DocumentFormEvent::Select(field, SelectEvent::Dismiss)),
-                ),
-                id: id.into(),
-                label: label.into(),
-                options: &options,
-                state: &state,
-                focused,
-                accent: false,
-                read_only: None,
-                on_field_click: actions.send(DocumentFormEvent::Select(field, SelectEvent::Toggle)),
-                on_option_click,
-            },
-            cx,
-        )
-    };
-
     let mut fields: Vec<AnyElement> = Vec::new();
     if let Some(path) = &view.path {
         fields.push(with_error(
@@ -137,25 +112,10 @@ fn render(
     fields.push(two_up([
         select(
             "document-type",
+            &view.doc_type,
             DocumentField::Type,
-            labels(&view.doc_type),
-            drawn(
-                &view.doc_type,
-                if view.doc_type.focused {
-                    view.list
-                } else {
-                    SelectList::default()
-                },
-                doc_type_scroll,
-            ),
-            view.doc_type.focused,
-            view.doc_type.label.clone(),
-            actions.option(|index| {
-                vec![DocumentFormEvent::Select(
-                    DocumentField::Type,
-                    SelectEvent::Choose(index),
-                )]
-            }),
+            view.list,
+            actions,
         ),
         with_error(
             text("document-date", &view.date, DocumentField::Date),
@@ -165,25 +125,10 @@ fn render(
     ]));
     fields.push(select(
         "document-key-kind",
+        &view.key_kind,
         DocumentField::KeyKind,
-        labels(&view.key_kind),
-        drawn(
-            &view.key_kind,
-            if view.key_kind.focused {
-                view.list
-            } else {
-                SelectList::default()
-            },
-            key_kind_scroll,
-        ),
-        view.key_kind.focused,
-        view.key_kind.label.clone(),
-        actions.option(|index| {
-            vec![DocumentFormEvent::Select(
-                DocumentField::KeyKind,
-                SelectEvent::Choose(index),
-            )]
-        }),
+        view.list,
+        actions,
     ));
     if let Some(key_date) = &view.key_date {
         fields.push(with_error(

@@ -10,7 +10,7 @@
 //! by the page itself (`opacity .55`, the map's blur-free replacement for the mockup's blur), not by
 //! a scrim here, so the rails and header stay at full strength. Every click is a
 //! [`FilterEvent`] to the page's Presenter, sent through [`PageClicks`]; the Presenter holds the
-//! focused select's open list, and the card keeps only its window of options.
+//! focused select's open list.
 
 use std::rc::Rc;
 
@@ -28,31 +28,26 @@ use crate::{
     form::fields::{OnSegmentClick, segmented_control},
     form::{
         dialog_fields::{editable_text_field, label, two_up},
-        select_field::{self, SelectFieldProps},
+        select_field::SelectField,
         text_box::{OnTextEdits, editable},
-        viper::{drawn, labels},
     },
     shell::view::page_clicks::PageClicks,
     theme::color,
 };
 use lib_transactions::query::StatusFilter;
-use lib_viper::select::SelectEvent;
 
 /// The card's width: the bundle's own 400px.
 const WIDTH: Pixels = px(400.0);
 
 /// The card at `at`, its top-left corner in window coordinates just below the triggering chip.
-/// `window` is the focused select's open list's first drawn option, kept between draws.
 pub fn render(
     view: &FilterViewModel,
-    window: &mut usize,
     at: Point<Pixels>,
     clicks: &PageClicks<TransactionsPage>,
     cx: &App,
 ) -> AnyElement {
     let filter = |event: FilterEvent| TransactionsPageEvent::Filter(event);
-    // Only the focused select's list is ever open, and only its window is kept.
-    let mut closed = 0;
+    // Only the focused select's list is ever open.
     let list = |field: FilterField| {
         if view.focused == field {
             view.list
@@ -60,73 +55,34 @@ pub fn render(
             SelectList::default()
         }
     };
-    let (account_list, category_list) = (list(FilterField::Account), list(FilterField::Category));
-    let account_state = drawn(
-        &view.account,
-        account_list,
-        if account_list.is_open() {
-            &mut *window
-        } else {
-            &mut closed
-        },
-    );
-    let category_state = drawn(
-        &view.category,
-        category_list,
-        if category_list.is_open() {
-            &mut *window
-        } else {
-            &mut closed
-        },
-    );
-    let (account_options, category_options) = (labels(&view.account), labels(&view.category));
     let can_apply = view.frame.can_confirm;
     // A press on a text box focuses it, if it isn't, and places the caret in the one input.
     let edits = |field: FilterField, focused: bool| {
         clicks.text_edits((!focused).then(|| filter(FilterEvent::Focus(field))))
     };
-    let select = |field: FilterField, event: SelectEvent| filter(FilterEvent::Select(field, event));
-    let option = |field: FilterField| {
-        clicks.option(move |index| filter(FilterEvent::Select(field, SelectEvent::Choose(index))))
-    };
-    let (account_option, category_option) =
-        (option(FilterField::Account), option(FilterField::Category));
+    let on_select =
+        |field: FilterField| clicks.select(move |event| filter(FilterEvent::Select(field, event)));
     let on_status_click: OnSegmentClick<StatusFilter> = {
         let send =
             clicks.send_with(move |status: &StatusFilter| filter(FilterEvent::Status(*status)));
         Rc::new(move |status, window, cx| send(&status, window, cx))
     };
 
-    let account_select = select_field::parts(
-        SelectFieldProps {
-            id: "filter-account".into(),
-            label: view.account.label.clone().into(),
-            options: &account_options,
-            state: &account_state,
-            focused: view.account.focused,
-            accent: false,
-            read_only: None,
-            on_field_click: clicks.click(select(FilterField::Account, SelectEvent::Toggle)),
-            on_option_click: account_option,
-            on_dismiss: Some(clicks.click(select(FilterField::Account, SelectEvent::Dismiss))),
-        },
-        cx,
-    );
-    let category_select = select_field::parts(
-        SelectFieldProps {
-            id: "filter-category".into(),
-            label: view.category.label.clone().into(),
-            options: &category_options,
-            state: &category_state,
-            focused: view.category.focused,
-            accent: false,
-            read_only: None,
-            on_field_click: clicks.click(select(FilterField::Category, SelectEvent::Toggle)),
-            on_option_click: category_option,
-            on_dismiss: Some(clicks.click(select(FilterField::Category, SelectEvent::Dismiss))),
-        },
-        cx,
-    );
+    // The lists go last, over the rest of the card, since the card is already deferred.
+    let (account_field, account_list) = SelectField::new(
+        "filter-account",
+        &view.account,
+        list(FilterField::Account),
+        on_select(FilterField::Account),
+    )
+    .split();
+    let (category_field, category_list) = SelectField::new(
+        "filter-category",
+        &view.category,
+        list(FilterField::Category),
+        on_select(FilterField::Category),
+    )
+    .split();
     let card = div()
         .id("filter-popover")
         .absolute()
@@ -163,8 +119,8 @@ pub fn render(
                 .flex()
                 .flex_col()
                 .gap(px(14.0))
-                .child(account_select.field)
-                .child(category_select.field)
+                .child(account_field)
+                .child(category_field)
                 .child(editable_text_field(
                     "filter-payee",
                     label(view.payee.label.clone()),
@@ -234,8 +190,8 @@ pub fn render(
         .child(card)
         // The open list, drawn after the card it floats over: the popover is already a deferred
         // layer, and `gpui` defers no draw inside another.
-        .children(account_select.list)
-        .children(category_select.list)
+        .child(account_list)
+        .child(category_list)
         .into_any_element()
 }
 

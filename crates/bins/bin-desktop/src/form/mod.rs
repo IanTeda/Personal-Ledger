@@ -7,7 +7,7 @@ pub mod dialog_fields;
 pub mod field;
 pub mod fields;
 pub mod floating_list;
-pub mod select;
+pub mod list_window;
 pub mod select_field;
 pub mod swatch;
 pub(crate) mod text_box;

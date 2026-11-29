@@ -33,15 +33,15 @@ pub(super) fn segmented_choices(
     cx: &App,
 ) -> impl IntoElement {
     let options = view
+        .select
         .options
         .iter()
-        .enumerate()
-        .map(|(index, label)| (index, SharedString::from(label.clone())))
+        .map(|choice| (choice.value, SharedString::from(choice.label.clone())))
         .collect();
     segmented_labelled(
         id,
         options,
-        view.chosen.unwrap_or(0),
+        view.select.chosen.unwrap_or(0),
         on_click,
         option_width,
         cx,

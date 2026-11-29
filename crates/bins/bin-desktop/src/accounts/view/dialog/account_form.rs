@@ -10,18 +10,16 @@ use lib_accounts::presenter::{
     AccountField, AccountFormEvent, AccountFormPresenter, AccountFormViewModel,
 };
 use lib_shell::Hint;
-use lib_viper::select::SelectEvent;
-use lib_viper::view::SelectList;
+use lib_viper::view::{SelectList, SelectView};
 
-use crate::form::viper::{chosen_label, drawn, labels};
+use crate::form::viper::{chosen_label, joined_labels};
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 use crate::{
     dialog,
     form::{
         colour_field::error_line,
         dialog_fields::{editable_text_field, label, optional_label, suffixed_label, two_up},
-        select::SelectState,
-        select_field::{self, SelectFieldProps},
+        select_field::SelectField,
     },
     theme::color,
 };
@@ -31,11 +29,9 @@ const WIDTH: gpui::Pixels = px(440.0);
 /// The open form's clicks.
 type Clicks = ModuleDialogClicks<AccountFormPresenter>;
 
-/// The `lib-accounts` form Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056). Its
-/// widget state is the top row of each select's list window (Institution, Type, Unit), which the
-/// View keeps between draws.
+/// The `lib-accounts` form Presenter's [`DialogView`], hosted in a `ModuleDialog` (ADR-0056).
 impl DialogView for AccountFormPresenter {
-    type Widgets = [usize; 3];
+    type Widgets = ();
 
     fn kind(view: &AccountFormViewModel) -> &'static str {
         if view.editing {
@@ -47,11 +43,11 @@ impl DialogView for AccountFormPresenter {
 
     fn render(
         view: &AccountFormViewModel,
-        scrolls: &mut [usize; 3],
+        _widgets: &mut (),
         clicks: &Clicks,
         cx: &App,
     ) -> AnyElement {
-        render(view, scrolls, clicks, cx)
+        render(view, clicks, cx)
     }
 
     /// The focused field, the drafts, the selects, whether a list is open and whether it would
@@ -74,24 +70,24 @@ fn list_of(view: &AccountFormViewModel, field: AccountField) -> SelectList {
     }
 }
 
-fn render(
-    view: &AccountFormViewModel,
-    scrolls: &mut [usize; 3],
+/// A select of the form; a field that refuses focus takes no click.
+fn select_of<T: PartialEq>(
+    id: &'static str,
+    select: &SelectView<T>,
+    list: SelectList,
+    field: AccountField,
     actions: &Clicks,
-    cx: &App,
 ) -> AnyElement {
-    let [institution_scroll, type_scroll, unit_scroll] = scrolls;
-    let institution_state = drawn(
-        &view.institution,
-        list_of(view, AccountField::Institution),
-        institution_scroll,
-    );
-    let type_state = drawn(
-        &view.account_type,
-        list_of(view, AccountField::Type),
-        type_scroll,
-    );
-    let unit_state = drawn(&view.unit, list_of(view, AccountField::Unit), unit_scroll);
+    SelectField::new(
+        id,
+        select,
+        list,
+        actions.select(move |event| AccountFormEvent::Select(field, event)),
+    )
+    .into_any_element()
+}
+
+fn render(view: &AccountFormViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let (name_id, institution_id, type_id, unit_id, balance_id, number_id, cancel_id, confirm_id) =
         if view.editing {
             (
@@ -118,35 +114,6 @@ fn render(
         };
     // A click on a text field focuses it, closing an open list.
     let on_text = |field: AccountField| actions.text_edits(Some(AccountFormEvent::Focus(field)));
-    let on_select = |field: AccountField, event: SelectEvent| {
-        actions.send(AccountFormEvent::Select(field, event))
-    };
-    let select = |id: &'static str,
-                  label: &str,
-                  options: Vec<String>,
-                  state: SelectState,
-                  focused: bool,
-                  field: AccountField| {
-        select_field::render(
-            SelectFieldProps {
-                on_dismiss: Some(on_select(field, SelectEvent::Dismiss)),
-                id: id.into(),
-                label: label.to_string().into(),
-                options: &options,
-                state: &state,
-                focused,
-                accent: false,
-                read_only: None,
-                // A field that refuses focus takes no click.
-                on_field_click: on_select(field, SelectEvent::Toggle),
-                on_option_click: actions.option(move |row| {
-                    vec![AccountFormEvent::Select(field, SelectEvent::Choose(row))]
-                }),
-            },
-            cx,
-        )
-    };
-
     let unit = match &view.unit_read_only {
         Some(code) => read_only_field(
             unit_id,
@@ -158,13 +125,12 @@ fn render(
             code.clone(),
             cx,
         ),
-        None => select(
+        None => select_of(
             unit_id,
-            &view.unit.label,
-            labels(&view.unit),
-            unit_state,
-            view.unit.focused,
+            &view.unit,
+            list_of(view, AccountField::Unit),
             AccountField::Unit,
+            actions,
         ),
     };
     let balance = match &view.balance_read_only {
@@ -199,21 +165,19 @@ fn render(
             cx,
         ),
         two_up([
-            select(
+            select_of(
                 institution_id,
-                &view.institution.label,
-                labels(&view.institution),
-                institution_state,
-                view.institution.focused,
+                &view.institution,
+                list_of(view, AccountField::Institution),
                 AccountField::Institution,
+                actions,
             ),
-            select(
+            select_of(
                 type_id,
-                &view.account_type.label,
-                labels(&view.account_type),
-                type_state,
-                view.account_type.focused,
+                &view.account_type,
+                list_of(view, AccountField::Type),
                 AccountField::Type,
+                actions,
             ),
         ]),
         two_up([unit, balance]),
@@ -290,7 +254,7 @@ fn readback(view: &AccountFormViewModel) -> Vec<(&'static str, String)> {
         ),
         ("type", chosen_label(&view.account_type).unwrap_or_default()),
         ("unit", chosen_label(&view.unit).unwrap_or_default()),
-        ("unit_options", labels(&view.unit).join("|")),
+        ("unit_options", joined_labels(&view.unit)),
         ("opening_balance", view.opening_balance.text.clone()),
         (
             "balance",

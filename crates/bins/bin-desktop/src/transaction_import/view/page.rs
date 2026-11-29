@@ -4,13 +4,11 @@
 //! event are the Presenter's; it draws the view model (`super`).
 //!
 //! What stays here is gpui's: the rows' scroll, which follows the selected row in
-//! [`PageView::after`], and the open select's window of options, which follows its highlight as
-//! the select draws and starts afresh as another select opens. Both start afresh as the step opens
-//! or closes.
+//! [`PageView::after`] and starts afresh as the step opens or closes. An open select's window of
+//! options is the select element's own (`crate::form::select_field`).
 
 use gpui::{AnyElement, Context, ScrollHandle, Window, prelude::*};
 use lib_database::Domain;
-use lib_transaction_import::presenter::RowSelect;
 use lib_transaction_import::presenter::{ImportEvent, ImportStepPresenter, ImportStepViewModel};
 use lib_viper::presenter::Presenter as _;
 
@@ -22,19 +20,17 @@ use crate::view::event::ViewEvent;
 /// The Import step: its Presenter in the generic page.
 pub type ImportPage = ModulePage<ImportStepPresenter>;
 
-/// The step's scroll and the open select's first drawn option.
+/// The step's scroll.
 #[derive(Default)]
 pub struct ImportWidgets {
     scroll: ScrollHandle,
-    select_window: usize,
 }
 
-/// What a handle is compared against: whether the step was open, which select was, and whether
-/// the event moves the selection.
+/// What a handle is compared against: whether the step was open, and whether the event moves the
+/// selection.
 #[derive(Default)]
 pub struct ImportBefore {
     open: bool,
-    select: Option<(usize, RowSelect)>,
     moves: bool,
 }
 
@@ -59,13 +55,11 @@ impl PageView for ImportStepPresenter {
     fn before(&mut self, event: &ImportEvent, _widgets: &ImportWidgets) -> ImportBefore {
         ImportBefore {
             open: self.is_open(),
-            select: open_select(&self.view_model()),
             moves: matches!(event, ImportEvent::Move(_)),
         }
     }
 
-    /// A step opened or closed starts at the top; an open one keeps its selected row in view and
-    /// the open select's window on its highlight.
+    /// A step opened or closed starts at the top; an open one keeps its selected row in view.
     fn after(
         &self,
         before: ImportBefore,
@@ -79,10 +73,6 @@ impl PageView for ImportStepPresenter {
         let view = self.view_model().step?;
         if before.moves {
             widgets.scroll.scroll_to_item(view.selected);
-        }
-        let open = view.open_select.as_ref().map(|open| (open.row, open.which));
-        if open != before.select {
-            widgets.select_window = 0;
         }
         None
     }
@@ -104,7 +94,6 @@ impl PageView for ImportStepPresenter {
         super::render(
             step,
             view.continue_chord.clone(),
-            &mut page.widgets.select_window,
             &page.widgets.scroll,
             page.clicks,
             cx,
@@ -128,10 +117,4 @@ impl PageView for ImportStepPresenter {
     fn escape(view: &ImportStepViewModel) -> Option<ImportEvent> {
         view.step.as_ref().map(|_| ImportEvent::Cancel)
     }
-}
-
-/// The open select's row and which select it is.
-fn open_select(view: &ImportStepViewModel) -> Option<(usize, RowSelect)> {
-    let open = view.step.as_ref()?.open_select.as_ref()?;
-    Some((open.row, open.which))
 }

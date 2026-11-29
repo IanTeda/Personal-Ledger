@@ -508,7 +508,7 @@ impl Presenter for GeneralPresenter {
         let fields = self.form.views(GeneralField::ALL);
         let start_view_listed = fields
             .view(GeneralField::StartView)
-            .is_some_and(|view| view.chosen.is_some());
+            .is_some_and(|view| view.select.chosen.is_some());
         GeneralViewModel {
             fields,
             start_view_unlisted: (!start_view_listed).then(|| {
@@ -621,7 +621,7 @@ impl GeneralPresenter {
         let view = self.form.view(field);
         let name = view
             .as_ref()
-            .map(|view| view.label.clone())
+            .map(|view| view.select.label.clone())
             .unwrap_or_default();
         let value = match (field, value) {
             (GeneralField::Locale, FieldValue::Set(ConfigValue::Locale(tag))) => {
@@ -630,10 +630,24 @@ impl GeneralPresenter {
             (GeneralField::Locale, _) => locale_label(None),
             (_, FieldValue::Set(ConfigValue::Data(folder))) => folder.display().to_string(),
             (_, FieldValue::Set(ConfigValue::StartView(start_view))) => view
-                .and_then(|view| view.chosen.and_then(|at| view.options.get(at).cloned()))
+                .and_then(|view| {
+                    view.select.chosen.and_then(|at| {
+                        view.select
+                            .options
+                            .get(at)
+                            .map(|choice| choice.label.clone())
+                    })
+                })
                 .unwrap_or_else(|| start_view.key().to_string()),
             _ => view
-                .and_then(|view| view.chosen.and_then(|at| view.options.get(at).cloned()))
+                .and_then(|view| {
+                    view.select.chosen.and_then(|at| {
+                        view.select
+                            .options
+                            .get(at)
+                            .map(|choice| choice.label.clone())
+                    })
+                })
                 .unwrap_or_default(),
         };
         msg::settings_changed(&name, &value)
@@ -917,7 +931,7 @@ mod tests {
         assert_eq!(
             view.fields
                 .view(GeneralField::Locale)
-                .and_then(|view| view.chosen),
+                .and_then(|view| view.select.chosen),
             Some(2),
             "en-GB, whatever the file's case"
         );
@@ -966,7 +980,7 @@ mod tests {
                 .view_model()
                 .fields
                 .view(GeneralField::Locale)
-                .and_then(|view| view.chosen),
+                .and_then(|view| view.select.chosen),
             Some(0)
         );
     }
@@ -1125,7 +1139,13 @@ mod tests {
         let locale = view.fields.view(GeneralField::Locale);
 
         assert_eq!(
-            locale.map(|view| view.options.clone()),
+            locale.map(|view| {
+                view.select
+                    .options
+                    .iter()
+                    .map(|choice| choice.label.clone())
+                    .collect::<Vec<_>>()
+            }),
             Some(vec![
                 "System · now en-AU".to_string(),
                 "English (Australia) · en-AU".to_string(),
@@ -1133,7 +1153,11 @@ mod tests {
                 "English (United States) · en-US".to_string(),
             ])
         );
-        assert_eq!(locale.and_then(|view| view.chosen), Some(0), "System");
+        assert_eq!(
+            locale.and_then(|view| view.select.chosen),
+            Some(0),
+            "System"
+        );
         assert_eq!(locale.and_then(|view| view.own_note()), None);
         assert_eq!(
             view.locale_fallback.as_deref(),
@@ -1225,7 +1249,7 @@ mod tests {
         assert_eq!(
             view.fields
                 .view(GeneralField::DataFolder)
-                .map(|view| view.label.as_str()),
+                .map(|view| view.select.label.as_str()),
             Some("Data folder")
         );
         assert_eq!(view.data_folder.value, "/home/me/ledgers");

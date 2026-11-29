@@ -10,11 +10,9 @@ use lib_bills::presenter::{
 };
 
 use super::page::BillsPage;
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::{drawn, labels};
+use crate::form::select_field::SelectField;
 use crate::shell::view::page_clicks::PageClicks;
 use crate::theme::color;
-use lib_viper::select::SelectEvent;
 
 const SELECT_WIDTH: gpui::Pixels = px(180.0);
 
@@ -26,29 +24,22 @@ fn select_id(field: FilterField) -> &'static str {
     }
 }
 
-/// The filter row, then the stat callout while scoped to one Bill Plan. `window` is the open
-/// list's window, which the page keeps so it follows the highlight.
+/// The filter row, then the stat callout while scoped to one Bill Plan.
 pub(super) fn render(
     view: &FiltersView,
     stats: Option<&StatsView>,
-    window: &mut usize,
     clicks: &PageClicks<BillsPage>,
     cx: &App,
 ) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .child(filter_row(view, window, clicks, cx))
+        .child(filter_row(view, clicks, cx))
         .children(stats.map(|stats| stat_callout(stats, cx)))
         .into_any_element()
 }
 
-fn filter_row(
-    view: &FiltersView,
-    window: &mut usize,
-    clicks: &PageClicks<BillsPage>,
-    cx: &App,
-) -> impl IntoElement {
+fn filter_row(view: &FiltersView, clicks: &PageClicks<BillsPage>, cx: &App) -> impl IntoElement {
     div()
         .flex()
         .flex_wrap()
@@ -71,42 +62,17 @@ fn filter_row(
         )
         .children(view.selects.iter().map(|select| {
             let field = select.field;
-            let options = labels(&select.view);
-            // Only the focused select's list is ever open, and only its window is kept.
-            let mut closed = 0;
-            let scroll = if select.list.is_open() {
-                &mut *window
-            } else {
-                &mut closed
-            };
-            let state = drawn(&select.view, select.list, scroll);
-            div()
-                .w(SELECT_WIDTH)
-                .flex_none()
-                .child(select_field::render(
-                    SelectFieldProps {
-                        id: select_id(field).into(),
-                        label: select.view.label.clone().into(),
-                        options: &options,
-                        state: &state,
-                        focused: select.view.focused,
-                        accent: select.accent,
-                        read_only: None,
-                        on_field_click: clicks.click(BillsPageEvent::Schedule(
-                            ScheduleEvent::FilterSelect(field, SelectEvent::Toggle),
-                        )),
-                        on_option_click: clicks.option(move |index| {
-                            BillsPageEvent::Schedule(ScheduleEvent::FilterSelect(
-                                field,
-                                SelectEvent::Choose(index),
-                            ))
-                        }),
-                        on_dismiss: Some(clicks.click(BillsPageEvent::Schedule(
-                            ScheduleEvent::FilterSelect(field, SelectEvent::Dismiss),
-                        ))),
-                    },
-                    cx,
-                ))
+            div().w(SELECT_WIDTH).flex_none().child(
+                SelectField::new(
+                    select_id(field),
+                    &select.view,
+                    select.list,
+                    clicks.select(move |event| {
+                        BillsPageEvent::Schedule(ScheduleEvent::FilterSelect(field, event))
+                    }),
+                )
+                .accent(select.accent),
+            )
         }))
 }
 

@@ -13,7 +13,8 @@ use gpui::{App, Context, Entity, MouseDownEvent, Pixels, Point, WeakEntity, Wind
 
 use crate::dialog::OnClick;
 use crate::form::fields::OnSegmentClick;
-use crate::form::select_field::OnOptionClick;
+use crate::form::select_field::{OnOptionClick, OnSelect};
+use lib_viper::select::SelectEvent;
 
 /// A page whose clicks are events `E` of a Presenter it holds. A page with two Presenters (a list
 /// and a view shown in its place) implements it once for each one's events.
@@ -148,5 +149,15 @@ impl<P: 'static> PageClicks<P> {
     {
         let send = self.send_with(move |index: &usize| event(*index));
         Rc::new(move |index, window, cx| send(&index, window, cx))
+    }
+
+    /// A shared select's clicks, each sending the event `event` builds from the [`SelectEvent`]
+    /// it is.
+    pub fn select<E>(&self, event: impl Fn(SelectEvent) -> E + 'static) -> OnSelect
+    where
+        P: PresenterPage<E>,
+    {
+        let send = self.send_with(move |select: &SelectEvent| event(*select));
+        Rc::new(move |select, window, cx| send(&select, window, cx))
     }
 }

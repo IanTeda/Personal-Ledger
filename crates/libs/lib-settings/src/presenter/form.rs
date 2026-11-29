@@ -16,7 +16,7 @@ use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogInput;
 use lib_viper::keymap::{Keymap, MOVE_DOWN, MOVE_UP, SELECT};
 use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
-use lib_viper::view::{Choice, Hint, SelectList};
+use lib_viper::view::{Choice, Hint, SelectList, SelectView};
 
 use super::device::{device_status, shadowed_note};
 use crate::device::DevicePorts;
@@ -192,12 +192,9 @@ pub(crate) enum FormAnswer<F> {
 pub struct FieldView {
     /// The key the field writes: the stock shadowed note's selector.
     pub key: ConfigKey,
-    pub label: String,
-    /// Each choice's label, in order.
-    pub options: Vec<String>,
-    /// The choice shown, `None` for a value that isn't one.
-    pub chosen: Option<usize>,
-    pub focused: bool,
+    /// The label, each choice by its index, the one shown (`None` for a value that isn't one)
+    /// and whether the keyboard is on the field.
+    pub select: SelectView<usize>,
     /// The line under the field.
     pub hint: Option<String>,
     /// The note under the field, if any: read through [`Self::own_note`] and
@@ -221,7 +218,7 @@ enum FieldNote {
 impl FieldView {
     /// Whether a checkbox is ticked: its choices are unticked then ticked.
     pub fn checked(&self) -> bool {
-        self.chosen == Some(1)
+        self.select.chosen == Some(1)
     }
 
     /// The field's own note's text, `None` for no note or the stock one.
@@ -271,7 +268,7 @@ impl<F: Copy + Eq> FieldViews<F> {
     pub fn focused(&self) -> Option<F> {
         self.0
             .iter()
-            .find(|(_, view)| view.focused)
+            .find(|(_, view)| view.select.focused)
             .map(|(field, _)| *field)
     }
 }
@@ -559,14 +556,20 @@ impl<F: Copy + Eq> DeviceForm<F> {
         let decl = &entry.decl;
         Some(FieldView {
             key: decl.key,
-            label: decl.label.clone(),
-            options: decl
-                .choices
-                .iter()
-                .map(|choice| choice.label.clone())
-                .collect(),
-            chosen: entry.index(),
-            focused: self.focus == Some(field),
+            select: SelectView {
+                label: decl.label.clone(),
+                options: decl
+                    .choices
+                    .iter()
+                    .enumerate()
+                    .map(|(index, choice)| Choice {
+                        value: index,
+                        label: choice.label.clone(),
+                    })
+                    .collect(),
+                chosen: entry.index(),
+                focused: self.focus == Some(field),
+            },
             hint: decl.hint.clone(),
             note: match &decl.own_note {
                 Some(note) => note(entry.shown(), entry.shadow.as_deref()).map(FieldNote::Own),
@@ -1023,7 +1026,7 @@ mod tests {
     }
 
     fn chosen(form: &DeviceForm<Toy>, field: Toy) -> Option<usize> {
-        form.view(field).and_then(|view| view.chosen)
+        form.view(field).and_then(|view| view.select.chosen)
     }
 
     fn highlight(form: &DeviceForm<Toy>, field: Toy) -> Option<usize> {
@@ -1048,7 +1051,10 @@ mod tests {
 
         form.set_focused(true, &mut Vec::new());
         assert_eq!(form.focused(), Some(Toy::Density));
-        assert!(form.view(Toy::Density).is_some_and(|view| view.focused));
+        assert!(
+            form.view(Toy::Density)
+                .is_some_and(|view| view.select.focused)
+        );
         form.set_focused(false, &mut Vec::new());
         assert_eq!(form.focused(), None);
     }
@@ -1388,7 +1394,7 @@ mod tests {
         let mut form = form_on(device.clone());
         let view = form.view(Toy::Lang);
         assert_eq!(
-            view.as_ref().and_then(|view| view.chosen),
+            view.as_ref().and_then(|view| view.select.chosen),
             Some(2),
             "the file's"
         );
@@ -1556,14 +1562,19 @@ mod tests {
             view,
             Some(FieldView {
                 key: ConfigKey::RowDensity,
-                label: "Density".to_string(),
-                options: vec![
-                    "Compact".to_string(),
-                    "Regular".to_string(),
-                    "Roomy".to_string()
-                ],
-                chosen: Some(1),
-                focused: false,
+                select: SelectView {
+                    label: "Density".to_string(),
+                    options: ["Compact", "Regular", "Roomy"]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(value, label)| Choice {
+                            value,
+                            label: label.to_string(),
+                        })
+                        .collect(),
+                    chosen: Some(1),
+                    focused: false,
+                },
                 hint: Some("Rows".to_string()),
                 note: None,
                 presentation: Presentation::Segmented,

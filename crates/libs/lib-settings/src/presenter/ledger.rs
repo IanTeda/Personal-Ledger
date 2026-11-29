@@ -90,23 +90,14 @@ pub struct LedgerSetup {
     pub preferences: Rc<dyn LedgerPreferences>,
 }
 
-/// One Unit of the select.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BaseUnitOption {
-    pub id: UnitId,
-    pub code: String,
-    /// `code — name`.
-    pub label: String,
-}
-
-/// The Base unit select: its label, the Units in code order and the one checked.
+/// The Base unit select and its open list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaseUnitView {
-    pub label: String,
-    pub options: Vec<BaseUnitOption>,
-    pub chosen: Option<UnitId>,
-    /// Whether the keyboard is on the select, which draws it in the accent.
-    pub focused: bool,
+    /// The Units in code order, each labelled `code — name`, and the base one chosen; focused
+    /// while the keyboard is on the select, which draws it in the accent.
+    pub select: SelectView<UnitId>,
+    /// Each option's Unit code, in the options' order.
+    pub codes: Vec<String>,
     /// The open list's highlighted option, `None` while it is closed.
     pub highlight: Option<usize>,
 }
@@ -599,21 +590,26 @@ impl Presenter for LedgerPresenter {
                 },
                 highlight: self.highlight(LedgerField::FinancialYear),
             },
-            base_unit: BaseUnitView {
-                label: msg::settings_ledger_base_unit(),
-                options: self
-                    .units
-                    .ledger_choices()
-                    .into_iter()
-                    .map(|unit| BaseUnitOption {
-                        label: msg::settings_ledger_base_unit_option(&unit.code, &unit.name),
-                        id: unit.id,
-                        code: unit.code,
-                    })
-                    .collect(),
-                chosen: self.units.ledger_base_unit(),
-                focused: self.has_focus(LedgerField::BaseUnit),
-                highlight: self.highlight(LedgerField::BaseUnit),
+            base_unit: {
+                let units = self.units.ledger_choices();
+                BaseUnitView {
+                    select: SelectView {
+                        label: msg::settings_ledger_base_unit(),
+                        options: units
+                            .iter()
+                            .map(|unit| Choice {
+                                label: msg::settings_ledger_base_unit_option(
+                                    &unit.code, &unit.name,
+                                ),
+                                value: unit.id,
+                            })
+                            .collect(),
+                        chosen: self.units.ledger_base_unit(),
+                        focused: self.has_focus(LedgerField::BaseUnit),
+                    },
+                    codes: units.into_iter().map(|unit| unit.code).collect(),
+                    highlight: self.highlight(LedgerField::BaseUnit),
+                }
             },
             summary_title: msg::settings_ledger_summary_title(),
             summary: {
@@ -826,7 +822,7 @@ mod tests {
     }
 
     fn base(presenter: &LedgerPresenter) -> Option<UnitId> {
-        presenter.view_model().base_unit.chosen
+        presenter.view_model().base_unit.select.chosen
     }
 
     fn focused(presenter: &LedgerPresenter) -> Vec<&'static str> {
@@ -835,7 +831,7 @@ mod tests {
             ("name", view.name.field.focused),
             ("owner", view.owner.field.focused),
             ("financial year", view.financial_year.select.focused),
-            ("base unit", view.base_unit.focused),
+            ("base unit", view.base_unit.select.focused),
         ]
         .into_iter()
         .filter(|(_, focused)| *focused)
@@ -1159,10 +1155,9 @@ mod tests {
 
         let view = presenter(&units).view_model().base_unit;
 
-        let codes: Vec<_> = view.options.iter().map(|o| o.code.as_str()).collect();
-        assert_eq!(codes, ["AUD", "BTC"]);
-        assert_eq!(view.chosen, Some(UnitId::SEED_AUD));
-        assert!(view.options[0].label.starts_with("AUD — "));
+        assert_eq!(view.codes, ["AUD", "BTC"]);
+        assert_eq!(view.select.chosen, Some(UnitId::SEED_AUD));
+        assert!(view.select.options[0].label.starts_with("AUD — "));
     }
 
     #[test]

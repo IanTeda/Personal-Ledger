@@ -5,12 +5,10 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use lib_budgets::presenter::{StopEvent, StopPresenter, StopViewModel};
 use lib_shell::Hint;
-use lib_viper::select::SelectEvent;
 
 use crate::dialog;
 use crate::form::colour_field::error_line;
-use crate::form::select_field::{self, SelectFieldProps};
-use crate::form::viper::{drawn, labels};
+use crate::form::select_field::SelectField;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks, framed};
 
 /// The dialog's width: the handoff's 9g.
@@ -21,16 +19,16 @@ type Clicks = ModuleDialogClicks<StopPresenter>;
 
 /// The `lib-budgets` Stop budgeting Presenter's [`DialogView`], hosted in a `ModuleDialog`
 /// (ADR-0056). What each key means is the Presenter's; this View draws the Dialog and turns its
-/// clicks into Presenter events. Its widget state is the top row of the From list's window.
+/// clicks into Presenter events.
 impl DialogView for StopPresenter {
-    type Widgets = usize;
+    type Widgets = ();
 
     fn kind(_view: &StopViewModel) -> &'static str {
         "Stop"
     }
 
-    fn render(view: &StopViewModel, scroll: &mut usize, clicks: &Clicks, cx: &App) -> AnyElement {
-        render(view, scroll, clicks, cx)
+    fn render(view: &StopViewModel, _widgets: &mut (), clicks: &Clicks, cx: &App) -> AnyElement {
+        render(view, clicks, cx)
     }
 
     /// The Category the Stop is for, by id.
@@ -43,25 +41,15 @@ impl DialogView for StopPresenter {
     }
 }
 
-fn render(view: &StopViewModel, scroll: &mut usize, actions: &Clicks, cx: &App) -> AnyElement {
-    let options = labels(&view.from);
+fn render(view: &StopViewModel, actions: &Clicks, cx: &App) -> AnyElement {
     let mut fields = vec![
-        select_field::render(
-            SelectFieldProps {
-                id: "budgets-stop-from".into(),
-                label: view.from.label.clone().into(),
-                options: &options,
-                state: &drawn(&view.from, view.from_list, scroll),
-                focused: true,
-                accent: false,
-                read_only: None,
-                on_field_click: actions.send(StopEvent::Select(SelectEvent::Toggle)),
-                on_option_click: actions
-                    .option(|index| vec![StopEvent::Select(SelectEvent::Choose(index))]),
-                on_dismiss: Some(actions.send(StopEvent::Select(SelectEvent::Dismiss))),
-            },
-            cx,
-        ),
+        SelectField::new(
+            "budgets-stop-from",
+            &view.from,
+            view.from_list,
+            actions.select(StopEvent::Select),
+        )
+        .into_any_element(),
         div()
             .text_size(px(13.0))
             .child(view.body.clone())
