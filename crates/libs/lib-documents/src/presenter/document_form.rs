@@ -335,7 +335,7 @@ impl DocumentFormPresenter {
     }
 
     fn cycle_focus(&mut self, backward: bool) {
-        // Leaving a select closes its list, as a click elsewhere would.
+        // Leaving a select commits an open list's highlight, as a click elsewhere would.
         self.leave_focused();
         let order = DocumentField::ORDER;
         let mut index = order

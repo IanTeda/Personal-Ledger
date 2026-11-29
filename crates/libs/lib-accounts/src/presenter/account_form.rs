@@ -77,7 +77,7 @@ pub enum AccountFormEvent {
 }
 
 /// A pick of the value already chosen still counts as a pick, which keeps it over a default.
-fn chosen(outcome: SelectOutcome) -> SelectOutcome {
+fn as_pick(outcome: SelectOutcome) -> SelectOutcome {
     match outcome {
         SelectOutcome::Unchanged => SelectOutcome::Changed,
         other => other,
@@ -216,7 +216,7 @@ impl AccountFormPresenter {
             focused: AccountField::Name,
             error: None,
         };
-        form.set_institution(form.default_institution());
+        form.institution.set_chosen(form.default_institution());
         form.follow_usual_unit();
         form
     }
@@ -259,13 +259,13 @@ impl AccountFormPresenter {
         // An Institution that is no longer a choice opens as no choice, never as the Type's default,
         // so Save needs a pick instead of silently re-pointing the Account. It counts as picked so
         // a change of Type doesn't fill it in either.
-        form.set_institution(
-            form.institution
-                .options()
-                .iter()
-                .any(|choice| choice.value == account.institution)
-                .then_some(account.institution),
-        );
+        let institution = form
+            .institution
+            .options()
+            .iter()
+            .any(|choice| choice.value == account.institution)
+            .then_some(account.institution);
+        form.institution.set_chosen(institution);
         form.institution_picked = true;
         form.unit_picked = true;
         form.account_number =
@@ -313,7 +313,7 @@ impl Presenter for AccountFormPresenter {
                 let outcome = select.event(event);
                 // A click on a row is a pick even of the value already chosen.
                 let outcome = match event {
-                    SelectEvent::Choose(_) => chosen(outcome),
+                    SelectEvent::Choose(_) => as_pick(outcome),
                     _ => outcome,
                 };
                 self.changed(field, outcome);
@@ -439,7 +439,7 @@ impl AccountFormPresenter {
     ) -> SelectOutcome {
         let committed = was_open && !self.focused_is_open() && outcome != SelectOutcome::Ignored;
         match field {
-            AccountField::Institution | AccountField::Unit if committed => chosen(outcome),
+            AccountField::Institution | AccountField::Unit if committed => as_pick(outcome),
             _ => outcome,
         }
     }
@@ -458,18 +458,13 @@ impl AccountFormPresenter {
             }
             AccountField::Type => {
                 if !self.institution_picked {
-                    self.set_institution(self.default_institution());
+                    self.institution.set_chosen(self.default_institution());
                     self.follow_usual_unit();
                 }
             }
             AccountField::Unit => self.unit_picked = true,
             _ => {}
         }
-    }
-
-    /// Chooses `id`, or nothing, among the Institutions offered.
-    fn set_institution(&mut self, id: Option<InstitutionId>) {
-        self.institution.set_chosen(id);
     }
 
     fn account_type(&self) -> AccountType {
