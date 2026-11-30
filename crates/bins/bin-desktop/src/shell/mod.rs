@@ -7,3 +7,14 @@
 pub mod router;
 pub(crate) mod state;
 pub(crate) mod view;
+
+gpui::actions!(
+    desktop,
+    [
+        /// Quits the app. `:quit`, `:exit` and the TopBar's close button dispatch it, and `run`'s
+        /// one listener quits, so `on_app_quit` saves the state and flushes the writes whichever
+        /// asked. The listener is the seam the UI tests count quits through, since a test
+        /// platform's `quit` does nothing.
+        Quit
+    ]
+);

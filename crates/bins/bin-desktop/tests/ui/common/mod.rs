@@ -1054,6 +1054,17 @@ impl<'a> Harness<'a> {
     }
 
     /// Reads from the Shell without mutating it.
+    /// Counts each `Quit` the app is asked to quit with from now on. A test platform's `quit` does
+    /// nothing, so this listener stands in for `run`'s, which quits; read it after the input.
+    pub fn count_quits(&mut self) -> Rc<Cell<usize>> {
+        let quits = Rc::new(Cell::new(0));
+        let counted = quits.clone();
+        self.cx.update(|_, cx| {
+            cx.on_action(move |_: &bin_desktop::shell::Quit, _| counted.set(counted.get() + 1));
+        });
+        quits
+    }
+
     pub fn read<T>(&mut self, f: impl FnOnce(&Root) -> T) -> T {
         self.shell.read_with(self.cx, |shell, _| f(shell))
     }

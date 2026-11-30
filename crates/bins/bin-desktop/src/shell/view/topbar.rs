@@ -487,7 +487,7 @@ fn window_controls(cx: &App) -> impl IntoElement {
         .child(window_control_button(
             "topbar-window-close",
             DesktopIcon::WindowClose,
-            |_event, _window, cx| cx.quit(),
+            |_event, window, cx| window.dispatch_action(Box::new(crate::shell::Quit), cx),
             cx,
         ))
 }
@@ -503,6 +503,7 @@ fn window_control_button(
 ) -> impl IntoElement {
     div()
         .id(id)
+        .debug_selector(move || id.to_string())
         .w(BUTTON)
         .h(BUTTON)
         .flex()

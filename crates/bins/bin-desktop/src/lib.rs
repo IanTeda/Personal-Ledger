@@ -333,6 +333,8 @@ pub fn run(config: &lib_config::Config, logs: lib_tracing::LogBuffer, started: S
     Application::new()
         .with_assets(assets::Assets)
         .run(move |cx: &mut App| {
+            // The one place the app quits: `:quit`, `:exit` and the close button dispatch `Quit`.
+            cx.on_action(|_: &shell::Quit, cx| cx.quit());
             gpui_component::init(cx);
             gpui_component::set_locale(locale::gpui_component_tag(locale));
             theme::colours::init(theme_overrides, cx);
