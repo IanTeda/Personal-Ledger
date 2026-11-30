@@ -11,6 +11,11 @@
 //! Presenter whose selects hold different types reaches the focused one through one
 //! `&mut dyn AnySelect` rather than a match per input; only the chosen value, the options and the
 //! view stay typed.
+//!
+//! A Presenter that reads its values live, or whose select is a per-row cell, holds no [`Select`]
+//! while its list is closed: it builds one on open and keeps it in an [`OpenOnly`] only while the
+//! list stays open (ADR-0064's #1564 amendment), its held type naming the select through
+//! [`HoldsSelect`].
 
 use crate::dialog::DialogInput;
 use crate::view::{Choice, SelectList, SelectMove, SelectView};
@@ -224,6 +229,64 @@ impl<T: Clone + PartialEq> AnySelect for Select<T> {
     }
 }
 
+/// What an [`OpenOnly`] holds: a select, with whatever the Presenter keeps beside it (which field
+/// or row it is, its value type).
+pub trait HoldsSelect {
+    fn select(&mut self) -> &mut dyn AnySelect;
+}
+
+/// A select held only while its list is open: empty when closed, so a Presenter that reads its
+/// values live never draws a closed select from a stale copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenOnly<S>(Option<S>);
+
+impl<S> Default for OpenOnly<S> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<S: HoldsSelect> OpenOnly<S> {
+    /// Holds `select`, replacing any other.
+    pub fn open(&mut self, select: S) {
+        self.0 = Some(select);
+    }
+
+    /// Drops the held select without choosing.
+    pub fn close(&mut self) {
+        self.0 = None;
+    }
+
+    pub fn get(&self) -> Option<&S> {
+        self.0.as_ref()
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// Hands the held select `input`, calling `on_changed` on [`SelectOutcome::Changed`] so the
+    /// Presenter saves what it chose, and drops it once its list is no longer open. With nothing
+    /// held, the input is [`SelectOutcome::Ignored`].
+    pub fn send(
+        &mut self,
+        input: impl FnOnce(&mut dyn AnySelect) -> SelectOutcome,
+        on_changed: impl FnOnce(&S),
+    ) -> SelectOutcome {
+        let Some(held) = &mut self.0 else {
+            return SelectOutcome::Ignored;
+        };
+        let outcome = input(held.select());
+        if outcome == SelectOutcome::Changed {
+            on_changed(held);
+        }
+        if !held.select().is_open() {
+            self.0 = None;
+        }
+        outcome
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,6 +304,108 @@ mod tests {
 
     fn select(chosen: Option<usize>) -> Select<usize> {
         Select::new(options(&[0, 1, 2]), chosen)
+    }
+
+    impl HoldsSelect for Select<usize> {
+        fn select(&mut self) -> &mut dyn AnySelect {
+            self
+        }
+    }
+
+    /// An [`OpenOnly`] holding a select on option 1 with its list open.
+    fn open_on_one() -> OpenOnly<Select<usize>> {
+        let mut open = select(Some(1));
+        open.event(SelectEvent::Toggle);
+        let mut held = OpenOnly::default();
+        held.open(open);
+        held
+    }
+
+    #[test]
+    fn send_calls_on_changed_once_with_the_choice_and_drops_the_closed_select() {
+        let mut held = open_on_one();
+        let mut seen = Vec::new();
+
+        let outcome = held.send(
+            |select| select.event(SelectEvent::Choose(2)),
+            |select| seen.push(select.chosen().copied()),
+        );
+
+        assert_eq!(outcome, SelectOutcome::Changed);
+        assert_eq!(seen, vec![Some(2)]);
+        assert!(!held.is_open(), "choosing closes the list");
+        assert!(held.get().is_none());
+    }
+
+    #[test]
+    fn send_keeps_a_select_whose_list_stays_open_without_calling_on_changed() {
+        let mut held = open_on_one();
+        let mut calls = 0;
+
+        let outcome = held.send(
+            |select| select.input(DialogInput::SelectNext),
+            |_| calls += 1,
+        );
+
+        assert_eq!(outcome, SelectOutcome::Unchanged);
+        assert_eq!(calls, 0);
+        assert_eq!(
+            held.get().map(|select| select.list().highlight()),
+            Some(Some(2))
+        );
+    }
+
+    #[test]
+    fn send_drops_a_select_closed_unchanged_without_calling_on_changed() {
+        let mut held = open_on_one();
+        let mut calls = 0;
+
+        let outcome = held.send(|select| select.event(SelectEvent::Dismiss), |_| calls += 1);
+
+        assert_eq!(outcome, SelectOutcome::Unchanged);
+        assert_eq!(calls, 0);
+        assert!(!held.is_open());
+    }
+
+    #[test]
+    fn send_answers_ignored_for_an_input_the_select_declines_and_keeps_it() {
+        let mut held = open_on_one();
+        let mut calls = 0;
+
+        let outcome = held.send(
+            |select| select.event(SelectEvent::Choose(9)),
+            |_| calls += 1,
+        );
+
+        assert_eq!(outcome, SelectOutcome::Ignored);
+        assert_eq!(calls, 0);
+        assert!(held.is_open());
+    }
+
+    #[test]
+    fn send_with_nothing_held_is_ignored_and_never_calls_either() {
+        let mut held = OpenOnly::<Select<usize>>::default();
+        let calls = std::cell::Cell::new(0);
+
+        let outcome = held.send(
+            |_| {
+                calls.set(calls.get() + 1);
+                SelectOutcome::Changed
+            },
+            |_| calls.set(calls.get() + 1),
+        );
+
+        assert_eq!(outcome, SelectOutcome::Ignored);
+        assert_eq!(calls.get(), 0);
+    }
+
+    #[test]
+    fn close_drops_the_held_select() {
+        let mut held = open_on_one();
+
+        held.close();
+
+        assert!(!held.is_open());
     }
 
     #[test]

@@ -22,6 +22,8 @@ thiserror = { workspace = true }
 unicode-segmentation = { workspace = true }
 ## -- Internal Dependencies --
 lib_core = { path = "../lib-core" }
+# `DialogInput::highlight` maps a list View's `Step` onto an open select's highlight move.
+lib_list_cursor = { path = "../lib-list-cursor" }
 lib_toast = { path = "../lib-toast" }
 
 [dev-dependencies]

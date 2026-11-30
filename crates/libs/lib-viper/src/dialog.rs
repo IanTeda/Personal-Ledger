@@ -10,6 +10,7 @@
 //! show from [`DialogKeys`], which the Client builds from that keymap and hands it at open
 //! (ADR-0056).
 
+use lib_list_cursor::Step;
 use lib_toast::Notify;
 
 use crate::keymap::join_chords;
@@ -39,6 +40,19 @@ pub enum DialogInput {
     Right,
     /// An edit to the focused text field (ADR-0063): typing is an insert, `Backspace` a backspace.
     Text(TextEdit),
+}
+
+impl DialogInput {
+    /// A list View's `j`/`k` (or arrow) as an open select's highlight move, so every Presenter
+    /// whose open list takes its page's steps maps them the same way. A step no select takes (a
+    /// jump to either end, a half page) gives `None`.
+    pub fn highlight(step: Step) -> Option<Self> {
+        match step {
+            Step::Next => Some(Self::SelectNext),
+            Step::Prev => Some(Self::SelectPrevious),
+            Step::First | Step::Last | Step::HalfPageDown | Step::HalfPageUp => None,
+        }
+    }
 }
 
 /// A key the Dialog keymap binds, as the open Dialog receives it.
@@ -233,6 +247,26 @@ mod tests {
 
     use super::*;
     use crate::keymap::Binding;
+
+    #[test]
+    fn highlight_maps_next_and_previous_onto_the_select_and_no_other_step() {
+        assert_eq!(
+            DialogInput::highlight(Step::Next),
+            Some(DialogInput::SelectNext)
+        );
+        assert_eq!(
+            DialogInput::highlight(Step::Prev),
+            Some(DialogInput::SelectPrevious)
+        );
+        for step in [
+            Step::First,
+            Step::Last,
+            Step::HalfPageDown,
+            Step::HalfPageUp,
+        ] {
+            assert_eq!(DialogInput::highlight(step), None, "{step:?}");
+        }
+    }
 
     const DIALOG_BINDINGS: &[Binding<()>] = &[
         Binding::hidden(BACK, BACK_DEFAULT, ()),

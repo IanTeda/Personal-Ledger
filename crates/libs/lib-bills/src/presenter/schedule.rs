@@ -785,11 +785,11 @@ impl Presenter for SchedulePresenter {
 
     fn handle(&mut self, event: ScheduleEvent, router: &mut Self::Router<'_>) {
         match event {
-            ScheduleEvent::Move(step) if self.filter_focus.is_some() => match step {
-                Step::Next => self.filter_input(DialogInput::SelectNext),
-                Step::Prev => self.filter_input(DialogInput::SelectPrevious),
-                _ => {}
-            },
+            ScheduleEvent::Move(step) if self.filter_focus.is_some() => {
+                if let Some(input) = DialogInput::highlight(step) {
+                    self.filter_input(input);
+                }
+            }
             ScheduleEvent::Move(step) => {
                 let len = self.rows(self.clock.today()).len();
                 self.selected = lib_list_cursor::step(self.clamped(len), len, step);

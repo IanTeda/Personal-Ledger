@@ -789,11 +789,7 @@ impl<F: Copy + Eq> DeviceForm<F> {
 
     /// `j`/`k` on an open list: its highlight, wrapping at either end.
     fn move_highlight(&mut self, field: F, step: Step) -> Option<FormAnswer<F>> {
-        let input = match step {
-            Step::Next => DialogInput::SelectNext,
-            Step::Prev => DialogInput::SelectPrevious,
-            _ => return None,
-        };
+        let input = DialogInput::highlight(step)?;
         self.get_mut(field)?.select.input(input);
         None
     }

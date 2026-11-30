@@ -27,7 +27,7 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::DialogInput;
 use lib_viper::keymap::{ARROW_DOWN, ARROW_UP, BACK, MOVE_DOWN, MOVE_UP, SELECT};
 use lib_viper::presenter::Presenter;
-use lib_viper::select::{AnySelect, Select, SelectEvent, SelectOutcome};
+use lib_viper::select::{AnySelect, HoldsSelect, OpenOnly, Select, SelectEvent, SelectOutcome};
 use lib_viper::view::{Choice, DialogHint, SelectList, SelectView, count};
 
 use crate::entity::{ImportRow, PayeeChoices, RowPayee, RowStatus, cleaned_name, summary};
@@ -125,13 +125,6 @@ impl RowChoices {
             Self::Category(_) => RowSelect::Category,
         }
     }
-
-    fn select(&mut self) -> &mut dyn AnySelect {
-        match self {
-            Self::Payee(select) => select,
-            Self::Category(select) => select,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,6 +172,47 @@ struct OpenSelect {
     select: RowChoices,
 }
 
+impl OpenSelect {
+    /// Writes the chosen value into its row. Picking an existing Payee pre-fills an empty
+    /// Category with its default; picking "choose category…" clears it.
+    fn write_chosen(&self, payees: &[Payee], rows: &mut [ImportRow]) {
+        match &self.select {
+            RowChoices::Payee(select) => {
+                let Some(choice) = select.chosen().cloned() else {
+                    return;
+                };
+                let default = choice
+                    .id()
+                    .and_then(|id| lib_payees::get(payees, id))
+                    .and_then(|payee| payee.default_category);
+                if let Some(row) = rows.get_mut(self.row) {
+                    row.payee = Some(choice);
+                    if row.category.is_none() {
+                        row.category = default;
+                    }
+                }
+            }
+            RowChoices::Category(select) => {
+                let Some(category) = select.chosen().copied() else {
+                    return;
+                };
+                if let Some(row) = rows.get_mut(self.row) {
+                    row.category = category;
+                }
+            }
+        }
+    }
+}
+
+impl HoldsSelect for OpenSelect {
+    fn select(&mut self) -> &mut dyn AnySelect {
+        match &mut self.select {
+            RowChoices::Payee(select) => select,
+            RowChoices::Category(select) => select,
+        }
+    }
+}
+
 pub struct ImportPresenter {
     ports: ImportPorts,
     account_id: lib_core::AccountId,
@@ -187,7 +221,7 @@ pub struct ImportPresenter {
     categories: Vec<PayeeCategory>,
     rows: Vec<ImportRow>,
     selected: usize,
-    open: Option<OpenSelect>,
+    open: OpenOnly<OpenSelect>,
     /// "remember new payees' rules for next time", ticked by default as in the handoff.
     remember: bool,
 }
@@ -206,7 +240,7 @@ impl ImportPresenter {
             categories,
             ports,
             selected: 0,
-            open: None,
+            open: OpenOnly::default(),
             remember: true,
         }
     }
@@ -216,8 +250,8 @@ impl ImportPresenter {
             return;
         }
         self.selected = index;
-        if self.open.as_ref().is_some_and(|open| open.row != index) {
-            self.open = None;
+        if self.open.get().is_some_and(|open| open.row != index) {
+            self.open.close();
         }
     }
 
@@ -269,57 +303,24 @@ impl ImportPresenter {
         let Some(row) = self.rows.get(index) else {
             return;
         };
-        let mut select = self.row_select(row, which);
-        select.select().event(SelectEvent::Toggle);
-        self.selected = index;
-        self.open = select
-            .select()
-            .is_open()
-            .then_some(OpenSelect { row: index, select });
-    }
-
-    /// Hands the open select `input`, writing the value it chose into its row on
-    /// [`SelectOutcome::Changed`] and dropping it once its list has closed.
-    fn on_select(&mut self, input: impl FnOnce(&mut dyn AnySelect) -> SelectOutcome) {
-        let Some(mut open) = self.open.take() else {
-            return;
+        let mut open = OpenSelect {
+            row: index,
+            select: self.row_select(row, which),
         };
-        if input(open.select.select()) == SelectOutcome::Changed {
-            self.write_chosen(&open);
-        }
-        if open.select.select().is_open() {
-            self.open = Some(open);
+        open.select().event(SelectEvent::Toggle);
+        self.selected = index;
+        if open.select().is_open() {
+            self.open.open(open);
+        } else {
+            self.open.close();
         }
     }
 
-    /// Writes `open`'s chosen value into its row. Picking an existing Payee pre-fills an empty
-    /// Category with its default; picking "choose category…" clears it.
-    fn write_chosen(&mut self, open: &OpenSelect) {
-        match &open.select {
-            RowChoices::Payee(select) => {
-                let Some(choice) = select.chosen().cloned() else {
-                    return;
-                };
-                let default = choice
-                    .id()
-                    .and_then(|id| lib_payees::get(&self.payees, id))
-                    .and_then(|payee| payee.default_category);
-                if let Some(row) = self.rows.get_mut(open.row) {
-                    row.payee = Some(choice);
-                    if row.category.is_none() {
-                        row.category = default;
-                    }
-                }
-            }
-            RowChoices::Category(select) => {
-                let Some(category) = select.chosen().copied() else {
-                    return;
-                };
-                if let Some(row) = self.rows.get_mut(open.row) {
-                    row.category = category;
-                }
-            }
-        }
+    /// Hands the open select `input`, writing the value it chose into its row.
+    fn on_select(&mut self, input: impl FnOnce(&mut dyn AnySelect) -> SelectOutcome) {
+        self.open.send(input, |open| {
+            open.write_chosen(&self.payees, &mut self.rows);
+        });
     }
 
     fn create_new_payee(&mut self) {
@@ -348,7 +349,7 @@ impl ImportPresenter {
         );
         match outcome {
             Ok(committed) => {
-                self.open = None;
+                self.open.close();
                 router.notify(Notice::Changed(msg::transaction_import_changed(
                     &self.file_name,
                 )));
@@ -448,7 +449,7 @@ impl ImportPresenter {
     }
 
     fn open_select_view(&self) -> Option<OpenSelectView> {
-        let open = self.open.as_ref()?;
+        let open = self.open.get()?;
         let (select, list) = match &open.select {
             RowChoices::Payee(select) => (
                 OpenChoices::Payee(select.view(msg::transaction_import_column_payee(), true)),
@@ -468,7 +469,7 @@ impl ImportPresenter {
     }
 
     fn hints(&self) -> Vec<DialogHint> {
-        if self.open.is_some() {
+        if self.open.is_open() {
             return vec![
                 DialogHint::new(
                     &[ARROW_UP, ARROW_DOWN],
@@ -507,13 +508,10 @@ impl Presenter for ImportPresenter {
             ImportEvent::Open(which) => self.open(self.selected, which),
             ImportEvent::OpenRow(index, which) => self.open(index, which),
             ImportEvent::Highlight(step) => {
-                let input = match step {
-                    Step::Next => DialogInput::SelectNext,
-                    Step::Prev => DialogInput::SelectPrevious,
-                    // An open select binds only `j`/`k` and the arrows.
-                    _ => return,
-                };
-                self.on_select(|select| select.input(input));
+                // An open select binds only `j`/`k` and the arrows.
+                if let Some(input) = DialogInput::highlight(step) {
+                    self.on_select(|select| select.input(input));
+                }
             }
             ImportEvent::ChooseHighlighted => {
                 self.on_select(|select| select.input(DialogInput::Select));
@@ -525,12 +523,14 @@ impl Presenter for ImportPresenter {
             ImportEvent::ToggleRemember => self.remember = !self.remember,
             ImportEvent::Continue => self.commit(router),
             ImportEvent::Cancel => {
-                if self.open.take().is_none() {
+                if self.open.is_open() {
+                    self.open.close();
+                } else {
                     router.close_import(None);
                 }
             }
             ImportEvent::Back => {
-                self.open = None;
+                self.open.close();
                 router.close_import(None);
             }
             // The step's own: opening and leaving are its Presenter's.
