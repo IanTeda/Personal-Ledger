@@ -12,6 +12,7 @@ node = "26.7.0"
 mdbook = "0.5.4"
 "cargo:sqlx-cli" = "0.9.0"
 "cargo:bacon" = "3.26.0"
+watchexec = "2.8.0"
 cargo-deny = "0.20.2"
 uv = "0.12.5"
 "pipx:graphifyy" = { version = "0.9.73", extras = "sql" }
@@ -27,8 +28,9 @@ GRAPHIFY_OUT = ".graphify-out"
 # -------------------------------[WATCH]----------------------------------------
 
 # bacon owns the inner loop: `bacon` (the clippy job) checks on save, `bacon ui -- <view>` runs one
-# View's UI tests, and `bacon desktop` / `bacon tui` restart the app on save. Its jobs are in
-# bacon.toml.
+# View's UI tests, and `bacon desktop` restarts the app on save. Its jobs are in bacon.toml. The TUI
+# restarts under watchexec instead: bacon pipes a job's output into its own screen, so a TUI under it
+# never draws.
 [tasks.watch]
 description = "Run clippy on save (bacon's default job)"
 run = "bacon"
@@ -38,7 +40,7 @@ run = "bacon"
 
 [tasks.watch-tui]
 description = "Rebuild and rerun the TUI on file changes"
-run = "bacon tui"
+run = "watchexec --restart --watch crates --exts rs,toml,ftl -- cargo run --package bin_tui --bin tui"
 
 
 # -------------------------------[DESKTOP DEVELOPMENT]--------------------------

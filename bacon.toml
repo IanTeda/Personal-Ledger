@@ -1,5 +1,7 @@
 # bacon jobs for the inner loop; `mise run watch` runs the default job, and `mise run watch-desktop`
-# / `watch-tui` run the two app jobs. Run `bacon <job>` directly for any other job below.
+# runs the Desktop job. The TUI has no job: bacon pipes a job's output into its own screen, so a TUI
+# never draws under it, and `mise run watch-tui` runs it under watchexec. Run `bacon <job>` directly
+# for any other job below.
 #
 # Trailing arguments after `--` reach the job's command: `bacon ui -- settings_inventory` runs only
 # the UI tests whose module name contains that text, as `mise run end-to-end-ui <view>` does. The
@@ -22,14 +24,6 @@ allow_warnings = true
 # Runs the Desktop app, killing and restarting it on each save.
 [jobs.desktop]
 command = ["cargo", "run", "--package", "bin_desktop", "--bin", "desktop"]
-need_stdout = true
-allow_warnings = true
-background = false
-on_change_strategy = "kill_then_restart"
-
-# Runs the TUI, killing and restarting it on each save.
-[jobs.tui]
-command = ["cargo", "run", "--package", "bin_tui", "--bin", "tui"]
 need_stdout = true
 allow_warnings = true
 background = false

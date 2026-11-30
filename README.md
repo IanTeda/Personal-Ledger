@@ -104,7 +104,7 @@ mise run db
 ```sh
 cargo build                          # build everything
 mise run watch-desktop               # run the desktop app, reloading on save (bacon desktop)
-mise run watch-tui                   # run the terminal app, reloading on save (bacon tui)
+mise run watch-tui                   # run the terminal app, reloading on save (watchexec)
 cargo run --package bin_sync_server  # run the Sync Server
 ```
 
