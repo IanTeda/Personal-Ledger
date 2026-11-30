@@ -334,9 +334,8 @@ impl RenderOnce for SelectField {
         let field = self.field(anchor.as_ref(), cx);
         let list = anchor.map(|anchor| {
             let rows = self.window(window, cx);
-            (anchor, rows)
+            self.floating(anchor, rows)
         });
-        let list = list.map(|(anchor, rows)| self.floating(anchor, rows));
         div()
             .flex_1()
             .min_w(px(0.0))

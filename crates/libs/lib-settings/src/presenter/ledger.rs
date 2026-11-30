@@ -9,13 +9,14 @@
 //! field edits on `enter`, a click or a typed character, in Insert mode, where every key types but
 //! `enter` (save), `esc` (discard), `tab` (save and move on) and `backspace`. A select opens on
 //! `enter` or a click, `j`/`k` move its highlight without saving, wrapping from the last option to
-//! the first and back as every Dialog select does, and it saves as it collapses (`enter`, a click
-//! on an option, a click away); `esc` collapses it unsaved. Leaving a field however the page is
-//! left saves it.
+//! the first and back as every Dialog select does, and it saves as it collapses on `enter` or a
+//! click on an option; a click away or `esc` collapses it unsaved. Leaving a field however the page
+//! is left saves it.
 //!
 //! An open list is a `lib_viper` [`Select`] built from the reads as it opens and dropped as it
-//! closes (ADR-0064's #1564 amendment), so the page keeps no copy of the choices while closed. The Presenter, not the ports, refuses a blank or over-long
-//! name, since [`LedgerPreferences`]' writes are unrefusable.
+//! closes (ADR-0064's #1564 amendment), so the page keeps no copy of the choices while closed. The
+//! Presenter, not the ports, refuses a blank or over-long name, since [`LedgerPreferences`]' writes
+//! are unrefusable.
 
 use std::convert::Infallible;
 use std::rc::Rc;

@@ -328,7 +328,7 @@ fn an_open_dropdown_hides_under_the_palette_and_comes_back_after(app: &mut TestA
     );
 }
 
-/// The Start view list floats over Settings › General (#1530): opening it moves the Locale
+/// The Start view list floats over Settings › General (#1530): opening it moves nothing
 /// beneath it, and the list hangs from the field's bottom edge.
 #[gpui::test]
 fn the_start_view_list_floats_and_moves_nothing_beneath_it(app: &mut TestAppContext) {
