@@ -5,7 +5,7 @@ use bin_desktop::shell::router::SettingsGeneralSnapshot;
 
 use bin_desktop::WindowSize;
 use common::Harness;
-use gpui::TestAppContext;
+use gpui::{TestAppContext, size};
 use lib_core::OnStart;
 use std::time::Duration;
 
@@ -346,4 +346,26 @@ fn the_start_view_list_floats_and_moves_nothing_beneath_it(app: &mut TestAppCont
     let list = ui.bounds("general-start-view-list");
     assert_eq!(list.origin.x, field.origin.x, "aligned with its field");
     assert_eq!(list.origin.y, field.bottom(), "flush below its field");
+}
+
+/// A list with no room below its field opens flush above it (#1568): the list's bottom meets the
+/// field's top, it stays aligned with the field, and the box beneath the field doesn't move.
+#[gpui::test]
+fn the_locale_list_opens_flush_above_when_there_is_no_room_below(app: &mut TestAppContext) {
+    let mut ui = on_general(app);
+    // Short enough that the list's 133px don't fit under the Locale field.
+    ui.resize(size(gpui::px(1100.0), gpui::px(700.0)));
+    let device = ui.bounds("general-this-device");
+
+    ui.click("general-locale-select");
+
+    let field = ui.bounds("general-locale-select");
+    let list = ui.bounds("general-locale-select-list");
+    assert_eq!(list.origin.x, field.origin.x, "aligned with its field");
+    assert_eq!(
+        list.origin.y + list.size.height,
+        field.origin.y,
+        "flush above its field"
+    );
+    assert_eq!(ui.bounds("general-this-device"), device);
 }
