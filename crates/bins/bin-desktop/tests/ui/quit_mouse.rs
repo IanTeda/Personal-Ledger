@@ -1,6 +1,6 @@
 //! Quitting with the mouse: the TopBar's close button asks the app to quit, through the same `Quit`
-//! as `:quit` and `:exit` (`quit_keyboard.rs`), with or without a Ledger open. Palette rows have no
-//! click handler (`palette_mouse.rs`), so the commands themselves are keyboard-only.
+//! as `:exit` (`quit_keyboard.rs`), with or without a Ledger open. Palette rows have no click
+//! handler (`palette_mouse.rs`), so the command itself is keyboard-only.
 
 use super::common;
 

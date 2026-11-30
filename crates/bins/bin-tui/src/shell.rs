@@ -954,7 +954,7 @@ impl Shell {
             CommandId::LedgerNew => Some(Action::NewLedger(path())),
             CommandId::Help => Some(Action::OpenHelp),
             CommandId::LedgerClose => Some(Action::CloseLedger),
-            CommandId::Quit | CommandId::QuitAlias => Some(Action::GracefulQuit),
+            CommandId::Quit => Some(Action::GracefulQuit),
             CommandId::Dismiss => Some(Action::DismissNewestToast),
             CommandId::DismissAll => Some(Action::DismissAllToasts),
             CommandId::ToastsOn => Some(Action::SetToasts(true)),
@@ -3081,7 +3081,6 @@ fn runs_without_ledger(id: CommandId) -> bool {
             | CommandId::Settings
             | CommandId::Help
             | CommandId::Quit
-            | CommandId::QuitAlias
             | CommandId::Dismiss
             | CommandId::DismissAll
             | CommandId::ToastsOn
@@ -3482,14 +3481,10 @@ mod tests {
     }
 
     #[test]
-    fn quit_and_exit_both_quit_with_or_without_a_ledger() {
+    fn exit_quits_with_or_without_a_ledger() {
         for shell in [opened(), Shell::new()] {
             assert_eq!(
-                shell.command_action(CommandId::Quit, "quit"),
-                Some(Action::GracefulQuit)
-            );
-            assert_eq!(
-                shell.command_action(CommandId::QuitAlias, "exit"),
+                shell.command_action(CommandId::Quit, "exit"),
                 Some(Action::GracefulQuit)
             );
         }
@@ -4928,17 +4923,17 @@ mod tests {
     }
 
     #[test]
-    fn selecting_the_quit_command_and_pressing_enter_quits() {
+    fn selecting_the_exit_command_and_pressing_enter_quits() {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
-        type_into_popup(&mut shell, "quit");
+        type_into_popup(&mut shell, "exit");
 
         let action = shell
             .map_event(Event::Key(KeyEvent::new(
                 KeyCode::Enter,
                 KeyModifiers::NONE,
             )))
-            .expect("enter on `quit` maps to an action");
+            .expect("enter on `exit` maps to an action");
         shell.update(action);
 
         assert!(shell.should_quit);

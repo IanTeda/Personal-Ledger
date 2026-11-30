@@ -4,7 +4,7 @@
 //!
 //! `quit` is deliberately **not** one of the configurable commands: `docs/navigation-design.md`'s
 //! own "Quit" section explains why. `bin-tui` has three separate, non-configurable quit
-//! mechanisms (`Ctrl+C` hard-quit, `Q`/`q` graceful quit, the `:quit` command), and none of them
+//! mechanisms (`Ctrl+C` hard-quit, `Q`/`q` graceful quit, the `:exit` command), and none of them
 //! read this config, so `DEFAULT_BINDINGS` leaves it out.
 
 use std::collections::BTreeMap;

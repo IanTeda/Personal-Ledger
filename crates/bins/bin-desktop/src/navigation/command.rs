@@ -69,7 +69,7 @@ pub enum CommandEffect {
     SetToasts(bool),
     /// `:toasts test`: raises the Toasts test, the same as Settings › General's **Test**.
     TestToasts,
-    /// `:quit` / `:exit`: quits the app, the same as the TopBar's close button.
+    /// `:exit`: quits the app, the same as the TopBar's close button.
     Quit,
     /// `:import`: opens the stubbed 6e Import "match payees" step on the seeded statement.
     Import,
@@ -258,14 +258,6 @@ pub const COMMANDS: &[Command] = &[
         binding: None,
         effect: CommandEffect::CloseLedger,
     },
-    Command {
-        name: "quit",
-        group: CommandGroup::Ledger,
-        description: crate::msg::desktop_command_quit_description,
-        binding: None,
-        effect: CommandEffect::Quit,
-    },
-    // `exit` is the alias for a user reaching for a shell's or `:q`'s habit.
     Command {
         name: "exit",
         group: CommandGroup::Ledger,
@@ -929,9 +921,9 @@ mod tests {
     }
 
     #[test]
-    fn quit_and_exit_quit_with_or_without_a_ledger() {
-        assert_eq!(effect("quit"), Some(CommandEffect::Quit));
+    fn exit_quits_with_or_without_a_ledger_and_is_the_only_quit_command() {
         assert_eq!(effect("exit"), Some(CommandEffect::Quit));
+        assert_eq!(effect("quit"), None);
         assert!(!CommandEffect::Quit.needs_ledger());
     }
 
