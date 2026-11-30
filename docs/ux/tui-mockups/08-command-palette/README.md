@@ -1,0 +1,27 @@
+# TUI command palette
+
+`Ledger TUI Command Palette.dc.html` (open in a browser; `support.js` must sit beside it) draws the TUI's command palette: TUI-005, moved here from the Shell deck, and one card per domain (TUI-067–081).
+
+| ID | Domain | Drawn as |
+| --- | --- | --- |
+| TUI-082 | — | the empty state: just opened, nothing typed, every command at rest under its domain header |
+| TUI-005 | Budgets | the original design card: `:bud` with the argument preview |
+| TUI-067 | Ledger | at rest, no Ledger open: `open`, `new`, `close` |
+| TUI-068 | Quit | at rest, no Ledger open: `quit`, `exit` |
+| TUI-069 | Help | `:help`, no Ledger open |
+| TUI-070 | Dashboard | `:dashboard` |
+| TUI-071 | Accounts | `:account` |
+| TUI-072 | Balance checks | `:check` |
+| TUI-073 | Budgets | `:budget` |
+| TUI-074 | Categories | `:category` |
+| TUI-075 | Payees | `:payee` |
+| TUI-076 | Reports | `:report` |
+| TUI-077 | Settings | `:settings`, with `set`, `data`, `sync` and `backup` |
+| TUI-078 | Tags | `:tag` |
+| TUI-079 | Transactions | `:txn` |
+| TUI-080 | Units | `:unit` |
+| TUI-081 | Toasts | at rest: `dismiss`, `toasts`, `messages` |
+
+Each domain card is the registry in `crates/bins/bin-tui/src/popup/command/commands/` as it stands: name and argument syntax, chord, description and the selected row's argument preview, all from the `en-US` Catalogue. A filtered list has no headers, so a typed noun shows its own commands first and any other match dimmed below; a group with no shared noun is drawn at rest, scrolled to its header. When a command is added to the registry, add its row to the card for its domain.
+
+Read the geometry in terminal cells, not pixels, as in the Shell deck's README.

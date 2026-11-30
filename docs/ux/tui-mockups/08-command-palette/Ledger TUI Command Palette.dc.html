@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics><meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+body{margin:0;background:#f3f2f2;color:#201e1d;font-family:Archivo,system-ui,sans-serif}
+a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
+.dv-turn{padding:40px 44px 32px;border-bottom:2px solid rgba(32,30,29,.4);scroll-margin-top:16px}
+.dv-thd{display:flex;align-items:baseline;gap:10px;margin:0 0 6px}
+.dv-tid{font:700 10px JetBrains Mono,ui-monospace,monospace;padding:3px 7px;background:#201e1d;color:#f3f2f2;text-decoration:none}
+.dv-tname{font:800 13px/1.2 Archivo,sans-serif;letter-spacing:-.01em}
+.dv-sub{font:400 11px/1.5 Archivo,sans-serif;color:#7d7979;margin:0 0 20px;max-width:78ch}
+.dv-opts{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.dv-opt{flex:none;display:flex;flex-direction:column;gap:9px;scroll-margin-top:16px}
+.dv-oid{font:700 10.5px JetBrains Mono,ui-monospace,monospace;padding:3px 7px;background:rgba(32,30,29,.09);color:#201e1d;text-decoration:none}
+.dv-olabel{display:flex;align-items:baseline;gap:8px;font:400 11px/1.35 Archivo,sans-serif;color:#605d5d}
+.dv-olabel b{font-weight:800;color:#201e1d}
+.dv-card{max-width:100%;background:#fff;border:2px solid #201e1d;overflow:hidden}
+.dv-opt:target .dv-oid{background:#ec3013;color:#fff}
+.dv-next{margin:26px 0 0;font:400 11px/1.6 Archivo,sans-serif;color:#7d7979}
+.dv-rowhd{font:800 9.5px Archivo,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#7d7979;margin:34px 0 14px;padding-bottom:5px;border-bottom:2px solid rgba(32,30,29,.4)}
+/* ── terminal primitives ── */
+.t{background:#fff;color:#201e1d;font:400 11px/1.5 JetBrains Mono,ui-monospace,Menlo,monospace;display:flex;flex-direction:column}
+.tbar{display:flex;justify-content:space-between;gap:12px;background:#201e1d;color:#f3f2f2;padding:3px 8px;font-size:10px;letter-spacing:.03em}
+.tbar b{font-weight:700}
+.tabs{display:flex;gap:0;border-bottom:1px solid #bab6b6;font-size:10px;background:#f8f4f4}
+.tab{padding:3px 11px;color:#7d7979;border-right:1px solid #d7d3d3}
+.tab.on{background:#ec3013;color:#fff;font-weight:700}
+.tk{margin-top:auto;background:#eae7e7;border-top:1px solid #bab6b6;padding:3px 8px;font-size:10px;color:#605d5d;display:flex;gap:13px;flex-wrap:wrap}
+.k{background:#201e1d;color:#f3f2f2;padding:0 3px;margin-right:3px}
+.tbody{display:flex;min-height:0;flex:1}
+.sb{width:172px;flex:none;border-right:1px solid #bab6b6;padding:6px 8px}
+.pane{flex:1;min-width:0;padding:7px 9px}
+.pane+.pane{border-left:1px solid #bab6b6}
+.hd{font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:#7d7979;border-bottom:1px solid #d7d3d3;padding-bottom:2px;margin:0 0 5px;display:flex;justify-content:space-between}
+.hd.tight{margin-top:9px}
+.row{display:grid;gap:7px;padding:.5px 0;align-items:baseline}
+.sel{background:#201e1d;color:#f3f2f2;margin:0 -9px;padding:.5px 9px}
+.sel .mut,.sel .neg{color:#ffc4b8}
+.mut{color:#9b9797}.neg{color:#ec3013}.pos{color:#201e1d}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+.box{border:1px solid #bab6b6;padding:5px 7px}
+.box.foc{border:2px solid #ec3013;padding:4px 6px}
+.big{font:700 22px/1.1 JetBrains Mono,monospace;letter-spacing:-.02em}
+.cells{display:grid;gap:0;border:1px solid #bab6b6}
+.cells>div{padding:5px 7px;border-right:1px solid #d7d3d3}
+.cells>div:last-child{border-right:0}
+.lab{font-size:9px;letter-spacing:.09em;text-transform:uppercase;color:#7d7979}
+.lc{display:flex;align-items:flex-end;gap:1px;height:66px;margin:4px 0 2px}
+.lcb{flex:1;border-top:2px solid #ec3013;min-height:2px}
+.lcb.g{border-top-color:#bab6b6}
+.dnt{width:88px;height:88px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center}
+.dnt>i{width:46px;height:46px;border-radius:50%;background:#fff;display:block}
+.sw{width:8px;height:8px;display:inline-block;margin-right:5px}
+.bn{background:#ec3013;height:9px;display:block}
+.bp{background:#201e1d;height:9px;display:block}
+.cs{display:flex;align-items:stretch;gap:3px;height:84px;margin:4px 0}
+.csc{position:relative;flex:1}
+.csw{position:absolute;left:50%;width:1px;background:#605d5d;transform:translateX(-50%)}
+.csb{position:absolute;left:1px;right:1px;border:1px solid #201e1d;background:#fff}
+.csb.d{background:#ec3013;border-color:#ec3013}
+.bt{position:relative;height:10px;background:#eae7e7;flex:1}
+.btf{position:absolute;left:0;top:0;bottom:0;background:#9b9797}
+.btf.ov{background:#ec3013}
+.btm{position:absolute;top:-3px;bottom:-3px;width:1px;background:#201e1d}
+.cmd{border-top:2px solid #201e1d;padding:3px 8px;font-size:11px;background:#f8f4f4}
+.cmd i{background:#ec3013;color:#fff;font-style:normal;padding:0 2px}
+.ovl{border:2px solid #201e1d;background:#fff;box-shadow:8px 8px 0 rgba(32,30,29,.14)}
+.note{font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:#ec3013}
+/* dark terminal variant */
+.dk .t{background:#161413;color:#eae7e7}
+.dk .dv-card,.dk.dv-card{border-color:#201e1d}
+.dk .tk{background:#201e1d;border-top-color:#444141;color:#9b9797}
+.dk .tabs{background:#201e1d;border-bottom-color:#444141}
+.dk .sb,.dk .pane+.pane{border-color:#444141}
+.dk .hd{border-bottom-color:#444141;color:#9b9797}
+.dk .box{border-color:#605d5d}
+.dk .sel{background:#eae7e7;color:#161413}
+.dk .sel .mut,.dk .sel .neg{color:#ae1800}
+.dk .mut{color:#7d7979}.dk .pos{color:#eae7e7}
+.dk .cells,.dk .cells>div{border-color:#444141}
+.dk .dnt>i{background:#161413}
+.dk .csb{border-color:#eae7e7;background:#161413}
+.dk .bp{background:#eae7e7}
+.dk .bt{background:#2c2928}
+.dk .btf{background:#605d5d}
+.dk .btm{background:#eae7e7}
+.dk .cmd{background:#201e1d;border-top-color:#605d5d}
+.dk .ovl{background:#161413;border-color:#eae7e7}
+.dk .lcb.g{border-top-color:#605d5d}
+</style></helmet>
+
+<section class="dv-turn {{ themeClass }}" id="t0">
+<div class="dv-thd"><a class="dv-tid" href="#t0">TUI-082</a><span class="dv-tname">Command palette — empty state</span></div>
+<p class="dv-sub">Where every palette session starts: <code>:</code> pressed, nothing typed yet.</p>
+<div class="dv-opts">
+<div class="dv-opt" id="TUI-082">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-082">TUI-082</a><span><b>Just opened.</b> <code>:</code> over the dimmed dashboard, nothing typed: every command at rest, a header per domain in registry order, the first command selected. Typing filters the list and drops the headers.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:6%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="hd" style="margin:4px 9px 2px">dashboard</div>
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:dashboard</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">financial position — the default view</span><span class="n">g d</span></div>
+      <div class="hd" style="margin:4px 9px 2px">accounts</div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">accounts grouped by type, per-unit subtotals, ledger</span><span class="n mut">g a</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account new &lt;name&gt; &lt;type&gt; &lt;unit&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add an account — opens the new popup, blank</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account edit &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted account</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account delete &lt;acct&gt; [into &lt;acct&gt;]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">delete — a non-empty account needs a same-unit transfer target</span><span class="n mut">d</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account off &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 0 — hides it from the list unless za</span><span class="n mut">a</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account on &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 1 — reverses account off</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account check &lt;acct&gt; &lt;amount&gt; [date]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">records a Balance Check, prints the variance</span><span class="n mut">b</span></div>
+      <div class="hd" style="margin:4px 9px 2px">balance checks</div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:check list</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">balance checks and clearing</span><span class="n mut">g k</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:check new &lt;account&gt; &lt;date&gt; &lt;balance&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">record a balance check</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:check edit</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted balance check</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:check delete</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">delete the highlighted balance check</span><span class="n mut">d</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut">… more below</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="dv-turn {{ themeClass }}" id="t1">
+<div class="dv-thd"><a class="dv-tid" href="#t1">TUI-005</a><span class="dv-tname">Command palette</span></div>
+<p class="dv-sub">A centred floating fuzzy-find window over the dimmed view — with no menus and no persistent nav, this is the whole navigation model. Matches anywhere in the string, shows action → effect → binding, and previews the resolved argument before you commit.</p>
+
+<div class="dv-opts"><div class="dv-opt" id="TUI-005" data-local-id="3a">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-005">TUI-005</a><span><b>Command open.</b> Floating fuzzy-find window over the dimmed dashboard — this is the whole navigation model.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div style="display:flex;gap:14px;margin-top:5px">
+      <div style="flex:1">
+        <div class="hd">net worth &nbsp;·&nbsp; 18 months</div>
+        <div class="lc" style="height:80px">
+          <i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:85%"></i><i class="lcb" style="height:91%"></i><i class="lcb" style="height:98%"></i>
+        </div>
+      </div>
+      <div style="width:228px">
+        <div class="hd">income vs expense &nbsp;·&nbsp; 6m</div>
+        <div style="display:grid;grid-template-columns:30px 1fr 1fr;gap:4px;align-items:center;margin-top:6px;font-size:10px">
+          <span class="mut">jul</span><div style="display:flex;justify-content:flex-end"><i class="bn" style="width:62%"></i></div><div><i class="bp" style="width:71%"></i></div>
+          <span class="mut">aug</span><div style="display:flex;justify-content:flex-end"><i class="bn" style="width:86%"></i></div><div><i class="bp" style="width:73%"></i></div>
+          <span class="mut">sep</span><div style="display:flex;justify-content:flex-end"><i class="bn" style="width:41%"></i></div><div><i class="bp" style="width:69%"></i></div>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;gap:14px;margin-top:8px">
+      <div style="width:246px">
+        <div class="hd">where it went &nbsp;·&nbsp; 30d</div>
+        <div style="display:flex;gap:12px;align-items:center;margin-top:6px">
+          <div class="dnt" style="width:70px;height:70px;background:conic-gradient(#ec3013 0 31%,#7c1405 31% 49%,#605d5d 49% 66%,#9b9797 66% 82%,#d7d3d3 82% 100%)"><i style="width:36px;height:36px"></i></div>
+          <div style="font-size:10px;line-height:1.7"><div>housing 31%</div><div>groceries 18%</div><div>transport 17%</div></div>
+        </div>
+      </div>
+      <div style="flex:1">
+        <div class="hd">budgets this period <span>day 21/30</span></div>
+        <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+        <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="ovl" style="position:absolute;left:11%;right:11%;top:19%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:bud<span class="neg">▌</span></span><span class="mut">7 of 62</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 96px 78px;margin:0;padding:1px 9px"><span>:<b>bud</b>get edit &lt;category&gt; [limit]</span><span>set limit</span><span class="n">b e</span></div>
+      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span>:<b>bud</b>get list [period]</span><span class="mut">view period</span><span class="n mut">g b</span></div>
+      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span>:<b>bud</b>get new &lt;category&gt; &lt;limit&gt;</span><span class="mut">create</span><span class="n mut">b n</span></div>
+      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span>:<b>bud</b>get deactivate &lt;category&gt;</span><span class="mut">stop tracking</span><span class="n mut">b x</span></div>
+      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span class="mut">:report <b style="color:#201e1d">bud</b>get variance</span><span class="mut">report</span><span class="n mut">g r v</span></div>
+      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span class="mut">:category set <b style="color:#201e1d">bud</b>get…</span><span class="mut">edit</span><span class="n mut">c b</span></div>
+      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span class="mut">:sync <b style="color:#201e1d">bud</b>gets only</span><span class="mut">sync</span><span class="n mut">—</span></div>
+    </div>
+    <div style="padding:3px 9px;border-top:1px solid #d7d3d3">
+      <div class="row" style="grid-template-columns:1fr auto"><span class="mut">arg 1 <span class="neg">&lt;category&gt;</span> — dining · limit 300.00 · actual 412.00</span><span class="neg">over by 112.00</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">:</span>command</span><span class="mut"><span class="k" style="background:#9b9797">/</span>search</span><span class="mut"><span class="k" style="background:#9b9797">a</span>add txn</span><span class="mut"><span class="k" style="background:#9b9797">?</span>help</span><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span></div>
+</div>
+</div>
+</div>
+
+
+</div>
+<p class="dv-next">Try next: "show the argument-error state" · "history mode on ^r"</p>
+</section>
+
+<section class="dv-turn {{ themeClass }}" id="t2">
+<div class="dv-thd"><a class="dv-tid" href="#t2">TUI-067–081</a><span class="dv-tname">Command palette — one card per domain</span></div>
+<p class="dv-sub">Every command the TUI's registry (<code>bin-tui/src/popup/command/commands/</code>) lists, one card per domain: the palette filtered by the domain's noun, its own commands first with chord and description, the selected row's argument preview underneath. A filtered list has no headers; the groups with no shared noun (Ledger, Quit, Toasts) are drawn at rest, scrolled to their header. Ledger, Quit and Help are drawn over the no-Ledger shell since they run without one.</p>
+
+<div class="dv-opts">
+
+<div class="dv-opt" id="TUI-067">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-067">TUI-067</a><span><b>Ledger</b> — at rest, scrolled to the Ledger group's header; <code>open [path]</code> selected. Runs with no Ledger open.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; No Ledger open</span></div>
+  <div class="pane" style="padding:10px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;opacity:.3">
+    <div style="font-weight:700">No Ledger open.</div>
+    <div class="mut">Use <b>:new</b> to create a Ledger or <b>:open</b> to open one.</div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="hd" style="margin:2px 9px 2px">ledger</div>
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:open [path]</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">open a Ledger file</span><span class="n">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:new &lt;path&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">create a Ledger file and open it</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:close</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">close the Open Ledger</span><span class="n mut">—</span></div>
+    </div>
+    <div style="padding:3px 9px;border-top:1px solid #d7d3d3">
+      <div class="row" style="grid-template-columns:1fr"><span class="mut">arg <span class="neg">[path]</span> — the Ledger file to open, or the configured file with none</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-068">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-068">TUI-068</a><span><b>Quit</b> — at rest, scrolled to the Quit group's header; <code>quit</code> selected. Runs with no Ledger open.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; No Ledger open</span></div>
+  <div class="pane" style="padding:10px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;opacity:.3">
+    <div style="font-weight:700">No Ledger open.</div>
+    <div class="mut">Use <b>:new</b> to create a Ledger or <b>:open</b> to open one.</div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="hd" style="margin:2px 9px 2px">quit</div>
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:quit</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">quit the app</span><span class="n">Q</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:exit</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">quit the app</span><span class="n mut">—</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-069">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-069">TUI-069</a><span><b>:help</b> — the Help commands first, <code>help</code> selected. Runs with no Ledger open.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; No Ledger open</span></div>
+  <div class="pane" style="padding:10px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;opacity:.3">
+    <div style="font-weight:700">No Ledger open.</div>
+    <div class="mut">Use <b>:new</b> to create a Ledger or <b>:open</b> to open one.</div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:help<span class="neg">▌</span></span><span class="mut">1 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>help</b></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">browse every command</span><span class="n">?</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-070">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-070">TUI-070</a><span><b>:dashboard</b> — the Dashboard commands first, <code>dashboard</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:dashboard<span class="neg">▌</span></span><span class="mut">1 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>dashboard</b></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">financial position — the default view</span><span class="n">g d</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-071">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-071">TUI-071</a><span><b>:account</b> — the Accounts commands first, then other matches dimmed; <code>account</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:account<span class="neg">▌</span></span><span class="mut">10 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>account</b></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">accounts grouped by type, per-unit subtotals, ledger</span><span class="n">g a</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> new &lt;name&gt; &lt;type&gt; &lt;unit&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add an account — opens the new popup, blank</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> edit &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted account</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> delete &lt;acct&gt; [into &lt;acct&gt;]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">delete — a non-empty account needs a same-unit transfer target</span><span class="n mut">d</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> off &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 0 — hides it from the list unless za</span><span class="n mut">a</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> on &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 1 — reverses account off</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> check &lt;acct&gt; &lt;amount&gt; [date]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">records a Balance Check, prints the variance</span><span class="n mut">b</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:check new &lt;<b>account</b>&gt; &lt;date&gt; &lt;balance&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">record a balance check</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:report <b>account</b>-balance</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">every account's current balance</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:txn new [<b>account</b>]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add a transaction from anywhere</span><span class="n mut">a</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-072">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-072">TUI-072</a><span><b>:check</b> — the Balance checks commands first, then other matches dimmed; <code>check list</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:check<span class="neg">▌</span></span><span class="mut">7 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>check</b> list</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">balance checks and clearing</span><span class="n">g k</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>check</b> new &lt;account&gt; &lt;date&gt; &lt;balance&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">record a balance check</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>check</b> edit</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted balance check</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>check</b> delete</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">delete the highlighted balance check</span><span class="n mut">d</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>check</b> import &lt;path.csv&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">import balance checks from a CSV file</span><span class="n mut">i</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:account <b>check</b> &lt;acct&gt; &lt;amount&gt; [date]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">records a Balance Check, prints the variance</span><span class="n mut">b</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:report balance-<b>check</b>-variance</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">asserted vs computed balance, by check</span><span class="n mut">—</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-073">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-073">TUI-073</a><span><b>:budget</b> — the Budgets commands first, then other matches dimmed; <code>budget list [period]</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:budget<span class="neg">▌</span></span><span class="mut">5 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>budget</b> list [period]</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">budgets vs actual for the period</span><span class="n">g b</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>budget</b> new &lt;category&gt; &lt;limit&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">start tracking a category</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>budget</b> edit &lt;category&gt; [limit]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">change the limit or period</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>budget</b> delete &lt;category&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">stop tracking a category</span><span class="n mut">d</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:report <b>budget</b>-variance</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">budgets vs actual for the current period</span><span class="n mut">—</span></div>
+    </div>
+    <div style="padding:3px 9px;border-top:1px solid #d7d3d3">
+      <div class="row" style="grid-template-columns:1fr"><span class="mut">arg <span class="neg">[period]</span> — current: SEP 2026 · optional, defaults to this period</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-074">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-074">TUI-074</a><span><b>:category</b> — the Categories commands first, then other matches dimmed; <code>category</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:category<span class="neg">▌</span></span><span class="mut">13 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>category</b></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">categories tree — direct vs rollup, spend and transactions</span><span class="n">g c</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>category</b> new &lt;name&gt; [parent]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add a category — parent defaults to the tree selection</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>category</b> edit &lt;cat&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted category</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>category</b> move &lt;cat&gt; &lt;parent&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">move — refuses cycles and a cross-root move with transactions</span><span class="n mut">m</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>category</b> rename &lt;cat&gt; &lt;name&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">rename — nothing else references a category by name</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>category</b> merge &lt;from&gt; &lt;into&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">reassigns transactions to &lt;into&gt;, deletes &lt;from&gt;</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>category</b> archive &lt;cat&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">active = 0 — keeps every transaction and total</span><span class="n mut">a</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>category</b> tree [root]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">prints the subtree — scriptable/pipeable</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:budget new &lt;<b>category</b>&gt; &lt;limit&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">start tracking a category</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:budget edit &lt;<b>category</b>&gt; [limit]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">change the limit or period</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:budget delete &lt;<b>category</b>&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">stop tracking a category</span><span class="n mut">d</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:payee default &lt;payee&gt; &lt;<b>category</b>&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">sets the default category — pre-fills it on transaction entry</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut">… 1 more below</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-075">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-075">TUI-075</a><span><b>:payee</b> — the Payees commands first, then other matches dimmed; <code>payee</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:payee<span class="neg">▌</span></span><span class="mut">11 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>payee</b></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">payees ranked by spend, curation flags, record, matches</span><span class="n">g p</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>payee</b> new &lt;name&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add a payee — opens the new popup, blank</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>payee</b> edit &lt;payee&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted payee</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>payee</b> rename &lt;payee&gt; &lt;new&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">rename — keeps the old name as a match</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>payee</b> match &lt;payee&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">rename matches — add/edit/remove, live resolution test</span><span class="n mut">m</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>payee</b> match add &lt;payee&gt; &lt;text&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">adds an exact-text match — refuses on cross-payee collision</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>payee</b> default &lt;payee&gt; &lt;category&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">sets the default category — pre-fills it on transaction entry</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>payee</b> off &lt;payee&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 0 — hides it from the list unless za</span><span class="n mut">a</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>payee</b> on &lt;payee&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 1 — reverses payee off</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>payee</b> delete &lt;payee&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">opens the delete popup — the database refuses a referenced payee</span><span class="n mut">d</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:report <b>payee</b>-total</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">spending by payee over a range</span><span class="n mut">—</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-076">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-076">TUI-076</a><span><b>:report</b> — the Reports commands first, <code>report list</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:report<span class="neg">▌</span></span><span class="mut">6 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>report</b> list</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">spending report and charts</span><span class="n">g r</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>report</b> account-balance</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">every account's current balance</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>report</b> category-total</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">spending by category over a range</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>report</b> payee-total</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">spending by payee over a range</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>report</b> budget-variance</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">budgets vs actual for the current period</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>report</b> balance-check-variance</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">asserted vs computed balance, by check</span><span class="n mut">—</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-077">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-077">TUI-077</a><span><b>:settings</b> — the Settings commands first, <code>settings [page]</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:settings<span class="neg">▌</span></span><span class="mut">8 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>settings</b> [page]</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">the Settings index, or one page by name</span><span class="n">g s</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:set &lt;field&gt; [value]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit a Settings field in place, or save a value to it</span><span class="n mut">enter</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:data</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">change data folder</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:sync now</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">sync with the Sync Server now</span><span class="n mut">s</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:sync edit</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the Sync Server's address and access token</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:backup now</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">back up the Ledger now</span><span class="n mut">b</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:backup export</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">export the Ledger as CSV</span><span class="n mut">X</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:backup git</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">set up Git backup</span><span class="n mut">e</span></div>
+    </div>
+    <div style="padding:3px 9px;border-top:1px solid #d7d3d3">
+      <div class="row" style="grid-template-columns:1fr"><span class="mut">arg <span class="neg">[page]</span> — a page, such as general, display or sync-server; tab completes it</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-078">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-078">TUI-078</a><span><b>:tag</b> — the Tags commands first, <code>tag</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:tag<span class="neg">▌</span></span><span class="mut">6 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>tag</b></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">flat alphabetical list, summary box, lightweight delete</span><span class="n">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>tag</b> new &lt;name&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add a tag — opens the new popup, blank</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>tag</b> edit &lt;tag&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted tag</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>tag</b> off &lt;tag&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 0 — hides it from the list unless za</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>tag</b> on &lt;tag&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 1 — reverses tag off</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>tag</b> delete &lt;tag&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">arms the lightweight delete confirm — y on the list confirms</span><span class="n mut">d</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-079">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-079">TUI-079</a><span><b>:txn</b> — the Transactions commands first, <code>txn recent</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:txn<span class="neg">▌</span></span><span class="mut">4 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>txn</b> recent</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">the most recent transactions</span><span class="n">g t</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>txn</b> new [account]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add a transaction from anywhere</span><span class="n mut">a</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>txn</b> edit</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted transaction</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>txn</b> delete</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">delete — confirms by payee and amount</span><span class="n mut">d</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-080">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-080">TUI-080</a><span><b>:unit</b> — the Units commands first, then other matches dimmed; <code>unit</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:unit<span class="neg">▌</span></span><span class="mut">6 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>unit</b></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Units screen with details, summary and prices</span><span class="n">g u</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>unit</b> new &lt;code&gt; &lt;type&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add a unit — code is permanent</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>unit</b> edit &lt;code&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted unit</span><span class="n mut">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>unit</b> delete &lt;code&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">delete — units in use can't be removed</span><span class="n mut">d</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>unit</b>s fetch-all</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">fetch the latest price of every Unit with a price source</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:account new &lt;name&gt; &lt;type&gt; &lt;<b>unit</b>&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add an account — opens the new popup, blank</span><span class="n mut">n</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-081">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-081">TUI-081</a><span><b>Toasts</b> — at rest, scrolled to the Toasts group's header; <code>dismiss</code> selected.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 77</span></div>
+    <div style="padding:4px 0">
+      <div class="hd" style="margin:2px 9px 2px">toasts</div>
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:dismiss</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">dismiss the newest Toast</span><span class="n">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:dismiss all</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">dismiss every Toast</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts on</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show Toasts</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts off</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">send Toasts to the status line (Errors still show)</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts test</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">raise one Toast of each Kind, a second apart</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show this session's Toasts</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:messages</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show this session's Toasts</span><span class="n mut">—</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+</div>
+<p class="dv-next">Try next: "a refused command with no Ledger open" · "tab completing an argument"</p>
+</section>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;terminal&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;light&quot;,&quot;dark&quot;],&quot;default&quot;:&quot;light&quot;,&quot;tsType&quot;:&quot;\&quot;light\&quot; | \&quot;dark\&quot;&quot;,&quot;section&quot;:&quot;Wireframe&quot;}}">
+class Component extends DCLogic {
+  renderVals() {
+    return { themeClass: (this.props.terminal ?? "light") === "dark" ? "dk" : "" };
+  }
+}
+</script>
+</body>
+</html>

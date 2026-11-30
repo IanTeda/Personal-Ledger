@@ -284,74 +284,8 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
 </section>
 
 <section class="dv-turn {{ themeClass }}" id="t3">
-<div class="dv-thd"><a class="dv-tid" href="#t3">TUI-005</a><span class="dv-tname">Command palette</span></div>
-<p class="dv-sub">A centred floating fuzzy-find window over the dimmed view — with no menus and no persistent nav, this is the whole navigation model. Matches anywhere in the string, shows action → effect → binding, and previews the resolved argument before you commit.</p>
-
-<div class="dv-opts"><div class="dv-opt" id="TUI-005" data-local-id="3a">
-<div class="dv-olabel"><a class="dv-oid" href="#TUI-005">TUI-005</a><span><b>Command open.</b> Floating fuzzy-find window over the dimmed dashboard — this is the whole navigation model.</span></div>
-<div class="dv-card" style="width:700px">
-<div class="t" style="height:470px;position:relative">
-  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
-  <div class="pane" style="padding:10px 14px;opacity:.3">
-    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
-      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
-      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
-    </div>
-    <div style="display:flex;gap:14px;margin-top:5px">
-      <div style="flex:1">
-        <div class="hd">net worth &nbsp;·&nbsp; 18 months</div>
-        <div class="lc" style="height:80px">
-          <i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:85%"></i><i class="lcb" style="height:91%"></i><i class="lcb" style="height:98%"></i>
-        </div>
-      </div>
-      <div style="width:228px">
-        <div class="hd">income vs expense &nbsp;·&nbsp; 6m</div>
-        <div style="display:grid;grid-template-columns:30px 1fr 1fr;gap:4px;align-items:center;margin-top:6px;font-size:10px">
-          <span class="mut">jul</span><div style="display:flex;justify-content:flex-end"><i class="bn" style="width:62%"></i></div><div><i class="bp" style="width:71%"></i></div>
-          <span class="mut">aug</span><div style="display:flex;justify-content:flex-end"><i class="bn" style="width:86%"></i></div><div><i class="bp" style="width:73%"></i></div>
-          <span class="mut">sep</span><div style="display:flex;justify-content:flex-end"><i class="bn" style="width:41%"></i></div><div><i class="bp" style="width:69%"></i></div>
-        </div>
-      </div>
-    </div>
-    <div style="display:flex;gap:14px;margin-top:8px">
-      <div style="width:246px">
-        <div class="hd">where it went &nbsp;·&nbsp; 30d</div>
-        <div style="display:flex;gap:12px;align-items:center;margin-top:6px">
-          <div class="dnt" style="width:70px;height:70px;background:conic-gradient(#ec3013 0 31%,#7c1405 31% 49%,#605d5d 49% 66%,#9b9797 66% 82%,#d7d3d3 82% 100%)"><i style="width:36px;height:36px"></i></div>
-          <div style="font-size:10px;line-height:1.7"><div>housing 31%</div><div>groceries 18%</div><div>transport 17%</div></div>
-        </div>
-      </div>
-      <div style="flex:1">
-        <div class="hd">budgets this period <span>day 21/30</span></div>
-        <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
-        <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
-      </div>
-    </div>
-  </div>
-  <div class="ovl" style="position:absolute;left:11%;right:11%;top:19%;padding:0">
-    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>&gt; bud<span class="neg">▌</span></span><span class="mut">7 of 62</span></div>
-    <div style="padding:4px 0">
-      <div class="row sel" style="grid-template-columns:1fr 96px 78px;margin:0;padding:1px 9px"><span><b>bud</b>get edit &lt;category&gt; [limit]</span><span>set limit</span><span class="n">b e</span></div>
-      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span><b>bud</b>get list [period]</span><span class="mut">view period</span><span class="n mut">g b</span></div>
-      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span><b>bud</b>get new &lt;category&gt; &lt;limit&gt;</span><span class="mut">create</span><span class="n mut">b n</span></div>
-      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span><b>bud</b>get deactivate &lt;category&gt;</span><span class="mut">stop tracking</span><span class="n mut">b x</span></div>
-      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span class="mut">report <b style="color:#201e1d">bud</b>get variance</span><span class="mut">report</span><span class="n mut">g r v</span></div>
-      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span class="mut">category set <b style="color:#201e1d">bud</b>get…</span><span class="mut">edit</span><span class="n mut">c b</span></div>
-      <div class="row" style="grid-template-columns:1fr 96px 78px;padding:1px 9px"><span class="mut">sync <b style="color:#201e1d">bud</b>gets only</span><span class="mut">sync</span><span class="n mut">—</span></div>
-    </div>
-    <div style="padding:3px 9px;border-top:1px solid #d7d3d3">
-      <div class="row" style="grid-template-columns:1fr auto"><span class="mut">arg 1 <span class="neg">&lt;category&gt;</span> — dining · limit 300.00 · actual 412.00</span><span class="neg">over by 112.00</span></div>
-    </div>
-    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
-  </div>
-  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">:</span>command</span><span class="mut"><span class="k" style="background:#9b9797">/</span>search</span><span class="mut"><span class="k" style="background:#9b9797">a</span>add txn</span><span class="mut"><span class="k" style="background:#9b9797">?</span>help</span><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span></div>
-</div>
-</div>
-</div>
-
-
-</div>
-<p class="dv-next">Try next: "show the argument-error state" · "history mode on ^r"</p>
+<div class="dv-thd"><a class="dv-tid" href="../08-command-palette/Ledger%20TUI%20Command%20Palette.dc.html#TUI-005">TUI-005</a><span class="dv-tname">Command palette</span></div>
+<p class="dv-sub">Moved to its own deck, <a href="../08-command-palette/Ledger%20TUI%20Command%20Palette.dc.html">Command Palette</a>, with a card per domain (TUI-067–081).</p>
 </section>
 
 </x-dc>

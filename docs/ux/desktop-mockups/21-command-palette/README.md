@@ -1,0 +1,25 @@
+# Desktop command palette
+
+`Command Palette.dc.html` draws the Desktop's command palette: DESKTOP-004, moved here from the Shell deck, and one card per domain (DESKTOP-190–204).
+
+| ID | Domain | Drawn as |
+| --- | --- | --- |
+| DESKTOP-205 | — | the empty state: just opened, nothing typed, every command at rest under its group header |
+| DESKTOP-004 | Budgets | the original design card: `:bud` with the argument preview |
+| DESKTOP-190 | Ledger | at rest, no Ledger open: `open`, `new`, `close`, `quit`, `exit` |
+| DESKTOP-191 | Navigation | at rest: the `g` jumps and the Shell's own keys |
+| DESKTOP-192 | Settings | `:settings`, the pages (the `theme` and `appearance` rows share the group but not the noun) |
+| DESKTOP-193 | Accounts | `:accounts`, with the argument row |
+| DESKTOP-194 | Institutions | `:institutions` |
+| DESKTOP-195 | Units | `:units` |
+| DESKTOP-196 | Categories | `:categories` |
+| DESKTOP-197 | Tags | `:tags` |
+| DESKTOP-198 | Payees | `:payees` |
+| DESKTOP-199 | Transactions | `:transactions`, with `import` |
+| DESKTOP-200 | Bills | `:bills` |
+| DESKTOP-201 | Budgets | `:budgets` |
+| DESKTOP-202 | Documents | `:documents`, with the Document types |
+| DESKTOP-203 | Inventory | `:inventory` |
+| DESKTOP-204 | Toasts | at rest, no Ledger open: `dismiss`, `toasts`, `messages` |
+
+Each domain card is the palette's rows as they stand: `COMMANDS` in `crates/bins/bin-desktop/src/navigation/command.rs` for the rows no keymap has, and every `Listed` binding in `lib-shell`'s global keymap and each `lib-<domain>/src/keymap.rs`, with its default key and its description Message. A module's rows are listed only while its page is hosted, so with a Ledger open. A filtered list has no headers, so a typed noun shows its own rows first and any other match dimmed below; a group with no shared noun is drawn at rest, scrolled to its header. When a keymap lists a new binding, add its row to the card for its domain.

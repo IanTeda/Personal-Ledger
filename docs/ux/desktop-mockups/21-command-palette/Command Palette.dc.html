@@ -1,0 +1,1082 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="../support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics><meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="../styles.css">
+<script src="../_ds_bundle.js"></script>
+<style>
+body{margin:0;background:#e2e0df;font-family:"Archivo",system-ui,sans-serif}
+.dv-turn{padding:40px 44px 32px;border-bottom:2px solid rgba(32,30,29,.35);scroll-margin-top:16px}
+.dv-thd{display:flex;align-items:baseline;gap:10px;margin:0 0 20px}
+.dv-tid{font:800 10px "Archivo",ui-monospace,monospace;padding:3px 7px;background:#201e1d;color:#f3f2f2;text-decoration:none;letter-spacing:.06em}
+.dv-tname{font:800 13px/1.2 "Archivo",sans-serif;color:#201e1d;letter-spacing:.02em}
+.dv-opts{display:flex;flex-wrap:wrap;gap:36px;align-items:flex-start}
+.dv-opt{flex:none;display:flex;flex-direction:column;gap:9px;scroll-margin-top:16px}
+.dv-oid{font:800 10.5px "Archivo",ui-monospace,monospace;padding:3px 7px;background:rgba(32,30,29,.12);color:#201e1d;text-decoration:none;letter-spacing:.06em}
+.dv-olabel{display:block;font:400 11.5px/1.3 "Archivo",sans-serif;color:#605d5d;max-width:1280px;text-wrap:pretty}
+.dv-olabel .dv-oid{display:inline-block;margin-right:8px}
+.dv-card{background:#f3f2f2;box-shadow:0 14px 40px rgba(32,30,29,.30);overflow:hidden}
+.dv-opt:target .dv-oid{background:#ec3013;color:#f3f2f2}
+.dv-next{margin:22px 0 0;font:400 12px/1.6 "Archivo",sans-serif;color:#605d5d}
+a{color:#ec3013}
+a:hover{color:#ae1800}
+</style></helmet>
+
+<section class="dv-turn" id="t0">
+<div class="dv-thd"><a class="dv-tid" href="#t0">DESKTOP-205</a><span class="dv-tname">Command palette — empty state</span></div>
+<p class="dv-sub">Where every palette session starts: <code>:</code> pressed, nothing typed yet.</p>
+<div class="dv-opts">
+<div class="dv-opt" id="DESKTOP-205">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-205">DESKTOP-205</a><b>Just opened.</b> <code>:</code> over the dimmed shell, nothing typed: every Listed command at rest, a header per group in <code>CommandGroup</code> order (each noun's jump under its own group), the first command selected. Typing filters the list and drops the headers.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">:</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">131 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">DASHBOARD</div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:dashboard</span><span style="width:380px;color:#d7d3d3">net worth and budget health</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">g d</span></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">ACCOUNTS</div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:accounts</span><span style="width:380px;color:#605d5d">open Settings, Accounts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:accounts new</span><span style="width:380px;color:#605d5d">add an account: accounts new &lt;account name&gt;</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:accounts edit</span><span style="width:380px;color:#605d5d">edit an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:accounts delete</span><span style="width:380px;color:#605d5d">delete an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">BILLS</div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:bills</span><span style="width:380px;color:#605d5d">recurring and upcoming bills</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g w</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:bills new</span><span style="width:380px;color:#605d5d">add a Bill Plan</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:bills edit</span><span style="width:380px;color:#605d5d">edit the selected Bill Plan</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:bills next-tab</span><span style="width:380px;color:#605d5d">switch between the Schedule and the Planner</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">tab</span></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">BUDGETS</div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:budgets</span><span style="width:380px;color:#605d5d">category limits and actuals</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g b</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:budgets switch</span><span style="width:380px;color:#605d5d">switch to another budget</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">B</span></div>
+    <div style="padding:6px 16px;color:#9b9797;font-size:12px">… more below</div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="dv-turn" id="t1">
+<div class="dv-thd"><a class="dv-tid" href="#t1">DESKTOP-004</a><span class="dv-tname">Command palette</span></div>
+<p class="dv-sub">The keyboard half of the hybrid, moved here from the Shell deck: <code>:</code> floats the palette over the dimmed shell, one registry driving results, bindings and the argument preview.</p>
+<div class="dv-opts">
+<div class="dv-opt" id="DESKTOP-004" data-local-id="1d">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-004">DESKTOP-004</a>The keyboard half of the hybrid: <code>:</code> floats the palette over the dimmed shell, one registry driving results, bindings and the argument preview. Nothing is hidden behind it — context is the point.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 10px 0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#201e1d" stroke-width="1.5"><rect x="1.5" y="2.5" width="13" height="11"></rect><line x1="6" y1="2.5" x2="6" y2="13.5"></line></svg>
+    </div>
+    <div style="display:flex;align-items:center;gap:4px;flex:none"><div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center" title="back"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#201e1d" stroke-width="1.5"><polyline points="10,3 5,8 10,13"></polyline></svg></div><div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center" title="forward"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#c4c0c0" stroke-width="1.5"><polyline points="6,3 11,8 6,13"></polyline></svg></div></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span><div style="display:flex;align-items:center;flex:none;align-self:center;margin-left:4px"><div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center" title="undo"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#201e1d" stroke-width="1.5"><polyline points="6,10 2.5,6.5 6,3"></polyline><path d="M2.5 6.5h7a3.5 3.5 0 0 1 0 7H7"></path></svg></div><div style="width:16px;height:28px;display:flex;align-items:center;justify-content:center;" title="recent actions"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#201e1d" stroke-width="1.4"><polyline points="2,3.5 5,6.5 8,3.5"></polyline></svg></div></div>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:178px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding:10px 0">
+      <div style="padding:7px 14px">Dashboard</div>
+      <div style="padding:7px 14px">Transactions</div>
+      <div style="padding:7px 14px">Budgets</div>
+      <div style="padding:7px 14px">Reports</div>
+    </div>
+    <div style="width:250px;flex:none;border-right:2px solid rgba(32,30,29,.38);padding:12px">
+      <div style="height:30px;border:1px solid rgba(32,30,29,.30);background:#eae9e9;margin-bottom:12px"></div>
+      <div style="display:flex;justify-content:space-between;padding:7px 0"><span>ANZ Everyday</span><span>4,182.55</span></div>
+      <div style="display:flex;justify-content:space-between;padding:7px 0"><span>ANZ Offset</span><span>61,204.10</span></div>
+      <div style="display:flex;justify-content:space-between;padding:7px 0"><span>Amex Platinum</span><span>−2,318.44</span></div>
+      <div style="display:flex;justify-content:space-between;padding:7px 0"><span>Home Loan</span><span>−381,311.34</span></div>
+      <div style="display:flex;justify-content:space-between;padding:7px 0"><span>Vanguard VAS</span><span>1,240 u</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">ANZ Everyday</h4>
+      <div style="display:flex;padding:8px 0;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;border-bottom:1px solid #d7d3d3"><span style="width:84px">DATE</span><span style="flex:1">PAYEE</span><span style="width:120px">CATEGORY</span><span style="width:104px;text-align:right">AMOUNT</span></div>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: bud</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:96px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:bud</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">7 of 62</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2">
+      <span style="flex:1;font-weight:800">:<span style="color:#ff9783">bud</span>get edit</span>
+      <span style="width:200px;color:#d7d3d3">set limit or period</span>
+      <span style="width:64px;text-align:right;color:#bab6b6;font-size:11.5px">b e</span>
+    </div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1">:<span style="color:#ec3013;font-weight:800">bud</span>get list</span><span style="width:200px;color:#605d5d">budgets vs actual</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">g b</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1">:<span style="color:#ec3013;font-weight:800">bud</span>get new</span><span style="width:200px;color:#605d5d">cap one category</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1">:<span style="color:#ec3013;font-weight:800">bud</span>get period</span><span style="width:200px;color:#605d5d">weekly · monthly · quarterly</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1">:report variance</span><span style="width:200px;color:#605d5d">actual vs <span style="color:#ec3013;font-weight:800">bud</span>get</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1">:category set <span style="color:#ec3013;font-weight:800">bud</span>get…</span><span style="width:200px;color:#605d5d">from the category row</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1">:<span style="color:#ec3013;font-weight:800">bud</span>get deactivate</span><span style="width:200px;color:#605d5d">stop tracking a cap</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="display:flex;align-items:center;padding:9px 16px;font-size:12px">
+      <span style="color:#9b9797;margin-right:8px">arg 1 &lt;category&gt;</span>
+      <span style="font-weight:800">dining</span>
+      <span style="color:#605d5d;margin-left:8px">· limit 300.00 · actual 412.00</span>
+      <div style="flex:1"></div>
+      <span style="color:#ae1800;font-weight:800;font-variant-numeric:tabular-nums">over by 112.00</span>
+    </div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="dv-turn" id="t2">
+<div class="dv-thd"><a class="dv-tid" href="#t2">DESKTOP-190–204</a><span class="dv-tname">Command palette — one card per domain</span></div>
+<p class="dv-sub">Every Listed command, one card per domain: <code>bin-desktop/src/navigation/command.rs</code>' <code>COMMANDS</code> for the rows no keymap has, <code>lib-shell</code>'s global keymap and each module's keymap for the rest, each with its live key. Typing the noun filters to its rows (a filtered list has no headers, and a row from another group that also matches sits dimmed below); Ledger, Navigation and Toasts share no noun, so they are drawn at rest, scrolled to their header. Ledger and Toasts run without a Ledger; a module's rows are listed only while its page is hosted.</p>
+<div class="dv-opts">
+
+<div class="dv-opt" id="DESKTOP-190">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-190">DESKTOP-190</a><b>Ledger</b> — at rest, scrolled to the Ledger header; <code>:open</code> selected. Runs with no Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;opacity:.30">
+    <div style="font-weight:800;font-size:16px">No Ledger open</div>
+    <div style="color:#605d5d">:open a ledger file · :new start a new ledger</div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: </span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>No Ledger open</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">131 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">LEDGER</div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:open</span><span style="width:380px;color:#d7d3d3">open a ledger file</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:new</span><span style="width:380px;color:#605d5d">start a new ledger</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:close</span><span style="width:380px;color:#605d5d">close the open ledger</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:quit</span><span style="width:380px;color:#605d5d">quit the app</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:exit</span><span style="width:380px;color:#605d5d">quit the app</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-191">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-191">DESKTOP-191</a><b>Navigation</b> — at rest, scrolled to the Navigation header; <code>:dashboard</code> selected.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: </span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">131 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">NAVIGATION</div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:dashboard</span><span style="width:380px;color:#d7d3d3">net worth and budget health</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">g d</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:transactions</span><span style="width:380px;color:#605d5d">the transaction ledger</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g l</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:documents</span><span style="width:380px;color:#605d5d">receipts, statements and what they prove</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g f</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:notifications</span><span style="width:380px;color:#605d5d">durable notifications (not built yet)</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g a</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:cash</span><span style="width:380px;color:#605d5d">cash and bank balances (not built yet)</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g c</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:inventory</span><span style="width:380px;color:#605d5d">what you own (not built yet)</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g o</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:loans</span><span style="width:380px;color:#605d5d">what you owe on loans (not built yet)</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:credit-cards</span><span style="width:380px;color:#605d5d">card balances (not built yet)</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g k</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:investments</span><span style="width:380px;color:#605d5d">holdings and returns (not built yet)</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g i</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:bills</span><span style="width:380px;color:#605d5d">recurring and upcoming bills</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g w</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:budgets</span><span style="width:380px;color:#605d5d">category limits and actuals</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g b</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:reports</span><span style="width:380px;color:#605d5d">net worth and variance reports</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g r</span></div>
+    <div style="padding:6px 16px;color:#9b9797;font-size:12px">… 9 more below</div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-192">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-192">DESKTOP-192</a><b>:settings</b> — the Settings commands first, other matches dimmed; <code>:settings general</code> selected.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: settings</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:settings</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">24 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">settings</span> general</span><span style="width:380px;color:#d7d3d3">open a Settings page</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">settings</span> ledger</span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">settings</span> display</span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">settings</span> units</span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">settings</span> institutions</span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">settings</span> accounts</span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">settings</span> categories</span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">settings</span> tags</span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">settings</span> payees</span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">settings</span> documents</span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">settings</span> inventory</span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">settings</span> sync-server</span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="padding:6px 16px;color:#9b9797;font-size:12px">… 12 more below</div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-193">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-193">DESKTOP-193</a><b>:accounts</b> — the Accounts commands first, other matches dimmed; <code>:accounts</code> selected. A module's rows are listed only while its page is hosted, so with a Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: accounts</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:accounts</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">5 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">accounts</span></span><span style="width:380px;color:#d7d3d3">open Settings, Accounts</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> new</span><span style="width:380px;color:#605d5d">add an account: accounts new &lt;account name&gt;</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> edit</span><span style="width:380px;color:#605d5d">edit an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> delete</span><span style="width:380px;color:#605d5d">delete an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#9b9797">:settings <span style="color:#ec3013;font-weight:800">accounts</span></span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-194">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-194">DESKTOP-194</a><b>:institutions</b> — the Institutions commands first, other matches dimmed; <code>:institutions</code> selected. A module's rows are listed only while its page is hosted, so with a Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: institutions</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:institutions</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">5 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">institutions</span></span><span style="width:380px;color:#d7d3d3">open Settings, Institutions</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">institutions</span> new</span><span style="width:380px;color:#605d5d">add an Institution</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">institutions</span> edit</span><span style="width:380px;color:#605d5d">edit the selected Institution</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">institutions</span> delete</span><span style="width:380px;color:#605d5d">delete the selected Institution</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#9b9797">:settings <span style="color:#ec3013;font-weight:800">institutions</span></span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-195">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-195">DESKTOP-195</a><b>:units</b> — the Units commands first, other matches dimmed; <code>:units</code> selected. A module's rows are listed only while its page is hosted, so with a Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: units</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:units</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">12 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">units</span></span><span style="width:380px;color:#d7d3d3">open Settings, Units</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">units</span> new</span><span style="width:380px;color:#605d5d">add a Unit</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">units</span> edit</span><span style="width:380px;color:#605d5d">edit the selected Unit</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">units</span> delete</span><span style="width:380px;color:#605d5d">delete the selected Unit</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">units</span> reactivate</span><span style="width:380px;color:#605d5d">reactivate the selected Unit</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">r</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">units</span> test-source</span><span style="width:380px;color:#605d5d">test the selected price source</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">t</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">units</span> next-table</span><span style="width:380px;color:#605d5d">move between the Units and the price sources</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">tab</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">units</span> set-base</span><span style="width:380px;color:#605d5d">choose the base Unit</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">B</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">units</span> set-price</span><span style="width:380px;color:#605d5d">set a price for the selected Unit</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">p</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">units</span> fetch</span><span style="width:380px;color:#605d5d">fetch the selected Unit's or Price Source's prices now</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">f</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">units</span> fetch-all</span><span style="width:380px;color:#605d5d">fetch every Unit's price now</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#9b9797">:settings <span style="color:#ec3013;font-weight:800">units</span></span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-196">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-196">DESKTOP-196</a><b>:categories</b> — the Categories commands first, other matches dimmed; <code>:categories</code> selected. A module's rows are listed only while its page is hosted, so with a Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: categories</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:categories</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">6 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">categories</span></span><span style="width:380px;color:#d7d3d3">open Settings, Categories</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">categories</span> new</span><span style="width:380px;color:#605d5d">add a Category</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">categories</span> new-child</span><span style="width:380px;color:#605d5d">add a Category under the selected one</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">N</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">categories</span> edit</span><span style="width:380px;color:#605d5d">edit the selected Category</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">categories</span> delete</span><span style="width:380px;color:#605d5d">delete the selected Category</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#9b9797">:settings <span style="color:#ec3013;font-weight:800">categories</span></span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-197">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-197">DESKTOP-197</a><b>:tags</b> — the Tags commands first, other matches dimmed; <code>:tags</code> selected. A module's rows are listed only while its page is hosted, so with a Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: tags</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:tags</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">6 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">tags</span></span><span style="width:380px;color:#d7d3d3">open Settings, Tags</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">tags</span> new</span><span style="width:380px;color:#605d5d">add a Tag</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">tags</span> edit</span><span style="width:380px;color:#605d5d">edit the selected Tag</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">tags</span> remove</span><span style="width:380px;color:#605d5d">remove the selected Tag</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">x</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">tags</span> merge</span><span style="width:380px;color:#605d5d">fold one Tag into another, retagging its Transactions</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">m</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#9b9797">:settings <span style="color:#ec3013;font-weight:800">tags</span></span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-198">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-198">DESKTOP-198</a><b>:payees</b> — the Payees commands first, other matches dimmed; <code>:payees</code> selected. A module's rows are listed only while its page is hosted, so with a Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: payees</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:payees</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">5 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">payees</span></span><span style="width:380px;color:#d7d3d3">open Settings, Payees</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">payees</span> new</span><span style="width:380px;color:#605d5d">add a Payee</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">payees</span> edit</span><span style="width:380px;color:#605d5d">edit the selected Payee</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">payees</span> delete</span><span style="width:380px;color:#605d5d">delete the selected Payee</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#9b9797">:settings <span style="color:#ec3013;font-weight:800">payees</span></span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-199">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-199">DESKTOP-199</a><b>:transactions</b> — the Transactions commands first; <code>:transactions</code> selected. A module's rows are listed only while its page is hosted, so with a Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: transactions</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:transactions</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">5 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">transactions</span></span><span style="width:380px;color:#d7d3d3">the transaction ledger</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">g l</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">transactions</span> new</span><span style="width:380px;color:#605d5d">add a Transaction</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">transactions</span> edit</span><span style="width:380px;color:#605d5d">edit the selected Transaction</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">transactions</span> filter</span><span style="width:380px;color:#605d5d">filter the Transactions</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">f</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:import</span><span style="width:380px;color:#605d5d">import a bank statement (sample statement for now)</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-200">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-200">DESKTOP-200</a><b>:bills</b> — the Bills commands first; <code>:bills</code> selected. A module's rows are listed only while its page is hosted, so with a Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: bills</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:bills</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">4 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">bills</span></span><span style="width:380px;color:#d7d3d3">recurring and upcoming bills</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">g w</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">bills</span> new</span><span style="width:380px;color:#605d5d">add a Bill Plan</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">bills</span> edit</span><span style="width:380px;color:#605d5d">edit the selected Bill Plan</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">bills</span> next-tab</span><span style="width:380px;color:#605d5d">switch between the Schedule and the Planner</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">tab</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-201">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-201">DESKTOP-201</a><b>:budgets</b> — the Budgets commands first; <code>:budgets</code> selected. A module's rows are listed only while its page is hosted, so with a Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: budgets</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:budgets</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">18 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">budgets</span></span><span style="width:380px;color:#d7d3d3">category limits and actuals</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">g b</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">budgets</span> switch</span><span style="width:380px;color:#605d5d">switch to another budget</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">B</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">budgets</span> new</span><span style="width:380px;color:#605d5d">create a budget</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">budgets</span> edit</span><span style="width:380px;color:#605d5d">rename this budget or change its accounts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">budgets</span> manage</span><span style="width:380px;color:#605d5d">every budget, with duplicate, default and archive</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">budgets</span> duplicate</span><span style="width:380px;color:#605d5d">copy this budget with its amounts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">budgets</span> set-default</span><span style="width:380px;color:#605d5d">make this the budget the dashboard reads</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">budgets</span> archive</span><span style="width:380px;color:#605d5d">archive this budget, keeping its history</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">budgets</span> restore</span><span style="width:380px;color:#605d5d">restore this archived budget</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">budgets</span> next-tab</span><span style="width:380px;color:#605d5d">show the next tab</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">tab</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">budgets</span> progress</span><span style="width:380px;color:#605d5d">show the Progress tab</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">1</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">budgets</span> plan</span><span style="width:380px;color:#605d5d">show the Plan tab</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">2</span></div>
+    <div style="padding:6px 16px;color:#9b9797;font-size:12px">… 6 more below</div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-202">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-202">DESKTOP-202</a><b>:documents</b> — the Documents commands first, other matches dimmed; <code>:documents</code> selected. A module's rows are listed only while its page is hosted, so with a Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: documents</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:documents</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">11 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">documents</span></span><span style="width:380px;color:#d7d3d3">receipts, statements and what they prove</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">g f</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">documents</span> inbox</span><span style="width:380px;color:#605d5d">file the Documents waiting in the Inbox</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">documents</span> library</span><span style="width:380px;color:#605d5d">browse the filed Documents</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">documents</span> add</span><span style="width:380px;color:#605d5d">add a Document you already know the meaning of</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">a</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">documents</span> import</span><span style="width:380px;color:#605d5d">import files into the Inbox</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">I</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">documents</span> delete</span><span style="width:380px;color:#605d5d">delete the selected Document, keeping its file</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">documents</span> accept-all</span><span style="width:380px;color:#605d5d">accept every strong Inbox match</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">Y</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:document-types new</span><span style="width:380px;color:#605d5d">add a Document type</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:document-types edit</span><span style="width:380px;color:#605d5d">edit the selected Document type</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:document-types remove</span><span style="width:380px;color:#605d5d">remove the selected Document type</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">x</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#9b9797">:settings <span style="color:#ec3013;font-weight:800">documents</span></span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-203">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-203">DESKTOP-203</a><b>:inventory</b> — the Inventory commands first, other matches dimmed; <code>:inventory</code> selected. A module's rows are listed only while its page is hosted, so with a Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: inventory</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:inventory</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">6 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">inventory</span></span><span style="width:380px;color:#d7d3d3">what you own (not built yet)</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">g o</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">inventory</span> new</span><span style="width:380px;color:#605d5d">add a Location</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">inventory</span> edit</span><span style="width:380px;color:#605d5d">edit the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">inventory</span> remove</span><span style="width:380px;color:#605d5d">remove the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">x</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">inventory</span> add-area</span><span style="width:380px;color:#605d5d">add an Area to the selected Location</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">a</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#9b9797">:settings <span style="color:#ec3013;font-weight:800">inventory</span></span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-204">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-204">DESKTOP-204</a><b>Toasts</b> — at rest, scrolled to the Toasts header; <code>:dismiss</code> selected. Runs with no Ledger open.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;opacity:.30">
+    <div style="font-weight:800;font-size:16px">No Ledger open</div>
+    <div style="color:#605d5d">:open a ledger file · :new start a new ledger</div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span style="color:#201e1d;font-weight:800">: </span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>No Ledger open</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span style="font-size:15px;font-weight:800;letter-spacing:-.01em">:</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">131 of 131</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">TOASTS</div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span style="flex:1;font-weight:800">:dismiss</span><span style="width:380px;color:#d7d3d3">dismiss the newest Toast</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:dismiss all</span><span style="width:380px;color:#605d5d">dismiss every Toast</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">ctrl+l</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:toasts</span><span style="width:380px;color:#605d5d">show this session's Toasts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:messages</span><span style="width:380px;color:#605d5d">show this session's Toasts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:toasts on</span><span style="width:380px;color:#605d5d">show Toasts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:toasts off</span><span style="width:380px;color:#605d5d">send Toasts to the status line (Errors still show)</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span style="flex:1;color:#201e1d">:toasts test</span><span style="width:380px;color:#605d5d">raise one Toast of each kind, a second apart</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+  </div>
+</div>
+</div>
+
+</div>
+<p class="dv-next">Try next: "a refused command with no Ledger open" · "the argument row while typing accounts delete Home Loan"</p>
+</section>
+
+</x-dc>
+</body>
+</html>

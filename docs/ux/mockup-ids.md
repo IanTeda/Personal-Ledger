@@ -8,7 +8,7 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | TUI-002 | 1b | `tui-mockups/01-shell/Ledger TUI Shell.dc.html` |
 | TUI-003 | 2a | `tui-mockups/01-shell/Ledger TUI Shell.dc.html` |
 | TUI-004 | 2b | `tui-mockups/01-shell/Ledger TUI Shell.dc.html` |
-| TUI-005 | 3a | `tui-mockups/01-shell/Ledger TUI Shell.dc.html` |
+| TUI-005 | 3a | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
 | TUI-006 | 7a | `tui-mockups/02-accounts/Ledger TUI Accounts.dc.html` |
 | TUI-007 | 7b | `tui-mockups/02-accounts/Ledger TUI Accounts.dc.html` |
 | TUI-008 | 7c | `tui-mockups/02-accounts/Ledger TUI Accounts.dc.html` |
@@ -70,10 +70,26 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | TUI-064 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
 | TUI-065 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
 | TUI-066 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
+| TUI-067 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-068 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-069 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-070 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-071 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-072 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-073 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-074 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-075 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-076 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-077 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-078 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-079 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-080 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-081 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
+| TUI-082 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
 | DESKTOP-001 | 1a | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-002 | 1b | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-003 | 1c | `desktop-mockups/01-shell/Shell.dc.html` |
-| DESKTOP-004 | 1d | `desktop-mockups/01-shell/Shell.dc.html` |
+| DESKTOP-004 | 1d | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
 | DESKTOP-005 | 1e | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-006 | 1f | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-007 | 2a | `desktop-mockups/02-dashboard/Dashboard.dc.html` |
@@ -252,3 +268,19 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | DESKTOP-187 | — | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-188 | — | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-189 | — | `desktop-mockups/16-settings/Settings.dc.html` |
+| DESKTOP-190 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-191 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-192 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-193 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-194 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-195 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-196 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-197 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-198 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-199 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-200 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-201 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-202 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-203 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-204 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
+| DESKTOP-205 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
