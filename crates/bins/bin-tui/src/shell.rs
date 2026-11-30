@@ -954,6 +954,7 @@ impl Shell {
             CommandId::LedgerNew => Some(Action::NewLedger(path())),
             CommandId::Help => Some(Action::OpenHelp),
             CommandId::LedgerClose => Some(Action::CloseLedger),
+            CommandId::Quit | CommandId::QuitAlias => Some(Action::GracefulQuit),
             CommandId::Dismiss => Some(Action::DismissNewestToast),
             CommandId::DismissAll => Some(Action::DismissAllToasts),
             CommandId::ToastsOn => Some(Action::SetToasts(true)),
@@ -3080,6 +3081,7 @@ fn runs_without_ledger(id: CommandId) -> bool {
             | CommandId::Settings
             | CommandId::Help
             | CommandId::Quit
+            | CommandId::QuitAlias
             | CommandId::Dismiss
             | CommandId::DismissAll
             | CommandId::ToastsOn
@@ -3477,10 +3479,20 @@ mod tests {
             shell.command_action(CommandId::CategoryEdit, "category edit <cat>"),
             Some(Action::CommandPopupSetNotYetBuilt("category edit <cat>"))
         );
-        assert_eq!(
-            shell.command_action(CommandId::Quit, "quit"),
-            Some(Action::CommandPopupSetNotYetBuilt("quit"))
-        );
+    }
+
+    #[test]
+    fn quit_and_exit_both_quit_with_or_without_a_ledger() {
+        for shell in [opened(), Shell::new()] {
+            assert_eq!(
+                shell.command_action(CommandId::Quit, "quit"),
+                Some(Action::GracefulQuit)
+            );
+            assert_eq!(
+                shell.command_action(CommandId::QuitAlias, "exit"),
+                Some(Action::GracefulQuit)
+            );
+        }
     }
 
     /// Every row of a drawn frame as one string, for asserting on what the chrome actually shows.
@@ -4916,32 +4928,20 @@ mod tests {
     }
 
     #[test]
-    fn selecting_the_quit_command_and_pressing_enter_shows_a_not_yet_built_message() {
-        // `quit` isn't one of the 6 commands with real content behind them — Enter on it
-        // shows the "not yet built" message rather than quitting; the app still quits via the
-        // global `Q`/`q` keys or `Ctrl+C`, just not through the command popup.
+    fn selecting_the_quit_command_and_pressing_enter_quits() {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
-        for c in "quit".chars() {
-            let action = shell
-                .map_event(Event::Key(KeyEvent::new(
-                    KeyCode::Char(c),
-                    KeyModifiers::NONE,
-                )))
-                .expect("typing a filter character always maps to an action");
-            shell.update(action);
-        }
+        type_into_popup(&mut shell, "quit");
 
         let action = shell
             .map_event(Event::Key(KeyEvent::new(
                 KeyCode::Enter,
                 KeyModifiers::NONE,
             )))
-            .expect("enter on `quit` still maps to an action");
+            .expect("enter on `quit` maps to an action");
         shell.update(action);
 
-        assert!(!shell.should_quit);
-        assert!(shell.command_popup.is_some(), "popup should stay open");
+        assert!(shell.should_quit);
     }
 
     /// Types every character of `text` into an open command popup via the real `map_event`/
@@ -6377,7 +6377,7 @@ mod tests {
     fn typing_after_a_not_yet_built_message_clears_it() {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
-        for c in "quit".chars() {
+        for c in "category edit".chars() {
             let action = shell
                 .map_event(Event::Key(KeyEvent::new(
                     KeyCode::Char(c),
@@ -6425,7 +6425,7 @@ mod tests {
     fn tab_clears_a_showing_not_yet_built_message() {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
-        for c in "quit".chars() {
+        for c in "category edit".chars() {
             let action = shell
                 .map_event(Event::Key(KeyEvent::new(
                     KeyCode::Char(c),

@@ -56,9 +56,9 @@ Quit is deliberately **not** a single keybinding in either client's grammar. `bi
 
 - `Ctrl+C` — a hard-quit safety net, recognised before any view sees the key, with no graceful variant (`is_hard_quit` in `crates/bins/bin-tui/src/shell.rs`).
 - `Q` / `q` — graceful quit, routed through its own `Action::GracefulQuit` so a future confirm-before-quit check has one place to slot in (`is_quit`/`is_graceful_quit`, same file).
-- `:quit` — the named path, already real in the command popup's registry (`crates/bins/bin-tui/src/popup/command/commands/quit.rs`).
+- `:quit` and its alias `:exit` — the named path, in the command popup's registry (`crates/bins/bin-tui/src/popup/command/commands/quit.rs`), running the same `Action::GracefulQuit` as `q`, with or without a Ledger open.
 
-`bin-desktop` doesn't have an equivalent hard-quit safety net today (no analogue to `Ctrl+C`) — quitting a GUI app conventionally happens via window chrome, not a keyboard panic-key. Its own path is a close-button affordance, filling in the "3 window controls" slot its original design handoff specified but never built ([Add a close-button window control to bin-desktop's TopBar](https://github.com/IanTeda/Personal-Ledger/issues/162)).
+`bin-desktop` doesn't have an equivalent hard-quit safety net today (no analogue to `Ctrl+C`) — quitting a GUI app conventionally happens via window chrome, not a keyboard panic-key. Its paths are `:quit` and its alias `:exit` in the command palette, with or without a Ledger open, and a close-button affordance, filling in the "3 window controls" slot its original design handoff specified but never built ([Add a close-button window control to bin-desktop's TopBar](https://github.com/IanTeda/Personal-Ledger/issues/162)).
 
 See [#158](https://github.com/IanTeda/Personal-Ledger/issues/158)'s own resolution for the full reasoning: `quit` was deliberately kept out of `KeyBindingConfig`'s remappable set rather than forced into a `super_key`-composition rule that only one command would ever use.
 

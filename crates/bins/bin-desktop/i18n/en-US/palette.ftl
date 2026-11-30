@@ -15,6 +15,7 @@ desktop-command-categories-description = open Settings, Categories
 desktop-command-open-description = open a ledger file
 desktop-command-new-description = start a new ledger
 desktop-command-close-description = close the open ledger
+desktop-command-quit-description = quit the app
 desktop-command-payees-description = open Settings, Payees
 desktop-command-import-description = import a bank statement (sample statement for now)
 desktop-command-settings-page-description = open a Settings page

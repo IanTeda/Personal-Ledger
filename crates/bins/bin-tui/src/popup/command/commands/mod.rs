@@ -119,6 +119,7 @@ pub enum CommandId {
     PayeeDelete,
     // quit
     Quit,
+    QuitAlias,
     // reports
     ReportList,
     ReportAccountBalance,

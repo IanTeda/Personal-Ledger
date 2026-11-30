@@ -69,6 +69,8 @@ pub enum CommandEffect {
     SetToasts(bool),
     /// `:toasts test`: raises the Toasts test, the same as Settings › General's **Test**.
     TestToasts,
+    /// `:quit` / `:exit`: quits the app, the same as the TopBar's close button.
+    Quit,
     /// `:import`: opens the stubbed 6e Import "match payees" step on the seeded statement.
     Import,
     /// A Command the Shell's global keymap lists: runs as its key does.
@@ -105,6 +107,7 @@ impl CommandEffect {
             | Self::DismissToast
             | Self::SetToasts(_)
             | Self::TestToasts
+            | Self::Quit
             | Self::Shell(_) => false,
         }
     }
@@ -121,7 +124,11 @@ impl CommandEffect {
             Self::OpenSettingsPage(section) => Some(Destination::Settings(section)),
             Self::Import => Some(ActiveView::Import.destination()),
             Self::Module { page, .. } => Some(page.destination()),
-            Self::Colour(_) | Self::SetToasts(_) | Self::TestToasts | Self::NotYetBuilt => None,
+            Self::Colour(_)
+            | Self::SetToasts(_)
+            | Self::TestToasts
+            | Self::Quit
+            | Self::NotYetBuilt => None,
         };
         PaletteEffect::Client {
             destination,
@@ -250,6 +257,21 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_close_description,
         binding: None,
         effect: CommandEffect::CloseLedger,
+    },
+    Command {
+        name: "quit",
+        group: CommandGroup::Ledger,
+        description: crate::msg::desktop_command_quit_description,
+        binding: None,
+        effect: CommandEffect::Quit,
+    },
+    // `exit` is the alias for a user reaching for a shell's or `:q`'s habit.
+    Command {
+        name: "exit",
+        group: CommandGroup::Ledger,
+        description: crate::msg::desktop_command_quit_description,
+        binding: None,
+        effect: CommandEffect::Quit,
     },
     Command {
         name: "payees",
@@ -904,6 +926,13 @@ mod tests {
     fn toasts_on_and_off_set_the_preference() {
         assert_eq!(effect("toasts on"), Some(CommandEffect::SetToasts(true)));
         assert_eq!(effect("toasts off"), Some(CommandEffect::SetToasts(false)));
+    }
+
+    #[test]
+    fn quit_and_exit_quit_with_or_without_a_ledger() {
+        assert_eq!(effect("quit"), Some(CommandEffect::Quit));
+        assert_eq!(effect("exit"), Some(CommandEffect::Quit));
+        assert!(!CommandEffect::Quit.needs_ledger());
     }
 
     #[test]

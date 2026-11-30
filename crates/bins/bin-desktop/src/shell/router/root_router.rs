@@ -259,6 +259,9 @@ impl ShellRouter for RootRouter<'_, '_> {
                     });
                 });
             }
+            // The same call as the TopBar's close button, so `on_app_quit` saves the last Ledger,
+            // View and Settings page and waits for pending writes as it does there.
+            CommandEffect::Quit => self.cx.quit(),
             CommandEffect::Module { page, command } => {
                 if !self.run_module_command(page, command, &run.argument) {
                     self.notify(Notice::Status(crate::msg::desktop_status_command_refused(

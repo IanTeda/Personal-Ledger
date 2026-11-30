@@ -655,6 +655,24 @@ fn no_module_command_is_listed_with_no_ledger_from_start_up(app: &mut TestAppCon
 }
 
 #[gpui::test]
+fn exit_is_listed_and_closes_the_palette_with_no_ledger_without_a_refusal(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::without_ledger(app);
+    open_palette(&mut ui);
+    type_text(&mut ui, "exit");
+    assert!(
+        palette(&mut ui).expect("open").matches.contains(&"exit"),
+        "exit is listed"
+    );
+
+    ui.press("enter");
+
+    assert_eq!(palette(&mut ui), None);
+    assert!(!ui.refused_without_ledger());
+}
+
+#[gpui::test]
 fn open_replacing_the_open_ledger_rebuilds_the_palette_once(app: &mut TestAppContext) {
     let folder = tempfile::tempdir().expect("a temporary directory");
     let other = folder.path().join("other.pldb");
