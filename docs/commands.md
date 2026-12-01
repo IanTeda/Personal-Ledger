@@ -119,6 +119,15 @@ Commands are named by the rule the review follows: every Command starts with its
 | `:backups edit-git` | `e` | set up or edit Git backup | yes | TUI | **Agreed.** Opens Settings › Backups first; TUI today: `:backup git`; joins the Desktop. `e` here and on Sync server don't clash: each is its own page's key |
 | `:backups remove-api-keys` | `x` | remove every saved API key, after asking | yes | Desktop | **Agreed.** Desktop today: the `x` key only, no Command; joins the TUI as Unavailable, "not yet built" |
 | `:logs clear` | `c` | clear the log list | no | Desktop | **Agreed.** Desktop today: the `c` key only, no Command; joins the TUI as Unavailable, "not yet built" |
+| `:document-types new [name]` | `n` | add a Document Type | yes | Desktop | **Agreed.** Opens Settings › Documents first; joins the TUI as Unavailable, "not yet built"; Desktop today: no Argument, "add a Document type" |
+| `:document-types edit [document-type]` | `e` | edit a Document Type, the selected one by default | yes | Desktop | **Agreed.** `Tab` completes Document Type names; opens Settings › Documents first; joins the TUI as Unavailable, "not yet built"; Desktop today: no Argument |
+| `:document-types remove [document-type]` | `x` | remove a Document Type, the selected one by default | yes | Desktop | **Agreed.** `Tab` completes Document Type names; opens Settings › Documents first; joins the TUI as Unavailable, "not yet built"; Desktop today: no Argument |
+| `:locations new [name]` | `n` | add a Location | yes | Desktop | **Agreed.** Opens Settings › Inventory first; joins the TUI as Unavailable, "not yet built"; Desktop today: `:inventory new` |
+| `:locations edit [location]` | `e` | edit a Location, the selected one by default | yes | Desktop | **Agreed.** `Tab` completes Location names; opens Settings › Inventory first; `e` runs this or `:areas edit` by the selected row; joins the TUI as Unavailable, "not yet built"; Desktop today: `:inventory edit`, "edit the selected row" |
+| `:locations remove [location]` | `x` | remove a Location, the selected one by default | yes | Desktop | **Agreed.** `Tab` completes Location names; opens Settings › Inventory first; `x` runs this or `:areas remove` by the selected row; joins the TUI as Unavailable, "not yet built"; Desktop today: `:inventory remove`, "remove the selected row" |
+| `:areas new [location]` | `a` | add an Area to a Location, the selected one by default | yes | Desktop | **Agreed.** `Tab` completes Location names; opens Settings › Inventory first; joins the TUI as Unavailable, "not yet built"; Desktop today: `:inventory add-area` |
+| `:areas edit` | `e` | edit the selected Area | yes | Desktop | **Agreed.** No Argument: Area names repeat across Locations; joins the TUI as Unavailable, "not yet built"; Desktop today: `:inventory edit` |
+| `:areas remove` | `x` | remove the selected Area | yes | Desktop | **Agreed.** No Argument; joins the TUI as Unavailable, "not yet built"; Desktop today: `:inventory remove` |
 | — | `[` | open the previous Settings page | no | Both | — |
 | — | `]` | open the next Settings page | no | Both | — |
 | — | `p` | pick a Settings page from a list | no | Both | — |
@@ -126,8 +135,14 @@ Commands are named by the rule the review follows: every Command starts with its
 | — | `h` or `left` | go back to the Settings index | no | Both | — |
 | — | `t` | raise one Toast of each kind (on General's Toasts row) | no | Both | the same as `:toasts test` |
 | — | `space` | flip the switch you're on (on Display) | no | Desktop | — |
+| — | `J` | move the selected Document Type down (on Documents) | yes | Desktop | — |
+| — | `K` | move the selected Document Type up (on Documents) | yes | Desktop | — |
+| — | `J` | move the selected Area down (on Inventory) | yes | Desktop | — |
+| — | `K` | move the selected Area up (on Inventory) | yes | Desktop | — |
+| — | `right` | expand the selected Location (on Inventory) | yes | Desktop | — |
+| — | `left` | collapse the selected Location (on Inventory) | yes | Desktop | — |
 
-**Naming rule:** each This ledger page with a domain behind it is also matched as `:<domain> settings`, a Command alias that runs the same Command and isn't listed as its own row. A page's own Commands start with the page's noun (`sync-server`, `backups`, `logs`) and sit in the Settings group. `sync-server` stays singular because a Ledger syncs with one Sync Server. Every Settings page is its own Command rather than an Argument to `:settings`. With no Ledger open, every This ledger page and action is Unavailable, "No Ledger open".
+**Naming rule:** each This ledger page with a domain behind it is also matched as `:<domain> settings`, a Command alias that runs the same Command and isn't listed as its own row. A page's own Commands start with the plural noun of what they manage (`sync-server`, `backups`, `logs`, `document-types`, `locations`, `areas`) and sit in the Settings group. `sync-server` stays singular because a Ledger syncs with one Sync Server. Every Settings page is its own Command rather than an Argument to `:settings`. With no Ledger open, every This ledger page and action is Unavailable, "No Ledger open".
 
 `:set <field> [value]`, which the TUI lists today, is dropped: Settings fields are edited on their pages, and the Colour Theme and Colour Appearance have their own Commands below.
 
@@ -295,89 +310,106 @@ Commands are named by the rule the review follows: every Command starts with its
 
 ## Bills
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:bills` | `g w` | recurring and upcoming bills | yes | Desktop | desktop only |
-| `:bills new` | `n` | add a Bill Plan | yes | Desktop | desktop only |
-| `:bills edit` | `e` | edit the selected Bill Plan | yes | Desktop | desktop only |
-| `:bills pay` | `p` | pay the selected Bill | yes | Desktop | desktop only |
-| `:bills skip` | `s` | skip the selected Bill | yes | Desktop | desktop only |
-| `:bills next-tab` | `tab` | switch between the Schedule and the Planner | yes | Desktop | desktop only |
-| `:bills previous-period` | `[` | show the month before | yes | Desktop | desktop only |
-| `:bills next-period` | `]` | show the month after | yes | Desktop | desktop only |
-| `:bills all` | `0` | show every month, or one again | yes | Desktop | desktop only |
-| `:bills filters` | `f` | move to the next scope select | yes | Desktop | desktop only |
-| `:bills show-paid` | `1` | show or hide Paid Bills | yes | Desktop | desktop only |
-| `:bills show-skipped` | `2` | show or hide Skipped Bills | yes | Desktop | desktop only |
-| `:bills show-overdue` | `3` | show or hide Overdue Bills | yes | Desktop | desktop only |
-| `:bills show-due` | `4` | show or hide Due Bills | yes | Desktop | desktop only |
-| `:bills show-upcoming` | `5` | show or hide Upcoming Bills | yes | Desktop | desktop only |
+| `:bills` | `g w` | your upcoming Bills and Bill Plans | yes | Desktop | **Agreed.** Joins the TUI as Unavailable, "not yet built", with no `g w` there until it is built; Desktop today: "recurring and upcoming bills" |
+| `:bills new [name]` | `n` | add a Bill Plan | yes | Desktop | **Agreed.** A name prefills the form's name; joins the TUI as Unavailable, "not yet built" |
+| `:bills edit [bill-plan]` | `e` | edit a Bill Plan, the selected one by default | yes | Desktop | **Agreed.** `Tab` completes Bill Plan names; joins the TUI as Unavailable, "not yet built"; Desktop today: no Argument, "edit the selected Bill Plan" |
+| `:bills pay` | `p` | pay the selected Bill, recording its Transaction | yes | Desktop | **Agreed.** No Argument: a Bill Schedule entry has no name to complete; joins the TUI as Unavailable, "not yet built"; Desktop today: "pay the selected Bill" |
+| `:bills skip` | `s` | skip the selected Bill, leaving no Transaction | yes | Desktop | **Agreed.** No Argument; joins the TUI as Unavailable, "not yet built"; Desktop today: "skip the selected Bill" |
+| — | `enter` | open the selected Bill or Bill Plan | yes | Desktop | — |
+| — | `tab` | switch between the Schedule and the Planner | yes | Desktop | Desktop today: `:bills next-tab` |
+| — | `[` | show the month before | yes | Desktop | Desktop today: `:bills previous-period` |
+| — | `]` | show the month after | yes | Desktop | Desktop today: `:bills next-period` |
+| — | `0` | show every month, or one again | yes | Desktop | Desktop today: `:bills all` |
+| — | `f` | move to the next scope select | yes | Desktop | Desktop today: `:bills filters` |
+| — | `1` to `5` | show or hide Paid, Skipped, Overdue, Due and Upcoming Bills | yes | Desktop | Desktop today: `:bills show-paid`, `show-skipped`, `show-overdue`, `show-due` and `show-upcoming` |
 
+**Naming rule:** a key that only moves around a screen (its tabs, period, scope and status toggles) is a key row, not a Command. A Bill Plan has a name, so `edit` takes one; a Bill Schedule entry has none, so `pay` and `skip` act on the selected row. The placeholder is `[bill-plan]`, since the glossary keeps "Bill" for the feature, not the entity.
 
 ## Budgets
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:budgets` | `g b` | Desktop: category limits and actuals · TUI: budgets vs actual for the period | yes | Desktop | Argument differs; description differs; TUI today: `:budget list [period]` |
-| `:budgets new` | `n` | Desktop: create a budget · TUI: start tracking a category | yes | Desktop | Argument differs; description differs (the desktop creates a Budget, the TUI a Budget Limit); TUI today: `:budget new <category> <limit>` |
-| `:budgets edit` | — | Desktop: rename this budget or change its accounts · TUI: change the limit or period | yes | Desktop | Argument differs; description differs (a Budget or a Budget Limit); TUI today: `:budget edit <category> [limit]`; TUI key today: `e` |
-| `:budgets delete <category>` | `d` | stop tracking a category | yes | Neither | TUI only; TUI today: `:budget delete <category>` |
-| `:budgets budget-category` | `c` | budget a category | yes | Desktop | desktop only (closest to the TUI's `budget new`) |
-| `:budgets fill` | `f` | fill a month from the one before or the average | yes | Desktop | desktop only |
-| `:budgets switch` | `B` | switch to another budget | yes | Desktop | desktop only |
-| `:budgets manage` | — | every budget, with duplicate, default and archive | yes | Desktop | desktop only |
-| `:budgets duplicate` | — | copy this budget with its amounts | yes | Desktop | desktop only |
-| `:budgets set-default` | — | make this the budget the dashboard reads | yes | Desktop | desktop only |
-| `:budgets archive` | — | archive this budget, keeping its history | yes | Desktop | desktop only |
-| `:budgets restore` | — | restore this archived budget | yes | Desktop | desktop only |
-| `:budgets next-tab` | `tab` | show the next tab | yes | Desktop | desktop only |
-| `:budgets progress` | `1` | show the Progress tab | yes | Desktop | desktop only |
-| `:budgets plan` | `2` | show the Plan tab | yes | Desktop | desktop only |
-| `:budgets history` | `3` | show the History tab | yes | Desktop | desktop only |
-| `:budgets previous-period` | `[` | step the month or range back | yes | Desktop | desktop only |
-| `:budgets next-period` | `]` | step the month or range forward | yes | Desktop | desktop only |
-| `:budgets export` | `x` | export the History table as CSV | yes | Desktop | desktop only |
+| `:budgets` | `g b` | your Budgets: each Category's month against its Category Limit | yes | Desktop | **Agreed.** Unavailable in the TUI, "not yet built": its Budgets screen becomes a not yet built screen, with no `g b` until it is rebuilt; Desktop today: "category limits and actuals"; TUI today: `:budget list [period]`, "budgets vs actual for the period", whose `[period]` goes (the period is stepped with `[` and `]`) |
+| `:budgets new [name]` | `n` | create a Budget | yes | Desktop | **Agreed.** A name prefills the form; joins the TUI as Unavailable, "not yet built"; TUI today: `:budget new <category> <limit>`, which made a Category Limit and becomes `:budgets budget-category` |
+| `:budgets edit` | — | rename this Budget or change its on-budget Accounts | yes | Desktop | **Agreed.** No Argument: acts on the Budget showing; joins the TUI as Unavailable, "not yet built"; TUI today: `:budget edit <category> [limit]`, which becomes `:budgets set-amount` |
+| `:budgets switch [budget]` | `B` | switch to another Budget | yes | Desktop | **Agreed.** `Tab` completes Budget names; without one it opens the Switcher; joins the TUI as Unavailable, "not yet built"; Desktop today: no Argument |
+| `:budgets manage` | — | every Budget, to duplicate, make default or archive | yes | Desktop | **Agreed.** joins the TUI as Unavailable, "not yet built"; Desktop today: "every budget, with duplicate, default and archive" |
+| `:budgets duplicate` | — | copy this Budget with its amounts | yes | Desktop | **Agreed.** No Argument; joins the TUI as Unavailable, "not yet built" |
+| `:budgets set-default` | — | make this the Budget the Dashboard reads | yes | Desktop | **Agreed.** No Argument; joins the TUI as Unavailable, "not yet built" |
+| `:budgets archive` | — | archive this Budget, keeping its history | yes | Desktop | **Agreed.** No Argument; joins the TUI as Unavailable, "not yet built" |
+| `:budgets restore` | — | restore this archived Budget | yes | Desktop | **Agreed.** No Argument; joins the TUI as Unavailable, "not yet built" |
+| `:budgets budget-category [category] [amount]` | `c` | start budgeting a Category | yes | Desktop | **Agreed.** `Tab` completes Expense Category names; any Argument left out is asked for in the form; joins the TUI as Unavailable, "not yet built"; Desktop today: no Arguments, "budget a category"; TUI today: `:budget new <category> <limit>` |
+| `:budgets set-amount [category] [amount]` | `e` | set a Category's Budget Amount for the month, the selected one by default | yes | Desktop | **Agreed.** `Tab` completes Expense Category names; becomes a listed Command on the desktop (today the hidden `e` key on Progress); joins the TUI as Unavailable, "not yet built"; TUI today: `:budget edit <category> [limit]` |
+| `:budgets stop [category]` | `s` | stop budgeting a Category from this month | yes | Desktop | **Agreed.** `Tab` completes budgeted Category names; nothing is deleted (the glossary's Stop); becomes a listed Command on the desktop (today the hidden `s` key on Progress); joins the TUI as Unavailable, "not yet built"; TUI today: `:budget delete <category>`, "stop tracking a category" |
+| `:budgets fill` | `f` | Fill a month from the one before or the 3-month average | yes | Desktop | **Agreed.** On the Plan tab; joins the TUI as Unavailable, "not yet built"; Desktop today: "fill a month from the one before or the average" |
+| `:budgets export` | `x` | export the Budget History as CSV | yes | Desktop | **Agreed.** On the History tab; no path, as `:backups export` takes none; joins the TUI as Unavailable, "not yet built"; Desktop today: "export the History table as CSV" |
+| — | `enter` | open the selected Category | yes | Desktop | — |
+| — | `tab` | show the next tab | yes | Desktop | Desktop today: `:budgets next-tab` |
+| — | `1`, `2`, `3` | show the Progress, Plan or History tab | yes | Desktop | Desktop today: `:budgets progress`, `plan` and `history` |
+| — | `[` | step the month or range back | yes | Desktop | Desktop today: `:budgets previous-period` |
+| — | `]` | step the month or range forward | yes | Desktop | Desktop today: `:budgets next-period` |
+| — | `h` or `left` | Plan and History: move a month left | yes | Desktop | — |
+| — | `l` or `right` | Plan and History: move a month right | yes | Desktop | — |
+| — | `i` | Plan: edit the selected cell | yes | Desktop | — |
+| — | `r` | Plan: change the selected Category's Rollover | yes | Desktop | — |
+| — | `x` or `backspace` | Plan: clear the selected cell | yes | Desktop | `x` is History's export, each its own tab's key |
+| — | `0` | Plan: set the selected cell to zero | yes | Desktop | — |
 
+**Naming rule:** the TUI's singular `budget` becomes `budgets` and its `list` is dropped. `new`, `edit` and the Budget-wide Commands act on the Budget, the container; `budget-category`, `set-amount` and `stop` act on a Category Limit, taking the TUI's `new`, `edit` and `delete`. `stop` is the glossary's Stop, since nothing is deleted. The TUI's Budgets screen is redone with the TUI's redesign.
 
 ## Documents
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:documents` | `g f` | receipts, statements and what they prove | yes | Desktop | desktop only |
-| `:documents inbox` | — | file the Documents waiting in the Inbox | yes | Desktop | desktop only |
-| `:documents library` | — | browse the filed Documents | yes | Desktop | desktop only |
-| `:documents add` | `a` | add a Document you already know the meaning of | yes | Desktop | desktop only |
-| `:documents import` | `I` | import files into the Inbox | yes | Desktop | desktop only |
-| `:documents delete` | `d` | delete the selected Document, keeping its file | yes | Desktop | desktop only |
-| `:documents accept-all` | `Y` | accept every strong Inbox match | yes | Desktop | desktop only |
-| `:document-types new` | `n` | add a Document type | yes | Desktop | desktop only; not prefixed with its group's noun |
-| `:document-types edit` | `e` | edit the selected Document type | yes | Desktop | desktop only; not prefixed with its group's noun |
-| `:document-types remove` | `x` | remove the selected Document type | yes | Desktop | desktop only; not prefixed with its group's noun |
+| `:documents` | `g f` | receipts, statements and what they prove | yes | Desktop | **Agreed.** joins the TUI as Unavailable, "not yet built", with no `g f` there until it is built |
+| `:documents inbox` | — | file the Documents waiting in the Inbox | yes | Desktop | **Agreed.** Opens the Documents screen on the Inbox from anywhere; joins the TUI as Unavailable, "not yet built" |
+| `:documents library` | — | browse the filed Documents | yes | Desktop | **Agreed.** Opens the Documents screen on the Library from anywhere; joins the TUI as Unavailable, "not yet built" |
+| `:documents add [path]` | `a` | add a Document you already know the meaning of | yes | Desktop | **Agreed.** `Tab` completes file paths; without a path it opens the file explorer; joins the TUI as Unavailable, "not yet built"; Desktop today: no Argument |
+| `:documents import [path]` | `I` | import files into the Inbox | yes | Desktop | **Agreed.** `Tab` completes file paths; without a path it opens the file explorer, as `:transactions import` does; joins the TUI as Unavailable, "not yet built"; Desktop today: no Argument |
+| `:documents edit` | `e` | edit the selected Document | yes | Desktop | **Agreed.** No Argument: Titles aren't unique; becomes a listed Command on the desktop (today the hidden `e` key); joins the TUI as Unavailable, "not yet built" |
+| `:documents delete` | `d` | delete the selected Document, keeping its file | yes | Desktop | **Agreed.** No Argument; joins the TUI as Unavailable, "not yet built" |
+| `:documents accept-all` | `Y` | accept every Strong Suggested Link in the Inbox | yes | Desktop | **Agreed.** joins the TUI as Unavailable, "not yet built"; Desktop today: "accept every strong Inbox match" |
+| — | `i` | switch between the Inbox and the Library | yes | Desktop | — |
+| — | `enter` | open the selected Document | yes | Desktop | — |
+| — | `/` | search the Documents | yes | Desktop | the Documents screen's own key, not a Command for every View |
+| — | `y` | Inbox: accept the selected Document's Suggested Link | yes | Desktop | — |
+| — | `x` | Inbox: skip the selected Document | yes | Desktop | — |
+| — | `l` | link the selected Document to a record | yes | Desktop | — |
+| — | `L` | follow the selected Document's link | yes | Desktop | — |
+| — | `o` | show the selected Document's file in its folder | yes | Desktop | — |
+| — | `s` | change the sort | yes | Desktop | — |
+| — | `h` or `left` | move to the index | yes | Desktop | — |
+| — | `right` | move to the list | yes | Desktop | — |
 
-**Naming rule:** the three `document-types …` sit in the Documents group without starting with `documents`: either they move to a Document types group or take the `documents` prefix.
+**Naming rule:** no change for the screen's Commands. The Document Types Commands (`:document-types new`, `edit`, `remove`) act on Settings › Documents, so they sit in the Settings group, named by what they manage, since `documents` is this screen's noun.
 
 ## Inventory
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:inventory` | `g o` | what you own (not built yet) | yes | Neither (the desktop opens an empty screen) | desktop only |
-| `:inventory new` | `n` | add a Location | yes | Desktop (on Settings › Inventory) | desktop only |
-| `:inventory edit` | `e` | edit the selected row | yes | Desktop (on Settings › Inventory) | desktop only |
-| `:inventory remove` | `x` | remove the selected row | yes | Desktop (on Settings › Inventory) | desktop only |
-| `:inventory add-area` | `a` | add an Area to the selected Location | yes | Desktop (on Settings › Inventory) | desktop only |
+| `:inventory` | — | what you own, by Location and Area | yes | Neither | **Agreed.** Unavailable in both apps, "not yet built", with no `g` jump until it is built; Desktop today: `g o`, an empty screen, "what you own (not built yet)" |
 
+**Naming rule:** `:inventory` is the Inventory screen, and its Item Commands take its noun when the screen is built. Settings › Inventory's Commands (`:locations …`, `:areas …`) sit in the Settings group, named by what they manage; today the desktop lists them as `:inventory new`, `edit`, `remove` and `add-area`.
 
 ## Reports
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:reports` | `g r` | Desktop: net worth and variance reports · TUI: spending report and charts | yes | Neither (the desktop opens an empty screen) | description differs; TUI today: `:report list` |
-| `:reports account-balance` | — | every account's current balance | yes | Neither | TUI only; TUI today: `:report account-balance` |
-| `:reports category-total` | — | spending by category over a range | yes | Neither | TUI only; TUI today: `:report category-total` |
-| `:reports payee-total` | — | spending by payee over a range | yes | Neither | TUI only; TUI today: `:report payee-total` |
-| `:reports budget-variance` | — | budgets vs actual for the current period | yes | Neither | TUI only; TUI today: `:report budget-variance` |
-| `:reports balance-check-variance` | — | asserted vs computed balance, by check | yes | Neither | TUI only; TUI today: `:report balance-check-variance` |
+| `:reports` | — | net worth, spending and variance reports | yes | Neither | **Agreed.** Unavailable in both apps, "not yet built", with no `g` jump until it is built; the TUI's Reports screen becomes a not yet built screen; Desktop today: `g r`, an empty screen, "net worth and variance reports"; TUI today: `:report list`, "spending report and charts" |
 
+**Naming rule:** the TUI's singular `report` becomes `reports` and its `list` is dropped. Its `:report account-balance`, `category-total`, `payee-total`, `budget-variance` and `balance-check-variance` are dropped until the Reports screen is designed and settles which reports it has.
 
 ## Notes on today's lists
 
