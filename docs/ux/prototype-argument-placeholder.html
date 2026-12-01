@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE — throwaway. Answers #1573 "How the palette draws a Command's Argument placeholder".
+  Three variants of the Desktop and TUI palette rows, switchable via ?variant=A|B|C and the bottom bar (← →).
+  Each variant draws: Desktop `:accounts` at rest, TUI `:accounts` at rest, and both palettes mid-way
+  through the multi-Argument `:balance-checks new everyday 2026-11-` .
+  Names follow the map's naming rule (docs/commands.md). Not part of either deck; captured on a
+  prototype/ branch and deleted from concept once a variant is chosen.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Argument placeholder prototype</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;800&family=JetBrains+Mono:wght@400;700;800&display=swap">
+<style>
+:root{--ink:#201e1d;--paper:#f3f2f2;--shade:#eae9e9;--mut:#605d5d;--faint:#9b9797;--rule:#d7d3d3;--acc:#ec3013;--acc2:#ff9783;--ghost:#c9c5c5}
+body{margin:0;background:#e2e0df;color:var(--ink);font-family:Archivo,system-ui,sans-serif;padding:28px 36px 110px}
+h1{font:800 18px Archivo;margin:0 0 4px}
+.lede{font-size:12.5px;color:var(--mut);max-width:110ch;margin:0 0 6px;line-height:1.5}
+.rules{font-size:12.5px;max-width:110ch;margin:0 0 22px;line-height:1.5;padding:10px 14px;background:var(--paper);border-left:4px solid var(--acc)}
+.rules b{font-weight:800}
+.grid{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.cap{font:800 10.5px "JetBrains Mono";letter-spacing:.06em;margin:0 0 8px;color:var(--mut)}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+/* Desktop palette */
+.dp{width:820px;background:var(--paper);border:2px solid var(--ink);box-shadow:0 12px 32px rgba(45,43,43,.30);font-size:13px}
+.dp .in{display:flex;align-items:center;gap:10px;padding:12px 16px}
+.dp .in .q{font:800 15px "JetBrains Mono"}
+.caret{width:8px;height:17px;background:var(--acc);display:inline-block;vertical-align:middle}
+.dp .count{margin-left:auto;font-size:11.5px;color:var(--mut)}
+.dp .bar{height:2px;background:var(--ink)}
+.dp .row{display:flex;align-items:center;padding:8px 16px;gap:12px}
+.dp .row.sel{background:var(--ink);color:var(--paper)}
+.dp .nm{font-family:"JetBrains Mono";white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dp .ds{flex:1;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dp .row.sel .ds{color:#d7d3d3}
+.dp .ky{width:56px;text-align:right;font-size:11.5px;color:var(--faint)}
+.dp .row.sel .ky{color:#bab6b6}
+.dp .rule{height:1px;background:var(--rule)}
+.dp .ft{padding:8px 16px;font-size:11.5px;color:var(--mut)}
+.dp .ft.na{color:var(--ink)}
+/* TUI palette: 1 cell ≈ 7.8px wide, 17px tall */
+.tp{width:640px;background:var(--paper);border:2px solid var(--ink);font:12.5px/17px "JetBrains Mono"}
+.tp .in{display:flex;justify-content:space-between;padding:2px 8px;border-bottom:2px solid var(--ink)}
+.tp .row{display:grid;padding:0 8px;column-gap:8px}
+.tp .row.sel{background:var(--ink);color:var(--paper)}
+.tp .row>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp .ds{color:var(--mut)} .tp .row.sel .ds{color:#d7d3d3}
+.tp .ky{text-align:right;color:var(--mut)} .tp .row.sel .ky{color:#d7d3d3}
+.tp .ft{padding:1px 8px;font-size:11px;color:var(--mut);border-top:1px solid var(--rule)}
+.tp .ln{padding:1px 8px;border-top:1px solid var(--rule)}
+/* shared marks */
+.hl{color:var(--acc);font-weight:800}
+.sel .hl{color:var(--acc2)}
+.dim{color:var(--faint)}
+.ph{color:var(--faint);font-weight:400}
+.sel .ph{color:#8a8686}
+.typed{color:inherit;font-weight:800}
+.cur{border-bottom:2px solid var(--acc)}
+.sel .cur{border-bottom-color:var(--acc2)}
+/* variant C chips */
+.chip{display:inline-block;font:400 11px "JetBrains Mono";padding:0 5px;margin-left:5px;border:1px solid var(--rule);color:var(--mut);line-height:16px;vertical-align:1px}
+.chip.opt{border-style:dashed}
+.chip.fill{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.sel .chip{border-color:#605d5d;color:#bab6b6}
+.sel .chip.fill{background:var(--paper);color:var(--ink);border-color:var(--paper)}
+.sel .chip.now{border-color:var(--acc2);color:var(--acc2)}
+.tp .tchip{padding:0 2px;margin-left:1ch;background:var(--shade);color:var(--mut)}
+.tp .tchip.opt{background:none;text-decoration:underline dotted}
+.tp .sel .tchip{background:#3a3736;color:#bab6b6}
+.tp .sel .tchip.fill{background:var(--paper);color:var(--ink)}
+.tp .sel .tchip.now{background:var(--acc2);color:var(--ink)}
+.notes{width:640px;font-size:12.5px;line-height:1.55;background:var(--paper);padding:12px 16px;border:1px solid var(--rule)}
+.notes h3{font:800 12px Archivo;margin:0 0 6px;letter-spacing:.04em}
+.notes ul{margin:0;padding-left:18px}
+/* switcher */
+.sw{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:#111;color:#fff;border-radius:999px;padding:6px 8px;box-shadow:0 6px 22px rgba(0,0,0,.45);font:600 13px system-ui;z-index:9}
+.sw button{background:#333;color:#fff;border:0;border-radius:999px;width:30px;height:30px;font-size:15px;cursor:pointer}
+.sw span{padding:0 12px;min-width:260px;text-align:center}
+</style>
+</head>
+<body>
+<h1>PROTOTYPE · How the palette draws a Command's Argument placeholder</h1>
+<p class="lede">Throwaway, for the ticket <i>How the palette draws a Command's Argument placeholder</i>. Each variant shows the Desktop and TUI palettes for <code>:accounts</code> at rest, then both part-way through typing the three-Argument <code>:balance-checks new</code>. Names follow the Command reference's naming rule. Flip with ← → or the bar at the bottom.</p>
+<div class="rules" id="rules"></div>
+<div class="grid" id="stage"></div>
+
+<div class="sw"><button id="prev">←</button><span id="lbl"></span><button id="next">→</button></div>
+
+<script>
+// ---- data -------------------------------------------------------------
+// args: [name, optional?]
+const AT_REST = {
+  q: 'accounts', count: '8 of 130',
+  rows: [
+    {n:'accounts', a:[], d:'open the Accounts screen', k:'g a'},
+    {n:'accounts new', a:[['account name']], d:'add an account', k:'n'},
+    {n:'accounts edit', a:[['account',1]], d:'edit an account by name, or the selected row', k:'e'},
+    {n:'accounts delete', a:[['account',1]], d:'delete an account by name, or the selected row', k:'d'},
+    {n:'accounts check', a:[['account'],['amount'],['date',1]], d:'record a balance check and show the variance', k:'b'},
+    {n:'balance-checks new', a:[['account'],['date'],['balance']], d:'record a balance check', k:'n', other:1},
+    {n:'settings accounts', a:[], d:'open Settings, Accounts', k:'—', other:1},
+    {n:'transactions new', a:[['account',1]], d:'add a transaction', k:'a', other:1},
+  ]
+};
+// typing: values typed so far; the last one is the Argument being typed
+const TYPING = {
+  q: 'balance-checks new', typed: ['everyday', '2026-11-'], count: '1 of 130',
+  rows: [
+    {n:'balance-checks new', a:[['account'],['date'],['balance']], d:'record a balance check', k:'n'},
+  ],
+  preview: {resolved: ['ANZ Everyday', '2026-11-…'], hint: 'computed balance on that day 4,182.55'}
+};
+
+// ---- helpers ----------------------------------------------------------
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function hlName(n, q, other){
+  const i = n.indexOf(q);
+  const body = i < 0 ? esc(n) : esc(n.slice(0,i)) + `<span class="hl">${esc(q)}</span>` + esc(n.slice(i+q.length));
+  return other ? `<span class="dim">:${body}</span>` : ':' + body;
+}
+const br = {
+  ascii: ([a,o]) => o ? `[${a}]` : `<${a}>`,
+  guil:  ([a,o]) => o ? `[${a}]` : `‹${a}›`,
+};
+function sig(args, style){ return args.map(x => esc(br[style](x))).join(' '); }
+
+// ---- variants ---------------------------------------------------------
+const V = {
+A: {
+  name: 'Inline, sized to fit',
+  rules: `<b>A · Inline, sized to fit.</b> The placeholder follows the name in the name column, muted, in ASCII brackets: <code>&lt;required&gt;</code>, <code>[optional]</code>, one bracket per Argument. The Desktop drops the fixed 130px name column: the column is as wide as the widest visible signature, and the description takes what is left, truncated with …. As Arguments are typed, each placeholder is replaced in place by what was typed (ink), the one being typed underlined; no separate preview line.`,
+  desk(st, typing){
+    const rows = st.rows.map((r,i) => {
+      let s;
+      if (typing) s = r.a.map((x,j) => j < st.typed.length ? `<span class="typed ${j===st.typed.length-1?'cur':''}">${esc(st.typed[j])}</span>` : `<span class="ph">${esc(br.ascii(x))}</span>`).join(' ');
+      else s = r.a.length ? `<span class="ph">${sig(r.a,'ascii')}</span>` : '';
+      return `<div class="row ${i===0?'sel':''}"><span class="nm" style="width:330px">${hlName(r.n, st.q, r.other)} ${s}</span><span class="ds">${esc(r.d)}</span><span class="ky">${r.k}</span></div>`;
+    }).join('');
+    return dPal(st, rows, '↑↓ select · tab complete · enter run · ^r history · esc close');
+  },
+  tui(st, typing){
+    const rows = st.rows.map((r,i) => {
+      let s;
+      if (typing) s = r.a.map((x,j) => j < st.typed.length ? `<span class="typed ${j===st.typed.length-1?'cur':''}">${esc(st.typed[j])}</span>` : `<span class="ph">${esc(br.ascii(x))}</span>`).join(' ');
+      else s = r.a.length ? `<span class="ph">${sig(r.a,'ascii')}</span>` : '';
+      return `<div class="row ${i===0?'sel':''}" style="grid-template-columns:42ch 1fr 4ch"><span>${hlName(r.n, st.q, r.other)} ${s}</span><span class="ds">${esc(r.d)}</span><span class="ky">${r.k}</span></div>`;
+    }).join('');
+    return tPal(st, rows);
+  },
+  notes: [
+    'Reads as a usage line: what you see is what you type.',
+    'The longest signature (<code>accounts check &lt;account&gt; &lt;amount&gt; [date]</code>, 41 cells) sets the column; descriptions lose width on every row, not just that one.',
+    'Desktop name column becomes content-sized (or a wider fixed width, ~330px); <code>NAME_COLUMN_WIDTH</code> goes.',
+    'No resolved preview: typing <code>everyday</code> never shows it became <i>ANZ Everyday</i> until Enter.',
+  ],
+},
+B: {
+  name: 'Fixed column + Argument line',
+  rules: `<b>B · Fixed column + Argument line.</b> The name column keeps a fixed width (Desktop 130px → 200px; TUI 26 cells). The placeholder follows the name, muted, in guillemets <code>‹required›</code> and <code>[optional]</code>, truncated with … when it overflows. The selected row's full signature moves to an <b>Argument line</b> under the list (today's TUI-005/DESKTOP-004 argument preview, generalised): every Argument, the one being typed marked, and what it resolves to.`,
+  desk(st, typing){
+    const rows = st.rows.map((r,i) => {
+      const s = r.a.length ? ` <span class="ph">${sig(r.a,'guil')}</span>` : '';
+      return `<div class="row ${i===0?'sel':''}"><span class="nm" style="width:200px;flex:none">${hlName(r.n, st.q, r.other)}${s}</span><span class="ds">${esc(r.d)}</span><span class="ky">${r.k}</span></div>`;
+    }).join('');
+    const sel = st.rows[0];
+    let line;
+    if (!sel.a.length) line = `<span class="dim">no Argument</span>`;
+    else if (!typing) line = `<span class="dim" style="margin-right:8px">args</span>` + sel.a.map(x => `<span class="ph">${esc(br.guil(x))}</span>`).join(' ');
+    else line = `<span class="dim" style="margin-right:8px">arg ${st.typed.length} of ${sel.a.length}</span>` + sel.a.map((x,j) => j < st.typed.length - 1 ? `<b>${esc(st.preview.resolved[j])}</b>` : j === st.typed.length - 1 ? `<span class="cur"><b>${esc(st.typed[j])}</b></span> <span class="dim">‹${x[0]}›</span>` : `<span class="ph">${esc(br.guil(x))}</span>`).join(' <span class="dim">·</span> ') + `<span style="margin-left:auto;color:var(--mut)">${typing ? esc(st.preview.hint) : ''}</span>`;
+    return dPal(st, rows, '↑↓ select · tab complete · enter run · ^r history · esc close', `<div class="rule"></div><div style="display:flex;align-items:center;gap:6px;padding:9px 16px;font-size:12px" class="mono">${line}</div>`);
+  },
+  tui(st, typing){
+    const rows = st.rows.map((r,i) => {
+      const s = r.a.length ? ` <span class="ph">${sig(r.a,'guil')}</span>` : '';
+      return `<div class="row ${i===0?'sel':''}" style="grid-template-columns:26ch 1fr 4ch"><span>${hlName(r.n, st.q, r.other)}${s}</span><span class="ds">${esc(r.d)}</span><span class="ky">${r.k}</span></div>`;
+    }).join('');
+    const sel = st.rows[0];
+    let line;
+    if (!sel.a.length) line = `<span class="dim">no Argument</span>`;
+    else if (!typing) line = `<span class="dim">args </span>` + sel.a.map(x => `<span class="ph">${esc(br.guil(x))}</span>`).join(' ');
+    else line = `<span class="dim">arg ${st.typed.length}/${sel.a.length} </span>` + sel.a.map((x,j) => j < st.typed.length - 1 ? `<b>${esc(st.preview.resolved[j])}</b>` : j === st.typed.length - 1 ? `<span class="cur"><b>${esc(st.typed[j])}</b></span>` : `<span class="ph">${esc(br.guil(x))}</span>`).join(' · ') + (typing ? `<span class="dim"> — ${esc(st.preview.hint)}</span>` : '');
+    return tPal(st, rows, `<div class="ln">${line}</div>`);
+  },
+  notes: [
+    'Rows stay scannable: names line up, descriptions keep their width.',
+    'Long signatures truncate in the row (<code>accounts check ‹account› ‹am…</code>), so the row alone doesn\'t tell you the whole shape; the Argument line does, for the selected row only.',
+    'Guillemets read as "fill me in" rather than shell syntax, but aren\'t typeable and need a font that has them (JetBrains Mono does).',
+    'The Argument line is where the resolved preview (<i>ANZ Everyday</i>, the computed balance) lives: one place for both Clients.',
+  ],
+},
+C: {
+  name: 'Argument tokens',
+  rules: `<b>C · Argument tokens.</b> No brackets: each Argument is a small token after the name, its name inside, a dashed border (Desktop) or dotted underline (TUI) for an optional one. As Arguments are typed the tokens fill in order: a filled token shows its resolved value in reverse video, the current one is outlined in the accent, the rest stay empty. The Desktop's name column is content-sized as in A.`,
+  desk(st, typing){
+    const rows = st.rows.map((r,i) => {
+      const s = r.a.map((x,j) => {
+        if (typing && j < st.typed.length - 1) return `<span class="chip fill">${esc(st.preview.resolved[j])}</span>`;
+        if (typing && j === st.typed.length - 1) return `<span class="chip now">${esc(st.typed[j])}</span>`;
+        return `<span class="chip ${x[1]?'opt':''}">${esc(x[0])}</span>`;
+      }).join('');
+      return `<div class="row ${i===0?'sel':''}"><span class="nm" style="width:350px;flex:none">${hlName(r.n, st.q, r.other)}${s}</span><span class="ds">${esc(r.d)}</span><span class="ky">${r.k}</span></div>`;
+    }).join('');
+    return dPal(st, rows, '↑↓ select · tab complete · enter run · ^r history · esc close');
+  },
+  tui(st, typing){
+    const rows = st.rows.map((r,i) => {
+      const s = r.a.map((x,j) => {
+        if (typing && j < st.typed.length - 1) return `<span class="tchip fill">${esc(st.preview.resolved[j])}</span>`;
+        if (typing && j === st.typed.length - 1) return `<span class="tchip now">${esc(st.typed[j])}</span>`;
+        return `<span class="tchip ${x[1]?'opt':''}">${esc(x[0])}</span>`;
+      }).join('');
+      return `<div class="row ${i===0?'sel':''}" style="grid-template-columns:44ch 1fr 4ch"><span>${hlName(r.n, st.q, r.other)}${s}</span><span class="ds">${esc(r.d)}</span><span class="ky">${r.k}</span></div>`;
+    }).join('');
+    return tPal(st, rows);
+  },
+  notes: [
+    'Most visually distinct from the Command\'s name; no bracket syntax to learn or confuse with typing.',
+    'Optional vs required rests on a dashed border / dotted underline: subtle, especially in a terminal without underline styles.',
+    'Filled tokens double as the resolved preview, in the row itself, with no extra line.',
+    'Costs the TUI a background style per token (Ratatui can do it), and the most width of the three.',
+  ],
+},
+};
+
+// ---- frames -----------------------------------------------------------
+function dPal(st, rows, foot, extra=''){
+  const q = st.typed ? `${st.q} ${st.typed.join(' ')}` : st.q;
+  return `<div class="dp"><div class="in"><span class="q">:${esc(q)}</span><span class="caret"></span><span class="count">${st.count}</span></div><div class="bar"></div>${rows}${extra}<div class="rule"></div><div class="ft">${foot}</div></div>`;
+}
+function tPal(st, rows, extra=''){
+  const q = st.typed ? `${st.q} ${st.typed.join(' ')}` : st.q;
+  return `<div class="tp"><div class="in"><span>:${esc(q)}<span style="color:var(--acc)">▌</span></span><span class="dim">${st.count}</span></div>${rows}${extra}<div class="ft">↑↓ select · tab complete · enter run · ^r history · esc close</div></div>`;
+}
+
+// ---- switcher ---------------------------------------------------------
+const KEYS = Object.keys(V);
+function current(){ const v = new URLSearchParams(location.search).get('variant'); return KEYS.includes(v) ? v : 'A'; }
+function render(){
+  const k = current(), v = V[k];
+  document.getElementById('lbl').textContent = `${k} (${v.name})`;
+  document.getElementById('rules').innerHTML = v.rules;
+  document.getElementById('stage').innerHTML =
+    `<div><div class="cap">DESKTOP · :accounts at rest</div>${v.desk(AT_REST,false)}</div>` +
+    `<div><div class="cap">TUI · :accounts at rest</div>${v.tui(AT_REST,false)}</div>` +
+    `<div><div class="cap">DESKTOP · typing the 2nd of 3 Arguments</div>${v.desk(TYPING,true)}</div>` +
+    `<div><div class="cap">TUI · typing the 2nd of 3 Arguments</div>${v.tui(TYPING,true)}</div>` +
+    `<div class="notes"><h3>What this variant trades</h3><ul>${v.notes.map(n=>`<li>${n}</li>`).join('')}</ul></div>`;
+}
+function go(d){ const i = (KEYS.indexOf(current()) + d + KEYS.length) % KEYS.length; const u = new URL(location); u.searchParams.set('variant', KEYS[i]); history.replaceState(null,'',u); render(); }
+document.getElementById('prev').onclick = () => go(-1);
+document.getElementById('next').onclick = () => go(1);
+addEventListener('keydown', e => { if (e.target.closest('input,textarea,[contenteditable]')) return; if (e.key==='ArrowLeft') go(-1); if (e.key==='ArrowRight') go(1); });
+render();
+</script>
+</body>
+</html>
