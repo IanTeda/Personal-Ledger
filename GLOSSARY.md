@@ -140,6 +140,10 @@ _Avoid_: action, shortcut (a shortcut is the key, not the Command).
 Text typed after a Command's name in the command palette that names the record the Command acts on, as in `accounts delete Home Loan`. A Command that takes none reads that text as more of its search. Run with no Argument, a Command that takes one does what its key does.
 _Avoid_: parameter, query.
 
+**Unavailable**:
+A Command that can't run in the current state, such as one that needs an Open Ledger while none is open. The command palette still lists it, drawn muted, and says why when it is selected; running it does nothing.
+_Avoid_: disabled (reads as a setting), muted (the look, not the state), hidden.
+
 **Refusal**:
 The Ledger declining a request because a rule forbids it, such as deleting the only Unit or deactivating the base Unit, or the Shell declining one that needs an Open Ledger while none is open, such as choosing a This Ledger Settings page. The person is told why, in the Dialog or on the status line, and nothing changes. Distinct from a failure the person didn't cause, such as a write that didn't save, which always raises an Error Toast.
 _Avoid_: validation error, rejection.
