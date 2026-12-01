@@ -143,10 +143,10 @@ In the terminal app, `:new` creates the same Ledger without a dialog: the Ledger
 In the terminal app there are three ways out, and they all work:
 
 - **`q`** quits politely.
-- **`:quit`** does the same, by name.
+- **`:exit`** does the same, by name.
 - **`Ctrl+C`** quits straight away, which is handy if something ever seems stuck.
 
-In the desktop app, you close the window like any other app.
+In the desktop app, you close the window like any other app, or type **`:exit`** in the command palette.
 
 ## Changing the keys
 

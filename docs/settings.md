@@ -720,7 +720,7 @@ On the Desktop, the keys that work on every screen are the global keymap, which 
 
 A key written with a space is a sequence: press `g`, let go, then the letter, within a second. The movement keys move whichever list or rail has focus, so an override of `move_down` or `home` moves the Units and Bills lists as well as the rails. `focus_next`, `insert`, the movement keys and `select` give way to a screen that uses the same key for something of its own, such as Bills' `tab`, which switches tab.
 
-`quit` is deliberately **not** configurable: `bin-tui` has three separate, hardcoded quit mechanisms (`Ctrl+C` hard-quit, `Q`/`q` graceful quit, and the `:quit` command), none of which read this section.
+`quit` is deliberately **not** configurable: `bin-tui` has three separate, hardcoded quit mechanisms (`Ctrl+C` hard-quit, `Q`/`q` graceful quit, and the `:exit` command), none of which read this section.
 
 `undo` and `redo` step back and forward through what you've changed, on every screen; with nothing to undo or redo they say so on the status line. A Dialog, the palette, a text field or the Transactions filter takes the key first, so there `u` types and `ctrl+r` does that surface's own thing.
 
