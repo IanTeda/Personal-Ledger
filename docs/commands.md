@@ -37,7 +37,7 @@ Commands are named by the rule the review follows: every Command starts with its
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
 | `:help` | `?` | show every key and Command on this View | no | Both | **Agreed.** In the Navigation and Help group in both apps; Desktop today: "show every key on this View"; TUI today: "browse every command", in its own Help group |
-| `:toggle-sidebar` | `b` | show or hide the sidebar | no | Desktop | **Agreed.** Desktop only (the TUI has no sidebar to hide); Desktop today: `:toggle-rail`, "show or hide the rail"; its `[Keybindings]` key `toggle_rail` becomes `toggle_sidebar`, with no fallback |
+| `:sidebar toggle` | `b` | show or hide the sidebar | no | Desktop | **Agreed.** Desktop only (the TUI has no sidebar to hide); Desktop today: `:toggle-rail`, "show or hide the rail"; its `[Keybindings]` key `toggle_rail` becomes `toggle_sidebar`, with no fallback |
 | — | `:` | open the command palette | no | Both | — |
 | — | `esc` | back out of a Dialog, a mode or a field | no | Both | — |
 | — | `enter` | open or choose the selected row | no | Both | — |
@@ -53,7 +53,7 @@ Commands are named by the rule the review follows: every Command starts with its
 | — | `ctrl+d` or `pagedown` | move down half a page | no | Both | the TUI only on its Units screen |
 | — | `ctrl+u` or `pageup` | move up half a page | no | Both | the TUI only on its Units screen |
 
-**Naming rule:** no change, but `toggle-sidebar` is a Shell Command the bare-verb list doesn't name yet.
+**Naming rule:** `sidebar toggle` is noun then verb, like `toasts toggle`. `sidebar` stays singular because there is only one sidebar.
 
 `:search` and its `/` key, which the desktop has across every View today, are dropped: search may come back on a View that needs it, as that View's own key, not as a Command for every View.
 
