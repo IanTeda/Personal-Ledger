@@ -145,7 +145,7 @@ Another name the command palette matches for a Command, as `tags settings` is fo
 _Avoid_: alias on its own (a Payee Alias is a different thing), shortcut.
 
 **Unavailable**:
-A Command that can't run in the current state, such as one that needs an Open Ledger while none is open. The command palette still lists it, drawn muted, and says why when it is selected; running it does nothing.
+A Command that can't run in the current state, such as one that needs an Open Ledger while none is open. The command palette still lists it, drawn muted, and says why when it is selected. Running it does nothing, except a Command not yet built, which shows where it will be: its screen's placeholder, or a notice over the screen you're on.
 _Avoid_: disabled (reads as a setting), muted (the look, not the state), hidden.
 
 **Refusal**:

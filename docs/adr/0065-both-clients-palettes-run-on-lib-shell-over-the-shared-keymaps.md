@@ -26,3 +26,22 @@ The [Command palettes map](https://github.com/IanTeda/Personal-Ledger/issues/157
 - Built in three slices, ticketed by [Slice the palette build into implementation tickets](https://github.com/IanTeda/Personal-Ledger/issues/1582): (1) Arguments on `Binding`, the Desktop drawing placeholders and the preview, leaving the TUI untouched; (2) the shared palette in `lib-shell` (`Unavailable`, `CommandGroup`, the builder, the scroll window), the Desktop's `COMMANDS` moved into the shared keymaps, its `NotYetBuilt` effect and `needs_ledger` refusal gone, and the `docs/commands.md` test, leaving the TUI on its own popup, out of step; (3) the TUI on `PalettePresenter`, its registry and `tui_command_*` Messages deleted.
 - A Command the TUI has no View for is listed there as Unavailable, not left out, so the TUI's palette shows the whole set before the redesign builds it.
 - A new binding chooses its `Palette` and, if listed, its group, Arguments and description Message; neither Client adds a line for it.
+
+## Amendment: a Command not yet built is still an event, and running it shows where it will be
+
+The group slices ([#1590](https://github.com/IanTeda/Personal-Ledger/issues/1590), [#1591](https://github.com/IanTeda/Personal-Ledger/issues/1591)) could not list a Command the Desktop hasn't built. A `Binding<E>` needs an event, and the Client decides availability per event. Decided in the grilling of [How a Command the Desktop can't run yet becomes a binding, and the events the group slices may add](https://github.com/IanTeda/Personal-Ledger/issues/1600), on 2026-12-02. The decisions above stand, except that Select on a `NotYetBuilt` row is no longer `Ignored`.
+
+- **A Command not yet built is still an event.** Every Command and key row in `docs/commands.md` has an event variant in the crate that owns it, built or not. A Settings page has a `SettingsPage` variant, built or not. The owning Presenter's arm for an unbuilt event does nothing. Each Client's `unavailable` matches the events it can't run and returns `NotYetBuilt`, so the TUI and the Desktop can differ.
+- **A screen is a `Noun` before a Client draws it.** `:accounts`, `:categories`, `:tags` and `:payees` are `Noun`s, jumped to through `lib-shell`'s global keymap. A Client that hasn't built one draws its placeholder View, and the Desktop leaves it off its rail until it is built.
+- **Running a Command not yet built shows where it will be.** Each Client's key routing and palette run ask `unavailable` before sending a matched event. On `NotYetBuilt` they send nothing and instead go to one of two places:
+  - an unbuilt screen, or an action in one: its `Noun`'s placeholder View, with "not yet built" centred;
+  - an unbuilt action in a built View: a `lib-shell` "not yet built" Dialog over the View you're on, titled with the Command's name.
+
+  This applies to a key and to Enter on the palette row alike. The row stays muted, and its status line still gives the reason. Enter on a `NoOpenLedger` row still does nothing. There is no Toast.
+
+### Considered Options
+
+- **A `lib-viper` binding with no event** for a Command not yet built. Rejected: what's built differs per Client (`:accounts` is a TUI screen), and the shared keymap can't say that.
+- **A per-Client list of unbuilt Command names.** Rejected: stringly typed, and it drifts silently when a name changes.
+- **A key on an unbuilt Command does nothing, or raises an Info Toast.** Rejected: the user is better served by being shown where the Command will live.
+- **Each Presenter raises "not yet built" from its no-op arm.** Rejected: a shared Presenter can't know which Client hasn't built it.
