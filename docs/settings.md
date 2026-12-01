@@ -683,7 +683,7 @@ On the Desktop, the keys that work on every screen are the global keymap, which 
 
 | Command              | Default key |
 | -------------------- | ----------- |
-| `toggle_sidebar`     | `b`         |
+| `sidebar_toggle`     | `b`         |
 | `focus_next`         | `tab`       |
 | `focus_previous`     | `shift+tab` |
 | `insert`             | `a`         |
