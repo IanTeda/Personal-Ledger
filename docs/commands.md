@@ -144,43 +144,60 @@ Commands are named by the rule the review follows: every Command starts with its
 
 ## Accounts
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:accounts` | — | Desktop: open Settings, Accounts · TUI: accounts grouped by type, per-unit subtotals, ledger | yes | Both | description differs; TUI today: `:account`; TUI key today: `g a` |
-| `:accounts new <account name>` | `n` | Desktop: add an account: `accounts new <account name>` · TUI: add an account — opens the new popup, blank | yes | Both (the TUI only on its Accounts screen, ignoring the Argument) | Argument differs; description differs (the desktop writes its placeholder in the description); TUI today: `:account new <name> <type> <unit>` |
-| `:accounts edit [account name]` | `e` | Desktop: edit an account by name, or the selected row · TUI: edit the highlighted account | yes | Both (the TUI only on the selected row) | Argument differs (optional in the desktop, which draws no placeholder); description differs; TUI today: `:account edit <acct>` |
-| `:accounts delete [account name]` | `d` | Desktop: delete an account by name, or the selected row · TUI: delete — a non-empty account needs a same-unit transfer target | yes | Both (the TUI only on the selected row) | Argument differs (optional in the desktop, which draws no placeholder); description differs; TUI today: `:account delete <acct> [into <acct>]` |
-| `:accounts off <account>` | `a` | is_active = 0 — hides it from the list unless za | yes | TUI (selected row) | TUI only; description shows a database column; TUI today: `:account off <acct>` |
-| `:accounts on <account>` | — | is_active = 1 — reverses account off | yes | TUI (selected row) | TUI only; description shows a database column; TUI today: `:account on <acct>` |
-| `:accounts check <account> <amount> [date]` | `b` | records a Balance Check, prints the variance | yes | Neither | TUI only; overlaps `:balance-checks new`; TUI today: `:account check <acct> <amount> [date]` |
+| `:accounts` | `g a` | your Accounts grouped by type, with their Balances | yes | TUI | **Agreed.** The Accounts screen, not Settings › Accounts (that is `:settings accounts`); Unavailable on the desktop, "not yet built", with no `g a` until it is; TUI today: `:account`; Desktop today: opens Settings › Accounts |
+| `:accounts new [name]` | `n` | add an Account | yes | Both | **Agreed.** A name prefills the Account's name; opens the Accounts screen (TUI) or Settings › Accounts (desktop) first; Desktop today: the placeholder written in the description; TUI today: `:account new <name> <type> <unit>`, the Argument ignored |
+| `:accounts edit [account]` | `e` | edit an Account | yes | Both | **Agreed.** `Tab` completes Account names; no Argument edits the selected row; TUI today: `:account edit <acct>`, the Argument ignored |
+| `:accounts delete [account]` | `d` | delete an Account and its Transactions | yes | Both | **Agreed.** `Tab` completes Account names; the TUI's delete becomes the desktop's (the Account with its Transactions, once no Bill is paid from it), dropping its same-Unit transfer target; TUI today: `:account delete <acct> [into <acct>]` |
+| `:accounts deactivate [account]` | `a` | hide an Account from new Transactions, keeping its history | yes | TUI | **Agreed.** Joins the desktop as Unavailable, "not yet built"; TUI today: `:account off <acct>`, on the selected row |
+| `:accounts reactivate [account]` | `r` | bring back a deactivated Account | yes | TUI | **Agreed.** Joins the desktop as Unavailable, "not yet built"; `r` matches `:units reactivate`; TUI today: `:account on <acct>`, on the selected row, with no key |
+| — | `enter` | open the selected Account's Transactions | yes | Desktop | — |
+| — | `z a` | show or hide deactivated Accounts | yes | TUI | — |
+| — | `/` | filter the Accounts list | yes | TUI | the Accounts screen's own key, not a Command for every View |
+| — | `b` | record a Balance Check for the selected Account | yes | Neither | TUI key today; not yet built |
 
+**Naming rule:** the TUI's singular `account` becomes `accounts`. `off` and `on` become the glossary's `deactivate` and `reactivate`, the same verbs Units use. An action that works on one record takes one optional Argument naming it; run without one, it acts on the selected row.
+
+`:accounts check <account> <amount> [date]`, which the TUI lists today, is dropped: recording a Balance Check is `:balance-checks new`, settled with the Balance checks group.
 
 ## Institutions
 
+**Agreed:** every row in this table is the one Command set.
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:institutions` | — | open Settings, Institutions | yes | Desktop | desktop only (the TUI reaches the page as `:settings institutions`) |
-| `:institutions new` | `n` | add an Institution | yes | Desktop | desktop only |
-| `:institutions edit` | `e` | edit the selected Institution | yes | Desktop | desktop only |
-| `:institutions delete` | `d` | delete the selected Institution | yes | Desktop | desktop only |
+| `:institutions new [name]` | `n` | add an Institution | yes | Desktop | **Agreed.** Opens Settings › Institutions first; joins the TUI as Unavailable, "not yet built" |
+| `:institutions edit [institution]` | `e` | edit an Institution | yes | Desktop | **Agreed.** `Tab` completes Institution names; joins the TUI as Unavailable, "not yet built" |
+| `:institutions delete [institution]` | `d` | delete an Institution | yes | Desktop | **Agreed.** `Tab` completes Institution names; joins the TUI as Unavailable, "not yet built" |
 
+**Naming rule:** no change. `:institutions`, which the desktop lists today, is dropped: `:settings institutions` is the page's one name.
 
 ## Units
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:units` | — | Desktop: open Settings, Units · TUI: Units screen with details, summary and prices | yes | Both | description differs; group differs (the TUI's header is Units & prices); TUI today: `:unit`; TUI key today: `g u` |
-| `:units new` | `n` | Desktop: add a Unit · TUI: add a unit — code is permanent | yes | Both | Argument differs; description differs; TUI today: `:unit new <code> <type>` |
-| `:units edit` | `e` | Desktop: edit the selected Unit · TUI: edit the highlighted unit | yes | Both | Argument differs; description differs; TUI today: `:unit edit <code>` |
-| `:units delete` | `d` | Desktop: delete the selected Unit · TUI: delete — units in use can't be removed | yes | Both | Argument differs; description differs; TUI today: `:unit delete <code>` |
-| `:units reactivate` | `r` | reactivate the selected Unit | yes | Desktop | desktop only |
-| `:units set-base` | `B` | choose the base Unit | yes | Desktop | desktop only |
-| `:units set-price` | `p` | set a price for the selected Unit | yes | Desktop | desktop only |
-| `:units fetch` | `f` | fetch the selected Unit's or Price Source's prices now | yes | Desktop | desktop only |
-| `:units fetch-all` | — | Desktop: fetch every Unit's price now · TUI: fetch the latest price of every Unit with a price source | yes | Both | description differs |
-| `:units test-source` | `t` | test the selected price source | yes | Desktop | desktop only |
-| `:units next-table` | `tab` | move between the Units and the price sources | yes | Desktop | desktop only |
+| `:units new [code]` | `n` | add a Unit | yes | Both | **Agreed.** A code prefills the Unit's code; opens Settings › Units first; TUI today: `:unit new <code> <type>` |
+| `:units edit [unit]` | `e` | edit a Unit | yes | Both | **Agreed.** `Tab` completes Unit codes; TUI today: `:unit edit <code>` |
+| `:units delete [unit]` | `d` | delete a Unit, or deactivate one that's in use | yes | Both | **Agreed.** `Tab` completes Unit codes; TUI today: `:unit delete <code>` |
+| `:units reactivate [unit]` | `r` | bring back a deactivated Unit | yes | Desktop | **Agreed.** Joins the TUI as Unavailable, "not yet built" |
+| `:units set-base [unit]` | `B` | make a Unit the base Unit | yes | Desktop | **Agreed.** Joins the TUI as Unavailable, "not yet built" |
+| `:units set-price [unit]` | `p` | set a Unit's price by hand | yes | Desktop | **Agreed.** Joins the TUI as Unavailable, "not yet built" |
+| `:units fetch [unit]` | `f` | fetch a Unit's price now, or every Unit on the selected Price Source | yes | Desktop | **Agreed.** Joins the TUI as Unavailable, "not yet built" |
+| `:units fetch-all` | — | fetch every Unit's price now | yes | Both | **Agreed.** TUI today: "fetch the latest price of every Unit with a price source" |
+| `:units test` | `t` | test the selected Price Source | yes | Desktop | **Agreed.** Desktop today: `:units test-source`; joins the TUI as Unavailable, "not yet built" |
+| — | `tab` | move between the Units and the Price Sources | yes | Desktop | Desktop today: `:units next-table` |
+| — | `enter` | open the selected Unit's prices | yes | Desktop | — |
+| — | `[` | look a month further back (in a Unit's prices) | yes | Desktop | — |
+| — | `]` | come a month forward again (in a Unit's prices) | yes | Desktop | — |
+| — | `z` | change the prices chart's grain (in a Unit's prices) | yes | Desktop | — |
+| — | `esc` | back to the Units table (from a Unit's prices) | yes | Desktop | — |
 
+**Naming rule:** the TUI's singular `unit` becomes `units`; `test-source` becomes `test`, the glossary's verb for a Price Source. `:units`, which both apps list today (the TUI's Units screen, `g u`), is dropped with its `g u`: Units live on Settings › Units, and `:settings units` is their one name. `:units next-table` is dropped to its `tab` key.
 
 ## Categories
 
