@@ -350,14 +350,14 @@ Keep it as you would a password: anyone with it and a copy of the ledger can rea
 
 Settings in the Desktop app is paged, and the Settings index, the list of its pages, is where it rests at every window size. Opening Settings shows the index, and choosing an entry opens that page; nothing scrolls from one section into the next. In a narrow (Medium) window the index and each page take the View in turn. In a wider (Large or X-Large) window the index is also docked down the left: while the index shows, nothing is selected in the docked list and the row under the index's cursor is tinted, and while a page shows, its entry is selected there. The index lists its pages in two groups:
 
-- **This device:** General, Display, Tracing (Logs) and About. These belong to the computer you are on and never sync.
-- **This ledger:** Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server and Data & backup. These are stored in the open Ledger, or act on its file.
+- **This device:** General, Display, Logs and About. These belong to the computer you are on and never sync.
+- **This ledger:** Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server and Backups. These are stored in the open Ledger, or act on its file.
 
 `j`, `k`, `[` and `]` run from the end of This device straight into This ledger, and the page picker lists the pages under the same two headings. The Desktop has no AI connections page yet, and its History is the header's Undo list, not a Settings page (see History below).
 
 With no Ledger open, `g` `s` and `settings` still open Settings on the index, its cursor on the page you last left if it is a This device page, otherwise on General. The This ledger pages are drawn dim. Choosing one says "No Ledger open: :open or :new first" and leaves you where you were. If the Ledger closes while a This ledger page is showing, Settings goes back to the index with the cursor on General. That covers `j`, `k`, `G`, `[`, `]`, a click, the picker and `settings units`.
 
-Accounts, Categories, Tags and Payees live here rather than on the main rail. You reach them from the index, with `:settings accounts` (and likewise `categories`, `tags`, `payees`, `documents`, `inventory`), or with the older `:accounts`, `:categories`, `:tags` and `:payees` commands, which still work. `:units` and `:institutions` open their pages the same way.
+Accounts, Categories, Tags and Payees live here rather than on the main rail. You reach them from the index, with `:settings accounts` (and likewise `categories`, `tags`, `payees`, `documents`, `inventory`), or with the Command alias `:<domain> settings` (`:accounts settings`, `:categories settings`, `:tags settings` and `:payees settings`), which runs the same Command. `:units settings` and `:institutions settings` open their pages the same way.
 
 - Press `g` `s`, type `:settings` or click Settings on the main rail to open Settings on the index, even when a page is already showing. `j` and `k` move the index's cursor; no page opens until you choose one.
 - Press `enter` or `l`, or click an entry in either list, to open the page under the cursor with the keyboard in it. `:settings <page>` (such as `:settings units`), the page picker and a jump from another View to one of a page's records open that page straight away. Page keys such as `e` (edit), `d` (delete), `n` (new), `x` (remove) and `m` (merge) act on the open page.
@@ -430,9 +430,9 @@ Rows have no buttons. Double-click a row to edit it, and right-click it for its 
   - An Area with items asks which Area of the same Location takes them, with the one above pre-selected. A Location's only Area can't be removed while it holds items; the dialog tells you to add another Area first or remove the Location.
   - A Location that holds Areas or items asks you to type its name to confirm. Its Areas and items are removed with it, and any Document that linked to those items loses that link. The Documents and the transactions that bought the items are kept. You can remove your last Location.
 
-### Tracing page
+### Logs page
 
-The Tracing page shows the Desktop's log as it is written, newest at the top: the last 1000 entries from this run, kept in memory on this device. It holds everything the terminal you launched from shows, including messages from the libraries the app is built on, plus the app's own `debug` entries. Nothing is read from or written to the log file here, and the list starts empty each time the app starts.
+The Logs page shows the Desktop's log as it is written, newest at the top: the last 1000 entries from this run, kept in memory on this device. It holds everything the terminal you launched from shows, including messages from the libraries the app is built on, plus the app's own `debug` entries. Nothing is read from or written to the log file here, and the list starts empty each time the app starts.
 
 Each entry reads `[14:02:11] WARN  sync: retrying push attempt=2`: the local time, the level, the part of the app it came from, the message and any extra details. Long entries wrap. Errors and warnings are coloured.
 
@@ -449,7 +449,7 @@ With nothing captured yet the list says "No log entries yet." When entries exist
 Settings in the TUI has the same two places as the Desktop: an index of pages and one page open. The index lists its seventeen pages in two groups:
 
 - **This device:** General, Display, AI connections, Logs and About. These belong to the computer you are on, never sync, and work with no Ledger open.
-- **This Ledger:** Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server, Backup and History. These are stored in the open Ledger, or act on its file.
+- **This Ledger:** Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server, Backups and History. These are stored in the open Ledger, or act on its file.
 
 With no Ledger open, `g` `s` and `settings` still open Settings, on the page you last left if it is a This device page, otherwise on General. The This Ledger pages are drawn dim, and opening one, by `Enter`, `[` or `]`, the picker or `settings units`, says "No Ledger open: :open or :new first" and leaves you where you were.
 
@@ -467,23 +467,23 @@ Resizing keeps the page you are on, its selected row and where you were.
 
 ### Editing a field
 
-General, Ledger and Display are lists of fields. Move to a field and press `Enter` to open it where it sits. `←` and `→` choose between its options, `j` and `k` move through a list such as the financial year's months, typing changes a text field, `Enter` saves, `Tab` saves and moves to the next field, and `Esc` keeps the old value. While a field is open the status line shows `INSERT`, and the line above the hints shows the command that makes the same edit, for example `:set fy-start january`.
+General, Ledger and Display are lists of fields. Move to a field and press `Enter` to open it where it sits. `←` and `→` choose between its options, `j` and `k` move through a list such as the financial year's months, typing changes a text field, `Enter` saves, `Tab` saves and moves to the next field, and `Esc` keeps the old value. While a field is open the status line shows `INSERT`.
 
 The **data folder** row (`data`) opens a folder picker with `enter` or its **[ change… ]** chip. The picker opens in the current Data folder: `j` and `k` move, `l` or `enter` goes into a folder, `h` or `backspace` goes up, files are dim and inert, `u` uses the folder shown (written to `[General] data` at once, with a Toast saying "Data folder is now …"), and `esc` closes it with nothing changed. Picking the folder already set writes nothing, and `--data` or `PERSONAL_LEDGER_GENERAL__DATA` still lets the file be written, with a note naming the override. `:open` and `:new` keep their typed paths. The **locale** row chooses `system` (which reads the operating system's Locale, shown as `now en-AU`) or one of the supported Locales, and `Enter` writes `[General] locale` at once, `system` removing the key. A Locale applies when Personal Ledger next starts, so a note says which one is in effect until then. `--locale` or `PERSONAL_LEDGER_GENERAL__LOCALE` outranks the file but the row still writes it, and its note names the override.
 
 ### On start
 
-Settings › General's **on start** row chooses which Ledger the TUI opens as it starts: **reopen last ledger** (the default) opens the one that was open when you last quit, or none if none was, and **start with no ledger open** always starts with none. Run `set on-start reopen` or `set on-start none` to set it by name. A file named by `--file` or `file` always opens instead. If the file won't open, an error Toast says so and the TUI starts with no Ledger open. Quitting after `close` forgets the last Ledger, so the next start has none to reopen.
+Settings › General's **on start** row chooses which Ledger the TUI opens as it starts: **reopen last ledger** (the default) opens the one that was open when you last quit, or none if none was, and **start with no ledger open** always starts with none. A file named by `--file` or `file` always opens instead. If the file won't open, an error Toast says so and the TUI starts with no Ledger open. Quitting after `close` forgets the last Ledger, so the next start has none to reopen.
 
 Below the fields, the THIS DEVICE box shows the Ledger On start would reopen and the config file Settings writes to.
 
 ### Start view
 
-Settings › General's **start view** row chooses the View the TUI lands on as it starts, after On start has opened a Ledger or none: **dashboard** (the default), **last view** (the View showing when you last quit), **settings** (the Settings index), or **units**, **accounts**, **categories**, **payees** or **tags**. Run `set start-view last` or `set start-view units` to set it by name. Every View but the Dashboard and Settings needs a Ledger, so with none open it lands on the Dashboard's no Ledger open note instead. `last` remembers only those Views, so quitting from Help or a View not built yet starts on the Dashboard next time.
+Settings › General's **start view** row chooses the View the TUI lands on as it starts, after On start has opened a Ledger or none: **dashboard** (the default), **last view** (the View showing when you last quit), **settings** (the Settings index), or **units**, **accounts**, **categories**, **payees** or **tags**. Every View but the Dashboard and Settings needs a Ledger, so with none open it lands on the Dashboard's no Ledger open note instead. `last` remembers only those Views, so quitting from Help or a View not built yet starts on the Dashboard next time.
 
 ### What Settings writes to personal-ledger.conf
 
-Every field on General and Display that you can change belongs to this device, so Settings saves it to `personal-ledger.conf` rather than the Ledger: On start, Start view and Toasts on General, and Appearance, Colour Theme, Date style, Terminal colours, Status glyphs and Hint bar on Display. Each saves as you choose it: `Enter` in an open field, `Enter` in the Colour Theme or Appearance list (`Esc` there saves nothing), `Enter` or `Space` on Toasts or Hint bar, or the `set` and `toasts` commands. Your choice is the TUI's on its next start; nothing else is kept for it.
+Every field on General and Display that you can change belongs to this device, so Settings saves it to `personal-ledger.conf` rather than the Ledger: On start, Start view and Toasts on General, and Appearance, Colour Theme, Date style, Terminal colours, Status glyphs and Hint bar on Display. Each saves as you choose it: `Enter` in an open field, `Enter` in the Colour Theme or Appearance list (`Esc` there saves nothing), `Enter` or `Space` on Toasts or Hint bar, or the `:toasts toggle` Command. Your choice is the TUI's on its next start; nothing else is kept for it.
 
 - Settings writes only your own file: `~/.config/personal-ledger/personal-ledger.conf` on Linux, `~/Library/Preferences/personal-ledger/personal-ledger.conf` on macOS and `%APPDATA%\personal-ledger\personal-ledger.conf` on Windows. It creates the file and its folder if they don't exist. The note under Display's rows names the file.
 - A save changes only that key's line in its section (`[General]` or `[Display]`), or adds one line if the key isn't there, adding the section too if the file has none. Your comments, the order of your keys and every other section are left as you wrote them.
@@ -493,34 +493,21 @@ Every field on General and Display that you can change belongs to this device, s
 
 ### Commands
 
-Every Settings key can also be run by name from the command popup:
+Every Settings page and action can also be run by name from the command popup. The full list is the [Command reference](commands.md); these are the Settings ones:
 
 | Command | What it does |
 | --- | --- |
-| `settings [page]` | Opens the index, or one page. |
-| `set <field>` | Opens the field in place, as `Enter` on its row does. |
-| `set <field> <value>` | Saves the value, as `Enter` in the open field does. |
-| `sync now` | Syncs with the Sync Server now (not built yet). |
-| `sync edit` | Opens the Sync Server's Edit dialog. |
-| `backup now` | Backs up the Ledger now (not built yet). |
-| `backup export` | Exports the Ledger as CSV (not built yet). |
-| `backup git` | Opens Set up Git backup. |
+| `settings` | Opens the index. |
+| `settings <page>` | Opens one page (`settings general`, `settings display`, `settings logs`, `settings backups`, `settings sync-server`, …). |
+| `sync-server sync` | Syncs with the Sync Server now (not built yet). |
+| `sync-server edit` | Opens the Sync Server's Edit dialog. |
+| `backups create` | Backs up the Ledger now (not built yet). |
+| `backups export` | Exports the Ledger as CSV (not built yet). |
+| `backups edit-git` | Opens Set up Git backup. |
+| `colour-theme <name>` | Uses a Colour Theme. |
+| `colour-appearance <choice>` | Uses the Light, Dark or System appearance. |
 
-`sync` and `backup` open their page first, so `Esc` afterwards takes you back to the index with that page selected.
-
-The fields `set` takes are `on-start`, `start-view`, `ledger-name`, `owner`, `fy-start`, `base`, `appearance`, `colour-theme`, `date-style`, `locale`, `terminal-colours`, `glyphs`, `toasts` and `hint-bar`, and `Tab` completes them. For example:
-
-- `set fy-start january`: the financial year starts in January (any month, written in full).
-- `set date-style iso`: dates are drawn as `2026-07-01` (or `default`, `short`, `medium` or `long`).
-- `set appearance dark` and `set colour-theme nord`: the same as choosing them from their lists.
-- `set ledger-name The Teda house`: the rest of the line is the value, spaces and all. Spaces round it are dropped, and a blank name or one over 60 characters is refused.
-- `set owner Alex`: sets the Owner; `set owner` with nothing after it opens the field, and emptying it there clears it.
-- `set fy-start january`, `set ledger-name` and `set owner` save to the Ledger itself, and every change to `fy-start` moves every derived Financial Year at once.
-- `set base BTC`: opens the confirmation that changing the base unit always asks for.
-- `set terminal-colours on`, `set glyphs ascii` and `set hint-bar off`: saved to your `personal-ledger.conf` (`off`, `unicode` and `on` undo them).
-- `set on-start none`, `set start-view last` and `set toasts off`: saved to your `personal-ledger.conf` too, as every General and Display field is.
-
-A field name or value that `set` doesn't know is refused on the status line, which names what it takes.
+A Settings field is edited on its page: there is no command that sets one by name. `sync-server` and `backups` open their page first, so `Esc` afterwards takes you back to the index with that page selected.
 
 ### Heads up
 
@@ -561,7 +548,7 @@ Open Settings and go to Display. Below the other display settings is a Colour Th
 - Colour Theme is a grid of preview cards, each showing a small ledger drawn in that Colour Theme. The card you've chosen has a border in the accent colour and a bold name.
 - With the keyboard, press `j` past the last setting to move onto the grid, use the arrow keys or `h` `j` `k` `l` to move between cards, and press `Enter` to choose one. Moving between cards doesn't change anything until you press `Enter`.
 - To leave the grid, press `Esc` to go back up to the settings above it. `Tab` and `Shift+Tab` leave the grid and move to the next or previous part of the window, and `Ctrl+d` and `Ctrl+u` leave it and scroll the page. Other keys leave you on the grid.
-- From the command palette you can also run `theme modernist`, `theme high-contrast`, `theme catppuccin`, `theme gruvbox` or `theme nord`, and `appearance light`, `appearance dark` or `appearance system`.
+- From the command palette you can also run `colour-theme modernist`, `colour-theme high-contrast`, `colour-theme catppuccin`, `colour-theme gruvbox` or `colour-theme nord`, and `colour-appearance light`, `colour-appearance dark` or `colour-appearance system`.
 
 When your computer switches between light and dark, the Desktop follows it straight away if Appearance is System.
 

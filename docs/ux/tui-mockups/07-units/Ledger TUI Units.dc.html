@@ -191,8 +191,8 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
         </div>
       </div>
       <div class="row" style="grid-template-columns:1fr auto;border-top:1px solid #d7d3d3;margin-top:3px;padding-top:3px"><span class="mut">showing 19 of 52 · <span class="k">j/k</span>scroll</span><span class="mut"><span class="k">[</span>sep 24 – sep 25 &nbsp;<span class="k">]</span>forward</span></div>
-      <div class="row" style="grid-template-columns:1fr;margin-top:4px"><span class="mut">:unit new &lt;code&gt; &lt;type&gt; &lt;precision&gt; &nbsp;— add a unit</span></div>
-      <div class="row" style="grid-template-columns:1fr"><span class="mut">:unit edit VDHG &nbsp;— name, symbol, precision, active</span></div>
+      <div class="row" style="grid-template-columns:1fr;margin-top:4px"><span class="mut">:units new [code] &nbsp;— add a unit</span></div>
+      <div class="row" style="grid-template-columns:1fr"><span class="mut">:units edit VDHG &nbsp;— name, symbol, precision, active</span></div>
       <div class="row" style="grid-template-columns:1fr"><span class="mut">:price set VDHG &lt;date&gt; &lt;close&gt; &nbsp;·&nbsp; :price import &lt;path.csv&gt;</span></div>
     </div>
   </div>
@@ -205,7 +205,7 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
 
 
 <div class="dv-opt" id="TUI-028" data-local-id="4b">
-<div class="dv-olabel"><a class="dv-oid" href="#TUI-028">TUI-028</a><span><b>Add.</b> <code>:unit new</code> — code and price precision are fixed at creation.</span></div>
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-028">TUI-028</a><span><b>Add.</b> <code>:units new</code> — code and price precision are fixed at creation.</span></div>
 <div class="dv-card" style="width:452px">
 <div class="t" style="height:380px;position:relative">
   <div class="tbar"><span><b>ledger</b> &nbsp;·&nbsp; units</span><span>INSERT &nbsp;·&nbsp; new unit</span></div>
@@ -219,7 +219,7 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
     <div class="row" style="grid-template-columns:46px 1fr 62px"><span>BTC</span><span class="mut">crypto</span><span class="n mut">168 402</span></div>
   </div>
   <div class="ovl" style="position:absolute;left:6%;right:6%;top:15%;padding:0">
-    <div style="display:flex;justify-content:space-between;gap:10px;padding:4px 8px;border-bottom:2px solid #201e1d"><span>new unit</span><span class="mut">:unit new</span></div>
+    <div style="display:flex;justify-content:space-between;gap:10px;padding:4px 8px;border-bottom:2px solid #201e1d"><span>new unit</span><span class="mut">:units new</span></div>
     <div style="padding:4px 8px">
       <div class="row" style="grid-template-columns:74px 1fr;padding:1px 0"><span class="mut">code</span><span>VGS<span class="neg">▌</span> <span class="mut">· uppercase, unique, permanent</span></span></div>
       <div class="row" style="grid-template-columns:74px 1fr;padding:1px 0"><span class="mut">name</span><span class="mut">Vanguard Intl Shares Index ETF</span></div>
@@ -239,7 +239,7 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
 </div>
 
 <div class="dv-opt" id="TUI-029" data-local-id="4c">
-<div class="dv-olabel"><a class="dv-oid" href="#TUI-029">TUI-029</a><span><b>Edit.</b> <code>:unit edit VDHG</code> — locked fields shown, not hidden; precision changes warn.</span></div>
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-029">TUI-029</a><span><b>Edit.</b> <code>:units edit VDHG</code> — locked fields shown, not hidden; precision changes warn.</span></div>
 <div class="dv-card" style="width:452px">
 <div class="t" style="height:380px;position:relative">
   <div class="tbar"><span><b>ledger</b> &nbsp;·&nbsp; units / VDHG</span><span>INSERT &nbsp;·&nbsp; edit unit</span></div>
@@ -286,7 +286,7 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
     <div class="row" style="grid-template-columns:46px 1fr 62px"><span>BTC</span><span class="mut">crypto</span><span class="n mut">168 402</span></div>
   </div>
   <div class="ovl" style="position:absolute;left:6%;right:6%;top:19%;padding:0">
-    <div style="display:flex;justify-content:space-between;gap:10px;padding:4px 8px;border-bottom:2px solid #201e1d"><span class="neg">cannot delete VDHG</span><span class="mut">:unit delete</span></div>
+    <div style="display:flex;justify-content:space-between;gap:10px;padding:4px 8px;border-bottom:2px solid #201e1d"><span class="neg">cannot delete VDHG</span><span class="mut">:units delete</span></div>
     <div style="padding:5px 8px">
       <div class="row" style="grid-template-columns:1fr;padding:0 0 3px"><span>a unit can only be deleted when nothing references it.</span></div>
       <div class="row" style="grid-template-columns:96px 1fr"><span class="mut">transactions</span><span class="neg">412 <span class="mut">· Index Fund</span></span></div>
@@ -319,7 +319,7 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
     <div class="row sel" style="grid-template-columns:46px 1fr 62px"><span>AAPL</span><span>share · inactive</span><span class="n">341.06</span></div>
   </div>
   <div class="ovl" style="position:absolute;left:6%;right:6%;top:19%;padding:0">
-    <div style="display:flex;justify-content:space-between;gap:10px;padding:4px 8px;border-bottom:2px solid #201e1d"><span>delete AAPL</span><span class="mut">:unit delete</span></div>
+    <div style="display:flex;justify-content:space-between;gap:10px;padding:4px 8px;border-bottom:2px solid #201e1d"><span>delete AAPL</span><span class="mut">:units delete</span></div>
     <div style="padding:5px 8px">
       <div class="row" style="grid-template-columns:96px 1fr"><span class="mut">transactions</span><span>0 <span class="mut">· safe to delete</span></span></div>
       <div class="row" style="grid-template-columns:96px 1fr"><span class="mut">accounts</span><span>0</span></div>

@@ -187,7 +187,7 @@ The ledger scoped to one account (ANZ Everyday, September 2026). Events appear b
 | `/` | Search. |
 | `E` | Hide / show event rows (Transactions 3c). |
 
-Palette: `:events`, `:event new`, `:check <account> <amount>`.
+Palette: `:balance-checks new [account] [date] [balance]`. Events have no Command in the reference.
 
 ## State
 ```

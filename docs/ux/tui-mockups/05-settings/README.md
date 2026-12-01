@@ -9,7 +9,7 @@ The Settings destination for the `bin-tui` Client. It carries the **same sevente
 This package replaces the earlier "database-backed settings" draft (a generic key/value `settings` table with defaults in a code registry). That model contradicted [ADR-0014](../../../adr/0014-preferences-table-and-leaner-sync-server-config.md), which chose typed Preference tables over a key/value store, and the Desktop design, so it is retired. Settings groups its pages by scope, as the Desktop does (`GLOSSARY.md` **Preference**, [ADR-0051](../../../adr/0051-colour-theme-appearance-and-date-style-are-client-scoped.md)):
 
 - **This device:** General, Display, AI connections, Logs, About. What belongs to the device: Client-scoped Preferences and Configuration (`personal-ledger.conf`, the OS keychain, local files). These pages never sync and work with no Ledger open.
-- **This Ledger:** Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server, Backup, History. What is stored in the Open Ledger and syncs as Change Sets, or acts on its file. With no Ledger open they are drawn dim and refused.
+- **This Ledger:** Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server, Backups, History. What is stored in the Open Ledger and syncs as Change Sets, or acts on its file. With no Ledger open they are drawn dim and refused.
 
 The index page, the picker and the docked index draw the two groups under their headings, which replace the earlier `●` / `○` scope glyphs and legend. On the index page each heading also carries its page count and sync scope on the right (`5 pages`, `12 pages · synced with the Ledger`) and a dim line under it that explains the divide: this device *Stays on this computer, in its configuration file. Applies whichever Ledger is open, or none.*; this ledger *Saved in the Ledger and synced with it, so every device that opens it shares them.*
 
@@ -42,7 +42,7 @@ Twenty-seven cards are drawn: the index page and the page picker, then one per p
 | TUI-045 | 4q | Documents | DESKTOP-070 (16p) |
 | TUI-046 | 4r | Inventory | DESKTOP-071 (16q) |
 | TUI-035 | 4g | Sync Server, Edit dialog with a failed test | DESKTOP-073 (16k) + DESKTOP-082 (16s) |
-| TUI-036 | 4h | Backup | DESKTOP-074 (16l) |
+| TUI-036 | 4h | Backups | DESKTOP-074 (16l) |
 | TUI-037 | 4i | History | DESKTOP-076 (16u) |
 
 The index page and picker come first, then the pages in index order. The IDs are not consecutive because TUI-019–021 keep their IDs from the earlier draft and new cards take the next free numbers, in the order they were added (see [`../../mockup-ids.md`](../../mockup-ids.md)).
@@ -155,7 +155,7 @@ Settings has two places: the **index page** and a **page**. With no Ledger open,
 | `[` / `]` | — | previous / next page in index order |
 | `p` | — | open the page picker |
 | `esc` | pop the view stack (leave Settings) | back to the index page, with this page selected; inside an editor, picker or dialog, close that first |
-| `tab` | — | next block on pages with two (Units, AI Connections, Backup) |
+| `tab` | — | next block on pages with two (Units, AI Connections, Backups) |
 | `u` / `ctrl r` | undo / redo the last change, anywhere in the app (History) | same |
 
 In the Data folder picker (TUI-064): `j` / `k` (or `↑` / `↓`) move · `l` or `enter` into the folder under the cursor (`../` goes up; a file does nothing) · `h` or `backspace` up · `u` use the folder shown · `esc` close with nothing changed. It opens in the current Data folder and the mode stays `NORMAL`. `u` stands in for the Desktop's `ctrl-enter`, which many terminals send as `enter`.
@@ -171,7 +171,7 @@ Page keys (shown in the hint bar):
 | Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory | `n` add · `e` edit · `d` delete (typed confirm) · `o` open the full view where one exists. Plus Desktop's per-page keys: Tags `x` remove, `m` merge · Documents and Inventory areas `J`/`K` reorder · Categories and Inventory `→`/`←` expand / collapse · Inventory `a` new area · Accounts `enter` open the account's ledger · Units `t` test a price source |
 | AI Connections | `n` add (provider or assistant, by focused block) · `e` edit · `t` test · `D` make default · `x` remove / revoke |
 | Sync Server | `s` sync now · `e` edit (dialog) |
-| Backup | `b` back up now · `X` export ledger (CSV) · `e` edit Git backup (dialog) · `P` push now |
+| Backups | `b` back up now · `X` export ledger (CSV) · `e` edit Git backup (dialog) · `P` push now |
 | History | `enter` restore to here (or redo to here, on a greyed row) · `f` area filter |
 | General | `enter` edit; on Data folder, `enter change` opens the folder picker · `space` toggle Toasts · `t` test Toasts, with Toasts selected (`t test` joins the hints only then) |
 | Logs | `←→` level · `j/k` scroll · `g/G` newest / oldest · `C` clear · `y` copy line |
@@ -218,14 +218,14 @@ The content of each page is the Desktop's (see its Pages table). Only TUI-specif
 | **Documents** (TUI-045) | ledger data | Document types in Documents type-filter order ([ADR-0031](../../../adr/0031-document-types-are-user-managed-ledger-data.md)): TYPE · TRACKS · REMIND · TAX YEAR · FILES. `J`/`K` reorder. The three Desktop notes become four dim lines under the table. |
 | **Inventory** (TUI-046) | ledger data | A locations tree, NAME only, as Desktop's 16q. Location rows show the name and a muted "n areas · n items" note; Area rows are indented under them, name only. Address and cover are kept on the register in Inventory, not here. `n` new location (name and Unit only), `a` new area under the selected location, `J`/`K` reorder areas, `x` remove (asks where to move items). |
 | **Sync Server** (TUI-035) | this ledger · synced | Server URL, status, last sync, `s` sync now. `e` opens the Edit dialog (Desktop 16r/16s). Save stays disabled until a test passes, and a failed test names the cause in plain words. |
-| **Backup** (TUI-036) | this ledger · local files | LOCAL and GIT BACKUP blocks. Git Backup commits a text dump of the Ledger plus its Documents through LFS, only to a private repository ([ADR-0033](../../../adr/0033-git-backup-pushes-a-text-dump-and-documents-to-a-private-repository.md)), so the block adds a **contents** row. `e` opens Set up Git backup (Desktop 16t) as an overlay like TUI-035. Its Test also checks visibility and LFS support. The commit-message prefix is a fixed dim chip. |
+| **Backups** (TUI-036) | this ledger · local files | LOCAL and GIT BACKUP blocks. Git Backup commits a text dump of the Ledger plus its Documents through LFS, only to a private repository ([ADR-0033](../../../adr/0033-git-backup-pushes-a-text-dump-and-documents-to-a-private-repository.md)), so the block adds a **contents** row. `e` opens Set up Git backup (Desktop 16t) as an overlay like TUI-035. Its Test also checks visibility and LFS support. The commit-message prefix is a fixed dim chip. |
 | **History** (TUI-037) | all devices | Same undo stack as Desktop 16u. Undone rows are dim and struck through above a reversed `▸ CURRENT STATE` marker band. The selected applied row reads `enter restore to here`. The area filter is a segmented row cycled with `f`. |
 
 ## TUI-021 — Base unit guard
 
 Desktop's Ledger page changes base unit with a plain select. The TUI keeps the earlier draft's guard, because every reported total is converted again when it changes. The commit is cheap (one Preference write, synced as one Change Set, undoable with `u`), but the result can surprise you. The guard follows the Desktop's typed-delete convention (16d):
 
-- Header: `base unit  aud → btc`, with the equivalent `:set base btc` on the right.
+- Header: `base unit  aud → btc`, with `enter` on the right.
 - Prose: transactions keep their own units, and reported totals are converted again.
 - Facts, each a query: transactions (unchanged), accounts (how many are already in the new unit), how many months are converted again, and **missing prices** as a count *and* a range, in the accent. Then `syncs as one Change Set · u undoes it`.
 - The fix is offered as a choice, not an error: `p` opens Settings › Units › price sources.
@@ -238,7 +238,7 @@ settings_view
   showing: Index | Page                                     // g s and :settings show Index
   selected: General | Display | AiConnections | Logs | About                      // this device
       | Ledger | Units | Institutions | Accounts | Categories | Tags | Payees
-      | Documents | Inventory | SyncServer | Backup | History                     // this ledger
+      | Documents | Inventory | SyncServer | Backups | History                     // this ledger
       // the index selection and the open page are one value: esc from a page lands on it,
       // and [ / ] and the picker move it. Remembered per session.
   page_state: per page — selected field/row, focused block, expanded tree nodes

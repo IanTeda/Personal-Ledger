@@ -116,7 +116,7 @@ Once an account matches, you can record a **balance check**: a note of what the 
 
 If you use Personal Ledger on more than one computer, you can connect them through your own sync server. See [Deployment](development/getting-started.md) for how to run one, and **Settings**, then **Sync server**, to connect. Setting up sync is best done after your ledger is in good shape, so you copy a tidy ledger rather than a half-finished one.
 
-**Settings**, then **Data & backup** is where your backup options live. Take a backup once your opening balances are in, so you always have a clean starting point to return to.
+**Settings**, then **Backups** is where your backup options live. Take a backup once your opening balances are in, so you always have a clean starting point to return to.
 
 ## Setup checklist
 

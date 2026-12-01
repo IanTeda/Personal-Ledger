@@ -90,8 +90,7 @@ Every Settings page except Units keeps one key table (`crates/bins/bin-tui/src/v
 
 Settings' commands reach the same code as its keys (#898):
 
-- `set <field> [value]` sends the one `Action::SetSetting` the field's row sends: without a value it opens the field in place, as `Enter` does, and with one it saves, as `Enter` in the open field does. `<field>` completes on the form pages' field names. A read-only field, an unknown field and a value the field doesn't take are each refused on the status line. While a field is open, the line above the hint bar echoes the `:set` that makes the same edit (TUI-020).
-- `sync now|edit` and `backup now|export|git` are separate commands, so `Tab` completes them as it does any command name. Each opens its page first, as `settings <page>` does, then runs the same `run` the page's key runs; one with nothing behind it flashes "not yet built", as its key does.
+- `sync-server sync|edit` and `backups create|export|edit-git` are separate commands, so `Tab` completes them as it does any command name. Each opens its page first, as `settings <page>` does, then runs the same `run` the page's key runs; one with nothing behind it flashes "not yet built", as its key does. `:set <field> [value]` is dropped (#1577): a field is edited on its page.
 - `undo` and `redo` stay out until History's undo has its own design.
 
 ## Current implementation status

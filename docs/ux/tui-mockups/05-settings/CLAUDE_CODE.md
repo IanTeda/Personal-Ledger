@@ -59,7 +59,6 @@ Done when:
 - **General** renders ledger name, owner, financial year starts and base unit, plus the THIS LEDGER box with counts derived from the existing stores.
   - Ledger name, owner and financial-year start have **no Preference columns yet**. Keep them as wireframe values and say so in the module doc.
   - Base unit is the existing default-Unit Preference.
-- `:set <field> [value]` reaches the same code path as the key, and the command line echoes it while a field is open (TUI-020).
 - **The base unit guard** (`popup::settings::guard`) opens when base unit is committed, not on a fixed `enter`.
   - Confirm by typing the unit code. `enter` stays dim until the text matches exactly.
   - Its facts may stay worked examples until the conversion queries exist. Put a `// wireframe:` comment on each one, never a fabricated "real" number.
@@ -100,7 +99,7 @@ Done when:
   - The page shows the level filter (`←→`), `C` clear and the buffer, newest first.
   - The scrollbar is always drawn and the log box takes the `Min(0)`.
 - **Sync Server:** the page and its Edit overlay follow TUI-035. Save stays disabled until a test passes, and a failed test names its cause in plain words. The overlay may be wireframe until the Client can call the Sync Server. If it is, say so in the module doc.
-- **Backup, AI Connections and History:** render to their cards with the ADR rules visible on screen:
+- **Backups, AI Connections and History:** render to their cards with the ADR rules visible on screen:
   - Git Backup's `contents` row, plus the private-repo and LFS checks in its Test;
   - AI Connections shows Read & write dim as "not yet offered", and its status is a glyph plus a word;
   - History's undone rows are struck through above the `▸ CURRENT STATE` marker.
@@ -114,7 +113,7 @@ Done when:
 **Spec:** README § *Command grammar*
 
 Done when:
-- `settings [page]`, `set <field> [value]`, `sync now|edit` and `backup now|export|git` are registry commands that reach the same code paths as their keys.
+- `settings [page]`, `sync-server sync|edit` and `backups create|export|edit-git` are registry commands that reach the same code paths as their keys.
 - Commands whose backend doesn't exist show "not yet built".
 - Each page's hint bar is generated from the same key table its `handle_key` uses, so a key can't be shown without working, or work without being shown.
 - `docs/settings.md` describes the TUI Settings pages (run `/end-user-docs` if it needs restructuring).

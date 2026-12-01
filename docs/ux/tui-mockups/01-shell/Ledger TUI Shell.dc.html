@@ -174,7 +174,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
         <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>utilities</span><span class="bt"><i class="btf" style="width:68%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">512 / 750</span></div>
         <div class="row" style="grid-template-columns:1fr"><span class="mut">│ = period progress &nbsp;·&nbsp; bar = spent / budget</span></div>
         <div class="hd tight">needs attention</div>
-        <div class="row" style="grid-template-columns:1fr auto"><span>14 unreconciled transactions</span><span class="mut">:reconcile</span></div>
+        <div class="row" style="grid-template-columns:1fr auto"><span>14 unreconciled transactions</span><span class="mut">:balance-checks</span></div>
         <div class="row" style="grid-template-columns:1fr auto"><span class="neg">balance check variance −12.40</span><span class="mut">31 aug</span></div>
       </div>
     </div>
@@ -214,21 +214,18 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
     <div style="padding:2px 0">
       <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut" style="letter-spacing:.06em">NAVIGATE</span></div>
       <div class="row sel" style="grid-template-columns:172px 58px 1fr;margin:0;padding:1px 9px"><span>:dashboard</span><span class="n">g d</span><span>financial position — the default view</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:account ledger &lt;name&gt;</span><span class="n mut">g l</span><span class="mut">transaction table for one account</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:account list</span><span class="n mut">g a</span><span class="mut">accounts and their balances</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:category list</span><span class="n mut">g c</span><span class="mut">categories and 30-day totals</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:unit list</span><span class="n mut">g u</span><span class="mut">units, details and weekly prices</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:budget list [period]</span><span class="n mut">g b</span><span class="mut">budgets vs actual for the period</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:report category [range]</span><span class="n mut">g r</span><span class="mut">spending report and charts</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:reconcile [account]</span><span class="n mut">g k</span><span class="mut">balance checks and clearing</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:txn recent</span><span class="n mut">g t</span><span class="mut">last 50 transactions, all accounts</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:accounts</span><span class="n mut">g a</span><span class="mut">your Accounts grouped by type, with their Balances</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:categories</span><span class="n mut">g c</span><span class="mut">your Categories as a tree, with their spending</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:budgets</span><span class="n mut">g b</span><span class="mut">your Budgets: each Category's month against its Category Limit</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:reports</span><span class="n mut">g r</span><span class="mut">net worth, spending and variance reports</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:balance-checks</span><span class="n mut">g k</span><span class="mut">your Balance Checks by Account, and whether each agrees</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:transactions</span><span class="n mut">g t</span><span class="mut">your Transactions across every Account, newest first</span></div>
       <div class="row" style="grid-template-columns:1fr;padding:2px 9px 1px"><span class="mut" style="letter-spacing:.06em">TRANSACTIONS</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:txn new [account]</span><span class="n mut">a</span><span class="mut">add a transaction from anywhere</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:txn edit</span><span class="n mut">e</span><span class="mut">edit the highlighted transaction</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:txn delete</span><span class="n mut">d</span><span class="mut">delete — confirms by payee and amount</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span class="mut">:txn status &lt;state&gt;</span><span class="n mut">c R o</span><span class="mut">cleared · reconciled · reopen</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:transactions new [account]</span><span class="n mut">n</span><span class="mut">add a Transaction</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:transactions edit</span><span class="n mut">e</span><span class="mut">edit the selected Transaction</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:transactions delete</span><span class="n mut">d</span><span class="mut">delete the selected Transaction, confirming by Payee and amount</span></div>
       <div class="row" style="grid-template-columns:1fr;padding:2px 9px 1px"><span class="mut" style="letter-spacing:.06em">UNITS &amp; PRICES</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span class="mut">:unit new &lt;code&gt; &lt;type&gt;</span><span class="n mut">n</span><span class="mut">add a unit — code is permanent</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span class="mut">:units new <span class="ph">[code]</span></span><span class="n mut">n</span><span class="mut">add a Unit</span></div>
     </div>
     <div style="padding:3px 9px;border-top:1px solid #d7d3d3">
       <div class="row" style="grid-template-columns:1fr auto;padding:0"><span class="mut">showing 14 of 62 · <span class="k">j/k</span>scroll &nbsp;<span class="k">g</span>group jump</span><span class="mut">glyphs ○ open ◐ cleared ● reconciled ⚑ flagged</span></div>
@@ -256,20 +253,18 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
     </div>
   </div>
   <div class="ovl" style="position:absolute;left:7%;right:7%;top:5%;padding:0;display:flex;flex-direction:column">
-    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>/ bud<span class="neg">▌</span></span><span class="mut">6 of 62 · 2 groups</span></div>
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>/ bud<span class="neg">▌</span></span><span class="mut">4 of 62 · 2 groups</span></div>
     <div style="padding:2px 0">
       <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut" style="letter-spacing:.06em">NAVIGATE</span></div>
-      <div class="row sel" style="grid-template-columns:172px 58px 1fr;margin:0;padding:1px 9px"><span>:<b>bud</b>get list [period]</span><span class="n">g b</span><span>budgets vs actual for the period</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:report variance</span><span class="n mut">g r v</span><span class="mut"><b style="color:#201e1d">bud</b>get variance by category</span></div>
+      <div class="row sel" style="grid-template-columns:172px 58px 1fr;margin:0;padding:1px 9px"><span>:<b>bud</b>gets</span><span class="n">g b</span><span>your Budgets: each Category's month against its Category Limit</span></div>
       <div class="row" style="grid-template-columns:1fr;padding:2px 9px 1px"><span class="mut" style="letter-spacing:.06em">BUDGETS</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:<b>bud</b>get new &lt;cat&gt; &lt;limit&gt;</span><span class="n mut">b n</span><span class="mut">start tracking a category</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:<b>bud</b>get edit &lt;cat&gt; [limit]</span><span class="n mut">b e</span><span class="mut">change the limit or period</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:<b>bud</b>get deactivate &lt;cat&gt;</span><span class="n mut">b x</span><span class="mut">stop tracking, keep history</span></div>
-      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:<b>bud</b>get period &lt;len&gt;</span><span class="n mut">b p</span><span class="mut">weekly · monthly · quarterly · yearly</span></div>
-      <div class="row" style="grid-template-columns:1fr;padding:5px 9px 1px"><span class="mut">no matches in transactions, units, accounts, categories, reconcile, sync</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:<b>bud</b>gets new <span class="ph">[name]</span></span><span class="n mut">n</span><span class="mut">create a Budget</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:<b>bud</b>gets set-amount <span class="ph">[category] [amount]</span></span><span class="n mut">e</span><span class="mut">set a Category's Budget Amount</span></div>
+      <div class="row" style="grid-template-columns:172px 58px 1fr;padding:1px 9px"><span>:<b>bud</b>gets stop <span class="ph">[category]</span></span><span class="n mut">s</span><span class="mut">stop budgeting a Category</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:5px 9px 1px"><span class="mut">no matches in transactions, units, accounts, categories, balance-checks</span></div>
     </div>
     <div style="padding:3px 9px;border-top:1px solid #d7d3d3">
-      <div class="row" style="grid-template-columns:1fr;padding:0"><span class="mut">enter runs <b style="color:#201e1d">:budget list</b> — help closes and the view opens</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0"><span class="mut">enter runs <b style="color:#201e1d">:budgets</b> — help closes and the view opens</span></div>
     </div>
     <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">enter</span>run it</span><span><span class="k">y</span>copy command</span><span><span class="k">^u</span>clear search</span><span><span class="k">esc</span>close</span></div>
   </div>

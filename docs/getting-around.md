@@ -20,27 +20,27 @@ Here are the jump letters for each app:
 
 | Go to | Terminal app | Desktop app |
 | --- | --- | --- |
-| Accounts | `g` `a` | Settings › Accounts (`:accounts`) |
+| Accounts | `g` `a` | Settings › Accounts (`:settings accounts`) |
 | Budgets | `g` `b` | `g` `b` |
-| Categories | `g` `c` | Settings › Categories (`:categories`) |
+| Categories | `g` `c` | Settings › Categories (`:settings categories`) |
 | Dashboard | `g` `d` | `g` `d` |
-| Payees | `g` `p` | Settings › Payees (`:payees`) |
+| Payees | `g` `p` | Settings › Payees (`:settings payees`) |
 | Reports | `g` `r` | `g` `r` |
 | Settings | `g` `s` | `g` `s` |
-| Tags | `g` `g` | Settings › Tags (`:tags`) |
-| Transactions | `g` `t` | `g` `l` |
+| Tags | `g` `g` | Settings › Tags (`:settings tags`) |
+| Transactions | `g` `t` | `g` `t` |
 | Units | `g` `u` | Settings › Units (`:settings units`) |
 | Balance checks | `g` `k` | not in the desktop app yet |
 | Bills | not in the terminal app yet | `g` `w` |
 | Documents | not in the terminal app yet | `g` `f` |
-| Notifications | not in the terminal app yet | `g` `a` (not yet built) |
-| Cash | not in the terminal app yet | `g` `c` (not yet built) |
-| Inventory | not in the terminal app yet | `g` `o` (not yet built) |
-| Loans | not in the terminal app yet | `g` `n` (not yet built) |
-| Credit cards | not in the terminal app yet | `g` `k` (not yet built) |
-| Investments | not in the terminal app yet | `g` `i` (not yet built) |
+| Notifications | not in the terminal app yet | no key until it is built |
+| Cash | not in the terminal app yet | no key until it is built |
+| Inventory | not in the terminal app yet | no key until it is built |
+| Loans | not in the terminal app yet | no key until it is built |
+| Credit cards | not in the terminal app yet | no key until it is built |
+| Investments | not in the terminal app yet | no key until it is built |
 
-In the desktop app, Accounts, Categories, Payees and Tags no longer have a screen of their own or a `g` key: they are pages inside Settings. Typing `:accounts`, `:categories`, `:payees`, `:tags`, `:units` or `:institutions` still takes you to the right page, and `:settings` followed by a page name (such as `:settings tags`) opens any Settings page directly. The screens marked "not yet built" respond to their key and tell you so.
+In the desktop app, Accounts, Categories, Payees and Tags no longer have a screen of their own or a `g` key: they are pages inside Settings. `:settings` followed by a page name (such as `:settings tags`) opens any Settings page directly, and so does the Command alias `:<domain> settings` (`:tags settings`, `:units settings`). The screens marked "not yet built" are listed in the command palette but Unavailable: choosing one says "not yet built" and does nothing.
 
 The two apps don't share every screen yet, and Tags and Transactions use different letters in each one. We'd like them to match eventually.
 
@@ -118,7 +118,7 @@ When the desktop app starts, it opens the Ledger that **On start** names in [Set
 
 If the file it was told to open is missing, empty, a folder or won't open, an error Toast says which file and why. The app then starts with no Ledger open, and tries that file again next time.
 
-With no Ledger open the app sits on the Dashboard, which offers `:open` and `:new`, and the status line says "No ledger open…". The rail shows the screens that need a Ledger dimmed and without their counts. Choosing one says "No Ledger open: :open or :new first" and leaves you where you are. This applies to a click, a `g` jump or a command. `:open`, `:new`, `?` for help and Settings still work. In Settings only the This device pages open: General, Display, Tracing and About.
+With no Ledger open the app sits on the Dashboard, which offers `:open` and `:new`, and the status line says "No ledger open…". The rail shows the screens that need a Ledger dimmed and without their counts. Choosing one says "No Ledger open: :open or :new first" and leaves you where you are. This applies to a click, a `g` jump or a command. `:open`, `:new`, `?` for help and Settings still work. In Settings only the This device pages open: General, Display, Logs and About.
 
 ## Choosing the Data folder
 

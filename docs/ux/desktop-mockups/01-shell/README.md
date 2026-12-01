@@ -306,7 +306,7 @@ fileExplorer
 ## Changes (9 October 2026)
 - **Header:** the back / forward buttons (`alt ←` / `alt →`) are removed from every frame; the header is panel toggle, wordmark, sync status, window controls. The wordmark carries no breadcrumb or View suffix, since each View's heading names it.
 - **1b** is now the Dashboard (see above).
-- **Settings rail** lists Backup, History and Logs in place of Data & backup and Tracing (Logs).
+- **Settings rail** lists Backups, History and Logs in place of Data & backup and Tracing (Logs).
 
 ## Changes (17 October 2026)
 - **Header:** Back and Forward return as chevrons between the panel toggle and the wordmark, stepping through the Views visited (mouse only, no key binding yet). Undo follows the wordmark, with a caret opening a list of the last 6 actions; the Desktop draws representative actions and reports "undo — not yet built" until the Ledger keeps an Undo history. Every frame's header draws them (faint at the 1a and 1e cold start, Back live elsewhere), and DESKTOP-122 shows the list open.

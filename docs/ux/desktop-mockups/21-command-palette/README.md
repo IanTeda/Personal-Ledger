@@ -4,31 +4,31 @@
 
 | ID | Domain | Drawn as |
 | --- | --- | --- |
-| DESKTOP-205 | — | the empty state: just opened, nothing typed, every command at rest under its group header |
-| DESKTOP-004 | Budgets | the original design card: `:bud`, the argument preview in the status line |
-| DESKTOP-190 | Ledger | at rest, no Ledger open: `open [path]`, `new [path]`, `close`, `exit` (`ctrl+w`) |
-| DESKTOP-191 | Navigation | at rest: the `g` jumps and the Shell's own keys; the screens not yet built Unavailable, with no jump |
-| DESKTOP-192 | Settings | `:settings`, the pages (the `theme` and `appearance` rows share the group but not the noun) |
+| DESKTOP-205 | — | the empty state: just opened, nothing typed, every Command at rest under its group header, 128 in all |
+| DESKTOP-004 | Budgets | the original design card: `:bud`, the argument preview in the status line (`budgets set-amount [category] [amount]`) |
+| DESKTOP-190 | Ledger | at rest, no Ledger open: `open [path]` selected, `new [path]`, `close` muted, `exit` (`ctrl+w`) |
+| DESKTOP-191 | Navigation | at rest: `help`, `sidebar toggle`, then the Dashboard's `g d`; the screens not yet built Unavailable, with no jump |
+| DESKTOP-192 | Settings | `:settings` and one row per page (`settings general`, `settings logs`, `settings backups`, …) |
 | DESKTOP-193 | Accounts | `:accounts`, with the argument row |
-| DESKTOP-194 | Institutions | `:institutions` |
-| DESKTOP-195 | Units | `:units` |
+| DESKTOP-194 | Institutions | `:institutions new`, `edit`, `delete` and `:settings institutions` |
+| DESKTOP-195 | Units | `:units new`, `edit`, `delete`, `reactivate`, `set-base`, `set-price`, `fetch`, `fetch-all` and `test` |
 | DESKTOP-196 | Categories | `:categories` |
 | DESKTOP-197 | Tags | `:tags` |
 | DESKTOP-198 | Payees | `:payees` |
 | DESKTOP-199 | Transactions | `:transactions`, with `import` |
 | DESKTOP-200 | Bills | `:bills` |
 | DESKTOP-201 | Budgets | `:budgets` |
-| DESKTOP-202 | Documents | `:documents`, with the Document types |
-| DESKTOP-203 | Inventory | `:inventory` |
-| DESKTOP-204 | Toasts | at rest, no Ledger open: `toasts`, `toasts toggle`, `toasts test` |
-| DESKTOP-206 | — | unavailable at rest, no Ledger open: the module groups muted, `:dashboard` selected, the status line reading unavailable |
+| DESKTOP-202 | Documents | `:documents` |
+| DESKTOP-203 | Inventory | `:inventory`, Unavailable as not yet built |
+| DESKTOP-204 | Toasts | at rest, no Ledger open: `toasts`, `toasts toggle`, `toasts test`, then the Dashboard group and the Settings pages |
+| DESKTOP-206 | — | unavailable at rest, no Ledger open: the Commands that need a Ledger muted, `:dashboard` selected, the status line reading `unavailable — No Ledger open` |
 | DESKTOP-207 | Ledger | a mixed group, no Ledger open: `:close` muted and selected among available rows |
 | DESKTOP-208 | Accounts | `:accounts` with no Ledger open: every match muted |
 | DESKTOP-209 | Balance checks | `:balance-checks`, a signature too long for the name column cut with `…` and given whole in the status line |
 
-Each domain card is the palette's rows as they stand: `COMMANDS` in `crates/bins/bin-desktop/src/navigation/command.rs` for the rows no keymap has, and every `Listed` binding in `lib-shell`'s global keymap and each `lib-<domain>/src/keymap.rs`, with its default key and its description Message. A module's rows are listed only while its page is hosted, so with a Ledger open. A filtered list has no headers, so a typed noun shows its own rows first and any other match dimmed below; a group with no shared noun is drawn at rest, scrolled to its header. When a keymap lists a new binding, add its row to the card for its domain.
+Each domain card is the Command reference, `docs/commands.md`, as it stands: every row that names a Command, with its name, Argument placeholder, key and description, in the reference's group order. A module's rows are listed only while its page is hosted, so with a Ledger open. A filtered list has no headers, so a typed noun shows its own rows first and any other match dimmed below; a group with no shared noun is drawn at rest, scrolled to its header. When a keymap lists a new binding, add its row to the card for its domain.
 
-A command that can't run right now (DESKTOP-206–208) stays listed but muted: name, description and key fainter than a dimmed other-group match. With no Ledger open that is every module's rows, listed rather than left out, and `:close`. The cursor still lands on a muted row, and the palette's status line then reads `unavailable — <reason>` in place of `tab complete` and `enter run`; enter does nothing.
+A Command that can't run right now (DESKTOP-206–208) stays listed but muted: name, description and key fainter than a dimmed other-group match. With no Ledger open that is every Command the reference marks as needing one, listed rather than left out, and `:close`; a screen the Desktop hasn't built (`:notifications`, `:cash`, `:credit-cards`, `:investments`, `:loans`, `:inventory`, DESKTOP-191 and DESKTOP-203) is muted whether or not a Ledger is open. The cursor still lands on a muted row, and the palette's status line then reads `unavailable — <reason>` (`No Ledger open` or `not yet built`) in place of `tab complete` and `enter run`; enter does nothing.
 
 ## Argument placeholders
 

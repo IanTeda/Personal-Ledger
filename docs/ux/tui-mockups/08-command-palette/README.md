@@ -4,31 +4,31 @@
 
 | ID | Domain | Drawn as |
 | --- | --- | --- |
-| TUI-082 | — | the empty state: just opened, nothing typed, every command at rest under its domain header |
+| TUI-082 | — | the empty state: just opened, nothing typed, every Command at rest under its group header, 128 in all |
 | TUI-005 | Budgets | the original design card: `:bud`, the argument preview in the status line |
-| TUI-067 | Ledger | at rest, no Ledger open: `open [path]`, `new [path]`, `close` |
-| TUI-068 | Ledger | at rest, no Ledger open: `exit` (`ctrl+w`) selected, the Quit group folded into Ledger |
+| TUI-067 | Ledger | at rest, no Ledger open: `open [path]` selected, `new [path]`, `close`, `exit` |
+| TUI-068 | Ledger | at rest, no Ledger open: `exit` (`ctrl+w`) selected, `close` muted |
 | TUI-069 | Help | `:help`, no Ledger open |
 | TUI-070 | Dashboard | `:dashboard` |
-| TUI-071 | Accounts | `:account` |
-| TUI-072 | Balance checks | `:check` |
-| TUI-073 | Budgets | `:budget` |
-| TUI-074 | Categories | `:category` |
-| TUI-075 | Payees | `:payee` |
-| TUI-076 | Reports | `:report` |
-| TUI-077 | Settings | `:settings`, with `set`, `data`, `sync` and `backup` |
-| TUI-078 | Tags | `:tag` |
-| TUI-079 | Transactions | `:txn` |
-| TUI-080 | Units | `:unit` |
-| TUI-081 | Toasts | at rest: `toasts`, `toasts toggle`, `toasts test` |
-| TUI-083 | — | unavailable at rest, no Ledger open: the Ledger-only groups muted, `:dashboard` selected, the status line reading unavailable |
+| TUI-071 | Accounts | `:accounts` |
+| TUI-072 | Balance checks | `:balance-checks` |
+| TUI-073 | Budgets | `:budgets` |
+| TUI-074 | Categories | `:categories` |
+| TUI-075 | Payees | `:payees` |
+| TUI-076 | Reports | `:reports` |
+| TUI-077 | Settings | `:settings` and one row per page (`settings general`, `settings logs`, `settings backups`, …) |
+| TUI-078 | Tags | `:tags` |
+| TUI-079 | Transactions | `:transactions`, with `import` |
+| TUI-080 | Units | `:units` |
+| TUI-081 | Toasts | at rest: `toasts`, `toasts toggle`, `toasts test`, then the screens not yet built Unavailable |
+| TUI-083 | — | unavailable at rest, no Ledger open: the Commands that need a Ledger muted, `:dashboard` selected, the status line reading `unavailable — No Ledger open` |
 | TUI-084 | Ledger | a mixed group, no Ledger open: `:close` muted and selected among available rows |
-| TUI-085 | Accounts | `:account` with no Ledger open: every match muted |
+| TUI-085 | Accounts | `:accounts` with no Ledger open: every match muted |
 | TUI-086 | Balance checks | `:balance-checks`, a signature too long for the name column cut with `…` and given whole in the status line |
 
-Each domain card is the registry in `crates/bins/bin-tui/src/popup/command/commands/` as it stands: name and argument syntax, chord, description and the selected row's argument preview (drawn in the status line), all from the `en-US` Catalogue. A filtered list has no headers, so a typed noun shows its own commands first and any other match dimmed below; a group with no shared noun is drawn at rest, scrolled to its header. When a command is added to the registry, add its row to the card for its domain.
+Each domain card is the Command reference, `docs/commands.md`, as it stands: every row that names a Command, with its name, Argument placeholder, key and description, and the selected row's argument preview drawn in the status line. A filtered list has no headers, so a typed noun shows its own Commands first and any other match dimmed below; a group with no shared noun is drawn at rest, scrolled to its header. When the reference gains a Command, add its row to the card for its group.
 
-A command that can't run right now (TUI-083–085) stays listed but muted: name, description and chord fainter than a dimmed other-domain match. The cursor still lands on it, and the palette's status line then reads `unavailable — <reason>` in place of `tab complete` and `enter run`; enter does nothing.
+A Command that can't run right now (TUI-081, TUI-083–085) stays listed but muted: name, description and key fainter than a dimmed other-group match; a screen not yet built (`:notifications`, `:cash`, `:credit-cards`, `:investments`, `:loans`, `:inventory`) is muted whether or not a Ledger is open. The cursor still lands on it, and the palette's status line then reads `unavailable — <reason>` (`No Ledger open` or `not yet built`) in place of `tab complete` and `enter run`; enter does nothing.
 
 Read the geometry in terminal cells, not pixels, as in the Shell deck's README.
 

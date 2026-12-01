@@ -76,7 +76,7 @@ The section header carries the period and its own miniature elapsed bar: `sep ·
 
 Marker contrast matters: fill is dim, the marker is full-strength ink, so it stays visible inside the filled region. On an over-budget (accent) bar the marker still renders in ink.
 
-**6. Needs attention** — 2–3 lines only, each naming the command that resolves it (`14 unreconciled transactions → :reconcile`). Deliberately last, and deliberately not a table.
+**6. Needs attention** — 2–3 lines only, each naming the command that resolves it (`14 unreconciled transactions → :balance-checks`). Deliberately last, and deliberately not a table.
 
 **Footer hints (1b):** `: command · a add txn · ? help`.
 
@@ -122,31 +122,28 @@ Typed state (2b) replaces the hint with the term and folds the group count into 
 ```
 NAVIGATE
 :dashboard                 g d    financial position — the default view
-:account ledger <name>     g l    transaction table for one account
-:account list              g a    accounts and their balances
-:category list             g c    categories and 30-day totals
-:unit list                 g u    units, details and weekly prices
-:budget list [period]      g b    budgets vs actual for the period
-:report category [range]   g r    spending report and charts
-:reconcile [account]       g k    balance checks and clearing
-:txn recent                g t    last 50 transactions, all accounts
+:accounts                  g a    your Accounts grouped by type
+:categories                g c    your Categories as a tree
+:budgets                   g b    your Budgets against their Category Limits
+:reports                   g r    net worth, spending and variance reports
+:balance-checks           g k    your Balance Checks by Account
+:transactions              g t    your Transactions, newest first
 TRANSACTIONS
-:txn new [account]         a      add a transaction from anywhere
-:txn edit                  e      edit the highlighted transaction
-:txn delete                d      delete — confirms by payee and amount
-:txn status <state>        c R o  cleared · reconciled · reopen
+:transactions new [account] n    add a Transaction
+:transactions edit         e      edit the selected Transaction
+:transactions delete       d      delete — confirms by Payee and amount
 UNITS & PRICES
-:unit new <code> <type>    n      add a unit — code is permanent
+:units new [code]          n      add a Unit
 …
 ```
 
 Screen jumps are their own group at the top rather than scattered through their nouns — "how do I get to X" is the most common reason the window is open.
 
-**Search matches command, binding and description.** `bud` surfaces `:report variance` on its description alone, with the match highlighted there. Groups collapse to what matched, and a dim line names the groups with no hits so the absence is explicit rather than ambiguous.
+**Search matches command, binding and description.** `bud` surfaces `:budgets` and its Commands, with the match highlighted in each name. Groups collapse to what matched, and a dim line names the groups with no hits so the absence is explicit rather than ambiguous.
 
 **Footer rows** — a counter and scroll hint (`showing 14 of 62 · j/k scroll · g group jump`) with the status-glyph legend right-aligned, then the window's own hint row: `/ search · ↑↓ select · enter run it · y copy command · esc close`.
 
-`Enter` runs the highlighted command, so help doubles as a slower palette; 2b states what Enter will do (`enter runs :budget list — help closes and the view opens`) so it isn't a surprise.
+`Enter` runs the highlighted command, so help doubles as a slower palette; 2b states what Enter will do (`enter runs :budgets — help closes and the view opens`) so it isn't a surprise.
 
 **Sizing:** the window is **content-sized** — it is as tall as its rows. Do not give the list a leftover height inside a fixed-height window; a partially drawn row is wrong on a character grid, where a row is whole or absent. Compute how many rows fit the terminal, draw that many whole, and scroll the rest.
 
@@ -157,7 +154,7 @@ Screen jumps are their own group at the top rather than scattered through their 
 The palette, the help list, the footer hint bars and the keymap must all be generated from **one registry**, so a new action gets its palette entry, its binding column, its help row and its hint for free. Each entry needs:
 
 ```
-name          ":budget edit"        canonical, noun-first
+name          ":budgets set-amount" canonical, noun-first
 args          [<category>, [limit]] with a resolver per arg for the preview line
 effect        "set limit"           palette's middle column
 description   "change the limit or period"   help's third column

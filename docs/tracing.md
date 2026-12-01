@@ -71,7 +71,7 @@ A log line names records by id and holds counts and dates, never an amount, a na
 
 ## Live capture for the Desktop
 
-The Desktop's Settings › Tracing page shows this run's own events as they happen, without reading the log file back. `lib_tracing::init` takes an optional `LogBuffer`: when one is passed, a capture layer also records events into it, a ring of the last 1000 (`LOG_CAPACITY`). The Desktop passes one; the TUI and Sync Server pass `None`, so they never capture.
+The Desktop's Settings › Logs page shows this run's own events as they happen, without reading the log file back. `lib_tracing::init` takes an optional `LogBuffer`: when one is passed, a capture layer also records events into it, a ring of the last 1000 (`LOG_CAPACITY`). The Desktop passes one; the TUI and Sync Server pass `None`, so they never capture.
 
 - Every layer has its own filter. The console and log file share the `EnvFilter` (the `log` level, `RUST_LOG`, and the `calloop=warn` cap). The capture layer uses the same filter, or our own crates (`bin_*`, `lib_*`) at `debug`: it holds everything the terminal shows, plus our `debug` lines even when `log` is quieter. Dependencies stay at the terminal's level, so their `debug` chatter bridged from `log` doesn't push our events out of the ring.
 - Each entry is a structured `LogEntry`: sequence number, local capture time, level, target (the original target for `log`-bridged records), message and fields. The viewer decides the format.

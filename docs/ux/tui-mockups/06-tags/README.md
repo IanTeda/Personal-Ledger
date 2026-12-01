@@ -161,7 +161,7 @@ This is the mirror of the payees screen's category mix, and it carries the same 
 
 ---
 
-## 9b — New (`:tag new`)
+## 9b — New (`:tags new`)
 
 `n` from the list. Centred floating overlay (`Clear` + bordered `Block`, ~88% width) over the dimmed list.
 
@@ -177,7 +177,7 @@ The second note block prevents the other likely misreading, in both directions: 
 
 Keys: `tab` next field · `^s` create · `^a` create and another · `esc` cancel.
 
-## 9c — Edit (`:tag edit <tag>`)
+## 9c — Edit (`:tags edit [tag]`)
 
 `e` on a row. Three editable fields; the interesting half is read-only.
 
@@ -187,7 +187,7 @@ Keys: `tab` next field · `^s` create · `^a` create and another · `esc` cancel
 
 Keys: `tab` next field · `^s` save · `^a` archive · `X` merge · `esc` cancel.
 
-## 9d — Merge (`:tag merge <from> <into>`)
+## 9d — Merge (`:tags merge [tag] [into]`)
 
 `X` on a row. **This is the screen's counterpart to `5b` (move)** — the one operation whose result is not what a user would compute in their head, and therefore the one that has to show its arithmetic:
 
@@ -214,7 +214,7 @@ not          55 txns  9 226.95 — that double-counts 6   ← accent
 
 Keys: `tab` complete target · `^s` merge · `esc` cancel.
 
-## 9e — Apply (`:tag apply <tag> <filter>`)
+## 9e — Apply (no Command: (dropped) is dropped, #1579)
 
 `A` on a row. **Tagging is a bulk act** — nobody tags 41 transactions one at a time — so the primary way a tag gets used is a filter plus a verb, and it belongs on the tags screen rather than hidden in the transactions view.
 
