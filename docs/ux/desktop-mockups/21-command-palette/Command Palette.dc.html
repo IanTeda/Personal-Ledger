@@ -27,6 +27,8 @@ body{margin:0;background:#e2e0df;font-family:"Archivo",system-ui,sans-serif}
 .dv-next{margin:22px 0 0;font:400 12px/1.6 "Archivo",sans-serif;color:#605d5d}
 .cmd{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
 /* unavailable command: the whole row muted, past the dimmed other-match rows */
+/* an Argument placeholder: muted after the Command's name */
+.ph{color:#9b9797 !important;font-weight:400 !important}
 .na,.na span{color:#c9c5c5 !important;font-weight:400 !important}
 .na.on{background:#201e1d}
 .na.on,.na.on span{color:#8a8686 !important}
@@ -89,7 +91,7 @@ a:hover{color:#ae1800}
     <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span class="cmd" style="flex:1;font-weight:800">:dashboard</span><span style="width:380px;color:#d7d3d3">net worth and budget health</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">g d</span></div>
     <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">ACCOUNTS</div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts</span><span style="width:380px;color:#605d5d">open Settings, Accounts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
-    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts new</span><span style="width:380px;color:#605d5d">add an account: accounts new &lt;account name&gt;</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts new <span class="ph">&lt;account name&gt;</span></span><span style="width:380px;color:#605d5d">add an account</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts edit</span><span style="width:380px;color:#605d5d">edit an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts delete</span><span style="width:380px;color:#605d5d">delete an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
     <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">BILLS</div>
@@ -111,10 +113,10 @@ a:hover{color:#ae1800}
 
 <section class="dv-turn" id="t1">
 <div class="dv-thd"><a class="dv-tid" href="#t1">DESKTOP-004</a><span class="dv-tname">Command palette</span></div>
-<p class="dv-sub">The keyboard half of the hybrid, moved here from the Shell deck: <code>:</code> floats the palette over the dimmed shell, one registry driving results, bindings and the argument preview.</p>
+<p class="dv-sub">The keyboard half of the hybrid, moved here from the Shell deck: <code>:</code> floats the palette over the dimmed shell, one registry driving results, bindings and the argument preview, which the palette's status line shows for the selected row.</p>
 <div class="dv-opts">
 <div class="dv-opt" id="DESKTOP-004" data-local-id="1d">
-<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-004">DESKTOP-004</a>The keyboard half of the hybrid: <code>:</code> floats the palette over the dimmed shell, one registry driving results, bindings and the argument preview. Nothing is hidden behind it — context is the point.</div>
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-004">DESKTOP-004</a>The keyboard half of the hybrid: <code>:</code> floats the palette over the dimmed shell, one registry driving results, bindings and the argument preview, which the palette's status line shows for the selected row. Nothing is hidden behind it — context is the point.</div>
 <div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
 
   <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 10px 0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
@@ -171,27 +173,19 @@ a:hover{color:#ae1800}
     <div style="height:2px;background:#201e1d"></div>
 
     <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2">
-      <span class="cmd" style="flex:1;font-weight:800">:<span style="color:#ff9783">bud</span>get edit</span>
+      <span class="cmd" style="flex:1;font-weight:800">:<span style="color:#ff9783">bud</span>get edit <span class="ph">&lt;category&gt; [limit]</span></span>
       <span style="width:200px;color:#d7d3d3">set limit or period</span>
       <span style="width:64px;text-align:right;color:#bab6b6;font-size:11.5px">b e</span>
     </div>
-    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1">:<span style="color:#ec3013;font-weight:800">bud</span>get list</span><span style="width:200px;color:#605d5d">budgets vs actual</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">g b</span></div>
-    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1">:<span style="color:#ec3013;font-weight:800">bud</span>get new</span><span style="width:200px;color:#605d5d">cap one category</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1">:<span style="color:#ec3013;font-weight:800">bud</span>get list <span class="ph">[period]</span></span><span style="width:200px;color:#605d5d">budgets vs actual</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">g b</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1">:<span style="color:#ec3013;font-weight:800">bud</span>get new <span class="ph">&lt;category&gt; &lt;limit&gt;</span></span><span style="width:200px;color:#605d5d">cap one category</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1">:<span style="color:#ec3013;font-weight:800">bud</span>get period</span><span style="width:200px;color:#605d5d">weekly · monthly · quarterly</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1">:report variance</span><span style="width:200px;color:#605d5d">actual vs <span style="color:#ec3013;font-weight:800">bud</span>get</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1">:category set <span style="color:#ec3013;font-weight:800">bud</span>get…</span><span style="width:200px;color:#605d5d">from the category row</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
-    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1">:<span style="color:#ec3013;font-weight:800">bud</span>get deactivate</span><span style="width:200px;color:#605d5d">stop tracking a cap</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1">:<span style="color:#ec3013;font-weight:800">bud</span>get deactivate <span class="ph">&lt;category&gt;</span></span><span style="width:200px;color:#605d5d">stop tracking a cap</span><span style="width:64px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
 
     <div style="height:1px;background:#d7d3d3"></div>
-    <div style="display:flex;align-items:center;padding:9px 16px;font-size:12px">
-      <span style="color:#9b9797;margin-right:8px">arg 1 &lt;category&gt;</span>
-      <span style="font-weight:800">dining</span>
-      <span style="color:#605d5d;margin-left:8px">· limit 300.00 · actual 412.00</span>
-      <div style="flex:1"></div>
-      <span style="color:#ae1800;font-weight:800;font-variant-numeric:tabular-nums">over by 112.00</span>
-    </div>
-    <div style="height:1px;background:#d7d3d3"></div>
-    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d"><span style="color:#9b9797">arg 1 &lt;category&gt;</span> <span style="font-weight:800;color:#201e1d">dining</span> · limit 300.00 · actual 412.00 · <span style="color:#ae1800;font-weight:800">over by 112.00</span><span style="float:right">tab complete · enter run · esc close</span></div>
   </div>
 </div>
 </div>
@@ -232,8 +226,8 @@ a:hover{color:#ae1800}
     </div>
     <div style="height:2px;background:#201e1d"></div>
     <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">LEDGER</div>
-    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span class="cmd" style="flex:1;font-weight:800">:open [path]</span><span style="width:380px;color:#d7d3d3">open a Ledger file</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
-    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:new [path]</span><span style="width:380px;color:#605d5d">create a Ledger file and open it</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span class="cmd" style="flex:1;font-weight:800">:open <span class="ph">[path]</span></span><span style="width:380px;color:#d7d3d3">open a Ledger file</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:new <span class="ph">[path]</span></span><span style="width:380px;color:#605d5d">create a Ledger file and open it</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:close</span><span style="width:380px;color:#605d5d">close the Open Ledger</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:exit</span><span style="width:380px;color:#605d5d">quit the app</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">ctrl+w</span></div>
     <div style="height:1px;background:#d7d3d3"></div>
@@ -423,7 +417,7 @@ a:hover{color:#ae1800}
     </div>
     <div style="height:2px;background:#201e1d"></div>
     <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span class="cmd" style="flex:1;font-weight:800">:<span style="color:#ff9783;font-weight:800">accounts</span></span><span style="width:380px;color:#d7d3d3">open Settings, Accounts</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
-    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> new</span><span style="width:380px;color:#605d5d">add an account: accounts new &lt;account name&gt;</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> new <span class="ph">&lt;account name&gt;</span></span><span style="width:380px;color:#605d5d">add an account</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> edit</span><span style="width:380px;color:#605d5d">edit an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> delete</span><span style="width:380px;color:#605d5d">delete an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#9b9797">:settings <span style="color:#ec3013;font-weight:800">accounts</span></span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
@@ -1115,7 +1109,7 @@ a:hover{color:#ae1800}
     <div class="na on" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:dashboard</span><span style="width:380px;color:#605d5d">net worth and budget health</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g d</span></div>
     <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#c9c5c5">ACCOUNTS</div>
     <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts</span><span style="width:380px;color:#605d5d">open Settings, Accounts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
-    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts new</span><span style="width:380px;color:#605d5d">add an account: accounts new &lt;account name&gt;</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts new <span class="ph">&lt;account name&gt;</span></span><span style="width:380px;color:#605d5d">add an account</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
     <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts edit</span><span style="width:380px;color:#605d5d">edit an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
     <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts delete</span><span style="width:380px;color:#605d5d">delete an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
     <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#c9c5c5">BILLS</div>
@@ -1162,8 +1156,8 @@ a:hover{color:#ae1800}
     </div>
     <div style="height:2px;background:#201e1d"></div>
     <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">LEDGER</div>
-    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:open [path]</span><span style="width:380px;color:#605d5d">open a Ledger file</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
-    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:new [path]</span><span style="width:380px;color:#605d5d">create a Ledger file and open it</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:open <span class="ph">[path]</span></span><span style="width:380px;color:#605d5d">open a Ledger file</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:new <span class="ph">[path]</span></span><span style="width:380px;color:#605d5d">create a Ledger file and open it</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div class="na on" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:close</span><span style="width:380px;color:#605d5d">close the Open Ledger</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:exit</span><span style="width:380px;color:#605d5d">quit the app</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">ctrl+w</span></div>
     <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">TOASTS</div>
@@ -1205,7 +1199,7 @@ a:hover{color:#ae1800}
     </div>
     <div style="height:2px;background:#201e1d"></div>
     <div class="na on" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span></span><span style="width:380px;color:#605d5d">open Settings, Accounts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
-    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> new</span><span style="width:380px;color:#605d5d">add an account: accounts new &lt;account name&gt;</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> new <span class="ph">&lt;account name&gt;</span></span><span style="width:380px;color:#605d5d">add an account</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
     <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> edit</span><span style="width:380px;color:#605d5d">edit an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
     <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> delete</span><span style="width:380px;color:#605d5d">delete an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
     <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#9b9797">:settings <span style="color:#ec3013;font-weight:800">accounts</span></span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
@@ -1217,6 +1211,73 @@ a:hover{color:#ae1800}
 
 </div>
 <p class="dv-next">Try next: "the cursor back on an available row" · "an unavailable row for a reason other than no Ledger"</p>
+</section>
+
+<section class="dv-turn" id="t4">
+<div class="dv-thd"><a class="dv-tid" href="#t4">DESKTOP-209</a><span class="dv-tname">Command palette — Argument placeholders</span></div>
+<p class="dv-sub">A Command's Argument placeholder follows its name, muted, never in the description: <code>&lt;required&gt;</code>, <code>[optional]</code>, one bracket per Argument, as typed. The name column is as wide as the widest signature in view, up to half the row; a longer signature is cut with <code>…</code>, and when its row is selected the palette's status line gives it whole. As Arguments are typed, the status line shows what the selected Command's Argument resolves to instead (DESKTOP-004); an Unavailable row's reason wins over both.</p>
+<div class="dv-opts">
+<div class="dv-opt" id="DESKTOP-209">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-209">DESKTOP-209</a><b>:balance-checks, a cut signature.</b> Drawn as once Balance checks is built (today its rows are Unavailable, not yet built): <code>balance-checks new</code> selected, its three Arguments overflowing the name column, cut with …, and the status line giving the whole signature in place of <code>↑↓ select</code> and <code>^r history</code>. Named by the Command reference.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;min-height:0;opacity:.30">
+    <div style="width:206px;flex:none;background:#eae9e9;border-right:2px solid rgba(32,30,29,.38);padding-bottom:10px">
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">LEDGER</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Dashboard</span><span style="font-size:11px;color:#9b9797">g d</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Transactions</span><span style="font-size:11px;color:#9b9797">g l</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Documents</span><span style="font-size:11px;color:#9b9797">g f</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Notifications</span><span style="font-size:11px;color:#9b9797">g a</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">NET WORTH</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Cash</span><span style="font-size:11px;color:#9b9797">g c</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Inventory</span><span style="font-size:11px;color:#9b9797">g o</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Loans</span><span style="font-size:11px;color:#9b9797">g n</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Credit cards</span><span style="font-size:11px;color:#9b9797">g k</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Investments</span><span style="font-size:11px;color:#9b9797">g i</span></div>
+      <div style="font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797;padding:14px 14px 8px">PLAN</div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Bills</span><span style="font-size:11px;color:#9b9797">g w</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Budgets</span><span style="font-size:11px;color:#9b9797">g b</span></div>
+      <div style="display:flex;padding:7px 14px"><span style="flex:1">Reports</span><span style="font-size:11px;color:#9b9797">g r</span></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 22px">
+      <h4 style="margin:0 0 14px;font-size:22px">Dashboard</h4>
+      <div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Woolworths Metro</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−86.40</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">12 sep</span><span style="flex:1">Ampol Foodary</span><span style="width:120px">transport</span><span style="width:104px;text-align:right">−94.11</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">11 sep</span><span style="flex:1">Bunnings Warehouse</span><span style="width:120px">home</span><span style="width:104px;text-align:right">−312.80</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">10 sep</span><span style="flex:1">Telstra</span><span style="width:120px">utilities</span><span style="width:104px;text-align:right">−99.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">09 sep</span><span style="flex:1">Dept of Education</span><span style="width:120px">salary</span><span style="width:104px;text-align:right">+4,210.00</span></div><div style="display:flex;padding:9px 0;border-bottom:1px solid #eae9e9"><span style="width:84px">08 sep</span><span style="flex:1">Coles Online</span><span style="width:120px">groceries</span><span style="width:104px;text-align:right">−184.22</span></div>
+    </div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span class="cmd" style="color:#201e1d;font-weight:800">: balance-checks</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>~/documents/ledgers/teda.pldb</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span class="cmd" style="font-size:15px;font-weight:800">:balance-checks</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">6 of 130</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;gap:12px"><span class="cmd" style="width:358px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#201e1d">:<span style="color:#ec3013;font-weight:800">balance-checks</span></span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#605d5d">balance checks and clearing</span><span style="width:56px;text-align:right;color:#9b9797;font-size:11.5px">g k</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;gap:12px;background:#201e1d;color:#f3f2f2"><span class="cmd" style="width:358px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f3f2f2;font-weight:800">:<span style="color:#ff9783;font-weight:800">balance-checks</span> new <span class="ph">&lt;account&gt; &lt;date&gt; &lt;balance&gt;</span></span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d7d3d3">record a balance check</span><span style="width:56px;text-align:right;color:#bab6b6;font-size:11.5px">n</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;gap:12px"><span class="cmd" style="width:358px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#201e1d">:<span style="color:#ec3013;font-weight:800">balance-checks</span> edit</span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#605d5d">edit the highlighted balance check</span><span style="width:56px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;gap:12px"><span class="cmd" style="width:358px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#201e1d">:<span style="color:#ec3013;font-weight:800">balance-checks</span> delete</span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#605d5d">delete the highlighted balance check</span><span style="width:56px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;gap:12px"><span class="cmd" style="width:358px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#201e1d">:<span style="color:#ec3013;font-weight:800">balance-checks</span> import <span class="ph">&lt;path.csv&gt;</span></span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#605d5d">import balance checks from a CSV file</span><span style="width:56px;text-align:right;color:#9b9797;font-size:11.5px">i</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px;gap:12px"><span class="cmd" style="width:358px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#9b9797">:accounts check <span class="ph">&lt;account&gt; &lt;amount&gt; [date]</span></span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#605d5d">record a balance check and show the variance</span><span style="width:56px;text-align:right;color:#9b9797;font-size:11.5px">b</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d"><span class="cmd" style="color:#201e1d">:balance-checks new <span class="ph">&lt;account&gt; &lt;date&gt; &lt;balance&gt;</span></span><span style="float:right">tab complete · enter run · esc close</span></div>
+  </div>
+</div>
+</div>
+
+</div>
+<p class="dv-next">Try next: "an Argument part-typed, the placeholder replaced in place"</p>
 </section>
 
 </x-dc>
