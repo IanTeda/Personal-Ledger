@@ -256,26 +256,42 @@ Commands are named by the rule the review follows: every Command starts with its
 
 ## Transactions and Import
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:transactions` | `g l` | Desktop: the transaction ledger · TUI: last 50 transactions, all accounts | yes | Desktop | description differs; TUI today: `:txn recent`; TUI key today: `g t` |
-| `:transactions new` | `n` | Desktop: add a Transaction · TUI: add a transaction from anywhere | yes | Desktop | Argument differs; description differs; TUI today: `:txn new [account]`; TUI key today: `a` |
-| `:transactions edit` | `e` | Desktop: edit the selected Transaction · TUI: edit the highlighted transaction | yes | Desktop | description differs; TUI today: `:txn edit` |
-| `:transactions delete` | `d` | delete — confirms by payee and amount | yes | Neither | TUI only; TUI today: `:txn delete` |
-| `:transactions filter` | `f` | filter the Transactions | yes | Desktop | desktop only |
-| `:import` | — | import a bank statement (sample statement for now) | yes | Desktop | desktop only; not prefixed with its group's noun |
+| `:transactions` | `g t` | your Transactions across every Account, newest first | yes | Desktop | **Agreed.** Unavailable in the TUI, "not yet built": its Transactions screen becomes a not yet built screen, with no `g t` until it is built; Desktop key today: `g l`, which goes (its rail hint and tests with it); TUI today: `:txn recent`, "last 50 transactions, all accounts" |
+| `:transactions new [account]` | `n` | add a Transaction | yes | Desktop | **Agreed.** `Tab` completes Account names; an Account prefills the form's Account; joins the TUI as Unavailable, "not yet built"; TUI today: `:txn new [account]`, on `a` |
+| `:transactions edit` | `e` | edit the selected Transaction | yes | Desktop | **Agreed.** No Argument: a Transaction has no name to complete; joins the TUI as Unavailable, "not yet built"; TUI today: `:txn edit` |
+| `:transactions delete` | `d` | delete the selected Transaction, confirming by Payee and amount | yes | Neither | **Agreed.** No Argument; Unavailable in both apps, "not yet built"; TUI today: `:txn delete` |
+| `:transactions filter` | `f` | filter the Transactions by Account, Status, date and text | yes | Desktop | **Agreed.** Joins the TUI as Unavailable, "not yet built" |
+| `:transactions import [path]` | `i` | bring a bank statement's lines in as Transactions | yes | Desktop | **Agreed.** `Tab` completes file paths, as `:open` does; without a path it opens the file explorer; until statement files are read it loads the sample statement and ignores the path; joins the TUI as Unavailable, "not yet built"; Desktop today: `:import`, with no key |
+| — | `enter` | open the selected Transaction | yes | Desktop | — |
+| — | `/` | search the Transactions list | yes | Desktop | the Transactions screen's own key, not a Command for every View |
+| — | `ctrl+r` | reset the Transactions filters | yes | Desktop | — |
+| — | `p` | Import: choose the selected row's Payee | yes | Desktop | — |
+| — | `c` | Import: choose the selected row's Category | yes | Desktop | — |
+| — | `n` | Import: make a new Payee from the selected row | yes | Desktop | — |
+| — | `r` | Import: remember the selected row's match rule | yes | Desktop | — |
+| — | `enter` | Import: continue to the next step, or commit | yes | Desktop | — |
+| — | `esc` | Import: cancel and write nothing | yes | Desktop | — |
 
+**Naming rule:** the TUI's `txn` becomes `transactions` and its `recent` is dropped (the group's noun opens the screen); the desktop's bare `import` becomes `transactions import`. `edit` and `delete` take no Argument and act on the selected row. The Import keys are the Import step's, shown in place of the Transactions list; the filter's own field keys (`tab`, `ctrl+enter`, `left` and `right`) are not listed, as a Dialog's are not.
 
 ## Balance checks
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:balance-checks` | `g k` | balance checks and clearing | yes | Neither | TUI only; key clash (`g k` is Credit cards in the desktop); TUI today: `:check list` |
-| `:balance-checks new <account> <date> <balance>` | `n` | record a balance check | yes | Neither | TUI only; TUI today: `:check new <account> <date> <balance>` |
-| `:balance-checks edit` | `e` | edit the highlighted balance check | yes | Neither | TUI only; TUI today: `:check edit` |
-| `:balance-checks delete` | `d` | delete the highlighted balance check | yes | Neither | TUI only; TUI today: `:check delete` |
-| `:balance-checks import <path.csv>` | `i` | import balance checks from a CSV file | yes | Neither | TUI only; TUI today: `:check import <path.csv>` |
+| `:balance-checks` | `g k` | your Balance Checks by Account, and whether each agrees | yes | Neither | **Agreed.** Unavailable in both apps, "not yet built"; `g k` is held for it, with no jump in either app until it is built; the TUI's Balance checks screen becomes a not yet built screen; TUI today: `:check list` |
+| `:balance-checks new [account] [date] [balance]` | `n` | record what a statement says an Account's Balance is | yes | Neither | **Agreed.** `Tab` completes Account names; any Argument left out is asked for in the form, the Account starting on the selected row; the Accounts screen's `b` does the same for the selected Account; Unavailable in both apps, "not yet built"; the mockups' long signature (DESKTOP-209, TUI-086) becomes this one; TUI today: `:check new <account> <date> <balance>` |
+| `:balance-checks edit` | `e` | edit the selected Balance Check | yes | Neither | **Agreed.** No Argument; Unavailable in both apps, "not yet built"; TUI today: `:check edit` |
+| `:balance-checks delete` | `d` | delete the selected Balance Check | yes | Neither | **Agreed.** No Argument; Unavailable in both apps, "not yet built"; TUI today: `:check delete` |
 
+**Naming rule:** the TUI's `check` becomes `balance-checks` and its `list` is dropped. `new`'s three Arguments are each optional: an Account is a record, a date and a balance are values.
+
+`:balance-checks import <path.csv>` and its `i` key, which the TUI lists today, are dropped: a Balance Check comes in from a statement's Balance column during `:transactions import`, not from a file of its own.
 
 ## Bills
 
