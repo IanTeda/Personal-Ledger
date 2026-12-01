@@ -149,7 +149,7 @@ A Command that can't run in the current state, such as one that needs an Open Le
 _Avoid_: disabled (reads as a setting), muted (the look, not the state), hidden.
 
 **Refusal**:
-The Ledger declining a request because a rule forbids it, such as deleting the only Unit or deactivating the base Unit, or the Shell declining one that needs an Open Ledger while none is open, such as choosing a This Ledger Settings page. The person is told why, in the Dialog or on the status line, and nothing changes. Distinct from a failure the person didn't cause, such as a write that didn't save, which always raises an Error Toast.
+The Ledger declining a request because a rule forbids it, such as deleting the only Unit or deactivating the base Unit, or a Command declining when it runs because of the state it finds, such as editing with no row selected. A Command that can't run for want of an Open Ledger, or because that app hasn't built it yet, is Unavailable instead, not refused. The person is told why, in the Dialog or on the status line, and nothing changes. Distinct from a failure the person didn't cause, such as a write that didn't save, which always raises an Error Toast.
 _Avoid_: validation error, rejection.
 
 **Shell**:
