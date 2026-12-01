@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | DESKTOP-205 | — | the empty state: just opened, nothing typed, every command at rest under its group header |
 | DESKTOP-004 | Budgets | the original design card: `:bud` with the argument preview |
-| DESKTOP-190 | Ledger | at rest, no Ledger open: `open`, `new`, `close`, `quit`, `exit` |
+| DESKTOP-190 | Ledger | at rest, no Ledger open: `open`, `new`, `close`, `exit` |
 | DESKTOP-191 | Navigation | at rest: the `g` jumps and the Shell's own keys |
 | DESKTOP-192 | Settings | `:settings`, the pages (the `theme` and `appearance` rows share the group but not the noun) |
 | DESKTOP-193 | Accounts | `:accounts`, with the argument row |

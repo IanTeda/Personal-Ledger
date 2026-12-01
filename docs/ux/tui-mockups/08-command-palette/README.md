@@ -7,7 +7,7 @@
 | TUI-082 | — | the empty state: just opened, nothing typed, every command at rest under its domain header |
 | TUI-005 | Budgets | the original design card: `:bud` with the argument preview |
 | TUI-067 | Ledger | at rest, no Ledger open: `open`, `new`, `close` |
-| TUI-068 | Quit | at rest, no Ledger open: `quit`, `exit` |
+| TUI-068 | Quit | at rest, no Ledger open: `exit` |
 | TUI-069 | Help | `:help`, no Ledger open |
 | TUI-070 | Dashboard | `:dashboard` |
 | TUI-071 | Accounts | `:account` |
