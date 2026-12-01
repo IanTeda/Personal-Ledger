@@ -6,7 +6,7 @@ Press `:` in either app to open the command palette, type a Command and press `E
 
 ## How to read the tables
 
-- **Command**: the Command as both apps will type it, named by the naming rule below, with its Argument placeholder where it takes one. Where an app types it differently today, **Flags** says how ("TUI today: …").
+- **Command**: the Command as both apps will type it, named by the naming rule below, with its Argument placeholder where it takes one. Where an app types it differently today, **Flags** says how ("TUI today: …"). `—` means a key with no Command: you press it, and it isn't in the palette.
 - **Shortcut key**: the key that does the same thing without the palette, on the screen the Command belongs to, the same in both apps. `—` means no key. Where the apps use different keys today, this column shows the desktop's (the TUI's for a Command only the TUI has) and **Flags** gives the other app's ("TUI key today: …"). Which key both settle on is the review's call.
 - **Description**: the text the palette shows beside the Command. Where the two apps differ, both are given.
 - **Ledger**: whether the Command needs an Open Ledger.
@@ -17,12 +17,14 @@ Commands are named by the rule the review follows: every Command starts with its
 
 ## Ledger
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:open` | — | Desktop: open a ledger file · TUI: open a Ledger file | no | Both | Argument differs (the TUI takes a path, the desktop opens the file explorer); description differs; TUI today: `:open [path]` |
-| `:new` | — | Desktop: start a new ledger · TUI: create a Ledger file and open it | no | Both | Argument differs (the TUI takes a path, the desktop opens the file explorer); description differs; TUI today: `:new <path>` |
-| `:close` | — | Desktop: close the open ledger · TUI: close the Open Ledger | yes | Both | description differs |
-| `:exit` | — | quit the app | no | Both | group differs (the TUI lists it under its own Quit group); TUI key today: `Q` |
+| `:open [path]` | — | open a Ledger file | no | Both | **Agreed.** A path opens that Ledger; no path opens the file explorer, and `Tab` completes the path (not yet built in either app). Desktop today: `:open`, no Argument, "open a ledger file" |
+| `:new [path]` | — | create a Ledger file and open it | no | Both | **Agreed.** A path creates that Ledger; no path opens the file explorer, and `Tab` completes the path (not yet built in either app). Desktop today: `:new`, no Argument, "start a new ledger"; TUI today: `:new <path>`, the path required |
+| `:close` | — | close the Open Ledger | yes | Both | **Agreed.** Desktop today: "close the open ledger" |
+| `:exit` | `ctrl+w` | quit the app | no | Both | **Agreed.** In the Ledger group in both apps (the TUI's own Quit group goes); `ctrl+w` is the one quit key in both apps; TUI keys today: `Q` and `ctrl+c`, which both stop quitting |
 
 **Naming rule:** no change.
 
@@ -30,42 +32,61 @@ Commands are named by the rule the review follows: every Command starts with its
 
 ## Navigation and Help
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:help` | `?` | Desktop: show every key on this View · TUI: browse every command | no | Both | description differs; group differs (Navigation in the desktop, Help in the TUI) |
-| `:search` | `/` | search the View on show | no | Desktop | desktop only (the TUI's `/` is a key with no Command) |
-| `:toggle-sidebar` | `b` | show or hide the sidebar | no | Desktop | desktop only; Desktop today: `:toggle-rail`, "show or hide the rail" |
+| `:help` | `?` | show every key and Command on this View | no | Both | **Agreed.** In the Navigation and Help group in both apps; Desktop today: "show every key on this View"; TUI today: "browse every command", in its own Help group |
+| `:toggle-sidebar` | `b` | show or hide the sidebar | no | Desktop | **Agreed.** Desktop only (the TUI has no sidebar to hide); Desktop today: `:toggle-rail`, "show or hide the rail"; its `[Keybindings]` key `toggle_rail` becomes `toggle_sidebar`, with no fallback |
+| — | `:` | open the command palette | no | Both | — |
+| — | `esc` | back out of a Dialog, a mode or a field | no | Both | — |
+| — | `enter` | open or choose the selected row | no | Both | — |
+| — | `a` | start typing in the focused field (Insert mode) | no | Desktop | desktop only (the TUI's `a` is each screen's own key) |
+| — | `tab` | move focus to the next pane | no | Desktop | the TUI's `tab` is each screen's own key; Desktop today: `:focus-next` |
+| — | `shift+tab` | move focus to the previous pane | no | Desktop | the TUI's `shift+tab` is each screen's own key; Desktop today: `:focus-previous` |
+| — | `u` | undo | yes | Desktop | desktop only; Desktop today: `:undo` |
+| — | `ctrl+r` | redo | yes | Desktop | desktop only (the TUI's `ctrl+r` recalls the palette's history); Desktop today: `:redo` |
+| — | `j` or `down` | move down a row | no | Both | — |
+| — | `k` or `up` | move up a row | no | Both | — |
+| — | `g g` or `home` | move to the first row | no | Both | — |
+| — | `G` or `end` | move to the last row | no | Both | — |
+| — | `ctrl+d` or `pagedown` | move down half a page | no | Both | the TUI only on its Units screen |
+| — | `ctrl+u` or `pageup` | move up half a page | no | Both | the TUI only on its Units screen |
 
-**Naming rule:** no change, but `search` and `toggle-sidebar` are Shell Commands the bare-verb list doesn't name yet.
+**Naming rule:** no change, but `toggle-sidebar` is a Shell Command the bare-verb list doesn't name yet.
 
-`:focus-next`, `:focus-previous`, `:undo` and `:redo`, which the desktop lists today, are dropped from the palette: their keys stay, `tab` and `shift+tab` still move focus and `u` and `ctrl+r` still undo and redo.
+`:search` and its `/` key, which the desktop has across every View today, are dropped: search may come back on a View that needs it, as that View's own key, not as a Command for every View.
+
+`:focus-next`, `:focus-previous`, `:undo` and `:redo`, which the desktop lists today, are dropped from the palette: their keys stay, as the rows with no Command above.
 
 ## Toasts
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:toasts` | — | show this session's Toasts | no | Both | — |
-| `:messages` | — | show this session's Toasts | no | Both | alias of `:toasts` |
-| `:toasts on` | — | show Toasts | no | Both | — |
-| `:toasts off` | — | send Toasts to the status line (Errors still show) | no | Both | — |
-| `:toasts test` | — | Desktop: raise one Toast of each kind, a second apart · TUI: raise one Toast of each Kind, a second apart | no | Both | description differs (capital K) |
+| `:toasts` | — | show this session's Toasts | no | Both | **Agreed.** |
+| `:toasts toggle` | — | show Toasts, or send them to the status line (Errors still show) | no | Neither | **Agreed.** Replaces `:toasts on` and `:toasts off`, which both apps have today |
+| `:toasts test` | — | raise one Toast of each kind, a second apart | no | Both | **Agreed.** TUI today: "… of each Kind …" |
 
-**Naming rule:** no change, unless the rule's "no alias" covers `messages`, a second name for `toasts`.
+**Naming rule:** no change. `:messages`, which both apps list today as a second name for `:toasts`, is dropped: a Command has one name.
 
 `:dismiss` and `:dismiss all`, which both apps list today, are dropped from the palette, and so is `ctrl+l`, the key that dismisses every Toast: on the desktop each Toast's ✕ still dismisses it.
 
 ## Dashboard and the screens not yet built
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:dashboard` | `g d` | Desktop: net worth and budget health · TUI: financial position — the default view | Desktop: no · TUI: yes | Both | description differs; Ledger differs |
-| `:cash` | `g c` | cash and bank balances (not built yet) | yes | Neither (the desktop opens an empty screen) | desktop only; key clash (`g c` is Categories in the TUI) |
-| `:credit-cards` | `g k` | card balances (not built yet) | yes | Neither (the desktop opens an empty screen) | desktop only; key clash (`g k` is Balance checks in the TUI) |
-| `:investments` | `g i` | holdings and returns (not built yet) | yes | Neither (the desktop opens an empty screen) | desktop only |
-| `:loans` | `g n` | what you owe on loans (not built yet) | yes | Neither (the desktop opens an empty screen) | desktop only |
-| `:notifications` | `g a` | durable notifications (not built yet) | yes | Neither (the desktop opens an empty screen) | desktop only; key clash (`g a` is Accounts in the TUI) |
+| `:dashboard` | `g d` | net worth and budget health | yes | Both | **Agreed.** Desktop today: needs no Ledger; TUI today: "financial position — the default view" |
+| `:cash` | — | cash and bank balances | yes | Neither | **Agreed.** Unavailable in both apps, "not yet built"; Desktop today: `g c`, an empty screen |
+| `:credit-cards` | — | card balances | yes | Neither | **Agreed.** Unavailable in both apps, "not yet built"; Desktop today: `g k`, an empty screen |
+| `:investments` | — | holdings and returns | yes | Neither | **Agreed.** Unavailable in both apps, "not yet built"; Desktop today: `g i`, an empty screen |
+| `:loans` | — | what you owe on loans | yes | Neither | **Agreed.** Unavailable in both apps, "not yet built"; Desktop today: `g n`, an empty screen |
+| `:notifications` | — | durable notifications | yes | Neither | **Agreed.** Unavailable in both apps, "not yet built"; Desktop today: `g a`, an empty screen |
 
-**Naming rule:** no change. "(not built yet)" in a description is what the Unavailable reason replaces.
+**Naming rule:** no change. A screen not yet built gets no `g` jump until it is built, so `g c`, `g k` and `g a` stay the TUI's Categories, Balance checks and Accounts.
 
 ## Settings
 
@@ -308,4 +329,4 @@ The TUI's `:set` completes its `<field>` with `Tab` on `on-start`, `start-view`,
 
 - The desktop lists a screen's own Commands (`accounts new`, `bills pay`, …) only while a Ledger is open, since they come from the screens it has built.
 - The TUI lists every Command whether it runs or not, and running one that isn't built shows "not yet built" on the status line. Its domain Commands other than Units run only on their own screen, against the selected row, and ignore a typed Argument.
-- The TUI's `/` search, `esc` back and `ctrl+c` quit are keys with no Command.
+- The TUI's `/` search (on its Accounts, Tags and Payees screens), `esc` back and `ctrl+c` quit are keys with no Command.
