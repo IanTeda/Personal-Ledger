@@ -106,6 +106,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
 .dk .na,.dk .na .mut,.dk .na .n,.dk .na b{color:#4f4b4a}
 .dk .sel.na,.dk .sel.na .mut,.dk .sel.na .n,.dk .sel.na b{color:#7d7979}
 .tk .na-msg{color:#ec3013;font-weight:700}
+.sb-thumb{background:#605d5d;opacity:.7}.dk .sb-thumb{background:#9b9797}
 </style></helmet>
 
 <section class="dv-turn {{ themeClass }}" id="t0">
@@ -130,7 +131,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
   </div>
   <div class="ovl" style="position:absolute;left:7%;right:7%;top:6%;padding:0">
     <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 76</span></div>
-    <div style="padding:4px 0">
+    <div style="padding:4px 0;position:relative">
       <div class="hd" style="margin:4px 9px 2px">dashboard</div>
       <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:dashboard</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">net worth and budget health</span><span class="n">g d</span></div>
       <div class="hd" style="margin:4px 9px 2px">accounts</div>
@@ -147,6 +148,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:check edit</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted balance check</span><span class="n mut">e</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:check delete</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">delete the highlighted balance check</span><span class="n mut">d</span></div>
       <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut">… more below</span></div>
+      <div class="sb-thumb-track" style="position:absolute;right:3px;top:4px;bottom:23px;width:3.5px;pointer-events:none"><div class="sb-thumb" style="position:absolute;left:0;right:0;top:calc((100% - max(16px, 19.0%)) * 0);height:max(16px, 19.0%)"></div></div>
     </div>
     <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
   </div>
@@ -242,11 +244,12 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
   </div>
   <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
     <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 76</span></div>
-    <div style="padding:4px 0">
+    <div style="padding:4px 0;position:relative">
       <div class="hd" style="margin:2px 9px 2px">ledger</div>
       <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:open <span class="ph">[path]</span></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">open a Ledger file</span><span class="n">—</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:new <span class="ph">[path]</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">create a Ledger file and open it</span><span class="n mut">—</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:close</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">close the Open Ledger</span><span class="n mut">—</span></div>
+      <div class="sb-thumb-track" style="position:absolute;right:3px;top:4px;bottom:4px;width:3.5px;pointer-events:none"><div class="sb-thumb" style="position:absolute;left:0;right:0;top:calc((100% - max(16px, 4.5%)) * 0.85);height:max(16px, 4.5%)"></div></div>
     </div>
     <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="mut">arg <span class="neg">[path]</span> — the Ledger file to open, or the configured file with none</span></span><span style="margin-left:auto"><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">esc</span>close</span></div>
   </div>
@@ -266,12 +269,13 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
   </div>
   <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
     <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 76</span></div>
-    <div style="padding:4px 0">
+    <div style="padding:4px 0;position:relative">
       <div class="hd" style="margin:2px 9px 2px">ledger</div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:open <span class="ph">[path]</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">open a Ledger file</span><span class="n mut">—</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:new <span class="ph">[path]</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">create a Ledger file and open it</span><span class="n mut">—</span></div>
       <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:close</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">close the Open Ledger</span><span class="n mut">—</span></div>
       <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:exit</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">quit the app</span><span class="n">ctrl+w</span></div>
+      <div class="sb-thumb-track" style="position:absolute;right:3px;top:4px;bottom:4px;width:3.5px;pointer-events:none"><div class="sb-thumb" style="position:absolute;left:0;right:0;top:calc((100% - max(16px, 5.5%)) * 0.87);height:max(16px, 5.5%)"></div></div>
     </div>
     <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
   </div>
@@ -450,7 +454,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
   </div>
   <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
     <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:category<span class="neg">▌</span></span><span class="mut">13 of 76</span></div>
-    <div style="padding:4px 0">
+    <div style="padding:4px 0;position:relative">
       <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>category</b></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">categories tree — direct vs rollup, spend and transactions</span><span class="n">g c</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>category</b> new <span class="ph">&lt;name&gt; [parent]</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add a category — parent defaults to the tree selection</span><span class="n mut">n</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>category</b> edit <span class="ph">&lt;cat&gt;</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted category</span><span class="n mut">e</span></div>
@@ -464,6 +468,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:budget delete <span class="ph">&lt;<b>category</b>&gt;</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">stop tracking a category</span><span class="n mut">d</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:payee default <span class="ph">&lt;payee&gt; &lt;<b>category</b>&gt;</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">sets the default category — pre-fills it on transaction entry</span><span class="n mut">—</span></div>
       <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut">… 1 more below</span></div>
+      <div class="sb-thumb-track" style="position:absolute;right:3px;top:4px;bottom:23px;width:3.5px;pointer-events:none"><div class="sb-thumb" style="position:absolute;left:0;right:0;top:calc((100% - max(16px, 93.0%)) * 0);height:max(16px, 93.0%)"></div></div>
     </div>
     <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
   </div>
@@ -692,11 +697,12 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
   </div>
   <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
     <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 76</span></div>
-    <div style="padding:4px 0">
+    <div style="padding:4px 0;position:relative">
       <div class="hd" style="margin:2px 9px 2px">toasts</div>
       <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:toasts</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show this session's Toasts</span><span class="n">—</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts toggle</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show Toasts, or send them to the status line (Errors still show)</span><span class="n mut">—</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts test</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">raise one Toast of each kind, a second apart</span><span class="n mut">—</span></div>
+      <div class="sb-thumb-track" style="position:absolute;right:3px;top:4px;bottom:4px;width:3.5px;pointer-events:none"><div class="sb-thumb" style="position:absolute;left:0;right:0;top:calc((100% - max(16px, 4.5%)) * 0.8);height:max(16px, 4.5%)"></div></div>
     </div>
     <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
   </div>
@@ -725,7 +731,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
   </div>
   <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
     <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 76</span></div>
-    <div style="padding:4px 0">
+    <div style="padding:4px 0;position:relative">
       <div class="hd na" style="margin:4px 9px 2px">dashboard</div>
       <div class="row sel na" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:dashboard</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">net worth and budget health</span><span class="n">g d</span></div>
       <div class="hd na" style="margin:4px 9px 2px">accounts</div>
@@ -740,6 +746,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
       <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:check list</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">balance checks and clearing</span><span class="n mut">g k</span></div>
       <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:check new <span class="ph">&lt;account&gt; &lt;date&gt; &lt;balance&gt;</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">record a balance check</span><span class="n mut">n</span></div>
       <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut">… more below</span></div>
+      <div class="sb-thumb-track" style="position:absolute;right:3px;top:4px;bottom:23px;width:3.5px;pointer-events:none"><div class="sb-thumb" style="position:absolute;left:0;right:0;top:calc((100% - max(16px, 15.0%)) * 0);height:max(16px, 15.0%)"></div></div>
     </div>
     <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="na-msg">unavailable</span> — needs an open Ledger</span><span style="margin-left:auto"><span class="k">↑↓</span>select</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
   </div>
@@ -759,7 +766,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
   </div>
   <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
     <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 76</span></div>
-    <div style="padding:4px 0">
+    <div style="padding:4px 0;position:relative">
       <div class="hd" style="margin:4px 9px 2px">ledger</div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:open <span class="ph">[path]</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">open a Ledger file</span><span class="n mut">—</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:new <span class="ph">[path]</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">create a Ledger file and open it</span><span class="n mut">—</span></div>
@@ -771,6 +778,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show this session's Toasts</span><span class="n mut">—</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts toggle</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show Toasts, or send them to the status line (Errors still show)</span><span class="n mut">—</span></div>
       <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut">… more below</span></div>
+      <div class="sb-thumb-track" style="position:absolute;right:3px;top:4px;bottom:23px;width:3.5px;pointer-events:none"><div class="sb-thumb" style="position:absolute;left:0;right:0;top:calc((100% - max(16px, 12.0%)) * 0.88);height:max(16px, 12.0%)"></div></div>
     </div>
     <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="na-msg">unavailable</span> — needs an open Ledger</span><span style="margin-left:auto"><span class="k">↑↓</span>select</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
   </div>
