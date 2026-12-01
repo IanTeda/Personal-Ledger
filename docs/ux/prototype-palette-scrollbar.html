@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE — throwaway. Answers "How the palette's scroll bar looks beside the N more line" (#1574).
+  Three variants, switchable via ?variant=A|B|C and the bottom bar (← →). Each draws the Desktop and
+  TUI palettes in four states: at rest at the top (DESKTOP-205 / TUI-082), at rest scrolled down to
+  Toasts, filtered on `:a` (overflows), and filtered on `:accounts` (fits, so no bar).
+  Not part of either deck; captured on a prototype/ branch and deleted from concept once chosen.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Palette scroll bar prototype</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;800&family=JetBrains+Mono:wght@400;700;800&display=swap">
+<style>
+:root{--ink:#201e1d;--paper:#f3f2f2;--mut:#605d5d;--faint:#9b9797;--rule:#d7d3d3;--acc:#ec3013;--acc2:#ff9783}
+body{margin:0;background:#e2e0df;color:var(--ink);font-family:Archivo,system-ui,sans-serif;padding:28px 36px 110px}
+h1{font:800 18px Archivo;margin:0 0 4px}
+.lede{font-size:12.5px;color:var(--mut);max-width:120ch;margin:0 0 6px;line-height:1.5}
+.rules{font-size:12.5px;max-width:120ch;margin:0 0 22px;line-height:1.5;padding:10px 14px;background:var(--paper);border-left:4px solid var(--acc)}
+.rules b{font-weight:800}
+.grid{display:grid;grid-template-columns:repeat(2,max-content);gap:26px 30px;align-items:start}
+.cap{font:800 10.5px "JetBrains Mono";letter-spacing:.06em;margin:0 0 8px;color:var(--mut)}
+/* Desktop palette */
+.dp{width:640px;background:var(--paper);border:2px solid var(--ink);box-shadow:0 12px 32px rgba(45,43,43,.30);font-size:13px;position:relative}
+.dp .in{display:flex;align-items:center;gap:10px;padding:12px 16px}
+.dp .in .q{font:800 15px "JetBrains Mono"}
+.caret{width:8px;height:17px;background:var(--acc);display:inline-block}
+.dp .count{margin-left:auto;font-size:11.5px;color:var(--mut)}
+.dp .bar{height:2px;background:var(--ink)}
+.dp .list{position:relative}
+.dp .hdr{height:24px;box-sizing:border-box;padding:9px 16px 5px;font:800 10px/1 Archivo;letter-spacing:.11em;color:var(--faint)}
+.dp .row{height:30px;box-sizing:border-box;display:flex;align-items:center;padding:0 16px;gap:12px}
+.dp .row.sel{background:var(--ink);color:var(--paper)}
+.dp .nm{font-family:"JetBrains Mono";width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dp .ds{flex:1;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dp .row.sel .ds{color:#d7d3d3}
+.dp .ky{width:48px;text-align:right;font-size:11.5px;color:var(--faint)}
+.dp .row.dim .nm,.dp .row.dim .ds{color:var(--faint)}
+.dp .more{padding:6px 16px;color:var(--faint);font-size:12px}
+.dp .rule{height:1px;background:var(--rule)}
+.dp .ft{padding:8px 16px;font-size:11.5px;color:var(--mut)}
+/* Desktop bars */
+.dtrack{position:absolute;background:var(--rule)}
+.dthumb{position:absolute;background:var(--mut)}
+.dthumb.ink{background:var(--ink)}
+/* TUI palette: one cell = 7.2px × 16.5px */
+.tp{width:calc(64 * 7.2px + 4px);background:#fff;font:400 12px/16.5px "JetBrains Mono";position:relative;box-shadow:8px 8px 0 rgba(32,30,29,.14)}
+.tp .ln{display:flex;white-space:pre;height:16.5px}
+.tp .ln > span{overflow:hidden}
+.tp .sel{background:var(--ink);color:var(--paper)}
+.tp .m{color:var(--faint)}
+.tp .sel .m{color:#d7d3d3}
+.tp .h{color:#7d7979;letter-spacing:.06em}
+.tp .tk{background:#eae7e7;color:var(--mut);font-size:10.5px}
+.tp .hl{color:var(--acc);font-weight:700}
+.tp .sel .hl{color:var(--acc2)}
+.tp .b{color:var(--ink)}
+.tp .trk{color:var(--rule)}
+.tp .thm{color:var(--mut)}
+.notes{grid-column:1/-1;max-width:1100px;font-size:12.5px;line-height:1.55;background:var(--paper);padding:12px 16px;border:1px solid var(--rule)}
+.notes h3{font:800 12px Archivo;margin:0 0 6px;letter-spacing:.04em}
+.notes ul{margin:0;padding-left:18px}
+.hl{color:var(--acc);font-weight:800}
+.row.sel .hl{color:var(--acc2)}
+.sw{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:#111;color:#fff;border-radius:999px;padding:6px 8px;box-shadow:0 6px 22px rgba(0,0,0,.45);font:600 13px system-ui;z-index:9}
+.sw button{background:#333;color:#fff;border:0;border-radius:999px;width:30px;height:30px;font-size:15px;cursor:pointer}
+.sw span{padding:0 12px;min-width:300px;text-align:center}
+</style>
+</head>
+<body>
+<h1>PROTOTYPE · How the palette's scroll bar looks beside the N more line</h1>
+<p class="lede">Throwaway, for the ticket <i>How the palette's scroll bar looks beside the N more line</i>. Each variant draws the Desktop (left) and TUI (right) palette in four states: at rest at the top, at rest scrolled to the end, filtered on <code>:a</code> (overflows) and filtered on <code>:accounts</code> (fits). Thumb sizes are true to the list: the bar measures lines (headers count), not Commands. Flip with ← → or the bar at the bottom.</p>
+<div class="rules" id="rules"></div>
+<div class="grid" id="stage"></div>
+<div class="sw"><button id="prev">←</button><span id="lbl"></span><button id="next">→</button></div>
+
+<script>
+// ---- data: a palette's lines (headers and rows) -------------------------
+const GROUPS = [
+  ['dashboard', [['dashboard','net worth and budget health','g d']]],
+  ['ledger', [['open [path]','open a Ledger file','—'],['new [path]','create a Ledger','—'],['close','close the Open Ledger','—'],['exit','quit Personal Ledger','ctrl w']]],
+  ['navigation', [['notifications','not yet built','—'],['cash','not yet built','—'],['loans','not yet built','—'],['credit-cards','not yet built','—'],['investments','not yet built','—'],['reports','spending and net worth reports','g r']]],
+  ['settings', [['settings','open Settings','g s'],['settings general','start view, Locale, Data folder','—'],['settings display','Appearance, Colour Theme, Date style','—'],['settings logs','the log buffer and its level','—'],['settings about','version, build and links','—'],['settings ledger','name, owner, financial year','—'],['settings sync','the Sync Server','—'],['settings backup','back up the Ledger file','—']]],
+  ['accounts', [['accounts','open the Accounts','g a'],['accounts new <account name>','add an account','n'],['accounts edit [account]','edit an account, or the selected row','e'],['accounts delete [account]','delete an account, or the selected row','d'],['accounts check <account> <amount> [date]','record a balance check','b']]],
+  ['institutions', [['institutions','open the Institutions','—'],['institutions new','add an institution','n'],['institutions edit','edit the selected institution','e'],['institutions delete','delete the selected institution','d']]],
+  ['units', [['units','open the Units','—'],['units new','add a unit','n'],['units edit','edit the selected unit','e'],['units delete','delete the selected unit','d']]],
+  ['categories', [['categories','open the Categories','g c'],['categories new','add a category','n'],['categories edit','edit the selected category','e'],['categories delete','delete the selected category','d']]],
+  ['tags', [['tags','open the Tags','—'],['tags new','add a tag','n'],['tags remove','remove the selected tag','d'],['tags merge','merge tags into one','m']]],
+  ['payees', [['payees','open the Payees','—'],['payees new','add a payee','n'],['payees edit','edit the selected payee','e']]],
+  ['transactions', [['transactions','open the Transactions','g l'],['transactions new [account]','add a transaction','a'],['transactions import','import a statement','i']]],
+  ['bills', [['bills','recurring and upcoming bills','g w'],['bills new','add a Bill Plan','n'],['bills pay','pay the selected bill','p']]],
+  ['budgets', [['budgets','category limits and actuals','g b'],['budgets switch','switch to another budget','B']]],
+  ['documents', [['documents','the Library and the Inbox','g f'],['documents file','file the selected document','f']]],
+  ['inventory', [['inventory','properties and their items','g o']]],
+  ['toasts', [['toasts','the Toast history','—'],['toasts toggle','turn Toasts on or off','—'],['toasts test','raise one of each Toast','—']]],
+  ['help', [['help','the keys for this screen','?']]],
+];
+const atRest = () => GROUPS.flatMap(([g, rows]) => [{h:g}, ...rows.map(r => ({n:r[0], d:r[1], k:r[2]}))]);
+const filtered = q => {
+  const all = GROUPS.flatMap(([g, rows]) => rows.map(r => ({n:r[0], d:r[1], k:r[2], g})));
+  const own = all.filter(r => r.n.startsWith(q));
+  const other = all.filter(r => !r.n.startsWith(q) && r.n.includes(q)).map(r => ({...r, dim:1}));
+  return [...own, ...other];
+};
+const COMMANDS = GROUPS.reduce((s, [, r]) => s + r.length, 0);
+
+// states: lines, first line in view, selected index, query
+function states(view){
+  const rest = atRest();
+  const a = filtered('a'), acc = filtered('accounts');
+  return [
+    {cap:'AT REST · TOP (DESKTOP-205 / TUI-082)', q:'', lines:rest, top:0, sel:1, count:`${COMMANDS} of ${COMMANDS}`},
+    {cap:'AT REST · SCROLLED TO THE END', q:'', lines:rest, top:rest.length - view, sel:rest.length - 2, count:`${COMMANDS} of ${COMMANDS}`},
+    {cap:'FILTERED · :a (OVERFLOWS)', q:'a', lines:a, top:3, sel:4, count:`${a.length} of ${COMMANDS}`},
+    {cap:'FILTERED · :accounts (FITS, NO BAR)', q:'accounts', lines:acc, top:0, sel:0, count:`${acc.length} of ${COMMANDS}`},
+  ];
+}
+
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function hl(n, q){
+  if (!q) return esc(n);
+  const i = n.indexOf(q);
+  return i < 0 ? esc(n) : esc(n.slice(0,i)) + `<span class="hl">${esc(q)}</span>` + esc(n.slice(i+q.length));
+}
+function thumb(total, view, top, len){ // returns [start, size] in units of len
+  const size = Math.max(1, Math.round(len * view / total));
+  const start = Math.round((len - size) * top / Math.max(1, total - view));
+  return [start, size];
+}
+
+// ---- Desktop ------------------------------------------------------------
+const D_VIEW = 14; // lines in view
+function desktop(s, v){
+  const vis = s.lines.slice(s.top, s.top + D_VIEW);
+  const over = s.lines.length > D_VIEW;
+  const below = s.lines.slice(s.top + D_VIEW).filter(l => !l.h).length;
+  const pr = (v === 'A' && over) ? 'padding-right:26px' : '';
+  let h = 0;
+  const rows = vis.map((l, i) => {
+    if (l.h) { h += 24; return `<div class="hdr">${l.h.toUpperCase()}</div>`; }
+    h += 30;
+    const sel = s.top + i === s.sel ? ' sel' : '';
+    const dim = l.dim ? ' dim' : '';
+    return `<div class="row${sel}${dim}" style="${pr}"><span class="nm">:${hl(l.n, s.q)}</span><span class="ds">${esc(l.d)}</span><span class="ky">${esc(l.k)}</span></div>`;
+  }).join('');
+  let bar = '';
+  if (over) {
+    if (v === 'A') { // inside the list: 6px track inset 2px, house style
+      const len = h - 8; const [st, sz] = thumb(s.lines.length, D_VIEW, s.top, len);
+      bar = `<div class="dtrack" style="right:4px;top:4px;width:6px;height:${len}px"></div><div class="dthumb" style="right:4px;top:${4+st}px;width:6px;height:${sz}px"></div>`;
+    } else if (v === 'B') { // on the panel's right border, list section only
+      const [st, sz] = thumb(s.lines.length, D_VIEW, s.top, h);
+      bar = `<div class="dthumb ink" style="right:-4px;top:${st}px;width:6px;height:${sz}px"></div>`;
+    } else { // C: thumb only, 3px, no track
+      const len = h - 8; const [st, sz] = thumb(s.lines.length, D_VIEW, s.top, len);
+      bar = `<div class="dthumb" style="right:3px;top:${4+st}px;width:3px;height:${sz}px;border-radius:2px;opacity:.7"></div>`;
+    }
+  }
+  const more = below ? `<div class="more">… ${below} more below</div>` : '';
+  return `<div class="dp"><div class="in"><span class="q">:${esc(s.q)}</span><span class="caret"></span><span class="count">${s.count}</span></div><div class="bar"></div>
+    <div class="list">${rows}${bar}</div>${more}<div class="rule"></div><div class="ft">↑↓ select · tab complete · enter run · ^r history · esc close</div></div>`;
+}
+
+// ---- TUI (cells) --------------------------------------------------------
+const T_W = 64, T_VIEW = 13;
+const pad = (s, w) => { s = s.length > w ? s.slice(0, w - 1) + '…' : s; return s + ' '.repeat(w - s.length); };
+function tui(s, v){
+  const vis = s.lines.slice(s.top, s.top + T_VIEW);
+  const over = s.lines.length > T_VIEW;
+  const below = s.lines.slice(s.top + T_VIEW).filter(l => !l.h).length;
+  // inner width 62 between the borders; A gives the bar a column plus a 1-col gap
+  const inner = T_W - 2;
+  const body = inner - ((v === 'A' || v === 'C') && over ? 2 : 0);
+  const [st, sz] = over ? thumb(s.lines.length, T_VIEW, s.top, vis.length) : [0, 0];
+  const barCh = i => {
+    if (!over) return null;
+    const on = i >= st && i < st + sz;
+    if (v === 'A') return on ? '<span class="thm">█</span>' : '<span class="trk">│</span>';
+    if (v === 'B') return on ? '<span class="b">┃</span>' : null;
+    return on ? '<span class="thm">▐</span>' : ' ';
+  };
+  const box = (content, right) => `<div class="ln"><span class="b">│</span>${content}${right ?? '<span class="b">│</span>'}</div>`;
+  const lines = [];
+  lines.push(`<div class="ln"><span class="b">┌${'─'.repeat(inner)}┐</span></div>`);
+  const q = ':' + s.q;
+  lines.push(box(`<span>${esc(q)}<span class="hl">▌</span>${' '.repeat(inner - q.length - 1 - s.count.length - 1)}<span class="m">${s.count}</span> </span>`));
+  lines.push(`<div class="ln"><span class="b">├${'─'.repeat(inner)}┤</span></div>`);
+  vis.forEach((l, i) => {
+    let c;
+    if (l.h) c = `<span class="h"> ${pad(l.h, body - 1)}</span>`;
+    else {
+      const sel = s.top + i === s.sel;
+      const nw = 26, kw = 7, dw = body - nw - kw - 2;
+      const nm = pad(':' + l.n, nw), ds = pad(l.d, dw), ky = pad(l.k, kw - 1);
+      const nmH = l.dim ? `<span class="m">${esc(nm)}</span>` : hl(nm, s.q);
+      c = `<span class="${sel ? 'sel' : ''}"> ${nmH}<span class="m">${esc(ds)}</span> <span class="m">${' '.repeat(Math.max(0, kw - 1 - l.k.length))}${esc(l.k)}</span></span>`;
+    }
+    const b = barCh(i);
+    if (v === 'A' || v === 'C') lines.push(box(c + (b ? ' ' + b : '')));
+    else lines.push(box(c, b));
+  });
+  if (below) lines.push(box(`<span class="m"> ${pad(`… ${below} more below`, inner - 1)}</span>`));
+  lines.push(`<div class="ln"><span class="b">├${'─'.repeat(inner)}┤</span></div>`);
+  lines.push(box(`<span class="tk">${pad(' ↑↓ select · tab complete · enter run · ^r history · esc close', inner)}</span>`));
+  lines.push(`<div class="ln"><span class="b">└${'─'.repeat(inner)}┘</span></div>`);
+  return `<div class="tp">${lines.join('')}</div>`;
+}
+
+// ---- variants -----------------------------------------------------------
+const VARIANTS = {
+  A: {label:'A · inside the list, track and thumb',
+      rules:`<b>Inside the list's right edge, track and thumb, the house scroll bar.</b> Desktop: the Shell's and Settings' bar, a 6px <code>#d7d3d3</code> track inset 2px from the panel's inner edge and 4px top and bottom, a <code>#605d5d</code> thumb sized to the share in view; rows give up 26px on the right so the key column never sits under it. TUI: a 1-column ratatui <code>Scrollbar</code> (<code>VerticalRight</code>, no begin or end symbol) one column in from the border, as the Tags View draws it: track <code>│</code> in the rule colour, thumb <code>█</code>. Both span the row list only, from the input's rule to the "N more" line, which keeps the full width below. Drawn whenever the list overflows, at rest or filtering; a list that fits draws none and its rows take the width back.`,
+      notes:['Matches every other Desktop list (Settings index, Logs) and the TUI Tags View, so nothing new to learn or build.','Costs 26px / 2 cells of row width, where the description is cut first.','The bar and the "N more" line say the same thing twice at the bottom; the line still counts what the bar only shows in proportion.']},
+  B: {label:'B · on the panel border, thumb only',
+      rules:`<b>On the panel's own right border, thumb only.</b> No track: the panel's 2px ink border is the track, and the thumb is a 6px ink bar straddling it beside the row list. TUI: the overlay's right border <code>│</code> becomes a heavy <code>┃</code> where the thumb sits (ratatui <code>Scrollbar</code> rendered over the <code>Block</code>'s border, track symbol none). Rows keep the full width. Drawn whenever the list overflows; a list that fits keeps a plain border.`,
+      notes:['Costs no row width; reads as part of the frame.','On the TUI the heavy <code>┃</code> on <code>│</code> is subtle at small sizes and some terminal fonts draw the two the same weight.','On the Desktop the thumb sticks out of the panel by 2px, the one place the palette breaks its box.']},
+  C: {label:'C · thin thumb, no track',
+      rules:`<b>A thin thumb inside the edge, no track.</b> Desktop: a 3px rounded <code>#605d5d</code> thumb at 70%, 3px from the inner edge, no track (the overlay scroll bar macOS-style lists use). TUI: a <code>▐</code> half-block thumb one column in, nothing where the track would be. Rows give up only the thumb's width. Drawn whenever the list overflows.`,
+      notes:['Lightest of the three; the "N more" line carries the count, the thumb only the position.','Unlike every other Desktop scroll bar (which always draw a track), so the palette would be the odd one out.','With no track the TUI thumb is easy to lose at the bottom of a long list.']},
+};
+const ORDER = Object.keys(VARIANTS);
+function variant(){ const v = new URLSearchParams(location.search).get('variant'); return ORDER.includes(v) ? v : 'A'; }
+function render(){
+  const v = variant(), V = VARIANTS[v];
+  document.getElementById('lbl').textContent = V.label;
+  document.getElementById('rules').innerHTML = V.rules;
+  const ds = states(D_VIEW), ts = states(T_VIEW);
+  let html = '';
+  ds.forEach((s, i) => {
+    html += `<div><div class="cap">DESKTOP · ${s.cap}</div>${desktop(s, v)}</div>`;
+    html += `<div><div class="cap">TUI · ${ts[i].cap}</div>${tui(ts[i], v)}</div>`;
+  });
+  html += `<div class="notes"><h3>TRADE-OFFS</h3><ul>${V.notes.map(n => `<li>${n}</li>`).join('')}</ul></div>`;
+  document.getElementById('stage').innerHTML = html;
+}
+function go(d){
+  const i = (ORDER.indexOf(variant()) + d + ORDER.length) % ORDER.length;
+  const u = new URL(location); u.searchParams.set('variant', ORDER[i]); history.replaceState(null, '', u); render();
+}
+document.getElementById('prev').onclick = () => go(-1);
+document.getElementById('next').onclick = () => go(1);
+addEventListener('keydown', e => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); });
+render();
+</script>
+</body>
+</html>
