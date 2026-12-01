@@ -6,8 +6,8 @@
 | --- | --- | --- |
 | TUI-082 | — | the empty state: just opened, nothing typed, every command at rest under its domain header |
 | TUI-005 | Budgets | the original design card: `:bud` with the argument preview |
-| TUI-067 | Ledger | at rest, no Ledger open: `open`, `new`, `close` |
-| TUI-068 | Quit | at rest, no Ledger open: `exit` |
+| TUI-067 | Ledger | at rest, no Ledger open: `open [path]`, `new [path]`, `close` |
+| TUI-068 | Ledger | at rest, no Ledger open: `exit` (`ctrl+w`) selected, the Quit group folded into Ledger |
 | TUI-069 | Help | `:help`, no Ledger open |
 | TUI-070 | Dashboard | `:dashboard` |
 | TUI-071 | Accounts | `:account` |
@@ -20,7 +20,7 @@
 | TUI-078 | Tags | `:tag` |
 | TUI-079 | Transactions | `:txn` |
 | TUI-080 | Units | `:unit` |
-| TUI-081 | Toasts | at rest: `toasts on`, `toasts`, `messages` |
+| TUI-081 | Toasts | at rest: `toasts`, `toasts toggle`, `toasts test` |
 | TUI-083 | — | unavailable at rest, no Ledger open: the Ledger-only groups muted, `:dashboard` selected, the status line reading unavailable |
 | TUI-084 | Ledger | a mixed group, no Ledger open: `:close` muted and selected among available rows |
 | TUI-085 | Accounts | `:account` with no Ledger open: every match muted |

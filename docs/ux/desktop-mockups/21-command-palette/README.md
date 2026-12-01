@@ -6,8 +6,8 @@
 | --- | --- | --- |
 | DESKTOP-205 | — | the empty state: just opened, nothing typed, every command at rest under its group header |
 | DESKTOP-004 | Budgets | the original design card: `:bud` with the argument preview |
-| DESKTOP-190 | Ledger | at rest, no Ledger open: `open`, `new`, `close`, `exit` |
-| DESKTOP-191 | Navigation | at rest: the `g` jumps and the Shell's own keys |
+| DESKTOP-190 | Ledger | at rest, no Ledger open: `open [path]`, `new [path]`, `close`, `exit` (`ctrl+w`) |
+| DESKTOP-191 | Navigation | at rest: the `g` jumps and the Shell's own keys; the screens not yet built Unavailable, with no jump |
 | DESKTOP-192 | Settings | `:settings`, the pages (the `theme` and `appearance` rows share the group but not the noun) |
 | DESKTOP-193 | Accounts | `:accounts`, with the argument row |
 | DESKTOP-194 | Institutions | `:institutions` |
@@ -20,7 +20,7 @@
 | DESKTOP-201 | Budgets | `:budgets` |
 | DESKTOP-202 | Documents | `:documents`, with the Document types |
 | DESKTOP-203 | Inventory | `:inventory` |
-| DESKTOP-204 | Toasts | at rest, no Ledger open: `toasts`, `messages` |
+| DESKTOP-204 | Toasts | at rest, no Ledger open: `toasts`, `toasts toggle`, `toasts test` |
 | DESKTOP-206 | — | unavailable at rest, no Ledger open: the module groups muted, `:dashboard` selected, the status line reading unavailable |
 | DESKTOP-207 | Ledger | a mixed group, no Ledger open: `:close` muted and selected among available rows |
 | DESKTOP-208 | Accounts | `:accounts` with no Ledger open: every match muted |

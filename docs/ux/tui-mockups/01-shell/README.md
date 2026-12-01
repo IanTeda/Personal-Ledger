@@ -78,7 +78,7 @@ Marker contrast matters: fill is dim, the marker is full-strength ink, so it sta
 
 **6. Needs attention** — 2–3 lines only, each naming the command that resolves it (`14 unreconciled transactions → :reconcile`). Deliberately last, and deliberately not a table.
 
-**Footer hints (1b):** `: command · / search · a add txn · ? help`.
+**Footer hints (1b):** `: command · a add txn · ? help`.
 
 ---
 
@@ -190,7 +190,7 @@ help
 - **Modal, vim-flavoured.** `NORMAL` at rest, `INSERT` only inside forms, `COMMAND` while the palette is open, `HELP` while help is open. Show the mode in the status line whenever it is not NORMAL.
 - **Motion:** `j/k` row · `g/G` top/bottom · `^d/^u` page · `l`/`Enter` open · `h` back.
 - **Jumps:** `g d` dashboard · `g a` accounts · `g l` account ledger · `g c` categories · `g u` units · `g b` budgets · `g r` reports · `g k` reconcile · `g t` recent transactions.
-- **Global:** `:` palette · `?` help · `/` search · `a` add txn from anywhere · `S` sync now · `y` yank as CSV · `q` close view (returns to the dashboard) · `Q` quit.
+- **Global:** `:` palette · `?` help · `a` add txn from anywhere · `S` sync now · `y` yank as CSV · `q` close view (returns to the dashboard) · `ctrl+w` quit. There is no global `/` search (Command reference, #1576).
 - Destructive commands confirm in a small overlay that names the record.
 - No mouse support required. No animation beyond an optional 1-cell sync spinner.
 - Redraw is event-driven (key or DB change), not on a timer.

@@ -39,6 +39,8 @@ Generated 3 October 2026; per-view frames re-synced to the new master on 9 Octob
 | `19-tags` | Tag dialogs & merge | 19a–19e | Settings › Tags |
 | `20-payees` | Payee management & import matching | 20a–20e | Settings › Payees |
 
+The `g` letters drawn for the screens not yet built (Notifications, Events, Cash, Loans, Credit cards, Investments) are the design's, not keys the app binds: by the [Command reference](../../commands.md) a screen gets its jump when it is built, and until then `g a`, `g c` and `g k` stay with Accounts, Categories and Balance checks.
+
 **Which to build when two overlap**
 - **Budgets:** 14 (v2) extends 13. Build v2's model; use 13 for any view v2 doesn't redraw.
 - **Accounts, Categories, Tags, Payees** aren't in the primary rail any more. They're Settings pages (16o, 16i, 16j, Payees). Packages 17–20 are kept for their add / edit / delete / merge dialogs and forms, which Settings reuses. Where a list layout in 17–20 differs from Settings, Settings is correct.

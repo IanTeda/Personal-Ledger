@@ -375,7 +375,7 @@ General holds what belongs to this device:
 - **Start view** chooses the View the app lands on as it starts, after On start has opened a Ledger or none: **Dashboard** (the default), **Last view** (the View showing when you last quit), **Settings** (on the index, with the page you last had open under the cursor), or **Transactions**, **Documents**, **Bills** or **Budgets**. Every View but the Dashboard and Settings needs a Ledger, so with none open the app lands on the Dashboard's no Ledger open content instead, and Settings puts its cursor on General if the page you last had open is a This Ledger page. A `start_view` in `personal-ledger.conf` that isn't one of these, such as `cash` or the TUI's `units`, is named under the dropdown, which shows nothing chosen; `cash` still lands on its View, and a noun the Desktop doesn't have lands on the Dashboard.
 - **Toasts** turns Toasts on or off (see Toasts below).
 - **Language and region** chooses the Locale: **System** (the operating system's, named after it as `now en-AU`), **English (Australia)**, **English (United Kingdom)** or **English (United States)**. It is written to `personal-ledger.conf` at once, and **System** removes the `locale` key, but the Locale applies only when the app next starts, so until then a note names the one you chose and the one it still reads. When `--locale`, `PERSONAL_LEDGER_GENERAL__LOCALE` or a higher configuration file sets the Locale, your choice is still written to your file, kept for when the override is gone, and a note names the override and the Locale it reads.
-- **Data folder** is where Personal Ledger looks for Ledger files (`.pldb`) and keeps Documents; `:open` and `:new` start there. **Change…** (or `enter` while it is focused) opens the file explorer to choose it: it opens in the current Data folder, `j` and `k` move between folders, `l` or `enter` goes into one, `h` or `backspace` goes up, and files are listed dimmed for what's there but can't be picked. **Use …** (named for the folder) (`ctrl-enter`) picks the folder you are in: it is written to `[General] data` at once, a Toast says "Data folder is now …", and the next `:open` or `:new` starts there. Nothing is moved, and an open Ledger stays open. `Esc` or **Cancel** changes nothing, and picking the folder already set writes nothing. `:data` (**Change data folder**) opens the same picker from anywhere, with or without a Ledger open, and returns to where you were. When `--data`, `PERSONAL_LEDGER_GENERAL__DATA` or a higher configuration file sets the Data folder, your choice is still written to your file, kept for when the override is gone, and a note names the override and the folder `:open` and `:new` start in meanwhile.
+- **Data folder** is where Personal Ledger looks for Ledger files (`.pldb`) and keeps Documents; `:open` and `:new` start there. **Change…** (or `enter` while it is focused) opens the file explorer to choose it: it opens in the current Data folder, `j` and `k` move between folders, `l` or `enter` goes into one, `h` or `backspace` goes up, and files are listed dimmed for what's there but can't be picked. **Use …** (named for the folder) (`ctrl-enter`) picks the folder you are in: it is written to `[General] data` at once, a Toast says "Data folder is now …", and the next `:open` or `:new` starts there. Nothing is moved, and an open Ledger stays open. `Esc` or **Cancel** changes nothing, and picking the folder already set writes nothing. When `--data`, `PERSONAL_LEDGER_GENERAL__DATA` or a higher configuration file sets the Data folder, your choice is still written to your file, kept for when the override is gone, and a note names the override and the folder `:open` and `:new` start in meanwhile.
 
 Press `l` to move onto On start, `j` and `k` to move between On start, Start view, Toasts, Language and region and Data folder, and `h` and `l` to change the one you are on. Start view and Language and region are dropdowns: on either, `enter` (or a click on the field) opens its list on the current choice, `j` and `k` move through it, `enter` (or a click on an option) picks one and closes the list, and `esc` closes it without changing anything, leaving you on the page. `h` and `l` still step the choice with the list closed. In Language and region each option shows its code after its name, such as `English (Australia) · en-AU`. Beside the fields, the THIS DEVICE box shows the Ledger On start would reopen and the config file Settings writes to.
 
@@ -469,7 +469,7 @@ Resizing keeps the page you are on, its selected row and where you were.
 
 General, Ledger and Display are lists of fields. Move to a field and press `Enter` to open it where it sits. `←` and `→` choose between its options, `j` and `k` move through a list such as the financial year's months, typing changes a text field, `Enter` saves, `Tab` saves and moves to the next field, and `Esc` keeps the old value. While a field is open the status line shows `INSERT`, and the line above the hints shows the command that makes the same edit, for example `:set fy-start january`.
 
-The **data folder** row (`data`) opens a folder picker with `enter` or its **[ change… ]** chip, and `:data` opens the same picker from any View, with or without a Ledger open. The picker opens in the current Data folder: `j` and `k` move, `l` or `enter` goes into a folder, `h` or `backspace` goes up, files are dim and inert, `u` uses the folder shown (written to `[General] data` at once, with a Toast saying "Data folder is now …"), and `esc` closes it with nothing changed. Picking the folder already set writes nothing, and `--data` or `PERSONAL_LEDGER_GENERAL__DATA` still lets the file be written, with a note naming the override. `:open` and `:new` keep their typed paths. The **locale** row chooses `system` (which reads the operating system's Locale, shown as `now en-AU`) or one of the supported Locales, and `Enter` writes `[General] locale` at once, `system` removing the key. A Locale applies when Personal Ledger next starts, so a note says which one is in effect until then. `--locale` or `PERSONAL_LEDGER_GENERAL__LOCALE` outranks the file but the row still writes it, and its note names the override.
+The **data folder** row (`data`) opens a folder picker with `enter` or its **[ change… ]** chip. The picker opens in the current Data folder: `j` and `k` move, `l` or `enter` goes into a folder, `h` or `backspace` goes up, files are dim and inert, `u` uses the folder shown (written to `[General] data` at once, with a Toast saying "Data folder is now …"), and `esc` closes it with nothing changed. Picking the folder already set writes nothing, and `--data` or `PERSONAL_LEDGER_GENERAL__DATA` still lets the file be written, with a note naming the override. `:open` and `:new` keep their typed paths. The **locale** row chooses `system` (which reads the operating system's Locale, shown as `now en-AU`) or one of the supported Locales, and `Enter` writes `[General] locale` at once, `system` removing the key. A Locale applies when Personal Ledger next starts, so a note says which one is in effect until then. `--locale` or `PERSONAL_LEDGER_GENERAL__LOCALE` outranks the file but the row still writes it, and its note names the override.
 
 ### On start
 
@@ -536,7 +536,7 @@ With Toasts off, the message shows on the status line at the bottom instead, for
 
 To see what each kind of Toast looks like, in the Desktop app click **Test** beside the On / Off switch, or press `t` while the Toasts row is selected, or run `toasts test` from the command box anywhere. One Toast of each kind appears a second apart: Success, Info, Warning, then Error. At most three show at once, so the Error pushes out the Success; the Toast history keeps all four. With Toasts off, the first three show on the status line in turn and only the Error appears as a Toast.
 
-One key goes with Toasts, set in the Keybindings Section below: `toast_history`, which has no key by default. The `toasts` command (or `messages`) opens the list of this session's Toasts; set this key if you'd like a shortcut too.
+One key goes with Toasts, set in the Keybindings Section below: `toast_history`, which has no key by default. The `toasts` command opens the list of this session's Toasts; set this key if you'd like a shortcut too.
 
 See [Getting around](getting-around.md#toasts) for reading and dismissing Toasts.
 
@@ -683,8 +683,7 @@ On the Desktop, the keys that work on every screen are the global keymap, which 
 
 | Command              | Default key |
 | -------------------- | ----------- |
-| `search`             | `/`         |
-| `toggle_rail`        | `b`         |
+| `toggle_sidebar`     | `b`         |
 | `focus_next`         | `tab`       |
 | `focus_previous`     | `shift+tab` |
 | `insert`             | `a`         |
@@ -703,24 +702,21 @@ On the Desktop, the keys that work on every screen are the global keymap, which 
 | `jump_dashboard`     | `g d`       |
 | `jump_transactions`  | `g l`       |
 | `jump_documents`     | `g f`       |
-| `jump_notifications` | `g a`       |
-| `jump_cash`          | `g c`       |
 | `jump_inventory`     | `g o`       |
-| `jump_loans`         | `g n`       |
-| `jump_credit_cards`  | `g k`       |
-| `jump_investments`   | `g i`       |
 | `jump_bills`         | `g w`       |
 | `jump_budgets`       | `g b`       |
 | `jump_reports`       | `g r`       |
 | `jump_settings`      | `g s`       |
 
+Cash, Credit cards, Investments, Loans and Notifications have no jump until their screens are built.
+
 A key written with a space is a sequence: press `g`, let go, then the letter, within a second. The movement keys move whichever list or rail has focus, so an override of `move_down` or `home` moves the Units and Bills lists as well as the rails. `focus_next`, `insert`, the movement keys and `select` give way to a screen that uses the same key for something of its own, such as Bills' `tab`, which switches tab.
 
-`quit` is deliberately **not** configurable: `bin-tui` has three separate, hardcoded quit mechanisms (`Ctrl+C` hard-quit, `Q`/`q` graceful quit, and the `:exit` command), none of which read this section.
+`quit` is deliberately **not** configurable: `ctrl+w` and the `:exit` command quit both apps, and neither reads this section.
 
 `undo` and `redo` step back and forward through what you've changed, on every screen; with nothing to undo or redo they say so on the status line. A Dialog, the palette, a text field or the Transactions filter takes the key first, so there `u` types and `ctrl+r` does that surface's own thing.
 
-`toast_history` has no default key because the `toasts` command (alias `messages`) opens the Toast history; set it to bind one. See [Toasts design](toasts-design.md).
+`toast_history` has no default key because the `toasts` command opens the Toast history; set it to bind one. See [Toasts design](toasts-design.md).
 
 Individual bindings can be overridden by environment variable with the `PERSONAL_LEDGER_KEYBINDINGS__` prefix, e.g. `PERSONAL_LEDGER_KEYBINDINGS__BACK=ctrl+h` or `PERSONAL_LEDGER_KEYBINDINGS__SUPER_KEY=alt`.
 

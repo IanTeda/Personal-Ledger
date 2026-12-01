@@ -45,12 +45,12 @@ Toasts on/off is the first **Client-scoped Preference**: default on, one switch,
 - **Echo:** with Toasts off, Info, Success and Warning Toasts go to a **status-line echo** (the Kind glyph in its mark colour, then the Message) for the Toast's lifetime; an Error still toasts. The echo shows only while Toasts are off, so the same text never shows twice.
 - **Precedence on the status line (left side):** command echo > status-line message > Toast echo > page legend / shell hint strip. The right-hand side is untouched.
 - **Switching off** removes the showing Info, Success and Warning Toasts, and the newest moves to the echo for the rest of its lifetime.
-- **Control:** a "Toasts" On/Off row in each Client's Settings Display group, above the Colour Theme group, with a note that Errors still show; plus `toasts on` / `toasts off` palette commands.
+- **Control:** a "Toasts" On/Off row in each Client's Settings Display group, above the Colour Theme group, with a note that Errors still show; plus the `toasts toggle` palette command (`toasts on` / `toasts off` until #1576).
 - **Test:** the Desktop's **Test** button beside the row (`t` with Toasts focused) and `toasts test` raise one Toast of each Kind a second apart, Success, Info, Warning, then Error, each with its `toast-test-*` Message (DESKTOP-184). `lib-toast` queues the raises (`Toasts::raise_test`) and its one clock, `advance`, raises each as its delay runs out, so the Preference, eviction and merging apply as to any Toast. The Client passes the Messages and stamps all four with the time the test was asked for.
 
 ## Session Toast history
 
-- **Open:** the `toasts` command (alias `messages`), and an unbound `[keybindings] toast_history`.
+- **Open:** the `toasts` command (the `messages` alias dropped, #1576), and an unbound `[keybindings] toast_history`.
 - **Contents:** Toasts only, whatever the Preference; status-line messages are not recorded. 100 entries in memory, oldest dropped, no clear; it empties on restart.
 - **Entry:** Kind glyph in its mark colour, full untruncated Message, time last raised (Locale-formatted `HH:MM:SS`), `×N`. A merged duplicate is one entry. Dismissed or expired state is not shown.
 - **Display:** a modal popup in both Clients, newest first, scrollable, `Esc` closes. Empty state is the Message `toast-history-empty`. The TUI follows existing popups' small-size behaviour.

@@ -54,9 +54,9 @@ Every Command is listed in [Commands](commands.md), with its key in each app. Th
 
 Some commands are listed but aren't finished yet. If you run one, Personal Ledger tells you it's "not yet built" rather than quietly doing nothing.
 
-### 3. Find things with `/`
+### 3. Search a screen
 
-Press `/` to start searching or filtering. In the terminal app this works on the Accounts, Payees and Tags screens. In the desktop app, the search box on the Transactions screen narrows its rows.
+Some screens can be searched or filtered. In the terminal app, press `/` on the Accounts, Payees and Tags screens. In the desktop app, the search box on the Transactions screen narrows its rows. There is no search across every screen.
 
 ## Always know where you are
 
@@ -76,10 +76,10 @@ Ever unsure what a key will do? Glance at the bottom of the screen first.
 | `?` | Shows help for the screen you're on |
 | `Esc` | Goes back, or closes whatever's open |
 | `:` | Opens the command box |
-| `/` | Starts a search or filter |
 | `g` then a letter | Jumps to a screen |
 | `u` | Undoes the last change (desktop app) |
 | `ctrl`+`r` | Redoes what you undid (desktop app) |
+| `ctrl`+`w` | Quits |
 
 Each screen also has its own keys for things like adding, editing or deleting an item, and the help screen (`?`) lists them for wherever you are.
 
@@ -108,7 +108,7 @@ To get rid of a Toast in the desktop app, click the `✕` on it.
 
 `Esc` deliberately leaves Toasts alone, so backing out of a dialog never loses an Error.
 
-Missed one? Run **`:toasts`** (or `:messages`) to see every Toast from this session, newest first, with the time it came up. Press `Esc` to close it. The list holds the last 100 and is emptied when you quit.
+Missed one? Run **`:toasts`** to see every Toast from this session, newest first, with the time it came up. Press `Esc` to close it. The list holds the last 100 and is emptied when you quit.
 
 If you'd rather not see Toasts, you can turn them off in [Settings](settings.md#toasts).
 
@@ -118,11 +118,11 @@ When the desktop app starts, it opens the Ledger that **On start** names in [Set
 
 If the file it was told to open is missing, empty, a folder or won't open, an error Toast says which file and why. The app then starts with no Ledger open, and tries that file again next time.
 
-With no Ledger open the app sits on the Dashboard, which offers `:open` and `:new`, and the status line says "No ledger open…". The rail shows the screens that need a Ledger dimmed and without their counts. Choosing one says "No Ledger open: :open or :new first" and leaves you where you are. This applies to a click, a `g` jump or a command. `:open`, `:new`, `:data`, `?` for help and Settings still work. In Settings only the This device pages open: General, Display, Tracing and About.
+With no Ledger open the app sits on the Dashboard, which offers `:open` and `:new`, and the status line says "No ledger open…". The rail shows the screens that need a Ledger dimmed and without their counts. Choosing one says "No Ledger open: :open or :new first" and leaves you where you are. This applies to a click, a `g` jump or a command. `:open`, `:new`, `?` for help and Settings still work. In Settings only the This device pages open: General, Display, Tracing and About.
 
 ## Choosing the Data folder
 
-In the desktop app, `:open` and `:new` start browsing in the **Data folder**, where Personal Ledger looks for Ledger files and keeps Documents. **`:data`** (**Change data folder** in the palette) opens the file explorer to choose it from any screen, with or without a Ledger open: go into the folder you want and press `ctrl-enter` or **Use …** (named for the folder). It applies at once and moves no files; `Esc` changes nothing. Settings › General's **Data folder** does the same (see [Settings](settings.md#general-page)).
+In the desktop app, `:open` and `:new` start browsing in the **Data folder**, where Personal Ledger looks for Ledger files and keeps Documents. Choose it on Settings › General's **Data folder** row, with or without a Ledger open (see [Settings](settings.md#general-page)): go into the folder you want and press `ctrl-enter` or **Use …** (named for the folder). It applies at once and moves no files; `Esc` changes nothing. You can also set it with the `--data` flag or in the configuration file.
 
 ## Starting a new Ledger
 
@@ -138,13 +138,7 @@ In the terminal app, `:new` creates the same Ledger without a dialog: the Ledger
 
 ## Quitting
 
-In the terminal app there are three ways out, and they all work:
-
-- **`q`** quits politely.
-- **`:exit`** does the same, by name.
-- **`Ctrl+C`** quits straight away, which is handy if something ever seems stuck.
-
-In the desktop app, you close the window like any other app, or type **`:exit`** in the command palette.
+In both apps, press **`ctrl`+`w`** or type **`:exit`** in the command box. In the desktop app you can also close the window like any other app.
 
 ## Changing the keys
 

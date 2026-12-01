@@ -8,7 +8,7 @@ We're making **Toasts** an on/off **Client-scoped Preference**, default on: the 
 
 The echo shows the Toast Kind's glyph in its mark colour and then the Message, only while Toasts are off, so the same text never shows twice. (It once also carried Toasts in a TUI view under 40×8; [ADR-0050](0050-the-tui-takes-the-desktops-window-sizes-in-columns.md)'s 96 × 24 floor ended that view.) On the status line it sits below the command echo and the status-line message, and above a page's own legend or the shell hint strip, which it replaces on the left; the right-hand side is untouched. It lasts as long as the Toast would have. Every Toast enters the session Toast history whatever the setting.
 
-The control is a "Toasts" On/Off row in each Client's Settings Display group, above the Colour Theme group, with a note that Errors still show, plus `toasts on` / `toasts off` palette commands.
+The control is a "Toasts" On/Off row in each Client's Settings Display group, above the Colour Theme group, with a note that Errors still show, plus `toasts on` / `toasts off` (since #1576 the one `toasts toggle`) palette commands.
 
 ## Considered options
 
