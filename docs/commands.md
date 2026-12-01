@@ -35,12 +35,10 @@ Commands are named by the rule the review follows: every Command starts with its
 | `:help` | `?` | Desktop: show every key on this View · TUI: browse every command | no | Both | description differs; group differs (Navigation in the desktop, Help in the TUI) |
 | `:search` | `/` | search the View on show | no | Desktop | desktop only (the TUI's `/` is a key with no Command) |
 | `:toggle-rail` | `b` | show or hide the rail | no | Desktop | desktop only |
-| `:undo` | `u` | undo | no | Desktop | desktop only |
-| `:redo` | `ctrl+r` | redo | no | Desktop | desktop only |
 
-**Naming rule:** no change, but `search`, `toggle-rail`, `undo` and `redo` are Shell Commands the bare-verb list doesn't name yet.
+**Naming rule:** no change, but `search` and `toggle-rail` are Shell Commands the bare-verb list doesn't name yet.
 
-`:focus-next` and `:focus-previous`, which the desktop lists today, are dropped from the palette: `tab` and `shift+tab` still move focus.
+`:focus-next`, `:focus-previous`, `:undo` and `:redo`, which the desktop lists today, are dropped from the palette: their keys stay, `tab` and `shift+tab` still move focus and `u` and `ctrl+r` still undo and redo.
 
 ## Toasts
 
