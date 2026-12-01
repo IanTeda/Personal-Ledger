@@ -46,7 +46,6 @@ use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::TextFieldView;
 
 use crate::dialog::DialogCommand;
-use crate::explorer::ExplorerMode;
 use crate::keymap::ShellCommand;
 use crate::navigation::Noun;
 
@@ -340,14 +339,9 @@ pub enum Destination<P> {
 /// its destination. `P` is the Client's Settings page and `E` its own effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaletteEffect<P, E> {
-    /// A Command the global keymap lists: runs as its key does.
+    /// A Command the global keymap lists: runs as its key does, `:open` and `:new` keeping
+    /// Command mode for the file explorer they open.
     Shell(ShellCommand),
-    /// `:open` or `:new`: the file explorer.
-    OpenExplorer(ExplorerMode),
-    /// `:dismiss`: removes the newest Toast.
-    DismissNewestToast,
-    /// `:close`: closes the Open Ledger and lands on the Dashboard with no history.
-    CloseLedger,
     /// The Client's own. One wanting a Ledger with none open is listed [`Unavailable`] rather
     /// than refused when it runs.
     Client {

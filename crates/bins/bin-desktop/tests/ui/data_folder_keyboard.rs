@@ -1,6 +1,6 @@
-//! `:data` driven by keys (DESKTOP-189, #1148): the palette's **Change data folder** opens the file
-//! explorer in its folder-picking mode over whatever View is showing, with or without a Ledger
-//! open. `j`/`k` move over the folders, `l` or `enter` walks into one, `h` or `backspace` goes up,
+//! The Data folder picker driven by keys (DESKTOP-189, #1148): Settings › General's **Data
+//! folder** row opens the file explorer in its folder-picking mode, with or without a Ledger
+//! open; `:data` is no Command (#1576). `j`/`k` move over the folders, `l` or `enter` walks into one, `h` or `backspace` goes up,
 //! and `ctrl-enter` picks the folder browsed: it is written to `[General] data`, raises a Success
 //! Toast and applies at once, so the next `:open` starts there. `esc` changes nothing. Either way
 //! the picker returns to the View as it was, the Open Ledger still open. State is read back from
@@ -20,11 +20,15 @@ use common::Harness;
 use gpui::TestAppContext;
 use lib_shell::ExplorerMode;
 
-/// `:data` run from the Dashboard, the picker open in `dir`.
-fn picking_from_the_dashboard(ui: &mut Harness<'_>, dir: &std::path::Path) {
+/// Opens the picker from Settings › General's Data folder row.
+fn open_the_picker(ui: &mut Harness<'_>) {
+    ui.press("g s l j j j j enter");
+}
+
+/// The picker opened from General, open in `dir`.
+fn picking_from_general(ui: &mut Harness<'_>, dir: &std::path::Path) {
     ui.browse_from(dir);
-    ui.press("g d");
-    ui.press(": d a t a enter");
+    open_the_picker(ui);
     let picker = ui.explorer().expect("the picker is open");
     assert_eq!(picker.mode, ExplorerMode::PickFolder);
     assert_eq!(picker.folder, dir);
@@ -34,7 +38,7 @@ fn picking_from_the_dashboard(ui: &mut Harness<'_>, dir: &std::path::Path) {
         Some(dir.join("archive")),
         "the cursor starts on the first folder"
     );
-    assert_eq!(ui.noun(), Noun::Dashboard);
+    assert_eq!(ui.noun(), Noun::Settings);
     assert!(ui.is_drawn("explorer-pick-note"));
     assert!(!ui.is_drawn("explorer-filter-pldb-only"));
 }
@@ -51,7 +55,11 @@ fn use_finance(ui: &mut Harness<'_>, dir: &std::path::Path) {
     let finance = dir.join("finance");
     assert_eq!(ui.explorer(), None, "Use closes the picker");
     assert_eq!(ui.read(|shell| shell.nav().mode()), InputMode::Normal);
-    assert_eq!(ui.noun(), Noun::Dashboard, "back on the View it came from");
+    assert_eq!(
+        ui.settings_frame().page,
+        "General",
+        "back on the page it came from"
+    );
     assert_eq!(
         ui.conf(),
         format!("[General]\ndata = {}\n", finance.display())
@@ -83,7 +91,7 @@ fn data_with_a_ledger_open_picks_the_folder_and_keeps_the_ledger(app: &mut TestA
     let ledger = ui.read(|shell| shell.ledger_open());
     assert!(ledger);
 
-    picking_from_the_dashboard(&mut ui, dir.path());
+    picking_from_general(&mut ui, dir.path());
     use_finance(&mut ui, dir.path());
 
     assert!(ui.read(|shell| shell.ledger_open()), "nothing moves");
@@ -94,7 +102,7 @@ fn data_with_no_ledger_open_picks_the_folder(app: &mut TestAppContext) {
     let dir = common::data_folder();
     let mut ui = Harness::without_ledger(app);
 
-    picking_from_the_dashboard(&mut ui, dir.path());
+    picking_from_general(&mut ui, dir.path());
     assert!(!ui.refused_without_ledger());
     use_finance(&mut ui, dir.path());
 }
@@ -103,7 +111,7 @@ fn data_with_no_ledger_open_picks_the_folder(app: &mut TestAppContext) {
 fn h_and_backspace_go_up_with_the_cursor_on_the_folder_left(app: &mut TestAppContext) {
     let dir = common::data_folder();
     let mut ui = Harness::new(app);
-    picking_from_the_dashboard(&mut ui, dir.path());
+    picking_from_general(&mut ui, dir.path());
 
     ui.press("j enter");
     assert_eq!(
@@ -127,7 +135,7 @@ fn rebound_go_into_and_go_up_keys_walk_the_folders(app: &mut TestAppContext) {
     let dir = common::data_folder();
     let config = KeyBindingConfig::overriding("go_into", "right").and("go_up", "left");
     let mut ui = Harness::with_keybindings(app, config);
-    picking_from_the_dashboard(&mut ui, dir.path());
+    picking_from_general(&mut ui, dir.path());
 
     ui.press("j right");
     assert_eq!(
@@ -153,15 +161,18 @@ fn rebound_go_into_and_go_up_keys_walk_the_folders(app: &mut TestAppContext) {
 fn escape_closes_the_picker_with_nothing_changed(app: &mut TestAppContext) {
     let dir = common::data_folder();
     let mut ui = Harness::with_configuration(app, &common::browsing(dir.path()), &[]);
-    ui.press("g w");
-    ui.press(": d a t a enter");
+    open_the_picker(&mut ui);
     ui.press("l");
 
     ui.press("escape");
 
     assert_eq!(ui.explorer(), None);
     assert_eq!(ui.read(|shell| shell.nav().mode()), InputMode::Normal);
-    assert_eq!(ui.noun(), Noun::Bills, "back on the View it came from");
+    assert_eq!(
+        ui.settings_frame().page,
+        "General",
+        "back on the page it came from"
+    );
     assert_eq!(ui.conf(), "", "nothing written");
     assert!(ui.toasts().visible.is_empty());
     assert_eq!(
@@ -174,7 +185,7 @@ fn escape_closes_the_picker_with_nothing_changed(app: &mut TestAppContext) {
 fn using_the_folder_already_set_writes_nothing_and_raises_nothing(app: &mut TestAppContext) {
     let dir = common::data_folder();
     let mut ui = Harness::with_configuration(app, &common::browsing(dir.path()), &[]);
-    ui.press(": d a t a enter");
+    open_the_picker(&mut ui);
 
     ui.press("ctrl-enter");
 

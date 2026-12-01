@@ -31,7 +31,7 @@ use crate::explorer::{
 };
 use crate::help::HelpPresenter;
 use crate::history::{Entry, History, HistoryViewModel, Step as HistoryStep};
-use crate::keymap::{HELP, OPEN_COMMAND_POPUP, SEARCH, ShellCommand, TOGGLE_RAIL, global_keymap};
+use crate::keymap::{HELP, OPEN_COMMAND_POPUP, ShellCommand, TOGGLE_RAIL, global_keymap};
 use crate::nav::{ContextSelection, FocusZone, InputMode, NavState};
 use crate::navigation::{Movement, Noun};
 use crate::palette::{
@@ -140,8 +140,8 @@ pub struct ShellViewModel {
     pub focus: FocusZone,
     /// The message answering the last key, which replaces the hints until the next.
     pub status: Option<String>,
-    /// The Shell's hints in the order they drop from the end: the palette, Search, Help and the
-    /// rail toggle, each under its key now. A command `[keybindings]` unbinds has none. Each keeps
+    /// The Shell's hints in the order they drop from the end: the palette, Help and the sidebar
+    /// toggle, each under its key now. A command `[keybindings]` unbinds has none. Each keeps
     /// its command, so the Client can tell what a click on it does.
     pub hints: Vec<(ShellCommand, Hint)>,
     /// The rail's badge counts as of the last input, `None` with no Ledger open.
@@ -152,9 +152,8 @@ pub struct ShellViewModel {
 type Label = fn() -> String;
 
 /// The commands the Shell's hints name, with their labels, in the order they drop from the end.
-const HINTS: [(&str, ShellCommand, Label); 4] = [
+const HINTS: [(&str, ShellCommand, Label); 3] = [
     (OPEN_COMMAND_POPUP, ShellCommand::Command, msg::hint_command),
-    (SEARCH, ShellCommand::Search, msg::hint_search),
     (HELP, ShellCommand::Help, msg::hint_help),
     (
         TOGGLE_RAIL,
@@ -339,28 +338,18 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
         run: PaletteRun<PaletteEffect<P, E>>,
         router: &mut R,
     ) {
-        if let PaletteEffect::OpenExplorer(mode) = run.effect {
-            self.explorer.open(mode, router.folders());
+        if let PaletteEffect::Shell(command @ (ShellCommand::Open | ShellCommand::New)) = run.effect
+        {
+            self.explorer.open(explorer_mode(command), router.folders());
             return;
         }
         self.navigate(NavInput::ExitMode);
         match run.effect {
-            PaletteEffect::OpenExplorer(_) => {}
             // A noun's Command resets the View's scroll only when it lands on another noun, as
             // the rail's `enter` does.
             PaletteEffect::Shell(ShellCommand::Jump(noun)) => self.jump(noun, false, router),
             PaletteEffect::Shell(command) => {
                 self.command(command, router);
-            }
-            PaletteEffect::DismissNewestToast => {
-                self.toasts.dismiss_newest();
-            }
-            PaletteEffect::CloseLedger => {
-                router.close_ledger();
-                self.show_noun(Noun::Dashboard, router);
-                // Every place in the history was on the closed Ledger, so Back and Forward must
-                // not reach one with none open.
-                self.nav.forget_history();
             }
             PaletteEffect::Client {
                 destination,
@@ -885,11 +874,18 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
                 self.host(ShellDialog::Help(help), router);
             }
             ShellCommand::Command => self.open_palette(),
-            ShellCommand::Search => {
-                if router.start_search(noun) {
-                    self.navigate(NavInput::EnterViewMode(InputMode::Search));
-                }
+            ShellCommand::Open | ShellCommand::New => {
+                self.palette.close();
+                self.open_explorer(explorer_mode(command), router.folders());
             }
+            ShellCommand::Close => {
+                router.close_ledger();
+                self.show_noun(Noun::Dashboard, router);
+                // Every place in the history was on the closed Ledger, so Back and Forward must
+                // not reach one with none open.
+                self.nav.forget_history();
+            }
+            ShellCommand::Exit => router.quit(),
             ShellCommand::ToggleRail => {
                 let (window_size, start_hidden) = router.toggle_rail();
                 self.toggle_rail(window_size, start_hidden);
@@ -907,11 +903,12 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
                     self.nav.focus() == FocusZone::View && self.nav.mode() == InputMode::Normal;
                 return (self.nav.view_owns_mode() || view_has_keys) && router.view_back(noun);
             }
-            ShellCommand::DismissToasts => self.toasts.dismiss_all(),
             ShellCommand::ToastHistory => {
                 let history = ToastHistoryPresenter::open(self.toasts.history(), &self.clock);
                 self.host(ShellDialog::ToastHistory(history), router);
             }
+            ShellCommand::ToastsToggle => router.set_toasts(!self.toasts.display().toasts_on),
+            ShellCommand::ToastsTest => self.test_toasts(lib_toast::test_text),
             ShellCommand::Undo => self.undo_through(1, router),
             ShellCommand::Redo => self.redo_through(1, router),
             ShellCommand::Jump(noun) => self.jump(noun, true, router),
@@ -1091,6 +1088,15 @@ fn failure_message(error: &crate::Error) -> String {
             tracing::error!(error = ?error, "an Undo or Redo step failed on a folder");
             msg::status_step_not_saved_unsaved()
         }
+    }
+}
+
+/// The file explorer's mode for `:open` or `:new`.
+fn explorer_mode(command: ShellCommand) -> ExplorerMode {
+    if command == ShellCommand::New {
+        ExplorerMode::New
+    } else {
+        ExplorerMode::Open
     }
 }
 
@@ -1807,22 +1813,16 @@ mod tests {
     }
 
     #[test]
-    fn search_enters_search_mode_only_when_the_view_has_a_search() {
-        let mut shell = shell();
-        let mut router = RecordingRouter {
-            has_search: false,
-            ..RecordingRouter::default()
-        };
-        shell.key("/", &mut router);
-        assert_eq!(router.routed, [Routed::StartedSearch(Noun::Dashboard)]);
-        assert_eq!(shell.nav().mode(), InputMode::Normal, "`/` is inert");
-
+    fn slash_is_no_key_of_the_shells() {
+        let (answer, routed) = press(&mut shell(), &["/"]);
         assert_eq!(
-            press(&mut shell, &["/"]).1,
-            [Routed::StartedSearch(Noun::Dashboard)]
+            answer,
+            ShellKey::Passed {
+                chord: "/".to_string(),
+                fallback: None
+            }
         );
-        assert_eq!(shell.nav().mode(), InputMode::Search);
-        assert!(shell.nav().view_owns_mode(), "the View reads its keys");
+        assert!(routed.is_empty());
     }
 
     #[test]
@@ -2047,7 +2047,7 @@ mod tests {
 
     #[test]
     fn enter_on_an_unavailable_command_runs_nothing_and_leaves_the_palette_open() {
-        let mut shell = palette_on(PaletteEffect::CloseLedger);
+        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Close));
         let mut entries = vec![PaletteEntry {
             name: "close",
             description: String::new,
@@ -2056,7 +2056,7 @@ mod tests {
             arguments: &[],
             aliases: &[],
             unavailable: Some(crate::palette::Unavailable::NoOpenLedger),
-            effect: PaletteEffect::CloseLedger,
+            effect: PaletteEffect::Shell(ShellCommand::Close),
         }];
         shell.set_palette_entries(std::mem::take(&mut entries));
         let mut router = RecordingRouter {
@@ -2073,7 +2073,7 @@ mod tests {
 
     #[test]
     fn close_lands_on_the_dashboard_with_no_history() {
-        let mut shell = palette_on(PaletteEffect::CloseLedger);
+        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Close));
         shell.navigate(NavInput::Show(Noun::Bills));
         let mut router = RecordingRouter::default();
 
@@ -2092,7 +2092,7 @@ mod tests {
 
     #[test]
     fn open_from_the_palette_opens_the_explorer_still_in_command_mode() {
-        let mut shell = palette_on(PaletteEffect::OpenExplorer(ExplorerMode::Open));
+        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Open));
         let mut router = RecordingRouter::default();
 
         run_on(&mut shell, &mut router);
@@ -2130,24 +2130,56 @@ mod tests {
 
     #[test]
     fn a_palette_shell_command_runs_as_its_key_does() {
-        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Search));
+        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::ToggleRail));
         let mut router = RecordingRouter::default();
 
         run_on(&mut shell, &mut router);
 
-        assert_eq!(router.routed, [Routed::StartedSearch(Noun::Dashboard)]);
-        assert_eq!(shell.nav().mode(), InputMode::Search);
+        assert_eq!(router.routed, [Routed::ToggledRail]);
+        assert_eq!(shell.nav().mode(), InputMode::Normal);
     }
 
     #[test]
-    fn dismiss_removes_the_newest_toast() {
-        let mut shell = palette_on(PaletteEffect::DismissNewestToast);
-        shell.show(toast(ToastKind::Error, "first"));
-        shell.show(toast(ToastKind::Error, "second"));
+    fn new_from_the_palette_opens_the_explorer_to_create_still_in_command_mode() {
+        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::New));
 
         run_on(&mut shell, &mut RecordingRouter::default());
 
-        assert_eq!(texts(&shell), ["first"]);
+        assert_eq!(
+            shell.explorer().map(|explorer| explorer.mode),
+            Some(ExplorerMode::New)
+        );
+        assert_eq!(shell.nav().mode(), InputMode::Command);
+    }
+
+    #[test]
+    fn ctrl_w_quits() {
+        assert_eq!(
+            press(&mut shell(), &["ctrl+w"]),
+            (ShellKey::Taken, vec![Routed::Quit])
+        );
+    }
+
+    #[test]
+    fn toasts_toggle_flips_the_toasts_preference() {
+        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::ToastsToggle));
+        let mut router = RecordingRouter::default();
+        run_on(&mut shell, &mut router);
+        assert_eq!(router.routed, [Routed::SetToasts(false)]);
+
+        shell.toast(ToastInput::Display(Display { toasts_on: false }));
+        let mut router = RecordingRouter::default();
+        shell.command(ShellCommand::ToastsToggle, &mut router);
+        assert_eq!(router.routed, [Routed::SetToasts(true)]);
+    }
+
+    #[test]
+    fn toasts_test_raises_the_first_test_toast() {
+        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::ToastsTest));
+
+        run_on(&mut shell, &mut RecordingRouter::default());
+
+        assert!(shell.toasts_ticking(), "the test is under way");
     }
 
     #[test]
@@ -2474,15 +2506,6 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_l_dismisses_the_toasts_on_the_shell_alone() {
-        let mut shell = shell();
-        shell.show(toast(ToastKind::Error, "Save failed"));
-
-        assert_eq!(press(&mut shell, &["ctrl+l"]), (ShellKey::Taken, vec![]));
-        assert!(texts(&shell).is_empty());
-    }
-
-    #[test]
     fn tab_cycles_focus_and_a_mode_returns_focus_where_it_found_it() {
         let mut shell = shell();
         assert_eq!(shell.view_model().focus, FocusZone::View);
@@ -2638,7 +2661,6 @@ mod tests {
             actions,
             [
                 msg::hint_command(),
-                msg::hint_search(),
                 msg::hint_help(),
                 msg::hint_toggle_sidebar(),
             ]
@@ -2652,20 +2674,18 @@ mod tests {
             hint_keys(&shell),
             [
                 (ShellCommand::Command, ":".to_string()),
-                (ShellCommand::Search, "/".to_string()),
                 (ShellCommand::Help, "?".to_string()),
                 (ShellCommand::ToggleRail, "b".to_string()),
             ]
         );
 
-        let config = KeyBindingConfig::overriding(TOGGLE_RAIL, "ctrl+b").and(SEARCH, "");
+        let config = KeyBindingConfig::overriding(TOGGLE_RAIL, "ctrl+b").and(HELP, "");
         shell.set_keymap(&config);
 
         assert_eq!(
             hint_keys(&shell),
             [
                 (ShellCommand::Command, ":".to_string()),
-                (ShellCommand::Help, "?".to_string()),
                 (ShellCommand::ToggleRail, "ctrl+b".to_string()),
             ],
             "a rebound key, and an unbound command drops"

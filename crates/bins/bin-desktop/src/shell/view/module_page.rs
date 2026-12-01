@@ -20,7 +20,6 @@
 use gpui::{AnyElement, App, Context, Entity, EventEmitter, Keystroke, Pixels, Point};
 use gpui::{IntoElement as _, Render, Subscription, Window};
 use lib_database::Domain;
-use lib_viper::keymap::SEARCH;
 use lib_viper::presenter::{PageMode, PagePresenter, TextKey};
 use lib_viper::text_field::TextEdit;
 
@@ -441,12 +440,6 @@ impl<P: PageView> ModulePage<P> {
         if let Some(followed) = self.handle(event, cx) {
             cx.emit(followed);
         }
-    }
-
-    /// `/`: the keymap's `search` command, reporting whether the page is now in its Search. A
-    /// page without one leaves `/` inert.
-    pub fn start_search(&mut self, cx: &mut Context<'_, Self>) -> bool {
-        self.module_command(SEARCH, "", cx) && self.presenter.mode() == Some(PageMode::Search)
     }
 
     /// A key while the page is in a mode of its own: offered to the keymap by its chord, then to

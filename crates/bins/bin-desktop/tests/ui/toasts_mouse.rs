@@ -29,7 +29,7 @@ fn a_toasts_cross_dismisses_just_that_toast(app: &mut TestAppContext) {
 fn the_history_close_button_shuts_it(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     ui.raise_toast(ToastKind::Info, "one");
-    ui.press(": m e s s a g e s enter");
+    ui.press(": t o a s t s enter");
     assert!(ui.toasts().history_open);
 
     ui.click("toast-history-close");

@@ -26,7 +26,8 @@ pub enum Routed {
     NotAJump(String),
     RefusedWithoutLedger,
     ToggledRail,
-    StartedSearch(Noun),
+    Quit,
+    SetToasts(bool),
     ViewBack(Noun),
     Moved(Noun, Movement),
     ViewScrollReset(Noun),
@@ -42,13 +43,12 @@ pub enum Routed {
 }
 
 /// A root Router that records each call and answers as a test set it: by default a Ledger is
-/// open, every View has a Search and takes `esc`, every file opens, every Data folder applies and
+/// open, every View takes `esc`, every file opens, every Data folder applies and
 /// every Undo and Redo applies.
 #[derive(Debug)]
 pub struct RecordingRouter {
     pub routed: Vec<Routed>,
     pub ledger_open: bool,
-    pub has_search: bool,
     pub takes_back: bool,
     pub context_rows: usize,
     pub help_group: Option<HelpGroup>,
@@ -86,7 +86,6 @@ impl Default for RecordingRouter {
         Self {
             routed: Vec::new(),
             ledger_open: true,
-            has_search: true,
             takes_back: true,
             context_rows: 0,
             help_group: None,
@@ -146,9 +145,12 @@ impl ShellRouter for RecordingRouter {
         self.drawn_at
     }
 
-    fn start_search(&mut self, noun: Noun) -> bool {
-        self.routed.push(Routed::StartedSearch(noun));
-        self.has_search
+    fn quit(&mut self) {
+        self.routed.push(Routed::Quit);
+    }
+
+    fn set_toasts(&mut self, on: bool) {
+        self.routed.push(Routed::SetToasts(on));
     }
 
     fn view_back(&mut self, noun: Noun) -> bool {

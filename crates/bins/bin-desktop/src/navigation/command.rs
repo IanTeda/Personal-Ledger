@@ -53,7 +53,6 @@ use std::collections::HashSet;
 use crate::navigation::active_view::ActiveView;
 use crate::shell::view::page_handle::PageBinding;
 use crate::{navigation::nav::Noun, settings::SettingsPage};
-use lib_shell::ExplorerMode;
 
 /// What running a command does -- the palette's, and `Root::run_command`'s, one source of
 /// truth. Every variant is a real effect; a Command not yet built is listed [`Unavailable`].
@@ -61,21 +60,9 @@ use lib_shell::ExplorerMode;
 pub enum CommandEffect {
     /// `:settings <page>`: opens that Settings page with focus in it.
     OpenSettingsPage(SettingsPage),
-    /// Open the real "1e" file explorer dialog in this mode (`:open`/`:new`, issues #165/#167).
-    OpenDialog(ExplorerMode),
-    /// `:close`: returns to the "1a" empty state, same as cold start.
-    CloseLedger,
     /// Sets the `colour_theme` or `colour_appearance` Preference, the same as picking it in
     /// Settings' Colour Theme group.
     Colour(ColourChoice),
-    /// `:dismiss`: removes the newest Toast.
-    DismissToast,
-    /// `:toasts on` / `:toasts off`: sets the Toasts Preference, the same as Settings' Toasts row.
-    SetToasts(bool),
-    /// `:toasts test`: raises the Toasts test, the same as Settings › General's **Test**.
-    TestToasts,
-    /// `:exit`: quits the app, the same as the TopBar's close button.
-    Quit,
     /// `:import`: opens the stubbed 6e Import "match payees" step on the seeded statement.
     Import,
     /// A Command the Shell's global keymap lists: runs as its key does.
@@ -104,8 +91,10 @@ impl CommandEffect {
 
     /// Whether the effect needs a Ledger open, so it is Unavailable with none (#977): one that
     /// opens a This Ledger page, a noun that needs one or a module's page but a This device
-    /// Settings page, and `:close` and `:import`. `:open`, `:new`, Help, the This device Settings
-    /// pages and the Shell's and Preferences' own commands run with no Ledger open.
+    /// Settings page, `:dashboard`, `:close` and `:import`, as `docs/commands.md`'s Ledger column
+    /// says. `:open`, `:new`, Help, the This device Settings pages and the Shell's and
+    /// Preferences' own commands run with no Ledger open. `g d` still shows the Dashboard's no
+    /// Ledger open content: only the palette's row wants one.
     pub fn needs_ledger(&self) -> bool {
         match self {
             Self::OpenSettingsPage(section)
@@ -113,31 +102,23 @@ impl CommandEffect {
                 page: ActiveView::Settings(section),
                 ..
             } => section.needs_ledger(),
+            Self::Shell(ShellCommand::Jump(Noun::Dashboard) | ShellCommand::Close) => true,
             Self::Shell(ShellCommand::Jump(noun)) => crate::navigation::nav::needs_ledger(*noun),
-            Self::CloseLedger | Self::Import | Self::Module { .. } => true,
-            Self::OpenDialog(_)
-            | Self::Colour(_)
-            | Self::DismissToast
-            | Self::SetToasts(_)
-            | Self::TestToasts
-            | Self::Quit
-            | Self::Shell(_) => false,
+            Self::Import | Self::Module { .. } => true,
+            Self::Colour(_) | Self::Shell(_) => false,
         }
     }
 
-    /// The effect as the Shell's Presenter runs it: the Shell's own (a global key's Command, the
-    /// file explorer, `:dismiss`, `:close`) it runs itself, and the rest it hands back to the root
-    /// Router once their destination shows, as their key would.
+    /// The effect as the Shell's Presenter runs it: the Shell's own (a global keymap's Command)
+    /// it runs itself, and the rest it hands back to the root Router once their destination shows,
+    /// as their key would.
     pub fn palette_effect(self) -> PaletteEffect<SettingsPage, Self> {
         let destination = match self {
             Self::Shell(command) => return PaletteEffect::Shell(command),
-            Self::OpenDialog(mode) => return PaletteEffect::OpenExplorer(mode),
-            Self::DismissToast => return PaletteEffect::DismissNewestToast,
-            Self::CloseLedger => return PaletteEffect::CloseLedger,
             Self::OpenSettingsPage(section) => Some(Destination::Settings(section)),
             Self::Import => Some(ActiveView::Import.destination()),
             Self::Module { page, .. } => Some(page.destination()),
-            Self::Colour(_) | Self::SetToasts(_) | Self::TestToasts | Self::Quit => None,
+            Self::Colour(_) => None,
         };
         PaletteEffect::Client {
             destination,
@@ -158,24 +139,15 @@ pub struct Command {
     pub description: fn() -> String,
     pub binding: Option<&'static str>,
     pub effect: CommandEffect,
-    /// The Arguments typed after the name, drawn as its placeholders: `open [path]`.
+    /// The Arguments typed after the name, drawn as its placeholders.
     pub arguments: &'static [Argument],
 }
 
-/// `open`'s and `new`'s: the Ledger file. The explorer opens on its own folder for now, the typed
-/// path dropped.
-const PATH: &[Argument] = &[Argument {
-    placeholder: "path",
-    optional: true,
-    preview: crate::msg::desktop_command_argument_path_preview,
-    values: &[],
-}];
-
-/// The Commands no keymap has, which the palette lists beside the keymaps' ([`entries`]): the
-/// noun aliases with no `g` jump (`accounts`, `categories`, `payees`, `tags`), the file-level
-/// `open`/`new`/`close` trio, each `settings <page>`, the Colour Themes, and the Toast
-/// commands `dismiss`, `toasts on|off|test` and `messages` (an alias of the `toasts` binding). A
-/// Command a keymap lists has no row here (`no_commands_row_is_a_command_a_keymap_lists`).
+/// The Commands no keymap has yet, which the palette lists beside the keymaps' ([`entries`]): the
+/// noun aliases with no `g` jump (`accounts`, `categories`, `payees`, `tags`), each
+/// `settings <page>`, the Colour Themes and `import`, until each group's slice moves them into
+/// the keymap that owns them. A Command a keymap lists has no row here
+/// (`no_commands_row_is_a_command_a_keymap_lists`).
 pub const COMMANDS: &[Command] = &[
     Command {
         name: "accounts",
@@ -191,38 +163,6 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_categories_description,
         binding: None,
         effect: CommandEffect::OpenSettingsPage(SettingsPage::Categories),
-        arguments: &[],
-    },
-    Command {
-        name: "open",
-        group: CommandGroup::Ledger,
-        description: crate::msg::desktop_command_open_description,
-        binding: None,
-        effect: CommandEffect::OpenDialog(ExplorerMode::Open),
-        arguments: PATH,
-    },
-    Command {
-        name: "new",
-        group: CommandGroup::Ledger,
-        description: crate::msg::desktop_command_new_description,
-        binding: None,
-        effect: CommandEffect::OpenDialog(ExplorerMode::New),
-        arguments: PATH,
-    },
-    Command {
-        name: "close",
-        group: CommandGroup::Ledger,
-        description: crate::msg::desktop_command_close_description,
-        binding: None,
-        effect: CommandEffect::CloseLedger,
-        arguments: &[],
-    },
-    Command {
-        name: "exit",
-        group: CommandGroup::Ledger,
-        description: crate::msg::desktop_command_quit_description,
-        binding: None,
-        effect: CommandEffect::Quit,
         arguments: &[],
     },
     Command {
@@ -294,47 +234,6 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_tags_description,
         binding: None,
         effect: CommandEffect::OpenSettingsPage(SettingsPage::Tags),
-        arguments: &[],
-    },
-    Command {
-        name: "dismiss",
-        group: CommandGroup::Toasts,
-        description: crate::msg::desktop_command_dismiss_description,
-        binding: None,
-        effect: CommandEffect::DismissToast,
-        arguments: &[],
-    },
-    Command {
-        name: "toasts on",
-        group: CommandGroup::Toasts,
-        description: crate::msg::desktop_command_toasts_on_description,
-        binding: None,
-        effect: CommandEffect::SetToasts(true),
-        arguments: &[],
-    },
-    Command {
-        name: "toasts off",
-        group: CommandGroup::Toasts,
-        description: crate::msg::desktop_command_toasts_off_description,
-        binding: None,
-        effect: CommandEffect::SetToasts(false),
-        arguments: &[],
-    },
-    Command {
-        name: "toasts test",
-        group: CommandGroup::Toasts,
-        description: crate::msg::desktop_command_toasts_test_description,
-        binding: None,
-        effect: CommandEffect::TestToasts,
-        arguments: &[],
-    },
-    // `messages` is the alias the design names, for a user reaching for vim's `:messages`.
-    Command {
-        name: "messages",
-        group: CommandGroup::Toasts,
-        description: lib_locale::msg::command_toast_history,
-        binding: None,
-        effect: CommandEffect::Shell(ShellCommand::ToastHistory),
         arguments: &[],
     },
     Command {
@@ -414,20 +313,12 @@ struct Listing {
 }
 
 impl Listing {
-    /// `command` as listed, its key read live where a keymap binds the same event: `messages` the
-    /// global keymap's `toast_history`.
-    fn from_command(command: &Command, config: &KeyBindingConfig) -> Self {
-        let chord = match command.effect {
-            CommandEffect::Shell(ShellCommand::ToastHistory) => lib_shell::global_keymap(config)
-                .chord(lib_shell::keymap::TOAST_HISTORY)
-                .unwrap_or_default()
-                .to_string(),
-            _ => command.binding.unwrap_or_default().to_string(),
-        };
+    /// `command` as listed.
+    fn from_command(command: &Command) -> Self {
         Self {
             group: command.group,
             command: command.name,
-            chord,
+            chord: command.binding.unwrap_or_default().to_string(),
             palette: Palette::Listed {
                 name: command.name,
                 description: command.description,
@@ -459,11 +350,7 @@ pub fn entries(
     ledger_open: bool,
 ) -> Vec<PaletteEntry<CommandEffect>> {
     let mut listings = global_listings(config);
-    listings.extend(
-        COMMANDS
-            .iter()
-            .map(|command| Listing::from_command(command, config)),
-    );
+    listings.extend(COMMANDS.iter().map(Listing::from_command));
     listings.extend(module_listings(pages));
     build_entries(
         listings.iter().map(|listing| {
@@ -504,8 +391,8 @@ pub fn palette_entries(
         .collect()
 }
 
-/// The Commands the Shell's global keymap lists, each under its noun's group, the Toasts', the
-/// Ledger's or Navigation's.
+/// The Commands the Shell's global keymap lists, each under its `docs/commands.md` group: the
+/// Ledger's, Navigation and Help's, the Toasts' or its noun's.
 fn global_listings(config: &KeyBindingConfig) -> Vec<Listing> {
     let keymap = lib_shell::global_keymap(config);
     keymap
@@ -527,9 +414,12 @@ fn global_listings(config: &KeyBindingConfig) -> Vec<Listing> {
 fn global_group(command: ShellCommand) -> CommandGroup {
     match command {
         ShellCommand::Jump(noun) => noun_group(noun),
-        ShellCommand::DismissToasts | ShellCommand::ToastHistory => CommandGroup::Toasts,
-        // Beside `:open`, `:new` and `:close`, the other file-level Commands.
-        ShellCommand::ChangeDataFolder => CommandGroup::Ledger,
+        ShellCommand::Open | ShellCommand::New | ShellCommand::Close | ShellCommand::Exit => {
+            CommandGroup::Ledger
+        }
+        ShellCommand::ToastHistory | ShellCommand::ToastsToggle | ShellCommand::ToastsTest => {
+            CommandGroup::Toasts
+        }
         _ => CommandGroup::Navigation,
     }
 }
@@ -612,15 +502,6 @@ fn module_listings(
         }
     }
     listings
-}
-
-/// What the [`COMMANDS`] row named `name` does: the empty state's `open` and `new` links, which
-/// no keymap binds.
-pub fn find(name: &str) -> Option<CommandEffect> {
-    COMMANDS
-        .iter()
-        .find(|command| command.name == name)
-        .map(|command| command.effect)
 }
 
 #[cfg(test)]
@@ -733,26 +614,125 @@ mod tests {
 
         let config = KeyBindingConfig::overriding("new", "a").and("toast_history", "ctrl+t");
         assert_eq!(key(&config, "accounts new").as_deref(), Some("a"));
-        assert_eq!(key(&config, "messages").as_deref(), Some("ctrl+t"));
         assert_eq!(key(&config, "toasts").as_deref(), Some("ctrl+t"));
     }
 
     #[test]
-    fn data_changes_the_data_folder_beside_the_ledger_commands_with_or_without_a_ledger() {
+    fn the_shells_four_tables_are_listed_in_order_under_their_groups() {
         crate::locale::init_for_tests();
-        let data = defaults()
-            .into_iter()
-            .find(|entry| entry.name == "data")
-            .expect("`data` is listed");
+        let entries = defaults();
+        let rows: Vec<_> = entries
+            .iter()
+            .filter(|entry| matches!(entry.effect, CommandEffect::Shell(_)))
+            .map(|entry| {
+                (
+                    entry.group.clone(),
+                    entry.name,
+                    entry.key.clone().unwrap_or_default(),
+                    (entry.description)(),
+                )
+            })
+            .take(15)
+            .collect();
+        let row = |group: CommandGroup, name: &'static str, key: &str, description: &str| {
+            (
+                group.header(),
+                name,
+                key.to_string(),
+                description.to_string(),
+            )
+        };
 
         assert_eq!(
-            data.effect,
-            CommandEffect::Shell(ShellCommand::ChangeDataFolder)
+            rows,
+            [
+                row(CommandGroup::Ledger, "open", "", "open a Ledger file"),
+                row(
+                    CommandGroup::Ledger,
+                    "new",
+                    "",
+                    "create a Ledger file and open it"
+                ),
+                row(CommandGroup::Ledger, "close", "", "close the Open Ledger"),
+                row(CommandGroup::Ledger, "exit", "ctrl+w", "quit the app"),
+                row(
+                    CommandGroup::Navigation,
+                    "help",
+                    "?",
+                    "show every key and Command on this View"
+                ),
+                row(
+                    CommandGroup::Navigation,
+                    "sidebar toggle",
+                    "b",
+                    "show or hide the sidebar"
+                ),
+                row(
+                    CommandGroup::Toasts,
+                    "toasts",
+                    "",
+                    "show this session's Toasts"
+                ),
+                row(
+                    CommandGroup::Toasts,
+                    "toasts toggle",
+                    "",
+                    "show Toasts, or send them to the status line (Errors still show)"
+                ),
+                row(
+                    CommandGroup::Toasts,
+                    "toasts test",
+                    "",
+                    "raise one Toast of each kind, a second apart"
+                ),
+                row(
+                    CommandGroup::Screens,
+                    "dashboard",
+                    "g d",
+                    "net worth and budget health"
+                ),
+                row(CommandGroup::Screens, "cash", "", "cash and bank balances"),
+                row(CommandGroup::Screens, "credit-cards", "", "card balances"),
+                row(
+                    CommandGroup::Screens,
+                    "investments",
+                    "",
+                    "holdings and returns"
+                ),
+                row(CommandGroup::Screens, "loans", "", "what you owe on loans"),
+                row(
+                    CommandGroup::Screens,
+                    "notifications",
+                    "",
+                    "durable notifications"
+                ),
+            ]
         );
-        assert_eq!((data.description)(), "Change data folder");
-        assert_eq!(data.group, CommandGroup::Ledger.header());
-        assert_eq!(data.key, None, "change_data_folder is unbound");
-        assert!(!data.effect.needs_ledger());
+    }
+
+    #[test]
+    fn the_dropped_shell_commands_are_not_listed() {
+        let entries = defaults();
+        for dropped in [
+            "search",
+            "data",
+            "messages",
+            "dismiss",
+            "dismiss all",
+            "focus-next",
+            "focus-previous",
+            "undo",
+            "redo",
+            "toggle-rail",
+            "toasts on",
+            "toasts off",
+            "quit",
+        ] {
+            assert!(
+                entries.iter().all(|entry| entry.name != dropped),
+                "{dropped} is listed"
+            );
+        }
     }
 
     #[test]
@@ -783,8 +763,8 @@ mod tests {
             Some(CommandEffect::Shell(ShellCommand::Help))
         );
         assert_eq!(
-            effect("dismiss all"),
-            Some(CommandEffect::Shell(ShellCommand::DismissToasts))
+            effect("sidebar toggle"),
+            Some(CommandEffect::Shell(ShellCommand::ToggleRail))
         );
     }
 
@@ -907,22 +887,20 @@ mod tests {
     }
 
     #[test]
-    fn toasts_on_and_off_set_the_preference() {
-        assert_eq!(effect("toasts on"), Some(CommandEffect::SetToasts(true)));
-        assert_eq!(effect("toasts off"), Some(CommandEffect::SetToasts(false)));
-    }
-
-    #[test]
-    fn exit_quits_with_or_without_a_ledger_and_is_the_only_quit_command() {
-        assert_eq!(effect("exit"), Some(CommandEffect::Quit));
-        assert_eq!(effect("quit"), None);
-        assert!(!CommandEffect::Quit.needs_ledger());
-    }
-
-    #[test]
-    fn toasts_test_raises_the_test_with_or_without_a_ledger() {
-        assert_eq!(effect("toasts test"), Some(CommandEffect::TestToasts));
-        assert!(!CommandEffect::TestToasts.needs_ledger());
+    fn the_ledger_and_toasts_commands_run_the_shells_and_only_close_needs_a_ledger() {
+        for (name, command, needs_ledger) in [
+            ("open", ShellCommand::Open, false),
+            ("new", ShellCommand::New, false),
+            ("close", ShellCommand::Close, true),
+            ("exit", ShellCommand::Exit, false),
+            ("toasts", ShellCommand::ToastHistory, false),
+            ("toasts toggle", ShellCommand::ToastsToggle, false),
+            ("toasts test", ShellCommand::ToastsTest, false),
+        ] {
+            let effect = effect(name).unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(effect, CommandEffect::Shell(command), "{name}");
+            assert_eq!(effect.needs_ledger(), needs_ledger, "{name}");
+        }
     }
 
     #[test]
@@ -992,13 +970,6 @@ mod tests {
     }
 
     #[test]
-    fn toasts_and_messages_open_the_history() {
-        let history = Some(CommandEffect::Shell(ShellCommand::ToastHistory));
-        assert_eq!(effect("toasts"), history);
-        assert_eq!(effect("messages"), history);
-    }
-
-    #[test]
     fn every_noun_has_a_command_that_shows_it() {
         for noun in Noun::ALL {
             assert!(
@@ -1017,7 +988,7 @@ mod tests {
         // commands sit together, in `docs/commands.md`'s table order.
         let config = KeyBindingConfig::default();
         let mut listings = global_listings(&config);
-        listings.extend(COMMANDS.iter().map(|c| Listing::from_command(c, &config)));
+        listings.extend(COMMANDS.iter().map(Listing::from_command));
         listings.extend(module_listings(hosted_pages(&config)));
         let group_of = |name: &str| {
             listings
@@ -1047,6 +1018,10 @@ mod tests {
         };
 
         assert_eq!(unavailable("close"), Some(Unavailable::NoOpenLedger));
+        assert_eq!(unavailable("dashboard"), Some(Unavailable::NoOpenLedger));
+        assert_eq!(unavailable("cash"), Some(Unavailable::NotYetBuilt));
+        assert_eq!(unavailable("help"), None);
+        assert_eq!(unavailable("toasts toggle"), None);
         assert_eq!(
             unavailable("settings units"),
             Some(Unavailable::NoOpenLedger)
@@ -1141,15 +1116,6 @@ mod tests {
     }
 
     #[test]
-    fn open_and_new_carry_the_matching_explorer_mode() {
-        let open = COMMANDS.iter().find(|c| c.name == "open").unwrap();
-        assert_eq!(open.effect, CommandEffect::OpenDialog(ExplorerMode::Open));
-
-        let new = COMMANDS.iter().find(|c| c.name == "new").unwrap();
-        assert_eq!(new.effect, CommandEffect::OpenDialog(ExplorerMode::New));
-    }
-
-    #[test]
     fn every_built_in_colour_theme_and_appearance_has_a_command() {
         for theme in lib_colour_theme::ColourTheme::built_in() {
             assert!(
@@ -1172,11 +1138,5 @@ mod tests {
                 "no command sets {appearance:?}"
             );
         }
-    }
-
-    #[test]
-    fn close_carries_the_close_ledger_effect() {
-        let close = COMMANDS.iter().find(|c| c.name == "close").unwrap();
-        assert_eq!(close.effect, CommandEffect::CloseLedger);
     }
 }

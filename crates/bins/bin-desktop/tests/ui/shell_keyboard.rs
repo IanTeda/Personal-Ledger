@@ -43,6 +43,7 @@ fn jumps() -> impl Iterator<Item = (&'static str, Noun)> {
             lib_shell::ShellCommand::Jump(noun) => Some((binding.chord, noun)),
             _ => None,
         })
+        .filter(|(chord, _)| !chord.is_empty())
 }
 
 #[gpui::test]
@@ -261,13 +262,12 @@ fn start_with_the_rail_hidden_applies_at_large_and_x_large(app: &mut TestAppCont
 }
 
 #[gpui::test]
-fn the_palette_search_and_help_modes_enter_and_leave_with_escape(app: &mut TestAppContext) {
+fn the_palette_help_and_insert_modes_enter_and_leave_with_escape(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     ui.press("tab");
 
     for (keys, expected) in [
         (":", InputMode::Command),
-        ("/", InputMode::Search),
         ("?", InputMode::Dialog),
         ("a", InputMode::Insert),
     ] {
@@ -426,32 +426,18 @@ fn the_palette_types_u_and_keeps_ctrl_r_for_its_history(app: &mut TestAppContext
 }
 
 #[gpui::test]
-fn the_palette_offers_undo_and_redo_under_their_keys(app: &mut TestAppContext) {
+fn the_palette_lists_no_undo_or_redo_which_stay_keys(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
+    ui.press(":");
 
-    for (query, key) in [("undo", "u"), ("redo", "ctrl+r")] {
-        ui.press(":");
-        for character in query.chars() {
-            ui.press(&character.to_string());
-        }
-        let palette = ui
-            .read(|shell| shell.palette_snapshot())
-            .expect("the palette is open");
-        let at = palette
-            .matches
-            .iter()
-            .position(|name| *name == query)
-            .expect("undo and redo are offered");
-        assert_eq!(palette.keys[at], key);
+    let palette = ui
+        .read(|shell| shell.palette_snapshot())
+        .expect("the palette is open");
+    assert!(!palette.matches.contains(&"undo"));
+    assert!(!palette.matches.contains(&"redo"));
 
-        ui.press("enter");
-        let said = format!("Nothing to {query}");
-        assert_eq!(
-            status(&mut ui),
-            Some(said),
-            "the Command runs as its key does"
-        );
-    }
+    ui.press("escape u");
+    assert_eq!(status(&mut ui).as_deref(), Some("Nothing to undo"));
 }
 
 // The key route: each step wins a key a later step also binds.
@@ -558,7 +544,7 @@ fn the_shell_falls_back_on_a_key_no_view_takes(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_override_moves_a_global_key_and_frees_its_default(app: &mut TestAppContext) {
-    let mut config = KeyBindingConfig::overriding("toggle_rail", "ctrl+b");
+    let mut config = KeyBindingConfig::overriding("sidebar_toggle", "ctrl+b");
     config
         .bindings
         .insert("jump_settings".to_string(), "g z".to_string());
@@ -572,6 +558,18 @@ fn an_override_moves_a_global_key_and_frees_its_default(app: &mut TestAppContext
 
     ui.press("g z");
     assert_eq!(ui.noun(), Noun::Settings);
+}
+
+#[gpui::test]
+fn the_old_toggle_rail_name_rebinds_nothing(app: &mut TestAppContext) {
+    let mut ui =
+        Harness::with_keybindings(app, KeyBindingConfig::overriding("toggle_rail", "ctrl+b"));
+    let before = rail(&mut ui);
+
+    ui.press("ctrl-b");
+    assert_eq!(rail(&mut ui), before, "`toggle_rail` binds no key");
+    ui.press("b");
+    assert_ne!(rail(&mut ui), before, "`b` still toggles the sidebar");
 }
 
 #[gpui::test]
@@ -589,8 +587,10 @@ fn a_status_message_answers_its_key_and_clears_on_the_next(app: &mut TestAppCont
 
 #[gpui::test]
 fn the_shell_hints_name_a_rebound_key(app: &mut TestAppContext) {
-    let mut ui =
-        Harness::with_keybindings(app, KeyBindingConfig::overriding("toggle_rail", "ctrl+b"));
+    let mut ui = Harness::with_keybindings(
+        app,
+        KeyBindingConfig::overriding("sidebar_toggle", "ctrl+b"),
+    );
 
     let keys: Vec<String> = ui
         .read(|shell| shell.shell_hints_snapshot())
@@ -598,7 +598,7 @@ fn the_shell_hints_name_a_rebound_key(app: &mut TestAppContext) {
         .map(|(key, _)| key)
         .collect();
 
-    assert_eq!(keys, [":", "/", "?", "ctrl+b"]);
+    assert_eq!(keys, [":", "?", "ctrl+b"]);
 }
 
 /// The rail's badge counts, which a Ledger being open gives.

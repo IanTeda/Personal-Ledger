@@ -1,10 +1,10 @@
-//! `:data`'s folder picker driven by the mouse (DESKTOP-187, #1148): a folder row walks into it, a
-//! path bar segment goes back up, a file row is inert, **Use <folder>** picks the folder browsed
-//! and **Cancel** changes nothing. State is read back from `Root` and the conf file.
+//! The Data folder picker driven by the mouse, opened by Settings › General's **Change**
+//! (DESKTOP-187, #1148): a folder row walks into it, a path bar segment goes back up, a file row is
+//! inert, **Use <folder>** picks the folder browsed and **Cancel** changes nothing. State is read back from `Root` and the conf file.
 
 use super::common;
 
-use bin_desktop::navigation::nav::{InputMode, Noun};
+use bin_desktop::navigation::nav::InputMode;
 use common::Harness;
 use gpui::TestAppContext;
 use lib_shell::ExplorerMode;
@@ -14,8 +14,8 @@ fn a_folder_row_walks_in_a_file_row_is_inert_and_use_picks(app: &mut TestAppCont
     let dir = common::data_folder();
     let mut ui = Harness::new(app);
     ui.browse_from(dir.path());
-    ui.press("g w");
-    ui.press(": d a t a enter");
+    ui.press("g s enter");
+    ui.click("general-data-folder-change");
     assert_eq!(
         ui.explorer().map(|picker| picker.mode),
         Some(ExplorerMode::PickFolder)
@@ -38,7 +38,7 @@ fn a_folder_row_walks_in_a_file_row_is_inert_and_use_picks(app: &mut TestAppCont
 
     let finance = dir.path().join("finance");
     assert_eq!(ui.explorer(), None);
-    assert_eq!(ui.noun(), Noun::Bills);
+    assert_eq!(ui.settings_frame().page, "General");
     assert_eq!(
         ui.conf(),
         format!("[General]\ndata = {}\n", finance.display())
@@ -54,7 +54,8 @@ fn cancel_closes_the_picker_with_nothing_changed(app: &mut TestAppContext) {
     let dir = common::data_folder();
     let mut ui = Harness::without_ledger(app);
     ui.browse_from(dir.path());
-    ui.press(": d a t a enter");
+    ui.press("g s enter");
+    ui.click("general-data-folder-change");
     ui.click("explorer-row-0");
 
     ui.click("explorer-cancel");

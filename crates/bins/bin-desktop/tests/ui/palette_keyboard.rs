@@ -283,13 +283,21 @@ fn the_global_keymaps_commands_are_listed(app: &mut TestAppContext) {
     let open = open_palette(&mut ui);
 
     for name in [
+        "open",
+        "new",
+        "close",
+        "exit",
         "help",
-        "search",
-        "toggle-rail",
-        "focus-next",
-        "focus-previous",
-        "dismiss all",
+        "sidebar toggle",
         "toasts",
+        "toasts toggle",
+        "toasts test",
+        "dashboard",
+        "cash",
+        "credit-cards",
+        "investments",
+        "loans",
+        "notifications",
     ] {
         assert!(open.matches.contains(&name), "{name}");
     }
@@ -309,36 +317,35 @@ fn help_runs_from_the_palette(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn search_runs_from_the_palette(app: &mut TestAppContext) {
+fn a_dropped_command_is_no_match(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    ui.press("g l");
 
-    run(&mut ui, "search");
-
-    assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Search);
+    for dropped in [
+        "search",
+        "data",
+        "messages",
+        "dismiss",
+        "focus-next",
+        "undo",
+        "toggle-rail",
+    ] {
+        open_palette(&mut ui);
+        type_text(&mut ui, dropped);
+        let typed = palette(&mut ui).expect("open");
+        assert!(!typed.matches.contains(&dropped), "{dropped} is no Command");
+        assert_ne!(typed.selected, Some(dropped));
+        ui.press("escape");
+    }
 }
 
 #[gpui::test]
-fn toggle_rail_runs_from_the_palette(app: &mut TestAppContext) {
+fn sidebar_toggle_runs_from_the_palette(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     let before = ui.rail();
 
-    run(&mut ui, "toggle-rail");
+    run(&mut ui, "sidebar toggle");
 
     assert_ne!(ui.rail(), before);
-}
-
-#[gpui::test]
-fn focus_next_and_focus_previous_run_from_the_palette(app: &mut TestAppContext) {
-    let mut ui = Harness::new(app);
-    let start = ui.read(|s| s.nav().focus());
-
-    run(&mut ui, "focus-next");
-    let next = ui.read(|s| s.nav().focus());
-    assert_ne!(next, start);
-
-    run(&mut ui, "focus-previous");
-    assert_eq!(ui.read(|s| s.nav().focus()), start);
 }
 
 #[gpui::test]
@@ -437,12 +444,35 @@ fn an_accepted_module_command_sets_no_status(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn messages_still_opens_the_toast_history(app: &mut TestAppContext) {
+fn toasts_opens_the_toast_history(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
 
-    run(&mut ui, "messages");
+    run(&mut ui, "toasts");
 
     assert!(ui.toasts().history_open);
+}
+
+#[gpui::test]
+fn toasts_toggle_turns_the_toasts_off_and_on_again(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    assert!(ui.toasts().on);
+
+    run(&mut ui, "toasts toggle");
+    assert!(!ui.toasts().on, "off");
+    assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Normal);
+
+    run(&mut ui, "toasts toggle");
+    assert!(ui.toasts().on, "on again");
+}
+
+#[gpui::test]
+fn dashboard_runs_from_the_palette_as_g_d_does(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press("g w");
+
+    run(&mut ui, "dashboard");
+
+    assert_eq!(ui.noun(), Noun::Dashboard);
 }
 
 #[gpui::test]
@@ -581,26 +611,6 @@ fn tags_merge_on_a_ledger_arranged_with_no_tag_opens_no_dialog(app: &mut TestApp
         ui.read(|s| s.status_message()).as_deref(),
         Some(":tags merge \u{2014} not available here right now")
     );
-}
-
-#[gpui::test]
-fn change_data_folder_is_listed_and_opens_the_folder_picker_over_the_view(
-    app: &mut TestAppContext,
-) {
-    let mut ui = Harness::new(app);
-    ui.press("g w");
-    open_palette(&mut ui);
-
-    ui.press("d a t a");
-    let typed = palette(&mut ui).expect("still open");
-    assert_eq!(typed.selected, Some("data"));
-    ui.press("enter");
-
-    assert_eq!(palette(&mut ui), None);
-    let picker = ui.explorer().expect("the folder picker is open");
-    assert_eq!(picker.mode, lib_shell::ExplorerMode::PickFolder);
-    assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Command);
-    assert_eq!(ui.read(|s| s.nav().noun()), Noun::Bills);
 }
 
 #[gpui::test]
@@ -902,7 +912,13 @@ fn with_no_ledger_close_is_listed_unavailable_and_enter_runs_nothing(app: &mut T
         unavailable_of(&at_rest, "close"),
         Some(Some(lib_shell::Unavailable::NoOpenLedger))
     );
+    assert_eq!(
+        unavailable_of(&at_rest, "dashboard"),
+        Some(Some(lib_shell::Unavailable::NoOpenLedger))
+    );
     assert_eq!(unavailable_of(&at_rest, "open"), Some(None));
+    assert_eq!(unavailable_of(&at_rest, "help"), Some(None));
+    assert_eq!(unavailable_of(&at_rest, "toasts toggle"), Some(None));
 
     type_text(&mut ui, "close");
     assert_eq!(palette(&mut ui).expect("open").selected, Some("close"));

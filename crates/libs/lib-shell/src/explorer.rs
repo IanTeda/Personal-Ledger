@@ -1,6 +1,6 @@
 //! The file explorer's Presenter (#1064): the floating window behind `:open` and `:new`, and the
-//! Data folder picker behind `:data` and Settings › General's **Change…** (#1148), held by the
-//! Shell's Presenter. It holds the mode, the folder browsed, the entries read there, the
+//! Data folder picker behind Settings › General's **Change…** (#1148), held by the Shell's
+//! Presenter. It holds the mode, the folder browsed, the entries read there, the
 //! filters, the selection, `:new`'s file name and where it starts. The filters and where it
 //! starts outlive each opening, so the Presenter lives as long as the Shell and only the session
 //! opens and closes.
@@ -37,8 +37,8 @@ use crate::Result;
 use crate::dialog::DialogCommand;
 
 /// Which command opened the explorer: `:open` browses to a Ledger file to open, `:new` names a
-/// file to create in the folder browsed to, and `:data` picks the folder browsed to as the Data
-/// folder.
+/// file to create in the folder browsed to, and the Data folder picker picks the folder browsed to
+/// as the Data folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExplorerMode {
     Open,

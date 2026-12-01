@@ -67,9 +67,12 @@ pub trait ShellRouter: Notify {
     /// Window Size it draws at and whether the rail starts hidden there, for the Shell to flip.
     fn toggle_rail(&mut self) -> (WindowSize, bool);
 
-    /// `/`: opens the Search of the View showing `noun`. Whether it has one, which the Shell enters
-    /// Search mode only for.
-    fn start_search(&mut self, noun: Noun) -> bool;
+    /// `:exit` or its key: quits the app, as the Client's own close does.
+    fn quit(&mut self);
+
+    /// `:toasts toggle`: sets the Toasts Preference to `on`, as Settings' Toasts row does, which
+    /// the Client hands back to the Shell's Toasts once written.
+    fn set_toasts(&mut self, on: bool);
 
     /// `esc`: the View showing `noun` backs out of whatever of its own is open. Whether it took
     /// the key.

@@ -1,5 +1,5 @@
-//! The "not yet built" placeholder nouns reached by `g` jumps: each lands on its noun and draws
-//! the placeholder view. Assertions read the Noun back from `Root`, never pixels.
+//! The "not yet built" placeholder nouns reached by `g` jumps: each with a jump lands on its noun
+//! and draws the placeholder view, and the screens not yet built have no jump (#1576). Assertions read the Noun back from `Root`, never pixels.
 
 use super::common;
 
@@ -7,15 +7,7 @@ use bin_desktop::navigation::nav::Noun;
 use common::Harness;
 use gpui::TestAppContext;
 
-const PLACEHOLDERS: [(&str, Noun); 7] = [
-    ("a", Noun::Notifications),
-    ("c", Noun::Cash),
-    ("o", Noun::Inventory),
-    ("n", Noun::Loans),
-    ("k", Noun::CreditCards),
-    ("i", Noun::Investments),
-    ("r", Noun::Reports),
-];
+const PLACEHOLDERS: [(&str, Noun); 2] = [("o", Noun::Inventory), ("r", Noun::Reports)];
 
 #[gpui::test]
 fn each_placeholder_noun_is_reachable_by_a_g_jump_and_renders(app: &mut TestAppContext) {
@@ -28,6 +20,16 @@ fn each_placeholder_noun_is_reachable_by_a_g_jump_and_renders(app: &mut TestAppC
             ui.cx.debug_bounds("placeholder-view").is_some(),
             "{noun:?} draws the placeholder view"
         );
+    }
+}
+
+#[gpui::test]
+fn a_screen_not_yet_built_has_no_g_jump(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    for key in ["a", "c", "n", "k", "i"] {
+        ui.press(&format!("g {key}"));
+        assert_eq!(ui.noun(), Noun::Dashboard, "g {key}");
     }
 }
 

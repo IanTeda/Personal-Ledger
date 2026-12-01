@@ -121,7 +121,7 @@ impl DialogPresenter for HelpPresenter {
 
 /// The `g`-jump cheat-sheet, as `(noun label, "g x")`, in the global keymap's own order. Each key
 /// is the one `keymap` binds now, so a `[keybindings]` override shows here as it does in the
-/// status line.
+/// status line, and a noun with no jump bound (a screen not yet built) is left out.
 fn jump_shortcuts(
     keymap: &Keymap<ShellCommand>,
     noun_label: fn(Noun) -> String,
@@ -132,6 +132,7 @@ fn jump_shortcuts(
             ShellCommand::Jump(noun) => Some((noun_label(noun), bound(keymap, binding.command))),
             _ => None,
         })
+        .filter(|(_, chord)| !chord.is_empty())
         .collect()
 }
 
@@ -300,16 +301,20 @@ mod tests {
     }
 
     #[test]
-    fn the_jump_list_covers_every_noun_in_the_keymaps_order() {
+    fn the_jump_list_covers_every_bound_jump_in_the_keymaps_order() {
         let jumps = open(&KeyBindingConfig::default(), None)
             .view_model()
             .jumps
             .clone();
 
-        assert_eq!(jumps.len(), Noun::ALL.len());
+        assert_eq!(
+            jumps.len(),
+            Noun::ALL.len() - 5,
+            "the five not yet built have none"
+        );
         assert_eq!(jumps[0], ("Dashboard".to_string(), "g d".to_string()));
         assert!(jumps.contains(&("Transactions".to_string(), "g l".to_string())));
-        assert!(jumps.contains(&("CreditCards".to_string(), "g k".to_string())));
+        assert!(jumps.iter().all(|(noun, _)| noun != "CreditCards"));
     }
 
     #[test]

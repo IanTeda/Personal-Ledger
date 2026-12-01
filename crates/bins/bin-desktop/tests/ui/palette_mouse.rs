@@ -69,6 +69,62 @@ fn a_module_command_runs_from_a_palette_opened_by_click(app: &mut TestAppContext
     assert_eq!(ui.dialog(), Some("MergeTags"));
 }
 
+// One Command of each of the Shell's tables, each from a palette opened by a click.
+
+#[gpui::test]
+fn help_runs_from_a_palette_opened_by_click(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("h e l p enter");
+
+    assert!(ui.read(|s| s.help_open()));
+}
+
+#[gpui::test]
+fn dashboard_runs_from_a_palette_opened_by_click(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("d a s h b o a r d enter");
+
+    assert_eq!(ui.read(|s| s.palette_snapshot()), None, "it ran");
+    assert_eq!(ui.noun(), Noun::Dashboard);
+    assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Normal);
+}
+
+#[gpui::test]
+fn close_runs_from_a_palette_opened_by_click(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("c l o s e enter");
+
+    assert_eq!(ui.ledger_path(), None);
+}
+
+#[gpui::test]
+fn toasts_toggle_runs_from_a_palette_opened_by_click(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("t o a s t s space t o g g l e enter");
+
+    assert!(!ui.toasts().on);
+}
+
+#[gpui::test]
+fn a_dropped_command_matches_nothing_in_a_palette_opened_by_click(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("s e a r c h");
+
+    let palette = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(palette.selected, None);
+    assert!(palette.matches.is_empty());
+}
+
 /// The point just right of the boundary before character `index` of the palette's input, on its
 /// text's row: where a click puts the caret at `index`. The x is the input shaped as the row draws
 /// it, extra-bold at 15px, so it follows the window's text system rather than a hard-coded width.
@@ -176,6 +232,17 @@ fn a_palette_opened_by_click_with_no_ledger_lists_close_unavailable_and_runs_not
 ) {
     let mut ui = Harness::without_ledger(app);
     ui.click("hint-command");
+
+    let at_rest = ui.read(|s| s.palette_snapshot()).expect("open");
+    let dashboard = at_rest
+        .matches
+        .iter()
+        .position(|name| *name == "dashboard")
+        .expect("dashboard is listed");
+    assert_eq!(
+        at_rest.unavailable[dashboard],
+        Some(lib_shell::Unavailable::NoOpenLedger)
+    );
 
     ui.press("c l o s e");
     let palette = ui.read(|s| s.palette_snapshot()).expect("open");

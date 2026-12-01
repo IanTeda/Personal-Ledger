@@ -157,7 +157,7 @@ fn l_and_h_step_on_start_and_each_step_is_saved_to_the_conf_file(app: &mut TestA
 fn the_toasts_command_moves_the_general_control(app: &mut TestAppContext) {
     let mut ui = in_general(app);
 
-    ui.press(": t o a s t s space o f f enter");
+    ui.press(": t o a s t s space t o g g l e enter");
     assert!(!ui.toasts().on);
     assert!(!ui.settings::<SettingsGeneralSnapshot>().toasts_on);
     assert_eq!(ui.conf(), "[General]\ntoasts = false\n");
@@ -702,7 +702,7 @@ fn start_view_and_the_locale_are_undone_and_redone_in_turn(app: &mut TestAppCont
 fn undoing_toasts_turns_the_shells_toasts_back_as_a_write_would(app: &mut TestAppContext) {
     let mut ui = in_general(app);
 
-    ui.press(": t o a s t s space o f f enter");
+    ui.press(": t o a s t s space t o g g l e enter");
     assert!(!ui.toasts().on);
 
     ui.press("u");
@@ -720,7 +720,8 @@ fn repeating_the_value_the_file_holds_makes_nothing_to_undo(app: &mut TestAppCon
     let mut ui = Harness::with_conf_file(app, "[General]\ntoasts = true\n");
     ui.press("g s l");
 
-    ui.press(": t o a s t s space o n enter");
+    // `:toasts toggle` only flips, so the On the file holds is chosen on the row itself.
+    ui.click("general-toasts-0");
     ui.press("u");
 
     assert_eq!(status_message(&mut ui).as_deref(), Some("Nothing to undo"));

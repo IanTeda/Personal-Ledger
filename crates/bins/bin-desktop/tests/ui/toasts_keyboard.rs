@@ -1,6 +1,6 @@
 //! The Toast layer and the Toast history driven by keys and commands: raising and merging Toasts,
-//! `ctrl-l` and `:dismiss all`, `:messages` opening the history, `:toasts off`/`on`, `:toasts test`
-//! raising one Toast of each kind a second apart, and the Toast timer running a Toast's lifetime
+//! no key or Command dismissing them (#1576), `:toasts` opening the history, `:toasts toggle`,
+//! `:toasts test` raising one Toast of each kind a second apart, and the Toast timer running a Toast's lifetime
 //! out. State is read back from `Root`.
 
 use std::time::Duration;
@@ -45,26 +45,16 @@ fn a_repeated_toast_merges_into_one_with_a_count(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn ctrl_l_dismisses_every_toast_but_keeps_the_history(app: &mut TestAppContext) {
+fn neither_ctrl_l_nor_dismiss_all_dismisses_the_toasts(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     ui.raise_toast(ToastKind::Info, "one");
     ui.raise_toast(ToastKind::Warning, "two");
-    assert_eq!(ui.toasts().visible.len(), 2);
 
     ui.press("ctrl-l");
-    let toasts = ui.toasts();
-    assert!(toasts.visible.is_empty());
-    assert_eq!(toasts.history.len(), 2);
-}
-
-#[gpui::test]
-fn the_dismiss_all_command_clears_the_stack(app: &mut TestAppContext) {
-    let mut ui = Harness::new(app);
-    ui.raise_toast(ToastKind::Info, "one");
+    assert_eq!(ui.toasts().visible.len(), 2, "ctrl-l is no key");
 
     ui.press(": d i s m i s s space a l l enter");
-    assert!(ui.toasts().visible.is_empty());
-    assert_eq!(mode(&mut ui), InputMode::Normal);
+    assert_eq!(ui.toasts().visible.len(), 2, "dismiss all is no Command");
 }
 
 #[gpui::test]
@@ -75,7 +65,7 @@ fn the_toasts_command_opens_the_history_newest_first_and_escape_closes_it(
     ui.raise_toast(ToastKind::Info, "older");
     ui.raise_toast(ToastKind::Error, "newer");
 
-    ui.press(": m e s s a g e s enter");
+    ui.press(": t o a s t s enter");
     let toasts = ui.toasts();
     assert!(toasts.history_open);
     assert_eq!(mode(&mut ui), InputMode::Dialog);
@@ -89,15 +79,15 @@ fn the_toasts_command_opens_the_history_newest_first_and_escape_closes_it(
 }
 
 #[gpui::test]
-fn toasts_off_and_on_set_the_preference(app: &mut TestAppContext) {
+fn toasts_toggle_turns_the_preference_off_and_on(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
 
-    ui.press(": t o a s t s space o f f enter");
+    ui.press(": t o a s t s space t o g g l e enter");
     assert!(!ui.toasts().on);
     ui.raise_toast(ToastKind::Info, "hidden");
     assert!(ui.toasts().visible.is_empty());
 
-    ui.press(": t o a s t s space o n enter");
+    ui.press(": t o a s t s space t o g g l e enter");
     assert!(ui.toasts().on);
 }
 
@@ -164,7 +154,7 @@ fn toasts_test_from_the_dashboard_raises_one_of_each_kind_a_second_apart(app: &m
 #[gpui::test]
 fn toasts_test_with_toasts_off_echoes_all_but_the_error(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    ui.press(": t o a s t s space o f f enter");
+    ui.press(": t o a s t s space t o g g l e enter");
 
     ui.press(": t o a s t s space t e s t enter");
     let echo = |ui: &mut Harness<'_>| ui.toasts().echo.map(|toast| toast.kind);

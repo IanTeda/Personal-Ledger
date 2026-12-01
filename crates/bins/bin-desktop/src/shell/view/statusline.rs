@@ -85,7 +85,6 @@ impl From<String> for StatusRight {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HintAction {
     Command,
-    Search,
     Help,
     ToggleRail,
 }
@@ -366,7 +365,6 @@ pub(crate) fn shell_hint_entries(hints: &[(ShellCommand, Hint)]) -> Vec<HintEntr
         .filter_map(|(command, hint)| {
             let (id, action) = match command {
                 ShellCommand::Command => ("hint-command", HintAction::Command),
-                ShellCommand::Search => ("hint-search", HintAction::Search),
                 ShellCommand::Help => ("hint-help", HintAction::Help),
                 ShellCommand::ToggleRail => ("hint-rail", HintAction::ToggleRail),
                 _ => return None,

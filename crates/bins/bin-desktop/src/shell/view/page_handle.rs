@@ -157,8 +157,6 @@ pub trait PageHandle {
     fn has_open(&self, _cx: &App) -> bool {
         false
     }
-    /// `/`. `false` when the page has no Search, leaving `/` inert.
-    fn start_search(&self, cx: &mut App) -> bool;
     /// What the host tells the page: it has become the destination, the space it is drawn in, a
     /// record handed off to show, whether it has the keyboard. The space and the focus are told
     /// outside any input, which can be every draw.
@@ -201,10 +199,6 @@ impl<P: PageView> PageHandle for Entity<ModulePage<P>> {
     /// index).
     fn escape(&self, cx: &mut App) -> bool {
         self.update(cx, |page, cx| page.escape(cx))
-    }
-
-    fn start_search(&self, cx: &mut App) -> bool {
-        self.update(cx, |page, cx| page.start_search(cx))
     }
 
     fn text_field(&self, cx: &App) -> Option<TextFieldView> {

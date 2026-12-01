@@ -3,8 +3,8 @@
 //! them as it does any module's (#820, story 9).
 //!
 //! Its commands come in two kinds. Most the Shell keeps: it takes their keys before any View or
-//! module sees them (`?`, `:`, `/`, the rail toggle, `shift+tab`, `esc`, the Toast keys and every
-//! `g` jump), and a module's default never sits on one (each bin's clash test checks). The rest it
+//! module sees them (`?`, `:`, the sidebar toggle, `shift+tab`, `esc`, `ctrl+w` and every `g`
+//! jump), and a module's default never sits on one (each bin's clash test checks). The rest it
 //! falls back on ([`ShellCommand::falls_back`]): focus `tab`, `a`, list movement and `enter`, which
 //! the focused module's keymap or View takes first, so a list's own `tab` or `a` wins. The
 //! movement commands keep the flat names every module's keymap binds, so one override moves a list
@@ -16,27 +16,33 @@
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, BACK, BACK_DEFAULT, Binding, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
-    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, PAGE_DOWN, PAGE_UP, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, BACK, BACK_DEFAULT, Binding, END, HALF_PAGE_DOWN, HALF_PAGE_UP,
+    HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, PAGE_DOWN, PAGE_UP, SELECT,
 };
 
 use lib_locale::msg;
 
 use crate::navigation::Noun;
 
+/// `:open`. Not `open`, which a module may bind for its own row.
+pub const OPEN_LEDGER: &str = "open_ledger";
+/// `:new`. Not `new`, every module's add key, so rebinding one leaves the other alone.
+pub const NEW_LEDGER: &str = "new_ledger";
+pub const CLOSE_LEDGER: &str = "close_ledger";
+pub const EXIT: &str = "exit";
 pub const HELP: &str = "help";
 /// The palette. Named as `[keybindings]` already names it for the TUI.
 pub const OPEN_COMMAND_POPUP: &str = "open_command_popup";
-pub const SEARCH: &str = "search";
-pub const TOGGLE_RAIL: &str = "toggle_rail";
+/// `:sidebar toggle`, named as the Command is, with no fallback to its old `toggle_rail` (#1576).
+pub const TOGGLE_RAIL: &str = "sidebar_toggle";
 pub use lib_viper::keymap::FOCUS_NEXT;
 pub const FOCUS_PREVIOUS: &str = "focus_previous";
 pub const INSERT: &str = "insert";
-pub const DISMISS_TOASTS: &str = "dismiss_toasts";
 pub const TOAST_HISTORY: &str = "toast_history";
+pub const TOASTS_TOGGLE: &str = "toasts_toggle";
+pub const TOASTS_TEST: &str = "toasts_test";
 pub const UNDO: &str = "undo";
 pub const REDO: &str = "redo";
-pub const CHANGE_DATA_FOLDER: &str = "change_data_folder";
 pub const JUMP_DASHBOARD: &str = "jump_dashboard";
 pub const JUMP_TRANSACTIONS: &str = "jump_transactions";
 pub const JUMP_DOCUMENTS: &str = "jump_documents";
@@ -54,25 +60,34 @@ pub const JUMP_SETTINGS: &str = "jump_settings";
 /// A global key's command, as the Shell's Presenter hands it to the root Router.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellCommand {
+    /// `:open`: the file explorer, to open a Ledger file.
+    Open,
+    /// `:new`: the file explorer, to create a Ledger file.
+    New,
+    /// `:close`: closes the Open Ledger and lands on the Dashboard with no history.
+    Close,
+    /// `:exit`: quits the app.
+    Exit,
     /// Opens the Help Dialog.
     Help,
     /// Opens the command palette.
     Command,
-    /// Opens the active View's Search.
-    Search,
     ToggleRail,
     FocusPrevious,
     /// Backs out of whatever the View has open.
     Back,
-    DismissToasts,
     ToastHistory,
+    /// Flips the Toasts Preference: show Toasts, or send them to the status line.
+    ToastsToggle,
+    /// Raises one Toast of each kind, a second apart.
+    ToastsTest,
     /// Undoes the newest History entry.
     Undo,
     /// Redoes the History entry undone last.
     Redo,
     Jump(Noun),
-    /// `:data`: opens the file explorer to pick the Data folder, from any View, with or without a
-    /// Ledger open.
+    /// Settings › General's Data folder row: opens the file explorer to pick the Data folder, from
+    /// any View, with or without a Ledger open. No key or Command runs it (#1576).
     ChangeDataFolder,
     /// Enters Insert mode.
     Insert,
@@ -93,43 +108,99 @@ impl ShellCommand {
     }
 }
 
-/// The global keymap's commands with their default keys. `toast_history` and `change_data_folder`
-/// are unbound unless `[keybindings]` sets them. The palette lists every command the Shell keeps
-/// but `back` and the palette's own `:`; the ones it falls back on are a list's movement and
-/// `enter`, and `insert`.
+/// `open`'s and `new`'s: the Ledger file. The explorer opens on its own folder for now, the typed
+/// path dropped.
+const PATH: &[Argument] = &[Argument {
+    placeholder: "path",
+    optional: true,
+    preview: msg::command_argument_path_preview,
+    values: &[],
+}];
+
+/// `:open` with its path, which it doesn't act on yet.
+fn open_with_path(_name: &'static str, _path: String) -> ShellCommand {
+    ShellCommand::Open
+}
+
+/// `:new` with its path, which it doesn't act on yet.
+fn new_with_path(_name: &'static str, _path: String) -> ShellCommand {
+    ShellCommand::New
+}
+
+/// The global keymap's commands with their default keys, in `docs/commands.md`'s order: the
+/// Ledger, Navigation and Help, Toasts and the Dashboard tables, then the jumps the later tables
+/// own. A Command with no Shortcut key there is unbound unless `[keybindings]` sets one, and a key
+/// with no Command is hidden. The ones the Shell falls back on are a list's movement and `enter`,
+/// focus `tab`, and `insert`.
 pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
-    Binding::listed(HELP, "?", ShellCommand::Help, "help", msg::command_help),
-    Binding::hidden(OPEN_COMMAND_POPUP, ":", ShellCommand::Command),
-    Binding::listed(
-        SEARCH,
-        "/",
-        ShellCommand::Search,
-        "search",
-        msg::command_search,
+    Binding::listed_with_argument(
+        OPEN_LEDGER,
+        "",
+        ShellCommand::Open,
+        open_with_path,
+        "open",
+        msg::command_open,
+        PATH,
     ),
+    Binding::listed_with_argument(
+        NEW_LEDGER,
+        "",
+        ShellCommand::New,
+        new_with_path,
+        "new",
+        msg::command_new,
+        PATH,
+    ),
+    Binding::listed(
+        CLOSE_LEDGER,
+        "",
+        ShellCommand::Close,
+        "close",
+        msg::command_close,
+    ),
+    Binding::listed(
+        EXIT,
+        "ctrl+w",
+        ShellCommand::Exit,
+        "exit",
+        msg::command_exit,
+    ),
+    Binding::listed(HELP, "?", ShellCommand::Help, "help", msg::command_help),
     Binding::listed(
         TOGGLE_RAIL,
         "b",
         ShellCommand::ToggleRail,
-        "toggle-rail",
-        msg::command_toggle_rail,
+        "sidebar toggle",
+        msg::command_sidebar_toggle,
     ),
-    Binding::listed(
-        FOCUS_PREVIOUS,
-        "shift+tab",
-        ShellCommand::FocusPrevious,
-        "focus-previous",
-        msg::command_focus_previous,
-    ),
+    Binding::hidden(OPEN_COMMAND_POPUP, ":", ShellCommand::Command),
     Binding::hidden(BACK, BACK_DEFAULT, ShellCommand::Back),
-    // Not `esc`: a sticky Error Toast must not vanish on the key that backs out of a Dialog.
-    Binding::listed(
-        DISMISS_TOASTS,
-        "ctrl+l",
-        ShellCommand::DismissToasts,
-        "dismiss all",
-        msg::command_dismiss_toasts,
+    Binding::hidden(SELECT, "enter", ShellCommand::Select),
+    Binding::hidden(INSERT, "a", ShellCommand::Insert),
+    Binding::hidden(FOCUS_NEXT, "tab", ShellCommand::FocusNext),
+    Binding::hidden(FOCUS_PREVIOUS, "shift+tab", ShellCommand::FocusPrevious),
+    Binding::hidden(UNDO, "u", ShellCommand::Undo),
+    Binding::hidden(REDO, "ctrl+r", ShellCommand::Redo),
+    Binding::hidden(MOVE_DOWN, "j", ShellCommand::Move(Step::Next)),
+    Binding::hidden(ARROW_DOWN, "down", ShellCommand::Move(Step::Next)),
+    Binding::hidden(MOVE_UP, "k", ShellCommand::Move(Step::Prev)),
+    Binding::hidden(ARROW_UP, "up", ShellCommand::Move(Step::Prev)),
+    Binding::hidden(MOVE_FIRST, "g g", ShellCommand::Move(Step::First)),
+    Binding::hidden(HOME, "home", ShellCommand::Move(Step::First)),
+    Binding::hidden(MOVE_LAST, "G", ShellCommand::Move(Step::Last)),
+    Binding::hidden(END, "end", ShellCommand::Move(Step::Last)),
+    Binding::hidden(
+        HALF_PAGE_DOWN,
+        "ctrl+d",
+        ShellCommand::Move(Step::HalfPageDown),
     ),
+    Binding::hidden(
+        PAGE_DOWN,
+        "pagedown",
+        ShellCommand::Move(Step::HalfPageDown),
+    ),
+    Binding::hidden(HALF_PAGE_UP, "ctrl+u", ShellCommand::Move(Step::HalfPageUp)),
+    Binding::hidden(PAGE_UP, "pageup", ShellCommand::Move(Step::HalfPageUp)),
     Binding::listed(
         TOAST_HISTORY,
         "",
@@ -137,20 +208,19 @@ pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
         "toasts",
         msg::command_toast_history,
     ),
-    Binding::listed(UNDO, "u", ShellCommand::Undo, "undo", msg::command_undo),
     Binding::listed(
-        REDO,
-        "ctrl+r",
-        ShellCommand::Redo,
-        "redo",
-        msg::command_redo,
+        TOASTS_TOGGLE,
+        "",
+        ShellCommand::ToastsToggle,
+        "toasts toggle",
+        msg::command_toasts_toggle,
     ),
     Binding::listed(
-        CHANGE_DATA_FOLDER,
+        TOASTS_TEST,
         "",
-        ShellCommand::ChangeDataFolder,
-        "data",
-        msg::command_change_data_folder,
+        ShellCommand::ToastsTest,
+        "toasts test",
+        msg::command_toasts_test,
     ),
     Binding::listed(
         JUMP_DASHBOARD,
@@ -158,6 +228,42 @@ pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
         ShellCommand::Jump(Noun::Dashboard),
         "dashboard",
         msg::command_jump_dashboard,
+    ),
+    // The screens not yet built have no `g` jump until they are built (#1576).
+    Binding::listed(
+        JUMP_CASH,
+        "",
+        ShellCommand::Jump(Noun::Cash),
+        "cash",
+        msg::command_jump_cash,
+    ),
+    Binding::listed(
+        JUMP_CREDIT_CARDS,
+        "",
+        ShellCommand::Jump(Noun::CreditCards),
+        "credit-cards",
+        msg::command_jump_credit_cards,
+    ),
+    Binding::listed(
+        JUMP_INVESTMENTS,
+        "",
+        ShellCommand::Jump(Noun::Investments),
+        "investments",
+        msg::command_jump_investments,
+    ),
+    Binding::listed(
+        JUMP_LOANS,
+        "",
+        ShellCommand::Jump(Noun::Loans),
+        "loans",
+        msg::command_jump_loans,
+    ),
+    Binding::listed(
+        JUMP_NOTIFICATIONS,
+        "",
+        ShellCommand::Jump(Noun::Notifications),
+        "notifications",
+        msg::command_jump_notifications,
     ),
     Binding::listed(
         JUMP_TRANSACTIONS,
@@ -174,46 +280,11 @@ pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
         msg::command_jump_documents,
     ),
     Binding::listed(
-        JUMP_NOTIFICATIONS,
-        "g a",
-        ShellCommand::Jump(Noun::Notifications),
-        "notifications",
-        msg::command_jump_notifications,
-    ),
-    Binding::listed(
-        JUMP_CASH,
-        "g c",
-        ShellCommand::Jump(Noun::Cash),
-        "cash",
-        msg::command_jump_cash,
-    ),
-    Binding::listed(
         JUMP_INVENTORY,
         "g o",
         ShellCommand::Jump(Noun::Inventory),
         "inventory",
         msg::command_jump_inventory,
-    ),
-    Binding::listed(
-        JUMP_LOANS,
-        "g n",
-        ShellCommand::Jump(Noun::Loans),
-        "loans",
-        msg::command_jump_loans,
-    ),
-    Binding::listed(
-        JUMP_CREDIT_CARDS,
-        "g k",
-        ShellCommand::Jump(Noun::CreditCards),
-        "credit-cards",
-        msg::command_jump_credit_cards,
-    ),
-    Binding::listed(
-        JUMP_INVESTMENTS,
-        "g i",
-        ShellCommand::Jump(Noun::Investments),
-        "investments",
-        msg::command_jump_investments,
     ),
     Binding::listed(
         JUMP_BILLS,
@@ -243,35 +314,6 @@ pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
         "settings",
         msg::command_jump_settings,
     ),
-    Binding::hidden(INSERT, "a", ShellCommand::Insert),
-    Binding::listed(
-        FOCUS_NEXT,
-        "tab",
-        ShellCommand::FocusNext,
-        "focus-next",
-        msg::command_focus_next,
-    ),
-    Binding::hidden(MOVE_DOWN, "j", ShellCommand::Move(Step::Next)),
-    Binding::hidden(ARROW_DOWN, "down", ShellCommand::Move(Step::Next)),
-    Binding::hidden(MOVE_UP, "k", ShellCommand::Move(Step::Prev)),
-    Binding::hidden(ARROW_UP, "up", ShellCommand::Move(Step::Prev)),
-    Binding::hidden(MOVE_FIRST, "g g", ShellCommand::Move(Step::First)),
-    Binding::hidden(HOME, "home", ShellCommand::Move(Step::First)),
-    Binding::hidden(MOVE_LAST, "G", ShellCommand::Move(Step::Last)),
-    Binding::hidden(END, "end", ShellCommand::Move(Step::Last)),
-    Binding::hidden(
-        HALF_PAGE_DOWN,
-        "ctrl+d",
-        ShellCommand::Move(Step::HalfPageDown),
-    ),
-    Binding::hidden(
-        PAGE_DOWN,
-        "pagedown",
-        ShellCommand::Move(Step::HalfPageDown),
-    ),
-    Binding::hidden(HALF_PAGE_UP, "ctrl+u", ShellCommand::Move(Step::HalfPageUp)),
-    Binding::hidden(PAGE_UP, "pageup", ShellCommand::Move(Step::HalfPageUp)),
-    Binding::hidden(SELECT, "enter", ShellCommand::Select),
 ];
 
 /// The global keymap under `config`'s overrides.
@@ -293,6 +335,7 @@ pub fn keeps(keymap: &Keymap<ShellCommand>, chord: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lib_viper::keymap::Palette;
 
     #[test]
     fn the_keybindings_defaults_agree_with_every_global_default() {
@@ -316,10 +359,9 @@ mod tests {
             "b",
             "?",
             ":",
-            "/",
             "shift+tab",
             "esc",
-            "ctrl+l",
+            "ctrl+w",
             "u",
             "ctrl+r",
             "g",
@@ -330,10 +372,127 @@ mod tests {
             assert!(keeps(&keymap, chord), "{chord}");
         }
         for chord in [
-            "a", "tab", "j", "down", "g g", "G", "home", "pagedown", "enter", "B", "n",
+            "a", "tab", "j", "down", "g g", "G", "home", "pagedown", "enter", "B", "n", "/",
+            "ctrl+l",
         ] {
             assert!(!keeps(&keymap, chord), "{chord}");
         }
+    }
+
+    /// Each listed Command's palette name, key and Arguments, in binding order.
+    fn listed(keymap: &Keymap<ShellCommand>) -> Vec<(&'static str, String, Vec<&'static str>)> {
+        keymap
+            .bindings()
+            .filter_map(|bound| match bound.palette {
+                Palette::Listed {
+                    name, arguments, ..
+                } => Some((
+                    name,
+                    bound.chord.to_string(),
+                    arguments
+                        .iter()
+                        .map(|argument| argument.placeholder)
+                        .collect(),
+                )),
+                Palette::Hidden => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_palette_lists_the_command_references_shell_commands_under_their_keys() {
+        let keymap = global_keymap(&KeyBindingConfig::default());
+        let rows = listed(&keymap);
+        let row = |name: &'static str, key: &'static str, arguments: &'static [&'static str]| {
+            (
+                rows.iter()
+                    .find(|(listed, ..)| *listed == name)
+                    .unwrap_or_else(|| panic!("{name} is listed"))
+                    .clone(),
+                (name, key, arguments),
+            )
+        };
+
+        for (actual, (name, key, arguments)) in [
+            row("open", "", &["path"]),
+            row("new", "", &["path"]),
+            row("close", "", &[]),
+            row("exit", "ctrl+w", &[]),
+            row("help", "?", &[]),
+            row("sidebar toggle", "b", &[]),
+            row("toasts", "", &[]),
+            row("toasts toggle", "", &[]),
+            row("toasts test", "", &[]),
+            row("dashboard", "g d", &[]),
+            row("cash", "", &[]),
+            row("credit-cards", "", &[]),
+            row("investments", "", &[]),
+            row("loans", "", &[]),
+            row("notifications", "", &[]),
+        ] {
+            assert_eq!(actual, (name, key.to_string(), arguments.to_vec()));
+        }
+    }
+
+    #[test]
+    fn the_dropped_commands_are_not_listed_and_their_kept_keys_are_hidden() {
+        let keymap = global_keymap(&KeyBindingConfig::default());
+        let names: Vec<_> = listed(&keymap).into_iter().map(|(name, ..)| name).collect();
+        for dropped in [
+            "search",
+            "data",
+            "messages",
+            "dismiss",
+            "dismiss all",
+            "focus-next",
+            "focus-previous",
+            "undo",
+            "redo",
+            "toggle-rail",
+            "toasts on",
+            "toasts off",
+        ] {
+            assert!(!names.contains(&dropped), "{dropped} is listed");
+        }
+        for (chord, command) in [
+            ("tab", ShellCommand::FocusNext),
+            ("shift+tab", ShellCommand::FocusPrevious),
+            ("u", ShellCommand::Undo),
+            ("ctrl+r", ShellCommand::Redo),
+            ("esc", ShellCommand::Back),
+            ("enter", ShellCommand::Select),
+            (":", ShellCommand::Command),
+        ] {
+            assert_eq!(keymap.event(chord), Some(command), "{chord}");
+        }
+        for chord in ["/", "ctrl+l", "g c", "g k", "g a", "g n", "g i"] {
+            assert_eq!(keymap.event(chord), None, "{chord}");
+        }
+    }
+
+    #[test]
+    fn open_and_new_with_a_path_run_as_without_one() {
+        let keymap = global_keymap(&KeyBindingConfig::default());
+
+        assert_eq!(
+            keymap.palette_event(OPEN_LEDGER, "~/home.pldb"),
+            Some(ShellCommand::Open)
+        );
+        assert_eq!(
+            keymap.palette_event(NEW_LEDGER, ""),
+            Some(ShellCommand::New)
+        );
+    }
+
+    #[test]
+    fn sidebar_toggle_rebinds_the_sidebar_key_and_toggle_rail_no_longer_does() {
+        let keymap = global_keymap(&KeyBindingConfig::overriding("sidebar_toggle", "ctrl+b"));
+        assert_eq!(keymap.event("ctrl+b"), Some(ShellCommand::ToggleRail));
+        assert_eq!(keymap.event("b"), None);
+
+        let keymap = global_keymap(&KeyBindingConfig::overriding("toggle_rail", "ctrl+b"));
+        assert_eq!(keymap.event("ctrl+b"), None);
+        assert_eq!(keymap.event("b"), Some(ShellCommand::ToggleRail));
     }
 
     #[test]

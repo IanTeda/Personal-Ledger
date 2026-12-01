@@ -37,18 +37,10 @@ fn movement_keys_scroll_the_dashboard_without_leaving_it(app: &mut TestAppContex
 }
 
 #[gpui::test]
-fn slash_enters_search_on_the_dashboard_and_escape_leaves_it(app: &mut TestAppContext) {
+fn slash_is_inert_on_the_dashboard(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
 
     ui.press("/");
-    assert_eq!(mode(&mut ui), InputMode::Search);
-    ui.press("x");
-    assert_eq!(
-        mode(&mut ui),
-        InputMode::Search,
-        "the Dashboard has no box to type into"
-    );
-    ui.press("escape");
 
     assert_eq!(mode(&mut ui), InputMode::Normal);
     assert_eq!(ui.noun(), Noun::Dashboard);

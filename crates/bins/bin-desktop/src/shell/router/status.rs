@@ -38,7 +38,6 @@ impl Root {
         }
         let command = match action {
             HintAction::Command => ShellCommand::Command,
-            HintAction::Search => ShellCommand::Search,
             HintAction::Help => ShellCommand::Help,
             HintAction::ToggleRail => ShellCommand::ToggleRail,
         };

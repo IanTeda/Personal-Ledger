@@ -4,17 +4,17 @@
 //! `run_effect` (`root_router.rs`).
 
 use gpui::Context;
-use lib_shell::{NavInput, PaletteRun};
+use lib_shell::{NavInput, PaletteRun, ShellCommand};
 
 use super::Root;
 use crate::shell::view::no_ledger::NoLedgerCommand;
 use crate::{
-    navigation::{command, nav::InputMode},
+    navigation::{command::CommandEffect, nav::InputMode},
     shell::view::{page_clicks::PresenterPage, window_size::WindowSize},
 };
 
 /// A click on the no Ledger open content's own `:open`/`:new` text (issue #167), through
-/// `PageClicks` (#1024): looks the command up in the registry and runs it exactly as the palette's
+/// `PageClicks` (#1024): runs its Shell Command exactly as the palette's
 /// own `enter` key would -- entering `InputMode::Command` first, same as typing `:` would, so the
 /// status line's `COMMAND` badge and `Esc` (which only acts outside `InputMode::Normal`) both
 /// behave identically regardless of which entry point opened the dialog. Like every page's click,
@@ -22,8 +22,9 @@ use crate::{
 /// Notice the command queues is drained and the rail's counts read, as after any other click.
 impl PresenterPage<NoLedgerCommand> for Root {
     fn send(&mut self, event: NoLedgerCommand, cx: &mut Context<'_, Self>) {
-        let Some(effect) = command::find(event.name()) else {
-            return;
+        let command = match event {
+            NoLedgerCommand::Open => ShellCommand::Open,
+            NoLedgerCommand::New => ShellCommand::New,
         };
         // `open` and `new` read no Window Size: only the rail toggle does.
         self.send_with_router(WindowSize::Large, cx, |presenter, router| {
@@ -31,7 +32,7 @@ impl PresenterPage<NoLedgerCommand> for Root {
             presenter.run_palette(
                 PaletteRun {
                     name: event.name(),
-                    effect: effect.palette_effect(),
+                    effect: CommandEffect::Shell(command).palette_effect(),
                     argument: String::new(),
                 },
                 router,

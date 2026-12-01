@@ -450,13 +450,6 @@ impl SettingsView {
         }
     }
 
-    /// Settings has no Search of its own: `/` goes to the open page's Entity, and is inert
-    /// where it has none rather than opening a mode with no box.
-    pub fn start_search(&mut self, cx: &mut Context<'_, Self>) -> bool {
-        self.focused_page()
-            .is_some_and(|page| page.start_search(cx))
-    }
-
     /// Settings has just become the destination, by `g s`, `:settings` or the rail item (even with
     /// a page showing), or at a start on Settings: it lands on the index, its resting view, with
     /// the cursor on the last-visited page, which starts at its top when opened.
@@ -722,10 +715,6 @@ impl PageHandle for Entity<SettingsView> {
                 page.text_edit(edit, cx);
             }
         });
-    }
-
-    fn start_search(&self, cx: &mut App) -> bool {
-        self.update(cx, |view, cx| view.start_search(cx))
     }
 
     fn leftover_key(&self, keystroke: &Keystroke, cx: &mut App) -> bool {

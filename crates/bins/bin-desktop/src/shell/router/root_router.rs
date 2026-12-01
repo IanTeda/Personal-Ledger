@@ -153,13 +153,18 @@ impl ShellRouter for RootRouter<'_, '_> {
         (self.window_size, start_hidden)
     }
 
-    /// A View the Shell still draws (a placeholder, or the no Ledger open content) has no Search
-    /// box, but `/` enters Search mode on it as it always has, for `esc` to leave.
-    fn start_search(&mut self, noun: Noun) -> bool {
-        match active_page(noun, self.settings, self.open.as_ref(), self.cx) {
-            None => true,
-            Some(page) => page.start_search(self.cx),
-        }
+    /// The TopBar's close button's `Quit`, so `on_app_quit` saves the last Ledger, View and
+    /// Settings page and waits for pending writes as it does there. Dispatched once this input's
+    /// update ends, since the window is leased to it until then.
+    fn quit(&mut self) {
+        self.cx.defer(|cx| cx.dispatch_action(&crate::shell::Quit));
+    }
+
+    /// Through Settings › General's Toasts row, which writes the Preference and hands it back to
+    /// the Shell's Toasts.
+    fn set_toasts(&mut self, on: bool) {
+        self.settings
+            .update(self.cx, |view, cx| view.set_toasts(on, cx));
     }
 
     fn view_back(&mut self, noun: Noun) -> bool {
@@ -244,25 +249,6 @@ impl ShellRouter for RootRouter<'_, '_> {
                 self.settings
                     .update(cx, |view, cx| view.choose_colour(colour, cx));
             }
-            CommandEffect::SetToasts(on) => {
-                self.settings.update(cx, |view, cx| view.set_toasts(on, cx));
-            }
-            // The Toasts are the Shell's Presenter's, which this Router never holds: the test is
-            // raised once the Shell's update ends.
-            CommandEffect::TestToasts => {
-                let root = cx.weak_entity();
-                cx.defer(move |cx| {
-                    // A Shell gone with its window has no Toasts to raise.
-                    let _ = root.update(cx, |root, cx| {
-                        root.test_toasts();
-                        cx.notify();
-                    });
-                });
-            }
-            // The TopBar's close button's `Quit`, so `on_app_quit` saves the last Ledger, View and
-            // Settings page and waits for pending writes as it does there. Dispatched once this
-            // input's update ends, since the window is leased to it until then.
-            CommandEffect::Quit => self.cx.defer(|cx| cx.dispatch_action(&crate::shell::Quit)),
             CommandEffect::Module { page, command } => {
                 if !self.run_module_command(page, command, &run.argument) {
                     self.notify(Notice::Status(crate::msg::desktop_status_command_refused(
@@ -279,10 +265,7 @@ impl ShellRouter for RootRouter<'_, '_> {
                     });
                 }
             }
-            CommandEffect::OpenDialog(_)
-            | CommandEffect::CloseLedger
-            | CommandEffect::DismissToast
-            | CommandEffect::Shell(_) => {}
+            CommandEffect::Shell(_) => {}
         }
     }
 
