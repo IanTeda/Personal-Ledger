@@ -90,46 +90,57 @@ Commands are named by the rule the review follows: every Command starts with its
 
 ## Settings
 
-The desktop has one Command per Settings page. The TUI has one `:settings [page]` Command, completing the page with `Tab`; its pages are listed here as the Argument you type.
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
 
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:settings` | `g s` | Desktop: ledger preferences · TUI: the Settings index, or one page by name | no | Both | Argument differs; description differs; TUI today: `:settings [page]` |
-| `:settings general` | — | Desktop: open a Settings page · TUI: as `:settings` | no | Both | shared description |
-| `:settings ledger` | — | Desktop: open a Settings page · TUI: as `:settings` | yes | Both | shared description |
-| `:settings display` | — | Desktop: open a Settings page · TUI: as `:settings` | no | Both | shared description |
-| `:settings units` | — | Desktop: open a Settings page · TUI: as `:settings` | yes | Both | shared description |
-| `:settings institutions` | — | Desktop: open a Settings page · TUI: as `:settings` | yes | Both | shared description |
-| `:settings accounts` | — | Desktop: open a Settings page · TUI: as `:settings` | yes | Both | shared description |
-| `:settings categories` | — | Desktop: open a Settings page · TUI: as `:settings` | yes | Both | shared description |
-| `:settings tags` | — | Desktop: open a Settings page · TUI: as `:settings` | yes | Both | shared description |
-| `:settings payees` | — | Desktop: open a Settings page · TUI: as `:settings` | yes | Both | shared description |
-| `:settings documents` | — | Desktop: open a Settings page · TUI: as `:settings` | yes | Both | shared description |
-| `:settings inventory` | — | Desktop: open a Settings page · TUI: as `:settings` | yes | Both | shared description |
-| `:settings ai-connections` | — | as `:settings` | no | TUI | TUI only |
-| `:settings sync-server` | — | Desktop: open a Settings page · TUI: as `:settings` | yes | Both | shared description |
-| `:settings data-backup` | — | Desktop: open a Settings page · TUI: as `:settings` | yes | Both | name differs; shared description; TUI today: `:settings backup` |
-| `:settings history` | — | as `:settings` | yes | TUI | TUI only |
-| `:settings tracing` | — | Desktop: open a Settings page · TUI: as `:settings` | no | Both | name differs; shared description; TUI today: `:settings logs` |
-| `:settings about` | — | Desktop: open a Settings page · TUI: as `:settings` | no | Both | shared description |
-| `:set <field> [value]` | `enter` | edit a Settings field in place, or save a value to it | no for a This device field, yes otherwise | TUI | TUI only |
-| `:sync now` | `s` | sync with the Sync Server now | yes | TUI | TUI only |
-| `:sync edit` | `e` | edit the Sync Server's address and access token | yes | TUI | TUI only |
-| `:backup now` | `b` | back up the Ledger now | yes | TUI | TUI only |
-| `:backup export` | `X` | export the Ledger as CSV | yes | TUI | TUI only |
-| `:backup git` | `e` | set up Git backup | yes | TUI | TUI only; key clash (`e` is also `:sync edit`, on another page) |
-| `:theme modernist` | — | use the Modernist colour theme | no | Desktop | desktop only |
-| `:theme high-contrast` | — | use the High Contrast colour theme | no | Desktop | desktop only |
-| `:theme catppuccin` | — | use the Catppuccin colour theme | no | Desktop | desktop only |
-| `:theme gruvbox` | — | use the Gruvbox colour theme | no | Desktop | desktop only |
-| `:theme nord` | — | use the Nord colour theme | no | Desktop | desktop only |
-| `:appearance light` | — | use the Light appearance | no | Desktop | desktop only |
-| `:appearance dark` | — | use the Dark appearance | no | Desktop | desktop only |
-| `:appearance system` | — | use the System appearance | no | Desktop | desktop only |
+| `:settings` | `g s` | open the Settings index | no | Both | **Agreed.** No Argument: each page is its own Command below; TUI today: `:settings [page]`, "the Settings index, or one page by name"; Desktop today: "ledger preferences" |
+| `:settings general` | — | on start, start view, Toasts, language and data folder | no | Both | **Agreed.** Desktop and TUI today: the shared "open a Settings page" |
+| `:settings display` | — | date format, row density, glyphs and colours | no | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings ai-connections` | — | AI providers and their API keys | no | TUI | **Agreed.** Joins the Desktop as Unavailable, "not yet built" |
+| `:settings logs` | — | this run's log, filtered by level | no | Both | **Agreed.** Desktop today: `:settings tracing`, its page titled Tracing, which becomes Logs |
+| `:settings about` | — | version, licence and where files are kept | no | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings ledger` | — | Ledger name, owner, financial year and base unit | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings units` | — | the currencies and commodities the Ledger counts in | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings institutions` | — | the banks and providers your Accounts are with | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings accounts` | — | every Account, grouped by type | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings categories` | — | the income and spending Category tree | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings tags` | — | every Tag and how often it's used | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings payees` | — | who you pay and who pays you | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings documents` | — | Document Types and how Documents are filed | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings inventory` | — | where your Items are kept | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings sync-server` | — | the Sync Server's address, access token and status | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings backups` | — | back up, export and Git backup | yes | Both | **Agreed.** Desktop today: `:settings data-backup`, its page titled Data & backup; TUI today: `:settings backup`, its page titled Backup; both pages become Backups |
+| `:settings history` | — | every change to this Ledger, to undo or restore | yes | TUI | **Agreed.** Joins the Desktop as Unavailable, "not yet built" |
+| `:sync-server sync` | `s` | sync with the Sync Server now | yes | Neither | **Agreed.** Opens Settings › Sync server first; TUI today: `:sync now`; the Desktop's page has a Sync now button and no key |
+| `:sync-server edit` | `e` | edit the Sync Server's address and access token | yes | TUI | **Agreed.** Opens Settings › Sync server first; TUI today: `:sync edit`; joins the Desktop |
+| `:backups create` | `b` | back up the Ledger now | yes | Neither | **Agreed.** Opens Settings › Backups first; TUI today: `:backup now` |
+| `:backups export` | `X` | export the Ledger as CSV | yes | Neither | **Agreed.** Opens Settings › Backups first; TUI today: `:backup export`; the Desktop's page has an Export ledger button and no key |
+| `:backups edit-git` | `e` | set up or edit Git backup | yes | TUI | **Agreed.** Opens Settings › Backups first; TUI today: `:backup git`; joins the Desktop. `e` here and on Sync server don't clash: each is its own page's key |
+| `:backups remove-api-keys` | `x` | remove every saved API key, after asking | yes | Desktop | **Agreed.** Desktop today: the `x` key only, no Command; joins the TUI as Unavailable, "not yet built" |
+| `:logs clear` | `c` | clear the log list | no | Desktop | **Agreed.** Desktop today: the `c` key only, no Command; joins the TUI as Unavailable, "not yet built" |
+| — | `[` | open the previous Settings page | no | Both | — |
+| — | `]` | open the next Settings page | no | Both | — |
+| — | `p` | pick a Settings page from a list | no | Both | — |
+| — | `l` or `right` | open the page under the index's cursor | no | Both | — |
+| — | `h` or `left` | go back to the Settings index | no | Both | — |
+| — | `t` | raise one Toast of each kind (on General's Toasts row) | no | Both | the same as `:toasts test` |
+| — | `space` | flip the switch you're on (on Display) | no | Desktop | — |
 
-**Naming rule:** `set`, `sync now`, `sync edit`, `backup now`, `backup export`, `backup git`, the five `theme …` and the three `appearance …` Commands sit in the Settings group without starting with `settings`. The page names differ between the apps (`data-backup` or `backup`, `tracing` or `logs`), and only the TUI has `ai-connections` and `history`.
+**Naming rule:** a page's own Commands start with the page's noun (`sync-server`, `backups`, `logs`) and sit in the Settings group. `sync-server` stays singular because a Ledger syncs with one Sync Server. Every Settings page is its own Command rather than an Argument to `:settings`. With no Ledger open, every This ledger page and action is Unavailable, "No Ledger open".
 
-The TUI's `:set` completes its `<field>` with `Tab` on `on-start`, `start-view`, `ledger-name`, `owner`, `fy-start`, `base`, `appearance`, `colour-theme`, `date-style`, `locale`, `terminal-colours`, `glyphs`, `toasts` and `hint-bar` (`data` is dropped with `:data`).
+`:set <field> [value]`, which the TUI lists today, is dropped: Settings fields are edited on their pages, and the Colour Theme and Colour Appearance have their own Commands below.
+
+## Colour
+
+**Agreed:** every row in this table is the one Command set.
+
+| Command | Shortcut key | Description | Ledger | Runs today in | Flags |
+| --- | --- | --- | --- | --- | --- |
+| `:colour-theme <name>` | — | use a Colour Theme | no | Desktop | **Agreed.** `Tab` completes `modernist`, `high-contrast`, `catppuccin`, `gruvbox` and `nord`; with no Argument it opens Settings › Display; joins the TUI as Unavailable, "not yet built"; Desktop today: five Commands, `:theme modernist` … `:theme nord`, in the Settings group |
+| `:colour-appearance <choice>` | — | use the Light, Dark or System appearance | no | Desktop | **Agreed.** `Tab` completes `light`, `dark` and `system`; with no Argument it opens Settings › Display; joins the TUI as Unavailable, "not yet built"; Desktop today: three Commands, `:appearance light`, `:appearance dark` and `:appearance system`, in the Settings group |
+
+**Naming rule:** `colour-theme` and `colour-appearance` are singular, like `sidebar`, because each device has one Colour Theme and one Colour Appearance chosen at a time. The glossary's Colour Theme avoids `theme` on its own, so the Desktop's `:theme …` and `:appearance …` go.
 
 ## Accounts
 

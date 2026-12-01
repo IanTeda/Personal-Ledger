@@ -137,7 +137,7 @@ A named action the user can run. Every Command is reachable by its typed name in
 _Avoid_: action, shortcut (a shortcut is the key, not the Command).
 
 **Argument**:
-Text typed after a Command's name in the command palette that names the record the Command acts on, as in `accounts delete Home Loan`. A Command that takes none reads that text as more of its search. Run with no Argument, a Command that takes one does what its key does.
+Text typed after a Command's name in the command palette that names the record or value the Command acts on, as in `accounts delete Home Loan` or `colour-theme nord`. A Command that takes none reads that text as more of its search. Run with no Argument, a Command that takes one does what its key does.
 _Avoid_: parameter, query.
 
 **Unavailable**:
