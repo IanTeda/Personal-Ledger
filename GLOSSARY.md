@@ -137,8 +137,12 @@ A named action the user can run. Every Command is reachable by its typed name in
 _Avoid_: action, shortcut (a shortcut is the key, not the Command).
 
 **Argument**:
-Text typed after a Command's name in the command palette that names the record or value the Command acts on, as in `accounts delete Home Loan` or `colour-theme nord`. A Command that takes none reads that text as more of its search. Run with no Argument, a Command that takes one does what its key does.
+Text typed after a Command's name in the command palette that names a record or value the Command acts on, as in `accounts delete Home Loan`, `colour-theme nord` or `categories merge Takeaway Dining out`. A Command takes none, one or several, each shown as a placeholder, `<required>` or `[optional]`, in order. A Command that takes none reads that text as more of its search. Run with an optional Argument left out, a Command does what its key does, on the selected row where it needs one.
 _Avoid_: parameter, query.
+
+**Command alias**:
+Another name the command palette matches for a Command, as `tags settings` is for `settings tags`. It runs the same Command and is never listed as a row of its own, so the list shows each Command once, under its own name.
+_Avoid_: alias on its own (a Payee Alias is a different thing), shortcut.
 
 **Unavailable**:
 A Command that can't run in the current state, such as one that needs an Open Ledger while none is open. The command palette still lists it, drawn muted, and says why when it is selected; running it does nothing.
@@ -319,7 +323,7 @@ _Avoid_: Vendor, merchant, contact — those imply money only ever flows outward
 
 **Payee Alias**:
 A string recorded on a Payee that resolves raw text — a bank-statement description on import, or a name typed on a Split — to that Payee: either a former name preserved automatically when the Payee is renamed, or a **match rule** the user adds by hand (e.g. `WOOLWORTHS`, `WW SUPERMARKET`), one per format the Payee appears in. Both kinds behave identically: stored trimmed and upper-cased, unique across all Payees, matched as a case-insensitive *contains* against the raw text, the longest matching alias winning (then Payee name alphabetically), and removable by hand without changing past Splits, which link to the Payee by identity. Aliases are not a search key for Transactions. See [ADR-0012](docs/adr/0012-payee-entity-with-rename-aliases.md) and its amendment.
-_Avoid_: Rename, history — a Payee Alias is the *record* a rename leaves behind (or a hand-authored rule), not the act of renaming itself. "Match rule" is the UI name for a Payee Alias, not a separate concept.
+_Avoid_: Rename, history — a Payee Alias is the *record* a rename leaves behind (or a hand-authored rule), not the act of renaming itself. "Match rule" is the UI name for a Payee Alias, not a separate concept. Not a Command alias, which is another name for a Command in the command palette.
 
 **Tag**:
 A user-defined, freeform label attached to any number of Splits (see below), independent of their Category and Payee — for cross-cutting totals a fixed, exactly-one classification can't express (e.g. "Japan Trip 2026" spanning several Categories and Payees). Globally unique ignoring case, spaces and punctuation (`work trip`, `Work-Trip` and `work_trip` are the same name), with an optional user-chosen colour (a hex value that is the user's data, not a Colour Theme role), and retired via `is_active` like Unit/Category/Account/Payee (an inactive Tag keeps its history and stays findable in filters, but is not offered for new Splits) — yet, unlike those, always hard-deletable, used or not: removing a Tag untags its Splits and deletes it, never touching their Amounts, Categories or Payees. Two Tags can be merged: every Split carrying the source carries the target instead, and the source is deleted. It has no rename-alias history (unlike Payee) — nothing auto-creates a Tag from parsed import text that would later need reconciling under a rename, so an in-place rename is enough. A Tag's total sums cleanly only when every Split carrying it shares one Unit; a Tag spanning mixed Units reports per-Unit subtotals rather than a summed cross-Unit figure (the Tags page, with one TOTAL cell, reads "mixed units"), the same rule Accounts' type-grouped subtotals already follow (see `docs/ux/tui-mockups/02-accounts/README.md`). See [ADR-0015](docs/adr/0015-tag-as-independent-transaction-label.md).

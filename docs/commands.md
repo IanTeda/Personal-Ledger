@@ -101,14 +101,14 @@ Commands are named by the rule the review follows: every Command starts with its
 | `:settings logs` | — | this run's log, filtered by level | no | Both | **Agreed.** Desktop today: `:settings tracing`, its page titled Tracing, which becomes Logs |
 | `:settings about` | — | version, licence and where files are kept | no | Both | **Agreed.** Desktop and TUI today: the shared description |
 | `:settings ledger` | — | Ledger name, owner, financial year and base unit | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
-| `:settings units` | — | the currencies and commodities the Ledger counts in | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
-| `:settings institutions` | — | the banks and providers your Accounts are with | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
-| `:settings accounts` | — | every Account, grouped by type | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
-| `:settings categories` | — | the income and spending Category tree | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
-| `:settings tags` | — | every Tag and how often it's used | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
-| `:settings payees` | — | who you pay and who pays you | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
-| `:settings documents` | — | Document Types and how Documents are filed | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
-| `:settings inventory` | — | where your Items are kept | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
+| `:settings units` | — | the currencies and commodities the Ledger counts in | yes | Both | **Agreed.** Also `:units settings`, a Command alias. Desktop and TUI today: the shared description |
+| `:settings institutions` | — | the banks and providers your Accounts are with | yes | Both | **Agreed.** Also `:institutions settings`, a Command alias. Desktop and TUI today: the shared description |
+| `:settings accounts` | — | every Account, grouped by type | yes | Both | **Agreed.** Also `:accounts settings`, a Command alias. Desktop and TUI today: the shared description |
+| `:settings categories` | — | the income and spending Category tree | yes | Both | **Agreed.** Also `:categories settings`, a Command alias. Desktop and TUI today: the shared description |
+| `:settings tags` | — | every Tag and how often it's used | yes | Both | **Agreed.** Also `:tags settings`, a Command alias. Desktop and TUI today: the shared description |
+| `:settings payees` | — | who you pay and who pays you | yes | Both | **Agreed.** Also `:payees settings`, a Command alias. Desktop and TUI today: the shared description |
+| `:settings documents` | — | Document Types and how Documents are filed | yes | Both | **Agreed.** Also `:documents settings`, a Command alias. Desktop and TUI today: the shared description |
+| `:settings inventory` | — | where your Items are kept | yes | Both | **Agreed.** Also `:inventory settings`, a Command alias. Desktop and TUI today: the shared description |
 | `:settings sync-server` | — | the Sync Server's address, access token and status | yes | Both | **Agreed.** Desktop and TUI today: the shared description |
 | `:settings backups` | — | back up, export and Git backup | yes | Both | **Agreed.** Desktop today: `:settings data-backup`, its page titled Data & backup; TUI today: `:settings backup`, its page titled Backup; both pages become Backups |
 | `:settings history` | — | every change to this Ledger, to undo or restore | yes | TUI | **Agreed.** Joins the Desktop as Unavailable, "not yet built" |
@@ -127,7 +127,7 @@ Commands are named by the rule the review follows: every Command starts with its
 | — | `t` | raise one Toast of each kind (on General's Toasts row) | no | Both | the same as `:toasts test` |
 | — | `space` | flip the switch you're on (on Display) | no | Desktop | — |
 
-**Naming rule:** a page's own Commands start with the page's noun (`sync-server`, `backups`, `logs`) and sit in the Settings group. `sync-server` stays singular because a Ledger syncs with one Sync Server. Every Settings page is its own Command rather than an Argument to `:settings`. With no Ledger open, every This ledger page and action is Unavailable, "No Ledger open".
+**Naming rule:** each This ledger page with a domain behind it is also matched as `:<domain> settings`, a Command alias that runs the same Command and isn't listed as its own row. A page's own Commands start with the page's noun (`sync-server`, `backups`, `logs`) and sit in the Settings group. `sync-server` stays singular because a Ledger syncs with one Sync Server. Every Settings page is its own Command rather than an Argument to `:settings`. With no Ledger open, every This ledger page and action is Unavailable, "No Ledger open".
 
 `:set <field> [value]`, which the TUI lists today, is dropped: Settings fields are edited on their pages, and the Colour Theme and Colour Appearance have their own Commands below.
 
@@ -201,48 +201,58 @@ Commands are named by the rule the review follows: every Command starts with its
 
 ## Categories
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:categories` | — | Desktop: open Settings, Categories · TUI: categories tree — direct vs rollup, spend and transactions | yes | Both | description differs; TUI today: `:category`; TUI key today: `g c` |
-| `:categories new` | `n` | Desktop: add a Category · TUI: add a category — parent defaults to the tree selection | yes | Both (the TUI only on its Categories screen, ignoring the Argument) | Argument differs; description differs; TUI today: `:category new <name> [parent]` |
-| `:categories new-child` | `N` | add a Category under the selected one | yes | Desktop | desktop only |
-| `:categories edit` | `e` | Desktop: edit the selected Category · TUI: edit the highlighted category | yes | Both (the TUI only on the selected row) | Argument differs; description differs; TUI today: `:category edit <cat>` |
-| `:categories delete` | `d` | delete the selected Category | yes | Desktop | desktop only (the TUI archives instead) |
-| `:categories move <category> <parent>` | `m` | move — refuses cycles and a cross-root move with transactions | yes | TUI (selected row) | TUI only; TUI today: `:category move <cat> <parent>` |
-| `:categories rename <category> <name>` | — | rename — nothing else references a category by name | yes | Neither | TUI only; TUI today: `:category rename <cat> <name>` |
-| `:categories merge <from> <into>` | — | reassigns transactions to `<into>`, deletes `<from>` | yes | Neither | TUI only; TUI today: `:category merge <from> <into>` |
-| `:categories archive <category>` | `a` | active = 0 — keeps every transaction and total | yes | TUI (selected row) | TUI only; description shows a database column; TUI today: `:category archive <cat>` |
-| `:categories tree [root]` | — | prints the subtree — scriptable/pipeable | yes | Neither | TUI only; TUI today: `:category tree [root]` |
+| `:categories` | `g c` | your Categories as a tree, with their spending | yes | TUI | **Agreed.** The Categories screen, not Settings › Categories (that is `:settings categories`, also `:categories settings`); Unavailable on the desktop, "not yet built", with no `g c` until it is; TUI today: `:category`; Desktop today: opens Settings › Categories |
+| `:categories new [name]` | `n` | add a top-level Category | yes | Both | **Agreed.** A name prefills the Category's name; opens Settings › Categories first; TUI today: `:category new <name> [parent]`, the Argument ignored, its parent the selection (that is now `new-child`) |
+| `:categories new-child [name]` | `N` | add a Category under the selected one | yes | Desktop | **Agreed.** Joins the TUI as Unavailable, "not yet built" |
+| `:categories edit [category]` | `e` | edit a Category: its name, parent, type and monthly budget | yes | Both | **Agreed.** `Tab` completes Categories by path (`Housing › Utilities`), since a name can repeat under different parents; TUI today: `:category edit <cat>`, the Argument ignored |
+| `:categories delete [category]` | `d` | delete a Category, moving its Splits to Uncategorised | yes | Desktop | **Agreed.** `Tab` completes by path; joins the TUI as Unavailable, "not yet built" |
+| `:categories merge [category] [into]` | `m` | fold a Category into another, moving its Transactions | yes | Neither | **Agreed.** `Tab` completes both by path; either left out is asked for in the merge Dialog, the source starting on the selected row; only two leaves of the same Category Type, Uncategorised never the source (a Refusal otherwise); its workflow and Dialogs are not yet designed; Unavailable in both apps, "not yet built"; TUI today: `:category merge <from> <into>` |
+| `:categories deactivate [category]` | `a` | hide a Category from new Transactions, keeping its history | yes | TUI | **Agreed.** Joins the desktop as Unavailable, "not yet built"; TUI today: `:category archive <cat>`, on the selected row |
+| `:categories reactivate [category]` | `r` | bring back a deactivated Category | yes | Neither | **Agreed.** Unavailable in both apps, "not yet built" |
+| — | `right` | expand the selected Category | yes | Desktop | — |
+| — | `left` | collapse the selected Category | yes | Desktop | — |
 
+**Naming rule:** the TUI's singular `category` becomes `categories`; `archive` becomes the glossary's `deactivate`, with `reactivate` beside it, the verbs Accounts and Units use. `:categories merge` is the one Command with two Arguments: the Category merged away, then the one kept.
+
+`:categories move <category> <parent>` and `:categories rename <category> <name>`, which the TUI lists today, are dropped: a Category's parent and name are set in its edit form. `:categories tree [root]` is dropped: it printed a subtree for scripts, which the palette has no use for.
 
 ## Tags
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:tags` | — | Desktop: open Settings, Tags · TUI: flat alphabetical list, summary box, lightweight delete | yes | Both | description differs; TUI today: `:tag`; TUI key today: `g g` (its row shows none) |
-| `:tags new` | `n` | Desktop: add a Tag · TUI: add a tag — opens the new popup, blank | yes | Both (the TUI only on its Tags screen, ignoring the Argument) | Argument differs; description differs; TUI today: `:tag new <name>` |
-| `:tags edit` | `e` | Desktop: edit the selected Tag · TUI: edit the highlighted tag | yes | Both (the TUI only on the selected row) | Argument differs; description differs; TUI today: `:tag edit <tag>` |
-| `:tags remove` | `x` | Desktop: remove the selected Tag · TUI: arms the lightweight delete confirm — y on the list confirms | yes | Both (the TUI only on the selected row) | verb differs (`remove` or `delete`); Argument differs; description differs; TUI today: `:tag delete <tag>`; TUI key today: `d` |
-| `:tags merge` | `m` | fold one Tag into another, retagging its Transactions | yes | Desktop | desktop only |
-| `:tags off <tag>` | — | is_active = 0 — hides it from the list unless za | yes | TUI (selected row) | TUI only; description shows a database column; TUI today: `:tag off <tag>` |
-| `:tags on <tag>` | — | is_active = 1 — reverses tag off | yes | TUI (selected row) | TUI only; description shows a database column; TUI today: `:tag on <tag>` |
+| `:tags` | — | every Tag with its totals | yes | Neither | **Agreed.** The Tags screen, not Settings › Tags (that is `:settings tags`, also `:tags settings`); Unavailable in both apps, "not yet built", with no `g` jump until it is; the TUI's Tags screen becomes a not yet built screen, built out with the desktop's; TUI today: `:tag`; Desktop today: opens Settings › Tags |
+| `:tags new [name]` | `n` | add a Tag | yes | Both | **Agreed.** A name prefills the Tag's name; opens Settings › Tags first; TUI today: `:tag new <name>`, the Argument ignored |
+| `:tags edit [tag]` | `e` | edit a Tag's name and colour | yes | Both | **Agreed.** `Tab` completes Tag names; TUI today: `:tag edit <tag>`, the Argument ignored |
+| `:tags remove [tag]` | `x` | remove a Tag, untagging its Transactions | yes | Both | **Agreed.** `Tab` completes Tag names; TUI today: `:tag delete <tag>`, on `d` |
+| `:tags merge [tag] [into]` | `m` | fold a Tag into another, retagging its Transactions | yes | Desktop | **Agreed.** `Tab` completes both; either left out is asked for in the Merge tags Dialog, the source starting on the selected row; joins the TUI as Unavailable, "not yet built" |
+| `:tags deactivate [tag]` | `a` | hide a Tag from new Transactions, keeping its history | yes | TUI | **Agreed.** Joins the desktop as Unavailable, "not yet built"; TUI today: `:tag off <tag>`, on the selected row |
+| `:tags reactivate [tag]` | `r` | bring back a deactivated Tag | yes | TUI | **Agreed.** Joins the desktop as Unavailable, "not yet built"; TUI today: `:tag on <tag>`, on the selected row |
+| — | `enter` | open the selected Tag's Transactions | yes | Desktop | — |
 
+**Naming rule:** the TUI's singular `tag` becomes `tags`; `delete` becomes the glossary's `remove`; `off` and `on` become `deactivate` and `reactivate`.
 
 ## Payees
 
+**Agreed:** every row in this table is the one Command set (keys with no Command included).
+
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:payees` | — | Desktop: open Settings, Payees · TUI: payees ranked by spend, curation flags, record, matches | yes | Both | description differs; TUI today: `:payee`; TUI key today: `g p` |
-| `:payees new` | `n` | Desktop: add a Payee · TUI: add a payee — opens the new popup, blank | yes | Both (the TUI only on its Payees screen, ignoring the Argument) | Argument differs; description differs; TUI today: `:payee new <name>` |
-| `:payees edit` | `e` | Desktop: edit the selected Payee · TUI: edit the highlighted payee | yes | Both (the TUI only on the selected row) | Argument differs; description differs; TUI today: `:payee edit <payee>` |
-| `:payees delete` | `d` | Desktop: delete the selected Payee · TUI: opens the delete popup — the database refuses a referenced payee | yes | Both (the TUI only on the selected row) | Argument differs; description differs; TUI today: `:payee delete <payee>` |
-| `:payees rename <payee> <new>` | — | rename — keeps the old name as a match | yes | Neither | TUI only; TUI today: `:payee rename <payee> <new>` |
-| `:payees match <payee>` | `m` | rename matches — add/edit/remove, live resolution test | yes | TUI (selected row) | TUI only; TUI today: `:payee match <payee>` |
-| `:payees match add <payee> <text>` | — | adds an exact-text match — refuses on cross-payee collision | yes | Neither | TUI only; TUI today: `:payee match add <payee> <text>` |
-| `:payees default <payee> <category>` | — | sets the default category — pre-fills it on transaction entry | yes | Neither | TUI only; TUI today: `:payee default <payee> <category>` |
-| `:payees off <payee>` | `a` | is_active = 0 — hides it from the list unless za | yes | TUI (selected row) | TUI only; description shows a database column; TUI today: `:payee off <payee>` |
-| `:payees on <payee>` | — | is_active = 1 — reverses payee off | yes | TUI (selected row) | TUI only; description shows a database column; TUI today: `:payee on <payee>` |
+| `:payees` | — | who you pay and who pays you, with their totals | yes | Neither | **Agreed.** The Payees screen, not Settings › Payees (that is `:settings payees`, also `:payees settings`); Unavailable in both apps, "not yet built", with no `g p` until it is; the TUI's Payees screen becomes a not yet built screen, built out with the desktop's; TUI today: `:payee`, on `g p`; Desktop today: opens Settings › Payees |
+| `:payees new [name]` | `n` | add a Payee | yes | Both | **Agreed.** A name prefills the Payee's name; opens Settings › Payees first; TUI today: `:payee new <name>`, the Argument ignored |
+| `:payees edit [payee]` | `e` | edit a Payee: its name, default Category and match rules | yes | Both | **Agreed.** `Tab` completes Payee names; renaming keeps the old name as a match rule; TUI today: `:payee edit <payee>`, the Argument ignored |
+| `:payees delete [payee]` | `d` | delete a Payee, or deactivate one that's in use | yes | Both | **Agreed.** `Tab` completes Payee names; the TUI's delete becomes the desktop's, which deactivates a Payee in use; TUI today: `:payee delete <payee>`, and `:payee off <payee>` on `a`, which goes |
+| `:payees reactivate [payee]` | `r` | bring back a deactivated Payee | yes | Neither | **Agreed.** Opens the Reactivate payee Dialog directly; the desktop reaches it today only through `d` on an inactive Payee; Unavailable in both apps, "not yet built"; TUI today: `:payee on <payee>` |
+| — | `enter` | open the selected Payee's Transactions | yes | Desktop | — |
 
+**Naming rule:** the TUI's singular `payee` becomes `payees`; `off` and `on` become `deactivate` (inside `delete`) and `reactivate`, as Units have them.
+
+`:payees rename <payee> <new>`, `:payees match <payee>` (and its `m`), `:payees match add <payee> <text>` and `:payees default <payee> <category>`, which the TUI lists today, are dropped: a Payee's name, match rules and default Category are all set in its edit form.
 
 ## Transactions and Import
 
