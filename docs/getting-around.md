@@ -50,6 +50,8 @@ Press `:` (a colon) and a command box opens. Start typing what you want to do, l
 
 This is your safety net. If you can't remember a shortcut, or you're not sure where something lives, `:` will find it.
 
+Every Command is listed in [Commands](commands.md), with its key in each app. That page is a draft under review while the two apps are brought onto one Command set.
+
 Some commands are listed but aren't finished yet. If you run one, Personal Ledger tells you it's "not yet built" rather than quietly doing nothing.
 
 ### 3. Find things with `/`

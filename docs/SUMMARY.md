@@ -5,6 +5,7 @@
 - [Bills](bills.md)
 - [Budgets](budgets.md)
 - [Categories](categories.md)
+- [Commands (draft)](commands.md)
 - [Documents](documents.md)
 - [Getting around](getting-around.md)
 - [Institutions](institutions.md)
