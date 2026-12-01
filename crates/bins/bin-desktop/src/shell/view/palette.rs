@@ -1,11 +1,13 @@
 //! The floating command palette (`docs/ux/desktop-mockups/01-shell/README.md`'s "1d" spec, the
 //! Shell's `:`/`InputMode::Command` state), drawn from `lib-shell`'s palette Presenter's view model
-//! (`lib_shell::palette`), which holds the input, matching, selection and history (#1063). What is
-//! left here is gpui's: the layout and the row list's scroll handle, which `Root` keeps on the
-//! selected row.
+//! (`lib_shell::palette`), which holds the input, matching, selection and history (#1063), and the
+//! window onto the rows that follows the selection. What is left here is gpui's: the layout, the
+//! muted Unavailable rows, the scroll bar's thumb and the "N more below" line.
 
-use gpui::{App, BoxShadow, Pixels, Window, div, point, prelude::*, px};
-use lib_shell::{PaletteEntryRow, PaletteKeys, PaletteRow, PaletteViewModel, fit_name_column};
+use gpui::{App, BoxShadow, Pixels, Rgba, Window, div, point, prelude::*, px};
+use lib_shell::{
+    PaletteEntryRow, PaletteKeys, PaletteRow, PaletteViewModel, Thumb, fit_name_column,
+};
 use lib_viper::view::TextFieldView;
 
 use crate::form::text_box::{OnTextEdits, editable};
@@ -40,20 +42,30 @@ const ELLIPSIS: &str = "\u{2026}";
 /// Width of the `<binding>` column, immediately after the name column.
 const BINDING_COLUMN_WIDTH: Pixels = px(64.0);
 
-/// Caps the row list at roughly the height the registry's 14 commands took up before domain
-/// headers existed (issue #144's domain-grouping change) -- rendering every header on top of
-/// every command made the resting-state list noticeably taller than before, so it scrolls past
-/// this instead of growing further. Mirrors `crate::navigation::explorer::MAX_ROWS_HEIGHT`'s own reasoning.
-const MAX_ROWS_HEIGHT: Pixels = px(448.0);
+/// How many rows the palette shows, group headers counted, before the rest scroll out of view:
+/// about the height the registry's 14 commands took before domain headers existed (issue #144).
+pub const VISIBLE_ROWS: usize = 12;
+
+/// A Command row's height and a group header's, fixed so the scroll bar's thumb can be placed in
+/// pixels.
+const ROW_HEIGHT: Pixels = px(36.0);
+const HEADER_HEIGHT: Pixels = px(26.0);
+
+/// The scroll bar (#1574): a thin thumb with no track, inset from the panel's inner edge and from
+/// the list's top and bottom, never shorter than [`THUMB_MIN`].
+const THUMB_WIDTH: Pixels = px(3.0);
+const THUMB_INSET: Pixels = px(3.0);
+const THUMB_END_INSET: Pixels = px(4.0);
+const THUMB_MIN: Pixels = px(16.0);
+const THUMB_OPACITY: f32 = 0.7;
 
 /// The floating overlay: `position: absolute`, centred at [`TOP_OFFSET`] from the window's top
 /// edge (the "1d" spec's `left: 50%; transform: translateX(-50%)`, achieved here with a full-width
 /// absolute row that centres its one child, since `gpui` has no transform to recentre).
-/// `scroll_handle` is the row list's, which `Root` keeps on the selected row; `on_edits` takes the
-/// mouse's edits to the input (`form::text_box`).
+/// Only the rows in the Presenter's window are drawn; `on_edits` takes the mouse's edits to the
+/// input (`form::text_box`).
 pub fn render(
     model: &PaletteViewModel,
-    scroll_handle: &gpui::ScrollHandle,
     viewport_width: Pixels,
     on_edits: OnTextEdits,
     window: &Window,
@@ -61,15 +73,22 @@ pub fn render(
 ) -> gpui::AnyElement {
     let layout = layout(model, viewport_width, window);
     let footer = footer(model, &layout);
-    let rendered_rows = model
-        .rows
+    let visible = model.visible_rows();
+    let list_height = visible
+        .iter()
+        .map(|row| match row {
+            PaletteRow::Header(_) => HEADER_HEIGHT,
+            PaletteRow::Entry(_) => ROW_HEIGHT,
+        })
+        .fold(px(0.0), |height, row| height + row);
+    let rendered_rows = visible
         .iter()
         .zip(&layout.signatures)
         .map(|(row, drawn)| match row {
             PaletteRow::Header(domain) => domain_header(domain, cx).into_any_element(),
             PaletteRow::Entry(entry) => {
                 let drawn = drawn.clone().unwrap_or_else(|| DrawnSignature {
-                    text: entry.signature.clone(),
+                    text: format!(":{}", entry.signature),
                     cut: false,
                 });
                 result_row(entry, &drawn, layout.name_column, cx).into_any_element()
@@ -114,28 +133,36 @@ pub fn render(
                 .child(
                     div()
                         .id("palette-rows")
+                        .relative()
                         .flex()
                         .flex_col()
-                        .max_h(MAX_ROWS_HEIGHT)
-                        .overflow_y_scroll()
-                        .track_scroll(scroll_handle)
-                        .children(rendered_rows),
+                        .children(rendered_rows)
+                        .children(
+                            model
+                                .thumb
+                                .map(|thumb| scroll_thumb(thumb, list_height, cx)),
+                        ),
                 )
+                .when(model.more_below > 0, |this| {
+                    this.child(more_below(model.more_below, cx))
+                })
                 .child(div().h(px(1.0)).bg(color::hairline(cx)))
                 .child(footer_row(footer, cx)),
         )
         .into_any_element()
 }
 
-/// How the rows are laid out at this width: the name column fitted to the widest signature, up to
-/// half the row, and each Command row's signature as drawn, cut with `…` where it is wider.
+/// How the rows in view are laid out at this width: the name column fitted to the widest
+/// signature in view, up to half the row, and each Command row's signature as drawn, cut with `…`
+/// where it is wider.
 pub struct PaletteLayout {
     pub name_column: Pixels,
-    /// One per row of the model, `None` for a header.
+    /// One per row in view ([`PaletteViewModel::visible_rows`]), `None` for a header.
     pub signatures: Vec<Option<DrawnSignature>>,
 }
 
-/// A row's signature as drawn: its text, ending in `…` when `cut`.
+/// A row's signature as drawn: its text, the Command's leading `:` first, ending in `…` when
+/// `cut`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrawnSignature {
     pub text: String,
@@ -151,28 +178,28 @@ pub fn layout(model: &PaletteViewModel, viewport_width: Pixels, window: &Window)
     let measure = |text: &str| {
         text_width(window, text, type_scale::BODY, type_scale::WEIGHT_REGULAR) + BOLD_SLACK
     };
-    let widths: Vec<Option<Pixels>> = model
-        .rows
+    let visible = model.visible_rows();
+    let typed = |entry: &PaletteEntryRow| format!(":{}", entry.signature);
+    let widths: Vec<Option<Pixels>> = visible
         .iter()
         .map(|row| match row {
-            PaletteRow::Entry(entry) => Some(measure(&entry.signature)),
+            PaletteRow::Entry(entry) => Some(measure(&typed(entry))),
             PaletteRow::Header(_) => None,
         })
         .collect();
     let name_column = fit_name_column(widths.iter().flatten().copied(), max);
-    let signatures = model
-        .rows
+    let signatures = visible
         .iter()
         .zip(&widths)
         .map(|(row, width)| match (row, width) {
             (PaletteRow::Entry(entry), Some(width)) if *width > name_column => {
                 Some(DrawnSignature {
-                    text: cut(&entry.signature, name_column, &measure),
+                    text: cut(&typed(entry), name_column, &measure),
                     cut: true,
                 })
             }
             (PaletteRow::Entry(entry), _) => Some(DrawnSignature {
-                text: entry.signature.clone(),
+                text: typed(entry),
                 cut: false,
             }),
             (PaletteRow::Header(_), _) => None,
@@ -208,12 +235,19 @@ pub struct PaletteFooter {
 pub fn footer(model: &PaletteViewModel, layout: &PaletteLayout) -> PaletteFooter {
     let selected_cut = model
         .selected_row
+        .and_then(|row| row.checked_sub(model.window.start))
         .and_then(|row| layout.signatures.get(row))
         .and_then(Option::as_ref)
         .is_some_and(|drawn| drawn.cut);
     let status = model.status(selected_cut);
     let keys = &model.keys;
     let hints: Vec<String> = match status {
+        // An Unavailable row neither completes nor runs.
+        Some(_) if model.selected_unavailable().is_some() => vec![
+            crate::msg::desktop_palette_hint_select(&keys.step_previous, &keys.step_next),
+            crate::msg::desktop_palette_hint_history(&keys.history),
+            crate::msg::desktop_palette_hint_close(&keys.close),
+        ],
         Some(_) => vec![
             crate::msg::desktop_palette_hint_complete(&keys.complete),
             crate::msg::desktop_palette_hint_run(&keys.run),
@@ -231,8 +265,10 @@ pub fn footer(model: &PaletteViewModel, layout: &PaletteLayout) -> PaletteFooter
 /// section-header styling for its command popup (dim, extra-bold, uppercase, small).
 fn domain_header(domain: &str, cx: &App) -> impl IntoElement {
     div()
+        .h(HEADER_HEIGHT)
+        .flex()
+        .items_end()
         .px(px(16.0))
-        .pt(px(10.0))
         .pb(px(4.0))
         .font_weight(gpui::FontWeight::EXTRA_BOLD)
         .text_size(px(10.0))
@@ -278,17 +314,31 @@ fn input_row(
         )
 }
 
-/// One result row: the signature, the command name with its matched substring picked out and its
-/// Argument placeholders muted after it, then the binding column (an em dash when the command has
-/// none), then the description -- selected styling inverts per the "1d" spec ("Selected result:
-/// ink fill, ground text, accent-on-dark substring").
+/// One result row: the signature, the command name after its `:` with its matched substring picked
+/// out and its Argument placeholders muted after it, then the binding column (an em dash when the
+/// command has none), then the description -- selected styling inverts per the "1d" spec
+/// ("Selected result: ink fill, ground text, accent-on-dark substring"). An Unavailable row is
+/// muted throughout, selected or not, with nothing picked out (b13145f's cards).
 fn result_row(
     entry: &PaletteEntryRow,
     drawn: &DrawnSignature,
     name_column: Pixels,
     cx: &App,
 ) -> impl IntoElement {
-    let (bg, text, matched, description_color, binding_color) = if entry.selected {
+    let (bg, text, matched, description_color, binding_color) = if entry.unavailable.is_some() {
+        let faint = if entry.selected {
+            color::selection_muted(cx)
+        } else {
+            color::faint_text(cx)
+        };
+        (
+            entry.selected.then(|| color::selection_background(cx)),
+            faint,
+            faint,
+            faint,
+            faint,
+        )
+    } else if entry.selected {
         (
             Some(color::selection_background(cx)),
             color::selection_text(cx),
@@ -309,13 +359,14 @@ fn result_row(
     // rather than its name.
     let placeholder_color = description_color;
 
+    let name_end = 1 + entry.name.len();
     div()
         .when_some(bg, |this, bg| this.bg(bg))
+        .h(ROW_HEIGHT)
         .flex()
         .items_center()
         .gap(px(12.0))
         .px(px(16.0))
-        .py(px(8.0))
         .child(
             div()
                 .w(name_column)
@@ -328,7 +379,7 @@ fn result_row(
                 .child(
                     div()
                         .text_color(placeholder_color)
-                        .child(drawn.text.get(entry.name.len()..).unwrap_or("").to_string()),
+                        .child(drawn.text.get(name_end..).unwrap_or("").to_string()),
                 ),
         )
         .child(
@@ -387,18 +438,21 @@ fn hint_keys(keys: &PaletteKeys) -> Vec<String> {
     ]
 }
 
-/// The name, as far as `drawn` shows it, with the part the query matched in `matched_color` at
-/// extra-bold weight and the rest in `default_color`; at rest nothing is picked out.
+/// The `:` and name, as far as `drawn` shows them, with the part the query matched in
+/// `matched_color` at extra-bold weight and the rest in `default_color`; at rest, and on an
+/// Unavailable row, nothing is picked out.
 fn highlighted_name(
     entry: &PaletteEntryRow,
     drawn: &str,
-    matched_color: gpui::Rgba,
-    default_color: gpui::Rgba,
+    matched_color: Rgba,
+    default_color: Rgba,
 ) -> gpui::AnyElement {
-    let name = drawn.get(..entry.name.len()).unwrap_or(drawn);
+    let name = drawn.get(..1 + entry.name.len()).unwrap_or(drawn);
     let Some(range) = entry
         .matched
         .clone()
+        .filter(|_| entry.unavailable.is_none())
+        .map(|range| range.start + 1..range.end + 1)
         .filter(|range| name.get(range.clone()).is_some())
     else {
         return div()
@@ -418,4 +472,40 @@ fn highlighted_name(
         )
         .child(name[range.end..].to_string())
         .into_any_element()
+}
+
+/// The scroll bar's thumb over a list `list_height` tall: `thumb`'s share of the track between the
+/// list's end insets, at least [`THUMB_MIN`], placed so it reaches the track's end with the list's.
+fn scroll_thumb(thumb: Thumb, list_height: Pixels, cx: &App) -> impl IntoElement {
+    let track = (list_height - THUMB_END_INSET * 2.0).max(px(0.0));
+    let length = (track * thumb.length).max(THUMB_MIN).min(track);
+    let travel = 1.0 - thumb.length;
+    let along = if travel > 0.0 {
+        (thumb.offset / travel).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    div()
+        .debug_selector(|| "palette-thumb".to_string())
+        .absolute()
+        .right(THUMB_INSET)
+        .top(THUMB_END_INSET + (track - length) * along)
+        .w(THUMB_WIDTH)
+        .h(length)
+        .rounded(px(2.0))
+        .bg(Rgba {
+            a: THUMB_OPACITY,
+            ..color::muted(cx)
+        })
+}
+
+/// "… N more below", full width under the rows while the last is out of view.
+fn more_below(count: usize, cx: &App) -> impl IntoElement {
+    div()
+        .debug_selector(|| "palette-more-below".to_string())
+        .px(ROW_PADDING)
+        .py(px(6.0))
+        .text_size(px(12.0))
+        .text_color(color::faint_text(cx))
+        .child(lib_locale::msg::palette_more_below(&count.to_string()))
 }

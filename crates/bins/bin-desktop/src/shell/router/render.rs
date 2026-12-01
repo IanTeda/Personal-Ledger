@@ -303,7 +303,6 @@ impl Render for Root {
             .children(self.presenter.palette().map(|palette| {
                 crate::shell::view::palette::render(
                     &palette,
-                    &self.state.palette_scroll,
                     window.viewport_size().width,
                     on_shell_text_edits.clone(),
                     window,

@@ -147,7 +147,8 @@ impl Noun {
 
     /// Whether showing this noun needs a Ledger open (#977): every noun but the Dashboard, whose
     /// no Ledger open content offers `:open` and `:new`, and Settings, for its This device pages.
-    /// Every way onto such a noun is refused with none open.
+    /// A key or click onto such a noun is refused with none open, and the palette lists its jump
+    /// Unavailable.
     pub fn needs_ledger(self) -> bool {
         !matches!(self, Noun::Dashboard | Noun::Settings)
     }

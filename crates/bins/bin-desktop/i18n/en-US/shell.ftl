@@ -30,7 +30,6 @@ desktop-status-pick-folder = j/k move · l/enter into folder · h up · ctrl-ent
 ## delete`), `$name` what the user typed after it and `$matches` the names it matched.
 
 desktop-status-not-a-jump = { $keys } is not a jump
-desktop-status-command-not-yet-built = :{ $command } — not yet built
 desktop-status-command-refused = :{ $command } — not available here right now
 
 ## With no Ledger open: the flash refusing anything that needs one, and the status line's right-hand

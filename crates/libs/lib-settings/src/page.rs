@@ -126,7 +126,8 @@ impl SettingsPage {
         }
     }
 
-    /// Whether the page is built on a Ledger, so it is shown muted and refused with none open.
+    /// Whether the page is built on a Ledger, so it is shown muted and refused with none open, and
+    /// the palette lists its Commands Unavailable.
     pub fn needs_ledger(self) -> bool {
         self.scope_group() == ScopeGroup::ThisLedger
     }

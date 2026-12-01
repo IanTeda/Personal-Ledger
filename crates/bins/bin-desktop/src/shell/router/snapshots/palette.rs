@@ -1,7 +1,7 @@
 //! What the integration tests read back of the command palette, kept apart from `shell.rs` so
 //! the snapshot shape and its accessor sit together.
 
-use lib_shell::PaletteRow;
+use lib_shell::{PaletteRow, Unavailable};
 
 use crate::shell::router::Root;
 
@@ -22,10 +22,16 @@ pub struct PaletteSnapshot {
     pub signatures: Vec<String>,
     /// The resolved Argument, while the input names a Command taking any.
     pub argument: Option<String>,
+    /// Each match's reason it can't run now, `None` while it can.
+    pub unavailable: Vec<Option<Unavailable>>,
+    /// How many Commands are below the rows in view.
+    pub more_below: usize,
+    /// Whether the scroll bar's thumb is drawn: only while the rows overflow.
+    pub thumb: bool,
 }
 
-/// What an open palette draws at the window's width: each match's signature as drawn, cut with `…`
-/// where wider than the name column, and the status line.
+/// What an open palette draws at the window's width: each match in view's signature as drawn,
+/// its `:` first and cut with `…` where wider than the name column, and the status line.
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaletteDrawnSnapshot {
@@ -62,6 +68,9 @@ impl Root {
                 .iter()
                 .map(|entry| entry.signature.clone())
                 .collect(),
+            unavailable: entries.iter().map(|entry| entry.unavailable).collect(),
+            more_below: model.more_below,
+            thumb: model.thumb.is_some(),
             argument: model.argument,
         })
     }

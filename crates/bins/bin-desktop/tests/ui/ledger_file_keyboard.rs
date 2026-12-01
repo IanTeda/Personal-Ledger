@@ -294,17 +294,23 @@ fn g_s_opens_general_when_the_remembered_page_needs_a_ledger(app: &mut TestAppCo
 }
 
 #[gpui::test]
-fn a_palette_command_that_needs_a_ledger_is_refused(app: &mut TestAppContext) {
+fn a_palette_command_that_needs_a_ledger_is_unavailable_and_enter_runs_nothing(
+    app: &mut TestAppContext,
+) {
     let mut ui = Harness::without_ledger(app);
 
-    ui.press(": a c c o u n t s enter");
-    assert_eq!(ui.noun(), Noun::Dashboard);
-    assert!(ui.refused_without_ledger());
-    assert_eq!(ui.read(|shell| shell.nav().mode()), InputMode::Normal);
-
-    ui.press(": i m p o r t enter");
-    assert_eq!(ui.noun(), Noun::Dashboard);
-    assert!(ui.refused_without_ledger());
+    for command in [": a c c o u n t s enter", ": i m p o r t enter"] {
+        ui.press(command);
+        assert_eq!(ui.noun(), Noun::Dashboard, "{command}");
+        assert!(!ui.refused_without_ledger(), "{command}");
+        assert_eq!(
+            ui.read(|shell| shell.nav().mode()),
+            InputMode::Command,
+            "{command}: the palette stays open"
+        );
+        assert!(ui.read(|shell| shell.palette_snapshot()).is_some());
+        ui.press("escape");
+    }
 }
 
 #[gpui::test]
@@ -726,12 +732,16 @@ fn close_moves_focus_off_the_context_rail(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn close_with_none_open_is_refused_like_any_ledger_command(app: &mut TestAppContext) {
+fn close_with_none_open_is_unavailable_like_any_ledger_command(app: &mut TestAppContext) {
     let mut ui = Harness::without_ledger(app);
 
     ui.press(": c l o s e enter");
 
-    assert!(ui.refused_without_ledger());
+    assert!(!ui.refused_without_ledger());
+    assert!(
+        ui.read(|shell| shell.palette_snapshot()).is_some(),
+        "enter leaves the palette open"
+    );
     assert!(!ui.read(|shell| shell.ledger_open()));
 }
 

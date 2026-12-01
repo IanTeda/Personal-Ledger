@@ -622,15 +622,20 @@ fn with_no_ledger_open_a_bracket_onto_a_this_ledger_page_is_refused(app: &mut Te
 }
 
 #[gpui::test]
-fn with_no_ledger_open_settings_on_a_this_ledger_page_is_refused(app: &mut TestAppContext) {
+fn with_no_ledger_open_settings_on_a_this_ledger_page_is_unavailable(app: &mut TestAppContext) {
     let mut ui = Harness::without_ledger(app);
     ui.press("g s");
 
     ui.press(": s e t t i n g s space u n i t s enter");
+    assert!(
+        ui.read(|s| s.palette_snapshot()).is_some(),
+        "enter leaves the palette open"
+    );
+    ui.press("escape");
     let settings = ui.settings_frame();
     assert_eq!(settings.page, "General");
     assert!(!settings.page_focused);
-    assert_eq!(settings.status_message.as_deref(), Some(common::NO_LEDGER));
+    assert_eq!(settings.status_message, None, "nothing refused");
 }
 
 #[gpui::test]
@@ -655,24 +660,21 @@ fn with_no_ledger_open_enter_in_the_picker_on_a_this_ledger_page_is_refused(
 }
 
 #[gpui::test]
-fn with_no_ledger_open_a_refused_settings_command_leaves_back_where_it_was(
+fn with_no_ledger_open_an_unavailable_settings_command_leaves_back_where_it_was(
     app: &mut TestAppContext,
 ) {
     let mut ui = Harness::without_ledger(app);
     ui.press("g s");
     assert_eq!(ui.noun(), Noun::Settings);
 
-    ui.press(": s e t t i n g s space u n i t s enter");
-    assert_eq!(
-        ui.settings_frame().status_message.as_deref(),
-        Some(common::NO_LEDGER)
-    );
+    ui.press(": s e t t i n g s space u n i t s enter escape");
+    assert_eq!(ui.settings_frame().page, "General");
 
     ui.click("topbar-back");
     assert_eq!(
         ui.noun(),
         Noun::Dashboard,
-        "a refused page open records nothing, so Back goes to where the person was before"
+        "an Unavailable page open records nothing, so Back goes to where the person was before"
     );
 }
 

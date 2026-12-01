@@ -13,9 +13,9 @@
 //! each page in turn, `enter`, `l` or `right` hand the page the keyboard, and `esc` returns to the
 //! index. At Medium no index is docked, so there the page takes the keyboard.
 //!
-//! With no Ledger open the This Ledger pages stay on the index, drawn muted, and choosing one by
-//! any route (a key, a click, the picker, a command) is refused on the status line and leaves the
-//! frame as it was (`docs/settings.md`). A This Ledger page is never the cursor then: a restore
+//! With no Ledger open the This Ledger pages stay on the index, drawn muted, and choosing one by a
+//! key, a click or the picker is refused on the status line and leaves the frame as it was
+//! (`docs/settings.md`); the palette lists their Commands Unavailable instead, so none runs. A This Ledger page is never the cursor then: a restore
 //! falls back to General, and a closing Ledger returns a This Ledger page to the index on General.
 
 use lib_list_cursor::Step;

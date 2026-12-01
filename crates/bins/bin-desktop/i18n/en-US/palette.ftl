@@ -1,13 +1,6 @@
 ## The command palette. Command names and syntax (`accounts new`) are stable English ids and are
 ## passed in; only the descriptions, the placeholder words and the hints are Messages.
 
-## The palette's group headers for the commands with no noun of their own: the file-level ones and
-## the Toast ones, and the Shell's own keys. Noun groups reuse the shared navigation Messages.
-
-desktop-command-domain-ledger = Ledger
-desktop-command-domain-toasts = Toasts
-desktop-command-domain-navigation = Navigation
-
 ## Command descriptions, written in lower case as the palette shows them.
 
 desktop-command-accounts-description = open Settings, Accounts

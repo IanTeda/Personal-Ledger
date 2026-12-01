@@ -803,7 +803,7 @@ fn a_command_taking_an_argument_draws_its_placeholder_after_its_name(app: &mut T
     assert_eq!(signature("close").as_deref(), Some("close"), "no Argument");
     let drawn = ui.palette_drawn().expect("open");
     assert!(
-        drawn.signatures.contains(&"open [path]".to_string()),
+        drawn.signatures.contains(&":open [path]".to_string()),
         "drawn whole in a wide window"
     );
 }
@@ -841,7 +841,7 @@ fn an_uncut_selected_row_leaves_the_keys_in_the_status_line(app: &mut TestAppCon
         Some("accounts delete")
     );
     let drawn = ui.palette_drawn().expect("open");
-    assert_eq!(drawn.signatures[0], "accounts delete [account]");
+    assert_eq!(drawn.signatures[0], ":accounts delete [account]");
     assert_eq!(drawn.status, None);
     assert!(
         drawn.hints.contains("history"),
@@ -877,5 +877,137 @@ fn the_resolved_argument_outranks_a_cut_signature(app: &mut TestAppContext) {
     assert_eq!(
         drawn.status.as_deref(),
         Some("[category] dining \u{b7} [amount] 300.00")
+    );
+}
+
+/// What the palette's rows say of `name`: `None` while it isn't listed, else why it can't run
+/// now, `None` inside while it can.
+fn unavailable_of(
+    snapshot: &PaletteSnapshot,
+    name: &str,
+) -> Option<Option<lib_shell::Unavailable>> {
+    snapshot
+        .matches
+        .iter()
+        .zip(&snapshot.unavailable)
+        .find(|(matched, _)| **matched == name)
+        .map(|(_, unavailable)| *unavailable)
+}
+
+#[gpui::test]
+fn with_no_ledger_close_is_listed_unavailable_and_enter_runs_nothing(app: &mut TestAppContext) {
+    let mut ui = Harness::without_ledger(app);
+    let at_rest = open_palette(&mut ui);
+    assert_eq!(
+        unavailable_of(&at_rest, "close"),
+        Some(Some(lib_shell::Unavailable::NoOpenLedger))
+    );
+    assert_eq!(unavailable_of(&at_rest, "open"), Some(None));
+
+    type_text(&mut ui, "close");
+    assert_eq!(palette(&mut ui).expect("open").selected, Some("close"));
+    let drawn = ui.palette_drawn().expect("open");
+    assert_eq!(
+        drawn.status.as_deref(),
+        Some("unavailable \u{2014} No Ledger open")
+    );
+    assert_eq!(
+        drawn.hints, "up/down select \u{b7} ctrl+r history \u{b7} esc close",
+        "neither complete nor run"
+    );
+
+    ui.press("enter");
+
+    let still = palette(&mut ui).expect("enter leaves the palette open");
+    assert_eq!(still.input, "close");
+    assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Command);
+    assert!(!ui.refused_without_ledger());
+    ui.press("escape ctrl-r");
+    ui.press(":");
+    ui.press("ctrl-r");
+    assert_eq!(
+        palette(&mut ui).expect("open").input,
+        "",
+        "nothing ran, so nothing is in the history"
+    );
+}
+
+#[gpui::test]
+fn a_screen_not_yet_built_is_listed_unavailable_and_enter_flashes_nothing(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+    type_text(&mut ui, "cash");
+    let typed = palette(&mut ui).expect("open");
+    assert_eq!(typed.selected, Some("cash"));
+    assert_eq!(
+        unavailable_of(&typed, "cash"),
+        Some(Some(lib_shell::Unavailable::NotYetBuilt))
+    );
+    assert_eq!(
+        ui.palette_drawn().expect("open").status.as_deref(),
+        Some("unavailable \u{2014} not yet built")
+    );
+
+    ui.press("enter");
+
+    assert!(palette(&mut ui).is_some(), "the palette stays open");
+    assert_eq!(ui.noun(), Noun::Dashboard);
+    assert!(ui.toast_texts().is_empty(), "no Toast flashes");
+}
+
+#[gpui::test]
+fn every_row_in_view_draws_its_leading_colon(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+
+    let drawn = ui.palette_drawn().expect("open");
+
+    assert!(!drawn.signatures.is_empty());
+    for signature in &drawn.signatures {
+        assert!(signature.starts_with(':'), "{signature}");
+    }
+}
+
+#[gpui::test]
+fn an_overflowing_list_draws_the_thumb_and_the_more_line_and_one_that_fits_draws_neither(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    assert!(at_rest.more_below > 0);
+    assert!(at_rest.thumb);
+    assert!(ui.is_drawn("palette-thumb"));
+    assert!(ui.is_drawn("palette-more-below"));
+
+    type_text(&mut ui, "exit");
+
+    // A selector once drawn stays findable, so the list that fits is read from what it draws.
+    let typed = palette(&mut ui).expect("open");
+    assert_eq!(typed.more_below, 0, "no \"N more below\" line");
+    assert!(!typed.thumb, "no thumb");
+}
+
+#[gpui::test]
+fn stepping_down_scrolls_the_rows_in_view_and_the_more_line_counts_down(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    let first = ui.palette_drawn().expect("open").signatures[0].clone();
+
+    ui.press("down down down down down down down down down down down down down down");
+
+    let stepped = palette(&mut ui).expect("open");
+    assert!(stepped.more_below < at_rest.more_below);
+    let drawn = ui.palette_drawn().expect("open");
+    assert_ne!(drawn.signatures[0], first, "the window moved");
+    let selected = stepped.selected.expect("a row is selected");
+    assert!(
+        drawn
+            .signatures
+            .iter()
+            .any(|signature| signature.starts_with(&format!(":{selected}"))),
+        "{selected} is in view: {:?}",
+        drawn.signatures
     );
 }

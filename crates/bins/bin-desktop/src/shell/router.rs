@@ -301,7 +301,6 @@ impl Root {
             view_x_scroll_handle: ScrollHandle::new(),
             prefix_timer: None,
             state: ShellState {
-                palette_scroll: ScrollHandle::new(),
                 explorer_scroll: ScrollHandle::new(),
                 explorer_folder: None,
                 collapsed_rail_tooltip: None,
@@ -328,6 +327,7 @@ impl Root {
             presenter: {
                 let mut presenter = ShellPresenter::new(clock, nav);
                 presenter.set_keymap(keybindings);
+                presenter.set_palette_capacity(crate::shell::view::palette::VISIBLE_ROWS);
                 presenter.set_noun_label(NounLabel::label);
                 presenter.set_explorer_start(
                     snapshot.data_folder().map(std::path::Path::to_path_buf),
@@ -542,12 +542,16 @@ impl Root {
     }
 
     /// The palette's Commands under the `[keybindings]` in effect, a module's from the pages hosted
-    /// now with the keys each holds: on start-up, after a rebind and as a Ledger opens or closes.
+    /// now with the keys each holds, and which are Unavailable: on start-up, after a rebind and as
+    /// a Ledger opens or closes.
     pub(crate) fn refresh_palette_entries(&mut self, cx: &App) {
         self.refreshes += 1;
         let pages = self.hosted_page_keys(cx);
-        self.presenter
-            .set_palette_entries(command::palette_entries(&self.keybindings, pages));
+        self.presenter.set_palette_entries(command::palette_entries(
+            &self.keybindings,
+            pages,
+            self.open.is_some(),
+        ));
     }
 
     /// Each page `Root` hosts now (the Open Ledger's Views, then the Settings pages) with the keys

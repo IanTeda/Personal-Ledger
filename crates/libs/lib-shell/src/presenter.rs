@@ -249,6 +249,11 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
         self.palette.set_entries(entries);
     }
 
+    /// How many rows the Client's palette can show, the rest scrolled out of view.
+    pub fn set_palette_capacity(&mut self, rows: usize) {
+        self.palette.set_capacity(rows);
+    }
+
     /// The Client's name for each Noun, which the Help Dialog lists the jumps under.
     pub fn set_noun_label(&mut self, noun_label: fn(Noun) -> String) {
         self.noun_label = noun_label;
@@ -325,8 +330,8 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
     }
 
     /// Runs a palette Command, chosen in the palette or clicked elsewhere (the no Ledger open
-    /// content's `:open`), in Command mode. One needing a Ledger is refused with none open. The
-    /// file explorer stays in Command mode while it is open; every other Command leaves it first,
+    /// content's `:open`), in Command mode. One that can't run now never gets here: the palette
+    /// lists it Unavailable and select on it does nothing. The file explorer stays in Command mode while it is open; every other Command leaves it first,
     /// then runs: the Shell's own here, and a Client's through the Router once its destination
     /// shows, as its key would.
     pub fn run_palette<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
@@ -334,11 +339,6 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
         run: PaletteRun<PaletteEffect<P, E>>,
         router: &mut R,
     ) {
-        if run.effect.needs_ledger() && !router.ledger_open() {
-            router.refused_without_ledger();
-            self.navigate(NavInput::ExitMode);
-            return;
-        }
         if let PaletteEffect::OpenExplorer(mode) = run.effect {
             self.explorer.open(mode, router.folders());
             return;
@@ -2006,6 +2006,8 @@ mod tests {
             group: "Tests".to_string(),
             key: None,
             arguments: &[],
+            aliases: &[],
+            unavailable: None,
             effect,
         }]);
         shell.command(ShellCommand::Command, &mut RecordingRouter::default());
@@ -2022,7 +2024,6 @@ mod tests {
     fn a_client_command_shows_its_settings_page_then_runs_through_the_router() {
         let mut shell = palette_on(PaletteEffect::Client {
             destination: Some(Destination::Settings(())),
-            needs_ledger: true,
             effect: "units set-base",
         });
         let mut router = RecordingRouter::default();
@@ -2045,17 +2046,29 @@ mod tests {
     }
 
     #[test]
-    fn a_command_needing_a_ledger_is_refused_with_none_open_and_leaves_command_mode() {
+    fn enter_on_an_unavailable_command_runs_nothing_and_leaves_the_palette_open() {
         let mut shell = palette_on(PaletteEffect::CloseLedger);
+        let mut entries = vec![PaletteEntry {
+            name: "close",
+            description: String::new,
+            group: "Ledger".to_string(),
+            key: None,
+            arguments: &[],
+            aliases: &[],
+            unavailable: Some(crate::palette::Unavailable::NoOpenLedger),
+            effect: PaletteEffect::CloseLedger,
+        }];
+        shell.set_palette_entries(std::mem::take(&mut entries));
         let mut router = RecordingRouter {
             ledger_open: false,
             ..RecordingRouter::default()
         };
 
-        run_on(&mut shell, &mut router);
+        assert!(!shell.palette_key("enter", &mut router));
 
-        assert_eq!(router.routed, [Routed::RefusedWithoutLedger]);
-        assert_eq!(shell.nav().mode(), InputMode::Normal);
+        assert!(router.routed.is_empty());
+        assert!(shell.palette_open());
+        assert_eq!(shell.nav().mode(), InputMode::Command);
     }
 
     #[test]

@@ -143,7 +143,7 @@ fn a_palette_opened_by_click_draws_placeholders_and_previews_the_argument(
     let drawn = ui.palette_drawn().expect("open");
     assert_eq!(
         drawn.signatures.first().map(String::as_str),
-        Some("open [path]")
+        Some(":open [path]")
     );
     assert_eq!(
         drawn.status.as_deref(),
@@ -168,4 +168,48 @@ fn a_palette_opened_by_click_in_a_narrow_window_gives_a_cut_signature_whole(
         drawn.status.as_deref(),
         Some("budgets budget-category [category] [amount]")
     );
+}
+
+#[gpui::test]
+fn a_palette_opened_by_click_with_no_ledger_lists_close_unavailable_and_runs_nothing(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::without_ledger(app);
+    ui.click("hint-command");
+
+    ui.press("c l o s e");
+    let palette = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(palette.selected, Some("close"));
+    assert_eq!(
+        palette.unavailable[0],
+        Some(lib_shell::Unavailable::NoOpenLedger)
+    );
+    assert_eq!(
+        ui.palette_drawn().expect("open").status.as_deref(),
+        Some("unavailable \u{2014} No Ledger open")
+    );
+
+    ui.press("enter");
+
+    assert!(ui.read(|s| s.palette_snapshot()).is_some(), "still open");
+    assert!(!ui.refused_without_ledger());
+}
+
+#[gpui::test]
+fn a_palette_opened_by_click_draws_each_rows_colon_and_the_thumb_while_it_overflows(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    let drawn = ui.palette_drawn().expect("open");
+    assert!(drawn.signatures.iter().all(|s| s.starts_with(':')));
+    assert!(ui.is_drawn("palette-thumb"));
+    assert!(ui.is_drawn("palette-more-below"));
+
+    ui.press("e x i t");
+    // A selector once drawn stays findable, so the list that fits is read from what it draws.
+    let fits = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(fits.more_below, 0);
+    assert!(!fits.thumb);
 }

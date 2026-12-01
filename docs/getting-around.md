@@ -50,9 +50,9 @@ Press `:` (a colon) and a command box opens. Start typing what you want to do, l
 
 This is your safety net. If you can't remember a shortcut, or you're not sure where something lives, `:` will find it.
 
-Every Command is listed in [Commands](commands.md), with its key in each app. That page is a draft under review while the two apps are brought onto one Command set.
+Every Command is listed in [Commands](commands.md), with its key in each app.
 
-Some commands are listed but aren't finished yet. If you run one, Personal Ledger tells you it's "not yet built" rather than quietly doing nothing.
+A Command that can't run right now is still listed, drawn muted: it is **Unavailable**. Move onto it and the status line says why, `unavailable — No Ledger open` for one that needs an Open Ledger, or `unavailable — not yet built` for one that app hasn't built yet, and `Enter` does nothing. The terminal app still says "not yet built" when you run such a Command, until its palette catches up.
 
 ### 3. Search a screen
 

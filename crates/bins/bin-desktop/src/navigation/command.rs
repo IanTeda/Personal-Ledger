@@ -33,14 +33,21 @@
 //! [`CommandEffect::Module`]), so the palette and the key can't drift. A binding that takes an
 //! Argument (`accounts delete Home Loan`) says so in its listing, and the palette runs it through
 //! the binding's own constructor of the event (ADR-0037's 2026-11-18 amendment). [`COMMANDS`] keeps
-//! only the Commands no keymap has.
+//! only the Commands no keymap has, each under its `lib_shell` [`CommandGroup`], until each group's
+//! slice moves its rows into the owning keymap (ADR-0065).
+//!
+//! `lib_shell::build_entries` builds the palette's entries from them, in `docs/commands.md`'s
+//! group order. A Command that can't run now is listed [`Unavailable`] rather than refused when it
+//! runs: one wanting a Ledger with none open, and a jump to a screen not yet built.
 
-use crate::navigation::nav::NounLabel;
 use lib_colour_theme::ColourAppearance;
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::ColourChoice;
-use lib_shell::{Destination, PaletteEffect, PaletteEntry, ShellCommand};
-use lib_viper::keymap::{Argument, Palette};
+use lib_shell::{
+    CommandGroup, Destination, PaletteEffect, PaletteEntry, ShellCommand, Unavailable,
+    build_entries,
+};
+use lib_viper::keymap::{Argument, KeyBound, Palette};
 use std::collections::HashSet;
 
 use crate::navigation::active_view::ActiveView;
@@ -49,9 +56,7 @@ use crate::{navigation::nav::Noun, settings::SettingsPage};
 use lib_shell::ExplorerMode;
 
 /// What running a command does -- the palette's, and `Root::run_command`'s, one source of
-/// truth. Every variant is a real effect: there's no `None`/`Option` case standing in for "not
-/// wired up yet" the way the old `handler` field had, because [`Self::NotYetBuilt`] says so
-/// directly instead.
+/// truth. Every variant is a real effect; a Command not yet built is listed [`Unavailable`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandEffect {
     /// `:settings <page>`: opens that Settings page with focus in it.
@@ -82,17 +87,25 @@ pub enum CommandEffect {
         page: ActiveView,
         command: &'static str,
     },
-    /// No real behaviour behind this command yet (`docs/ux/tui-mockups/01-shell/README.md`'s commitment: "a
-    /// command that has no real behaviour yet says so explicitly when run") --
-    /// `Root::run_command` turns this into the status-line flash.
-    NotYetBuilt,
 }
 
 impl CommandEffect {
-    /// Whether the effect needs a Ledger open, so it is refused with none (#977): one that opens a
-    /// This Ledger page, a noun that needs one or a module's page but a This device Settings page,
-    /// and `:close`, `:import` and the commands not yet built. `:open`, `:new`, Help, the This
-    /// device Settings pages and the Shell's and Preferences' own commands run with no Ledger open.
+    /// Why the palette can't run the effect now, `None` while it can: a jump to a screen not yet
+    /// built, whether or not a Ledger is open, else one needing a Ledger with none open.
+    pub fn unavailable(&self, ledger_open: bool) -> Option<Unavailable> {
+        if matches!(self, Self::Shell(ShellCommand::Jump(noun)) if noun.is_placeholder()) {
+            Some(Unavailable::NotYetBuilt)
+        } else if self.needs_ledger() && !ledger_open {
+            Some(Unavailable::NoOpenLedger)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the effect needs a Ledger open, so it is Unavailable with none (#977): one that
+    /// opens a This Ledger page, a noun that needs one or a module's page but a This device
+    /// Settings page, and `:close` and `:import`. `:open`, `:new`, Help, the This device Settings
+    /// pages and the Shell's and Preferences' own commands run with no Ledger open.
     pub fn needs_ledger(&self) -> bool {
         match self {
             Self::OpenSettingsPage(section)
@@ -101,7 +114,7 @@ impl CommandEffect {
                 ..
             } => section.needs_ledger(),
             Self::Shell(ShellCommand::Jump(noun)) => crate::navigation::nav::needs_ledger(*noun),
-            Self::CloseLedger | Self::Import | Self::Module { .. } | Self::NotYetBuilt => true,
+            Self::CloseLedger | Self::Import | Self::Module { .. } => true,
             Self::OpenDialog(_)
             | Self::Colour(_)
             | Self::DismissToast
@@ -124,81 +137,11 @@ impl CommandEffect {
             Self::OpenSettingsPage(section) => Some(Destination::Settings(section)),
             Self::Import => Some(ActiveView::Import.destination()),
             Self::Module { page, .. } => Some(page.destination()),
-            Self::Colour(_)
-            | Self::SetToasts(_)
-            | Self::TestToasts
-            | Self::Quit
-            | Self::NotYetBuilt => None,
+            Self::Colour(_) | Self::SetToasts(_) | Self::TestToasts | Self::Quit => None,
         };
         PaletteEffect::Client {
             destination,
-            needs_ledger: self.needs_ledger(),
             effect: self,
-        }
-    }
-}
-
-/// The palette's resting-state group a command sits under: one per noun or module, plus `Ledger`
-/// for the file-level `open`/`new`/`close` trio and `Navigation` for the Shell's own keys, which
-/// have no noun. The header text is a Message; the variants are the stable ids, declared in the
-/// palette's order (`Dashboard` first, then alphabetical), which `Ord` follows.
-///
-/// It groups the palette's rows and is not a store, so it stays apart from `lib_database::Domain`,
-/// which names what a write touched: half its groups (the placeholder nouns, `Ledger`,
-/// `Navigation`, `Toasts`, `Settings`) have no store, and a store's domain gains no palette group.
-/// A page's group is [`group`]'s.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum CommandGroup {
-    Dashboard,
-    Accounts,
-    Bills,
-    Budgets,
-    Cash,
-    Categories,
-    CreditCards,
-    Documents,
-    Institutions,
-    Inventory,
-    Investments,
-    Ledger,
-    Loans,
-    Navigation,
-    Notifications,
-    Payees,
-    Reports,
-    Settings,
-    Tags,
-    Toasts,
-    Transactions,
-    Units,
-}
-
-impl CommandGroup {
-    /// The header text in the Locale in effect, in sentence case.
-    pub fn label(self) -> String {
-        match self {
-            CommandGroup::Dashboard => Noun::Dashboard.label(),
-            CommandGroup::Accounts => SettingsPage::Accounts.label(),
-            CommandGroup::Bills => Noun::Bills.label(),
-            CommandGroup::Budgets => Noun::Budgets.label(),
-            CommandGroup::Cash => Noun::Cash.label(),
-            CommandGroup::Categories => SettingsPage::Categories.label(),
-            CommandGroup::CreditCards => Noun::CreditCards.label(),
-            CommandGroup::Documents => Noun::Documents.label(),
-            CommandGroup::Institutions => SettingsPage::Institutions.label(),
-            CommandGroup::Inventory => Noun::Inventory.label(),
-            CommandGroup::Investments => Noun::Investments.label(),
-            CommandGroup::Ledger => crate::msg::desktop_command_domain_ledger(),
-            CommandGroup::Loans => Noun::Loans.label(),
-            CommandGroup::Navigation => crate::msg::desktop_command_domain_navigation(),
-            CommandGroup::Notifications => Noun::Notifications.label(),
-            CommandGroup::Payees => SettingsPage::Payees.label(),
-            CommandGroup::Reports => Noun::Reports.label(),
-            CommandGroup::Settings => Noun::Settings.label(),
-            CommandGroup::Tags => SettingsPage::Tags.label(),
-            CommandGroup::Toasts => crate::msg::desktop_command_domain_toasts(),
-            CommandGroup::Transactions => Noun::Transactions.label(),
-            CommandGroup::Units => SettingsPage::Units.label(),
         }
     }
 }
@@ -428,7 +371,7 @@ const fn colour_theme_command(
 ) -> Command {
     Command {
         name,
-        group: CommandGroup::Settings,
+        group: CommandGroup::Colour,
         description,
         binding: None,
         effect: CommandEffect::Colour(ColourChoice::Theme(id)),
@@ -443,7 +386,7 @@ const fn colour_appearance_command(
 ) -> Command {
     Command {
         name,
-        group: CommandGroup::Settings,
+        group: CommandGroup::Colour,
         description,
         binding: None,
         effect: CommandEffect::Colour(ColourChoice::Appearance(appearance)),
@@ -459,97 +402,123 @@ fn colour_appearance_description(appearance: String) -> String {
     crate::msg::desktop_command_colour_appearance_description(&appearance)
 }
 
-/// One palette row: a [`COMMANDS`] row or a Command a keymap lists, with the key it is bound to
-/// under `[keybindings]`.
+/// One Command as listed, before `build_entries` builds its entry: a [`COMMANDS`] row or a binding
+/// a keymap lists, under its group, with its live chord (empty while unbound) and its effect.
 #[derive(Debug, Clone)]
-pub struct Entry {
-    /// The command as typed: a stable English id, never translated.
-    pub name: &'static str,
-    pub group: CommandGroup,
-    /// The description Message, resolved in the Locale in effect when called.
-    pub description: fn() -> String,
-    /// The key, `None` while unbound (drawn as an em dash).
-    pub key: Option<String>,
-    pub effect: CommandEffect,
-    /// The Arguments typed after the name (`accounts delete Home Loan`), as the binding's listing
-    /// ([`Palette::Listed`]) or the [`COMMANDS`] row declares them; with none, text after the name
-    /// is more of the query.
-    pub arguments: &'static [Argument],
+struct Listing {
+    group: CommandGroup,
+    command: &'static str,
+    chord: String,
+    palette: Palette,
+    effect: CommandEffect,
 }
 
-impl Entry {
-    /// `command` as a row, its key read live where a keymap binds the same event: `messages` the
+impl Listing {
+    /// `command` as listed, its key read live where a keymap binds the same event: `messages` the
     /// global keymap's `toast_history`.
     fn from_command(command: &Command, config: &KeyBindingConfig) -> Self {
-        let live = match command.effect {
+        let chord = match command.effect {
             CommandEffect::Shell(ShellCommand::ToastHistory) => lib_shell::global_keymap(config)
                 .chord(lib_shell::keymap::TOAST_HISTORY)
-                .and_then(key),
-            _ => command.binding.map(str::to_string),
+                .unwrap_or_default()
+                .to_string(),
+            _ => command.binding.unwrap_or_default().to_string(),
         };
         Self {
-            name: command.name,
             group: command.group,
-            description: command.description,
-            key: live,
+            command: command.name,
+            chord,
+            palette: Palette::Listed {
+                name: command.name,
+                description: command.description,
+                arguments: command.arguments,
+                aliases: &[],
+            },
             effect: command.effect,
-            arguments: command.arguments,
+        }
+    }
+
+    /// The listed name, which every listing has.
+    #[cfg(test)]
+    fn name(&self) -> &'static str {
+        match self.palette {
+            Palette::Listed { name, .. } => name,
+            Palette::Hidden => "",
         }
     }
 }
 
 /// Every Command the palette lists under `config`: the global keymap's, [`COMMANDS`], then those
-/// each hosted page in `pages` lists, by its keys as it holds them now, grouped by
-/// [`CommandGroup`] in its order and otherwise in that order -- the palette's resting-state (empty
-/// query) order, and the order ties fall back to once ranked.
+/// each hosted page in `pages` lists, by its keys as it holds them now, in `docs/commands.md`'s
+/// group order and otherwise in that order -- the palette's resting-state (empty query) order,
+/// and the order ties fall back to once ranked. Each is Unavailable as `ledger_open` and what the
+/// Desktop has built say.
 pub fn entries(
     config: &KeyBindingConfig,
     pages: impl IntoIterator<Item = (ActiveView, Vec<PageBinding>)>,
-) -> Vec<Entry> {
-    let mut entries = global_entries(config);
-    entries.extend(
+    ledger_open: bool,
+) -> Vec<PaletteEntry<CommandEffect>> {
+    let mut listings = global_listings(config);
+    listings.extend(
         COMMANDS
             .iter()
-            .map(|command| Entry::from_command(command, config)),
+            .map(|command| Listing::from_command(command, config)),
     );
-    entries.extend(module_entries(pages));
-    entries.sort_by_key(|entry| entry.group);
-    entries
+    listings.extend(module_listings(pages));
+    build_entries(
+        listings.iter().map(|listing| {
+            (
+                listing.group,
+                [(
+                    KeyBound {
+                        command: listing.command,
+                        chord: &listing.chord,
+                        palette: listing.palette,
+                    },
+                    listing.effect,
+                )],
+            )
+        }),
+        |effect: &CommandEffect| effect.unavailable(ledger_open),
+    )
 }
 
-/// [`entries`] as the palette's Presenter lists them, each under its group's header.
+/// [`entries`] as the palette's Presenter lists them, each effect as the Shell runs it.
 pub fn palette_entries(
     config: &KeyBindingConfig,
     pages: impl IntoIterator<Item = (ActiveView, Vec<PageBinding>)>,
+    ledger_open: bool,
 ) -> Vec<PaletteEntry<PaletteEffect<SettingsPage, CommandEffect>>> {
-    entries(config, pages)
+    entries(config, pages, ledger_open)
         .into_iter()
         .map(|entry| PaletteEntry {
             name: entry.name,
             description: entry.description,
-            group: entry.group.label(),
-            arguments: entry.arguments,
+            group: entry.group,
             key: entry.key,
+            arguments: entry.arguments,
+            aliases: entry.aliases,
+            unavailable: entry.unavailable,
             effect: entry.effect.palette_effect(),
         })
         .collect()
 }
 
-/// The Commands the Shell's global keymap lists, each under its noun's group, the Toasts', or
-/// Navigation's.
-fn global_entries(config: &KeyBindingConfig) -> Vec<Entry> {
+/// The Commands the Shell's global keymap lists, each under its noun's group, the Toasts', the
+/// Ledger's or Navigation's.
+fn global_listings(config: &KeyBindingConfig) -> Vec<Listing> {
     let keymap = lib_shell::global_keymap(config);
     keymap
-        .listed()
-        .filter_map(|listed| {
-            let command = keymap.event_for(listed.command)?;
-            Some(Entry {
-                name: listed.name,
+        .bindings()
+        .filter(|bound| matches!(bound.palette, Palette::Listed { .. }))
+        .filter_map(|bound| {
+            let command = keymap.event_for(bound.command)?;
+            Some(Listing {
                 group: global_group(command),
-                description: listed.description,
-                key: key(listed.chord),
+                command: bound.command,
+                chord: bound.chord.to_string(),
+                palette: bound.palette,
                 effect: CommandEffect::Shell(command),
-                arguments: &[],
             })
         })
         .collect()
@@ -567,15 +536,15 @@ fn global_group(command: ShellCommand) -> CommandGroup {
 
 fn noun_group(noun: Noun) -> CommandGroup {
     match noun {
-        Noun::Dashboard => CommandGroup::Dashboard,
+        Noun::Dashboard
+        | Noun::Notifications
+        | Noun::Cash
+        | Noun::Loans
+        | Noun::CreditCards
+        | Noun::Investments => CommandGroup::Screens,
         Noun::Transactions => CommandGroup::Transactions,
         Noun::Documents => CommandGroup::Documents,
-        Noun::Notifications => CommandGroup::Notifications,
-        Noun::Cash => CommandGroup::Cash,
         Noun::Inventory => CommandGroup::Inventory,
-        Noun::Loans => CommandGroup::Loans,
-        Noun::CreditCards => CommandGroup::CreditCards,
-        Noun::Investments => CommandGroup::Investments,
         Noun::Bills => CommandGroup::Bills,
         Noun::Budgets => CommandGroup::Budgets,
         Noun::Reports => CommandGroup::Reports,
@@ -587,7 +556,7 @@ fn noun_group(noun: Noun) -> CommandGroup {
 /// sits with that module, and the This device and info pages under Settings.
 pub fn group(view: ActiveView) -> CommandGroup {
     match view {
-        ActiveView::Dashboard => CommandGroup::Dashboard,
+        ActiveView::Dashboard => CommandGroup::Screens,
         ActiveView::Transactions | ActiveView::Import => CommandGroup::Transactions,
         ActiveView::Documents | ActiveView::Settings(SettingsPage::Documents) => {
             CommandGroup::Documents
@@ -617,41 +586,32 @@ pub fn group(view: ActiveView) -> CommandGroup {
 /// The Commands each hosted page lists, by its keys as it holds them now (a rebind's chord
 /// included), each running on its page and grouped by [`group`]. A Command a page holds in more
 /// than one keymap (a tab's and the page's) is listed once, by the first.
-fn module_entries(pages: impl IntoIterator<Item = (ActiveView, Vec<PageBinding>)>) -> Vec<Entry> {
-    let mut entries: Vec<Entry> = Vec::new();
+fn module_listings(
+    pages: impl IntoIterator<Item = (ActiveView, Vec<PageBinding>)>,
+) -> Vec<Listing> {
+    let mut listings: Vec<Listing> = Vec::new();
     for (page, keys) in pages {
         let mut listed: HashSet<&'static str> = HashSet::new();
         for binding in keys {
-            let Palette::Listed {
-                name,
-                description,
-                arguments,
-            } = binding.palette
-            else {
+            let Palette::Listed { name, .. } = binding.palette else {
                 continue;
             };
             if !listed.insert(name) {
                 continue;
             }
-            entries.push(Entry {
-                name,
+            listings.push(Listing {
                 group: group(page),
-                description,
-                key: key(&binding.chord),
+                command: binding.command,
+                chord: binding.chord,
+                palette: binding.palette,
                 effect: CommandEffect::Module {
                     page,
                     command: binding.command,
                 },
-                arguments,
             });
         }
     }
-    entries
-}
-
-/// A live chord as the palette shows it: an empty one is unbound.
-fn key(chord: &str) -> Option<String> {
-    (!chord.is_empty()).then(|| chord.to_string())
+    listings
 }
 
 /// What the [`COMMANDS`] row named `name` does: the empty state's `open` and `new` links, which
@@ -669,8 +629,10 @@ mod tests {
     use crate::settings::SettingsPage as Page;
     use crate::shell::view::page_handle::test_support::hosted_pages;
 
+    type Entry = PaletteEntry<CommandEffect>;
+
     fn entries_under(config: &KeyBindingConfig) -> Vec<Entry> {
-        entries(config, hosted_pages(config))
+        entries(config, hosted_pages(config), true)
     }
 
     fn defaults() -> Vec<Entry> {
@@ -696,10 +658,11 @@ mod tests {
                     name: "accounts new",
                     description: || "add an account".to_string(),
                     arguments: &[],
+                    aliases: &[],
                 },
             }],
         )];
-        let row = entries(&config, pages)
+        let row = entries(&config, pages, true)
             .into_iter()
             .find(|entry| entry.name == "accounts new")
             .expect("the accounts new row");
@@ -710,7 +673,7 @@ mod tests {
     fn an_accounts_verb_row_is_not_listed_while_no_accounts_page_is_hosted() {
         let config = KeyBindingConfig::default();
         assert!(
-            entries(&config, [])
+            entries(&config, [], true)
                 .iter()
                 .all(|entry| !entry.name.starts_with("accounts ")),
             "the Accounts verbs are listed with no Accounts page"
@@ -739,13 +702,13 @@ mod tests {
     #[test]
     fn no_commands_row_is_a_command_a_keymap_lists() {
         let config = KeyBindingConfig::default();
-        let listed: Vec<_> = global_entries(&config)
+        let listed: Vec<_> = global_listings(&config)
             .into_iter()
-            .chain(module_entries(hosted_pages(&config)))
+            .chain(module_listings(hosted_pages(&config)))
             .collect();
         for command in COMMANDS {
             assert!(
-                listed.iter().all(|entry| entry.name != command.name),
+                listed.iter().all(|listing| listing.name() != command.name),
                 "{} is in COMMANDS and a keymap",
                 command.name
             );
@@ -787,7 +750,7 @@ mod tests {
             CommandEffect::Shell(ShellCommand::ChangeDataFolder)
         );
         assert_eq!((data.description)(), "Change data folder");
-        assert_eq!(data.group, CommandGroup::Ledger);
+        assert_eq!(data.group, CommandGroup::Ledger.header());
         assert_eq!(data.key, None, "change_data_folder is unbound");
         assert!(!data.effect.needs_ledger());
     }
@@ -841,9 +804,12 @@ mod tests {
             lib_inventory::keymap::EXPAND,
             lib_inventory::keymap::COLLAPSE,
         ];
-        for entry in module_entries(hosted_pages(&KeyBindingConfig::default())) {
-            let CommandEffect::Module { command, .. } = entry.effect else {
-                panic!("{} is a module's but runs no module Command", entry.name);
+        for listing in module_listings(hosted_pages(&KeyBindingConfig::default())) {
+            let CommandEffect::Module { command, .. } = listing.effect else {
+                panic!(
+                    "{} is a module's but runs no module Command",
+                    listing.name()
+                );
             };
             assert!(!hidden.contains(&command), "{command}");
         }
@@ -859,14 +825,14 @@ mod tests {
         // A second keymap holding the same Command, as a tab's beside its page's.
         keys.extend(keys.clone());
 
-        let listed = module_entries([(ActiveView::Settings(Page::Units), keys)]);
+        let listed = module_listings([(ActiveView::Settings(Page::Units), keys)]);
 
         let set_base: Vec<_> = listed
             .iter()
-            .filter(|entry| entry.name == "units set-base")
+            .filter(|listing| listing.name() == "units set-base")
             .collect();
         assert_eq!(set_base.len(), 1, "listed once");
-        assert_eq!(set_base[0].key.as_deref(), Some("ctrl+b"));
+        assert_eq!(set_base[0].chord, "ctrl+b");
         assert_eq!(set_base[0].group, CommandGroup::Units);
         assert_eq!(
             set_base[0].effect,
@@ -886,17 +852,18 @@ mod tests {
                 name: "shared verb",
                 description: || "Shared verb".to_string(),
                 arguments: &[],
+                aliases: &[],
             },
         };
 
-        let listed = module_entries([
+        let listed = module_listings([
             (ActiveView::Settings(Page::Units), vec![shared("e")]),
             (ActiveView::Bills, vec![shared("f")]),
         ]);
 
         let rows: Vec<_> = listed
             .iter()
-            .filter(|entry| entry.name == "shared verb")
+            .filter(|listing| listing.name() == "shared verb")
             .collect();
         assert_eq!(rows.len(), 2, "one row per page");
         assert_eq!(rows[0].group, CommandGroup::Units);
@@ -906,7 +873,7 @@ mod tests {
     #[test]
     fn no_page_hosted_lists_no_module_command() {
         let config = KeyBindingConfig::default();
-        let listed = entries(&config, []);
+        let listed = entries(&config, [], true);
         assert!(
             listed
                 .iter()
@@ -1045,28 +1012,76 @@ mod tests {
     }
 
     #[test]
-    fn groups_are_contiguous_dashboard_first_then_alphabetical() {
-        // Mirrors bin-tui's own `dashboard_is_first_and_the_rest_are_alphabetical` invariant --
-        // the palette's resting-state grouping (`lib_shell::palette`) assumes each group's commands
-        // sit together, never split across two separate runs.
-        let mut order: Vec<CommandGroup> = Vec::new();
-        for entry in defaults() {
-            if order.last() != Some(&entry.group) {
-                assert!(
-                    !order.contains(&entry.group),
-                    "group {:?} is split across non-adjacent commands",
-                    entry.group
-                );
-                order.push(entry.group);
+    fn groups_are_contiguous_in_the_command_references_order() {
+        // The palette's resting-state grouping (`lib_shell::palette`) assumes each group's
+        // commands sit together, in `docs/commands.md`'s table order.
+        let config = KeyBindingConfig::default();
+        let mut listings = global_listings(&config);
+        listings.extend(COMMANDS.iter().map(|c| Listing::from_command(c, &config)));
+        listings.extend(module_listings(hosted_pages(&config)));
+        let group_of = |name: &str| {
+            listings
+                .iter()
+                .find(|listing| listing.name() == name)
+                .map(|listing| listing.group)
+                .unwrap_or_else(|| panic!("{name} is listed"))
+        };
+        let order: Vec<CommandGroup> = defaults()
+            .iter()
+            .map(|entry| group_of(entry.name))
+            .collect();
+        assert!(order.windows(2).all(|pair| pair[0] <= pair[1]), "{order:?}");
+        assert_eq!(order[0], CommandGroup::Ledger);
+    }
+
+    #[test]
+    fn with_no_ledger_open_a_command_needing_one_is_unavailable_and_the_rest_are_not() {
+        let config = KeyBindingConfig::default();
+        let closed = entries(&config, hosted_pages(&config), false);
+        let unavailable = |name: &str| {
+            closed
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"))
+                .unavailable
+        };
+
+        assert_eq!(unavailable("close"), Some(Unavailable::NoOpenLedger));
+        assert_eq!(
+            unavailable("settings units"),
+            Some(Unavailable::NoOpenLedger)
+        );
+        assert_eq!(unavailable("open"), None);
+        assert_eq!(unavailable("settings general"), None);
+        assert_eq!(unavailable("exit"), None);
+        assert_eq!(
+            entries_under(&config)
+                .iter()
+                .find(|entry| entry.name == "close")
+                .and_then(|entry| entry.unavailable),
+            None,
+            "with a Ledger open"
+        );
+    }
+
+    #[test]
+    fn a_jump_to_a_screen_not_yet_built_is_unavailable_with_or_without_a_ledger() {
+        let config = KeyBindingConfig::default();
+        for ledger_open in [true, false] {
+            for entry in entries(&config, hosted_pages(&config), ledger_open) {
+                let CommandEffect::Shell(ShellCommand::Jump(noun)) = entry.effect else {
+                    continue;
+                };
+                if noun.is_placeholder() {
+                    assert_eq!(
+                        entry.unavailable,
+                        Some(Unavailable::NotYetBuilt),
+                        "{}",
+                        entry.name
+                    );
+                }
             }
         }
-        assert_eq!(order[0], CommandGroup::Dashboard);
-        // The groups' stable ids (their variant names) sort alphabetically, whatever the Locale
-        // calls them.
-        let rest = &order[1..];
-        let mut sorted_rest = rest.to_vec();
-        sorted_rest.sort_unstable_by_key(|group| format!("{group:?}"));
-        assert_eq!(rest, sorted_rest.as_slice());
     }
 
     #[test]

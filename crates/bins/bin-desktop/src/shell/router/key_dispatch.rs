@@ -124,23 +124,10 @@ impl Root {
     ) -> bool {
         let chord = chord(keystroke).unwrap_or_default();
         let typed = typed_char(keystroke);
-        let changed = self.send_with_router(window_size, cx, |presenter, router| {
+        self.send_with_router(window_size, cx, |presenter, router| {
             presenter.palette_key(&chord, router)
                 || typed.is_some_and(|ch| presenter.text_edit(TextEdit::Insert(ch), router))
-        });
-        self.keep_palette_scroll();
-        changed
-    }
-
-    /// Keeps the palette's row list scrolled onto the selected row.
-    fn keep_palette_scroll(&mut self) {
-        if let Some(row) = self
-            .presenter
-            .palette()
-            .and_then(|model| model.selected_row)
-        {
-            self.state.palette_scroll.scroll_to_item(row);
-        }
+        })
     }
 
     /// The focused text field a key is offered to first, with the host its edits go to: an open
@@ -177,7 +164,7 @@ impl Root {
         if edits.is_empty() {
             return false;
         }
-        let changed = crate::form::text_box::with_primary(
+        crate::form::text_box::with_primary(
             self,
             cx,
             |this| this.presenter.text_field(),
@@ -191,9 +178,7 @@ impl Root {
                     changed
                 })
             },
-        );
-        self.keep_palette_scroll();
-        changed
+        )
     }
 
     /// A key while the file explorer is open that `:new`'s File name left (the key route's text

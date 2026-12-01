@@ -23,12 +23,24 @@
 //! The input is a single-line [`TextField`] (ADR-0063): the Client sends it typing, the clipboard,
 //! the caret and word keys and the mouse as [`TextEdit`]s ([`PalettePresenter::edit`]), a list
 //! step's letter included, before it offers the palette the key.
+//!
+//! The Client builds the entries with [`build_entries`] (ADR-0065): each keymap's listed bindings
+//! under their [`CommandGroup`], and whether each is [`Unavailable`] now, which it decides and
+//! rebuilds on change (a Ledger opening or closing, a rebind). An Unavailable row is listed and
+//! selectable, its reason first on the status line, and select on it does nothing. A Command's
+//! aliases match and run it but are never rows of their own.
+//!
+//! The Client says how many rows it can show ([`PalettePresenter::set_capacity`]), and the view
+//! model holds the window onto them that follows the selection: the rows in view, how many
+//! Commands are below it and the scroll bar's [`Thumb`].
 
 use std::ops::Range;
 
 use lib_core::configuration::KeyBindingConfig;
+use lib_locale::msg;
 use lib_viper::keymap::{
-    Argument, BACK, Binding, Keymap, NEXT_FIELD, SELECT, SELECT_NEXT, SELECT_PREVIOUS,
+    Argument, BACK, Binding, KeyBound, Keymap, NEXT_FIELD, Palette, SELECT, SELECT_NEXT,
+    SELECT_PREVIOUS,
 };
 use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::TextFieldView;
@@ -59,6 +71,123 @@ pub fn palette_keymap(config: &KeyBindingConfig) -> Keymap<PaletteCommand> {
     Keymap::new(PALETTE_BINDINGS, config)
 }
 
+/// Why a listed Command can't run now. A new reason is a new variant, so both Clients word it
+/// alike; any other state a Command can't act in is a Refusal when it runs (`GLOSSARY.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unavailable {
+    /// It needs an Open Ledger and none is open.
+    NoOpenLedger,
+    /// This Client hasn't built what it does.
+    NotYetBuilt,
+}
+
+impl Unavailable {
+    /// The reason in the Locale in effect, as the status line gives it.
+    pub fn reason(self) -> String {
+        match self {
+            Self::NoOpenLedger => msg::palette_unavailable_no_open_ledger(),
+            Self::NotYetBuilt => msg::palette_unavailable_not_yet_built(),
+        }
+    }
+}
+
+/// The palette's groups, one per table of `docs/commands.md` and declared in its order, which the
+/// resting list follows (`Ord`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum CommandGroup {
+    Ledger,
+    /// Navigation and Help.
+    Navigation,
+    Toasts,
+    /// The Dashboard and the screens not yet built.
+    Screens,
+    Settings,
+    Colour,
+    Accounts,
+    Institutions,
+    Units,
+    Categories,
+    Tags,
+    Payees,
+    /// Transactions and Import.
+    Transactions,
+    BalanceChecks,
+    Bills,
+    Budgets,
+    Documents,
+    Inventory,
+    Reports,
+}
+
+impl CommandGroup {
+    /// The group's header in the Locale in effect, in sentence case.
+    pub fn header(self) -> String {
+        match self {
+            Self::Ledger => msg::palette_group_ledger(),
+            Self::Navigation => msg::palette_group_navigation(),
+            Self::Toasts => msg::palette_group_toasts(),
+            Self::Screens => msg::palette_group_screens(),
+            Self::Settings => msg::palette_group_settings(),
+            Self::Colour => msg::palette_group_colour(),
+            Self::Accounts => msg::palette_group_accounts(),
+            Self::Institutions => msg::palette_group_institutions(),
+            Self::Units => msg::palette_group_units(),
+            Self::Categories => msg::palette_group_categories(),
+            Self::Tags => msg::palette_group_tags(),
+            Self::Payees => msg::palette_group_payees(),
+            Self::Transactions => msg::palette_group_transactions(),
+            Self::BalanceChecks => msg::palette_group_balance_checks(),
+            Self::Bills => msg::palette_group_bills(),
+            Self::Budgets => msg::palette_group_budgets(),
+            Self::Documents => msg::palette_group_documents(),
+            Self::Inventory => msg::palette_group_inventory(),
+            Self::Reports => msg::palette_group_reports(),
+        }
+    }
+}
+
+/// The palette's entries from each group's bindings, each with the effect it runs, in group order
+/// and otherwise in the order given: the resting list's order, and the order ties fall back to
+/// once ranked. A hidden binding is left out; a listed one keeps its live chord as its key, its
+/// Arguments and its aliases. `unavailable` says whether each effect can run now.
+pub fn build_entries<'a, E, I>(
+    groups: impl IntoIterator<Item = (CommandGroup, I)>,
+    unavailable: impl Fn(&E) -> Option<Unavailable>,
+) -> Vec<PaletteEntry<E>>
+where
+    I: IntoIterator<Item = (KeyBound<'a>, E)>,
+{
+    let mut grouped: Vec<(CommandGroup, PaletteEntry<E>)> = Vec::new();
+    for (group, bindings) in groups {
+        for (binding, effect) in bindings {
+            let Palette::Listed {
+                name,
+                description,
+                arguments,
+                aliases,
+            } = binding.palette
+            else {
+                continue;
+            };
+            grouped.push((
+                group,
+                PaletteEntry {
+                    name,
+                    description,
+                    group: group.header(),
+                    key: (!binding.chord.is_empty()).then(|| binding.chord.to_string()),
+                    arguments,
+                    aliases,
+                    unavailable: unavailable(&effect),
+                    effect,
+                },
+            ));
+        }
+    }
+    grouped.sort_by_key(|(group, _)| *group);
+    grouped.into_iter().map(|(_, entry)| entry).collect()
+}
+
 /// One Command the palette lists, as the Client hands it over.
 #[derive(Debug, Clone)]
 pub struct PaletteEntry<E> {
@@ -74,6 +203,10 @@ pub struct PaletteEntry<E> {
     /// The Arguments typed after the name (`accounts delete Home Loan`), in order; with none, text
     /// after the name is more of the query.
     pub arguments: &'static [Argument],
+    /// Its Command aliases: other names the input matches and runs it by, never listed.
+    pub aliases: &'static [&'static str],
+    /// Why it can't run now, `None` while it can: it is listed muted and select does nothing.
+    pub unavailable: Option<Unavailable>,
     pub effect: E,
 }
 
@@ -98,6 +231,8 @@ pub struct PaletteEntryRow {
     pub key: String,
     pub description: String,
     pub selected: bool,
+    /// Why it can't run now, for the Client to draw it muted.
+    pub unavailable: Option<Unavailable>,
 }
 
 /// The footer's keys, each as bound now.
@@ -112,12 +247,27 @@ pub struct PaletteKeys {
     pub close: String,
 }
 
+/// The scroll bar's thumb, as shares of the list's lines (group headers counted): where it starts
+/// and how long it is, each from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Thumb {
+    pub offset: f32,
+    pub length: f32,
+}
+
 /// What the palette draws.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PaletteViewModel {
     /// The input, with its caret and selection.
     pub input: TextFieldView,
+    /// Every row the input lists, in view or not; [`Self::visible_rows`] are the ones drawn.
     pub rows: Vec<PaletteRow>,
+    /// The rows in view, as a range of `rows`: all of them while they fit the Client's capacity.
+    pub window: Range<usize>,
+    /// How many Commands are listed below the window, for the "N more below" line.
+    pub more_below: usize,
+    /// The scroll bar's thumb, `None` when the list fits.
+    pub thumb: Option<Thumb>,
     /// The selected entry's index in `rows`, for the Client to keep it scrolled into view.
     pub selected_row: Option<usize>,
     /// How many Commands the input matches, of `total`.
@@ -131,10 +281,26 @@ pub struct PaletteViewModel {
 }
 
 impl PaletteViewModel {
-    /// What the status line shows in place of the keys, `None` for the keys: the resolved
-    /// Argument, else the selected row's signature in full when `selected_cut` says the Client cut
-    /// it to fit its name column.
+    /// The rows in view, in order.
+    pub fn visible_rows(&self) -> &[PaletteRow] {
+        self.rows.get(self.window.clone()).unwrap_or_default()
+    }
+
+    /// Why the selected Command can't run now, `None` while it can or nothing is selected.
+    pub fn selected_unavailable(&self) -> Option<Unavailable> {
+        self.rows.iter().find_map(|row| match row {
+            PaletteRow::Entry(entry) if entry.selected => entry.unavailable,
+            _ => None,
+        })
+    }
+
+    /// What the status line shows in place of the keys, `None` for the keys: an Unavailable
+    /// row's reason, else the resolved Argument, else the selected row's signature in full when
+    /// `selected_cut` says the Client cut it to fit its name column.
     pub fn status(&self, selected_cut: bool) -> Option<String> {
+        if let Some(unavailable) = self.selected_unavailable() {
+            return Some(msg::palette_unavailable(&unavailable.reason()));
+        }
         if let Some(argument) = &self.argument {
             return Some(argument.clone());
         }
@@ -182,23 +348,12 @@ pub enum PaletteEffect<P, E> {
     DismissNewestToast,
     /// `:close`: closes the Open Ledger and lands on the Dashboard with no history.
     CloseLedger,
-    /// The Client's own. `needs_ledger` refuses it with no Ledger open.
+    /// The Client's own. One wanting a Ledger with none open is listed [`Unavailable`] rather
+    /// than refused when it runs.
     Client {
         destination: Option<Destination<P>>,
-        needs_ledger: bool,
         effect: E,
     },
-}
-
-impl<P, E> PaletteEffect<P, E> {
-    /// Whether the Command is refused with no Ledger open. A jump's refusal is the jump's own.
-    pub fn needs_ledger(&self) -> bool {
-        match self {
-            Self::CloseLedger => true,
-            Self::Client { needs_ledger, .. } => *needs_ledger,
-            Self::Shell(_) | Self::OpenExplorer(_) | Self::DismissNewestToast => false,
-        }
-    }
 }
 
 /// A Command chosen on select, for the Client to run.
@@ -233,6 +388,8 @@ struct Session {
     /// How far the history walk has gone, `None` before its first step. Any edit changing the
     /// text resets it.
     history_cursor: Option<usize>,
+    /// The first row in view, which follows the selection.
+    top: usize,
 }
 
 impl Default for Session {
@@ -241,6 +398,7 @@ impl Default for Session {
             input: TextField::single_line(""),
             selected: 0,
             history_cursor: None,
+            top: 0,
         }
     }
 }
@@ -252,6 +410,8 @@ pub struct PalettePresenter<E> {
     /// The Commands run, as typed, newest first, each once.
     history: Vec<String>,
     session: Option<Session>,
+    /// How many rows the Client can show, `None` for every row.
+    capacity: Option<usize>,
 }
 
 impl<E> Default for PalettePresenter<E> {
@@ -260,6 +420,7 @@ impl<E> Default for PalettePresenter<E> {
             entries: Vec::new(),
             history: Vec::new(),
             session: None,
+            capacity: None,
         }
     }
 }
@@ -271,6 +432,13 @@ impl<E: Clone> PalettePresenter<E> {
         if let Some(session) = self.session.as_mut() {
             session.selected = 0;
         }
+        self.follow_selection();
+    }
+
+    /// Shows at most `rows` rows (group headers counted) from now on, the rest scrolled out of view.
+    pub fn set_capacity(&mut self, rows: usize) {
+        self.capacity = Some(rows.max(1));
+        self.follow_selection();
     }
 
     /// Opens a fresh session: an empty input, the first Command selected.
@@ -317,6 +485,7 @@ impl<E: Clone> PalettePresenter<E> {
             session.selected = 0;
             session.history_cursor = None;
         }
+        self.follow_selection();
         PaletteOutcome::Changed
     }
 
@@ -358,9 +527,49 @@ impl<E: Clone> PalettePresenter<E> {
         let input = session.input.text();
         let matches = self.matches(input);
         let selected = session.selected.min(matches.len().saturating_sub(1));
+        let (rows, selected_row) = self.rows(&matches, selected, input);
+        let (window, thumb) = self.window(session.top, rows.len());
+        let more_below = rows
+            .get(window.end..)
+            .unwrap_or_default()
+            .iter()
+            .filter(|row| matches!(row, PaletteRow::Entry(_)))
+            .count();
+
+        let argument = matches
+            .get(selected)
+            .and_then(|entry| self.resolved_argument(entry, input));
+        let chord = |command| dialog_keymap.hint_chord(command).to_string();
+        Some(PaletteViewModel {
+            argument,
+            input: session.input.view(String::new(), String::new(), true),
+            match_count: matches.len(),
+            total: self.entries.len(),
+            rows,
+            window,
+            more_below,
+            thumb,
+            selected_row,
+            keys: PaletteKeys {
+                step_previous: chord(SELECT_PREVIOUS),
+                step_next: chord(SELECT_NEXT),
+                complete: chord(NEXT_FIELD),
+                run: chord(SELECT),
+                history: keymap.hint_chord(HISTORY_BACK).to_string(),
+                close: chord(BACK),
+            },
+        })
+    }
+
+    /// `matches` as rows, each group headed at rest, with the `selected` match's row.
+    fn rows(
+        &self,
+        matches: &[&PaletteEntry<E>],
+        selected: usize,
+        input: &str,
+    ) -> (Vec<PaletteRow>, Option<usize>) {
         let query = self.split(input).0.to_lowercase();
         let at_rest = input.is_empty();
-
         let mut rows = Vec::with_capacity(matches.len() * 2);
         let mut selected_row = None;
         let mut last_group: Option<&str> = None;
@@ -379,29 +588,60 @@ impl<E: Clone> PalettePresenter<E> {
                 key: entry.key.clone().unwrap_or_else(|| "\u{2014}".to_string()),
                 description: (entry.description)(),
                 selected: index == selected,
+                unavailable: entry.unavailable,
             }));
         }
+        (rows, selected_row)
+    }
 
-        let argument = matches
-            .get(selected)
-            .and_then(|entry| self.resolved_argument(entry, input));
-        let chord = |command| dialog_keymap.hint_chord(command).to_string();
-        Some(PaletteViewModel {
-            argument,
-            input: session.input.view(String::new(), String::new(), true),
-            match_count: matches.len(),
-            total: self.entries.len(),
-            rows,
-            selected_row,
-            keys: PaletteKeys {
-                step_previous: chord(SELECT_PREVIOUS),
-                step_next: chord(SELECT_NEXT),
-                complete: chord(NEXT_FIELD),
-                run: chord(SELECT),
-                history: keymap.hint_chord(HISTORY_BACK).to_string(),
-                close: chord(BACK),
-            },
-        })
+    /// The rows in view from `top` of `len`, kept inside the list, and the thumb while they
+    /// overflow the capacity.
+    fn window(&self, top: usize, len: usize) -> (Range<usize>, Option<Thumb>) {
+        let Some(capacity) = self.capacity.filter(|capacity| *capacity < len) else {
+            return (0..len, None);
+        };
+        let top = top.min(len - capacity);
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a palette lists a few hundred rows at most, well inside f32's exact integers"
+        )]
+        let thumb = Thumb {
+            offset: top as f32 / len as f32,
+            length: capacity as f32 / len as f32,
+        };
+        (top..top + capacity, Some(thumb))
+    }
+
+    /// Scrolls the window just enough to show the selected row, and the header above it when it
+    /// is the first of its group.
+    fn follow_selection(&mut self) {
+        let Some(capacity) = self.capacity else {
+            return;
+        };
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let input = session.input.text();
+        let matches = self.matches(input);
+        let selected = session.selected.min(matches.len().saturating_sub(1));
+        let (rows, selected_row) = self.rows(&matches, selected, input);
+        let len = rows.len();
+        let mut top = session.top;
+        if let Some(row) = selected_row {
+            let wanted = match row.checked_sub(1).and_then(|above| rows.get(above)) {
+                Some(PaletteRow::Header(_)) => row - 1,
+                _ => row,
+            };
+            if wanted < top {
+                top = wanted;
+            } else if row >= top + capacity {
+                top = row + 1 - capacity;
+            }
+        }
+        let top = top.min(len.saturating_sub(capacity));
+        if let Some(session) = self.session.as_mut() {
+            session.top = top;
+        }
     }
 
     /// Splits `input` into the query and its argument: when it starts with the full name of a
@@ -413,7 +653,7 @@ impl<E: Clone> PalettePresenter<E> {
             .entries
             .iter()
             .filter(|entry| !entry.arguments.is_empty())
-            .map(|entry| entry.name)
+            .flat_map(|entry| std::iter::once(entry.name).chain(entry.aliases.iter().copied()))
             .filter(|name| {
                 input
                     .get(..name.len())
@@ -430,8 +670,8 @@ impl<E: Clone> PalettePresenter<E> {
         }
     }
 
-    /// Every entry matching `input`'s query case-insensitively, against its name, description or
-    /// group, ranked by [`rank`]; ties keep the entries' order.
+    /// Every entry matching `input`'s query case-insensitively, against its name, an alias, its
+    /// description or group, ranked by [`rank`]; ties keep the entries' order.
     fn matches(&self, input: &str) -> Vec<&PaletteEntry<E>> {
         let needle = self.split(input).0.to_lowercase();
         let mut matches: Vec<_> = self
@@ -440,6 +680,10 @@ impl<E: Clone> PalettePresenter<E> {
             .filter(|entry| {
                 needle.is_empty()
                     || entry.name.to_lowercase().contains(&needle)
+                    || entry
+                        .aliases
+                        .iter()
+                        .any(|alias| alias.to_lowercase().contains(&needle))
                     || (entry.description)().to_lowercase().contains(&needle)
                     || entry.group.to_lowercase().contains(&needle)
             })
@@ -452,7 +696,7 @@ impl<E: Clone> PalettePresenter<E> {
     /// typed value against its placeholder, else the placeholder's preview.
     fn resolved_argument(&self, entry: &PaletteEntry<E>, input: &str) -> Option<String> {
         let (head, typed) = self.split(input);
-        if entry.arguments.is_empty() || !head.eq_ignore_ascii_case(entry.name) {
+        if entry.arguments.is_empty() || !names(entry, head) {
             return None;
         }
         let values = argument_values(entry.arguments.len(), typed);
@@ -481,7 +725,7 @@ impl<E: Clone> PalettePresenter<E> {
         let entry = self
             .entries
             .iter()
-            .find(|entry| !entry.arguments.is_empty() && head.eq_ignore_ascii_case(entry.name))?;
+            .find(|entry| !entry.arguments.is_empty() && names(entry, head))?;
         let typed = input[head.len()..].trim_start();
         let values = argument_values(entry.arguments.len(), typed);
         let (last, before) = values.split_last()?;
@@ -494,7 +738,7 @@ impl<E: Clone> PalettePresenter<E> {
             .values
             .iter()
             .find(|value| value.to_lowercase().starts_with(&last))?;
-        let mut completed = entry.name.to_string();
+        let mut completed = head.to_string();
         for typed in before.iter().chain(std::iter::once(value)) {
             completed.push(' ');
             completed.push_str(typed);
@@ -525,6 +769,7 @@ impl<E: Clone> PalettePresenter<E> {
         session.input.set_text(text);
         session.selected = 0;
         session.history_cursor = None;
+        self.follow_selection();
         PaletteOutcome::Changed
     }
 
@@ -539,6 +784,7 @@ impl<E: Clone> PalettePresenter<E> {
         };
         let last = count.saturating_sub(1);
         session.selected = session.selected.saturating_add_signed(by).min(last);
+        self.follow_selection();
         PaletteOutcome::Changed
     }
 
@@ -581,12 +827,20 @@ impl<E: Clone> PalettePresenter<E> {
         session.history_cursor = Some(next);
         session.input.set_text(self.history[next].clone());
         session.selected = 0;
+        self.follow_selection();
         PaletteOutcome::Changed
     }
 
     /// Closes the palette, returning the selected Command to run and recording it in the history
-    /// as typed, argument and all. With nothing matching it just closes.
+    /// as typed, argument and all. With nothing matching it just closes; on an Unavailable
+    /// Command it does nothing, the palette left open.
     fn select(&mut self) -> PaletteOutcome<E> {
+        if self
+            .selected()
+            .is_some_and(|entry| entry.unavailable.is_some())
+        {
+            return PaletteOutcome::Ignored;
+        }
         let chosen = self
             .selected()
             .map(|entry| (entry.name, entry.effect.clone()));
@@ -610,14 +864,34 @@ impl<E: Clone> PalettePresenter<E> {
     }
 }
 
-/// Ranks `entry` against a lowercased, possibly empty `needle`: `0` for a name starting with it
-/// (every entry at rest, so the entries' order wins), `1` for the needle anywhere in the name or
-/// the group, `2` for a match in the description alone.
+/// Whether `head` is `entry`'s name or one of its aliases, ignoring case.
+fn names<E>(entry: &PaletteEntry<E>, head: &str) -> bool {
+    head.eq_ignore_ascii_case(entry.name)
+        || entry
+            .aliases
+            .iter()
+            .any(|alias| head.eq_ignore_ascii_case(alias))
+}
+
+/// Ranks `entry` against a lowercased, possibly empty `needle`: `0` for a name or alias starting
+/// with it (every entry at rest, so the entries' order wins), `1` for the needle anywhere in the
+/// name, an alias or the group, `2` for a match in the description alone.
 fn rank<E>(entry: &PaletteEntry<E>, needle: &str) -> u8 {
     let name = entry.name.to_lowercase();
-    if needle.is_empty() || name.starts_with(needle) {
+    let aliases: Vec<String> = entry
+        .aliases
+        .iter()
+        .map(|alias| alias.to_lowercase())
+        .collect();
+    if needle.is_empty()
+        || name.starts_with(needle)
+        || aliases.iter().any(|alias| alias.starts_with(needle))
+    {
         0
-    } else if name.contains(needle) || entry.group.to_lowercase().contains(needle) {
+    } else if name.contains(needle)
+        || aliases.iter().any(|alias| alias.contains(needle))
+        || entry.group.to_lowercase().contains(needle)
+    {
         1
     } else {
         2
@@ -684,9 +958,10 @@ mod tests {
             group: group.to_string(),
             key: None,
             arguments,
+            aliases: &[],
+            unavailable: None,
             effect: PaletteEffect::Client {
                 destination: None,
-                needs_ledger: false,
                 effect: name,
             },
         }
@@ -1507,5 +1782,300 @@ mod tests {
         let mut shell = with_arguments("theme ");
         press(&mut shell, "tab");
         assert_eq!(input(&shell), "theme ", "nothing typed to complete");
+    }
+
+    fn listed(name: &'static str, chord: &'static str) -> KeyBound<'static> {
+        KeyBound {
+            command: name,
+            chord,
+            palette: Palette::Listed {
+                name,
+                description: plain,
+                arguments: &[],
+                aliases: &[],
+            },
+        }
+    }
+
+    #[test]
+    fn build_entries_lists_the_groups_in_order_each_in_the_order_given_without_hidden_bindings() {
+        let hidden = KeyBound {
+            command: "move_down",
+            chord: "j",
+            palette: Palette::Hidden,
+        };
+        let built = build_entries(
+            [
+                (
+                    CommandGroup::Reports,
+                    vec![(listed("reports", "g r"), "reports")],
+                ),
+                (
+                    CommandGroup::Ledger,
+                    vec![(listed("open", ""), "open"), (hidden, "move")],
+                ),
+                (
+                    CommandGroup::Accounts,
+                    vec![(listed("accounts", ""), "accounts")],
+                ),
+                (CommandGroup::Ledger, vec![(listed("close", ""), "close")]),
+            ],
+            |_| None,
+        );
+
+        let names: Vec<_> = built.iter().map(|entry| entry.name).collect();
+        assert_eq!(names, ["open", "close", "accounts", "reports"]);
+        assert_eq!(built[0].key, None, "an empty chord is unbound");
+        assert_eq!(built[3].key.as_deref(), Some("g r"));
+    }
+
+    #[test]
+    fn build_entries_heads_each_entry_with_its_groups_message_and_asks_its_availability() {
+        let built = build_entries(
+            [
+                (
+                    CommandGroup::Navigation,
+                    vec![(listed("help", "?"), "help")],
+                ),
+                (CommandGroup::Ledger, vec![(listed("close", ""), "close")]),
+            ],
+            |effect| (*effect == "close").then_some(Unavailable::NoOpenLedger),
+        );
+
+        assert_eq!(built[0].group, "Ledger");
+        assert_eq!(built[0].unavailable, Some(Unavailable::NoOpenLedger));
+        assert_eq!(built[1].group, "Navigation and help");
+        assert_eq!(built[1].unavailable, None);
+    }
+
+    #[test]
+    fn every_group_has_a_header() {
+        for group in [
+            CommandGroup::Ledger,
+            CommandGroup::Navigation,
+            CommandGroup::Toasts,
+            CommandGroup::Screens,
+            CommandGroup::Settings,
+            CommandGroup::Colour,
+            CommandGroup::Accounts,
+            CommandGroup::Institutions,
+            CommandGroup::Units,
+            CommandGroup::Categories,
+            CommandGroup::Tags,
+            CommandGroup::Payees,
+            CommandGroup::Transactions,
+            CommandGroup::BalanceChecks,
+            CommandGroup::Bills,
+            CommandGroup::Budgets,
+            CommandGroup::Documents,
+            CommandGroup::Inventory,
+            CommandGroup::Reports,
+        ] {
+            assert!(!group.header().is_empty(), "{group:?}");
+        }
+    }
+
+    /// The palette over `entries`, opened, with `text` typed.
+    fn palette_of(
+        entries: Vec<PaletteEntry<PaletteEffect<(), &'static str>>>,
+        text: &str,
+    ) -> Shell {
+        let mut shell = shell();
+        shell.set_palette_entries(entries);
+        shell.open_palette();
+        type_text(&mut shell, text);
+        shell
+    }
+
+    fn aliased() -> Vec<PaletteEntry<PaletteEffect<(), &'static str>>> {
+        let mut tags = entry("settings tags", "Settings", plain, &[]);
+        tags.aliases = &["tags settings"];
+        vec![
+            entry("settings general", "Settings", plain, &[]),
+            tags,
+            entry("tags", "Tags", plain, &[]),
+        ]
+    }
+
+    #[test]
+    fn an_alias_matches_and_runs_its_command_and_is_never_a_row() {
+        let mut shell = palette_of(aliased(), "tags sett");
+        assert_eq!(names(&shell), ["settings tags"]);
+
+        assert_eq!(
+            press(&mut shell, "enter"),
+            PaletteOutcome::Run(PaletteRun {
+                name: "settings tags",
+                effect: "settings tags",
+                argument: String::new(),
+            })
+        );
+
+        let resting = palette_of(aliased(), "");
+        assert!(!names(&resting).contains(&"tags settings"));
+        assert_eq!(model(&resting).total, 3);
+    }
+
+    #[test]
+    fn an_alias_takes_its_commands_arguments() {
+        let mut delete = entry("accounts delete", "Accounts", plain, ACCOUNT);
+        delete.aliases = &["accounts remove"];
+        let mut shell = palette_of(vec![delete], "accounts remove Home Loan");
+
+        assert_eq!(
+            model(&shell).argument,
+            Some("[account] Home Loan".to_string())
+        );
+        assert_eq!(
+            press(&mut shell, "enter"),
+            PaletteOutcome::Run(PaletteRun {
+                name: "accounts delete",
+                effect: "accounts delete",
+                argument: "Home Loan".to_string(),
+            })
+        );
+    }
+
+    fn with_close_unavailable() -> Vec<PaletteEntry<PaletteEffect<(), &'static str>>> {
+        let mut close = entry("close", "Ledger", plain, &[]);
+        close.unavailable = Some(Unavailable::NoOpenLedger);
+        vec![entry("open", "Ledger", plain, &[]), close]
+    }
+
+    #[test]
+    fn select_on_an_unavailable_command_is_ignored_and_the_palette_stays_open() {
+        let mut presenter = PalettePresenter::default();
+        presenter.set_entries(with_close_unavailable());
+        presenter.open();
+        presenter.edit(TextEdit::Insert('c'));
+        presenter.edit(TextEdit::Insert('l'));
+        let keymap = palette_keymap(&KeyBindingConfig::default());
+        let dialog = crate::dialog::dialog_keymap(&KeyBindingConfig::default());
+
+        assert_eq!(
+            presenter.key("enter", &keymap, &dialog),
+            PaletteOutcome::Ignored
+        );
+        assert!(presenter.is_open());
+        assert!(presenter.history().is_empty());
+    }
+
+    #[test]
+    fn an_unavailable_row_is_listed_selectable_and_its_reason_leads_the_status_line() {
+        let mut shell = palette_of(with_close_unavailable(), "");
+        let close = model(&shell)
+            .rows
+            .into_iter()
+            .find_map(|row| match row {
+                PaletteRow::Entry(entry) if entry.name == "close" => Some(entry),
+                _ => None,
+            })
+            .expect("close is listed");
+        assert_eq!(close.unavailable, Some(Unavailable::NoOpenLedger));
+        assert_eq!(model(&shell).status(false), None, "`open` is selected");
+
+        press(&mut shell, "down");
+
+        assert_eq!(selected(&shell), Some("close"));
+        assert_eq!(
+            model(&shell).status(true),
+            Some("unavailable \u{2014} No Ledger open".to_string()),
+            "before a cut signature"
+        );
+        assert_eq!(
+            Unavailable::NotYetBuilt.reason(),
+            "not yet built".to_string()
+        );
+    }
+
+    /// Ten Commands under two groups, a header each: twelve rows.
+    fn twelve_rows() -> Vec<PaletteEntry<PaletteEffect<(), &'static str>>> {
+        const NAMES: [&str; 10] = ["a1", "a2", "a3", "a4", "a5", "b1", "b2", "b3", "b4", "b5"];
+        NAMES
+            .iter()
+            .map(|name| {
+                entry(
+                    name,
+                    if name.starts_with('a') { "A" } else { "B" },
+                    plain,
+                    &[],
+                )
+            })
+            .collect()
+    }
+
+    fn windowed(capacity: usize) -> Shell {
+        let mut shell = palette_of(twelve_rows(), "");
+        shell.set_palette_capacity(capacity);
+        shell
+    }
+
+    #[test]
+    fn a_list_that_fits_shows_every_row_with_no_thumb_and_nothing_below() {
+        let shell = windowed(12);
+        let model = model(&shell);
+
+        assert_eq!(model.window, 0..12);
+        assert_eq!(model.visible_rows().len(), 12);
+        assert_eq!(model.more_below, 0);
+        assert_eq!(model.thumb, None);
+    }
+
+    #[test]
+    fn an_overflowing_list_shows_the_capacitys_rows_counts_the_commands_below_and_sizes_the_thumb()
+    {
+        let shell = windowed(4);
+        let model = model(&shell);
+
+        assert_eq!(model.window, 0..4);
+        assert_eq!(model.visible_rows()[0], PaletteRow::Header("A".to_string()));
+        assert_eq!(model.more_below, 7, "a4, a5 and b1 to b5");
+        assert_eq!(
+            model.thumb,
+            Some(Thumb {
+                offset: 0.0,
+                length: 4.0 / 12.0,
+            })
+        );
+    }
+
+    #[test]
+    fn the_window_follows_the_selection_down_and_shows_a_groups_header_on_the_way_up() {
+        let mut shell = windowed(4);
+
+        press(&mut shell, "down down down down");
+        assert_eq!(selected(&shell), Some("a5"));
+        assert_eq!(model(&shell).window, 2..6, "a5 is the last row in view");
+
+        press(&mut shell, "down");
+        assert_eq!(selected(&shell), Some("b1"));
+        assert_eq!(model(&shell).window, 4..8, "b1 below its header");
+        assert_eq!(model(&shell).more_below, 4);
+        assert_eq!(
+            model(&shell).thumb,
+            Some(Thumb {
+                offset: 4.0 / 12.0,
+                length: 4.0 / 12.0,
+            })
+        );
+
+        press(&mut shell, "down down down down");
+        assert_eq!(model(&shell).window, 8..12);
+        assert_eq!(model(&shell).more_below, 0);
+
+        press(&mut shell, "up up up up");
+        assert_eq!(selected(&shell), Some("b1"));
+        assert_eq!(model(&shell).window, 6..10, "its header comes into view");
+    }
+
+    #[test]
+    fn typing_brings_the_window_back_to_the_first_match() {
+        let mut shell = windowed(4);
+        press(&mut shell, "down down down down down down");
+
+        type_text(&mut shell, "b");
+
+        assert_eq!(model(&shell).window, 0..4);
+        assert_eq!(selected(&shell), Some("b1"));
     }
 }

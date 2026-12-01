@@ -279,11 +279,6 @@ impl ShellRouter for RootRouter<'_, '_> {
                     });
                 }
             }
-            CommandEffect::NotYetBuilt => {
-                self.notify(Notice::Status(
-                    crate::msg::desktop_status_command_not_yet_built(run.name),
-                ));
-            }
             CommandEffect::OpenDialog(_)
             | CommandEffect::CloseLedger
             | CommandEffect::DismissToast
@@ -701,7 +696,6 @@ impl Root {
         cx: &mut Context<'_, Self>,
         act: impl FnOnce(&mut ShellPresenter, &mut RootRouter<'_, '_>) -> T,
     ) -> T {
-        let palette_was_open = self.presenter.palette_open();
         let mut ledger_swapped = false;
         let Root {
             presenter,
@@ -739,9 +733,6 @@ impl Root {
         if ledger_swapped {
             self.presenter.ledger_closed(Reversal::drop_ledger);
             self.refresh_palette_entries(cx);
-        }
-        if !palette_was_open && self.presenter.palette_open() {
-            self.state.palette_scroll = ScrollHandle::new();
         }
         self.keep_explorer_scroll();
         acted

@@ -554,7 +554,8 @@ impl SettingsView {
     /// Opens a page with focus in it -- what `:settings <page>`, the old `:accounts` /
     /// `:categories` / `:payees` / `:tags` aliases and every hand-off to a moved noun land on (the
     /// keyboard model's "commands and hand-offs land in the page"). Whether the page opened: a This
-    /// Ledger page with no Ledger open is refused. Not an input of its own: it is part of the
+    /// Ledger page with no Ledger open is refused, though the palette lists its Commands
+    /// Unavailable then, so only a hand-off can ask. Not an input of its own: it is part of the
     /// command or hand-off that asked, so a palette Command run on the page commits once, and the
     /// Shell shows a refusal's Notice itself.
     pub fn open_page(&mut self, section: SettingsPage, cx: &mut Context<'_, Self>) -> bool {

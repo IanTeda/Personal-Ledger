@@ -13,9 +13,6 @@ use crate::{
 };
 
 pub(crate) struct ShellState {
-    /// The command palette's row list scroll, kept on the selected row after each palette key
-    /// and fresh each time the palette opens.
-    pub(crate) palette_scroll: gpui::ScrollHandle,
     /// The file explorer's row list scroll, back at the top on each folder it browses.
     pub(crate) explorer_scroll: gpui::ScrollHandle,
     /// The folder the explorer's scroll belongs to, so a new one starts at the top.

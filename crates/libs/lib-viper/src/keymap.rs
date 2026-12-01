@@ -62,6 +62,7 @@ impl<E> Binding<E> {
                 name,
                 description,
                 arguments: &[],
+                aliases: &[],
             },
         }
     }
@@ -94,6 +95,7 @@ impl<E> Binding<E> {
                 name,
                 description,
                 arguments,
+                aliases: &[],
             },
         }
     }
@@ -105,11 +107,14 @@ pub enum Palette {
     /// Listed under `name`, as typed: `<domain> <verb>` in kebab case (`units set-base`), a stable
     /// English id, never a Message. `description` is the module's Message for it, never naming
     /// the Arguments. A non-empty `arguments` says text typed after the name is the Command's
-    /// Arguments rather than more of the query ([`Binding::listed_with_argument`]).
+    /// Arguments rather than more of the query ([`Binding::listed_with_argument`]). `aliases` are
+    /// its Command aliases (`GLOSSARY.md`): other names the palette matches and runs it by, never
+    /// listed as rows of their own.
     Listed {
         name: &'static str,
         description: fn() -> String,
         arguments: &'static [Argument],
+        aliases: &'static [&'static str],
     },
     /// Not listed: list movement, `select`, and keys that mean something only on the row they
     /// act on. A Dialog's bindings are all hidden.
