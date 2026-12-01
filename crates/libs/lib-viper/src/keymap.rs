@@ -28,7 +28,7 @@ pub struct Binding<E> {
     pub chord: &'static str,
     pub event: E,
     /// Private so every `Binding` comes from `hidden`, `listed` or `listed_with_argument`, which
-    /// set this and `Palette::Listed::takes_argument` together: ADR-0037's "can't disagree".
+    /// set this and `Palette::Listed::arguments` together: ADR-0037's "can't disagree".
     pub(crate) argument_event: Option<fn(&'static str, String) -> E>,
     pub palette: Palette,
 }
@@ -61,15 +61,17 @@ impl<E> Binding<E> {
             palette: Palette::Listed {
                 name,
                 description,
-                takes_argument: false,
+                arguments: &[],
             },
         }
     }
 
-    /// A binding the palette lists as `name` and that takes an Argument (`accounts delete Home
-    /// Loan`): the palette sends `argument_event`'s event, given `name` and the trimmed Argument
-    /// (empty when none was typed), and the key sends `event`. A `const fn` rather than a builder
-    /// on [`Self::listed`]: a `const` method taking `self` over a generic `E` can't drop it.
+    /// A binding the palette lists as `name` and that takes `arguments` (`accounts delete Home
+    /// Loan`): the palette sends `argument_event`'s event, given `name` and the trimmed text typed
+    /// after it (empty when none was), and the key sends `event`. With no `arguments` the text
+    /// after the name is more of the query, so the constructor is dropped and the palette sends
+    /// `event` too. A `const fn` rather than a builder on [`Self::listed`]: a `const` method taking
+    /// `self` over a generic `E` can't drop it.
     pub const fn listed_with_argument(
         command: &'static str,
         chord: &'static str,
@@ -77,16 +79,21 @@ impl<E> Binding<E> {
         argument_event: fn(&'static str, String) -> E,
         name: &'static str,
         description: fn() -> String,
+        arguments: &'static [Argument],
     ) -> Self {
         Self {
             command,
             chord,
             event,
-            argument_event: Some(argument_event),
+            argument_event: if arguments.is_empty() {
+                None
+            } else {
+                Some(argument_event)
+            },
             palette: Palette::Listed {
                 name,
                 description,
-                takes_argument: true,
+                arguments,
             },
         }
     }
@@ -96,17 +103,32 @@ impl<E> Binding<E> {
 #[derive(Debug, Clone, Copy)]
 pub enum Palette {
     /// Listed under `name`, as typed: `<domain> <verb>` in kebab case (`units set-base`), a stable
-    /// English id, never a Message. `description` is the module's Message for it.
-    /// `takes_argument` says text typed after the name is the Command's Argument rather than more
-    /// of the query ([`Binding::listed_with_argument`]).
+    /// English id, never a Message. `description` is the module's Message for it, never naming
+    /// the Arguments. A non-empty `arguments` says text typed after the name is the Command's
+    /// Arguments rather than more of the query ([`Binding::listed_with_argument`]).
     Listed {
         name: &'static str,
         description: fn() -> String,
-        takes_argument: bool,
+        arguments: &'static [Argument],
     },
     /// Not listed: list movement, `select`, and keys that mean something only on the row they
     /// act on. A Dialog's bindings are all hidden.
     Hidden,
+}
+
+/// One Argument a listed Command takes, in the order typed after its name.
+#[derive(Debug, Clone, Copy)]
+pub struct Argument {
+    /// The bare name, a stable English id like the Command's (`account`, `path`): the palette
+    /// draws it `<account>`, or `[path]` when `optional`.
+    pub placeholder: &'static str,
+    /// Whether the Command runs without it, on the selected row or a default.
+    pub optional: bool,
+    /// The example Message the palette's status line shows for it before a value is typed.
+    pub preview: fn() -> String,
+    /// The fixed values Tab completes a typed value to, the first it begins ignoring case; empty
+    /// for a free or record Argument.
+    pub values: &'static [&'static str],
 }
 
 /// One Command the palette lists, as a keymap holds it: the chord is the live one, empty while
@@ -649,35 +671,69 @@ mod tests {
         "edit the selected row".to_string()
     }
 
-    /// Hidden, so the palette-flag tests cover all three kinds of binding: listed with an
-    /// Argument, listed without, and not listed at all.
+    fn row_preview() -> String {
+        "Home Loan".to_string()
+    }
+
+    const ROW: &[Argument] = &[Argument {
+        placeholder: "row",
+        optional: true,
+        preview: row_preview,
+        values: &[],
+    }];
+
+    /// Hidden, so the palette-flag tests cover every kind of binding: listed with Arguments,
+    /// listed with an empty slice of them, listed plainly, and not listed at all.
     const TYPED: &[Binding<Typed>] = &[
         Binding::hidden("rows.hidden", "h", Typed::Key),
-        Binding::listed_with_argument(EDIT, "e", Typed::Key, typed, "rows edit", edit_description),
+        Binding::listed_with_argument(
+            EDIT,
+            "e",
+            Typed::Key,
+            typed,
+            "rows edit",
+            edit_description,
+            ROW,
+        ),
+        Binding::listed_with_argument(
+            NEW,
+            "n",
+            Typed::Key,
+            typed,
+            "rows new",
+            edit_description,
+            &[],
+        ),
         Binding::listed(DELETE, "d", Typed::Key, "rows delete", delete_description),
     ];
 
-    fn takes_argument(palette: Palette) -> Option<bool> {
+    fn placeholders(palette: Palette) -> Option<Vec<&'static str>> {
         match palette {
-            Palette::Listed { takes_argument, .. } => Some(takes_argument),
+            Palette::Listed { arguments, .. } => Some(
+                arguments
+                    .iter()
+                    .map(|argument| argument.placeholder)
+                    .collect(),
+            ),
             Palette::Hidden => None,
         }
     }
 
     #[test]
-    fn a_binding_listed_with_an_argument_says_so_and_a_plain_listed_one_does_not() {
+    fn a_binding_listed_with_arguments_declares_them_and_a_plain_listed_one_none() {
         let keymap = Keymap::new(TYPED, &KeyBindingConfig::default());
 
-        let flags: Vec<_> = keymap
+        let declared: Vec<_> = keymap
             .bindings()
-            .map(|bound| (bound.command, takes_argument(bound.palette)))
+            .map(|bound| (bound.command, placeholders(bound.palette)))
             .collect();
         assert_eq!(
-            flags,
+            declared,
             [
                 ("rows.hidden", None),
-                (EDIT, Some(true)),
-                (DELETE, Some(false))
+                (EDIT, Some(vec!["row"])),
+                (NEW, Some(vec![])),
+                (DELETE, Some(vec![])),
             ]
         );
     }
@@ -719,6 +775,11 @@ mod tests {
             Some(Typed::Key),
             "a binding with no constructor sends its plain event"
         );
+        assert_eq!(
+            keymap.palette_event(NEW, "ignored"),
+            Some(Typed::Key),
+            "an empty slice of Arguments drops the constructor"
+        );
         assert_eq!(keymap.palette_event("unbound", ""), None);
     }
 
@@ -736,11 +797,11 @@ mod tests {
     }
 
     #[test]
-    fn takes_argument_is_set_exactly_where_the_palette_builds_the_argument_event() {
+    fn arguments_are_declared_exactly_where_the_palette_builds_the_argument_event() {
         let keymap = Keymap::new(TYPED, &KeyBindingConfig::default());
 
         for bound in keymap.bindings() {
-            let takes_argument = takes_argument(bound.palette).unwrap_or(false);
+            let takes_argument = placeholders(bound.palette).is_some_and(|names| !names.is_empty());
             let builds_argument = matches!(
                 keymap.palette_event(bound.command, "x"),
                 Some(Typed::Command { .. })

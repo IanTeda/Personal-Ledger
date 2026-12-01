@@ -19,7 +19,7 @@ pub use budgets::{BudgetRowSnapshot, BudgetsSnapshot};
 pub use documents::DocumentsSnapshot;
 pub use keys::{DisplayDatesSnapshot, PageKeysSnapshot};
 pub use overlays::{ToastSnapshot, ToastsSnapshot};
-pub use palette::PaletteSnapshot;
+pub use palette::{PaletteDrawnSnapshot, PaletteSnapshot};
 pub use settings::{
     PageSnapshot, SettingsAccountsSnapshot, SettingsCategoriesSnapshot, SettingsDataBackupSnapshot,
     SettingsDisplaySnapshot, SettingsDocumentTypesSnapshot, SettingsGeneralSnapshot,

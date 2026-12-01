@@ -207,3 +207,11 @@ budgets-command-next-period = step the month or range forward
 budgets-command-budget-category = budget a category
 budgets-command-fill = fill a month from the one before or the average
 budgets-command-export = export the History table as CSV
+
+## The palette status line's example of each Argument before one is typed: a new Budget's name, a
+## Budget by name, a Category by name and a Budget Amount.
+
+budgets-argument-name-preview = Holiday
+budgets-argument-budget-preview = Household
+budgets-argument-category-preview = dining
+budgets-argument-amount-preview = 300.00

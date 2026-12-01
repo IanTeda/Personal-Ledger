@@ -27,6 +27,10 @@ desktop-command-toasts-on-description = show Toasts
 desktop-command-toasts-off-description = send Toasts to the status line (Errors still show)
 desktop-command-toasts-test-description = raise one Toast of each kind, a second apart
 
+## The status line's example of `open`'s and `new`'s path Argument before one is typed.
+
+desktop-command-argument-path-preview = ~/ledgers/household.pldb
+
 ## The match count beside the input, for example `3 of 16`.
 
 desktop-palette-match-count = { $matches } of { $total }

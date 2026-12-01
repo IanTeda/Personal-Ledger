@@ -52,7 +52,7 @@ pub use nav::{ContextSelection, FocusZone, InputMode, NavState};
 pub use navigation::{ActiveView, Movement, Noun};
 pub use palette::{
     Destination, PaletteEffect, PaletteEntry, PaletteEntryRow, PaletteKeys, PaletteOutcome,
-    PaletteRow, PaletteRun, PaletteViewModel,
+    PaletteRow, PaletteRun, PaletteViewModel, fit_name_column,
 };
 pub use presenter::{
     DialogInput, NavInput, ShellInput, ShellKey, ShellPresenter, ShellViewModel, ToastInput,

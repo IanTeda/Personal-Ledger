@@ -40,7 +40,7 @@ use lib_colour_theme::ColourAppearance;
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::ColourChoice;
 use lib_shell::{Destination, PaletteEffect, PaletteEntry, ShellCommand};
-use lib_viper::keymap::Palette;
+use lib_viper::keymap::{Argument, Palette};
 use std::collections::HashSet;
 
 use crate::navigation::active_view::ActiveView;
@@ -215,7 +215,18 @@ pub struct Command {
     pub description: fn() -> String,
     pub binding: Option<&'static str>,
     pub effect: CommandEffect,
+    /// The Arguments typed after the name, drawn as its placeholders: `open [path]`.
+    pub arguments: &'static [Argument],
 }
+
+/// `open`'s and `new`'s: the Ledger file. The explorer opens on its own folder for now, the typed
+/// path dropped.
+const PATH: &[Argument] = &[Argument {
+    placeholder: "path",
+    optional: true,
+    preview: crate::msg::desktop_command_argument_path_preview,
+    values: &[],
+}];
 
 /// The Commands no keymap has, which the palette lists beside the keymaps' ([`entries`]): the
 /// noun aliases with no `g` jump (`accounts`, `categories`, `payees`, `tags`), the file-level
@@ -229,6 +240,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_accounts_description,
         binding: None,
         effect: CommandEffect::OpenSettingsPage(SettingsPage::Accounts),
+        arguments: &[],
     },
     Command {
         name: "categories",
@@ -236,6 +248,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_categories_description,
         binding: None,
         effect: CommandEffect::OpenSettingsPage(SettingsPage::Categories),
+        arguments: &[],
     },
     Command {
         name: "open",
@@ -243,6 +256,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_open_description,
         binding: None,
         effect: CommandEffect::OpenDialog(ExplorerMode::Open),
+        arguments: PATH,
     },
     Command {
         name: "new",
@@ -250,6 +264,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_new_description,
         binding: None,
         effect: CommandEffect::OpenDialog(ExplorerMode::New),
+        arguments: PATH,
     },
     Command {
         name: "close",
@@ -257,6 +272,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_close_description,
         binding: None,
         effect: CommandEffect::CloseLedger,
+        arguments: &[],
     },
     Command {
         name: "exit",
@@ -264,6 +280,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_quit_description,
         binding: None,
         effect: CommandEffect::Quit,
+        arguments: &[],
     },
     Command {
         name: "payees",
@@ -271,6 +288,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_payees_description,
         binding: None,
         effect: CommandEffect::OpenSettingsPage(SettingsPage::Payees),
+        arguments: &[],
     },
     settings_page_command("settings general", SettingsPage::General),
     settings_page_command("settings ledger", SettingsPage::Ledger),
@@ -317,6 +335,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_units_description,
         binding: None,
         effect: CommandEffect::OpenSettingsPage(SettingsPage::Units),
+        arguments: &[],
     },
     Command {
         name: "institutions",
@@ -324,6 +343,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_institutions_description,
         binding: None,
         effect: CommandEffect::OpenSettingsPage(SettingsPage::Institutions),
+        arguments: &[],
     },
     Command {
         name: "tags",
@@ -331,6 +351,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_tags_description,
         binding: None,
         effect: CommandEffect::OpenSettingsPage(SettingsPage::Tags),
+        arguments: &[],
     },
     Command {
         name: "dismiss",
@@ -338,6 +359,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_dismiss_description,
         binding: None,
         effect: CommandEffect::DismissToast,
+        arguments: &[],
     },
     Command {
         name: "toasts on",
@@ -345,6 +367,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_toasts_on_description,
         binding: None,
         effect: CommandEffect::SetToasts(true),
+        arguments: &[],
     },
     Command {
         name: "toasts off",
@@ -352,6 +375,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_toasts_off_description,
         binding: None,
         effect: CommandEffect::SetToasts(false),
+        arguments: &[],
     },
     Command {
         name: "toasts test",
@@ -359,6 +383,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_toasts_test_description,
         binding: None,
         effect: CommandEffect::TestToasts,
+        arguments: &[],
     },
     // `messages` is the alias the design names, for a user reaching for vim's `:messages`.
     Command {
@@ -367,6 +392,7 @@ pub const COMMANDS: &[Command] = &[
         description: lib_locale::msg::command_toast_history,
         binding: None,
         effect: CommandEffect::Shell(ShellCommand::ToastHistory),
+        arguments: &[],
     },
     Command {
         name: "import",
@@ -374,6 +400,7 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_import_description,
         binding: None,
         effect: CommandEffect::Import,
+        arguments: &[],
     },
 ];
 
@@ -386,6 +413,7 @@ const fn settings_page_command(name: &'static str, section: SettingsPage) -> Com
         description: settings_page_description,
         binding: None,
         effect: CommandEffect::OpenSettingsPage(section),
+        arguments: &[],
     }
 }
 
@@ -404,6 +432,7 @@ const fn colour_theme_command(
         description,
         binding: None,
         effect: CommandEffect::Colour(ColourChoice::Theme(id)),
+        arguments: &[],
     }
 }
 
@@ -418,6 +447,7 @@ const fn colour_appearance_command(
         description,
         binding: None,
         effect: CommandEffect::Colour(ColourChoice::Appearance(appearance)),
+        arguments: &[],
     }
 }
 
@@ -441,18 +471,13 @@ pub struct Entry {
     /// The key, `None` while unbound (drawn as an em dash).
     pub key: Option<String>,
     pub effect: CommandEffect,
-    /// The listing's flag ([`Palette::Listed`]): never set on a [`COMMANDS`] row.
-    takes_argument: bool,
+    /// The Arguments typed after the name (`accounts delete Home Loan`), as the binding's listing
+    /// ([`Palette::Listed`]) or the [`COMMANDS`] row declares them; with none, text after the name
+    /// is more of the query.
+    pub arguments: &'static [Argument],
 }
 
 impl Entry {
-    /// Whether text typed after the command name is an argument (`accounts delete Home Loan`)
-    /// rather than more of the query: what the binding's listing says, so only a module's Command
-    /// listed with an Argument takes one.
-    pub fn takes_argument(&self) -> bool {
-        self.takes_argument
-    }
-
     /// `command` as a row, its key read live where a keymap binds the same event: `messages` the
     /// global keymap's `toast_history`.
     fn from_command(command: &Command, config: &KeyBindingConfig) -> Self {
@@ -468,7 +493,7 @@ impl Entry {
             description: command.description,
             key: live,
             effect: command.effect,
-            takes_argument: false,
+            arguments: command.arguments,
         }
     }
 }
@@ -503,7 +528,7 @@ pub fn palette_entries(
             name: entry.name,
             description: entry.description,
             group: entry.group.label(),
-            takes_argument: entry.takes_argument(),
+            arguments: entry.arguments,
             key: entry.key,
             effect: entry.effect.palette_effect(),
         })
@@ -524,7 +549,7 @@ fn global_entries(config: &KeyBindingConfig) -> Vec<Entry> {
                 description: listed.description,
                 key: key(listed.chord),
                 effect: CommandEffect::Shell(command),
-                takes_argument: false,
+                arguments: &[],
             })
         })
         .collect()
@@ -600,7 +625,7 @@ fn module_entries(pages: impl IntoIterator<Item = (ActiveView, Vec<PageBinding>)
             let Palette::Listed {
                 name,
                 description,
-                takes_argument,
+                arguments,
             } = binding.palette
             else {
                 continue;
@@ -617,7 +642,7 @@ fn module_entries(pages: impl IntoIterator<Item = (ActiveView, Vec<PageBinding>)
                     page,
                     command: binding.command,
                 },
-                takes_argument,
+                arguments,
             });
         }
     }
@@ -670,7 +695,7 @@ mod tests {
                 palette: Palette::Listed {
                     name: "accounts new",
                     description: || "add an account".to_string(),
-                    takes_argument: true,
+                    arguments: &[],
                 },
             }],
         )];
@@ -860,7 +885,7 @@ mod tests {
             palette: Palette::Listed {
                 name: "shared verb",
                 description: || "Shared verb".to_string(),
-                takes_argument: false,
+                arguments: &[],
             },
         };
 
@@ -1067,10 +1092,37 @@ mod tests {
                 },
                 "{name}"
             );
-            assert!(row.takes_argument(), "{name}");
+            assert!(!row.arguments.is_empty(), "{name}");
         }
         let accounts = entry("accounts");
-        assert!(!accounts.takes_argument(), "the bare noun jump takes none");
+        assert!(
+            accounts.arguments.is_empty(),
+            "the bare noun jump takes none"
+        );
+    }
+
+    #[test]
+    fn open_new_and_the_budgets_rows_declare_their_arguments() {
+        let entries = defaults();
+        let placeholders = |name: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"))
+                .arguments
+                .iter()
+                .map(|argument| (argument.placeholder, argument.optional))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(placeholders("open"), [("path", true)]);
+        assert_eq!(placeholders("new"), [("path", true)]);
+        assert_eq!(placeholders("budgets new"), [("name", true)]);
+        assert_eq!(placeholders("budgets switch"), [("budget", true)]);
+        assert_eq!(
+            placeholders("budgets budget-category"),
+            [("category", true), ("amount", true)]
+        );
+        assert_eq!(placeholders("close"), []);
     }
 
     #[test]

@@ -2005,7 +2005,7 @@ mod tests {
             description: String::new,
             group: "Tests".to_string(),
             key: None,
-            takes_argument: false,
+            arguments: &[],
             effect,
         }]);
         shell.command(ShellCommand::Command, &mut RecordingRouter::default());

@@ -16,8 +16,9 @@ use bin_desktop::{
     persistence::PersistedState,
     shell::router::{
         self, BillsSnapshot, BudgetsSnapshot, DashboardBillSnapshot, DocumentsSnapshot, HelpGroup,
-        ImportSnapshot, PageSnapshot, Root, SettingsSnapshot, SettingsUnitsSnapshot, ShellBindings,
-        ShellLogs, StatusSnapshot, ToastsSnapshot, TransactionsSnapshot,
+        ImportSnapshot, PageSnapshot, PaletteDrawnSnapshot, Root, SettingsSnapshot,
+        SettingsUnitsSnapshot, ShellBindings, ShellLogs, StatusSnapshot, ToastsSnapshot,
+        TransactionsSnapshot,
     },
     theme,
 };
@@ -401,6 +402,14 @@ impl<'a> Harness<'a> {
         let folder = folder.to_path_buf();
         self.shell
             .update(self.cx, |shell, _| shell.browse_from_for_test(folder));
+    }
+
+    /// The open palette as the window draws it now: each signature, cut or whole, and its status
+    /// line. `None` while it is closed.
+    pub fn palette_drawn(&mut self) -> Option<PaletteDrawnSnapshot> {
+        let shell = self.shell.clone();
+        self.cx
+            .update(|window, cx| shell.read(cx).palette_drawn_snapshot(window))
     }
 
     /// The status line's right-hand side as drawn at `size`.

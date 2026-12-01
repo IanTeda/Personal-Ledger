@@ -767,3 +767,115 @@ fn left_and_right_move_the_palettes_caret_and_leave_the_selected_command(app: &m
     );
     assert_eq!(completed.input_selection, None);
 }
+
+/// A window narrow enough that the palette's longest signature, `budgets budget-category
+/// [category] [amount]`, is wider than half its row.
+fn narrow(ui: &mut Harness<'_>) {
+    ui.resize(gpui::size(gpui::px(420.0), gpui::px(900.0)));
+}
+
+/// The hints beside a status: those still meaningful while the status line shows something else.
+const STATUS_HINTS: &str = "tab complete \u{b7} enter run \u{b7} esc close";
+
+#[gpui::test]
+fn a_command_taking_an_argument_draws_its_placeholder_after_its_name(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+
+    let at_rest = palette(&mut ui).expect("open");
+    let signature = |name: &str| {
+        at_rest
+            .matches
+            .iter()
+            .position(|matched| *matched == name)
+            .map(|row| at_rest.signatures[row].clone())
+    };
+    assert_eq!(signature("open").as_deref(), Some("open [path]"));
+    assert_eq!(signature("new").as_deref(), Some("new [path]"));
+    assert_eq!(
+        signature("accounts new").as_deref(),
+        Some("accounts new [name]")
+    );
+    assert_eq!(
+        signature("accounts delete").as_deref(),
+        Some("accounts delete [account]")
+    );
+    assert_eq!(signature("close").as_deref(), Some("close"), "no Argument");
+    let drawn = ui.palette_drawn().expect("open");
+    assert!(
+        drawn.signatures.contains(&"open [path]".to_string()),
+        "drawn whole in a wide window"
+    );
+}
+
+#[gpui::test]
+fn a_selected_cut_signature_is_given_whole_in_the_status_line(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    narrow(&mut ui);
+    open_palette(&mut ui);
+
+    ui.press("b u d g e t s space b u d g");
+
+    let snapshot = palette(&mut ui).expect("open");
+    assert_eq!(snapshot.selected, Some("budgets budget-category"));
+    let drawn = ui.palette_drawn().expect("open");
+    let cut = &drawn.signatures[0];
+    assert!(cut.ends_with('\u{2026}'), "cut with an ellipsis: {cut}");
+    assert!(cut.len() < "budgets budget-category [category] [amount]".len());
+    assert_eq!(
+        drawn.status.as_deref(),
+        Some("budgets budget-category [category] [amount]")
+    );
+    assert_eq!(drawn.hints, STATUS_HINTS);
+}
+
+#[gpui::test]
+fn an_uncut_selected_row_leaves_the_keys_in_the_status_line(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+
+    ui.press("a c c o u n t s space d e l");
+
+    assert_eq!(
+        palette(&mut ui).expect("open").selected,
+        Some("accounts delete")
+    );
+    let drawn = ui.palette_drawn().expect("open");
+    assert_eq!(drawn.signatures[0], "accounts delete [account]");
+    assert_eq!(drawn.status, None);
+    assert!(
+        drawn.hints.contains("history"),
+        "every key: {}",
+        drawn.hints
+    );
+}
+
+#[gpui::test]
+fn the_status_line_previews_the_argument_then_shows_it_as_typed(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+
+    ui.press("a c c o u n t s space n e w");
+    let drawn = ui.palette_drawn().expect("open");
+    assert_eq!(drawn.status.as_deref(), Some("[name] Everyday Spending"));
+    assert_eq!(drawn.hints, STATUS_HINTS);
+
+    ui.press("space S a v i n g s");
+    let drawn = ui.palette_drawn().expect("open");
+    assert_eq!(drawn.status.as_deref(), Some("[name] Savings"));
+}
+
+#[gpui::test]
+fn the_resolved_argument_outranks_a_cut_signature(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    narrow(&mut ui);
+    open_palette(&mut ui);
+
+    ui.press("b u d g e t s space b u d g e t - c a t e g o r y space d i n i n g");
+
+    let drawn = ui.palette_drawn().expect("open");
+    assert_eq!(
+        drawn.status.as_deref(),
+        Some("[category] dining \u{b7} [amount] 300.00")
+    );
+}

@@ -1,14 +1,14 @@
 //! The Accounts page's default keys, built on `lib_viper`'s [`Keymap`]. Every command is one every
 //! module shares, under its flat name from `lib_viper::keymap`; Accounts has none of its own.
 //! `enter` is `select`, as it is on the Bills page, and opens the selected Account's ledger.
-//! `new`, `edit` and `delete` are listed with an Argument (`accounts delete Home Loan`): the palette
-//! sends the typed Command, the key the plain verb.
+//! `new`, `edit` and `delete` are listed with an optional Argument (`accounts delete Home Loan`):
+//! the palette sends the typed Command, the key the plain verb.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
-    MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
+    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SELECT,
 };
 
 use crate::msg;
@@ -48,7 +48,8 @@ pub const ACCOUNTS_PAGE_BINDINGS: &[Binding<AccountsPageEvent>] = &[
         AccountsPageEvent::New,
         typed_new,
         "accounts new",
-        command_new_description,
+        msg::accounts_command_new,
+        NAME,
     ),
     Binding::listed_with_argument(
         EDIT,
@@ -57,6 +58,7 @@ pub const ACCOUNTS_PAGE_BINDINGS: &[Binding<AccountsPageEvent>] = &[
         typed_edit,
         "accounts edit",
         msg::accounts_command_edit,
+        ACCOUNT,
     ),
     Binding::listed_with_argument(
         DELETE,
@@ -65,12 +67,25 @@ pub const ACCOUNTS_PAGE_BINDINGS: &[Binding<AccountsPageEvent>] = &[
         typed_delete,
         "accounts delete",
         msg::accounts_command_delete,
+        ACCOUNT,
     ),
 ];
 
-fn command_new_description() -> String {
-    msg::accounts_command_new("accounts new")
-}
+/// `accounts new`'s: the new Account's name, which the Add account Dialog opens with.
+const NAME: &[Argument] = &[Argument {
+    placeholder: "name",
+    optional: true,
+    preview: msg::accounts_argument_name_preview,
+    values: &[],
+}];
+
+/// `accounts edit`'s and `delete`'s: the Account by name, the selected row when none is typed.
+const ACCOUNT: &[Argument] = &[Argument {
+    placeholder: "account",
+    optional: true,
+    preview: msg::accounts_argument_account_preview,
+    values: &[],
+}];
 
 fn typed_new(command: &'static str, argument: String) -> AccountsPageEvent {
     typed(command, AccountsCommand::New, argument)
@@ -143,19 +158,24 @@ mod tests {
             .bindings()
             .filter_map(|bound| match bound.palette {
                 lib_viper::keymap::Palette::Listed {
+                    name, arguments, ..
+                } => Some((
+                    bound.command,
                     name,
-                    takes_argument,
-                    ..
-                } => Some((bound.command, name, takes_argument)),
+                    arguments
+                        .iter()
+                        .map(|argument| (argument.placeholder, argument.optional))
+                        .collect::<Vec<_>>(),
+                )),
                 lib_viper::keymap::Palette::Hidden => None,
             })
             .collect();
         assert_eq!(
             listed,
             [
-                (NEW, "accounts new", true),
-                (EDIT, "accounts edit", true),
-                (DELETE, "accounts delete", true),
+                (NEW, "accounts new", vec![("name", true)]),
+                (EDIT, "accounts edit", vec![("account", true)]),
+                (DELETE, "accounts delete", vec![("account", true)]),
             ]
         );
         assert_eq!(
@@ -189,7 +209,7 @@ mod tests {
         assert_eq!(
             described,
             [
-                "add an account: accounts new <account name>",
+                "add an account",
                 "edit an account by name, or the selected row",
                 "delete an account by name, or the selected row",
             ]

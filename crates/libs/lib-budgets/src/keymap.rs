@@ -13,7 +13,7 @@
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Binding, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
+    ARROW_DOWN, ARROW_UP, Argument, Binding, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
     MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SELECT,
 };
 
@@ -107,19 +107,23 @@ pub const BUDGETS_PAGE_BINDINGS: &[Binding<BudgetsPageEvent>] = &[
         msg::budgets_command_history,
     ),
     // Bare `b` is the Shell's rail toggle, so the Switcher takes the shifted key (#400).
-    Binding::listed(
+    Binding::listed_with_argument(
         SWITCH,
         "B",
         BudgetsPageEvent::Switch,
+        switch_named,
         "budgets switch",
         msg::budgets_command_switch,
+        BUDGET,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         NEW,
         "n",
         BudgetsPageEvent::New,
+        new_named,
         "budgets new",
         msg::budgets_command_new,
+        NAME,
     ),
     Binding::listed(
         EDIT_BUDGET,
@@ -180,12 +184,14 @@ pub const BUDGETS_PAGE_BINDINGS: &[Binding<BudgetsPageEvent>] = &[
     ),
     Binding::hidden(EDIT, "e", Progress(ProgressEvent::EditAmount)),
     Binding::hidden(STOP, "s", Progress(ProgressEvent::Stop)),
-    Binding::listed(
+    Binding::listed_with_argument(
         BUDGET_CATEGORY,
         "c",
         Progress(ProgressEvent::BudgetCategory),
+        budget_category_named,
         "budgets budget-category",
         msg::budgets_command_budget_category,
+        CATEGORY_AMOUNT,
     ),
     // Plan.
     Binding::hidden(PREVIOUS_PERIOD, "[", Plan(PlanEvent::PreviousRange)),
@@ -222,6 +228,53 @@ pub const BUDGETS_PAGE_BINDINGS: &[Binding<BudgetsPageEvent>] = &[
         msg::budgets_command_export,
     ),
 ];
+
+/// `budgets new`'s: the new Budget's name.
+const NAME: &[Argument] = &[Argument {
+    placeholder: "name",
+    optional: true,
+    preview: msg::budgets_argument_name_preview,
+    values: &[],
+}];
+
+/// `budgets switch`'s: the Budget to switch to, by name.
+const BUDGET: &[Argument] = &[Argument {
+    placeholder: "budget",
+    optional: true,
+    preview: msg::budgets_argument_budget_preview,
+    values: &[],
+}];
+
+/// `budgets budget-category`'s: the Category, then its Budget Amount.
+const CATEGORY_AMOUNT: &[Argument] = &[
+    Argument {
+        placeholder: "category",
+        optional: true,
+        preview: msg::budgets_argument_category_preview,
+        values: &[],
+    },
+    Argument {
+        placeholder: "amount",
+        optional: true,
+        preview: msg::budgets_argument_amount_preview,
+        values: &[],
+    },
+];
+
+// The Budgets page takes no typed Argument yet: each Command it lists with Arguments runs as its
+// key does, the typed text dropped, until the Arguments that name a record are built (#1598).
+
+fn new_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
+    BudgetsPageEvent::New
+}
+
+fn switch_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
+    BudgetsPageEvent::Switch
+}
+
+fn budget_category_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
+    Progress(ProgressEvent::BudgetCategory)
+}
 
 /// The Budgets page's keymap under `config`'s overrides.
 pub fn budgets_page_keymap(config: &KeyBindingConfig) -> Keymap<BudgetsPageEvent> {
@@ -268,6 +321,42 @@ mod tests {
             tab_keymap(&keymap, BudgetsTab::History).event("c"),
             None,
             "History budgets no Category"
+        );
+    }
+
+    #[test]
+    fn the_budget_verbs_declare_their_arguments_and_the_palette_runs_them_as_their_keys() {
+        let keymap = defaults();
+        let placeholders = |command: &str| {
+            keymap.bindings().find_map(|bound| match bound.palette {
+                lib_viper::keymap::Palette::Listed { arguments, .. }
+                    if bound.command == command =>
+                {
+                    Some(
+                        arguments
+                            .iter()
+                            .map(|argument| argument.placeholder)
+                            .collect::<Vec<_>>(),
+                    )
+                }
+                _ => None,
+            })
+        };
+
+        assert_eq!(placeholders(NEW), Some(vec!["name"]));
+        assert_eq!(placeholders(SWITCH), Some(vec!["budget"]));
+        assert_eq!(
+            placeholders(BUDGET_CATEGORY),
+            Some(vec!["category", "amount"])
+        );
+        assert_eq!(placeholders(ARCHIVE), Some(vec![]));
+        assert_eq!(
+            keymap.palette_event(NEW, "Holiday"),
+            Some(BudgetsPageEvent::New)
+        );
+        assert_eq!(
+            keymap.palette_event(BUDGET_CATEGORY, "dining 300"),
+            Some(Progress(ProgressEvent::BudgetCategory))
         );
     }
 

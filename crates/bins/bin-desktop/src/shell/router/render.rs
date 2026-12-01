@@ -306,6 +306,7 @@ impl Render for Root {
                     &self.state.palette_scroll,
                     window.viewport_size().width,
                     on_shell_text_edits.clone(),
+                    window,
                     cx,
                 )
             }))

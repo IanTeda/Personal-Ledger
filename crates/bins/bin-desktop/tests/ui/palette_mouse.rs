@@ -130,3 +130,42 @@ fn a_drag_in_the_palettes_input_selects_what_it_crosses(app: &mut TestAppContext
     assert_eq!(dragged.input_caret, 4);
     assert_eq!(dragged.input, "budgets", "a selection changes no text");
 }
+
+#[gpui::test]
+fn a_palette_opened_by_click_draws_placeholders_and_previews_the_argument(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("o p e n");
+
+    let drawn = ui.palette_drawn().expect("open");
+    assert_eq!(
+        drawn.signatures.first().map(String::as_str),
+        Some("open [path]")
+    );
+    assert_eq!(
+        drawn.status.as_deref(),
+        Some("[path] ~/ledgers/household.pldb")
+    );
+    ui.bounds("palette-status");
+}
+
+#[gpui::test]
+fn a_palette_opened_by_click_in_a_narrow_window_gives_a_cut_signature_whole(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    ui.resize(gpui::size(gpui::px(420.0), gpui::px(900.0)));
+    ui.click("hint-command");
+
+    ui.press("b u d g e t s space b u d g");
+
+    let drawn = ui.palette_drawn().expect("open");
+    assert!(drawn.signatures[0].ends_with('\u{2026}'));
+    assert_eq!(
+        drawn.status.as_deref(),
+        Some("budgets budget-category [category] [amount]")
+    );
+}

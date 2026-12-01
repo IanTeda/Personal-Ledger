@@ -66,12 +66,13 @@ pub use price_responses::{PRICE_CHECK, PRICE_RESPONSE_POLL};
 pub use snapshots::{
     BillRowSnapshot, BillsSnapshot, BudgetRowSnapshot, BudgetsSnapshot, ChipSnapshot,
     DashboardBillSnapshot, DisplayDatesSnapshot, DocumentsSnapshot, HelpGroup, ImportRowSnapshot,
-    ImportSnapshot, PageKeysSnapshot, PageSnapshot, PaletteSnapshot, SettingsAccountsSnapshot,
-    SettingsCategoriesSnapshot, SettingsDataBackupSnapshot, SettingsDisplaySnapshot,
-    SettingsDocumentTypesSnapshot, SettingsGeneralSnapshot, SettingsInstitutionsSnapshot,
-    SettingsInventorySnapshot, SettingsLedgerSnapshot, SettingsPayeesSnapshot, SettingsSnapshot,
-    SettingsTagsSnapshot, SettingsTracingSnapshot, SettingsUnitsSnapshot, StatusSnapshot,
-    ToastSnapshot, ToastsSnapshot, TransactionsSnapshot, UnitPricesSnapshot,
+    ImportSnapshot, PageKeysSnapshot, PageSnapshot, PaletteDrawnSnapshot, PaletteSnapshot,
+    SettingsAccountsSnapshot, SettingsCategoriesSnapshot, SettingsDataBackupSnapshot,
+    SettingsDisplaySnapshot, SettingsDocumentTypesSnapshot, SettingsGeneralSnapshot,
+    SettingsInstitutionsSnapshot, SettingsInventorySnapshot, SettingsLedgerSnapshot,
+    SettingsPayeesSnapshot, SettingsSnapshot, SettingsTagsSnapshot, SettingsTracingSnapshot,
+    SettingsUnitsSnapshot, StatusSnapshot, ToastSnapshot, ToastsSnapshot, TransactionsSnapshot,
+    UnitPricesSnapshot,
 };
 pub use write_failures::WRITE_FAILURE_POLL;
 

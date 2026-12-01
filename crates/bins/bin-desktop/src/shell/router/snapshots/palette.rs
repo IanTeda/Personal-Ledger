@@ -18,6 +18,21 @@ pub struct PaletteSnapshot {
     /// Each match's key column, as drawn (`—` while unbound).
     pub keys: Vec<String>,
     pub selected: Option<&'static str>,
+    /// Each match's signature in full, its name then its Arguments' placeholders.
+    pub signatures: Vec<String>,
+    /// The resolved Argument, while the input names a Command taking any.
+    pub argument: Option<String>,
+}
+
+/// What an open palette draws at the window's width: each match's signature as drawn, cut with `…`
+/// where wider than the name column, and the status line.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaletteDrawnSnapshot {
+    pub signatures: Vec<String>,
+    /// What the status line shows in place of the keys, `None` while it shows the keys.
+    pub status: Option<String>,
+    pub hints: String,
 }
 
 impl Root {
@@ -43,6 +58,30 @@ impl Root {
                 .iter()
                 .find(|entry| entry.selected)
                 .map(|entry| entry.name),
+            signatures: entries
+                .iter()
+                .map(|entry| entry.signature.clone())
+                .collect(),
+            argument: model.argument,
+        })
+    }
+
+    /// The palette as `window` draws it: `None` while it is closed.
+    #[doc(hidden)]
+    pub fn palette_drawn_snapshot(&self, window: &gpui::Window) -> Option<PaletteDrawnSnapshot> {
+        use crate::shell::view::palette::{footer, layout};
+        let model = self.presenter.palette()?;
+        let layout = layout(&model, window.viewport_size().width, window);
+        let footer = footer(&model, &layout);
+        Some(PaletteDrawnSnapshot {
+            signatures: layout
+                .signatures
+                .into_iter()
+                .flatten()
+                .map(|drawn| drawn.text)
+                .collect(),
+            status: footer.status,
+            hints: footer.hints,
         })
     }
 }

@@ -14,6 +14,12 @@
 //! [`HISTORY_BACK`] is the one key of its own. A Dialog command the palette has no use for (submit,
 //! previous field) does nothing, and a key neither binds is no key of the palette's.
 //!
+//! A Command listed with Arguments ([`Argument`]) is drawn as its signature, the name then each
+//! placeholder (`accounts delete [account]`). The palette's status line, the footer under the rows,
+//! shows one thing at a time ([`PaletteViewModel::status`]): the resolved Argument once the input
+//! names such a Command, then the selected row's signature in full where the Client cut it, else
+//! the keys. The Client decides the cut, since only it can measure text ([`fit_name_column`]).
+//!
 //! The input is a single-line [`TextField`] (ADR-0063): the Client sends it typing, the clipboard,
 //! the caret and word keys and the mouse as [`TextEdit`]s ([`PalettePresenter::edit`]), a list
 //! step's letter included, before it offers the palette the key.
@@ -21,7 +27,9 @@
 use std::ops::Range;
 
 use lib_core::configuration::KeyBindingConfig;
-use lib_viper::keymap::{BACK, Binding, Keymap, NEXT_FIELD, SELECT, SELECT_NEXT, SELECT_PREVIOUS};
+use lib_viper::keymap::{
+    Argument, BACK, Binding, Keymap, NEXT_FIELD, SELECT, SELECT_NEXT, SELECT_PREVIOUS,
+};
 use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::TextFieldView;
 
@@ -63,9 +71,9 @@ pub struct PaletteEntry<E> {
     pub group: String,
     /// The key it is bound to now, `None` while unbound.
     pub key: Option<String>,
-    /// Whether text typed after the name is an argument (`accounts delete Home Loan`) rather than
-    /// more of the query.
-    pub takes_argument: bool,
+    /// The Arguments typed after the name (`accounts delete Home Loan`), in order; with none, text
+    /// after the name is more of the query.
+    pub arguments: &'static [Argument],
     pub effect: E,
 }
 
@@ -81,6 +89,9 @@ pub enum PaletteRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaletteEntryRow {
     pub name: &'static str,
+    /// The name then each Argument's placeholder, `<required>` or `[optional]`, as the Command is
+    /// typed: `budgets budget-category [category] [amount]`. Just the name for a Command with none.
+    pub signature: String,
     /// The part of `name` the query matched, picked out as drawn; `None` at rest.
     pub matched: Option<Range<usize>>,
     /// The key column: the live key, or an em dash while unbound.
@@ -113,6 +124,41 @@ pub struct PaletteViewModel {
     pub match_count: usize,
     pub total: usize,
     pub keys: PaletteKeys,
+    /// The selected Command's Arguments resolved, once the input names a Command taking any: each
+    /// placeholder with the value typed for it, or its preview where none is typed yet
+    /// (`[category] dining · [amount] 300.00`). `None` while the input is still the query.
+    pub argument: Option<String>,
+}
+
+impl PaletteViewModel {
+    /// What the status line shows in place of the keys, `None` for the keys: the resolved
+    /// Argument, else the selected row's signature in full when `selected_cut` says the Client cut
+    /// it to fit its name column.
+    pub fn status(&self, selected_cut: bool) -> Option<String> {
+        if let Some(argument) = &self.argument {
+            return Some(argument.clone());
+        }
+        if !selected_cut {
+            return None;
+        }
+        self.rows.iter().find_map(|row| match row {
+            PaletteRow::Entry(entry) if entry.selected => Some(entry.signature.clone()),
+            _ => None,
+        })
+    }
+}
+
+/// The name column's width: the widest of the signatures in view, `widths` as the Client measures
+/// them, up to `max` (half the row). A signature wider than the column returned is cut.
+pub fn fit_name_column<W: PartialOrd + Copy + Default>(
+    widths: impl IntoIterator<Item = W>,
+    max: W,
+) -> W {
+    let widest = widths.into_iter().fold(
+        W::default(),
+        |widest, width| if width > widest { width } else { widest },
+    );
+    if widest > max { max } else { widest }
 }
 
 /// Where a Client's Command acts: a Noun, or a Settings page `P`, which the Shell shows before the
@@ -328,6 +374,7 @@ impl<E: Clone> PalettePresenter<E> {
             }
             rows.push(PaletteRow::Entry(PaletteEntryRow {
                 name: entry.name,
+                signature: signature(entry.name, entry.arguments),
                 matched: matched(entry.name, &query),
                 key: entry.key.clone().unwrap_or_else(|| "\u{2014}".to_string()),
                 description: (entry.description)(),
@@ -335,8 +382,12 @@ impl<E: Clone> PalettePresenter<E> {
             }));
         }
 
+        let argument = matches
+            .get(selected)
+            .and_then(|entry| self.resolved_argument(entry, input));
         let chord = |command| dialog_keymap.hint_chord(command).to_string();
         Some(PaletteViewModel {
+            argument,
             input: session.input.view(String::new(), String::new(), true),
             match_count: matches.len(),
             total: self.entries.len(),
@@ -361,7 +412,7 @@ impl<E: Clone> PalettePresenter<E> {
         let best = self
             .entries
             .iter()
-            .filter(|entry| entry.takes_argument)
+            .filter(|entry| !entry.arguments.is_empty())
             .map(|entry| entry.name)
             .filter(|name| {
                 input
@@ -395,6 +446,60 @@ impl<E: Clone> PalettePresenter<E> {
             .collect();
         matches.sort_by_key(|entry| rank(entry, &needle));
         matches
+    }
+
+    /// `entry`'s Arguments resolved against `input`, when `input` names it and it takes any: each
+    /// typed value against its placeholder, else the placeholder's preview.
+    fn resolved_argument(&self, entry: &PaletteEntry<E>, input: &str) -> Option<String> {
+        let (head, typed) = self.split(input);
+        if entry.arguments.is_empty() || !head.eq_ignore_ascii_case(entry.name) {
+            return None;
+        }
+        let values = argument_values(entry.arguments.len(), typed);
+        Some(
+            entry
+                .arguments
+                .iter()
+                .enumerate()
+                .map(|(index, argument)| {
+                    let value = values
+                        .get(index)
+                        .filter(|value| !value.is_empty())
+                        .map_or_else(|| (argument.preview)(), |value| (*value).to_string());
+                    format!("{} {value}", placeholder(argument))
+                })
+                .collect::<Vec<_>>()
+                .join(" \u{b7} "),
+        )
+    }
+
+    /// The input with the Argument being typed, the last, completed to the first of its `values`
+    /// it begins, ignoring case; `None` when the input names no Command taking Arguments, the last
+    /// is empty, it has no `values` or none fits.
+    fn completed_argument(&self, input: &str) -> Option<String> {
+        let (head, _) = self.split(input);
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| !entry.arguments.is_empty() && head.eq_ignore_ascii_case(entry.name))?;
+        let typed = input[head.len()..].trim_start();
+        let values = argument_values(entry.arguments.len(), typed);
+        let (last, before) = values.split_last()?;
+        if last.is_empty() {
+            return None;
+        }
+        let argument = entry.arguments.get(before.len())?;
+        let last = last.to_lowercase();
+        let value = argument
+            .values
+            .iter()
+            .find(|value| value.to_lowercase().starts_with(&last))?;
+        let mut completed = entry.name.to_string();
+        for typed in before.iter().chain(std::iter::once(value)) {
+            completed.push(' ');
+            completed.push_str(typed);
+        }
+        Some(completed)
     }
 
     /// The argument typed after the input's Command, trimmed; empty while closed or for none.
@@ -437,12 +542,19 @@ impl<E: Clone> PalettePresenter<E> {
         PaletteOutcome::Changed
     }
 
-    /// Fills the input with the selected Command's name, with a trailing space and any argument
-    /// already typed for one taking an argument. Nothing with nothing selected.
+    /// Completes the Argument being typed to the first of its values it begins; else fills the
+    /// input with the selected Command's name, with a trailing space and any argument already
+    /// typed for one taking Arguments. Nothing with nothing selected.
     fn complete(&mut self) -> PaletteOutcome<E> {
+        if let Some(completed) = self
+            .input()
+            .and_then(|input| self.completed_argument(input))
+        {
+            return self.replace_input(completed);
+        }
         let Some((name, takes_argument)) = self
             .selected()
-            .map(|entry| (entry.name, entry.takes_argument))
+            .map(|entry| (entry.name, !entry.arguments.is_empty()))
         else {
             return PaletteOutcome::Ignored;
         };
@@ -512,6 +624,32 @@ fn rank<E>(entry: &PaletteEntry<E>, needle: &str) -> u8 {
     }
 }
 
+/// An Argument's placeholder as drawn: `<account>`, or `[path]` when optional.
+fn placeholder(argument: &Argument) -> String {
+    if argument.optional {
+        format!("[{}]", argument.placeholder)
+    } else {
+        format!("<{}>", argument.placeholder)
+    }
+}
+
+/// `name` then each of `arguments`' placeholders, space-separated.
+fn signature(name: &str, arguments: &[Argument]) -> String {
+    std::iter::once(name.to_string())
+        .chain(arguments.iter().map(placeholder))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `typed` split into a value per Argument, of `count`: a word each, the last taking the rest, so
+/// a final Account name keeps its spaces (`Home Loan`).
+fn argument_values(count: usize, typed: &str) -> Vec<&str> {
+    if typed.is_empty() || count == 0 {
+        return Vec::new();
+    }
+    typed.splitn(count, ' ').collect()
+}
+
 /// The first case-insensitive occurrence of `needle` in `name`; `None` for an empty needle.
 fn matched(name: &str, needle: &str) -> Option<Range<usize>> {
     if needle.is_empty() {
@@ -538,14 +676,14 @@ mod tests {
         name: &'static str,
         group: &str,
         description: fn() -> String,
-        takes_argument: bool,
+        arguments: &'static [Argument],
     ) -> PaletteEntry<PaletteEffect<(), &'static str>> {
         PaletteEntry {
             name,
             description,
             group: group.to_string(),
             key: None,
-            takes_argument,
+            arguments,
             effect: PaletteEffect::Client {
                 destination: None,
                 needs_ledger: false,
@@ -558,27 +696,72 @@ mod tests {
         "goes somewhere".to_string()
     }
 
+    fn account_preview() -> String {
+        "Home Loan".to_string()
+    }
+
+    fn category_preview() -> String {
+        "dining".to_string()
+    }
+
+    fn amount_preview() -> String {
+        "300.00".to_string()
+    }
+
+    fn theme_preview() -> String {
+        "nord".to_string()
+    }
+
+    const ACCOUNT: &[Argument] = &[Argument {
+        placeholder: "account",
+        optional: true,
+        preview: account_preview,
+        values: &[],
+    }];
+
+    const CATEGORY_AMOUNT: &[Argument] = &[
+        Argument {
+            placeholder: "category",
+            optional: false,
+            preview: category_preview,
+            values: &[],
+        },
+        Argument {
+            placeholder: "amount",
+            optional: true,
+            preview: amount_preview,
+            values: &[],
+        },
+    ];
+
+    const THEME: &[Argument] = &[Argument {
+        placeholder: "theme",
+        optional: false,
+        preview: theme_preview,
+        values: &["catppuccin", "Gruvbox", "gruvbox-light", "nord"],
+    }];
+
     fn preferences() -> String {
         "the ledger preferences".to_string()
     }
 
     /// A registry in the Client's shape: grouped under headers, a noun before its verbs.
     fn entries() -> Vec<PaletteEntry<PaletteEffect<(), &'static str>>> {
-        let mut dashboard = entry("dashboard", "Dashboard", plain, false);
+        let mut dashboard = entry("dashboard", "Dashboard", plain, &[]);
         dashboard.key = Some("g d".to_string());
         vec![
             dashboard,
-            entry("accounts", "Accounts", plain, false),
-            entry("accounts new", "Accounts", plain, true),
-            entry("accounts edit", "Accounts", plain, true),
-            entry("accounts delete", "Accounts", plain, true),
-            entry("budgets", "Budgets", plain, false),
-            entry("budgets new", "Budgets", plain, false),
-            entry("open", "Ledger", plain, false),
-            entry("close", "Ledger", plain, false),
-            entry("reports", "Reports", plain, false),
-            entry("settings", "Settings", preferences, false),
-            entry("transactions reports", "Transactions", plain, false),
+            entry("accounts", "Accounts", plain, &[]),
+            entry("accounts new", "Accounts", plain, ACCOUNT),
+            entry("accounts edit", "Accounts", plain, ACCOUNT),
+            entry("accounts delete", "Accounts", plain, ACCOUNT),
+            entry("budgets", "Budgets", plain, &[]),
+            entry("budgets new", "Budgets", plain, &[]),
+            entry("open", "Ledger", plain, &[]),
+            entry("close", "Ledger", plain, &[]),
+            entry("reports", "Reports", plain, &[]),
+            entry("settings", "Settings", preferences, &[]),
+            entry("transactions reports", "Transactions", plain, &[]),
         ]
     }
 
@@ -1186,5 +1369,143 @@ mod tests {
             panic!("a filtered list has no headers");
         };
         assert_eq!(row.key, "g h");
+    }
+
+    /// A palette listing `accounts delete [account]`, `budgets budget-category <category>
+    /// [amount]` and `theme <theme>`, whose `values` Tab completes to.
+    fn with_arguments(text: &str) -> Shell {
+        let mut shell = shell();
+        shell.set_palette_entries(vec![
+            entry("accounts", "Accounts", plain, &[]),
+            entry("accounts delete", "Accounts", plain, ACCOUNT),
+            entry("budgets budget-category", "Budgets", plain, CATEGORY_AMOUNT),
+            entry("theme", "Settings", plain, THEME),
+        ]);
+        shell.open_palette();
+        type_text(&mut shell, text);
+        shell
+    }
+
+    fn signatures(shell: &Shell) -> Vec<String> {
+        model(shell)
+            .rows
+            .into_iter()
+            .filter_map(|row| match row {
+                PaletteRow::Entry(entry) => Some(entry.signature),
+                PaletteRow::Header(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_row_signs_its_name_then_each_placeholder_bracketed_by_whether_it_is_optional() {
+        let shell = with_arguments("");
+
+        assert_eq!(
+            signatures(&shell),
+            [
+                "accounts",
+                "accounts delete [account]",
+                "budgets budget-category <category> [amount]",
+                "theme <theme>",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_status_line_shows_the_previews_once_the_input_names_a_command_before_one_is_typed() {
+        assert_eq!(
+            model(&with_arguments("budgets budget-category")).argument,
+            Some("<category> dining \u{b7} [amount] 300.00".to_string())
+        );
+        assert_eq!(
+            model(&with_arguments("budgets budget")).argument,
+            None,
+            "still the query"
+        );
+        assert_eq!(
+            model(&with_arguments("accounts")).argument,
+            None,
+            "a Command taking no Argument resolves none"
+        );
+    }
+
+    #[test]
+    fn a_typed_argument_replaces_its_preview_and_the_last_keeps_its_spaces() {
+        assert_eq!(
+            model(&with_arguments("budgets budget-category groceries")).argument,
+            Some("<category> groceries \u{b7} [amount] 300.00".to_string())
+        );
+        assert_eq!(
+            model(&with_arguments("budgets budget-category groceries 450")).argument,
+            Some("<category> groceries \u{b7} [amount] 450".to_string())
+        );
+        assert_eq!(
+            model(&with_arguments("accounts delete Home Loan")).argument,
+            Some("[account] Home Loan".to_string())
+        );
+    }
+
+    #[test]
+    fn the_status_line_shows_the_resolved_argument_then_a_cut_signature_else_the_keys() {
+        let resting = model(&with_arguments("budgets bud"));
+        assert_eq!(resting.status(false), None, "the keys");
+        assert_eq!(
+            resting.status(true),
+            Some("budgets budget-category <category> [amount]".to_string()),
+            "the cut signature in full"
+        );
+
+        let naming = model(&with_arguments("budgets budget-category dining"));
+        assert_eq!(
+            naming.status(true),
+            Some("<category> dining \u{b7} [amount] 300.00".to_string()),
+            "the resolved Argument wins over the cut"
+        );
+        assert_eq!(
+            naming.status(false),
+            Some("<category> dining \u{b7} [amount] 300.00".to_string())
+        );
+    }
+
+    #[test]
+    fn the_name_column_fits_the_widest_signature_up_to_its_maximum() {
+        assert_eq!(fit_name_column([40.0, 90.0, 60.0], 120.0), 90.0);
+        assert_eq!(
+            fit_name_column([40.0, 150.0], 120.0),
+            120.0,
+            "a wider signature is cut to the maximum"
+        );
+        assert_eq!(fit_name_column(Vec::<f32>::new(), 120.0), 0.0);
+    }
+
+    #[test]
+    fn tab_completes_a_typed_argument_to_the_first_value_it_begins_ignoring_case() {
+        let mut shell = with_arguments("theme GRU");
+        press(&mut shell, "tab");
+        assert_eq!(input(&shell), "theme Gruvbox");
+
+        let mut shell = with_arguments("theme n");
+        press(&mut shell, "tab");
+        assert_eq!(input(&shell), "theme nord");
+    }
+
+    #[test]
+    fn tab_with_no_value_to_complete_to_fills_the_name_as_before() {
+        let mut shell = with_arguments("theme x");
+        press(&mut shell, "tab");
+        assert_eq!(input(&shell), "theme x", "no value begins `x`");
+
+        let mut shell = with_arguments("accounts delete Ho");
+        press(&mut shell, "tab");
+        assert_eq!(
+            input(&shell),
+            "accounts delete Ho",
+            "a record Argument has no values"
+        );
+
+        let mut shell = with_arguments("theme ");
+        press(&mut shell, "tab");
+        assert_eq!(input(&shell), "theme ", "nothing typed to complete");
     }
 }
