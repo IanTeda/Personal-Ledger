@@ -22,10 +22,11 @@ Commands are named by the rule the review follows: every Command starts with its
 | `:open` | — | Desktop: open a ledger file · TUI: open a Ledger file | no | Both | Argument differs (the TUI takes a path, the desktop opens the file explorer); description differs; TUI today: `:open [path]` |
 | `:new` | — | Desktop: start a new ledger · TUI: create a Ledger file and open it | no | Both | Argument differs (the TUI takes a path, the desktop opens the file explorer); description differs; TUI today: `:new <path>` |
 | `:close` | — | Desktop: close the open ledger · TUI: close the Open Ledger | yes | Both | description differs |
-| `:data` | — | Desktop: Change data folder · TUI: change data folder | no | Both | group differs (the TUI lists it under Settings); description differs (capital C) |
 | `:exit` | — | quit the app | no | Both | group differs (the TUI lists it under its own Quit group); TUI key today: `Q` |
 
-**Naming rule:** no change. `data` is neither a verb nor on the bare-verb list, so the review decides its name.
+**Naming rule:** no change.
+
+`:data` (change data folder), which both apps list today, is dropped from the palette: the Data folder is set with the `--data` flag, in the configuration file, or on Settings › General's **Data folder** row.
 
 ## Navigation and Help
 
@@ -109,7 +110,7 @@ The desktop has one Command per Settings page. The TUI has one `:settings [page]
 
 **Naming rule:** `set`, `sync now`, `sync edit`, `backup now`, `backup export`, `backup git`, the five `theme …` and the three `appearance …` Commands sit in the Settings group without starting with `settings`. The page names differ between the apps (`data-backup` or `backup`, `tracing` or `logs`), and only the TUI has `ai-connections` and `history`.
 
-The TUI's `:set` completes its `<field>` with `Tab` on `on-start`, `start-view`, `data`, `ledger-name`, `owner`, `fy-start`, `base`, `appearance`, `colour-theme`, `date-style`, `locale`, `terminal-colours`, `glyphs`, `toasts` and `hint-bar`.
+The TUI's `:set` completes its `<field>` with `Tab` on `on-start`, `start-view`, `ledger-name`, `owner`, `fy-start`, `base`, `appearance`, `colour-theme`, `date-style`, `locale`, `terminal-colours`, `glyphs`, `toasts` and `hint-bar` (`data` is dropped with `:data`).
 
 ## Accounts
 
