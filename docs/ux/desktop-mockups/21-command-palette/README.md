@@ -21,5 +21,10 @@
 | DESKTOP-202 | Documents | `:documents`, with the Document types |
 | DESKTOP-203 | Inventory | `:inventory` |
 | DESKTOP-204 | Toasts | at rest, no Ledger open: `dismiss`, `toasts`, `messages` |
+| DESKTOP-206 | — | unavailable at rest, no Ledger open: the module groups muted, `:dashboard` selected, the status line reading unavailable |
+| DESKTOP-207 | Ledger | a mixed group, no Ledger open: `:close` muted and selected among available rows |
+| DESKTOP-208 | Accounts | `:accounts` with no Ledger open: every match muted |
 
 Each domain card is the palette's rows as they stand: `COMMANDS` in `crates/bins/bin-desktop/src/navigation/command.rs` for the rows no keymap has, and every `Listed` binding in `lib-shell`'s global keymap and each `lib-<domain>/src/keymap.rs`, with its default key and its description Message. A module's rows are listed only while its page is hosted, so with a Ledger open. A filtered list has no headers, so a typed noun shows its own rows first and any other match dimmed below; a group with no shared noun is drawn at rest, scrolled to its header. When a keymap lists a new binding, add its row to the card for its domain.
+
+A command that can't run right now (DESKTOP-206–208) stays listed but muted: name, description and key fainter than a dimmed other-group match. With no Ledger open that is every module's rows, listed rather than left out, and `:close`. The cursor still lands on a muted row, and the palette's status line then reads `unavailable — <reason>` in place of `tab complete` and `enter run`; enter does nothing.

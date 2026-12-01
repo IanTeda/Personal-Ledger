@@ -26,6 +26,10 @@ body{margin:0;background:#e2e0df;font-family:"Archivo",system-ui,sans-serif}
 .dv-opt:target .dv-oid{background:#ec3013;color:#f3f2f2}
 .dv-next{margin:22px 0 0;font:400 12px/1.6 "Archivo",sans-serif;color:#605d5d}
 .cmd{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+/* unavailable command: the whole row muted, past the dimmed other-match rows */
+.na,.na span{color:#c9c5c5 !important;font-weight:400 !important}
+.na.on{background:#201e1d}
+.na.on,.na.on span{color:#8a8686 !important}
 a{color:#ec3013}
 a:hover{color:#ae1800}
 </style></helmet>
@@ -1076,6 +1080,151 @@ a:hover{color:#ae1800}
 
 </div>
 <p class="dv-next">Try next: "a refused command with no Ledger open" · "the argument row while typing accounts delete Home Loan"</p>
+</section>
+
+<section class="dv-turn" id="t3">
+<div class="dv-thd"><a class="dv-tid" href="#t3">DESKTOP-206–208</a><span class="dv-tname">Command palette — unavailable commands</span></div>
+<p class="dv-sub">A command that can't run right now stays in the list but is muted: name, description and key drawn fainter than a dimmed other-group match, its match no longer highlighted. With no Ledger open that is every module's rows (listed now, rather than left out until the page is hosted) and <code>:close</code>. The cursor still lands on a muted row; when it does, the palette's status line reads <b>unavailable</b> and why, in place of <code>tab complete</code> and <code>enter run</code>, and enter does nothing. Moving to an available row brings the usual status line back.</p>
+<div class="dv-opts">
+
+<div class="dv-opt" id="DESKTOP-206">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-206">DESKTOP-206</a><b>Unavailable at rest.</b> No Ledger open, nothing typed: the Dashboard, Accounts, Bills and Budgets groups listed but muted, headers too; <code>:dashboard</code> selected, so the status line reads <i>unavailable — needs an open Ledger</i>.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;opacity:.30">
+    <div style="font-weight:800;font-size:16px">No Ledger open</div>
+    <div style="color:#605d5d">:open a ledger file · :new start a new ledger</div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span class="cmd" style="color:#201e1d;font-weight:800">: </span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>No Ledger open</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span class="cmd" style="font-size:15px;font-weight:800">:</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">131 of 130</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#c9c5c5">DASHBOARD</div>
+    <div class="na on" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:dashboard</span><span style="width:380px;color:#605d5d">net worth and budget health</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g d</span></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#c9c5c5">ACCOUNTS</div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts</span><span style="width:380px;color:#605d5d">open Settings, Accounts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts new</span><span style="width:380px;color:#605d5d">add an account: accounts new &lt;account name&gt;</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts edit</span><span style="width:380px;color:#605d5d">edit an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:accounts delete</span><span style="width:380px;color:#605d5d">delete an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#c9c5c5">BILLS</div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:bills</span><span style="width:380px;color:#605d5d">recurring and upcoming bills</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g w</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:bills new</span><span style="width:380px;color:#605d5d">add a Bill Plan</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:bills edit</span><span style="width:380px;color:#605d5d">edit the selected Bill Plan</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:bills next-tab</span><span style="width:380px;color:#605d5d">switch between the Schedule and the Planner</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">tab</span></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#c9c5c5">BUDGETS</div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:budgets</span><span style="width:380px;color:#605d5d">category limits and actuals</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g b</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:budgets switch</span><span style="width:380px;color:#605d5d">switch to another budget</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">B</span></div>
+    <div style="padding:6px 16px;color:#9b9797;font-size:12px">… more below</div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d"><span style="color:#ec3013;font-weight:800">unavailable</span> — needs an open Ledger<span style="float:right">↑↓ select · ^r history · esc close</span></div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-207">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-207">DESKTOP-207</a><b>Mixed groups.</b> Scrolled to the Ledger group with no Ledger open: <code>:open</code>, <code>:new</code>, <code>:exit</code> and the Toasts at full strength; <code>:close</code> muted and selected, so the status line reads unavailable.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;opacity:.30">
+    <div style="font-weight:800;font-size:16px">No Ledger open</div>
+    <div style="color:#605d5d">:open a ledger file · :new start a new ledger</div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span class="cmd" style="color:#201e1d;font-weight:800">: </span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>No Ledger open</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span class="cmd" style="font-size:15px;font-weight:800">:</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">131 of 130</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">LEDGER</div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:open</span><span style="width:380px;color:#605d5d">open a ledger file</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:new</span><span style="width:380px;color:#605d5d">start a new ledger</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div class="na on" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:close</span><span style="width:380px;color:#605d5d">close the open ledger</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:exit</span><span style="width:380px;color:#605d5d">quit the app</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">TOASTS</div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:dismiss</span><span style="width:380px;color:#605d5d">dismiss the newest Toast</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:dismiss all</span><span style="width:380px;color:#605d5d">dismiss every Toast</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">ctrl+l</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:toasts</span><span style="width:380px;color:#605d5d">show this session's Toasts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:messages</span><span style="width:380px;color:#605d5d">show this session's Toasts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:toasts on</span><span style="width:380px;color:#605d5d">show Toasts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:toasts off</span><span style="width:380px;color:#605d5d">send Toasts to the status line (Errors still show)</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:toasts test</span><span style="width:380px;color:#605d5d">raise one Toast of each kind, a second apart</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d"><span style="color:#ec3013;font-weight:800">unavailable</span> — needs an open Ledger<span style="float:right">↑↓ select · ^r history · esc close</span></div>
+  </div>
+</div>
+</div>
+
+<div class="dv-opt" id="DESKTOP-208">
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-208">DESKTOP-208</a><b>:accounts with no Ledger.</b> The filter still matches: the Accounts rows first, then <code>:settings accounts</code>, every row muted; <code>:accounts</code> selected, so the status line reads unavailable.</div>
+<div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
+  <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
+    <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
+    <span style="font-weight:800;font-size:13.5px">Personal Ledger</span>
+    <div style="flex:1"></div>
+    <div style="display:flex;gap:2px"><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div><div style="width:26px;height:26px;background:rgba(32,30,29,.08)"></div></div>
+  </div>
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;opacity:.30">
+    <div style="font-weight:800;font-size:16px">No Ledger open</div>
+    <div style="color:#605d5d">:open a ledger file · :new start a new ledger</div>
+  </div>
+  <div style="height:28px;flex:none;display:flex;align-items:center;gap:14px;padding:0 12px;background:#eae9e9;border-top:2px solid rgba(32,30,29,.38);font-size:11.5px;color:#9b9797">
+    <span style="background:#ec3013;color:#f3f2f2;font-weight:800;font-size:10px;letter-spacing:.1em;padding:2px 7px">COMMAND</span>
+    <span class="cmd" style="color:#201e1d;font-weight:800">: accounts</span><span style="width:2px;height:13px;background:#ec3013;display:inline-block"></span>
+    <div style="flex:1"></div>
+    <span>No Ledger open</span>
+  </div>
+
+  <div style="position:absolute;left:50%;top:72px;transform:translateX(-50%);width:820px;background:#f3f2f2;border:2px solid #201e1d;box-shadow:0 12px 32px rgba(45,43,43,.30)">
+    <div style="display:flex;align-items:center;gap:10px;padding:12px 16px">
+      <span class="cmd" style="font-size:15px;font-weight:800">:accounts</span>
+      <span style="width:8px;height:17px;background:#ec3013;display:inline-block"></span>
+      <div style="flex:1"></div>
+      <span style="font-size:11.5px;color:#605d5d;font-variant-numeric:tabular-nums">5 of 130</span>
+    </div>
+    <div style="height:2px;background:#201e1d"></div>
+    <div class="na on" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span></span><span style="width:380px;color:#605d5d">open Settings, Accounts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> new</span><span style="width:380px;color:#605d5d">add an account: accounts new &lt;account name&gt;</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">n</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> edit</span><span style="width:380px;color:#605d5d">edit an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">e</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:<span style="color:#ec3013;font-weight:800">accounts</span> delete</span><span style="width:380px;color:#605d5d">delete an account by name, or the selected row</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">d</span></div>
+    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#9b9797">:settings <span style="color:#ec3013;font-weight:800">accounts</span></span><span style="width:380px;color:#605d5d">open a Settings page</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
+    <div style="height:1px;background:#d7d3d3"></div>
+    <div style="padding:8px 16px;font-size:11.5px;color:#605d5d"><span style="color:#ec3013;font-weight:800">unavailable</span> — needs an open Ledger<span style="float:right">↑↓ select · ^r history · esc close</span></div>
+  </div>
+</div>
+</div>
+
+</div>
+<p class="dv-next">Try next: "the cursor back on an available row" · "an unavailable row for a reason other than no Ledger"</p>
 </section>
 
 </x-dc>

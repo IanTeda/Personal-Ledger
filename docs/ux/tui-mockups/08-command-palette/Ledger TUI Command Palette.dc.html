@@ -97,6 +97,12 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
 .dk .cmd{background:#201e1d;border-top-color:#605d5d}
 .dk .ovl{background:#161413;border-color:#eae7e7}
 .dk .lcb.g{border-top-color:#605d5d}
+/* unavailable command: the whole row muted, past the dimmed other-match rows */
+.na,.na .mut,.na .n,.na b{color:#c9c5c5;font-weight:400}
+.sel.na,.sel.na .mut,.sel.na .n,.sel.na b{color:#8a8686}
+.dk .na,.dk .na .mut,.dk .na .n,.dk .na b{color:#4f4b4a}
+.dk .sel.na,.dk .sel.na .mut,.dk .sel.na .n,.dk .sel.na b{color:#7d7979}
+.tk .na-msg{color:#ec3013;font-weight:700}
 </style></helmet>
 
 <section class="dv-turn {{ themeClass }}" id="t0">
@@ -712,6 +718,113 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
 
 </div>
 <p class="dv-next">Try next: "a refused command with no Ledger open" · "tab completing an argument"</p>
+</section>
+
+<section class="dv-turn {{ themeClass }}" id="t3">
+<div class="dv-thd"><a class="dv-tid" href="#t3">TUI-083–085</a><span class="dv-tname">Command palette — unavailable commands</span></div>
+<p class="dv-sub">A command that can't run right now (here, every command that needs a Ledger, with none open) stays in the list but is muted: name, description and chord drawn fainter than a dimmed other-domain match, its match no longer bold. The cursor still lands on it; when it does, the palette's status line reads <b>unavailable</b> and why, in place of <code>tab complete</code> and <code>enter run</code>, and enter does nothing. Moving to an available row brings the usual status line back.</p>
+<div class="dv-opts">
+
+<div class="dv-opt" id="TUI-083">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-083">TUI-083</a><span><b>Unavailable at rest.</b> No Ledger open, nothing typed: the Dashboard, Accounts and Balance checks groups listed but muted, headers too; <code>:dashboard</code> selected, so the status line reads <i>unavailable — needs an open Ledger</i>.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; No Ledger open</span></div>
+  <div class="pane" style="padding:10px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;opacity:.3">
+    <div style="font-weight:700">No Ledger open.</div>
+    <div class="mut">Use <b>:new</b> to create a Ledger or <b>:open</b> to open one.</div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 76</span></div>
+    <div style="padding:4px 0">
+      <div class="hd na" style="margin:4px 9px 2px">dashboard</div>
+      <div class="row sel na" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:dashboard</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">financial position — the default view</span><span class="n">g d</span></div>
+      <div class="hd na" style="margin:4px 9px 2px">accounts</div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">accounts grouped by type, per-unit subtotals, ledger</span><span class="n mut">g a</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account new &lt;name&gt; &lt;type&gt; &lt;unit&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add an account — opens the new popup, blank</span><span class="n mut">n</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account edit &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted account</span><span class="n mut">e</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account delete &lt;acct&gt; [into &lt;acct&gt;]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">delete — a non-empty account needs a same-unit transfer target</span><span class="n mut">d</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account off &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 0 — hides it from the list unless za</span><span class="n mut">a</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account on &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 1 — reverses account off</span><span class="n mut">—</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:account check &lt;acct&gt; &lt;amount&gt; [date]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">records a Balance Check, prints the variance</span><span class="n mut">b</span></div>
+      <div class="hd na" style="margin:4px 9px 2px">balance checks</div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:check list</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">balance checks and clearing</span><span class="n mut">g k</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:check new &lt;account&gt; &lt;date&gt; &lt;balance&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">record a balance check</span><span class="n mut">n</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut">… more below</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="na-msg">unavailable</span> — needs an open Ledger</span><span style="margin-left:auto"><span class="k">↑↓</span>select</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-084">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-084">TUI-084</a><span><b>Mixed groups.</b> Scrolled to the Ledger group with no Ledger open: <code>open</code>, <code>new</code>, <code>exit</code>, <code>help</code> and the Toasts at full strength; <code>:close</code> muted and selected, so the status line reads unavailable.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; No Ledger open</span></div>
+  <div class="pane" style="padding:10px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;opacity:.3">
+    <div style="font-weight:700">No Ledger open.</div>
+    <div class="mut">Use <b>:new</b> to create a Ledger or <b>:open</b> to open one.</div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">77 of 76</span></div>
+    <div style="padding:4px 0">
+      <div class="hd" style="margin:4px 9px 2px">ledger</div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:open [path]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">open a Ledger file</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:new &lt;path&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">create a Ledger file and open it</span><span class="n mut">—</span></div>
+      <div class="row sel na" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:close</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">close the Open Ledger</span><span class="n">—</span></div>
+      <div class="hd" style="margin:4px 9px 2px">quit</div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:exit</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">quit the app</span><span class="n mut">Q</span></div>
+      <div class="hd" style="margin:4px 9px 2px">help</div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:help</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">browse every command</span><span class="n mut">?</span></div>
+      <div class="hd" style="margin:4px 9px 2px">toasts</div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:dismiss</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">dismiss the newest Toast</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:dismiss all</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">dismiss every Toast</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts on</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show Toasts</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts off</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">send Toasts to the status line (Errors still show)</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut">… more below</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="na-msg">unavailable</span> — needs an open Ledger</span><span style="margin-left:auto"><span class="k">↑↓</span>select</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+<div class="dv-opt" id="TUI-085">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-085">TUI-085</a><span><b>:account with no Ledger.</b> The filter still matches: the Accounts commands first, then the other matches, every row muted; <code>account</code> selected, so the status line reads unavailable.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; No Ledger open</span></div>
+  <div class="pane" style="padding:10px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;opacity:.3">
+    <div style="font-weight:700">No Ledger open.</div>
+    <div class="mut">Use <b>:new</b> to create a Ledger or <b>:open</b> to open one.</div>
+  </div>
+  <div class="ovl" style="position:absolute;left:7%;right:7%;top:9%;padding:0">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:account<span class="neg">▌</span></span><span class="mut">10 of 76</span></div>
+    <div style="padding:4px 0">
+      <div class="row sel na" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:<b>account</b></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">accounts grouped by type, per-unit subtotals, ledger</span><span class="n">g a</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> new &lt;name&gt; &lt;type&gt; &lt;unit&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add an account — opens the new popup, blank</span><span class="n mut">n</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> edit &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">edit the highlighted account</span><span class="n mut">e</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> delete &lt;acct&gt; [into &lt;acct&gt;]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">delete — a non-empty account needs a same-unit transfer target</span><span class="n mut">d</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> off &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 0 — hides it from the list unless za</span><span class="n mut">a</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> on &lt;acct&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">is_active = 1 — reverses account off</span><span class="n mut">—</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:<b>account</b> check &lt;acct&gt; &lt;amount&gt; [date]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">records a Balance Check, prints the variance</span><span class="n mut">b</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:check new &lt;<b>account</b>&gt; &lt;date&gt; &lt;balance&gt;</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">record a balance check</span><span class="n mut">n</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:report <b>account</b>-balance</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">every account's current balance</span><span class="n mut">—</span></div>
+      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span class="mut">:txn new [<b>account</b>]</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">add a transaction from anywhere</span><span class="n mut">a</span></div>
+    </div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="na-msg">unavailable</span> — needs an open Ledger</span><span style="margin-left:auto"><span class="k">↑↓</span>select</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+
+</div>
+<p class="dv-next">Try next: "the cursor back on an available row" · "an unavailable row for a reason other than no Ledger"</p>
 </section>
 
 </x-dc>
