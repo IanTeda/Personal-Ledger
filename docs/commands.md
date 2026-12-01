@@ -13,7 +13,7 @@ Press `:` in either app to open the command palette, type a Command and press `E
 - **Runs today in**: which app does something real when you run it. A Command that runs in neither is listed but not yet built.
 - **Flags**: how the two apps differ for this Command, separated by semicolons. `—` means they match.
 
-Commands are named by the rule the review follows: every Command starts with its group's full plural noun (`accounts new`, `transactions`, `balance-checks`), never an abbreviation or a singular, verbs stay singular, and the Ledger-level and Shell Commands (`open`, `new`, `close`, `exit`, `dismiss`, `help`) stay bare verbs. Below a table, **Naming rule** notes what the rule leaves open for that group.
+Commands are named by the rule the review follows: every Command starts with its group's full plural noun (`accounts new`, `transactions`, `balance-checks`), never an abbreviation or a singular, verbs stay singular, and the Ledger-level and Shell Commands (`open`, `new`, `close`, `exit`, `help`) stay bare verbs. Below a table, **Naming rule** notes what the rule leaves open for that group.
 
 ## Ledger
 
@@ -44,8 +44,6 @@ Commands are named by the rule the review follows: every Command starts with its
 
 | Command | Shortcut key | Description | Ledger | Runs today in | Flags |
 | --- | --- | --- | --- | --- | --- |
-| `:dismiss` | — | dismiss the newest Toast | no | Both | — |
-| `:dismiss all` | `ctrl+l` | dismiss every Toast | no | Both | the TUI's row shows no key, though `ctrl+l` works |
 | `:toasts` | — | show this session's Toasts | no | Both | — |
 | `:messages` | — | show this session's Toasts | no | Both | alias of `:toasts` |
 | `:toasts on` | — | show Toasts | no | Both | — |
@@ -53,6 +51,8 @@ Commands are named by the rule the review follows: every Command starts with its
 | `:toasts test` | — | Desktop: raise one Toast of each kind, a second apart · TUI: raise one Toast of each Kind, a second apart | no | Both | description differs (capital K) |
 
 **Naming rule:** no change, unless the rule's "no alias" covers `messages`, a second name for `toasts`.
+
+`:dismiss` and `:dismiss all`, which both apps list today, are dropped from the palette, and so is `ctrl+l`, the key that dismisses every Toast: on the desktop each Toast's ✕ still dismisses it.
 
 ## Dashboard and the screens not yet built
 
