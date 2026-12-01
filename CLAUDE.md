@@ -92,7 +92,7 @@ A self-contained ticket body is the spec: the user usually `/clear`s between ind
 
 Pick the model, for a ticket or a subagent, by the `agent:` label rules in `docs/agents/triage-labels.md`.
 
-A ticket that migrates in steps lists under "Seams to decide" the halfway state it leaves and the new types or events it needs, or "None". Its acceptance criteria name that halfway state, and any test file they name either exists or is listed as new. If you hit a seam the ticket didn't decide, stop and relabel the ticket up rather than guess.
+A ticket that migrates in steps lists under "Seams to decide" the halfway state it leaves and the new types or events it needs, or "None". "None" holds only when every behaviour the ticket lists already has a type to carry it. Its acceptance criteria name that halfway state, and any test file they name either exists or is listed as new. If you hit a seam the ticket didn't decide, stop and relabel the ticket up rather than guess.
 
 ## graphify
 

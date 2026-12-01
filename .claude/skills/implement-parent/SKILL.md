@@ -44,11 +44,11 @@ Loop until the frontier is empty or the run halts.
 3. **Check the report** against the diff: `git show --stat <sha>` confirms the commit exists, and `mise run tripwires <sha>` lists the tripwire paths it touched (tripwires 1–5; the report's `decisions:` and `criteria:` lines carry tripwire 6). A `not verified` line under `criteria:` gates the ticket (`state:needs-review`), with that criterion in the gate comment.
 4. **Finish** by its outcome:
    - **Done**: follow ticket-labels.md "Finishing a ticket": set the `agent:` label and its `## Labels` line to the model and effort the implementer ran with, then close or gate by "Closing or review", checking the tripwires against `mise run tripwires <sha>` and the implementer's report. Tripwire 6 fires on the report's `decisions:` line only; its `notes:` line goes in the closing comment and gates nothing. A gate does not stop the run.
-   - **Seam**: the ticket needs a decision it doesn't make. `git stash push -u -m "implement-parent #<n>: <one-line reason>" -- <the report's changed paths>`, so another session's edits stay in the tree, swap `flow:implementation` for `flow:grilling` by ticket-labels.md, unassign, and comment with the seam and the stash name.
+   - **Seam**: the ticket needs a decision it doesn't make. `git stash push -u -m "implement-parent #<n>: <one-line reason>" -- <the report's changed paths>`, so another session's edits stay in the tree, route the seam by ticket-labels.md's "Implementation hits a seam" row (to `flow:grilling`, or onto the parent's Wayfinder map), unassign, and comment with the seam and the stash name.
    - **Failed**: tests or lint stayed red, or the implementer gave up. Stash as above, unassign, add `state:waiting`, and comment with where it stopped and the stash name.
 5. **Prune**: a seam or failure removes every child that transitively depends on it from this run; record them as skipped.
 6. **Halt** on either:
-   - **Two failures in a row** (seam or failed, back to back): something in the environment is likely wrong.
+   - **Two failures in a row** (seam or failed, back to back). Two seams point at the slicing: name in the report the rule both seams hit, and say which open siblings share it. Two failures point at the environment.
    - **Signing key gone**: the implementer reports the check failed. Leave its work uncommitted in place, unassigned, and comment on the child that the run halted there.
 
    On a halt, send a push notification (the `PushNotification` tool) naming the reason, then go straight to the report (step 5), skipping the parent gate.

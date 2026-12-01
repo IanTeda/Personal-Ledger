@@ -161,12 +161,13 @@ run = '''
 set -eu
 range="${usage_range}"
 case "$range" in *..*) ;; *) range="$range^..$range" ;; esac
-git diff --name-only "$range" -- \
+hits=$(git diff --name-only "$range" -- \
   'migrations/' '.sqlx/' \
   'crates/libs/lib-core/' 'crates/libs/lib-database/' 'crates/libs/lib-rpc/proto/' \
   'crates/bins/bin-sync-server/src/auth/' \
   'Cargo.toml' 'deny.toml' 'mise.toml' '.githooks/' '.github/workflows/' \
-  'docs/adr/' 'GLOSSARY.md'
+  'docs/adr/' 'GLOSSARY.md')
+if [ -n "$hits" ]; then echo "$hits"; else echo "no tripwire paths"; fi
 '''
 
 # Opt this checkout into the repo's git hooks (`.githooks/pre-push` runs `mise run lint`).
