@@ -142,3 +142,7 @@ The keymap amendment above left the `accounts new|edit|delete [<name>]` Commands
 Considered: one event per verb always carrying an Argument, the key sending an empty one (rejected for now: it would change behaviour, since `e` with nothing selected is silent while `accounts edit` says nothing is selected; merging the two is its own decision), and the page's Router mapping a (name, Argument) pair to an event (rejected: a second switch per module, the problem this removes).
 
 Consequences: a module verb that should take a record's name (`payees edit <name>`) switches its binding to `listed_with_argument` and adds the event that resolves the name, with no line in `navigation::command`.
+
+## Amendment (2026-12-01): the keymap is the table for both Clients
+
+[ADR-0065](0065-both-clients-palettes-run-on-lib-shell-over-the-shared-keymaps.md) extends the 2026-10-30 amendment to the TUI and ends `COMMANDS`: every Command is a `Listed` binding in a shared keymap (a binding may have no key), Arguments are declared on the binding in place of `takes_argument`, and a Client lists every shared keymap whether or not it hosts the page, a Command it cannot run now listed as Unavailable.
