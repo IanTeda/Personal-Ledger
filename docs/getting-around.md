@@ -104,11 +104,7 @@ When something finishes, such as deleting an account or opening a ledger, a smal
 
 Up to three Toasts show at once, newest at the bottom. If the same message comes up again, it shows a count such as `×2` instead of stacking a copy. A Toast waits while you have the command box, a dialog or help open, and in the desktop app while your mouse is over it. Long messages are cut short with `…`; the history shows them in full.
 
-To get rid of Toasts:
-
-- **`Ctrl+L`** clears them all (when no box or dialog is open).
-- **`:dismiss`** clears the newest, and **`:dismiss all`** clears the lot.
-- In the desktop app, click the `✕` on a Toast.
+To get rid of a Toast in the desktop app, click the `✕` on it.
 
 `Esc` deliberately leaves Toasts alone, so backing out of a dialog never loses an Error.
 

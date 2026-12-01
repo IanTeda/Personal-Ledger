@@ -26,7 +26,7 @@ Colour sits on the non-text marks only: the leading bar and the glyph, each in a
 - **Pausing:** a Toast's timer pauses on hover (Desktop) and while a modal surface is open (command palette, dialog, help overlay, TUI popup, the Toast history). No pause on window or terminal unfocus.
 - **Stacking:** at most 3 visible. Past the limit the oldest *timed* Toast is evicted early; when every visible Toast is sticky, the oldest Error is not dropped but held back out of view until a slot frees. A muted `+N more` line above the stack counts the held-back Errors.
 - **Duplicates:** a Toast with the same Kind and text as a visible one merges into it, restarting its timer and showing a muted `×N` badge.
-- **Dismissal:** the Desktop ✕ on each Toast; `:dismiss` (newest) and `:dismiss all` in both Clients; `Ctrl+L` dismisses all, in `Normal`/`NORMAL` mode only (inert while the palette, a popup or a dialog has focus), remappable as `[keybindings] dismiss_toasts`. Deliberately not `Esc`, which already pops the TUI view stack and leaves Desktop modes and overlays.
+- **Dismissal:** the Desktop ✕ on each Toast. No Command or key dismisses a Toast: `:dismiss`, `:dismiss all` and `Ctrl+L` (`[keybindings] dismiss_toasts`) are dropped (#1576). Deliberately not `Esc`, which already pops the TUI view stack and leaves Desktop modes and overlays.
 
 ## Placement and layout
 
@@ -82,7 +82,7 @@ Future rows are wired by the ticket that builds their feature, not by the Toasts
 
 ### `lib-toast`
 
-A new pure, I/O-free crate, `crates/libs/lib-toast` (package `lib_toast`), used by both bins, following the `lib-colour-theme` precedent. It owns the Toast Kinds, per-Kind lifetimes, the visible queue (max 3, eviction, the `+N more` count), pause and resume, `×N` merging on Kind + text, dismissal (newest / all), the 100-entry history and choosing what the status-line echo shows given the Preference. The rules are unit-tested once so the Clients cannot drift.
+A new pure, I/O-free crate, `crates/libs/lib-toast` (package `lib_toast`), used by both bins, following the `lib-colour-theme` precedent. It owns the Toast Kinds, per-Kind lifetimes, the visible queue (max 3, eviction, the `+N more` count), pause and resume, `×N` merging on Kind + text, dismissal, the 100-entry history and choosing what the status-line echo shows given the Preference. The rules are unit-tested once so the Clients cannot drift.
 
 - **Clock:** `advance(elapsed: Duration)`, called from the TUI's `Event::Tick` and a Desktop timer; pausing means not advancing. It is deterministic in tests.
 - **Messages:** resolved to a `String` at raise time (the Locale is set once per run). The history's time raised is a wall-clock stamp the bin passes in.
@@ -91,7 +91,7 @@ A new pure, I/O-free crate, `crates/libs/lib-toast` (package `lib_toast`), used 
 
 ### Desktop
 
-A custom Toast layer owned by `Shell`, drawn as the last absolute child in `Shell::render`, not gpui-component 0.5.1's `Notification` (which needs `gpui_component::Root` as the window root, hardcodes a 5 s timeout and top-right placement, colours glyphs from its own theme and has no hover pause or keyboard dismissal). Timers use `cx.spawn` + `Timer::after`, hover uses `on_hover`, keys go through the Shell's global keymap (`dismiss_toasts`, `toast_history`), colours read `crate::theme`.
+A custom Toast layer owned by `Shell`, drawn as the last absolute child in `Shell::render`, not gpui-component 0.5.1's `Notification` (which needs `gpui_component::Root` as the window root, hardcodes a 5 s timeout and top-right placement, colours glyphs from its own theme and has no hover pause or keyboard dismissal). Timers use `cx.spawn` + `Timer::after`, hover uses `on_hover`, keys go through the Shell's global keymap (`toast_history`), colours read `crate::theme`.
 
 ### TUI
 

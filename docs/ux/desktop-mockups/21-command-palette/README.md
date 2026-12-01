@@ -20,7 +20,7 @@
 | DESKTOP-201 | Budgets | `:budgets` |
 | DESKTOP-202 | Documents | `:documents`, with the Document types |
 | DESKTOP-203 | Inventory | `:inventory` |
-| DESKTOP-204 | Toasts | at rest, no Ledger open: `dismiss`, `toasts`, `messages` |
+| DESKTOP-204 | Toasts | at rest, no Ledger open: `toasts`, `messages` |
 | DESKTOP-206 | — | unavailable at rest, no Ledger open: the module groups muted, `:dashboard` selected, the status line reading unavailable |
 | DESKTOP-207 | Ledger | a mixed group, no Ledger open: `:close` muted and selected among available rows |
 | DESKTOP-208 | Accounts | `:accounts` with no Ledger open: every match muted |

@@ -536,10 +536,7 @@ With Toasts off, the message shows on the status line at the bottom instead, for
 
 To see what each kind of Toast looks like, in the Desktop app click **Test** beside the On / Off switch, or press `t` while the Toasts row is selected, or run `toasts test` from the command box anywhere. One Toast of each kind appears a second apart: Success, Info, Warning, then Error. At most three show at once, so the Error pushes out the Success; the Toast history keeps all four. With Toasts off, the first three show on the status line in turn and only the Error appears as a Toast.
 
-Two keys go with Toasts, both set in the Keybindings Section below:
-
-- `dismiss_toasts` (`Ctrl+L` by default) clears every Toast on screen.
-- `toast_history` has no key by default. The `toasts` command (or `messages`) opens the list of this session's Toasts; set this key if you'd like a shortcut too.
+One key goes with Toasts, set in the Keybindings Section below: `toast_history`, which has no key by default. The `toasts` command (or `messages`) opens the list of this session's Toasts; set this key if you'd like a shortcut too.
 
 See [Getting around](getting-around.md#toasts) for reading and dismissing Toasts.
 
@@ -654,7 +651,6 @@ The built-in defaults are:
 | `delete`             | `d`         |
 | `confirm`            | `y`         |
 | `cancel`             | `x`         |
-| `dismiss_toasts`     | `ctrl+l`    |
 | `toast_history`      | unbound     |
 
 While a Dialog is open, its keys are the Dialog keymap, which takes `select` and `back` from the table above and adds these:
@@ -683,7 +679,7 @@ While a Dialog is open, its keys are the Dialog keymap, which takes `select` and
 
 The Desktop's command palette reads the Dialog keymap too, though it isn't a Dialog: `select_next` and `select_previous` move the selection, `next_field` completes the selected command's name, `select` runs it and `back` closes the palette, and any other key types into it. It adds one command of its own, `history_back` (`ctrl+r`), which recalls the commands run before, newest first, and its footer shows the chords in effect.
 
-On the Desktop, the keys that work on every screen are the global keymap, which takes `back`, `help`, `open_command_popup`, `move_up`, `move_down`, `select`, `dismiss_toasts` and `toast_history` from the first table and adds these:
+On the Desktop, the keys that work on every screen are the global keymap, which takes `back`, `help`, `open_command_popup`, `move_up`, `move_down`, `select` and `toast_history` from the first table and adds these:
 
 | Command              | Default key |
 | -------------------- | ----------- |
@@ -724,7 +720,7 @@ A key written with a space is a sequence: press `g`, let go, then the letter, wi
 
 `undo` and `redo` step back and forward through what you've changed, on every screen; with nothing to undo or redo they say so on the status line. A Dialog, the palette, a text field or the Transactions filter takes the key first, so there `u` types and `ctrl+r` does that surface's own thing.
 
-`dismiss_toasts` dismisses every showing Toast, in `Normal` mode only; it is deliberately not `esc`, so a sticky Error Toast doesn't vanish on the key that backs out of a dialog. `toast_history` has no default key because the `toasts` command (alias `messages`) opens the Toast history; set it to bind one. See [Toasts design](toasts-design.md).
+`toast_history` has no default key because the `toasts` command (alias `messages`) opens the Toast history; set it to bind one. See [Toasts design](toasts-design.md).
 
 Individual bindings can be overridden by environment variable with the `PERSONAL_LEDGER_KEYBINDINGS__` prefix, e.g. `PERSONAL_LEDGER_KEYBINDINGS__BACK=ctrl+h` or `PERSONAL_LEDGER_KEYBINDINGS__SUPER_KEY=alt`.
 
@@ -745,7 +741,6 @@ new = "n"
 delete = "d"
 confirm = "y"
 cancel = "x"
-dismiss_toasts = "ctrl+l"
 ```
 
 ## Sync Server Section

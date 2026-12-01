@@ -20,7 +20,7 @@
 | TUI-078 | Tags | `:tag` |
 | TUI-079 | Transactions | `:txn` |
 | TUI-080 | Units | `:unit` |
-| TUI-081 | Toasts | at rest: `dismiss`, `toasts`, `messages` |
+| TUI-081 | Toasts | at rest: `toasts on`, `toasts`, `messages` |
 | TUI-083 | — | unavailable at rest, no Ledger open: the Ledger-only groups muted, `:dashboard` selected, the status line reading unavailable |
 | TUI-084 | Ledger | a mixed group, no Ledger open: `:close` muted and selected among available rows |
 | TUI-085 | Accounts | `:account` with no Ledger open: every match muted |
