@@ -452,31 +452,6 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
 </div>
 </div>
 
-<!-- ═════════ TUI-066 :data from anywhere ═════════ -->
-<div class="dv-opt" id="TUI-066">
-<div class="dv-olabel"><a class="dv-oid" href="#TUI-066">TUI-066</a><span><b><code>:data</code> from anywhere.</b> The command popup with <code>data</code> typed over Units, <b>data · change data folder</b> the only match. <code>enter</code> opens TUI-064's picker over whatever View is showing, with or without a Ledger open (over the empty shell too); <code>u</code> or <code>esc</code> returns to that View as it was, the Success Toast raised over it. <code>:data</code> takes no path: the picker is the one way in, as on the Desktop (DESKTOP-189).</span></div>
-<div class="dv-card" style="width:700px">
-<div class="t" style="height:470px;position:relative">
-  <div class="tbar"><span><b>Personal Ledger</b></span><span>✓ Synced 14:22</span></div>
-  <div class="tbody">
-    <div class="pane" style="opacity:.3">
-      <div class="ph"><b>Units</b><span>6 units</span></div>
-      <div class="row" style="grid-template-columns:60px 240px 1fr;padding:0"><span class="mut">code</span><span class="mut">name</span><span class="mut">kind</span></div>
-      <div class="row" style="grid-template-columns:60px 240px 1fr;padding:0"><span>AUD</span><span>Australian dollar</span><span>currency</span></div>
-      <div class="row sel" style="grid-template-columns:60px 240px 1fr;padding:0"><span>USD</span><span>US dollar</span><span>currency</span></div>
-      <div class="row" style="grid-template-columns:60px 240px 1fr;padding:0"><span>BTC</span><span>Bitcoin</span><span>crypto</span></div>
-      <div class="row" style="grid-template-columns:60px 240px 1fr;padding:0"><span>VAS</span><span>Vanguard Aus Shares</span><span>security</span></div>
-    </div>
-  </div>
-  <div class="ovl" style="position:absolute;left:8px;bottom:44px;width:320px;padding:3px 9px">
-    <div class="row sel" style="grid-template-columns:70px 1fr;margin:0 -9px;padding:0 9px"><span>data</span><span>change data folder</span></div>
-  </div>
-  <div class="cmd">:data<span class="neg">▌</span></div>
-  <div class="tk"><span><span class="k">enter</span>run</span><span><span class="k">tab</span>complete</span><span><span class="k">esc</span>cancel</span><span style="margin-left:auto">teda.pldb</span></div>
-</div>
-</div>
-</div>
-
 <!-- ═════════ TUI-059 Settings with no Ledger open ═════════ -->
 <div class="dv-opt" id="TUI-059">
 <div class="dv-olabel"><a class="dv-oid" href="#TUI-059">TUI-059</a><span><b>Settings with no Ledger open.</b> <code>g s</code> and <code>:settings</code> work with no Ledger open, landing on the index page as always (DESKTOP-119, DESKTOP-181). The <b>this ledger</b> rows are drawn dim and refused: <code>enter</code> on one, <code>[</code> / <code>]</code> or the picker onto one, or <code>:settings units</code> keeps you where you are and answers <b>No Ledger open: :open or :new first</b> on the status line, as drawn after <code>enter</code> on Units. The hint bar's right side reads <code>No Ledger open</code>, as on the cold-start screen.</span></div>

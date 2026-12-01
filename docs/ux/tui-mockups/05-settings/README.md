@@ -13,7 +13,7 @@ This package replaces the earlier "database-backed settings" draft (a generic ke
 
 The index page, the picker and the docked index draw the two groups under their headings, which replace the earlier `●` / `○` scope glyphs and legend. On the index page each heading also carries its page count and sync scope on the right (`5 pages`, `12 pages · synced with the Ledger`) and a dim line under it that explains the divide: this device *Stays on this computer, in its configuration file. Applies whichever Ledger is open, or none.*; this ledger *Saved in the Ledger and synced with it, so every device that opens it shares them.*
 
-Twenty-eight cards are drawn: the index page and the page picker, then one per page plus General after Test, General's Locale and Data folder states, `:data`, the Settings-with-no-Ledger-open frame, the Ledger editing states and the Sync Server dialog:
+Twenty-seven cards are drawn: the index page and the page picker, then one per page plus General after Test, General's Locale and Data folder states, the Settings-with-no-Ledger-open frame, the Ledger editing states and the Sync Server dialog:
 
 | ID | Local | Page or state | Desktop equivalent |
 | --- | --- | --- | --- |
@@ -25,7 +25,6 @@ Twenty-eight cards are drawn: the index page and the page picker, then one per p
 | TUI-063 | — | General, Locale and Data folder overridden | DESKTOP-186 |
 | TUI-064 | — | General, the Data folder picker | DESKTOP-187 |
 | TUI-065 | — | General, after Use | DESKTOP-188 |
-| TUI-066 | — | `:data` from another View | DESKTOP-189 |
 | TUI-059 | — | Settings with no Ledger open | DESKTOP-179 |
 | TUI-032 | 4d | Display | DESKTOP-064 (16f) |
 | TUI-034 | 4f | AI Connections | DESKTOP-072 (16v) |
@@ -194,7 +193,7 @@ data                           opens the Data folder picker, as General's [ chan
 undo | redo
 ```
 
-`:toasts test` works from any View, with or without a Ledger open: Success, Info, Warning, then Error, a second apart, each with its own test Message. `lib-toast` shows at most three, so the Error evicts the Success; the Toast History holds all four, and running it again merges each into its twin (`×2`). With Toasts Off the first three echo on the hint bar in turn and only the Error toasts (ADR-0027). `:data` works from any View, with or without a Ledger open: it opens the Data folder picker over that View, and `u` or `esc` returns to it as it was (TUI-066). It takes no path; the picker is the one way in, as on the Desktop. `<page>` completes on the 17 index labels. With no Ledger open, `:settings <this ledger page>` answers `No Ledger open: :open or :new first` and opens nothing. A page opened by name sits on the index as if it had been opened from there, so `esc` goes back to the index page with it selected. `<field>` completes on the field names of the form pages (`fy-start`, `base`, `date-style`, `glyphs` …). TUI-020 shows the command line echoing the equivalent `:set`, which is how users learn the typed form.
+`:toasts test` works from any View, with or without a Ledger open: Success, Info, Warning, then Error, a second apart, each with its own test Message. `lib-toast` shows at most three, so the Error evicts the Success; the Toast History holds all four, and running it again merges each into its twin (`×2`). With Toasts Off the first three echo on the hint bar in turn and only the Error toasts (ADR-0027). It takes no path; the picker is the one way in, as on the Desktop. `<page>` completes on the 17 index labels. With no Ledger open, `:settings <this ledger page>` answers `No Ledger open: :open or :new first` and opens nothing. A page opened by name sits on the index as if it had been opened from there, so `esc` goes back to the index page with it selected. `<field>` completes on the field names of the form pages (`fy-start`, `base`, `date-style`, `glyphs` …). TUI-020 shows the command line echoing the equivalent `:set`, which is how users learn the typed form.
 
 ---
 
@@ -245,7 +244,7 @@ settings_view
   page_state: per page — selected field/row, focused block, expanded tree nodes
   editor: None | Field { field, candidate, was }            // INSERT
   picker: None | Picker { selected }
-  folder_picker: None | FolderPicker { path, cursor, return_to }   // TUI-064; :data opens it over any View
+  folder_picker: None | FolderPicker { path, cursor, return_to }   // TUI-064
   overlay: None | BaseUnitGuard { to, typed } | EditSyncServer | SetupGitBackup
          | AddProvider | EditProvider(id) | AddAssistant | the domain forms (unit, account, …)
 ```
@@ -279,6 +278,6 @@ Never rely on colour alone. Scope is the group a page sits under, failures use `
 
 ## Files
 
-- `Ledger TUI Settings.dc.html` — turn 4: TUI-047 and TUI-048, then General (TUI-058), General after Test (TUI-061), its Locale and Data folder states (TUI-062–065) and `:data` (TUI-066), Settings with no Ledger open (TUI-059) and the other pages in index order (this device, then this ledger), at the 96-column floor. Turn 5: the Window Size cards TUI-049–057 and TUI-060. Open through `mise run mockups`.
+- `Ledger TUI Settings.dc.html` — turn 4: TUI-047 and TUI-048, then General (TUI-058), General after Test (TUI-061), its Locale and Data folder states (TUI-062–065) and Settings with no Ledger open (TUI-059) and the other pages in index order (this device, then this ledger), at the 96-column floor. Turn 5: the Window Size cards TUI-049–057 and TUI-060. Open through `mise run mockups`.
 - `support.js` — runtime for the HTML file, not part of the deliverable.
 - `CLAUDE_CODE.md` — the staged work plan for building this design in `bin-tui`.

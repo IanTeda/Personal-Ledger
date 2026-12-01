@@ -69,7 +69,7 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | TUI-063 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
 | TUI-064 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
 | TUI-065 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
-| TUI-066 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
+| TUI-066 | — | retired: `:data` from another View, the Command dropped (#1576) |
 | TUI-067 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
 | TUI-068 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
 | TUI-069 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
@@ -270,7 +270,7 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | DESKTOP-186 | — | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-187 | — | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-188 | — | `desktop-mockups/16-settings/Settings.dc.html` |
-| DESKTOP-189 | — | `desktop-mockups/16-settings/Settings.dc.html` |
+| DESKTOP-189 | — | retired: `:data` in the palette, the Command dropped (#1576) |
 | DESKTOP-190 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
 | DESKTOP-191 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
 | DESKTOP-192 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
