@@ -355,3 +355,24 @@ fn an_institutions_and_an_unbuilt_accounts_command_from_a_palette_opened_by_clic
             .is_some_and(|dialog| dialog.contains("Institution"))
     );
 }
+
+#[gpui::test]
+fn a_payees_command_and_an_unbuilt_one_from_a_palette_opened_by_click(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("p a y e e s space r e a c t i v a t e");
+
+    let palette = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(palette.selected, Some("payees reactivate"));
+    assert_eq!(
+        palette.unavailable[0],
+        Some(lib_shell::Unavailable::NotYetBuilt)
+    );
+    ui.press("escape");
+
+    ui.click("hint-command");
+    ui.press("p a y e e s space n e w enter");
+
+    assert!(ui.dialog().is_some_and(|dialog| dialog.contains("Payee")));
+}

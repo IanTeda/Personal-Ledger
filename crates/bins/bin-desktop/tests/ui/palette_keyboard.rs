@@ -1344,3 +1344,114 @@ fn with_no_ledger_the_accounts_institutions_and_units_commands_are_unavailable(
         );
     }
 }
+
+#[gpui::test]
+fn the_categories_tags_and_payees_tables_are_listed_as_the_reference_gives_them(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    let signature = |name: &str| {
+        at_rest
+            .matches
+            .iter()
+            .position(|matched| *matched == name)
+            .map(|row| (at_rest.signatures[row].clone(), at_rest.keys[row].clone()))
+            .unwrap_or_else(|| panic!("{name} is listed"))
+    };
+    for (name, signature_text, key) in [
+        ("categories", "categories", "g c"),
+        ("categories new", "categories new [name]", "n"),
+        ("categories new-child", "categories new-child [name]", "N"),
+        ("categories edit", "categories edit [category]", "e"),
+        ("categories delete", "categories delete [category]", "d"),
+        (
+            "categories merge",
+            "categories merge [category] [into]",
+            "m",
+        ),
+        (
+            "categories deactivate",
+            "categories deactivate [category]",
+            "a",
+        ),
+        (
+            "categories reactivate",
+            "categories reactivate [category]",
+            "r",
+        ),
+        ("tags", "tags", "\u{2014}"),
+        ("tags new", "tags new [name]", "n"),
+        ("tags edit", "tags edit [tag]", "e"),
+        ("tags remove", "tags remove [tag]", "x"),
+        ("tags merge", "tags merge [tag] [into]", "m"),
+        ("tags deactivate", "tags deactivate [tag]", "a"),
+        ("tags reactivate", "tags reactivate [tag]", "r"),
+        ("payees", "payees", "\u{2014}"),
+        ("payees new", "payees new [name]", "n"),
+        ("payees edit", "payees edit [payee]", "e"),
+        ("payees delete", "payees delete [payee]", "d"),
+        ("payees reactivate", "payees reactivate [payee]", "r"),
+    ] {
+        assert_eq!(
+            signature(name),
+            (signature_text.to_string(), key.to_string()),
+            "{name}"
+        );
+    }
+    for dropped in [
+        "categories archive",
+        "categories rename",
+        "categories move",
+        "categories tree",
+        "tags delete",
+        "tags off",
+        "payees rename",
+        "payees match",
+        "payees default",
+    ] {
+        assert!(!at_rest.matches.contains(&dropped), "{dropped} is listed");
+    }
+}
+
+#[gpui::test]
+fn a_renamed_tags_command_runs_and_an_unbuilt_categories_row_says_so(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    for name in [
+        "categories merge",
+        "categories deactivate",
+        "tags reactivate",
+        "payees reactivate",
+    ] {
+        assert_eq!(
+            unavailable_of(&at_rest, name),
+            Some(Some(lib_shell::Unavailable::NotYetBuilt)),
+            "{name}"
+        );
+    }
+    for name in [
+        "categories new",
+        "tags merge",
+        "tags remove",
+        "payees delete",
+    ] {
+        assert_eq!(unavailable_of(&at_rest, name), Some(None), "{name}");
+    }
+    ui.press("escape");
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "categories merge Food Travel");
+    ui.press("enter");
+    assert_eq!(ui.dialog(), Some("NotYetBuilt"));
+    assert_eq!(
+        ui.dialog_value("title").as_deref(),
+        Some("categories merge")
+    );
+    ui.press("escape");
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "tags merge");
+    ui.press("enter");
+    assert!(ui.dialog().is_some_and(|dialog| dialog.contains("Tag")));
+}

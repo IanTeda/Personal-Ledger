@@ -27,6 +27,9 @@ pub enum PayeesPageEvent {
     New,
     Edit,
     Delete,
+    /// `r`: bring back a deactivated Payee. Not built yet: the Presenter does nothing, and the
+    /// Desktop lists the Command Unavailable as not yet built.
+    Reactivate,
     /// A row's own **edit** or **delete**: selects the row, then opens its Dialog.
     EditRow(PayeeId),
     DeleteRow(PayeeId),
@@ -131,6 +134,8 @@ impl Presenter for PayeesPagePresenter {
                     self.open(PayeesDialog::DeletePayee(id), router);
                 }
             }
+            // Not built yet (#1592): the Desktop lists this Command Unavailable, not yet built.
+            PayeesPageEvent::Reactivate => {}
             PayeesPageEvent::EditRow(id) => {
                 self.select(id);
                 self.open(PayeesDialog::EditPayee(id), router);

@@ -42,6 +42,12 @@ pub enum CategoriesPageEvent {
     /// Edit and Delete act on the selected Category.
     Edit,
     Delete,
+    /// `m`: fold the selected Category into another. Not built yet: the Presenter does nothing,
+    /// and the Desktop lists the Command Unavailable as not yet built (#1583).
+    Merge,
+    /// `a` and `r`: deactivate or reactivate the selected Category. Not built yet, as Merge.
+    Deactivate,
+    Reactivate,
     /// A row's own **+ sub**, **edit** or **delete**.
     AddChildRow(CategoryId),
     EditRow(CategoryId),
@@ -166,6 +172,10 @@ impl Presenter for CategoriesPagePresenter {
             CategoriesPageEvent::Expand => self.expand(),
             CategoriesPageEvent::Collapse => self.collapse(),
             CategoriesPageEvent::DialogClosed(_) => self.open_dialog = None,
+            // Not built yet (#1592): the Desktop lists these Commands Unavailable, not yet built.
+            CategoriesPageEvent::Merge
+            | CategoriesPageEvent::Deactivate
+            | CategoriesPageEvent::Reactivate => {}
         }
     }
 

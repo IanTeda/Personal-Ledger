@@ -120,12 +120,23 @@ categories-refusal-budget-not-a-leaf = Only an expense category with no subcateg
 categories-refusal-budget-read-only = The budget is read-only, so its monthly amount can't change.
 categories-refusal-budget-unavailable = The monthly budget couldn't be saved.
 
-## The command palette's descriptions of the Commands the keymap lists, in lower case as the palette shows them.
+## The command palette's descriptions of the Commands the keymap lists, as `docs/commands.md` gives
+## them. They never name the Arguments, which the palette draws after the name.
 
-categories-command-new = add a Category
-categories-command-edit = edit the selected Category
-categories-command-delete = delete the selected Category
+categories-command-new = add a top-level Category
+categories-command-edit = edit a Category: its name, parent, type and monthly budget
+categories-command-delete = delete a Category, moving its Splits to Uncategorised
 categories-command-new-child = add a Category under the selected one
+categories-command-merge = fold a Category into another, moving its Transactions
+categories-command-deactivate = hide a Category from new Transactions, keeping its history
+categories-command-reactivate = bring back a deactivated Category
+
+## The palette status line's example of each Argument before one is typed: a new Category's name,
+## a Category named by its name and the Category it is merged into.
+
+categories-argument-name-preview = Groceries
+categories-argument-category-preview = Groceries
+categories-argument-into-preview = Food
 
 ## What History calls each Categories change, for Undo, Redo and the header's list (#1249).
 categories-changed-added = Add category { $category }

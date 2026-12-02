@@ -724,3 +724,18 @@ fn a_paste_fills_the_name_and_the_rule_input_and_never_submits(app: &mut TestApp
     assert_eq!(ui.dialog(), Some("AddPayee"));
     assert!(ui.is_drawn("add-payee-rule-input-text"));
 }
+
+#[gpui::test]
+fn the_keys_for_what_is_not_built_open_the_not_yet_built_dialog_titled_with_the_command(
+    app: &mut TestAppContext,
+) {
+    let (key, title) = ("r", "payees reactivate");
+    let mut ui = in_payees(app);
+
+    ui.press(key);
+
+    assert_eq!(ui.dialog(), Some("NotYetBuilt"), "{key}");
+    assert_eq!(ui.dialog_value("title").as_deref(), Some(title), "{key}");
+    ui.press("escape");
+    assert_eq!(ui.dialog(), None, "{key}");
+}

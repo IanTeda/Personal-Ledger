@@ -4,8 +4,8 @@
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
-    MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
+    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, REACTIVATE, SELECT,
 };
 
 use crate::msg;
@@ -40,28 +40,60 @@ pub const PAYEES_PAGE_BINDINGS: &[Binding<PayeesPageEvent>] = &[
     ),
     Binding::hidden(PAGE_UP, "pageup", PayeesPageEvent::Move(Step::HalfPageUp)),
     Binding::hidden(SELECT, "enter", PayeesPageEvent::OpenTransactions),
-    Binding::listed(
+    Binding::listed_with_argument(
         NEW,
         "n",
         PayeesPageEvent::New,
+        |_, _| PayeesPageEvent::New,
         "payees new",
         msg::payees_command_new,
+        NAME,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         EDIT,
         "e",
         PayeesPageEvent::Edit,
+        |_, _| PayeesPageEvent::Edit,
         "payees edit",
         msg::payees_command_edit,
+        PAYEE,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         DELETE,
         "d",
         PayeesPageEvent::Delete,
+        |_, _| PayeesPageEvent::Delete,
         "payees delete",
         msg::payees_command_delete,
+        PAYEE,
+    ),
+    Binding::listed_with_argument(
+        REACTIVATE,
+        "r",
+        PayeesPageEvent::Reactivate,
+        |_, _| PayeesPageEvent::Reactivate,
+        "payees reactivate",
+        msg::payees_command_reactivate,
+        PAYEE,
     ),
 ];
+
+/// `payees new`'s: the new Payee's name. The palette can't hand it to the Add Dialog yet, so a
+/// name typed runs as if left out until `Arguments that name a record` (#1598).
+const NAME: &[Argument] = &[Argument {
+    placeholder: "name",
+    optional: true,
+    preview: msg::payees_argument_name_preview,
+    values: &[],
+}];
+
+/// The Payee the other actions take, by name, run as if left out for now.
+const PAYEE: &[Argument] = &[Argument {
+    placeholder: "payee",
+    optional: true,
+    preview: msg::payees_argument_payee_preview,
+    values: &[],
+}];
 
 /// The Payees page's keymap under `config`'s overrides.
 pub fn payees_page_keymap(config: &KeyBindingConfig) -> Keymap<PayeesPageEvent> {
@@ -87,8 +119,8 @@ mod tests {
         assert_eq!(keymap.event("end"), Some(PayeesPageEvent::Move(Step::Last)));
         assert_eq!(
             keymap.event("r"),
-            None,
-            "reactivating is the Delete Dialog's"
+            Some(PayeesPageEvent::Reactivate),
+            "r reactivates a deactivated Payee"
         );
     }
 
@@ -102,5 +134,41 @@ mod tests {
         // `payees.new` names no Payees command: they all keep their flat names.
         let namespaced = payees_page_keymap(&KeyBindingConfig::overriding("payees.new", "x"));
         assert_eq!(namespaced.event("n"), Some(PayeesPageEvent::New));
+    }
+
+    #[test]
+    fn the_listed_commands_are_the_references() {
+        let keymap = payees_page_keymap(&KeyBindingConfig::default());
+        let listed: Vec<_> = keymap
+            .bindings()
+            .filter_map(|bound| match bound.palette {
+                lib_viper::keymap::Palette::Listed {
+                    name, arguments, ..
+                } => Some((
+                    name,
+                    bound.chord,
+                    arguments.iter().map(|a| a.placeholder).collect::<Vec<_>>(),
+                )),
+                lib_viper::keymap::Palette::Hidden => None,
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("payees new", "n", vec!["name"]),
+                ("payees edit", "e", vec!["payee"]),
+                ("payees delete", "d", vec!["payee"]),
+                ("payees reactivate", "r", vec!["payee"]),
+            ]
+        );
+        assert_eq!(
+            keymap.event("enter"),
+            Some(PayeesPageEvent::OpenTransactions)
+        );
+        assert_eq!(
+            keymap.palette_event(DELETE, "Cafe"),
+            Some(PayeesPageEvent::Delete),
+            "a record Argument runs as if left out"
+        );
     }
 }

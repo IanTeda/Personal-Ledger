@@ -99,7 +99,8 @@ impl CommandEffect {
     /// Whether the Desktop has no run for the effect: a jump to a screen it hasn't drawn, a
     /// Settings page it hasn't built, and the Commands whose events the Presenters leave to do
     /// nothing (Sync server's edit, Backups' Git backup, Accounts' deactivate and reactivate, its
-    /// inactive toggle, filter and Balance Check).
+    /// inactive toggle, filter and Balance Check, Categories' merge, deactivate and reactivate, Tags'
+    /// deactivate and reactivate, Payees' reactivate).
     fn not_yet_built(&self) -> bool {
         match self {
             Self::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
@@ -123,6 +124,23 @@ impl CommandEffect {
                 lib_accounts::keymap::BALANCE_CHECK,
             ]
             .contains(command),
+            Self::Module {
+                page: ActiveView::Settings(SettingsPage::Categories),
+                command,
+            } => [
+                lib_categories::keymap::MERGE,
+                lib_viper::keymap::DEACTIVATE,
+                lib_viper::keymap::REACTIVATE,
+            ]
+            .contains(command),
+            Self::Module {
+                page: ActiveView::Settings(SettingsPage::Tags),
+                command,
+            } => [lib_viper::keymap::DEACTIVATE, lib_viper::keymap::REACTIVATE].contains(command),
+            Self::Module {
+                page: ActiveView::Settings(SettingsPage::Payees),
+                command,
+            } => *command == lib_viper::keymap::REACTIVATE,
             _ => false,
         }
     }
@@ -1219,6 +1237,12 @@ mod tests {
             "backups edit-git",
             "accounts deactivate",
             "accounts reactivate",
+            "categories merge",
+            "categories deactivate",
+            "categories reactivate",
+            "tags deactivate",
+            "tags reactivate",
+            "payees reactivate",
         ] {
             let row = entries
                 .iter()
@@ -1232,12 +1256,142 @@ mod tests {
             "backups export",
             "accounts new",
             "units test",
+            "categories new-child",
+            "tags merge",
+            "tags remove",
+            "payees delete",
         ] {
             let row = entries
                 .iter()
                 .find(|entry| entry.name == name)
                 .unwrap_or_else(|| panic!("{name} is listed"));
             assert_eq!(row.unavailable, None, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_categories_tags_and_payees_tables_are_listed_as_the_reference_gives_them() {
+        crate::locale::init_for_tests();
+        let entries = defaults();
+        for (name, key, description, arguments) in [
+            (
+                "categories new",
+                "n",
+                "add a top-level Category",
+                vec!["name"],
+            ),
+            (
+                "categories new-child",
+                "N",
+                "add a Category under the selected one",
+                vec!["name"],
+            ),
+            (
+                "categories edit",
+                "e",
+                "edit a Category: its name, parent, type and monthly budget",
+                vec!["category"],
+            ),
+            (
+                "categories delete",
+                "d",
+                "delete a Category, moving its Splits to Uncategorised",
+                vec!["category"],
+            ),
+            (
+                "categories merge",
+                "m",
+                "fold a Category into another, moving its Transactions",
+                vec!["category", "into"],
+            ),
+            (
+                "categories deactivate",
+                "a",
+                "hide a Category from new Transactions, keeping its history",
+                vec!["category"],
+            ),
+            (
+                "categories reactivate",
+                "r",
+                "bring back a deactivated Category",
+                vec!["category"],
+            ),
+            ("tags new", "n", "add a Tag", vec!["name"]),
+            (
+                "tags edit",
+                "e",
+                "edit a Tag's name and colour",
+                vec!["tag"],
+            ),
+            (
+                "tags remove",
+                "x",
+                "remove a Tag, untagging its Transactions",
+                vec!["tag"],
+            ),
+            (
+                "tags merge",
+                "m",
+                "fold a Tag into another, retagging its Transactions",
+                vec!["tag", "into"],
+            ),
+            (
+                "tags deactivate",
+                "a",
+                "hide a Tag from new Transactions, keeping its history",
+                vec!["tag"],
+            ),
+            (
+                "tags reactivate",
+                "r",
+                "bring back a deactivated Tag",
+                vec!["tag"],
+            ),
+            ("payees new", "n", "add a Payee", vec!["name"]),
+            (
+                "payees edit",
+                "e",
+                "edit a Payee: its name, default Category and match rules",
+                vec!["payee"],
+            ),
+            (
+                "payees delete",
+                "d",
+                "delete a Payee, or deactivate one that's in use",
+                vec!["payee"],
+            ),
+            (
+                "payees reactivate",
+                "r",
+                "bring back a deactivated Payee",
+                vec!["payee"],
+            ),
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.key.as_deref(), Some(key), "{name}");
+            assert_eq!((row.description)(), description, "{name}");
+            assert_eq!(
+                row.arguments
+                    .iter()
+                    .map(|argument| argument.placeholder)
+                    .collect::<Vec<_>>(),
+                arguments,
+                "{name}"
+            );
+        }
+        for dropped in [
+            "categories rename",
+            "categories move",
+            "payees match",
+            "tags delete",
+        ] {
+            assert!(
+                entries.iter().all(|entry| entry.name != dropped),
+                "{dropped}"
+            );
         }
     }
 }

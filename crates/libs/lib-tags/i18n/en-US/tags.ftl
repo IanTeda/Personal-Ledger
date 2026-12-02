@@ -80,12 +80,22 @@ tags-edit-callout = { $count ->
 
 tags-refusal-gone = This tag has since been removed.
 
-## The command palette's descriptions of the Commands the keymap lists, in lower case as the palette shows them.
+## The command palette's descriptions of the Commands the keymap lists, as `docs/commands.md` gives
+## them. They never name the Arguments, which the palette draws after the name.
 
 tags-command-new = add a Tag
-tags-command-edit = edit the selected Tag
-tags-command-remove = remove the selected Tag
-tags-command-merge = fold one Tag into another, retagging its Transactions
+tags-command-edit = edit a Tag's name and colour
+tags-command-remove = remove a Tag, untagging its Transactions
+tags-command-merge = fold a Tag into another, retagging its Transactions
+tags-command-deactivate = hide a Tag from new Transactions, keeping its history
+tags-command-reactivate = bring back a deactivated Tag
+
+## The palette status line's example of each Argument before one is typed: a new Tag's name, a Tag
+## named by its name and the Tag it is merged into.
+
+tags-argument-name-preview = Holiday
+tags-argument-tag-preview = Holiday
+tags-argument-into-preview = Travel
 
 ## What History calls each Tags change, for Undo, Redo and the header's list (#1249).
 tags-changed-added = Add tag { $tag }

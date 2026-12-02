@@ -379,3 +379,19 @@ fn a_pasted_name_fills_the_add_form_and_a_pasted_name_turns_remove_on(app: &mut 
     ui.press("enter");
     assert_eq!(ui.dialog(), None);
 }
+
+#[gpui::test]
+fn the_keys_for_what_is_not_built_open_the_not_yet_built_dialog_titled_with_the_command(
+    app: &mut TestAppContext,
+) {
+    for (key, title) in [("a", "tags deactivate"), ("r", "tags reactivate")] {
+        let mut ui = in_tags(app);
+
+        ui.press(key);
+
+        assert_eq!(ui.dialog(), Some("NotYetBuilt"), "{key}");
+        assert_eq!(ui.dialog_value("title").as_deref(), Some(title), "{key}");
+        ui.press("escape");
+        assert_eq!(ui.dialog(), None, "{key}");
+    }
+}

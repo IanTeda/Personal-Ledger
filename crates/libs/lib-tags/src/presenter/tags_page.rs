@@ -35,6 +35,10 @@ pub enum TagsPageEvent {
     Edit,
     Remove,
     Merge,
+    /// `a` and `r`: deactivate or reactivate the selected Tag. Not built yet: the Presenter does
+    /// nothing, and the Desktop lists the Commands Unavailable as not yet built.
+    Deactivate,
+    Reactivate,
     /// A row's own **edit**, **remove** or **merge**: selects the row, then opens its Dialog.
     EditRow(TagId),
     RemoveRow(TagId),
@@ -142,6 +146,8 @@ impl Presenter for TagsPagePresenter {
                     self.open_merge(Some(id), router);
                 }
             }
+            // Not built yet (#1592): the Desktop lists these Commands Unavailable, not yet built.
+            TagsPageEvent::Deactivate | TagsPageEvent::Reactivate => {}
             TagsPageEvent::EditRow(id) => {
                 self.select(id);
                 self.open(TagsDialog::EditTag(id), router);

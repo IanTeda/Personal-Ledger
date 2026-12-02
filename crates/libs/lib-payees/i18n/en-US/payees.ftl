@@ -120,11 +120,19 @@ payees-reactivate-warning = This payee is inactive and used by <strong>{ $splits
 payees-reactivate-callout = Reactivating counts it again and its match rules match on import again.
 payees-delete-confirm-label = Type { $name } to confirm
 
-## The command palette's descriptions of the Commands the keymap lists, in lower case as the palette shows them.
+## The command palette's descriptions of the Commands the keymap lists, as `docs/commands.md` gives
+## them. They never name the Arguments, which the palette draws after the name.
 
 payees-command-new = add a Payee
-payees-command-edit = edit the selected Payee
-payees-command-delete = delete the selected Payee
+payees-command-edit = edit a Payee: its name, default Category and match rules
+payees-command-delete = delete a Payee, or deactivate one that's in use
+payees-command-reactivate = bring back a deactivated Payee
+
+## The palette status line's example of each Argument before one is typed: a new Payee's name and a
+## Payee named by its name.
+
+payees-argument-name-preview = Corner Cafe
+payees-argument-payee-preview = Corner Cafe
 
 ## What History calls each Payees change, for Undo, Redo and the header's list (#1249).
 payees-changed-added = Add payee { $payee }

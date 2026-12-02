@@ -36,7 +36,7 @@ You can only delete a payee that no transaction and no bill uses. Deleting it re
 
 When recording a transaction, type the payee name and Personal Ledger creates it if it's new. To find transactions by payee, press `/` to search (the list narrows as you type) or press `f` to filter by payee. A chip at the top shows the filter is active; click its `✕` to clear it. The totals update to show spending with that payee over your current date range. To rename a payee, go to the Payees screen and edit it. Your transactions all show the new name, and the old name is kept as an alias.
 
-In the desktop app, open the Payees page in Settings (press `g` `s` and pick Payees, or run `:payees`). Clicking a payee's name on a document also opens the page with that payee selected. On the page:
+In the desktop app, open the Payees page in Settings (press `g` `s` and pick Payees, or run `:payees settings`). Clicking a payee's name on a document also opens the page with that payee selected. On the page:
 
 - Move up and down the list with `j` and `k` or the arrow keys, jump to the top or bottom with `g` `g` and `G` (or `Home` and `End`), and move half a page with `ctrl+d` and `ctrl+u` (or `Page Down` and `Page Up`). Clicking a row selects it.
 - Press `Enter` to see the selected payee's transactions, listed from the first row.
@@ -84,7 +84,7 @@ The import screen, opened with `:transactions import`, shows one statement line 
 
 | Go to | Terminal app | Desktop app |
 | --- | --- | --- |
-| Payees | `g` `p` | Settings › Payees (`:payees`) |
+| Payees | `g` `p` | Settings › Payees (`:payees settings`) |
 
 For the full set of keys, see [Getting around](getting-around.md).
 

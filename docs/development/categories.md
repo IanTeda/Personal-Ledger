@@ -60,7 +60,7 @@ The Desktop reads and writes Categories through `lib-database`; the TUI renders 
 
 The Desktop's sample and the TUI's fixture are independent and do not share a model. Desktop differs from TUI in depth (3 vs. unlimited), structure (flat keys vs. semantic roots), and data (12 fixed vs. dynamic fixture).
 
-> **Desktop navigation:** `Categories` is no longer a rail noun and has no `g` binding. The page is the Categories module's `categories/view/page.rs`, mounted by the paged Settings surface (`SettingsPage::Categories`); its Dialogs are Entities on the Dialog host (`categories/view/dialog.rs`). It is reached from the Settings index, `:settings categories` or the `:categories` alias, and a persisted `Noun` that no longer exists loads as its Settings page.
+> **Desktop navigation:** `Categories` is no longer a rail noun and has no `g` binding. The page is the Categories module's `categories/view/page.rs`, mounted by the paged Settings surface (`SettingsPage::Categories`); its Dialogs are Entities on the Dialog host (`categories/view/dialog.rs`). It is reached from the Settings index, `:settings categories` or its Command alias `:categories settings`; the bare `:categories` is a screen not yet built (#1592). Its listed Commands are the keymap's, each taking one optional record Argument that runs as if left out until #1598, and `categories merge` (#1583), `deactivate` and `reactivate` (`m`, `a`, `r`) are not built yet, and a persisted `Noun` that no longer exists loads as its Settings page.
 
 ## Traceability
 

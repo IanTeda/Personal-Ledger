@@ -5,8 +5,9 @@
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Binding, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
-    MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, Binding, DEACTIVATE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP,
+    HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, REACTIVATE,
+    SELECT,
 };
 
 use crate::msg;
@@ -46,34 +47,93 @@ pub const TAGS_PAGE_BINDINGS: &[Binding<TagsPageEvent>] = &[
     ),
     Binding::hidden(PAGE_UP, "pageup", TagsPageEvent::Move(Step::HalfPageUp)),
     Binding::hidden(SELECT, "enter", TagsPageEvent::OpenTransactions),
-    Binding::listed(
+    Binding::listed_with_argument(
         NEW,
         "n",
         TagsPageEvent::New,
+        |_, _| TagsPageEvent::New,
         "tags new",
         msg::tags_command_new,
+        NAME,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         EDIT,
         "e",
         TagsPageEvent::Edit,
+        |_, _| TagsPageEvent::Edit,
         "tags edit",
         msg::tags_command_edit,
+        TAG,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         REMOVE,
         "x",
         TagsPageEvent::Remove,
+        |_, _| TagsPageEvent::Remove,
         "tags remove",
         msg::tags_command_remove,
+        TAG,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         MERGE,
         "m",
         TagsPageEvent::Merge,
+        |_, _| TagsPageEvent::Merge,
         "tags merge",
         msg::tags_command_merge,
+        MERGE_ARGUMENTS,
     ),
+    Binding::listed_with_argument(
+        DEACTIVATE,
+        "a",
+        TagsPageEvent::Deactivate,
+        |_, _| TagsPageEvent::Deactivate,
+        "tags deactivate",
+        msg::tags_command_deactivate,
+        TAG,
+    ),
+    Binding::listed_with_argument(
+        REACTIVATE,
+        "r",
+        TagsPageEvent::Reactivate,
+        |_, _| TagsPageEvent::Reactivate,
+        "tags reactivate",
+        msg::tags_command_reactivate,
+        TAG,
+    ),
+];
+
+/// `tags new`'s: the new Tag's name. The palette can't hand it to the Add Dialog yet, so a
+/// name typed runs as if left out until `Arguments that name a record` (#1598).
+const NAME: &[Argument] = &[Argument {
+    placeholder: "name",
+    optional: true,
+    preview: msg::tags_argument_name_preview,
+    values: &[],
+}];
+
+/// The Tag the other actions take, by name, run as if left out for now.
+const TAG: &[Argument] = &[Argument {
+    placeholder: "tag",
+    optional: true,
+    preview: msg::tags_argument_tag_preview,
+    values: &[],
+}];
+
+/// `tags merge`'s: the Tag merged away, then the one kept. Both run as if left out for now.
+const MERGE_ARGUMENTS: &[Argument] = &[
+    Argument {
+        placeholder: "tag",
+        optional: true,
+        preview: msg::tags_argument_tag_preview,
+        values: &[],
+    },
+    Argument {
+        placeholder: "into",
+        optional: true,
+        preview: msg::tags_argument_into_preview,
+        values: &[],
+    },
 ];
 
 /// The Tags page's keymap under `config`'s overrides.
@@ -107,5 +167,40 @@ mod tests {
         let flat = tags_page_keymap(&KeyBindingConfig::overriding("new", "a"));
         assert_eq!(flat.event("a"), Some(TagsPageEvent::New));
         assert_eq!(flat.chord(NEW), Some("a"));
+    }
+
+    #[test]
+    fn the_listed_commands_are_the_references() {
+        let keymap = tags_page_keymap(&KeyBindingConfig::default());
+        let listed: Vec<_> = keymap
+            .bindings()
+            .filter_map(|bound| match bound.palette {
+                lib_viper::keymap::Palette::Listed {
+                    name, arguments, ..
+                } => Some((
+                    name,
+                    bound.chord,
+                    arguments.iter().map(|a| a.placeholder).collect::<Vec<_>>(),
+                )),
+                lib_viper::keymap::Palette::Hidden => None,
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("tags new", "n", vec!["name"]),
+                ("tags edit", "e", vec!["tag"]),
+                ("tags remove", "x", vec!["tag"]),
+                ("tags merge", "m", vec!["tag", "into"]),
+                ("tags deactivate", "a", vec!["tag"]),
+                ("tags reactivate", "r", vec!["tag"]),
+            ]
+        );
+        assert_eq!(keymap.event("enter"), Some(TagsPageEvent::OpenTransactions));
+        assert_eq!(
+            keymap.palette_event(MERGE, "Work Travel"),
+            Some(TagsPageEvent::Merge),
+            "a record Argument runs as if left out"
+        );
     }
 }
