@@ -12,6 +12,7 @@ use lib_viper::view::{SecretView, TextFieldView};
 
 use super::Root;
 use crate::input::{self, KeyRoute, Offered};
+use crate::navigation::active_view::ActiveView;
 use crate::navigation::chord::{chord, dialog_chord};
 use crate::navigation::command::CommandEffect;
 use crate::shell::view::dialog_entity::DialogHandle;
@@ -115,14 +116,19 @@ impl Root {
     /// The title of the "not yet built" Dialog `chord` opens on the active page, `None` while the
     /// page's binding for it runs a Command the Desktop has built (or it has none): asked of the
     /// same `CommandEffect::unavailable` as the palette's entries. The Dialog is titled with the
-    /// Command's palette name, or the key itself for a binding the palette doesn't list.
+    /// Command's palette name, or the key itself for a binding the palette doesn't list. It reads
+    /// only the active page's keys, since it runs on every module key; on Settings that is the open
+    /// page's, as the Settings View's own keys hold every page's.
     fn module_key_not_yet_built(&self, chord: &str, cx: &App) -> Option<String> {
         let view = self.active_view(cx);
-        let binding = self
-            .hosted_page_keys(cx)
+        let settings = self.settings.read(cx);
+        let page: &dyn PageHandle = match view {
+            ActiveView::Settings(section) => settings.pages().get(section)?,
+            _ => self.active_page(cx)?,
+        };
+        let binding = page
+            .keys(cx)
             .into_iter()
-            .filter(|(page, _)| *page == view)
-            .flat_map(|(_, keys)| keys)
             .find(|binding| binding.chord == chord)?;
         let effect = CommandEffect::Module {
             page: view,

@@ -34,6 +34,7 @@ impl PresenterPage<NoLedgerCommand> for Root {
                     name: event.name(),
                     effect: CommandEffect::Shell(command).palette_effect(),
                     arguments: Vec::new(),
+                    unavailable: None,
                 },
                 router,
             );

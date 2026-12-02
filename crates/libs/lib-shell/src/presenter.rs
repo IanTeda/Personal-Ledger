@@ -348,7 +348,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         run: PaletteRun<PaletteEffect<P, E>>,
         router: &mut R,
     ) {
-        if self.palette.unavailable(run.name) == Some(Unavailable::NotYetBuilt) {
+        if run.unavailable == Some(Unavailable::NotYetBuilt) {
             self.navigate(NavInput::ExitMode);
             match placeholder(&run.effect) {
                 Some(noun) => self.jump(noun, false, router),
@@ -390,6 +390,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
                     name: run.name,
                     effect,
                     arguments: run.arguments,
+                    unavailable: run.unavailable,
                 });
             }
         }
@@ -2091,6 +2092,7 @@ mod tests {
                     name: "run",
                     effect: "units set-base",
                     arguments: Vec::new(),
+                    unavailable: None,
                 }),
             ]
         );
@@ -2189,6 +2191,52 @@ mod tests {
         assert_eq!(shell.nav().noun(), Noun::Bills, "over the View you're on");
         assert!(shell.dialog_open());
         assert_eq!(shell.nav().mode(), InputMode::Dialog);
+    }
+
+    #[test]
+    fn enter_on_a_built_command_sharing_its_name_with_one_not_yet_built_runs_it() {
+        let mut shell = shell();
+        let entry = |unavailable, effect| PaletteEntry {
+            name: "edit",
+            description: String::new,
+            group: crate::CommandGroup::Navigation,
+            key: None,
+            arguments: &[],
+            aliases: &[],
+            unavailable,
+            effect,
+        };
+        shell.set_palette_entries(vec![
+            entry(
+                Some(Unavailable::NotYetBuilt),
+                PaletteEffect::Client {
+                    destination: Some(Destination::Settings(())),
+                    effect: "sync-server edit",
+                },
+            ),
+            entry(
+                None,
+                PaletteEffect::Client {
+                    destination: Some(Destination::Noun(Noun::Bills)),
+                    effect: "bills edit",
+                },
+            ),
+        ]);
+        let mut router = RecordingRouter::default();
+        shell.command(ShellCommand::Command, &mut router);
+        assert!(shell.palette_key("down", &mut router));
+
+        run_on(&mut shell, &mut router);
+
+        assert!(
+            router.routed.iter().any(
+                |routed| matches!(routed, Routed::RanEffect(run) if run.effect == "bills edit")
+            ),
+            "the second `edit` runs: {:?}",
+            router.routed
+        );
+        assert!(!shell.dialog_open(), "no not yet built Dialog");
+        assert_eq!(shell.nav().noun(), Noun::Bills);
     }
 
     #[test]

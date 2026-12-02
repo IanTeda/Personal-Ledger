@@ -514,6 +514,10 @@ pub struct PaletteRun<E> {
     /// Argument naming one, else the text typed. Empty when none was typed, or for a Command
     /// taking none.
     pub arguments: Vec<ArgumentValue>,
+    /// Why the chosen entry can't run now, as the Client listed it: read off the entry chosen, not
+    /// its name, which can repeat across pages. Only [`Unavailable::NotYetBuilt`] reaches a run;
+    /// select on one needing a Ledger with none open does nothing.
+    pub unavailable: Option<Unavailable>,
 }
 
 /// What a key did to the palette.
@@ -635,15 +639,6 @@ impl<E: Clone> PalettePresenter<E> {
     /// The Commands run, as typed, newest first.
     pub fn history(&self) -> &[String] {
         &self.history
-    }
-
-    /// Why the Command listed as `name` can't run now, as the Client said when it listed it;
-    /// `None` while it can, or for a name not listed.
-    pub(crate) fn unavailable(&self, name: &str) -> Option<Unavailable> {
-        self.entries
-            .iter()
-            .find(|entry| entry.name == name)
-            .and_then(|entry| entry.unavailable)
     }
 
     /// The name of the Command listed with `effect` that the Client hasn't built, `None` when
@@ -1110,13 +1105,18 @@ impl<E: Clone> PalettePresenter<E> {
                 let Some(arguments) = self.argument_values(entry) else {
                     return PaletteOutcome::Ignored;
                 };
-                Some((entry.name, entry.effect.clone(), arguments))
+                Some((
+                    entry.name,
+                    entry.effect.clone(),
+                    arguments,
+                    entry.unavailable,
+                ))
             }
             None => None,
         };
         let argument = self.argument();
         self.close();
-        let Some((name, effect, arguments)) = chosen else {
+        let Some((name, effect, arguments, unavailable)) = chosen else {
             return PaletteOutcome::Closed;
         };
         let typed = if argument.is_empty() {
@@ -1130,6 +1130,7 @@ impl<E: Clone> PalettePresenter<E> {
             name,
             effect,
             arguments,
+            unavailable,
         })
     }
 }
@@ -1710,6 +1711,7 @@ mod tests {
                 name: "budgets",
                 effect: "budgets",
                 arguments: Vec::new(),
+                unavailable: None,
             })
         );
     }
@@ -1830,6 +1832,7 @@ mod tests {
                 name: "accounts delete",
                 effect: "accounts delete",
                 arguments: vec![ArgumentValue::Text("Home Loan".to_string())],
+                unavailable: None,
             })
         );
     }
@@ -1850,6 +1853,7 @@ mod tests {
                 name: "budgets",
                 effect: "budgets",
                 arguments: Vec::new(),
+                unavailable: None,
             })
         );
         assert!(!shell.palette_open());
@@ -2359,6 +2363,7 @@ mod tests {
                 name: "settings tags",
                 effect: "settings tags",
                 arguments: Vec::new(),
+                unavailable: None,
             })
         );
 
@@ -2390,6 +2395,7 @@ mod tests {
                 name: "accounts delete",
                 effect: "accounts delete",
                 arguments: vec![ArgumentValue::Text("Home Loan".to_string())],
+                unavailable: None,
             })
         );
     }
@@ -2444,6 +2450,7 @@ mod tests {
                     effect: "cash",
                 },
                 arguments: Vec::new(),
+                unavailable: Some(Unavailable::NotYetBuilt),
             })
         );
         assert!(!presenter.is_open());
@@ -2659,6 +2666,7 @@ mod tests {
             name,
             effect: name,
             arguments,
+            unavailable: None,
         })
     }
 
