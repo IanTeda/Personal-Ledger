@@ -558,9 +558,47 @@ impl Default for Session {
     }
 }
 
+/// What [`PalettePresenter::set_entries`] works out once per entry, so a keystroke and a render
+/// don't redo it: the description resolved in the Locale in effect then, the group's header, and
+/// the lowercased texts the matching compares against.
+#[derive(Debug, Clone)]
+struct Indexed {
+    description: String,
+    description_lower: String,
+    group_header: String,
+    group_header_lower: String,
+    name: String,
+    aliases: Vec<String>,
+}
+
+impl Indexed {
+    fn of<E>(entry: &PaletteEntry<E>) -> Self {
+        let description = (entry.description)();
+        let group_header = entry.group.header();
+        Self {
+            description_lower: description.to_lowercase(),
+            description,
+            group_header_lower: group_header.to_lowercase(),
+            group_header,
+            name: entry.name.to_lowercase(),
+            aliases: entry
+                .aliases
+                .iter()
+                .map(|alias| alias.to_lowercase())
+                .collect(),
+        }
+    }
+}
+
+/// A listed entry that matches the input, with its [`Indexed`] texts; the two are in step, the
+/// `i`th [`Indexed`] being the `i`th entry's.
+type Matched<'a, E> = (&'a PaletteEntry<E>, &'a Indexed);
+
 /// The palette's Presenter.
 pub struct PalettePresenter<E> {
     entries: Vec<PaletteEntry<E>>,
+    /// One per entry, in step with `entries`, rebuilt by [`Self::set_entries`].
+    indexed: Vec<Indexed>,
     /// The Commands run, as typed, newest first, each once.
     history: Vec<String>,
     session: Option<Session>,
@@ -575,6 +613,7 @@ impl<E> Default for PalettePresenter<E> {
     fn default() -> Self {
         Self {
             entries: Vec::new(),
+            indexed: Vec::new(),
             history: Vec::new(),
             session: None,
             capacity: None,
@@ -598,8 +637,10 @@ impl<E: fmt::Debug> fmt::Debug for PalettePresenter<E> {
 }
 
 impl<E: Clone> PalettePresenter<E> {
-    /// Lists `entries` from now on, as `[keybindings]` binds them.
+    /// Lists `entries` from now on, as `[keybindings]` binds them. Each entry's description and
+    /// group are resolved here, once, so a Locale change shows at the next call.
     pub fn set_entries(&mut self, entries: Vec<PaletteEntry<E>>) {
+        self.indexed = entries.iter().map(Indexed::of).collect();
         self.entries = entries;
         if let Some(session) = self.session.as_mut() {
             session.selected = 0;
@@ -734,7 +775,7 @@ impl<E: Clone> PalettePresenter<E> {
 
         let argument = matches
             .get(selected)
-            .and_then(|entry| self.resolved_argument(entry, input));
+            .and_then(|(entry, _)| self.resolved_argument(entry, input));
         let chord = |command| dialog_keymap.hint_chord(command).to_string();
         Some(PaletteViewModel {
             argument,
@@ -760,19 +801,17 @@ impl<E: Clone> PalettePresenter<E> {
     /// `matches` as rows, each group headed at rest, with the `selected` match's row.
     fn rows(
         &self,
-        matches: &[&PaletteEntry<E>],
+        matches: &[Matched<'_, E>],
         selected: usize,
         input: &str,
     ) -> (Vec<PaletteRow>, Option<usize>) {
         let query = self.split(input).0.to_lowercase();
-        let at_rest = input.is_empty();
         let mut rows = Vec::with_capacity(matches.len() * 2);
         let mut selected_row = None;
-        let mut last_group: Option<CommandGroup> = None;
-        for (index, entry) in matches.iter().enumerate() {
-            if at_rest && last_group != Some(entry.group) {
-                rows.push(PaletteRow::Header(entry.group.header()));
-                last_group = Some(entry.group);
+        walk_rows(matches, input.is_empty(), |index, headed| {
+            let (entry, text) = matches[index];
+            if headed {
+                rows.push(PaletteRow::Header(text.group_header.clone()));
             }
             if index == selected {
                 selected_row = Some(rows.len());
@@ -782,11 +821,11 @@ impl<E: Clone> PalettePresenter<E> {
                 signature: signature(entry.name, entry.arguments),
                 matched: matched(entry.name, &query),
                 key: entry.key.clone().unwrap_or_else(|| "\u{2014}".to_string()),
-                description: (entry.description)(),
+                description: text.description.clone(),
                 selected: index == selected,
                 unavailable: entry.unavailable,
             }));
-        }
+        });
         (rows, selected_row)
     }
 
@@ -864,23 +903,21 @@ impl<E: Clone> PalettePresenter<E> {
 
     /// Every entry matching `input`'s query case-insensitively, against its name, an alias, its
     /// description or group, ranked by [`rank`]; ties keep the entries' order.
-    fn matches(&self, input: &str) -> Vec<&PaletteEntry<E>> {
+    fn matches(&self, input: &str) -> Vec<Matched<'_, E>> {
         let needle = self.split(input).0.to_lowercase();
         let mut matches: Vec<_> = self
             .entries
             .iter()
-            .filter(|entry| {
+            .zip(&self.indexed)
+            .filter(|(_, text)| {
                 needle.is_empty()
-                    || entry.name.to_lowercase().contains(&needle)
-                    || entry
-                        .aliases
-                        .iter()
-                        .any(|alias| alias.to_lowercase().contains(&needle))
-                    || (entry.description)().to_lowercase().contains(&needle)
-                    || entry.group.header().to_lowercase().contains(&needle)
+                    || text.name.contains(&needle)
+                    || text.aliases.iter().any(|alias| alias.contains(&needle))
+                    || text.description_lower.contains(&needle)
+                    || text.group_header_lower.contains(&needle)
             })
             .collect();
-        matches.sort_by_cached_key(|entry| rank(entry, &needle));
+        matches.sort_by_cached_key(|(_, text)| rank(text, &needle));
         matches
     }
 
@@ -1010,7 +1047,7 @@ impl<E: Clone> PalettePresenter<E> {
         let session = self.session.as_ref()?;
         self.matches(session.input.text())
             .get(session.selected)
-            .copied()
+            .map(|(entry, _)| *entry)
     }
 
     /// Replaces the input, the caret at its end and nothing selected, putting the selection back
@@ -1144,54 +1181,59 @@ fn names<E>(entry: &PaletteEntry<E>, head: &str) -> bool {
             .any(|alias| head.eq_ignore_ascii_case(alias))
 }
 
+/// Walks `matches` as the list draws them, calling `row` with each match's index and whether a
+/// group header sits right above it: at rest, the first of its group. Where a header sits is
+/// decided here alone, so [`PalettePresenter::rows`] and [`row_layout`] can't disagree.
+fn walk_rows<E>(matches: &[Matched<'_, E>], at_rest: bool, mut row: impl FnMut(usize, bool)) {
+    let mut last_group: Option<CommandGroup> = None;
+    for (index, (entry, _)) in matches.iter().enumerate() {
+        let headed = at_rest && last_group != Some(entry.group);
+        if headed {
+            last_group = Some(entry.group);
+        }
+        row(index, headed);
+    }
+}
+
 /// The row count [`PalettePresenter::rows`] gives `matches`, the `selected` match's row and
 /// whether a group header sits right above it, without building the rows' text.
 fn row_layout<E>(
-    matches: &[&PaletteEntry<E>],
+    matches: &[Matched<'_, E>],
     selected: usize,
     at_rest: bool,
 ) -> (usize, Option<usize>, bool) {
     let mut len = 0;
     let mut selected_row = None;
-    let mut headed = false;
-    let mut last_group: Option<CommandGroup> = None;
-    for (index, entry) in matches.iter().enumerate() {
-        let header = at_rest && last_group != Some(entry.group);
-        if header {
+    let mut headed_selected = false;
+    walk_rows(matches, at_rest, |index, headed| {
+        if headed {
             len += 1;
-            last_group = Some(entry.group);
         }
         if index == selected {
             selected_row = Some(len);
-            headed = header;
+            headed_selected = headed;
         }
         len += 1;
-    }
-    (len, selected_row, headed)
+    });
+    (len, selected_row, headed_selected)
 }
 
-/// Ranks `entry` against a lowercased, possibly empty `needle`: `0` for the needle being the whole
-/// name, so a Command's own name outranks another's alias that starts with it (`accounts` over
-/// `settings accounts`, which `accounts settings` aliases), `1` for a name or alias starting with
-/// it (every entry at rest, so the entries' order wins), `2` for the needle anywhere in the name, an
-/// alias or the group, `3` for a match in the description alone.
-fn rank<E>(entry: &PaletteEntry<E>, needle: &str) -> u8 {
-    let name = entry.name.to_lowercase();
-    let aliases: Vec<String> = entry
-        .aliases
-        .iter()
-        .map(|alias| alias.to_lowercase())
-        .collect();
-    if !needle.is_empty() && name == needle {
+/// Ranks an entry's `text` against a lowercased, possibly empty `needle`: `0` for the needle being
+/// the whole name, so a Command's own name outranks another's alias that starts with it
+/// (`accounts` over `settings accounts`, which `accounts settings` aliases), `1` for a name or alias
+/// starting with it (every entry at rest, so the entries' order wins), `2` for the needle anywhere
+/// in the name, an alias or the group, `3` for a match in the description alone.
+fn rank(text: &Indexed, needle: &str) -> u8 {
+    if !needle.is_empty() && text.name == needle {
         0
     } else if needle.is_empty()
-        || name.starts_with(needle)
-        || aliases.iter().any(|alias| alias.starts_with(needle))
+        || text.name.starts_with(needle)
+        || text.aliases.iter().any(|alias| alias.starts_with(needle))
     {
         1
-    } else if name.contains(needle)
-        || aliases.iter().any(|alias| alias.contains(needle))
-        || entry.group.header().to_lowercase().contains(needle)
+    } else if text.name.contains(needle)
+        || text.aliases.iter().any(|alias| alias.contains(needle))
+        || text.group_header_lower.contains(needle)
     {
         2
     } else {
@@ -2015,6 +2057,29 @@ mod tests {
             panic!("a filtered list has no headers");
         };
         assert_eq!(row.key, "g h");
+    }
+
+    #[test]
+    fn each_description_is_resolved_once_per_set_entries_not_per_keystroke() {
+        static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        fn counted() -> String {
+            CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            "goes somewhere".to_string()
+        }
+        let listed = vec![
+            entry("dashboard", CommandGroup::Screens, counted, &[]),
+            entry("accounts", CommandGroup::Screens, counted, &[]),
+            entry("theme", CommandGroup::Settings, counted, &[]),
+        ];
+        let mut shell = shell();
+
+        shell.set_palette_entries(listed);
+        assert_eq!(CALLS.load(std::sync::atomic::Ordering::SeqCst), 3);
+
+        shell.open_palette();
+        type_text(&mut shell, "acc");
+        assert_eq!(names(&shell), vec!["accounts"]);
+        assert_eq!(CALLS.load(std::sync::atomic::Ordering::SeqCst), 3);
     }
 
     /// A palette listing `accounts delete [account]`, `budgets budget-category <category>
