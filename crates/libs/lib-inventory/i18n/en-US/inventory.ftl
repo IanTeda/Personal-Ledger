@@ -133,12 +133,22 @@ inventory-toast-area-saved = Saved area "{ $name }"
 inventory-toast-area-removed = Removed area "{ $name }"
 inventory-toast-area-removed-moved = Removed area "{ $name }" and moved its { $items } to "{ $destination }"
 
-## The command palette's descriptions of the Commands the keymap lists, in lower case as the palette shows them.
+## The command palette's descriptions of the Location and Area Commands the keymap lists, as
+## `docs/commands.md` gives them. They never name the Arguments, which the palette draws after the
+## name.
 
 inventory-command-new = add a Location
-inventory-command-edit = edit the selected row
-inventory-command-remove = remove the selected row
-inventory-command-add-area = add an Area to the selected Location
+inventory-command-edit = edit a Location, the selected one by default
+inventory-command-remove = remove a Location, the selected one by default
+inventory-command-add-area = add an Area to a Location, the selected one by default
+inventory-command-edit-area = edit the selected Area
+inventory-command-remove-area = remove the selected Area
+
+## The palette status line's example of each Argument before one is typed: a new Location's name
+## and a Location by name.
+
+inventory-argument-name-preview = Garage
+inventory-argument-location-preview = Garage
 
 ## What History calls each Inventory change, for Undo, Redo and the header's list (#1249).
 inventory-changed-location-added = Add location { $location }

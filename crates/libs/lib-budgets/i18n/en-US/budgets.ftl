@@ -188,25 +188,23 @@ budgets-manage-note-switching = Switching keeps the tab you are on, and the last
 budgets-manage-note-archive-title = Archive, not delete
 budgets-manage-note-archive = Archiving affects only the budget, never the ledger. Its history is kept and it can be restored.
 
-## The command palette's descriptions of the Budgets commands the keymap lists.
+## The command palette's descriptions of the Budgets Commands the keymap lists, as
+## `docs/commands.md` gives them. They never name the Arguments, which the palette draws after the
+## name.
 
-budgets-command-switch = switch to another budget
-budgets-command-new = create a budget
-budgets-command-edit = rename this budget or change its accounts
-budgets-command-manage = every budget, with duplicate, default and archive
-budgets-command-duplicate = copy this budget with its amounts
-budgets-command-set-default = make this the budget the dashboard reads
-budgets-command-archive = archive this budget, keeping its history
-budgets-command-restore = restore this archived budget
-budgets-command-next-tab = show the next tab
-budgets-command-progress = show the Progress tab
-budgets-command-plan = show the Plan tab
-budgets-command-history = show the History tab
-budgets-command-previous-period = step the month or range back
-budgets-command-next-period = step the month or range forward
-budgets-command-budget-category = budget a category
-budgets-command-fill = fill a month from the one before or the average
-budgets-command-export = export the History table as CSV
+budgets-command-new = create a Budget
+budgets-command-edit = rename this Budget or change its on-budget Accounts
+budgets-command-switch = switch to another Budget
+budgets-command-manage = every Budget, to duplicate, make default or archive
+budgets-command-duplicate = copy this Budget with its amounts
+budgets-command-set-default = make this the Budget the Dashboard reads
+budgets-command-archive = archive this Budget, keeping its history
+budgets-command-restore = restore this archived Budget
+budgets-command-budget-category = start budgeting a Category
+budgets-command-set-amount = set a Category's Budget Amount for the month, the selected one by default
+budgets-command-stop = stop budgeting a Category from this month
+budgets-command-fill = Fill a month from the one before or the 3-month average
+budgets-command-export = export the Budget History as CSV
 
 ## The palette status line's example of each Argument before one is typed: a new Budget's name, a
 ## Budget by name, a Category by name and a Budget Amount.

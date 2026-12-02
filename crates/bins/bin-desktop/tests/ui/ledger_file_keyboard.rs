@@ -247,7 +247,7 @@ fn with_no_ledger_open_start_view_settings_lands_on_general_for_a_this_ledger_pa
 fn a_g_jump_to_a_noun_that_needs_a_ledger_is_refused(app: &mut TestAppContext) {
     let mut ui = Harness::without_ledger(app);
 
-    for jump in ["g l", "g f", "g w", "g b", "g o"] {
+    for jump in ["g l", "g f", "g w", "g b"] {
         ui.press(jump);
         assert_eq!(ui.noun(), Noun::Dashboard, "{jump} stays put");
         assert!(ui.refused_without_ledger(), "{jump} says why");

@@ -8,7 +8,8 @@
 //! but exports History. Such a command is bound once per tab under one name, so one override moves
 //! it on every tab, and the page takes the event for the tab shown ([`Keymap::events`]). The
 //! Budget-wide verbs the palette lists (`budgets duplicate`, `budgets archive`, …) have no key until
-//! `[keybindings]` gives them one.
+//! `[keybindings]` gives them one. The tabs, the period steps and the Plan grid's keys are key
+//! rows, hidden from the palette (#1594).
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
@@ -78,43 +79,17 @@ pub const BUDGETS_PAGE_BINDINGS: &[Binding<BudgetsPageEvent>] = &[
     ),
     Binding::hidden(PAGE_UP, "pageup", BudgetsPageEvent::Move(Step::HalfPageUp)),
     Binding::hidden(SELECT, "enter", BudgetsPageEvent::Open),
-    Binding::listed(
-        NEXT_TAB,
-        "tab",
-        BudgetsPageEvent::NextTab,
-        "budgets next-tab",
-        msg::budgets_command_next_tab,
-    ),
-    Binding::listed(
+    Binding::hidden(NEXT_TAB, "tab", BudgetsPageEvent::NextTab),
+    Binding::hidden(
         SHOW_PROGRESS,
         "1",
         BudgetsPageEvent::ShowTab(BudgetsTab::Progress),
-        "budgets progress",
-        msg::budgets_command_progress,
     ),
-    Binding::listed(
-        SHOW_PLAN,
-        "2",
-        BudgetsPageEvent::ShowTab(BudgetsTab::Plan),
-        "budgets plan",
-        msg::budgets_command_plan,
-    ),
-    Binding::listed(
+    Binding::hidden(SHOW_PLAN, "2", BudgetsPageEvent::ShowTab(BudgetsTab::Plan)),
+    Binding::hidden(
         SHOW_HISTORY,
         "3",
         BudgetsPageEvent::ShowTab(BudgetsTab::History),
-        "budgets history",
-        msg::budgets_command_history,
-    ),
-    // Bare `b` is the Shell's rail toggle, so the Switcher takes the shifted key (#400).
-    Binding::listed_with_argument(
-        SWITCH,
-        "B",
-        BudgetsPageEvent::Switch,
-        switch_named,
-        "budgets switch",
-        msg::budgets_command_switch,
-        BUDGET,
     ),
     Binding::listed_with_argument(
         NEW,
@@ -131,6 +106,16 @@ pub const BUDGETS_PAGE_BINDINGS: &[Binding<BudgetsPageEvent>] = &[
         BudgetsPageEvent::EditBudget,
         "budgets edit",
         msg::budgets_command_edit,
+    ),
+    // Bare `b` is the Shell's rail toggle, so the Switcher takes the shifted key (#400).
+    Binding::listed_with_argument(
+        SWITCH,
+        "B",
+        BudgetsPageEvent::Switch,
+        switch_named,
+        "budgets switch",
+        msg::budgets_command_switch,
+        BUDGET,
     ),
     Binding::listed(
         MANAGE,
@@ -168,22 +153,12 @@ pub const BUDGETS_PAGE_BINDINGS: &[Binding<BudgetsPageEvent>] = &[
         msg::budgets_command_restore,
     ),
     // Progress.
-    Binding::listed(
+    Binding::hidden(
         PREVIOUS_PERIOD,
         "[",
         Progress(ProgressEvent::PreviousPeriod),
-        "budgets previous-period",
-        msg::budgets_command_previous_period,
     ),
-    Binding::listed(
-        NEXT_PERIOD,
-        "]",
-        Progress(ProgressEvent::NextPeriod),
-        "budgets next-period",
-        msg::budgets_command_next_period,
-    ),
-    Binding::hidden(EDIT, "e", Progress(ProgressEvent::EditAmount)),
-    Binding::hidden(STOP, "s", Progress(ProgressEvent::Stop)),
+    Binding::hidden(NEXT_PERIOD, "]", Progress(ProgressEvent::NextPeriod)),
     Binding::listed_with_argument(
         BUDGET_CATEGORY,
         "c",
@@ -192,6 +167,24 @@ pub const BUDGETS_PAGE_BINDINGS: &[Binding<BudgetsPageEvent>] = &[
         "budgets budget-category",
         msg::budgets_command_budget_category,
         CATEGORY_AMOUNT,
+    ),
+    Binding::listed_with_argument(
+        EDIT,
+        "e",
+        Progress(ProgressEvent::EditAmount),
+        set_amount_named,
+        "budgets set-amount",
+        msg::budgets_command_set_amount,
+        CATEGORY_AMOUNT,
+    ),
+    Binding::listed_with_argument(
+        STOP,
+        "s",
+        Progress(ProgressEvent::Stop),
+        stop_named,
+        "budgets stop",
+        msg::budgets_command_stop,
+        CATEGORY,
     ),
     // Plan.
     Binding::hidden(PREVIOUS_PERIOD, "[", Plan(PlanEvent::PreviousRange)),
@@ -245,7 +238,15 @@ const BUDGET: &[Argument] = &[Argument {
     values: &[],
 }];
 
-/// `budgets budget-category`'s: the Category, then its Budget Amount.
+/// `budgets stop`'s: the Category to stop budgeting, by name.
+const CATEGORY: &[Argument] = &[Argument {
+    placeholder: "category",
+    optional: true,
+    preview: msg::budgets_argument_category_preview,
+    values: &[],
+}];
+
+/// `budgets budget-category`'s and `budgets set-amount`'s: the Category, then its Budget Amount.
 const CATEGORY_AMOUNT: &[Argument] = &[
     Argument {
         placeholder: "category",
@@ -274,6 +275,14 @@ fn switch_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
 
 fn budget_category_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
     Progress(ProgressEvent::BudgetCategory)
+}
+
+fn set_amount_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
+    Progress(ProgressEvent::EditAmount)
+}
+
+fn stop_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
+    Progress(ProgressEvent::Stop)
 }
 
 /// The Budgets page's keymap under `config`'s overrides.
@@ -416,5 +425,46 @@ mod tests {
             assert_eq!(keymap.chord(command), Some(""), "{command}");
         }
         assert_eq!(keymap.event(""), None);
+    }
+
+    #[test]
+    fn the_listed_commands_are_the_references_and_the_view_keys_are_hidden() {
+        let keymap = defaults();
+        let listed: Vec<_> = keymap
+            .bindings()
+            .filter_map(|bound| match bound.palette {
+                lib_viper::keymap::Palette::Listed {
+                    name, arguments, ..
+                } => Some((
+                    name,
+                    bound.chord,
+                    arguments.iter().map(|a| a.placeholder).collect::<Vec<_>>(),
+                )),
+                lib_viper::keymap::Palette::Hidden => None,
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("budgets new", "n", vec!["name"]),
+                ("budgets edit", "", vec![]),
+                ("budgets switch", "B", vec!["budget"]),
+                ("budgets manage", "", vec![]),
+                ("budgets duplicate", "", vec![]),
+                ("budgets set-default", "", vec![]),
+                ("budgets archive", "", vec![]),
+                ("budgets restore", "", vec![]),
+                ("budgets budget-category", "c", vec!["category", "amount"]),
+                ("budgets set-amount", "e", vec!["category", "amount"]),
+                ("budgets stop", "s", vec!["category"]),
+                ("budgets fill", "f", vec![]),
+                ("budgets export", "x", vec![]),
+            ]
+        );
+        assert_eq!(
+            keymap.palette_event(STOP, "dining"),
+            Some(Progress(ProgressEvent::Stop)),
+            "a record Argument runs as if left out"
+        );
     }
 }

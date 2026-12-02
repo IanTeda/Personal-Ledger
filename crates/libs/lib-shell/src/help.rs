@@ -309,8 +309,8 @@ mod tests {
 
         assert_eq!(
             jumps.len(),
-            Noun::ALL.len() - 5 + 2,
-            "the five rail nouns not yet built have none, and Accounts and Categories have theirs"
+            Noun::ALL.len() - 7 + 2,
+            "the seven rail nouns not yet built have none, and Accounts and Categories have theirs"
         );
         assert!(jumps.contains(&("Accounts".to_string(), "g a".to_string())));
         assert_eq!(jumps[0], ("Dashboard".to_string(), "g d".to_string()));

@@ -62,11 +62,18 @@ documents-types-hint-remove = remove
 documents-types-hint-new = new
 documents-types-hint-default-kept = Other can't be removed
 
-## The command palette's descriptions of the Commands the keymap lists, in lower case as the palette shows them.
+## The command palette's descriptions of the Document Types Commands the keymap lists, as
+## `docs/commands.md` gives them.
 
-documents-types-command-new = add a Document type
-documents-types-command-edit = edit the selected Document type
-documents-types-command-remove = remove the selected Document type
+documents-types-command-new = add a Document Type
+documents-types-command-edit = edit a Document Type, the selected one by default
+documents-types-command-remove = remove a Document Type, the selected one by default
+
+## The palette status line's example of each Argument before one is typed: a new Document Type's
+## name and a Document Type by name.
+
+documents-types-argument-name-preview = Warranty
+documents-types-argument-document-type-preview = Warranty
 
 ## The Add, Edit and Remove Document type Dialogs (#478). `$files` is a count of Filed files.
 
@@ -302,10 +309,15 @@ documents-toast-unlinked = Unlinked { $record }.
 
 documents-command-inbox = file the Documents waiting in the Inbox
 documents-command-library = browse the filed Documents
-documents-command-accept-all = accept every strong Inbox match
+documents-command-accept-all = accept every Strong Suggested Link in the Inbox
 documents-command-add = add a Document you already know the meaning of
 documents-command-import = import files into the Inbox
+documents-command-edit = edit the selected Document
 documents-command-delete = delete the selected Document, keeping its file
+
+## The palette status line's example of the path `documents add` and `documents import` take.
+
+documents-argument-path-preview = ~/Documents/receipt.pdf
 
 ## The Documents page's Dialogs: Add, Edit, Import, Edit extracted facts, Accept all and the link picker. `$title` is a Document's Title, `$path` a path as typed, `$record` a linked record's name and `$count` a count.
 

@@ -425,9 +425,7 @@ pub fn group(view: ActiveView) -> CommandGroup {
     match view {
         ActiveView::Dashboard => CommandGroup::Screens,
         ActiveView::Transactions | ActiveView::Import => CommandGroup::Transactions,
-        ActiveView::Documents | ActiveView::Settings(SettingsPage::Documents) => {
-            CommandGroup::Documents
-        }
+        ActiveView::Documents => CommandGroup::Documents,
         ActiveView::Bills => CommandGroup::Bills,
         ActiveView::Budgets => CommandGroup::Budgets,
         ActiveView::Settings(SettingsPage::Units) => CommandGroup::Units,
@@ -436,9 +434,10 @@ pub fn group(view: ActiveView) -> CommandGroup {
         ActiveView::Settings(SettingsPage::Categories) => CommandGroup::Categories,
         ActiveView::Settings(SettingsPage::Tags) => CommandGroup::Tags,
         ActiveView::Settings(SettingsPage::Payees) => CommandGroup::Payees,
-        ActiveView::Settings(SettingsPage::Inventory) => CommandGroup::Inventory,
         ActiveView::Settings(
             SettingsPage::General
+            | SettingsPage::Documents
+            | SettingsPage::Inventory
             | SettingsPage::Ledger
             | SettingsPage::Display
             | SettingsPage::SyncServer
@@ -945,11 +944,14 @@ mod tests {
             else {
                 continue;
             };
-            // These pages' Commands are named by the page (`logs clear`) and have no bare noun, and
-            // Units and Institutions live on their Settings page, whose name is `settings <page>`.
+            // These pages' Commands are named by the page (`logs clear`, `document-types new`,
+            // `locations new`) and have no bare noun, and Units and Institutions live on their
+            // Settings page, whose name is `settings <page>`.
             if matches!(
                 page,
                 SettingsPage::Logs
+                    | SettingsPage::Documents
+                    | SettingsPage::Inventory
                     | SettingsPage::SyncServer
                     | SettingsPage::Backups
                     | SettingsPage::Units
@@ -1387,6 +1389,176 @@ mod tests {
             "categories move",
             "payees match",
             "tags delete",
+        ] {
+            assert!(
+                entries.iter().all(|entry| entry.name != dropped),
+                "{dropped}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_bills_budgets_documents_inventory_and_reports_tables_are_listed_as_the_reference_gives_them()
+     {
+        crate::locale::init_for_tests();
+        let entries = defaults();
+        for (name, key, description, arguments) in [
+            ("bills", "g w", "your upcoming Bills and Bill Plans", vec![]),
+            ("bills new", "n", "add a Bill Plan", vec!["name"]),
+            (
+                "bills edit",
+                "e",
+                "edit a Bill Plan, the selected one by default",
+                vec!["bill-plan"],
+            ),
+            (
+                "bills pay",
+                "p",
+                "pay the selected Bill, recording its Transaction",
+                vec![],
+            ),
+            (
+                "bills skip",
+                "s",
+                "skip the selected Bill, leaving no Transaction",
+                vec![],
+            ),
+            (
+                "budgets",
+                "g b",
+                "your Budgets: each Category's month against its Category Limit",
+                vec![],
+            ),
+            ("budgets new", "n", "create a Budget", vec!["name"]),
+            (
+                "budgets switch",
+                "B",
+                "switch to another Budget",
+                vec!["budget"],
+            ),
+            (
+                "budgets budget-category",
+                "c",
+                "start budgeting a Category",
+                vec!["category", "amount"],
+            ),
+            (
+                "budgets set-amount",
+                "e",
+                "set a Category's Budget Amount for the month, the selected one by default",
+                vec!["category", "amount"],
+            ),
+            (
+                "budgets stop",
+                "s",
+                "stop budgeting a Category from this month",
+                vec!["category"],
+            ),
+            (
+                "budgets fill",
+                "f",
+                "Fill a month from the one before or the 3-month average",
+                vec![],
+            ),
+            (
+                "budgets export",
+                "x",
+                "export the Budget History as CSV",
+                vec![],
+            ),
+            (
+                "documents",
+                "g f",
+                "receipts, statements and what they prove",
+                vec![],
+            ),
+            (
+                "documents add",
+                "a",
+                "add a Document you already know the meaning of",
+                vec!["path"],
+            ),
+            (
+                "documents import",
+                "I",
+                "import files into the Inbox",
+                vec!["path"],
+            ),
+            ("documents edit", "e", "edit the selected Document", vec![]),
+            (
+                "documents accept-all",
+                "Y",
+                "accept every Strong Suggested Link in the Inbox",
+                vec![],
+            ),
+            (
+                "document-types new",
+                "n",
+                "add a Document Type",
+                vec!["name"],
+            ),
+            (
+                "document-types remove",
+                "x",
+                "remove a Document Type, the selected one by default",
+                vec!["document-type"],
+            ),
+            ("locations new", "n", "add a Location", vec!["name"]),
+            (
+                "locations edit",
+                "e",
+                "edit a Location, the selected one by default",
+                vec!["location"],
+            ),
+            (
+                "areas new",
+                "a",
+                "add an Area to a Location, the selected one by default",
+                vec!["location"],
+            ),
+            ("areas edit", "e", "edit the selected Area", vec![]),
+            ("areas remove", "x", "remove the selected Area", vec![]),
+            (
+                "inventory",
+                "",
+                "what you own, by Location and Area",
+                vec![],
+            ),
+            (
+                "reports",
+                "",
+                "net worth, spending and variance reports",
+                vec![],
+            ),
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.key.clone().unwrap_or_default(), key, "{name}");
+            assert_eq!((row.description)(), description, "{name}");
+            assert_eq!(
+                row.arguments
+                    .iter()
+                    .map(|argument| argument.placeholder)
+                    .collect::<Vec<_>>(),
+                arguments,
+                "{name}"
+            );
+        }
+        for name in ["inventory", "reports"] {
+            let row = entries.iter().find(|entry| entry.name == name).expect(name);
+            assert_eq!(row.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
+        }
+        for dropped in [
+            "bills next-tab",
+            "bills all",
+            "bills show-paid",
+            "budgets next-tab",
+            "budgets progress",
+            "budgets previous-period",
+            "inventory new",
+            "inventory add-area",
         ] {
             assert!(
                 entries.iter().all(|entry| entry.name != dropped),

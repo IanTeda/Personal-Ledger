@@ -14,8 +14,8 @@
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
-    MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SEARCH, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
+    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SEARCH, SELECT,
 };
 
 use crate::msg;
@@ -108,22 +108,32 @@ pub const DOCUMENTS_PAGE_BINDINGS: &[Binding<DocumentsPageEvent>] = &[
         "documents library",
         msg::documents_command_library,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         ADD,
         "a",
         DocumentsPageEvent::Add,
+        |_, _| DocumentsPageEvent::Add,
         "documents add",
         msg::documents_command_add,
+        PATH,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         IMPORT,
         "I",
         DocumentsPageEvent::Import,
+        |_, _| DocumentsPageEvent::Import,
         "documents import",
         msg::documents_command_import,
+        PATH,
     ),
     Binding::hidden(SORT, "s", DocumentsPageEvent::Sort),
-    Binding::hidden(EDIT, "e", DocumentsPageEvent::Edit),
+    Binding::listed(
+        EDIT,
+        "e",
+        DocumentsPageEvent::Edit,
+        "documents edit",
+        msg::documents_command_edit,
+    ),
     Binding::listed(
         DELETE,
         "d",
@@ -142,6 +152,15 @@ pub const DOCUMENTS_PAGE_BINDINGS: &[Binding<DocumentsPageEvent>] = &[
     ),
     Binding::hidden(SKIP, "x", DocumentsPageEvent::Skip),
 ];
+
+/// `documents add`'s and `documents import`'s: a path. The palette can't hand it to the Dialog yet,
+/// so a path typed runs as if left out until `Arguments that name a record` (#1598).
+const PATH: &[Argument] = &[Argument {
+    placeholder: "path",
+    optional: true,
+    preview: msg::documents_argument_path_preview,
+    values: &[],
+}];
 
 /// The Documents page's keymap under `config`'s overrides.
 pub fn documents_page_keymap(config: &KeyBindingConfig) -> Keymap<DocumentsPageEvent> {
@@ -186,30 +205,52 @@ pub const DOCUMENT_TYPES_PAGE_BINDINGS: &[Binding<DocumentTypesPageEvent>] = &[
         "pageup",
         DocumentTypesPageEvent::Move(Step::HalfPageUp),
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         NEW,
         "n",
         DocumentTypesPageEvent::New,
+        |_, _| DocumentTypesPageEvent::New,
         "document-types new",
         msg::documents_types_command_new,
+        TYPE_NAME,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         EDIT,
         "e",
         DocumentTypesPageEvent::Edit,
+        |_, _| DocumentTypesPageEvent::Edit,
         "document-types edit",
         msg::documents_types_command_edit,
+        DOCUMENT_TYPE,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         REMOVE_TYPE,
         "x",
         DocumentTypesPageEvent::Remove,
+        |_, _| DocumentTypesPageEvent::Remove,
         "document-types remove",
         msg::documents_types_command_remove,
+        DOCUMENT_TYPE,
     ),
     Binding::hidden(MOVE_TYPE_DOWN, "J", DocumentTypesPageEvent::Reorder(1)),
     Binding::hidden(MOVE_TYPE_UP, "K", DocumentTypesPageEvent::Reorder(-1)),
 ];
+
+/// `document-types new`'s: the new Document Type's name, run as if left out for now (#1598).
+const TYPE_NAME: &[Argument] = &[Argument {
+    placeholder: "name",
+    optional: true,
+    preview: msg::documents_types_argument_name_preview,
+    values: &[],
+}];
+
+/// The Document Type the other actions take, by name, run as if left out for now.
+const DOCUMENT_TYPE: &[Argument] = &[Argument {
+    placeholder: "document-type",
+    optional: true,
+    preview: msg::documents_types_argument_document_type_preview,
+    values: &[],
+}];
 
 /// The Document Types page's keymap under `config`'s overrides.
 pub fn document_types_page_keymap(config: &KeyBindingConfig) -> Keymap<DocumentTypesPageEvent> {
@@ -275,6 +316,7 @@ mod tests {
                 "documents library",
                 "documents add",
                 "documents import",
+                "documents edit",
                 "documents delete",
                 "documents accept-all"
             ]

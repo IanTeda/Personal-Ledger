@@ -376,3 +376,27 @@ fn a_payees_command_and_an_unbuilt_one_from_a_palette_opened_by_click(app: &mut 
 
     assert!(ui.dialog().is_some_and(|dialog| dialog.contains("Payee")));
 }
+
+#[gpui::test]
+fn a_budgets_command_and_an_unbuilt_reports_one_from_a_palette_opened_by_click(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("r e p o r t s");
+
+    let palette = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(palette.selected, Some("reports"));
+    assert_eq!(
+        palette.unavailable[0],
+        Some(lib_shell::Unavailable::NotYetBuilt)
+    );
+    ui.press("escape");
+
+    ui.click("hint-command");
+    ui.press("b u d g e t s space s e t - a m o u n t");
+    let palette = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(palette.selected, Some("budgets set-amount"));
+    assert_eq!(palette.unavailable[0], None);
+}

@@ -6,7 +6,7 @@
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Binding, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
+    ARROW_DOWN, ARROW_UP, Argument, Binding, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
     MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
 };
 
@@ -18,6 +18,10 @@ use crate::presenter::InventoryPageEvent;
 pub const REMOVE: &str = "inventory.remove";
 /// Add an Area to the selected Location (or the selected Area's), opening the Location.
 pub const ADD_AREA: &str = "inventory.add_area";
+/// Edit the selected Area, on the same `e` as editing a Location: the row says which.
+pub const EDIT_AREA: &str = "inventory.edit_area";
+/// Remove the selected Area, on the same `x` as removing a Location.
+pub const REMOVE_AREA: &str = "inventory.remove_area";
 /// Move the selected Area a place down its Location's tabs; inert on a Location.
 pub const MOVE_AREA_DOWN: &str = "inventory.move_area_down";
 /// Move the selected Area a place up its Location's tabs; inert on a Location.
@@ -58,39 +62,80 @@ pub const INVENTORY_PAGE_BINDINGS: &[Binding<InventoryPageEvent>] = &[
         "pageup",
         InventoryPageEvent::Move(Step::HalfPageUp),
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         NEW,
         "n",
         InventoryPageEvent::New,
-        "inventory new",
+        |_, _| InventoryPageEvent::New,
+        "locations new",
         msg::inventory_command_new,
+        NAME,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         EDIT,
         "e",
         InventoryPageEvent::Edit,
-        "inventory edit",
+        |_, _| InventoryPageEvent::Edit,
+        "locations edit",
         msg::inventory_command_edit,
+        LOCATION,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         REMOVE,
         "x",
         InventoryPageEvent::Remove,
-        "inventory remove",
+        |_, _| InventoryPageEvent::Remove,
+        "locations remove",
         msg::inventory_command_remove,
+        LOCATION,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         ADD_AREA,
         "a",
         InventoryPageEvent::AddArea,
-        "inventory add-area",
+        |_, _| InventoryPageEvent::AddArea,
+        "areas new",
         msg::inventory_command_add_area,
+        LOCATION,
+    ),
+    // `e` and `x` stay one key each, acting on the selected row, whether it is a Location or an
+    // Area, so the Area Commands share their chords and events.
+    Binding::listed(
+        EDIT_AREA,
+        "e",
+        InventoryPageEvent::Edit,
+        "areas edit",
+        msg::inventory_command_edit_area,
+    ),
+    Binding::listed(
+        REMOVE_AREA,
+        "x",
+        InventoryPageEvent::Remove,
+        "areas remove",
+        msg::inventory_command_remove_area,
     ),
     Binding::hidden(MOVE_AREA_DOWN, "J", InventoryPageEvent::MoveArea(1)),
     Binding::hidden(MOVE_AREA_UP, "K", InventoryPageEvent::MoveArea(-1)),
     Binding::hidden(EXPAND, "right", InventoryPageEvent::Expand),
     Binding::hidden(COLLAPSE, "left", InventoryPageEvent::Collapse),
 ];
+
+/// `locations new`'s: the new Location's name. The palette can't hand it to the Add Dialog yet, so a
+/// name typed runs as if left out until `Arguments that name a record` (#1598).
+const NAME: &[Argument] = &[Argument {
+    placeholder: "name",
+    optional: true,
+    preview: msg::inventory_argument_name_preview,
+    values: &[],
+}];
+
+/// The Location the Commands that take one name, run as if left out for now.
+const LOCATION: &[Argument] = &[Argument {
+    placeholder: "location",
+    optional: true,
+    preview: msg::inventory_argument_location_preview,
+    values: &[],
+}];
 
 /// The Inventory page's keymap under `config`'s overrides.
 pub fn inventory_page_keymap(config: &KeyBindingConfig) -> Keymap<InventoryPageEvent> {
@@ -134,5 +179,39 @@ mod tests {
         let flat = inventory_page_keymap(&KeyBindingConfig::overriding("new", "c"));
         assert_eq!(flat.event("c"), Some(InventoryPageEvent::New));
         assert_eq!(flat.chord(NEW), Some("c"));
+    }
+
+    #[test]
+    fn the_listed_commands_are_the_references() {
+        let keymap = inventory_page_keymap(&KeyBindingConfig::default());
+        let listed: Vec<_> = keymap
+            .bindings()
+            .filter_map(|bound| match bound.palette {
+                lib_viper::keymap::Palette::Listed {
+                    name, arguments, ..
+                } => Some((
+                    name,
+                    bound.chord,
+                    arguments.iter().map(|a| a.placeholder).collect::<Vec<_>>(),
+                )),
+                lib_viper::keymap::Palette::Hidden => None,
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("locations new", "n", vec!["name"]),
+                ("locations edit", "e", vec!["location"]),
+                ("locations remove", "x", vec!["location"]),
+                ("areas new", "a", vec!["location"]),
+                ("areas edit", "e", vec![]),
+                ("areas remove", "x", vec![]),
+            ]
+        );
+        assert_eq!(
+            keymap.event_for(EDIT_AREA),
+            Some(InventoryPageEvent::Edit),
+            "an Area Command runs by the selected row"
+        );
     }
 }

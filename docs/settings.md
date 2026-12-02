@@ -689,13 +689,11 @@ On the Desktop, the keys that work on every screen are the global keymap, which 
 | `jump_dashboard`     | `g d`       |
 | `jump_transactions`  | `g l`       |
 | `jump_documents`     | `g f`       |
-| `jump_inventory`     | `g o`       |
 | `jump_bills`         | `g w`       |
 | `jump_budgets`       | `g b`       |
-| `jump_reports`       | `g r`       |
 | `jump_settings`      | `g s`       |
 
-Cash, Credit cards, Investments, Loans and Notifications have no jump until their screens are built.
+Cash, Credit cards, Inventory, Investments, Loans, Notifications and Reports have no jump until their screens are built.
 
 A key written with a space is a sequence: press `g`, let go, then the letter, within a second. The movement keys move whichever list or rail has focus, so an override of `move_down` or `home` moves the Units and Bills lists as well as the rails. `focus_next`, `insert`, the movement keys and `select` give way to a screen that uses the same key for something of its own, such as Bills' `tab`, which switches tab.
 

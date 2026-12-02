@@ -233,7 +233,8 @@ pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
         "dashboard",
         msg::command_jump_dashboard,
     ),
-    // The screens not yet built have no `g` jump until they are built (#1576).
+    // The screens not yet built have no `g` jump until they are built (#1576, #1594: Inventory and
+    // Reports too).
     Binding::listed(
         JUMP_CASH,
         "",
@@ -285,7 +286,7 @@ pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
     ),
     Binding::listed(
         JUMP_INVENTORY,
-        "g o",
+        "",
         ShellCommand::Jump(Noun::Inventory),
         "inventory",
         msg::command_jump_inventory,
@@ -306,7 +307,7 @@ pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
     ),
     Binding::listed(
         JUMP_REPORTS,
-        "g r",
+        "",
         ShellCommand::Jump(Noun::Reports),
         "reports",
         msg::command_jump_reports,

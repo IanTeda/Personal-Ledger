@@ -147,7 +147,7 @@ fn tab_cycles_focus_between_the_view_and_the_primary_rail(app: &mut TestAppConte
 #[gpui::test]
 fn tab_reaches_the_context_rail_with_a_ledger_open(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    ui.press("g r");
+    ui.press("g b");
 
     ui.press("tab");
     assert_eq!(focus(&mut ui), FocusZone::PrimaryRail);

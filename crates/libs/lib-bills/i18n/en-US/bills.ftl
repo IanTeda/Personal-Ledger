@@ -166,19 +166,16 @@ bills-skip-body-one-shot = The { $due } entry is marked Skipped, not Paid: this 
 bills-skip-submit = Skip this cycle
 bills-skip-error-gone = This bill can no longer be skipped.
 
-## The command palette's descriptions of the Commands the keymap lists, in lower case as the palette shows them.
+## The command palette's descriptions of the Commands the keymap lists, as `docs/commands.md` gives
+## them. They never name the Arguments, which the palette draws after the name.
 
 bills-command-new = add a Bill Plan
-bills-command-edit = edit the selected Bill Plan
-bills-command-next-tab = switch between the Schedule and the Planner
-bills-command-pay = pay the selected Bill
-bills-command-skip = skip the selected Bill
-bills-command-previous-period = show the month before
-bills-command-next-period = show the month after
-bills-command-all = show every month, or one again
-bills-command-filters = move to the next scope select
-bills-command-show-paid = show or hide Paid Bills
-bills-command-show-skipped = show or hide Skipped Bills
-bills-command-show-overdue = show or hide Overdue Bills
-bills-command-show-due = show or hide Due Bills
-bills-command-show-upcoming = show or hide Upcoming Bills
+bills-command-edit = edit a Bill Plan, the selected one by default
+bills-command-pay = pay the selected Bill, recording its Transaction
+bills-command-skip = skip the selected Bill, leaving no Transaction
+
+## The palette status line's example of each Argument before one is typed: a new Bill Plan's name
+## and a Bill Plan named by its name.
+
+bills-argument-name-preview = Rent
+bills-argument-bill-plan-preview = Rent

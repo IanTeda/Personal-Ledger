@@ -365,7 +365,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | --- | --- | --- | --- |
 | `:inventory` | — | what you own, by Location and Area | yes |
 
-**Naming rule:** `:inventory` is the Inventory screen, and its Item Commands take its noun when the screen is built. Settings › Inventory's Commands (`:locations …`, `:areas …`) sit in the Settings group, named by what they manage; today the desktop lists them as `:inventory new`, `edit`, `remove` and `add-area`.
+**Naming rule:** `:inventory` is the Inventory screen, and its Item Commands take its noun when the screen is built. Settings › Inventory's Commands (`:locations …`, `:areas …`) sit in the Settings group, named by what they manage.
 
 ## Reports
 

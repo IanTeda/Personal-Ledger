@@ -128,7 +128,7 @@ Press `d` on a document, or click **Delete** under its details, in the Library o
 | --- | --- | --- |
 | Documents | not in the terminal app yet | `g` `f` (or `:documents`) |
 
-Inside Documents, `i` flips between the Library and the Inbox, `h` and `l` move between the index rail and the list, and `:documents inbox`, `library`, `add`, `import`, `delete` and `accept-all` run the same actions from the command box. The `?` screen lists the keys for the mode you're in.
+Inside Documents, `i` flips between the Library and the Inbox, `h` and `l` move between the index rail and the list, and `:documents inbox`, `library`, `add`, `import`, `edit`, `delete` and `accept-all` run the same actions from the command box. The `?` screen lists the keys for the mode you're in.
 
 | Key | Library | Inbox |
 | --- | --- | --- |

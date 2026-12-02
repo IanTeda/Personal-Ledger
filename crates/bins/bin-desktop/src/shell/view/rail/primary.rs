@@ -63,7 +63,7 @@ const NET_WORTH_GROUP: &[Row] = &[
     },
     Row {
         noun: Noun::Inventory,
-        jump_key: Some("g o"),
+        jump_key: None,
     },
     Row {
         noun: Noun::Loans,
@@ -90,7 +90,7 @@ const PLAN_GROUP: &[Row] = &[
     },
     Row {
         noun: Noun::Reports,
-        jump_key: Some("g r"),
+        jump_key: None,
     },
 ];
 

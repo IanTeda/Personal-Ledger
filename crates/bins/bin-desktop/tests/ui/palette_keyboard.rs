@@ -138,7 +138,8 @@ fn tab_completes_the_input_to_the_selected_command(app: &mut TestAppContext) {
 
     ui.press("tab");
 
-    assert_eq!(palette(&mut ui).expect("open").input, selected);
+    // A Command that takes Arguments completes with a trailing space to type them after.
+    assert_eq!(palette(&mut ui).expect("open").input.trim_end(), selected);
 }
 
 #[gpui::test]
@@ -555,7 +556,7 @@ fn rebound_dialog_keys_move_complete_and_run_in_the_palette(app: &mut TestAppCon
     ui.press("ctrl-j");
     assert_eq!(palette(&mut ui).expect("open").selected, Some(names[1]));
     ui.press("ctrl-t");
-    assert_eq!(palette(&mut ui).expect("open").input, names[1]);
+    assert_eq!(palette(&mut ui).expect("open").input.trim_end(), names[1]);
 
     ui.press("escape");
     open_palette(&mut ui);
@@ -1454,4 +1455,130 @@ fn a_renamed_tags_command_runs_and_an_unbuilt_categories_row_says_so(app: &mut T
     type_text(&mut ui, "tags merge");
     ui.press("enter");
     assert!(ui.dialog().is_some_and(|dialog| dialog.contains("Tag")));
+}
+
+#[gpui::test]
+fn the_bills_budgets_documents_inventory_and_reports_tables_are_listed_as_the_reference_gives_them(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    let signature = |name: &str| {
+        at_rest
+            .matches
+            .iter()
+            .position(|matched| *matched == name)
+            .map(|row| (at_rest.signatures[row].clone(), at_rest.keys[row].clone()))
+            .unwrap_or_else(|| panic!("{name} is listed"))
+    };
+    for (name, signature_text, key) in [
+        ("bills", "bills", "g w"),
+        ("bills new", "bills new [name]", "n"),
+        ("bills edit", "bills edit [bill-plan]", "e"),
+        ("bills pay", "bills pay", "p"),
+        ("bills skip", "bills skip", "s"),
+        ("budgets", "budgets", "g b"),
+        ("budgets new", "budgets new [name]", "n"),
+        ("budgets switch", "budgets switch [budget]", "B"),
+        (
+            "budgets budget-category",
+            "budgets budget-category [category] [amount]",
+            "c",
+        ),
+        (
+            "budgets set-amount",
+            "budgets set-amount [category] [amount]",
+            "e",
+        ),
+        ("budgets stop", "budgets stop [category]", "s"),
+        ("budgets fill", "budgets fill", "f"),
+        ("budgets export", "budgets export", "x"),
+        ("documents", "documents", "g f"),
+        ("documents inbox", "documents inbox", "\u{2014}"),
+        ("documents add", "documents add [path]", "a"),
+        ("documents import", "documents import [path]", "I"),
+        ("documents edit", "documents edit", "e"),
+        ("documents accept-all", "documents accept-all", "Y"),
+        ("document-types new", "document-types new [name]", "n"),
+        (
+            "document-types edit",
+            "document-types edit [document-type]",
+            "e",
+        ),
+        (
+            "document-types remove",
+            "document-types remove [document-type]",
+            "x",
+        ),
+        ("locations new", "locations new [name]", "n"),
+        ("locations edit", "locations edit [location]", "e"),
+        ("locations remove", "locations remove [location]", "x"),
+        ("areas new", "areas new [location]", "a"),
+        ("areas edit", "areas edit", "e"),
+        ("areas remove", "areas remove", "x"),
+        ("inventory", "inventory", "\u{2014}"),
+        ("reports", "reports", "\u{2014}"),
+    ] {
+        assert_eq!(
+            signature(name),
+            (signature_text.to_string(), key.to_string()),
+            "{name}"
+        );
+    }
+    for dropped in [
+        "bills next-tab",
+        "bills previous-period",
+        "bills show-paid",
+        "budgets next-tab",
+        "budgets progress",
+        "budgets plan",
+        "budgets history",
+        "inventory new",
+        "inventory edit",
+        "inventory remove",
+        "inventory add-area",
+    ] {
+        assert!(!at_rest.matches.contains(&dropped), "{dropped} is listed");
+    }
+}
+
+#[gpui::test]
+fn a_renamed_inventory_command_runs_and_the_unbuilt_inventory_and_reports_rows_say_so(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    for name in ["inventory", "reports"] {
+        assert_eq!(
+            unavailable_of(&at_rest, name),
+            Some(Some(lib_shell::Unavailable::NotYetBuilt)),
+            "{name}"
+        );
+    }
+    for name in [
+        "bills pay",
+        "budgets stop",
+        "documents edit",
+        "locations new",
+    ] {
+        assert_eq!(unavailable_of(&at_rest, name), Some(None), "{name}");
+    }
+    ui.press("escape");
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "reports");
+    ui.press("enter");
+    assert_eq!(ui.noun(), Noun::Reports);
+    assert!(ui.is_drawn("placeholder-view"));
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "locations new");
+    ui.press("enter");
+    assert_eq!(ui.dialog(), Some("AddLocation"));
+    ui.press("escape");
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "document-types new");
+    ui.press("enter");
+    assert_eq!(ui.dialog(), Some("AddDocumentType"));
 }

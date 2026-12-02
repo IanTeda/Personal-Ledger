@@ -163,7 +163,7 @@ impl Noun {
     }
 
     /// Whether this noun is a "not yet built" placeholder view (#420): its jump is live, but the
-    /// surface itself is a later map's work. Accounts, Categories, Tags and Payees are also off
+    /// surface itself is a later map's work, Inventory and Reports among them. Accounts, Categories, Tags and Payees are also off
     /// the rail until built.
     pub fn is_placeholder(self) -> bool {
         matches!(
@@ -174,6 +174,7 @@ impl Noun {
                 | Noun::Loans
                 | Noun::CreditCards
                 | Noun::Investments
+                | Noun::Reports
                 | Noun::Accounts
                 | Noun::Categories
                 | Noun::Tags

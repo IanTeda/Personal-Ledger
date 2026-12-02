@@ -1,12 +1,13 @@
 //! The Bills page's default keys, built on `lib_viper`'s [`Keymap`]. The commands every module
 //! shares keep their flat names from `lib_viper::keymap`; those only Bills has are namespaced here
-//! (`bills.pay`). Each is today's key, checked against both Clients' global keys by their clash
+//! (`bills.pay`). The palette lists `new`, `edit`, `pay` and `skip`; the tab, period and filter
+//! keys are key rows, hidden from it (#1594). Each is today's key, checked against both Clients' global keys by their clash
 //! tests.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Binding, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
+    ARROW_DOWN, ARROW_UP, Argument, Binding, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
     MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SELECT,
 };
 
@@ -45,6 +46,16 @@ const fn schedule(
     )
 }
 
+/// A Schedule key the palette doesn't list: a tab, period, scope or status toggle only moves around
+/// the screen, so it is a key row, not a Command (`docs/commands.md`).
+const fn schedule_key(
+    command: &'static str,
+    chord: &'static str,
+    event: ScheduleEvent,
+) -> Binding<BillsPageEvent> {
+    Binding::hidden(command, chord, BillsPageEvent::Schedule(event))
+}
+
 /// The Bills page's commands, with today's keys. A Schedule command does nothing on the Planner,
 /// and `edit` nothing on the Schedule. The arrow, Home/End and Page keys move as `j`/`k`, `g g`/`G`
 /// and `ctrl+d`/`ctrl+u` do, each under its own name so an override can move it; `select` opens the
@@ -75,27 +86,25 @@ pub const BILLS_PAGE_BINDINGS: &[Binding<BillsPageEvent>] = &[
     ),
     Binding::hidden(PAGE_UP, "pageup", BillsPageEvent::Move(Step::HalfPageUp)),
     Binding::hidden(SELECT, "enter", BillsPageEvent::Open),
-    Binding::listed(
+    Binding::listed_with_argument(
         NEW,
         "n",
         BillsPageEvent::New,
+        |_, _| BillsPageEvent::New,
         "bills new",
         msg::bills_command_new,
+        NAME,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         EDIT,
         "e",
         BillsPageEvent::Planner(PlannerEvent::Edit),
+        |_, _| BillsPageEvent::Planner(PlannerEvent::Edit),
         "bills edit",
         msg::bills_command_edit,
+        BILL_PLAN,
     ),
-    Binding::listed(
-        NEXT_TAB,
-        "tab",
-        BillsPageEvent::NextTab,
-        "bills next-tab",
-        msg::bills_command_next_tab,
-    ),
+    Binding::hidden(NEXT_TAB, "tab", BillsPageEvent::NextTab),
     schedule(
         PAY,
         "p",
@@ -110,70 +119,45 @@ pub const BILLS_PAGE_BINDINGS: &[Binding<BillsPageEvent>] = &[
         "bills skip",
         msg::bills_command_skip,
     ),
-    schedule(
-        PREVIOUS_PERIOD,
-        "[",
-        ScheduleEvent::PrevPeriod,
-        "bills previous-period",
-        msg::bills_command_previous_period,
-    ),
-    schedule(
-        NEXT_PERIOD,
-        "]",
-        ScheduleEvent::NextPeriod,
-        "bills next-period",
-        msg::bills_command_next_period,
-    ),
-    schedule(
-        ALL,
-        "0",
-        ScheduleEvent::ToggleAll,
-        "bills all",
-        msg::bills_command_all,
-    ),
-    schedule(
-        FILTERS,
-        "f",
-        ScheduleEvent::CycleFilter,
-        "bills filters",
-        msg::bills_command_filters,
-    ),
-    schedule(
-        CHIP_PAID,
-        "1",
-        ScheduleEvent::ToggleChip(BillStatus::Paid),
-        "bills show-paid",
-        msg::bills_command_show_paid,
-    ),
-    schedule(
+    schedule_key(PREVIOUS_PERIOD, "[", ScheduleEvent::PrevPeriod),
+    schedule_key(NEXT_PERIOD, "]", ScheduleEvent::NextPeriod),
+    schedule_key(ALL, "0", ScheduleEvent::ToggleAll),
+    schedule_key(FILTERS, "f", ScheduleEvent::CycleFilter),
+    schedule_key(CHIP_PAID, "1", ScheduleEvent::ToggleChip(BillStatus::Paid)),
+    schedule_key(
         CHIP_SKIPPED,
         "2",
         ScheduleEvent::ToggleChip(BillStatus::Skipped),
-        "bills show-skipped",
-        msg::bills_command_show_skipped,
     ),
-    schedule(
+    schedule_key(
         CHIP_OVERDUE,
         "3",
         ScheduleEvent::ToggleChip(BillStatus::Overdue),
-        "bills show-overdue",
-        msg::bills_command_show_overdue,
     ),
-    schedule(
-        CHIP_DUE,
-        "4",
-        ScheduleEvent::ToggleChip(BillStatus::Due),
-        "bills show-due",
-        msg::bills_command_show_due,
-    ),
-    schedule(
+    schedule_key(CHIP_DUE, "4", ScheduleEvent::ToggleChip(BillStatus::Due)),
+    schedule_key(
         CHIP_UPCOMING,
         "5",
         ScheduleEvent::ToggleChip(BillStatus::Upcoming),
-        "bills show-upcoming",
-        msg::bills_command_show_upcoming,
     ),
 ];
+
+/// `bills new`'s: the new Bill Plan's name. The palette can't hand it to the Add Dialog yet, so a
+/// name typed runs as if left out until `Arguments that name a record` (#1598).
+const NAME: &[Argument] = &[Argument {
+    placeholder: "name",
+    optional: true,
+    preview: msg::bills_argument_name_preview,
+    values: &[],
+}];
+
+/// `bills edit`'s: the Bill Plan by name, run as if left out for now.
+const BILL_PLAN: &[Argument] = &[Argument {
+    placeholder: "bill-plan",
+    optional: true,
+    preview: msg::bills_argument_bill_plan_preview,
+    values: &[],
+}];
 
 /// The Bills page's keymap under `config`'s overrides.
 pub fn bills_page_keymap(config: &KeyBindingConfig) -> Keymap<BillsPageEvent> {
@@ -238,6 +222,39 @@ mod tests {
         assert_eq!(
             flat.event("p"),
             Some(BillsPageEvent::Schedule(ScheduleEvent::Pay))
+        );
+    }
+
+    #[test]
+    fn the_listed_commands_are_the_references_and_the_view_keys_are_hidden() {
+        let keymap = bills_page_keymap(&KeyBindingConfig::default());
+        let listed: Vec<_> = keymap
+            .bindings()
+            .filter_map(|bound| match bound.palette {
+                lib_viper::keymap::Palette::Listed {
+                    name, arguments, ..
+                } => Some((
+                    name,
+                    bound.chord,
+                    arguments.iter().map(|a| a.placeholder).collect::<Vec<_>>(),
+                )),
+                lib_viper::keymap::Palette::Hidden => None,
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("bills new", "n", vec!["name"]),
+                ("bills edit", "e", vec!["bill-plan"]),
+                ("bills pay", "p", vec![]),
+                ("bills skip", "s", vec![]),
+            ]
+        );
+        assert_eq!(keymap.event("tab"), Some(BillsPageEvent::NextTab));
+        assert_eq!(
+            keymap.palette_event(EDIT, "Rent"),
+            Some(BillsPageEvent::Planner(PlannerEvent::Edit)),
+            "a record Argument runs as if left out"
         );
     }
 }
