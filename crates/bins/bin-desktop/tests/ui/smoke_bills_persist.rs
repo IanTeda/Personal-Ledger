@@ -49,7 +49,7 @@ fn telstra_status(ui: &mut Harness<'_>) -> String {
 
 /// How many Transactions the Transactions page shows paid to Telstra.
 fn telstra_transactions(ui: &mut Harness<'_>) -> usize {
-    ui.press("g l");
+    ui.press("g t");
     assert_eq!(ui.noun(), Noun::Transactions);
     ui.transactions()
         .payees

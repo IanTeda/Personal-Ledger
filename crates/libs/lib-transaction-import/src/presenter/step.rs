@@ -1,4 +1,4 @@
-//! The Import step as a page a Client hosts: closed until `:import` opens it on the statement, then
+//! The Import step as a page a Client hosts: closed until `:transactions import` opens it on the statement, then
 //! the [`ImportPresenter`] it holds, until a commit, a cancel or the Transactions destination being
 //! entered closes it again. It owns the keymaps, the rows' and the open select's, so a Client asks
 //! it for the keys its state takes, and an open select is its Filter mode, which swallows a key

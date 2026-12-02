@@ -44,7 +44,7 @@ const LEDGER_GROUP: &[Row] = &[
     },
     Row {
         noun: Noun::Transactions,
-        jump_key: Some("g l"),
+        jump_key: Some("g t"),
     },
     Row {
         noun: Noun::Documents,

@@ -19,7 +19,7 @@ use gpui::{TestAppContext, point, px, size};
 
 fn on_transactions(app: &mut TestAppContext) -> Harness<'_> {
     let mut ui = Harness::new(app);
-    ui.press("g l");
+    ui.press("g t");
     assert_eq!(ui.noun(), Noun::Transactions);
     ui
 }
@@ -198,7 +198,7 @@ fn clear_filters_resets_every_filter_but_keeps_the_search(app: &mut TestAppConte
 /// The `:import` step, with the first row whose Payee and Category selects are drawn.
 fn on_import(app: &mut TestAppContext) -> (Harness<'_>, usize) {
     let mut ui = Harness::new(app);
-    ui.press(": i m p o r t enter");
+    ui.press(": t r a n s a c t i o n s space i m p o r t enter");
     let import = ui.import().expect("`:import` opens the step");
     let row = import
         .rows

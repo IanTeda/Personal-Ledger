@@ -51,13 +51,13 @@ fn a_screen_not_yet_built_has_no_g_jump(app: &mut TestAppContext) {
 
 // gpui's `debug_bounds` map is never cleared between frames in this harness, so once a
 // placeholder has been drawn its selector stays findable. Leaving a placeholder is therefore
-// checked on a fresh Harness that has never drawn one: `g l` must draw Transactions, not the
+// checked on a fresh Harness that has never drawn one: `g t` must draw Transactions, not the
 // placeholder.
 #[gpui::test]
 fn leaving_a_placeholder_noun_drops_the_placeholder_view(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
 
-    ui.press("g l");
+    ui.press("g t");
 
     assert_eq!(ui.noun(), Noun::Transactions);
     assert!(ui.is_drawn("transactions-add"));

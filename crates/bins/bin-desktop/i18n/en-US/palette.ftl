@@ -1,10 +1,6 @@
 ## The command palette. Command names and syntax (`accounts new`) are stable English ids and are
 ## passed in; only the descriptions, the placeholder words and the hints are Messages.
 
-## Command descriptions the Desktop lists itself, in lower case as the palette shows them.
-
-desktop-command-import-description = import a bank statement (sample statement for now)
-
 ## The match count beside the input, for example `3 of 16`.
 
 desktop-palette-match-count = { $matches } of { $total }

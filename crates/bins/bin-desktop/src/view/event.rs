@@ -18,6 +18,9 @@ pub enum ViewEvent {
     RaiseToast { kind: ToastKind, text: String },
     /// Open a module's Dialog, an Entity holding its Presenter (`dialog_entity::ModuleDialog::open`).
     HostDialog(DialogHandle),
+    /// Open the Transactions destination's Import step on the seeded statement, as `:transactions
+    /// import` and `i` do.
+    OpenImport,
     /// Make `Noun` the active destination, as the rail or a `g`-jump would.
     Navigate(Noun),
     /// Replace the status message shown in the Shell; `None` clears it.

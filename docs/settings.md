@@ -658,7 +658,7 @@ While a Dialog is open, its keys are the Dialog keymap, which takes `select` and
 | `cut`             | `ctrl+x`, `shift+delete`, `super+x`                 |
 | `select_all`      | `ctrl+a`, `super+a`                                 |
 
-`select` opens a closed list, picks from an open one, and otherwise confirms the Dialog once its form is valid; `submit` confirms a valid form from any field; `back` closes an open list first, otherwise cancels the Dialog. On the Desktop the module Dialogs read this keymap, and so does the Transactions filter popover; a Dialog not yet on a module keeps its fixed keys until it moves. Rebinding `select_next` or `select_previous` replaces both of its keys with the one you give. `list_next` and `list_previous` step a list only in a Dialog that is showing one right then (the Pay Dialog's Match list, and the Budgets Switcher, Manage, Detail, Fill and Stop Dialogs); in any other Dialog or field the key types, and those Dialogs' legends show the chords in effect. Rebind them to a key those Dialogs don't use for an action of their own: on `n`, say, the Budgets Switcher's New no longer opens. The popover has one command of its own, `transactions.reset_filters` (`ctrl+r`), which puts its draft back to the defaults, and its status-line legend shows the chords in effect.
+`select` opens a closed list, picks from an open one, and otherwise confirms the Dialog once its form is valid; `submit` confirms a valid form from any field; `back` closes an open list first, otherwise cancels the Dialog. On the Desktop the module Dialogs read this keymap, and so does the Transactions filter popover; a Dialog not yet on a module keeps its fixed keys until it moves. Rebinding `select_next` or `select_previous` replaces both of its keys with the one you give. `list_next` and `list_previous` step a list only in a Dialog that is showing one right then (the Pay Dialog's Match list, and the Budgets Switcher, Manage, Detail, Fill and Stop Dialogs); in any other Dialog or field the key types, and those Dialogs' legends show the chords in effect. Rebind them to a key those Dialogs don't use for an action of their own: on `n`, say, the Budgets Switcher's New no longer opens. The popover has one command of its own, `transactions.reset_filters` (`F`, paired with `f` to open it), which puts its draft back to the defaults, and its status-line legend shows the chords in effect.
 
 `go_into` and `go_up` are the folder picker's own steps (the Data folder picker, in both Clients): into the folder under the cursor, and up to its parent. In every other Dialog, field and the palette the keys type. Rebinding `go_up` replaces both of its keys with the one you give.
 
@@ -687,7 +687,7 @@ On the Desktop, the keys that work on every screen are the global keymap, which 
 | `page_down`          | `pagedown`  |
 | `page_up`            | `pageup`    |
 | `jump_dashboard`     | `g d`       |
-| `jump_transactions`  | `g l`       |
+| `jump_transactions`  | `g t`       |
 | `jump_documents`     | `g f`       |
 | `jump_bills`         | `g w`       |
 | `jump_budgets`       | `g b`       |
@@ -699,7 +699,7 @@ A key written with a space is a sequence: press `g`, let go, then the letter, wi
 
 `quit` is deliberately **not** configurable: `ctrl+w` and the `:exit` command quit both apps, and neither reads this section.
 
-`undo` and `redo` step back and forward through what you've changed, on every screen; with nothing to undo or redo they say so on the status line. A Dialog, the palette, a text field or the Transactions filter takes the key first, so there `u` types and `ctrl+r` does that surface's own thing.
+`undo` and `redo` step back and forward through what you've changed, on every screen; with nothing to undo or redo they say so on the status line. A Dialog, the palette, a text field or the Transactions filter takes the key first, so there `u` types and `ctrl+r` does that surface's own thing (the Transactions filter resets on `F`).
 
 `toast_history` has no default key because the `toasts` command opens the Toast history; set it to bind one. See [Toasts design](toasts-design.md).
 

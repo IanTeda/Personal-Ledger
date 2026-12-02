@@ -1,5 +1,5 @@
 //! The Transaction Import module's Desktop half (`docs/development/viper-architecture.md`, #947):
-//! the Import "match payees" step's View, shown in place of the Transactions list on `:import`, the
+//! the Import "match payees" step's View, shown in place of the Transactions list on `:transactions import`, the
 //! Noun staying Transactions. Every rule, every piece of text, the keymap and the Presenter are
 //! `lib-transaction-import`'s; this folder draws the view model.
 //!

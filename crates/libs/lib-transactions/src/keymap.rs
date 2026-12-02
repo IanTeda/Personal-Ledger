@@ -10,9 +10,9 @@
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, BACK, BACK_DEFAULT, Binding, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP,
-    HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, NEXT_FIELD, PAGE_DOWN, PAGE_UP,
-    PREVIOUS_FIELD, SEARCH, SELECT, SELECT_NEXT, SELECT_PREVIOUS, SUBMIT,
+    ARROW_DOWN, ARROW_UP, Argument, BACK, BACK_DEFAULT, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, NEXT_FIELD,
+    PAGE_DOWN, PAGE_UP, PREVIOUS_FIELD, SEARCH, SELECT, SELECT_NEXT, SELECT_PREVIOUS, SUBMIT,
 };
 
 use crate::msg;
@@ -21,6 +21,7 @@ use crate::presenter::{FilterEvent, TransactionsPageEvent};
 
 pub const FILTER: &str = "transactions.filter";
 pub const RESET_FILTERS: &str = "transactions.reset_filters";
+pub const IMPORT: &str = "transactions.import";
 /// `Left` and `Right` on the popover's Status control, under names of their own so an override can
 /// move them.
 pub const STATUS_PREVIOUS: &str = "transactions.status_previous";
@@ -51,12 +52,14 @@ pub const TRANSACTIONS_PAGE_BINDINGS: &[Binding<TransactionsPageEvent>] = &[
     moves(PAGE_DOWN, "pagedown", Step::HalfPageDown),
     moves(PAGE_UP, "pageup", Step::HalfPageUp),
     Binding::hidden(SELECT, "enter", TransactionsPageEvent::Open),
-    Binding::listed(
+    Binding::listed_with_argument(
         NEW,
         "n",
         TransactionsPageEvent::New,
+        |_, _| TransactionsPageEvent::New,
         "transactions new",
         msg::transactions_command_new,
+        NEW_ARGUMENTS,
     ),
     Binding::listed(
         EDIT,
@@ -66,15 +69,49 @@ pub const TRANSACTIONS_PAGE_BINDINGS: &[Binding<TransactionsPageEvent>] = &[
         msg::transactions_command_edit,
     ),
     Binding::listed(
+        DELETE,
+        "d",
+        TransactionsPageEvent::Delete,
+        "transactions delete",
+        msg::transactions_command_delete,
+    ),
+    Binding::listed(
         FILTER,
         "f",
         TransactionsPageEvent::OpenFilter(None),
         "transactions filter",
         msg::transactions_command_filter,
     ),
+    Binding::listed_with_argument(
+        IMPORT,
+        "i",
+        TransactionsPageEvent::Import,
+        |_, _| TransactionsPageEvent::Import,
+        "transactions import",
+        msg::transactions_command_import,
+        IMPORT_ARGUMENTS,
+    ),
     // The Shell's `/` sends it by name, so it binds the Shell's chord, which the legend reads.
     Binding::hidden(SEARCH, "/", TransactionsPageEvent::StartSearch),
 ];
+
+/// `transactions new`'s: the Account the Transaction is on. The palette can't hand it to the Add
+/// Dialog yet, so one typed runs as if left out until `Arguments that name a record` (#1598).
+const NEW_ARGUMENTS: &[Argument] = &[Argument {
+    placeholder: "account",
+    optional: true,
+    preview: msg::transactions_argument_account_preview,
+    values: &[],
+}];
+
+/// `transactions import`'s: the statement's path. The step opens on the seeded statement for now,
+/// so one typed runs as if left out.
+const IMPORT_ARGUMENTS: &[Argument] = &[Argument {
+    placeholder: "path",
+    optional: true,
+    preview: msg::transactions_argument_path_preview,
+    values: &[],
+}];
 
 /// The Transactions page's keymap under `config`'s overrides.
 pub fn transactions_page_keymap(config: &KeyBindingConfig) -> Keymap<TransactionsPageEvent> {
@@ -89,11 +126,11 @@ const fn filter(
     Binding::hidden(command, chord, TransactionsPageEvent::Filter(event))
 }
 
-/// The filter popover's own commands: `ctrl+r` puts the draft back to the defaults, and `Left` and
+/// The filter popover's own commands: `F` puts the draft back to the defaults, and `Left` and
 /// `Right` step the Status control. Hidden from the palette, since they mean something only with
 /// the popover open; the popover's legend names reset.
 pub const TRANSACTIONS_FILTER_BINDINGS: &[Binding<TransactionsPageEvent>] = &[
-    filter(RESET_FILTERS, "ctrl+r", FilterEvent::Reset),
+    filter(RESET_FILTERS, "F", FilterEvent::Reset),
     filter(STATUS_PREVIOUS, "left", FilterEvent::Left),
     filter(STATUS_NEXT, "right", FilterEvent::Right),
 ];
@@ -149,6 +186,8 @@ mod tests {
         assert_eq!(keymap.event("enter"), Some(TransactionsPageEvent::Open));
         assert_eq!(keymap.event("n"), Some(TransactionsPageEvent::New));
         assert_eq!(keymap.event("e"), Some(TransactionsPageEvent::Edit));
+        assert_eq!(keymap.event("d"), Some(TransactionsPageEvent::Delete));
+        assert_eq!(keymap.event("i"), Some(TransactionsPageEvent::Import));
         assert_eq!(
             keymap.event("f"),
             Some(TransactionsPageEvent::OpenFilter(None))
@@ -160,15 +199,15 @@ mod tests {
     }
 
     #[test]
-    fn reset_is_ctrl_r_until_overridden() {
+    fn reset_is_shift_f_until_overridden() {
         let default = transactions_filter_keymap(&KeyBindingConfig::default());
         let reset = Some(TransactionsPageEvent::Filter(FilterEvent::Reset));
-        assert_eq!(default.event("ctrl+r"), reset);
+        assert_eq!(default.event("F"), reset);
 
         let moved =
             transactions_filter_keymap(&KeyBindingConfig::overriding(RESET_FILTERS, "ctrl+x"));
         assert_eq!(moved.event("ctrl+x"), reset);
-        assert_eq!(moved.event("ctrl+r"), None);
+        assert_eq!(moved.event("F"), None);
     }
 
     #[test]
@@ -204,6 +243,35 @@ mod tests {
         assert_eq!(
             flat.event("f"),
             Some(TransactionsPageEvent::OpenFilter(None))
+        );
+    }
+
+    #[test]
+    fn the_listed_commands_are_the_references() {
+        use lib_viper::keymap::Palette;
+        let keymap = transactions_page_keymap(&KeyBindingConfig::default());
+        let listed: Vec<_> = keymap
+            .bindings()
+            .filter_map(|bound| match bound.palette {
+                Palette::Listed {
+                    name, arguments, ..
+                } => Some((
+                    name,
+                    bound.chord,
+                    arguments.iter().map(|a| a.placeholder).collect::<Vec<_>>(),
+                )),
+                Palette::Hidden => None,
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("transactions new", "n", vec!["account"]),
+                ("transactions edit", "e", vec![]),
+                ("transactions delete", "d", vec![]),
+                ("transactions filter", "f", vec![]),
+                ("transactions import", "i", vec!["path"]),
+            ]
         );
     }
 }

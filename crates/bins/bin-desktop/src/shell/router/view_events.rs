@@ -46,6 +46,7 @@ impl Root {
                 self.send_shell(ShellInput::Notice(Notice::Toast(kind, text)), cx);
             }
             ViewEvent::HostDialog(dialog) => self.host_dialog(dialog, cx),
+            ViewEvent::OpenImport => self.open_import(cx),
             ViewEvent::Navigate(noun) => {
                 let noun_before = self.nav().noun();
                 self.navigate(NavInput::Show(noun));

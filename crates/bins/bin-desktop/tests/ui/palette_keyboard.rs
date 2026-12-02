@@ -1674,3 +1674,76 @@ fn a_renamed_inventory_command_runs_and_the_unbuilt_inventory_and_reports_rows_s
     ui.press("enter");
     assert_eq!(ui.dialog(), Some("AddDocumentType"));
 }
+
+#[gpui::test]
+fn the_transactions_and_balance_checks_tables_are_listed_as_the_reference_gives_them(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    let signature = |name: &str| {
+        at_rest
+            .matches
+            .iter()
+            .position(|matched| *matched == name)
+            .map(|row| (at_rest.signatures[row].clone(), at_rest.keys[row].clone()))
+            .unwrap_or_else(|| panic!("{name} is listed"))
+    };
+    for (name, signature_text, key) in [
+        ("transactions", "transactions", "g t"),
+        ("transactions new", "transactions new [account]", "n"),
+        ("transactions edit", "transactions edit", "e"),
+        ("transactions delete", "transactions delete", "d"),
+        ("transactions filter", "transactions filter", "f"),
+        ("transactions import", "transactions import [path]", "i"),
+        ("balance-checks", "balance-checks", "g k"),
+        (
+            "balance-checks new",
+            "balance-checks new [account] [date] [balance]",
+            "n",
+        ),
+        ("balance-checks edit", "balance-checks edit", "e"),
+        ("balance-checks delete", "balance-checks delete", "d"),
+    ] {
+        assert_eq!(
+            signature(name),
+            (signature_text.to_string(), key.to_string()),
+            "{name}"
+        );
+    }
+    for dropped in [
+        "import",
+        "balance-checks import",
+        "txn",
+        "transactions recent",
+    ] {
+        assert!(!at_rest.matches.contains(&dropped), "{dropped} is listed");
+    }
+}
+
+#[gpui::test]
+fn a_renamed_import_command_runs_and_an_unbuilt_transactions_row_says_so(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    for name in ["transactions delete", "balance-checks new"] {
+        assert_eq!(
+            unavailable_of(&at_rest, name),
+            Some(Some(lib_shell::Unavailable::NotYetBuilt)),
+            "{name}"
+        );
+    }
+    assert_eq!(unavailable_of(&at_rest, "transactions import"), Some(None));
+    ui.press("escape");
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "transactions delete");
+    ui.press("enter");
+    assert_eq!(ui.dialog(), Some("NotYetBuilt"));
+    ui.press("escape");
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "transactions import");
+    ui.press("enter");
+    assert_eq!(ui.noun(), Noun::Transactions);
+    assert!(ui.import().is_some());
+}

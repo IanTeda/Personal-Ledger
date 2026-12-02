@@ -12,7 +12,7 @@
 //! - The open select is a `lib_viper` [`Select`] built from its row's options as it opens and
 //!   dropped as it closes (ADR-0064's #1564 amendment); its highlight wraps from the last option
 //!   to the first and back, as every Dialog select's does.
-//! - [`ImportStepPresenter`] (`step.rs`) is the page a Client hosts: closed until `:import` opens
+//! - [`ImportStepPresenter`] (`step.rs`) is the page a Client hosts: closed until `:transactions import` opens
 //!   it ([`ImportEvent::OpenStep`]), it holds this Presenter while open, and the keymap for its state.
 
 mod step;
@@ -69,7 +69,7 @@ pub enum ImportEvent {
     Cancel,
     /// **back**: leaves the step, closing an open select on the way.
     Back,
-    /// `:import`: the step opens on the statement, matched against the stored Payees. Only the
+    /// `:transactions import`: the step opens on the statement, matched against the stored Payees. Only the
     /// step's Presenter reads it.
     OpenStep,
     /// Transactions has just become the destination: a step left open doesn't come back with it,

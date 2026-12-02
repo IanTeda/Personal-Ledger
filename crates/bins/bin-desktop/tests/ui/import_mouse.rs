@@ -9,7 +9,7 @@ use gpui::TestAppContext;
 
 fn on_import(app: &mut TestAppContext) -> Harness<'_> {
     let mut ui = Harness::new(app);
-    ui.press(": i m p o r t enter");
+    ui.press(": t r a n s a c t i o n s space i m p o r t enter");
     assert!(ui.import().is_some());
     ui
 }

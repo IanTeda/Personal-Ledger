@@ -97,8 +97,17 @@ transactions-open-not-yet-built = open transaction — not yet built
 transactions-add-not-yet-built = add transaction — not yet built
 transactions-edit-not-yet-built = edit transaction — not yet built
 
-## The command palette's descriptions of the Commands the keymap lists, in lower case as the palette shows them.
+## The command palette's descriptions of the Commands the keymap lists, as `docs/commands.md` gives
+## them. They never name the Arguments, which the palette draws after the name.
 
 transactions-command-new = add a Transaction
 transactions-command-edit = edit the selected Transaction
-transactions-command-filter = filter the Transactions
+transactions-command-delete = delete the selected Transaction, confirming by Payee and amount
+transactions-command-filter = filter the Transactions by Account, Status, date and text
+transactions-command-import = bring a bank statement's lines in as Transactions
+
+## The palette status line's example of each Argument before one is typed: an Account's name and a
+## statement's path.
+
+transactions-argument-account-preview = Everyday
+transactions-argument-path-preview = statement.csv

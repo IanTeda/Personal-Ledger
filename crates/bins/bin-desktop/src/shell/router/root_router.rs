@@ -265,15 +265,6 @@ impl ShellRouter for RootRouter<'_, '_> {
                     )));
                 }
             }
-            // The step opens over the list, from its top.
-            CommandEffect::Import => {
-                self.reset_view_scroll(Noun::Transactions);
-                if let Some(open) = self.open.as_ref() {
-                    open.views.import.update(self.cx, |view, cx| {
-                        view.send(lib_transaction_import::presenter::ImportEvent::OpenStep, cx);
-                    });
-                }
-            }
             CommandEffect::Shell(_) => {}
         }
     }

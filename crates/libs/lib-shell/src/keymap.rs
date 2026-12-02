@@ -273,7 +273,7 @@ pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
     ),
     Binding::listed(
         JUMP_TRANSACTIONS,
-        "g l",
+        "g t",
         ShellCommand::Jump(Noun::Transactions),
         "transactions",
         msg::command_jump_transactions,

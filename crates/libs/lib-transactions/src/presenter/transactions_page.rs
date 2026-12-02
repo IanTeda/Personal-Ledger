@@ -65,6 +65,12 @@ pub enum TransactionsPageEvent {
     Open,
     New,
     Edit,
+    /// `d`: delete the selected Transaction. Not built yet: the Presenter does nothing, and the
+    /// Desktop lists the Command Unavailable as not yet built.
+    Delete,
+    /// `i`: bring a statement's lines in. The Presenter does nothing: the Import step is the
+    /// Import module's, so the Client opens it.
+    Import,
     /// `f` (`None`) or a click on a chip: the filter popover on a draft of the applied filters.
     OpenFilter(Option<ChipField>),
     /// An event for the open filter popover; nothing while it is closed.
@@ -352,6 +358,9 @@ impl Presenter for TransactionsPagePresenter {
             TransactionsPageEvent::Edit => {
                 router.notify(Notice::Status(msg::transactions_edit_not_yet_built()));
             }
+            // Not built (#1593): the Desktop lists Delete Unavailable, and opens the Import step
+            // itself.
+            TransactionsPageEvent::Delete | TransactionsPageEvent::Import => {}
             // A chip clicked while the Search is open leaves the Search, its text kept, as `Enter`
             // would: the popover's mode takes the Search's place.
             TransactionsPageEvent::OpenFilter(chip) => {
@@ -1379,7 +1388,7 @@ mod tests {
                 pair("tab", "next field"),
                 pair("enter", "apply"),
                 pair("esc", "cancel"),
-                pair("ctrl+r", "reset"),
+                pair("F", "reset"),
             ]
         );
 
@@ -1413,7 +1422,7 @@ mod tests {
     fn the_popover_s_keymap_and_typing_reach_it_only_while_it_is_open() {
         let mut page = Page::new();
         let reset = Some(TransactionsPageEvent::Filter(FilterEvent::Reset));
-        assert_ne!(page.presenter.keymap().event("ctrl+r"), reset, "closed");
+        assert_ne!(page.presenter.keymap().event("F"), reset, "closed");
         assert_eq!(
             page.presenter.typed(TextKey::Text(TextEdit::Insert('x'))),
             None
@@ -1434,7 +1443,7 @@ mod tests {
             None,
             "not bound there"
         );
-        let reset = page.presenter.keymap().event("ctrl+r").expect("reset");
+        let reset = page.presenter.keymap().event("F").expect("reset");
         page.send(reset);
 
         assert_eq!(page.view().filter.expect("open").payee.text, "");

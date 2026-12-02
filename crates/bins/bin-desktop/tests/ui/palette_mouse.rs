@@ -414,3 +414,14 @@ fn a_balance_checks_action_runs_from_a_palette_opened_by_click_to_its_placeholde
     assert!(ui.is_drawn("placeholder-view"));
     assert_eq!(ui.read(|s| s.palette_snapshot()), None);
 }
+
+#[gpui::test]
+fn a_transactions_import_from_a_palette_opened_by_click(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("t r a n s a c t i o n s space i m p o r t enter");
+
+    assert_eq!(ui.noun(), Noun::Transactions);
+    assert!(ui.import().is_some());
+}

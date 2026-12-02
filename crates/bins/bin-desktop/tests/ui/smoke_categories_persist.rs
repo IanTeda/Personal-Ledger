@@ -149,7 +149,7 @@ fn payees_defaulting_to(defaults: &[(String, Option<String>)], category: &str) -
 
 /// The Transactions page's CATEGORY cells, and the Bills Planner's, as they read now.
 fn category_cells(ui: &mut Harness<'_>) -> (Vec<String>, Vec<String>) {
-    ui.press("g l");
+    ui.press("g t");
     assert_eq!(ui.noun(), Noun::Transactions);
     let transactions = ui.transactions().categories;
     ui.press("g w");

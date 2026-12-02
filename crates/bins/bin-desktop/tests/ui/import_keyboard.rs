@@ -12,7 +12,7 @@ use gpui::TestAppContext;
 
 fn on_import(app: &mut TestAppContext) -> Harness<'_> {
     let mut ui = Harness::new(app);
-    ui.press(": i m p o r t enter");
+    ui.press(": t r a n s a c t i o n s space i m p o r t enter");
     assert_eq!(ui.noun(), Noun::Transactions);
     ui
 }
@@ -117,7 +117,7 @@ fn escape_leaves_the_import_step(app: &mut TestAppContext) {
 fn a_keybindings_override_moves_the_new_payee_key(app: &mut TestAppContext) {
     let mut ui =
         Harness::with_keybindings(app, KeyBindingConfig::overriding("import.new_payee", "N"));
-    ui.press(": i m p o r t enter");
+    ui.press(": t r a n s a c t i o n s space i m p o r t enter");
     let candle = ui
         .import()
         .expect("import is open")
@@ -157,7 +157,7 @@ fn a_keybindings_override_moves_the_new_payee_key(app: &mut TestAppContext) {
 fn the_continue_button_shows_the_key_continue_is_on(app: &mut TestAppContext) {
     let mut ui =
         Harness::with_keybindings(app, KeyBindingConfig::overriding("import.continue", "C"));
-    ui.press(": i m p o r t enter");
+    ui.press(": t r a n s a c t i o n s space i m p o r t enter");
 
     assert_eq!(
         ui.import().expect("import is open").continue_chord,
@@ -191,7 +191,7 @@ fn select_row(ui: &mut Harness<'_>, index: usize) {
     reason = "test support: an Import step that won't commit should fail the test loudly"
 )]
 pub(super) fn commit_the_candle_shop_as_a_new_payee(ui: &mut Harness<'_>) {
-    ui.press(": i m p o r t enter");
+    ui.press(": t r a n s a c t i o n s space i m p o r t enter");
     assert_eq!(ui.noun(), Noun::Transactions);
     let candle = ui
         .import()
@@ -299,7 +299,7 @@ fn a_refused_commit_raises_an_error_toast_naming_the_clash(app: &mut TestAppCont
 #[gpui::test]
 fn a_commit_lands_on_the_transactions_list_from_its_first_row(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    ui.press("g l");
+    ui.press("g t");
     ui.press("j j j");
     assert_eq!(ui.transactions().selected, 3);
 

@@ -610,7 +610,7 @@ fn select_category(ui: &mut Harness<'_>, name: &str) -> bool {
 #[gpui::test]
 fn adding_a_child_under_a_leaf_with_splits_warns_then_hands_them_over(app: &mut TestAppContext) {
     let mut ui = in_categories(app);
-    ui.press("g l");
+    ui.press("g t");
     let groceries_splits = ui
         .transactions()
         .categories
@@ -671,7 +671,7 @@ fn adding_a_child_under_a_leaf_with_splits_warns_then_hands_them_over(app: &mut 
     ui.press("escape");
 
     // The Splits moved to the child, and none is left on Groceries.
-    ui.press("g l");
+    ui.press("g t");
     let categories = ui.transactions().categories;
     let on = |name: &str| {
         categories

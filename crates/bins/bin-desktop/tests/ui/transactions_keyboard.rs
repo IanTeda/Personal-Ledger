@@ -14,7 +14,7 @@ use gpui::TestAppContext;
 /// A Harness already on the Transactions page.
 fn on_transactions(app: &mut TestAppContext) -> Harness<'_> {
     let mut ui = Harness::new(app);
-    ui.press("g l");
+    ui.press("g t");
     assert_eq!(ui.noun(), Noun::Transactions);
     ui
 }
@@ -326,13 +326,13 @@ fn the_status_control_steps_with_right_and_left(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn ctrl_r_resets_the_draft_but_not_the_applied_filters(app: &mut TestAppContext) {
+fn shift_f_resets_the_draft_but_not_the_applied_filters(app: &mut TestAppContext) {
     let mut ui = on_transactions(app);
     ui.press("f tab tab k u r a enter");
     let applied = ui.transactions();
     assert!(applied.filters_changed);
 
-    ui.press("f ctrl-r");
+    ui.press("f shift-f");
     assert_eq!(ui.transactions().filter_focus.as_deref(), Some("Account"));
     assert_eq!(ui.transactions().visible, applied.visible);
 
@@ -349,7 +349,7 @@ fn the_popovers_legend_and_reset_follow_keybindings(app: &mut TestAppContext) {
     let config = KeyBindingConfig::overriding("next_field", "ctrl+n")
         .and("transactions.reset_filters", "ctrl+x");
     let mut ui = Harness::with_keybindings(app, config);
-    ui.press("g l f");
+    ui.press("g t f");
 
     let keys: Vec<String> = ui
         .status_as_shortcuts()
@@ -366,7 +366,7 @@ fn the_popovers_legend_and_reset_follow_keybindings(app: &mut TestAppContext) {
     // Apply a Payee filter, then reopen it: the old reset chord does nothing and the new one does.
     ui.press("ctrl-n k u r a enter");
     assert!(ui.transactions().filters_changed);
-    ui.press("f ctrl-r");
+    ui.press("f shift-f");
     ui.press("ctrl-n ctrl-n enter");
     assert!(
         ui.transactions().filters_changed,
@@ -454,13 +454,33 @@ fn escape_after_an_apply_keeps_the_applied_filter_and_reopening_shows_it(app: &m
 }
 
 #[gpui::test]
+fn i_opens_the_import_step_over_the_list(app: &mut TestAppContext) {
+    let mut ui = on_transactions(app);
+    assert!(ui.import().is_none());
+
+    ui.press("i");
+
+    assert_eq!(ui.noun(), Noun::Transactions);
+    assert!(ui.import().is_some());
+}
+
+#[gpui::test]
+fn d_is_not_yet_built(app: &mut TestAppContext) {
+    let mut ui = on_transactions(app);
+
+    ui.press("d");
+
+    assert_eq!(ui.dialog(), Some("NotYetBuilt"));
+}
+
+#[gpui::test]
 fn leaving_transactions_abandons_the_import_step(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    ui.press(": i m p o r t enter");
+    ui.press(": t r a n s a c t i o n s space i m p o r t enter");
     assert!(ui.import().is_some());
 
     ui.press("g w");
-    ui.press("g l");
+    ui.press("g t");
 
     assert_eq!(ui.noun(), Noun::Transactions);
     assert_eq!(ui.import(), None);
@@ -516,7 +536,7 @@ fn delete_the_first_account(ui: &mut Harness<'_>) {
     }
     ui.press("enter");
     assert_eq!(ui.dialog(), None, "the Account is deleted");
-    ui.press("g l");
+    ui.press("g t");
 }
 
 #[gpui::test]
@@ -524,7 +544,7 @@ fn a_failed_transactions_write_puts_the_transactions_back_with_an_error_toast(
     app: &mut TestAppContext,
 ) {
     let mut ui = Harness::arrange(app, |fakes| fakes.fails.writes = vec![Domain::Transactions]);
-    ui.press("g l");
+    ui.press("g t");
     let stored = ui.transactions().visible;
     delete_the_first_account(&mut ui);
     assert!(
@@ -588,7 +608,7 @@ fn a_keybindings_override_moves_the_filter_key(app: &mut TestAppContext) {
         app,
         KeyBindingConfig::overriding("transactions.filter", "F"),
     );
-    ui.press("g l");
+    ui.press("g t");
 
     ui.press("f");
     assert!(!ui.transactions().filter_open, "f is no longer bound");
@@ -599,7 +619,7 @@ fn a_keybindings_override_moves_the_filter_key(app: &mut TestAppContext) {
 #[gpui::test]
 fn a_payee_renamed_on_the_payees_page_shows_on_the_list(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    ui.press("g l");
+    ui.press("g t");
     let listed = ui.transactions().payees;
     ui.press("g s j j j j j j j j j j l");
     assert_eq!(ui.settings_frame().page, "Payees");
@@ -623,7 +643,7 @@ fn a_payee_renamed_on_the_payees_page_shows_on_the_list(app: &mut TestAppContext
             .selected_payee
             .expect("seeded payees");
     }
-    ui.press("g l");
+    ui.press("g t");
     let shown = |ui: &mut Harness<'_>, name: &str| {
         ui.transactions()
             .payees
@@ -644,7 +664,7 @@ fn a_payee_renamed_on_the_payees_page_shows_on_the_list(app: &mut TestAppContext
             .as_deref(),
         Some(renamed.as_str())
     );
-    ui.press("g l");
+    ui.press("g t");
 
     assert_eq!(shown(&mut ui, &renamed), before);
     assert_eq!(shown(&mut ui, &name), 0);

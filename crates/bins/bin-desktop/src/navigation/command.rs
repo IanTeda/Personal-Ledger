@@ -64,8 +64,6 @@ pub enum CommandEffect {
     /// picking it in Settings' Colour Theme group. With no value, or one it doesn't know, it only
     /// shows the page.
     Colour(&'static str),
-    /// `:import`: opens the stubbed 6e Import "match payees" step on the seeded statement.
-    Import,
     /// A Command the Shell's global keymap lists: runs as its key does.
     Shell(ShellCommand),
     /// A Command a module's keymap lists: opens `page`, whose module Router sends the event its
@@ -100,7 +98,7 @@ impl CommandEffect {
     /// Command on one (Balance checks'), a Settings page it hasn't built, and the Commands whose events the Presenters leave to do
     /// nothing (Sync server's edit, Backups' Git backup, Accounts' deactivate and reactivate, its
     /// inactive toggle, filter and Balance Check, Categories' merge, deactivate and reactivate, Tags'
-    /// deactivate and reactivate, Payees' reactivate).
+    /// deactivate and reactivate, Payees' reactivate, Transactions' delete).
     fn not_yet_built(&self) -> bool {
         match self {
             Self::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
@@ -145,13 +143,17 @@ impl CommandEffect {
                 page: ActiveView::Settings(SettingsPage::Payees),
                 command,
             } => *command == lib_viper::keymap::REACTIVATE,
+            Self::Module {
+                page: ActiveView::Transactions,
+                command,
+            } => *command == lib_viper::keymap::DELETE,
             _ => false,
         }
     }
 
     /// Whether the effect needs a Ledger open, so it is Unavailable with none (#977): one that
     /// opens a This Ledger page, a noun that needs one or a module's page but a This device
-    /// Settings page, `:dashboard`, `:close` and `:import`, as `docs/commands.md`'s Ledger column
+    /// Settings page, `:dashboard`, `:close` and `:transactions import`, as `docs/commands.md`'s Ledger column
     /// says. `:open`, `:new`, Help, the This device Settings pages and the Shell's and
     /// Preferences' own commands run with no Ledger open. `g d` still shows the Dashboard's no
     /// Ledger open content: only the palette's row wants one.
@@ -164,7 +166,7 @@ impl CommandEffect {
             } => section.needs_ledger(),
             Self::Shell(ShellCommand::Jump(Noun::Dashboard) | ShellCommand::Close) => true,
             Self::Shell(ShellCommand::Jump(noun)) => crate::navigation::nav::needs_ledger(*noun),
-            Self::Import | Self::Module { .. } => true,
+            Self::Module { .. } => true,
             Self::Colour(_) | Self::Shell(_) => false,
         }
     }
@@ -176,7 +178,6 @@ impl CommandEffect {
         let destination = match self {
             Self::Shell(command) => return PaletteEffect::Shell(command),
             Self::OpenSettingsPage(section) => Some(Destination::Settings(section)),
-            Self::Import => Some(ActiveView::Import.destination()),
             Self::Module { page, .. } => Some(page.destination()),
             Self::Colour(_) => Some(Destination::Settings(SettingsPage::Display)),
         };
@@ -228,17 +229,9 @@ pub struct Command {
     pub arguments: &'static [Argument],
 }
 
-/// The Commands no keymap has yet, which the palette lists beside the keymaps' ([`entries`]):
-/// `import`, until the Transactions slice moves it into the keymap that owns it. A Command a keymap lists has no row here
-/// (`no_commands_row_is_a_command_a_keymap_lists`).
-pub const COMMANDS: &[Command] = &[Command {
-    name: "import",
-    group: CommandGroup::Transactions,
-    description: crate::msg::desktop_command_import_description,
-    binding: None,
-    effect: CommandEffect::Import,
-    arguments: &[],
-}];
+/// The Commands no keymap has yet: none, every group's rows having moved into the keymap that owns
+/// them. A Command a keymap lists has no row here (`no_commands_row_is_a_command_a_keymap_lists`).
+pub const COMMANDS: &[Command] = &[];
 
 /// One Command as listed, before `build_entries` builds its entry: a [`COMMANDS`] row or a binding
 /// a keymap lists, under its group, with its live chord (empty while unbound) and its effect.
@@ -1653,6 +1646,112 @@ mod tests {
                 entries.iter().all(|entry| entry.name != dropped),
                 "{dropped}"
             );
+        }
+    }
+
+    #[test]
+    fn the_transactions_and_balance_checks_tables_are_listed_as_the_reference_gives_them() {
+        crate::locale::init_for_tests();
+        let entries = defaults();
+        for (name, key, description, arguments) in [
+            (
+                "transactions",
+                "g t",
+                "your Transactions across every Account, newest first",
+                vec![],
+            ),
+            (
+                "transactions new",
+                "n",
+                "add a Transaction",
+                vec!["account"],
+            ),
+            (
+                "transactions edit",
+                "e",
+                "edit the selected Transaction",
+                vec![],
+            ),
+            (
+                "transactions delete",
+                "d",
+                "delete the selected Transaction, confirming by Payee and amount",
+                vec![],
+            ),
+            (
+                "transactions filter",
+                "f",
+                "filter the Transactions by Account, Status, date and text",
+                vec![],
+            ),
+            (
+                "transactions import",
+                "i",
+                "bring a bank statement's lines in as Transactions",
+                vec!["path"],
+            ),
+            (
+                "balance-checks",
+                "g k",
+                "your Balance Checks by Account, and whether each agrees",
+                vec![],
+            ),
+            (
+                "balance-checks new",
+                "n",
+                "record what a statement says an Account's Balance is",
+                vec!["account", "date", "balance"],
+            ),
+            (
+                "balance-checks edit",
+                "e",
+                "edit the selected Balance Check",
+                vec![],
+            ),
+            (
+                "balance-checks delete",
+                "d",
+                "delete the selected Balance Check",
+                vec![],
+            ),
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.key.as_deref(), Some(key), "{name}");
+            assert_eq!((row.description)(), description, "{name}");
+            assert_eq!(
+                row.arguments
+                    .iter()
+                    .map(|argument| argument.placeholder)
+                    .collect::<Vec<_>>(),
+                arguments,
+                "{name}"
+            );
+        }
+        for dropped in [
+            "import",
+            "balance-checks import",
+            "txn",
+            "transactions recent",
+        ] {
+            assert!(
+                entries.iter().all(|entry| entry.name != dropped),
+                "{dropped}"
+            );
+        }
+        for (name, unavailable) in [
+            ("transactions delete", Some(Unavailable::NotYetBuilt)),
+            ("balance-checks new", Some(Unavailable::NotYetBuilt)),
+            ("transactions import", None),
+            ("transactions new", None),
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.unavailable, unavailable, "{name}");
         }
     }
 }

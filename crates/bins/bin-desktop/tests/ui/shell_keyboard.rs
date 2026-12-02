@@ -86,7 +86,7 @@ fn the_header_is_the_wordmark_alone_on_every_view(app: &mut TestAppContext) {
 #[gpui::test]
 fn g_followed_by_an_unbound_key_changes_nothing(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    ui.press("g l");
+    ui.press("g t");
 
     ui.press("g z");
 
@@ -99,9 +99,9 @@ fn g_followed_by_an_unbound_key_changes_nothing(app: &mut TestAppContext) {
 fn escape_clears_a_pending_g(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
 
-    ui.press("g escape l");
+    ui.press("g escape t");
 
-    assert_eq!(ui.noun(), Noun::Dashboard, "`l` after Esc is not a jump");
+    assert_eq!(ui.noun(), Noun::Dashboard, "`t` after Esc is not a jump");
 }
 
 #[gpui::test]
@@ -111,7 +111,7 @@ fn a_g_jump_survives_a_slow_second_key_on_the_wall_clock(app: &mut TestAppContex
     ui.press("g");
     // Real time only: the executor's clock stands still, so the pending `g` is still live.
     std::thread::sleep(bin_desktop::shell::router::PENDING_G_TIMEOUT + Duration::from_millis(100));
-    ui.press("l");
+    ui.press("t");
 
     assert_eq!(ui.noun(), Noun::Transactions);
 }
@@ -122,19 +122,19 @@ fn a_pending_g_lapses_once_the_executor_clock_passes_its_timeout(app: &mut TestA
 
     ui.press("g");
     ui.advance_clock(bin_desktop::shell::router::PENDING_G_TIMEOUT + Duration::from_millis(1));
-    ui.press("l");
+    ui.press("t");
 
     assert_eq!(
         ui.noun(),
         Noun::Dashboard,
-        "`l` after a lapsed `g` is not a jump"
+        "`t` after a lapsed `g` is not a jump"
     );
 }
 
 #[gpui::test]
 fn tab_cycles_focus_between_the_view_and_the_primary_rail(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    ui.press("g l");
+    ui.press("g t");
 
     ui.press("tab");
     assert_eq!(focus(&mut ui), FocusZone::PrimaryRail);
@@ -288,7 +288,7 @@ fn help_swallows_keys_and_a_second_question_mark_closes_it(app: &mut TestAppCont
     let mut ui = Harness::new(app);
 
     ui.press("?");
-    ui.press("g l b");
+    ui.press("g t b");
     assert_eq!(
         ui.noun(),
         Noun::Dashboard,
@@ -303,7 +303,7 @@ fn help_swallows_keys_and_a_second_question_mark_closes_it(app: &mut TestAppCont
 #[gpui::test]
 fn esc_closes_the_undo_list_and_does_nothing_else(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    ui.press("g l");
+    ui.press("g t");
     ui.click("topbar-undo-menu");
 
     ui.press("escape");
@@ -532,7 +532,7 @@ fn the_shell_falls_back_on_a_key_no_view_takes(app: &mut TestAppContext) {
     ui.press("a");
     assert_eq!(mode(&mut ui), InputMode::Insert);
 
-    ui.press("escape g l tab");
+    ui.press("escape g t tab");
     assert_eq!(focus(&mut ui), FocusZone::PrimaryRail);
     ui.press("end");
     assert_eq!(

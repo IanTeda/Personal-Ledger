@@ -316,7 +316,7 @@ mod tests {
         assert!(jumps.contains(&("BalanceChecks".to_string(), "g k".to_string())));
         assert!(jumps.contains(&("Accounts".to_string(), "g a".to_string())));
         assert_eq!(jumps[0], ("Dashboard".to_string(), "g d".to_string()));
-        assert!(jumps.contains(&("Transactions".to_string(), "g l".to_string())));
+        assert!(jumps.contains(&("Transactions".to_string(), "g t".to_string())));
         assert!(jumps.iter().all(|(noun, _)| noun != "CreditCards"));
     }
 

@@ -64,6 +64,9 @@ pub struct TransactionsBefore {
     density: RowDensity,
     scroll: Scroll,
     anchor: Option<ChipField>,
+    /// The handle asked for the Import step, which is another module's: the page asks the Shell
+    /// to open it.
+    import: bool,
 }
 
 impl PageView for TransactionsPagePresenter {
@@ -119,6 +122,7 @@ impl PageView for TransactionsPagePresenter {
             density: self.density(),
             scroll,
             anchor,
+            import: matches!(event, TransactionsPageEvent::Import),
         }
     }
 
@@ -155,7 +159,7 @@ impl PageView for TransactionsPagePresenter {
             }
             _ => {}
         }
-        None
+        before.import.then_some(ViewEvent::OpenImport)
     }
 
     /// A Search or popover left open when the page was left doesn't come back with it.
