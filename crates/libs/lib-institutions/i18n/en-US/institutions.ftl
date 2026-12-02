@@ -78,11 +78,17 @@ institutions-delete-used-by-hint = Change those accounts' institution first, the
 institutions-delete-and-more = and { $count } more
 institutions-delete-close = Close
 
-## The command palette's descriptions of the Commands the keymap lists, in lower case as the palette shows them.
+## The command palette's descriptions of the Commands the keymap lists, as `docs/commands.md` gives them.
 
 institutions-command-new = add an Institution
-institutions-command-edit = edit the selected Institution
-institutions-command-delete = delete the selected Institution
+institutions-command-edit = edit an Institution
+institutions-command-delete = delete an Institution
+
+## The palette status line's example of each Argument before one is typed: a new Institution's
+## name, and an Institution named by its name.
+
+institutions-argument-name-preview = Everyday Bank
+institutions-argument-institution-preview = Everyday Bank
 
 ## What History calls each Institutions change, for Undo, Redo and the header's list (#1249).
 institutions-changed-added = Add institution { $institution }

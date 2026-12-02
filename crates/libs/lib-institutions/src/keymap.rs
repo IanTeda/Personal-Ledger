@@ -1,12 +1,13 @@
 //! The Institutions page's default keys, built on `lib_viper`'s [`Keymap`]. Every command is one
 //! every module shares, under its flat name from `lib_viper::keymap`; Institutions has none of its
-//! own.
+//! own. `new`, `edit` and `delete` are listed with an optional Argument, which runs as if left out
+//! until the palette can name a record (#1598).
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
-    MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    ARROW_DOWN, ARROW_UP, Argument, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
+    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
 };
 
 use crate::msg;
@@ -45,28 +46,51 @@ pub const INSTITUTIONS_PAGE_BINDINGS: &[Binding<InstitutionsPageEvent>] = &[
         "pageup",
         InstitutionsPageEvent::Move(Step::HalfPageUp),
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         NEW,
         "n",
         InstitutionsPageEvent::New,
+        |_, _| InstitutionsPageEvent::New,
         "institutions new",
         msg::institutions_command_new,
+        NAME,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         EDIT,
         "e",
         InstitutionsPageEvent::Edit,
+        |_, _| InstitutionsPageEvent::Edit,
         "institutions edit",
         msg::institutions_command_edit,
+        INSTITUTION,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         DELETE,
         "d",
         InstitutionsPageEvent::Delete,
+        |_, _| InstitutionsPageEvent::Delete,
         "institutions delete",
         msg::institutions_command_delete,
+        INSTITUTION,
     ),
 ];
+
+/// `institutions new`'s: the new Institution's name. The palette can't hand it to the Add Dialog
+/// yet, so a name typed runs as if left out until `Arguments that name a record` (#1598).
+const NAME: &[Argument] = &[Argument {
+    placeholder: "name",
+    optional: true,
+    preview: msg::institutions_argument_name_preview,
+    values: &[],
+}];
+
+/// `institutions edit`'s and `delete`'s: the Institution by name, run as if left out for now.
+const INSTITUTION: &[Argument] = &[Argument {
+    placeholder: "institution",
+    optional: true,
+    preview: msg::institutions_argument_institution_preview,
+    values: &[],
+}];
 
 /// The Institutions page's keymap under `config`'s overrides.
 pub fn institutions_page_keymap(config: &KeyBindingConfig) -> Keymap<InstitutionsPageEvent> {
@@ -110,5 +134,56 @@ mod tests {
         let namespaced =
             institutions_page_keymap(&KeyBindingConfig::overriding("institutions.new", "x"));
         assert_eq!(namespaced.event("n"), Some(InstitutionsPageEvent::New));
+    }
+
+    #[test]
+    fn the_verbs_are_listed_as_the_reference_gives_them() {
+        crate::presenter::test_support::locale();
+        let keymap = institutions_page_keymap(&KeyBindingConfig::default());
+        let listed: Vec<_> = keymap
+            .bindings()
+            .filter_map(|bound| match bound.palette {
+                lib_viper::keymap::Palette::Listed {
+                    name,
+                    description,
+                    arguments,
+                    ..
+                } => Some((
+                    name,
+                    bound.chord,
+                    description(),
+                    arguments.iter().map(|a| a.placeholder).collect::<Vec<_>>(),
+                )),
+                lib_viper::keymap::Palette::Hidden => None,
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (
+                    "institutions new",
+                    "n",
+                    "add an Institution".to_string(),
+                    vec!["name"]
+                ),
+                (
+                    "institutions edit",
+                    "e",
+                    "edit an Institution".to_string(),
+                    vec!["institution"]
+                ),
+                (
+                    "institutions delete",
+                    "d",
+                    "delete an Institution".to_string(),
+                    vec!["institution"]
+                ),
+            ]
+        );
+        assert_eq!(
+            keymap.palette_event(EDIT, "Everyday"),
+            Some(InstitutionsPageEvent::Edit),
+            "a record Argument runs as if left out"
+        );
     }
 }

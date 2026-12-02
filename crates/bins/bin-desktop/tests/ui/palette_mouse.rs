@@ -329,3 +329,29 @@ fn an_unbuilt_settings_command_is_unavailable_from_a_palette_opened_by_click(
         Some(lib_shell::Unavailable::NotYetBuilt)
     );
 }
+
+#[gpui::test]
+fn an_institutions_and_an_unbuilt_accounts_command_from_a_palette_opened_by_click(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("a c c o u n t s space r e a c t i v a t e");
+
+    let palette = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(palette.selected, Some("accounts reactivate"));
+    assert_eq!(
+        palette.unavailable[0],
+        Some(lib_shell::Unavailable::NotYetBuilt)
+    );
+    ui.press("escape");
+
+    ui.click("hint-command");
+    ui.press("i n s t i t u t i o n s space n e w enter");
+
+    assert!(
+        ui.dialog()
+            .is_some_and(|dialog| dialog.contains("Institution"))
+    );
+}

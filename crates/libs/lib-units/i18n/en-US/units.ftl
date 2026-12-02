@@ -401,18 +401,23 @@ units-price-source-delete-fallback = { $count ->
 }
 units-price-source-delete-confirm-label = Type { $name } to confirm
 
-## The command palette's descriptions of the Commands the keymap lists, in lower case as the palette shows them.
+## The command palette's descriptions of the Commands the keymap lists, as `docs/commands.md` gives them.
 
 units-command-new = add a Unit
-units-command-edit = edit the selected Unit
-units-command-delete = delete the selected Unit
-units-command-reactivate = reactivate the selected Unit
-units-command-test-source = test the selected price source
-units-command-next-table = move between the Units and the price sources
-units-command-set-base = choose the base Unit
-units-command-set-price = set a price for the selected Unit
-units-command-fetch = fetch the selected Unit's or Price Source's prices now
+units-command-edit = edit a Unit
+units-command-delete = delete a Unit, or deactivate one that's in use
+units-command-reactivate = bring back a deactivated Unit
+units-command-test = test the selected Price Source
+units-command-set-base = make a Unit the base Unit
+units-command-set-price = set a Unit's price by hand
+units-command-fetch = fetch a Unit's price now, or every Unit on the selected Price Source
 units-command-fetch-all = fetch every Unit's price now
+
+## The palette status line's example of each Argument before one is typed: a new Unit's code, and a
+## Unit named by its code.
+
+units-argument-code-preview = EUR
+units-argument-unit-preview = VAS
 
 ## Fetch failures (#1387): held by each Client in memory, never in the Ledger. A reason's name shows
 ## in LAST UPDATED and Last fetch, its detail after it. `$source` is a Price Source's name, `$symbol`

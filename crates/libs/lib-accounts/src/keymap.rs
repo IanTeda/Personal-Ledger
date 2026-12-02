@@ -2,17 +2,24 @@
 //! module shares, under its flat name from `lib_viper::keymap`; Accounts has none of its own.
 //! `enter` is `select`, as it is on the Bills page, and opens the selected Account's ledger.
 //! `new`, `edit` and `delete` are listed with an optional Argument (`accounts delete Home Loan`):
-//! the palette sends the typed Command, the key the plain verb.
+//! the palette sends the typed Command, the key the plain verb. `deactivate` and `reactivate` take
+//! the same Argument, and with `accounts.toggle_inactive`, `search` and `accounts.balance_check` are
+//! not built yet: their events do nothing until the Accounts page grows them, and the Desktop lists
+//! them Unavailable as not yet built.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
-    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, Binding, DEACTIVATE, DELETE, EDIT, END, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    REACTIVATE, SEARCH, SELECT,
 };
 
 use crate::msg;
 use crate::presenter::{AccountsCommand, AccountsPageEvent};
+
+pub const TOGGLE_INACTIVE: &str = "accounts.toggle_inactive";
+pub const BALANCE_CHECK: &str = "accounts.balance_check";
 
 /// The Accounts page's commands, with today's keys. The arrow, Home/End and Page keys move as
 /// `j`/`k`, `g g`/`G` and `ctrl+d`/`ctrl+u` do, each under its own name so an override can move it.
@@ -69,6 +76,27 @@ pub const ACCOUNTS_PAGE_BINDINGS: &[Binding<AccountsPageEvent>] = &[
         msg::accounts_command_delete,
         ACCOUNT,
     ),
+    Binding::listed_with_argument(
+        DEACTIVATE,
+        "a",
+        AccountsPageEvent::Deactivate,
+        |_, _| AccountsPageEvent::Deactivate,
+        "accounts deactivate",
+        msg::accounts_command_deactivate,
+        ACCOUNT,
+    ),
+    Binding::listed_with_argument(
+        REACTIVATE,
+        "r",
+        AccountsPageEvent::Reactivate,
+        |_, _| AccountsPageEvent::Reactivate,
+        "accounts reactivate",
+        msg::accounts_command_reactivate,
+        ACCOUNT,
+    ),
+    Binding::hidden(TOGGLE_INACTIVE, "z a", AccountsPageEvent::ToggleInactive),
+    Binding::hidden(SEARCH, "/", AccountsPageEvent::Filter),
+    Binding::hidden(BALANCE_CHECK, "c", AccountsPageEvent::RecordBalanceCheck),
 ];
 
 /// `accounts new`'s: the new Account's name, which the Add account Dialog opens with.
@@ -135,7 +163,15 @@ mod tests {
             Some(AccountsPageEvent::Move(Step::Last))
         );
         assert_eq!(keymap.event("enter"), Some(AccountsPageEvent::OpenLedger));
-        assert_eq!(keymap.event("r"), None, "an Account is never reactivated");
+        assert_eq!(keymap.event("a"), Some(AccountsPageEvent::Deactivate));
+        assert_eq!(keymap.event("r"), Some(AccountsPageEvent::Reactivate));
+        assert_eq!(keymap.event("z a"), Some(AccountsPageEvent::ToggleInactive));
+        assert_eq!(keymap.event("/"), Some(AccountsPageEvent::Filter));
+        assert_eq!(
+            keymap.event("c"),
+            Some(AccountsPageEvent::RecordBalanceCheck)
+        );
+        assert_eq!(keymap.event("b"), None, "b is the Shell's sidebar toggle");
     }
 
     #[test]
@@ -176,6 +212,8 @@ mod tests {
                 (NEW, "accounts new", vec![("name", true)]),
                 (EDIT, "accounts edit", vec![("account", true)]),
                 (DELETE, "accounts delete", vec![("account", true)]),
+                (DEACTIVATE, "accounts deactivate", vec![("account", true)]),
+                (REACTIVATE, "accounts reactivate", vec![("account", true)]),
             ]
         );
         assert_eq!(
@@ -209,9 +247,11 @@ mod tests {
         assert_eq!(
             described,
             [
-                "add an account",
-                "edit an account by name, or the selected row",
-                "delete an account by name, or the selected row",
+                "add an Account",
+                "edit an Account",
+                "delete an Account and its Transactions",
+                "hide an Account from new Transactions, keeping its history",
+                "bring back a deactivated Account",
             ]
         );
     }

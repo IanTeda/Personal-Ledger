@@ -502,20 +502,23 @@ fn a_units_command_closes_an_open_prices_view_first(app: &mut TestAppContext) {
     assert_eq!(ui.dialog(), Some("SetBaseUnit"));
 }
 
-/// A module's listed keymap Commands (`units new`) rank ahead of `settings units`, so the bare
-/// noun needs its own alias row or Enter opens a Dialog instead of the page.
+/// The bare `units` and `institutions` are dropped for `:settings <page>`, so neither is a row and
+/// the `:<domain> settings` alias reaches the page rather than a module's Dialog.
 #[gpui::test]
-fn a_bare_settings_noun_opens_its_page_not_a_dialog(app: &mut TestAppContext) {
+fn the_dropped_units_and_institutions_nouns_are_aliases_of_their_settings_pages(
+    app: &mut TestAppContext,
+) {
     for (noun, page) in [("units", "Units"), ("institutions", "Institutions")] {
         let mut ui = Harness::new(app);
-        open_palette(&mut ui);
-        type_text(&mut ui, noun);
+        let at_rest = open_palette(&mut ui);
+        assert!(!at_rest.matches.contains(&noun), "{noun} is listed");
+        type_text(&mut ui, &format!("{noun} settings"));
         ui.press("enter");
 
         let frame = ui.settings_frame();
-        assert_eq!(frame.page, page, ":{noun} opens its Settings page");
-        assert!(frame.page_focused, ":{noun} leaves focus in the page");
-        assert_eq!(ui.dialog(), None, ":{noun} opens no Dialog");
+        assert_eq!(frame.page, page, ":{noun} settings opens its page");
+        assert!(frame.page_focused, ":{noun} settings leaves focus in it");
+        assert_eq!(ui.dialog(), None, ":{noun} settings opens no Dialog");
     }
 }
 
@@ -1216,4 +1219,128 @@ fn with_no_ledger_a_this_ledger_page_is_unavailable_and_a_this_device_page_is_no
     assert_eq!(unavailable_of(&at_rest, "settings logs"), Some(None));
     assert_eq!(unavailable_of(&at_rest, "colour-theme"), Some(None));
     assert_eq!(unavailable_of(&at_rest, "logs clear"), Some(None));
+}
+
+#[gpui::test]
+fn the_accounts_institutions_and_units_tables_are_listed_as_the_reference_gives_them(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    let signature = |name: &str| {
+        at_rest
+            .matches
+            .iter()
+            .position(|matched| *matched == name)
+            .map(|row| (at_rest.signatures[row].clone(), at_rest.keys[row].clone()))
+            .unwrap_or_else(|| panic!("{name} is listed"))
+    };
+    for (name, signature_text, key) in [
+        ("accounts", "accounts", "g a"),
+        ("accounts new", "accounts new [name]", "n"),
+        ("accounts edit", "accounts edit [account]", "e"),
+        ("accounts delete", "accounts delete [account]", "d"),
+        ("accounts deactivate", "accounts deactivate [account]", "a"),
+        ("accounts reactivate", "accounts reactivate [account]", "r"),
+        ("institutions new", "institutions new [name]", "n"),
+        ("institutions edit", "institutions edit [institution]", "e"),
+        (
+            "institutions delete",
+            "institutions delete [institution]",
+            "d",
+        ),
+        ("units new", "units new [code]", "n"),
+        ("units edit", "units edit [unit]", "e"),
+        ("units delete", "units delete [unit]", "d"),
+        ("units reactivate", "units reactivate [unit]", "r"),
+        ("units set-base", "units set-base [unit]", "B"),
+        ("units set-price", "units set-price [unit]", "p"),
+        ("units fetch", "units fetch [unit]", "f"),
+        ("units fetch-all", "units fetch-all", "\u{2014}"),
+        ("units test", "units test", "t"),
+    ] {
+        assert_eq!(
+            signature(name),
+            (signature_text.to_string(), key.to_string()),
+            "{name}"
+        );
+    }
+    for dropped in [
+        "units",
+        "institutions",
+        "units test-source",
+        "units next-table",
+        "accounts off",
+        "accounts on",
+        "accounts check",
+    ] {
+        assert!(!at_rest.matches.contains(&dropped), "{dropped} is listed");
+    }
+}
+
+#[gpui::test]
+fn a_renamed_units_command_runs_and_a_record_argument_runs_as_if_left_out(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "units new EUR");
+    ui.press("enter");
+
+    assert!(ui.dialog().is_some_and(|dialog| dialog.contains("Unit")));
+    ui.press("escape");
+
+    run(&mut ui, "units test");
+    assert_eq!(ui.settings_frame().page, "Units");
+}
+
+#[gpui::test]
+fn accounts_deactivate_and_reactivate_are_unavailable_not_yet_built_and_enter_says_so(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    for name in ["accounts deactivate", "accounts reactivate"] {
+        assert_eq!(
+            unavailable_of(&at_rest, name),
+            Some(Some(lib_shell::Unavailable::NotYetBuilt)),
+            "{name}"
+        );
+    }
+    for name in [
+        "accounts new",
+        "accounts edit",
+        "units set-base",
+        "institutions new",
+    ] {
+        assert_eq!(unavailable_of(&at_rest, name), Some(None), "{name}");
+    }
+    ui.press("escape");
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "accounts deactivate");
+    ui.press("enter");
+
+    assert_eq!(ui.dialog(), Some("NotYetBuilt"));
+    assert_eq!(
+        ui.dialog_value("title").as_deref(),
+        Some("accounts deactivate")
+    );
+}
+
+#[gpui::test]
+fn with_no_ledger_the_accounts_institutions_and_units_commands_are_unavailable(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::without_ledger(app);
+    let at_rest = open_palette(&mut ui);
+
+    for name in ["accounts new", "institutions edit", "units set-base"] {
+        assert_ne!(
+            unavailable_of(&at_rest, name),
+            Some(None),
+            "{name} is offered with no Ledger open"
+        );
+    }
 }

@@ -439,6 +439,7 @@ pub const PAGE_UP: &str = "page_up";
 pub const NEW: &str = "new";
 pub const EDIT: &str = "edit";
 pub const DELETE: &str = "delete";
+pub const DEACTIVATE: &str = "deactivate";
 pub const REACTIVATE: &str = "reactivate";
 /// A page's Search: `/` sends the event its page binds to this name, which opens the page's own
 /// Search mode (`PageMode::Search`).

@@ -41,6 +41,16 @@ pub enum AccountsPageEvent {
     New,
     Edit,
     Delete,
+    /// `a` and `r`: deactivate or reactivate the selected Account. Not built yet: the Presenter
+    /// does nothing, and the Desktop lists the Commands Unavailable as not yet built.
+    Deactivate,
+    Reactivate,
+    /// `z a`: show or hide deactivated Accounts. Not built yet.
+    ToggleInactive,
+    /// `/`: filter the Accounts list. Not built yet.
+    Filter,
+    /// `c`: record a Balance Check for the selected Account. Not built yet.
+    RecordBalanceCheck,
     /// A row's own **edit** or **delete**: selects the row, then opens its Dialog.
     EditRow(AccountId),
     DeleteRow(AccountId),
@@ -176,6 +186,12 @@ impl Presenter for AccountsPagePresenter {
                 }
             }
             AccountsPageEvent::Deleted => self.land_delete(),
+            // Not built yet (#1591): the Desktop lists these Commands Unavailable, not yet built.
+            AccountsPageEvent::Deactivate
+            | AccountsPageEvent::Reactivate
+            | AccountsPageEvent::ToggleInactive
+            | AccountsPageEvent::Filter
+            | AccountsPageEvent::RecordBalanceCheck => {}
             AccountsPageEvent::Command {
                 command,
                 verb,

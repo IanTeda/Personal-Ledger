@@ -33,12 +33,14 @@ accounts-status-none = { $command } — no accounts
 accounts-status-not-found = { $command } — no account named "{ $name }"
 accounts-status-ambiguous = { $command } — "{ $name }" matches { $matches }
 
-## The command palette's descriptions of the Commands the keymap lists, in lower case as the
-## palette shows them. They never name the Arguments, which the palette draws after the name.
+## The command palette's descriptions of the Commands the keymap lists, as `docs/commands.md` gives
+## them. They never name the Arguments, which the palette draws after the name.
 
-accounts-command-new = add an account
-accounts-command-edit = edit an account by name, or the selected row
-accounts-command-delete = delete an account by name, or the selected row
+accounts-command-new = add an Account
+accounts-command-edit = edit an Account
+accounts-command-delete = delete an Account and its Transactions
+accounts-command-deactivate = hide an Account from new Transactions, keeping its history
+accounts-command-reactivate = bring back a deactivated Account
 
 ## The palette status line's example of each Argument before one is typed: a new Account's name,
 ## and an Account named by its name.

@@ -1,11 +1,9 @@
 ## The command palette. Command names and syntax (`accounts new`) are stable English ids and are
 ## passed in; only the descriptions, the placeholder words and the hints are Messages.
 
-## Command descriptions, written in lower case as the palette shows them.
+## Command descriptions the Desktop lists itself, in lower case as the palette shows them.
 
 desktop-command-import-description = import a bank statement (sample statement for now)
-desktop-command-units-description = open Settings, Units
-desktop-command-institutions-description = open Settings, Institutions
 
 ## The match count beside the input, for example `3 of 16`.
 

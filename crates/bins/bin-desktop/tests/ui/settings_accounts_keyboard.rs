@@ -228,10 +228,12 @@ fn h_steps_back_to_the_index_and_the_page_keys_stop(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn slash_is_inert_on_the_page(app: &mut TestAppContext) {
+fn slash_shows_the_not_yet_built_dialog_and_esc_returns_to_the_page(app: &mut TestAppContext) {
     let mut ui = in_accounts(app);
 
     ui.press("/");
+    assert_eq!(ui.dialog(), Some("NotYetBuilt"));
+    ui.press("escape");
     assert_eq!(mode(&mut ui), InputMode::Normal);
     assert!(ui.settings_frame().page_focused);
 }
@@ -671,5 +673,37 @@ fn a_pasted_name_and_balance_fill_the_add_form_and_a_pasted_name_turns_delete_on
     assert_eq!(ui.dialog_value("can_confirm").as_deref(), Some("true"));
     assert!(ui.is_drawn("delete-account-confirm-input-text"));
     ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+}
+
+#[gpui::test]
+fn the_keys_for_what_is_not_built_open_the_not_yet_built_dialog_titled_with_the_key_or_command(
+    app: &mut TestAppContext,
+) {
+    for (key, title) in [
+        ("a", "accounts deactivate"),
+        ("r", "accounts reactivate"),
+        ("/", "/"),
+        ("c", "c"),
+    ] {
+        let mut ui = in_accounts(app);
+
+        ui.press(key);
+
+        assert_eq!(ui.dialog(), Some("NotYetBuilt"), "{key}");
+        assert_eq!(ui.dialog_value("title").as_deref(), Some(title), "{key}");
+        assert_eq!(mode(&mut ui), InputMode::Dialog, "{key}");
+        ui.press("escape");
+        assert_eq!(ui.dialog(), None, "{key}");
+        assert_eq!(mode(&mut ui), InputMode::Normal, "{key}");
+    }
+}
+
+#[gpui::test]
+fn b_is_still_the_sidebar_toggle_on_the_accounts_page(app: &mut TestAppContext) {
+    let mut ui = in_accounts(app);
+
+    ui.press("b");
+
     assert_eq!(ui.dialog(), None);
 }

@@ -98,7 +98,8 @@ impl CommandEffect {
 
     /// Whether the Desktop has no run for the effect: a jump to a screen it hasn't drawn, a
     /// Settings page it hasn't built, and the Commands whose events the Presenters leave to do
-    /// nothing (Sync server's edit, Backups' Git backup).
+    /// nothing (Sync server's edit, Backups' Git backup, Accounts' deactivate and reactivate, its
+    /// inactive toggle, filter and Balance Check).
     fn not_yet_built(&self) -> bool {
         match self {
             Self::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
@@ -111,6 +112,17 @@ impl CommandEffect {
                 page: ActiveView::Settings(SettingsPage::Backups),
                 command,
             } => *command == lib_settings::keymap::EDIT_GIT,
+            Self::Module {
+                page: ActiveView::Settings(SettingsPage::Accounts),
+                command,
+            } => [
+                lib_viper::keymap::DEACTIVATE,
+                lib_viper::keymap::REACTIVATE,
+                lib_accounts::keymap::TOGGLE_INACTIVE,
+                lib_viper::keymap::SEARCH,
+                lib_accounts::keymap::BALANCE_CHECK,
+            ]
+            .contains(command),
             _ => false,
         }
     }
@@ -194,36 +206,17 @@ pub struct Command {
     pub arguments: &'static [Argument],
 }
 
-/// The Commands no keymap has yet, which the palette lists beside the keymaps' ([`entries`]): the
-/// noun aliases `units` and `institutions` and `import`, until each group's slice moves them into
-/// the keymap that owns them. A Command a keymap lists has no row here
+/// The Commands no keymap has yet, which the palette lists beside the keymaps' ([`entries`]):
+/// `import`, until the Transactions slice moves it into the keymap that owns it. A Command a keymap lists has no row here
 /// (`no_commands_row_is_a_command_a_keymap_lists`).
-pub const COMMANDS: &[Command] = &[
-    Command {
-        name: "units",
-        group: CommandGroup::Units,
-        description: crate::msg::desktop_command_units_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(SettingsPage::Units),
-        arguments: &[],
-    },
-    Command {
-        name: "institutions",
-        group: CommandGroup::Institutions,
-        description: crate::msg::desktop_command_institutions_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(SettingsPage::Institutions),
-        arguments: &[],
-    },
-    Command {
-        name: "import",
-        group: CommandGroup::Transactions,
-        description: crate::msg::desktop_command_import_description,
-        binding: None,
-        effect: CommandEffect::Import,
-        arguments: &[],
-    },
-];
+pub const COMMANDS: &[Command] = &[Command {
+    name: "import",
+    group: CommandGroup::Transactions,
+    description: crate::msg::desktop_command_import_description,
+    binding: None,
+    effect: CommandEffect::Import,
+    arguments: &[],
+}];
 
 /// One Command as listed, before `build_entries` builds its entry: a [`COMMANDS`] row or a binding
 /// a keymap lists, under its group, with its live chord (empty while unbound) and its effect.
@@ -899,14 +892,25 @@ mod tests {
     }
 
     #[test]
-    fn the_moved_noun_commands_alias_their_settings_page_with_no_binding() {
-        for (name, section) in [
-            ("units", SettingsPage::Units),
-            ("institutions", SettingsPage::Institutions),
+    fn the_dropped_institutions_and_units_nouns_have_no_row_but_their_settings_alias() {
+        let entries = defaults();
+        for name in ["units", "institutions"] {
+            assert!(entries.iter().all(|entry| entry.name != name), "{name}");
+            assert!(
+                COMMANDS.iter().all(|command| command.name != name),
+                "{name}"
+            );
+        }
+        for (page, alias) in [
+            ("settings units", "units settings"),
+            ("settings institutions", "institutions settings"),
         ] {
-            let command = COMMANDS.iter().find(|c| c.name == name).unwrap();
-            assert_eq!(command.effect, CommandEffect::OpenSettingsPage(section));
-            assert_eq!(command.binding, None, "{name} lost its g binding");
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == page)
+                .unwrap_or_else(|| panic!("{page} is listed"));
+            assert_eq!(row.aliases, [alias], "{page}");
+            assert_eq!(row.key, None, "{page}");
         }
     }
 
@@ -923,10 +927,15 @@ mod tests {
             else {
                 continue;
             };
-            // These pages' Commands are named by the page (`logs clear`) and have no bare noun.
+            // These pages' Commands are named by the page (`logs clear`) and have no bare noun, and
+            // Units and Institutions live on their Settings page, whose name is `settings <page>`.
             if matches!(
                 page,
-                SettingsPage::Logs | SettingsPage::SyncServer | SettingsPage::Backups
+                SettingsPage::Logs
+                    | SettingsPage::SyncServer
+                    | SettingsPage::Backups
+                    | SettingsPage::Units
+                    | SettingsPage::Institutions
             ) {
                 continue;
             }
@@ -1208,6 +1217,8 @@ mod tests {
             "settings history",
             "sync-server edit",
             "backups edit-git",
+            "accounts deactivate",
+            "accounts reactivate",
         ] {
             let row = entries
                 .iter()
@@ -1215,7 +1226,13 @@ mod tests {
                 .unwrap_or_else(|| panic!("{name} is listed"));
             assert_eq!(row.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
         }
-        for name in ["sync-server sync", "backups create", "backups export"] {
+        for name in [
+            "sync-server sync",
+            "backups create",
+            "backups export",
+            "accounts new",
+            "units test",
+        ] {
             let row = entries
                 .iter()
                 .find(|entry| entry.name == name)

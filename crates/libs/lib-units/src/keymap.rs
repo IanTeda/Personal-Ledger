@@ -5,8 +5,8 @@
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
-    MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, REACTIVATE,
+    ARROW_DOWN, ARROW_UP, Argument, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
+    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, REACTIVATE,
 };
 
 use crate::msg;
@@ -53,68 +53,76 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
         UnitsPageEvent::Move(Step::HalfPageDown),
     ),
     Binding::hidden(PAGE_UP, "pageup", UnitsPageEvent::Move(Step::HalfPageUp)),
-    Binding::listed(
+    Binding::listed_with_argument(
         NEW,
         "n",
         UnitsPageEvent::New,
+        |_, _| UnitsPageEvent::New,
         "units new",
         msg::units_command_new,
+        CODE,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         EDIT,
         "e",
         UnitsPageEvent::Edit,
+        |_, _| UnitsPageEvent::Edit,
         "units edit",
         msg::units_command_edit,
+        UNIT,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         DELETE,
         "d",
         UnitsPageEvent::Delete,
+        |_, _| UnitsPageEvent::Delete,
         "units delete",
         msg::units_command_delete,
+        UNIT,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         REACTIVATE,
         "r",
         UnitsPageEvent::Reactivate,
+        |_, _| UnitsPageEvent::Reactivate,
         "units reactivate",
         msg::units_command_reactivate,
+        UNIT,
     ),
     Binding::listed(
         TEST_SOURCE,
         "t",
         UnitsPageEvent::Test,
-        "units test-source",
-        msg::units_command_test_source,
+        "units test",
+        msg::units_command_test,
     ),
-    Binding::listed(
-        NEXT_TABLE,
-        "tab",
-        UnitsPageEvent::NextTable,
-        "units next-table",
-        msg::units_command_next_table,
-    ),
-    Binding::listed(
+    Binding::hidden(NEXT_TABLE, "tab", UnitsPageEvent::NextTable),
+    Binding::listed_with_argument(
         SET_BASE,
         "B",
         UnitsPageEvent::SetBase,
+        |_, _| UnitsPageEvent::SetBase,
         "units set-base",
         msg::units_command_set_base,
+        UNIT,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         SET_PRICE,
         "p",
         UnitsPageEvent::SetPrice,
+        |_, _| UnitsPageEvent::SetPrice,
         "units set-price",
         msg::units_command_set_price,
+        UNIT,
     ),
-    Binding::listed(
+    Binding::listed_with_argument(
         FETCH_NOW,
         "f",
         UnitsPageEvent::FetchNow,
+        |_, _| UnitsPageEvent::FetchNow,
         "units fetch",
         msg::units_command_fetch,
+        UNIT,
     ),
     // Palette only: unbound until `[keybindings]` gives it a key.
     Binding::listed(
@@ -126,6 +134,23 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
     ),
     Binding::hidden(OPEN, "enter", UnitsPageEvent::Open),
 ];
+
+/// `units new`'s: the new Unit's code. The palette can't hand it to the Add Dialog yet, so a code
+/// typed runs as if left out until `Arguments that name a record` (#1598).
+const CODE: &[Argument] = &[Argument {
+    placeholder: "code",
+    optional: true,
+    preview: msg::units_argument_code_preview,
+    values: &[],
+}];
+
+/// The Unit the other actions take, by code, run as if left out for now.
+const UNIT: &[Argument] = &[Argument {
+    placeholder: "unit",
+    optional: true,
+    preview: msg::units_argument_unit_preview,
+    values: &[],
+}];
 
 /// The Units page's keymap under `config`'s overrides.
 pub fn units_page_keymap(config: &KeyBindingConfig) -> Keymap<UnitsPageEvent> {
@@ -231,5 +256,43 @@ mod tests {
         // `set_base` alone names no Units command, so it can't move this one.
         let flat = units_page_keymap(&KeyBindingConfig::overriding("set_base", "x"));
         assert_eq!(flat.event("B"), Some(UnitsPageEvent::SetBase));
+    }
+
+    #[test]
+    fn the_listed_commands_are_the_references_and_tab_is_a_key_only_row() {
+        let keymap = units_page_keymap(&KeyBindingConfig::default());
+        let listed: Vec<_> = keymap
+            .bindings()
+            .filter_map(|bound| match bound.palette {
+                lib_viper::keymap::Palette::Listed {
+                    name, arguments, ..
+                } => Some((
+                    name,
+                    bound.chord,
+                    arguments.iter().map(|a| a.placeholder).collect::<Vec<_>>(),
+                )),
+                lib_viper::keymap::Palette::Hidden => None,
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("units new", "n", vec!["code"]),
+                ("units edit", "e", vec!["unit"]),
+                ("units delete", "d", vec!["unit"]),
+                ("units reactivate", "r", vec!["unit"]),
+                ("units test", "t", vec![]),
+                ("units set-base", "B", vec!["unit"]),
+                ("units set-price", "p", vec!["unit"]),
+                ("units fetch", "f", vec!["unit"]),
+                ("units fetch-all", "", vec![]),
+            ]
+        );
+        assert_eq!(keymap.event("tab"), Some(UnitsPageEvent::NextTable));
+        assert_eq!(
+            keymap.palette_event(SET_BASE, "VAS"),
+            Some(UnitsPageEvent::SetBase),
+            "a record Argument runs as if left out"
+        );
     }
 }
