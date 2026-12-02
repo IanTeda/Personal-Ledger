@@ -61,10 +61,6 @@ impl CommandEffect {
     /// entries and a module's key ask it alike, so a key and Enter on its row agree: one not yet
     /// built shows where it will be (ADR-0065's 2026-12-02 amendment).
     pub fn unavailable(&self, ledger_open: bool) -> Option<Unavailable> {
-        #[cfg(feature = "test-support")]
-        if test_support::marked_not_yet_built(self) {
-            return Some(Unavailable::NotYetBuilt);
-        }
         if self.not_yet_built() {
             Some(Unavailable::NotYetBuilt)
         } else if self.needs_ledger() && !ledger_open {
@@ -165,31 +161,6 @@ impl CommandEffect {
             destination,
             effect: self,
         }
-    }
-}
-
-/// The one test-only way to make a built Command not yet built, so the "not yet built" Dialog a
-/// Command in a built View opens is proved before a group slice lists a real one (#1601).
-#[cfg(feature = "test-support")]
-pub mod test_support {
-    use std::cell::RefCell;
-
-    use super::CommandEffect;
-    use crate::navigation::active_view::ActiveView;
-
-    thread_local! {
-        /// Per thread, so each headless test marks only its own.
-        static MARKED: RefCell<Vec<CommandEffect>> = const { RefCell::new(Vec::new()) };
-    }
-
-    /// Lists `command` on `page` not yet built for the rest of this test, from the palette's
-    /// entries and the key route alike. Call it before the Shell builds its palette.
-    pub fn mark_not_yet_built(page: ActiveView, command: &'static str) {
-        MARKED.with_borrow_mut(|marked| marked.push(CommandEffect::Module { page, command }));
-    }
-
-    pub(super) fn marked_not_yet_built(effect: &CommandEffect) -> bool {
-        MARKED.with_borrow(|marked| marked.contains(effect))
     }
 }
 

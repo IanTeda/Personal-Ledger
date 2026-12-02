@@ -1063,7 +1063,8 @@ impl<E: Clone> PalettePresenter<E> {
         PaletteOutcome::Changed
     }
 
-    /// Moves the selection `by` rows, clamped to the matches.
+    /// Moves the selection by `step` (one row or a half page, through `lib_list_cursor::step`),
+    /// clamped to the matches.
     fn move_selection(&mut self, step: Step) -> PaletteOutcome<E> {
         let count = self
             .session
