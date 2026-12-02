@@ -712,11 +712,11 @@ impl Root {
             cx,
         };
         let acted = act(presenter, &mut router);
-        // The pages a module Command runs on come and go with the Ledger, and a Ledger closed or
+        // Which Commands are Unavailable turns on whether a Ledger is open, and a Ledger closed or
         // replaced takes its changes off History, since there is nothing left to undo them in.
         if ledger_swapped {
             self.presenter.ledger_closed(Reversal::drop_ledger);
-            self.refresh_palette_entries(cx);
+            self.refresh_palette_entries();
         }
         self.keep_explorer_scroll();
         acted

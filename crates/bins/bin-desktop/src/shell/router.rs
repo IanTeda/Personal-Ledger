@@ -337,7 +337,7 @@ impl Root {
             },
         };
         root.push_toasts_on(snapshot.toasts_on());
-        root.refresh_palette_entries(cx);
+        root.refresh_palette_entries();
         root
     }
 
@@ -538,18 +538,15 @@ impl Root {
         self.keybindings = config.clone();
         self.presenter.set_keymap(config);
         root_router::set_view_keymaps(&self.settings, self.open.as_ref(), config, cx);
-        self.refresh_palette_entries(cx);
+        self.refresh_palette_entries();
     }
 
-    /// The palette's Commands under the `[keybindings]` in effect, a module's from the pages hosted
-    /// now with the keys each holds, and which are Unavailable: on start-up, after a rebind and as
-    /// a Ledger opens or closes.
-    pub(crate) fn refresh_palette_entries(&mut self, cx: &App) {
+    /// The palette's Commands under the `[keybindings]` in effect, every page's whether hosted or
+    /// not, and which are Unavailable: on start-up, after a rebind and as a Ledger opens or closes.
+    pub(crate) fn refresh_palette_entries(&mut self) {
         self.refreshes += 1;
-        let pages = self.hosted_page_keys(cx);
         self.presenter.set_palette_entries(command::palette_entries(
             &self.keybindings,
-            pages,
             self.open.is_some(),
         ));
         self.presenter
@@ -557,7 +554,7 @@ impl Root {
     }
 
     /// Each page `Root` hosts now (the Open Ledger's Views, then the Settings pages) with the keys
-    /// it holds, which the palette's Commands are built from.
+    /// it holds, which key dispatch reads.
     pub(crate) fn hosted_page_keys(&self, cx: &App) -> Vec<(ActiveView, Vec<PageBinding>)> {
         let views = self.open.as_ref().map(|open| open.views.each());
         let settings = self.settings.read(cx).pages().each();

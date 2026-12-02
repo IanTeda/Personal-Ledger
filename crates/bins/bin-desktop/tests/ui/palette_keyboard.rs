@@ -12,6 +12,7 @@ use bin_desktop::shell::router::{
     SettingsAccountsSnapshot, SettingsTagsSnapshot, UnitPricesSnapshot,
 };
 use lib_core::configuration::KeyBindingConfig;
+use lib_shell::Unavailable;
 
 use bin_desktop::navigation::nav::{InputMode, Noun};
 use bin_desktop::shell::router::PaletteSnapshot;
@@ -46,6 +47,39 @@ fn colon_opens_an_empty_palette_and_escape_closes_it(app: &mut TestAppContext) {
     ui.press("escape");
     assert_eq!(palette(&mut ui), None);
     assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Normal);
+}
+
+/// How many Commands `docs/commands.md` lists: its table rows with a Command, not a key alone.
+fn reference_command_total() -> usize {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/commands.md");
+    std::fs::read_to_string(path)
+        .expect("docs/commands.md is readable")
+        .lines()
+        .filter(|line| line.starts_with("| `:"))
+        .count()
+}
+
+/// The Commands the palette lists at rest, every row whether in view or not.
+fn listed_at_rest(ui: &mut Harness<'_>) -> usize {
+    let open = open_palette(ui);
+    assert_eq!(open.input, "");
+    open.matches.len()
+}
+
+#[gpui::test]
+fn at_rest_with_no_ledger_open_the_palette_lists_every_command_of_the_reference(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::without_ledger(app);
+    assert_eq!(listed_at_rest(&mut ui), reference_command_total());
+}
+
+#[gpui::test]
+fn at_rest_with_a_ledger_open_the_palette_lists_every_command_of_the_reference(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    assert_eq!(listed_at_rest(&mut ui), reference_command_total());
 }
 
 #[gpui::test]
@@ -638,10 +672,10 @@ fn a_page_key_rebound_while_the_app_runs_shows_in_the_palette(app: &mut TestAppC
 }
 
 #[gpui::test]
-fn module_commands_are_listed_only_with_a_ledger_open(app: &mut TestAppContext) {
+fn module_commands_stay_listed_unavailable_once_the_ledger_closes(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     let open = open_palette(&mut ui);
-    assert!(open.matches.contains(&"units set-base"));
+    assert_eq!(unavailable_of(&open, "units set-base"), Some(None));
     ui.press("escape");
 
     run(&mut ui, "close");
@@ -653,7 +687,11 @@ fn module_commands_are_listed_only_with_a_ledger_open(app: &mut TestAppContext) 
         "budgets switch",
         "tags merge",
     ] {
-        assert!(!closed.matches.contains(&module), "{module}");
+        assert_eq!(
+            unavailable_of(&closed, module),
+            Some(Some(Unavailable::NoOpenLedger)),
+            "{module}"
+        );
     }
     assert!(
         closed.matches.contains(&"settings units"),
@@ -662,12 +700,15 @@ fn module_commands_are_listed_only_with_a_ledger_open(app: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn no_module_command_is_listed_with_no_ledger_from_start_up(app: &mut TestAppContext) {
+fn module_commands_are_listed_unavailable_with_no_ledger_from_start_up(app: &mut TestAppContext) {
     let mut ui = Harness::without_ledger(app);
     let open = open_palette(&mut ui);
 
-    assert!(!open.matches.contains(&"units set-base"));
-    assert!(open.matches.contains(&"settings general"));
+    assert_eq!(
+        unavailable_of(&open, "units set-base"),
+        Some(Some(Unavailable::NoOpenLedger))
+    );
+    assert_eq!(unavailable_of(&open, "settings general"), Some(None));
 }
 
 #[gpui::test]
@@ -902,10 +943,7 @@ fn the_resolved_argument_outranks_a_cut_signature(app: &mut TestAppContext) {
 
 /// What the palette's rows say of `name`: `None` while it isn't listed, else why it can't run
 /// now, `None` inside while it can.
-fn unavailable_of(
-    snapshot: &PaletteSnapshot,
-    name: &str,
-) -> Option<Option<lib_shell::Unavailable>> {
+fn unavailable_of(snapshot: &PaletteSnapshot, name: &str) -> Option<Option<Unavailable>> {
     snapshot
         .matches
         .iter()
@@ -920,11 +958,11 @@ fn with_no_ledger_close_is_listed_unavailable_and_enter_runs_nothing(app: &mut T
     let at_rest = open_palette(&mut ui);
     assert_eq!(
         unavailable_of(&at_rest, "close"),
-        Some(Some(lib_shell::Unavailable::NoOpenLedger))
+        Some(Some(Unavailable::NoOpenLedger))
     );
     assert_eq!(
         unavailable_of(&at_rest, "dashboard"),
-        Some(Some(lib_shell::Unavailable::NoOpenLedger))
+        Some(Some(Unavailable::NoOpenLedger))
     );
     assert_eq!(unavailable_of(&at_rest, "open"), Some(None));
     assert_eq!(unavailable_of(&at_rest, "help"), Some(None));
@@ -969,7 +1007,7 @@ fn a_screen_not_yet_built_is_listed_unavailable_and_enter_shows_its_placeholder(
     assert_eq!(typed.selected, Some("cash"));
     assert_eq!(
         unavailable_of(&typed, "cash"),
-        Some(Some(lib_shell::Unavailable::NotYetBuilt))
+        Some(Some(Unavailable::NotYetBuilt))
     );
     assert_eq!(
         ui.palette_drawn().expect("open").status.as_deref(),
@@ -994,7 +1032,7 @@ fn accounts_shows_the_accounts_placeholder_off_the_rail(app: &mut TestAppContext
     assert_eq!(typed.selected, Some("accounts"));
     assert_eq!(
         unavailable_of(&typed, "accounts"),
-        Some(Some(lib_shell::Unavailable::NotYetBuilt))
+        Some(Some(Unavailable::NotYetBuilt))
     );
 
     ui.press("enter");
@@ -1020,7 +1058,7 @@ fn balance_checks_shows_its_placeholder_off_the_rail(app: &mut TestAppContext) {
     assert_eq!(typed.selected, Some("balance-checks"));
     assert_eq!(
         unavailable_of(&typed, "balance-checks"),
-        Some(Some(lib_shell::Unavailable::NotYetBuilt))
+        Some(Some(Unavailable::NotYetBuilt))
     );
 
     ui.press("enter");
@@ -1056,7 +1094,7 @@ fn assert_balance_checks_listed_not_yet_built(ui: &mut Harness<'_>) {
         assert_eq!(at_rest.keys[row], key, "{name}");
         assert_eq!(
             at_rest.unavailable[row],
-            Some(lib_shell::Unavailable::NotYetBuilt),
+            Some(Unavailable::NotYetBuilt),
             "{name}"
         );
     }
@@ -1286,7 +1324,7 @@ fn the_pages_and_actions_not_built_are_listed_unavailable_and_enter_says_so(
     ] {
         assert_eq!(
             unavailable_of(&at_rest, name),
-            Some(Some(lib_shell::Unavailable::NotYetBuilt)),
+            Some(Some(Unavailable::NotYetBuilt)),
             "{name}"
         );
     }
@@ -1313,7 +1351,7 @@ fn with_no_ledger_a_this_ledger_page_is_unavailable_and_a_this_device_page_is_no
 
     assert_eq!(
         unavailable_of(&at_rest, "settings sync-server"),
-        Some(Some(lib_shell::Unavailable::NoOpenLedger))
+        Some(Some(Unavailable::NoOpenLedger))
     );
     assert_eq!(unavailable_of(&at_rest, "settings logs"), Some(None));
     assert_eq!(unavailable_of(&at_rest, "colour-theme"), Some(None));
@@ -1403,7 +1441,7 @@ fn accounts_deactivate_and_reactivate_are_unavailable_not_yet_built_and_enter_sa
     for name in ["accounts deactivate", "accounts reactivate"] {
         assert_eq!(
             unavailable_of(&at_rest, name),
-            Some(Some(lib_shell::Unavailable::NotYetBuilt)),
+            Some(Some(Unavailable::NotYetBuilt)),
             "{name}"
         );
     }
@@ -1525,7 +1563,7 @@ fn a_renamed_tags_command_runs_and_an_unbuilt_categories_row_says_so(app: &mut T
     ] {
         assert_eq!(
             unavailable_of(&at_rest, name),
-            Some(Some(lib_shell::Unavailable::NotYetBuilt)),
+            Some(Some(Unavailable::NotYetBuilt)),
             "{name}"
         );
     }
@@ -1649,7 +1687,7 @@ fn a_renamed_inventory_command_runs_and_the_unbuilt_inventory_and_reports_rows_s
     for name in ["inventory", "reports"] {
         assert_eq!(
             unavailable_of(&at_rest, name),
-            Some(Some(lib_shell::Unavailable::NotYetBuilt)),
+            Some(Some(Unavailable::NotYetBuilt)),
             "{name}"
         );
     }
@@ -1734,7 +1772,7 @@ fn a_renamed_import_command_runs_and_an_unbuilt_transactions_row_says_so(app: &m
     for name in ["transactions delete", "balance-checks new"] {
         assert_eq!(
             unavailable_of(&at_rest, name),
-            Some(Some(lib_shell::Unavailable::NotYetBuilt)),
+            Some(Some(Unavailable::NotYetBuilt)),
             "{name}"
         );
     }

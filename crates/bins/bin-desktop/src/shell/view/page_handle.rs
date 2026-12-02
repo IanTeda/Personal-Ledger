@@ -41,9 +41,8 @@ pub enum PageKey {
     PassedOn,
 }
 
-/// One key a page holds now, as [`PageHandle::keys`] reports it: its command, its live chord
-/// (empty while unbound) and whether the palette lists it, which the palette's module Commands are
-/// read from (#1169).
+/// One key a page holds, as [`PageHandle::keys`] reports it or a page keymap gives it: its command,
+/// its live chord (empty while unbound) and whether the palette lists it.
 #[derive(Debug, Clone)]
 pub struct PageBinding {
     pub command: &'static str,
@@ -298,81 +297,5 @@ impl<P: PageView> SettingsPageHandle for Entity<ModulePage<P>> {
 
     fn summary_rows(&self, cx: &App) -> Option<Vec<lib_settings::SummaryRow>> {
         self.read(cx).presenter().summary_rows()
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) mod test_support {
-    use lib_viper::keymap::KeyBindingConfig;
-
-    use super::PageBinding;
-    use crate::navigation::active_view::ActiveView;
-    use crate::settings::SettingsPage;
-
-    /// The module pages a Ledger open hosts, each with its page keymap's keys under `config`: what
-    /// `Root` hands [`crate::navigation::command::entries`], without building the pages.
-    pub(crate) fn hosted_pages(config: &KeyBindingConfig) -> Vec<(ActiveView, Vec<PageBinding>)> {
-        vec![
-            (
-                ActiveView::Settings(SettingsPage::Accounts),
-                PageBinding::all_of(&lib_accounts::keymap::accounts_page_keymap(config)),
-            ),
-            (
-                ActiveView::Bills,
-                PageBinding::all_of(&lib_bills::keymap::bills_page_keymap(config)),
-            ),
-            (
-                ActiveView::Budgets,
-                PageBinding::all_of(&lib_budgets::keymap::budgets_page_keymap(config)),
-            ),
-            (
-                ActiveView::Settings(SettingsPage::Categories),
-                PageBinding::all_of(&lib_categories::keymap::categories_page_keymap(config)),
-            ),
-            (
-                ActiveView::Documents,
-                PageBinding::all_of(&lib_documents::keymap::documents_page_keymap(config)),
-            ),
-            (
-                ActiveView::Settings(SettingsPage::Documents),
-                PageBinding::all_of(&lib_documents::keymap::document_types_page_keymap(config)),
-            ),
-            (
-                ActiveView::Settings(SettingsPage::Institutions),
-                PageBinding::all_of(&lib_institutions::keymap::institutions_page_keymap(config)),
-            ),
-            (
-                ActiveView::Settings(SettingsPage::Inventory),
-                PageBinding::all_of(&lib_inventory::keymap::inventory_page_keymap(config)),
-            ),
-            (
-                ActiveView::Settings(SettingsPage::Payees),
-                PageBinding::all_of(&lib_payees::keymap::payees_page_keymap(config)),
-            ),
-            (
-                ActiveView::Settings(SettingsPage::Tags),
-                PageBinding::all_of(&lib_tags::keymap::tags_page_keymap(config)),
-            ),
-            (
-                ActiveView::Settings(SettingsPage::Logs),
-                PageBinding::all_of(&lib_settings::keymap::logs_keymap(config)),
-            ),
-            (
-                ActiveView::Settings(SettingsPage::SyncServer),
-                PageBinding::all_of(&lib_settings::keymap::sync_server_keymap(config)),
-            ),
-            (
-                ActiveView::Settings(SettingsPage::Backups),
-                PageBinding::all_of(&lib_settings::keymap::backups_keymap(config)),
-            ),
-            (
-                ActiveView::Transactions,
-                PageBinding::all_of(&lib_transactions::keymap::transactions_page_keymap(config)),
-            ),
-            (
-                ActiveView::Settings(SettingsPage::Units),
-                PageBinding::all_of(&lib_units::keymap::units_page_keymap(config)),
-            ),
-        ]
     }
 }

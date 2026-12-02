@@ -24,11 +24,12 @@
 //! the caret and word keys and the mouse as [`TextEdit`]s ([`PalettePresenter::edit`]), a list
 //! step's letter included, before it offers the palette the key.
 //!
-//! The Client builds the entries with [`build_entries`] (ADR-0065): each keymap's listed bindings
-//! under their [`CommandGroup`], and whether each is [`Unavailable`] now, which it decides and
-//! rebuilds on change (a Ledger opening or closing, a rebind). An Unavailable row is listed and
-//! selectable, its reason first on the status line. Select on one needing a Ledger does nothing;
-//! on one not yet built it runs, for the Shell to show where it will be. A Command's
+//! The Client builds the entries with [`list_entries`] or [`build_entries`] (ADR-0065): each
+//! keymap's listed bindings under their [`CommandGroup`], the global keymap's from
+//! [`global_listings`] alike in both Clients, and whether each is [`Unavailable`] now, which it
+//! decides and rebuilds on change (a Ledger opening or closing, a rebind). An Unavailable row is
+//! listed and selectable, its reason first on the status line. Select on one needing a Ledger does
+//! nothing; on one not yet built it runs, for the Shell to show where it will be. A Command's
 //! aliases match and run it but are never rows of their own.
 //!
 //! The Client says how many rows it can show ([`PalettePresenter::set_capacity`]), and the view
@@ -60,7 +61,7 @@ use lib_viper::view::TextFieldView;
 
 use crate::dialog::DialogCommand;
 use crate::keymap::ShellCommand;
-use crate::navigation::Noun;
+use crate::navigation::{ActiveView, Noun};
 use crate::protocols::PaletteRecords;
 
 /// Walks back through the Commands run before, newest first.
@@ -157,6 +158,125 @@ impl CommandGroup {
             Self::Reports => msg::palette_group_reports(),
         }
     }
+
+    /// The group a global keymap's Command sits under: the Ledger's, the Toasts', its noun's for a
+    /// jump, else Navigation and Help.
+    pub fn of_command(command: ShellCommand) -> Self {
+        match command {
+            ShellCommand::Jump(noun) => Self::of_noun(noun),
+            ShellCommand::Open | ShellCommand::New | ShellCommand::Close | ShellCommand::Exit => {
+                Self::Ledger
+            }
+            ShellCommand::ToastHistory | ShellCommand::ToastsToggle | ShellCommand::ToastsTest => {
+                Self::Toasts
+            }
+            _ => Self::Navigation,
+        }
+    }
+
+    /// The group a noun's Commands sit under: its own, or Screens for the Dashboard and the
+    /// screens with no group of their own.
+    pub fn of_noun(noun: Noun) -> Self {
+        match noun {
+            Noun::Dashboard
+            | Noun::Notifications
+            | Noun::Cash
+            | Noun::Loans
+            | Noun::CreditCards
+            | Noun::Investments => Self::Screens,
+            Noun::Transactions => Self::Transactions,
+            Noun::Documents => Self::Documents,
+            Noun::Inventory => Self::Inventory,
+            Noun::Bills => Self::Bills,
+            Noun::Budgets => Self::Budgets,
+            Noun::Reports => Self::Reports,
+            Noun::Settings => Self::Settings,
+            Noun::Accounts => Self::Accounts,
+            Noun::Categories => Self::Categories,
+            Noun::Tags => Self::Tags,
+            Noun::Payees => Self::Payees,
+            Noun::BalanceChecks => Self::BalanceChecks,
+        }
+    }
+
+    /// The group a page's Commands sit under: its noun's, the Import's being Transactions'. A
+    /// Settings page's is `settings_page`'s answer, since the Settings pages are the Client's (a
+    /// page that is a module's View sits with that module, the rest under Settings).
+    pub fn of_view<P>(view: ActiveView<P>, settings_page: impl FnOnce(P) -> Self) -> Self {
+        match view {
+            ActiveView::Settings(page) => settings_page(page),
+            view => Self::of_noun(view.noun()),
+        }
+    }
+}
+
+/// One Command a keymap lists, before [`list_entries`] builds its entry: its group, its binding's
+/// command, live chord (empty while unbound) and palette listing, and the effect it runs. Both
+/// Clients list the global keymap's alike ([`global_listings`]) and their own pages' beside them.
+#[derive(Debug, Clone)]
+pub struct Listing<E> {
+    pub group: CommandGroup,
+    pub command: &'static str,
+    pub chord: String,
+    pub palette: Palette,
+    pub effect: E,
+}
+
+impl<E> Listing<E> {
+    /// The same listing with its effect as `f` makes it, for a Client wrapping the Shell's
+    /// Command in its own effect.
+    pub fn map_effect<F>(self, f: impl FnOnce(E) -> F) -> Listing<F> {
+        Listing {
+            group: self.group,
+            command: self.command,
+            chord: self.chord,
+            palette: self.palette,
+            effect: f(self.effect),
+        }
+    }
+}
+
+/// The Commands the Shell's global keymap lists under `config`, each under its group
+/// ([`CommandGroup::of_command`]) and running its [`ShellCommand`].
+pub fn global_listings(config: &KeyBindingConfig) -> Vec<Listing<ShellCommand>> {
+    let keymap = crate::keymap::global_keymap(config);
+    keymap
+        .bindings()
+        .filter(|bound| matches!(bound.palette, Palette::Listed { .. }))
+        .filter_map(|bound| {
+            let command = keymap.event_for(bound.command)?;
+            Some(Listing {
+                group: CommandGroup::of_command(command),
+                command: bound.command,
+                chord: bound.chord.to_string(),
+                palette: bound.palette,
+                effect: command,
+            })
+        })
+        .collect()
+}
+
+/// The palette's entries from `listings`, as [`build_entries`] builds them.
+pub fn list_entries<E: Clone>(
+    listings: &[Listing<E>],
+    unavailable: impl Fn(&E) -> Option<Unavailable>,
+) -> Vec<PaletteEntry<E>> {
+    build_entries(
+        listings.iter().map(|listing| {
+            (
+                listing.group,
+                [(
+                    KeyBound {
+                        command: listing.command,
+                        chord: &listing.chord,
+                        palette: listing.palette,
+                    },
+                    listing.effect.clone(),
+                )],
+            )
+        }),
+        unavailable,
+    )
 }
 
 /// The palette's entries from each group's bindings, each with the effect it runs, in group order
@@ -187,7 +307,7 @@ where
                 PaletteEntry {
                     name,
                     description,
-                    group: group.header(),
+                    group,
                     key: (!binding.chord.is_empty()).then(|| binding.chord.to_string()),
                     arguments,
                     aliases,
@@ -208,9 +328,10 @@ pub struct PaletteEntry<E> {
     pub name: &'static str,
     /// The description Message, resolved in the Locale in effect when drawn.
     pub description: fn() -> String,
-    /// The resting list's group the Command sits under, as its header reads. The Client hands the
-    /// entries over grouped, in the order the resting list shows them.
-    pub group: String,
+    /// The resting list's group the Command sits under, its header resolved in the Locale in effect
+    /// when drawn. The Client hands the entries over grouped, in the order the resting list shows
+    /// them.
+    pub group: CommandGroup,
     /// The key it is bound to now, `None` while unbound.
     pub key: Option<String>,
     /// The Arguments typed after the name (`accounts delete Home Loan`), in order; with none, text
@@ -652,11 +773,11 @@ impl<E: Clone> PalettePresenter<E> {
         let at_rest = input.is_empty();
         let mut rows = Vec::with_capacity(matches.len() * 2);
         let mut selected_row = None;
-        let mut last_group: Option<&str> = None;
+        let mut last_group: Option<CommandGroup> = None;
         for (index, entry) in matches.iter().enumerate() {
-            if at_rest && last_group != Some(entry.group.as_str()) {
-                rows.push(PaletteRow::Header(entry.group.clone()));
-                last_group = Some(entry.group.as_str());
+            if at_rest && last_group != Some(entry.group) {
+                rows.push(PaletteRow::Header(entry.group.header()));
+                last_group = Some(entry.group);
             }
             if index == selected {
                 selected_row = Some(rows.len());
@@ -761,7 +882,7 @@ impl<E: Clone> PalettePresenter<E> {
                         .iter()
                         .any(|alias| alias.to_lowercase().contains(&needle))
                     || (entry.description)().to_lowercase().contains(&needle)
-                    || entry.group.to_lowercase().contains(&needle)
+                    || entry.group.header().to_lowercase().contains(&needle)
             })
             .collect();
         matches.sort_by_cached_key(|entry| rank(entry, &needle));
@@ -1032,12 +1153,12 @@ fn row_layout<E>(
     let mut len = 0;
     let mut selected_row = None;
     let mut headed = false;
-    let mut last_group: Option<&str> = None;
+    let mut last_group: Option<CommandGroup> = None;
     for (index, entry) in matches.iter().enumerate() {
-        let header = at_rest && last_group != Some(entry.group.as_str());
+        let header = at_rest && last_group != Some(entry.group);
         if header {
             len += 1;
-            last_group = Some(entry.group.as_str());
+            last_group = Some(entry.group);
         }
         if index == selected {
             selected_row = Some(len);
@@ -1069,7 +1190,7 @@ fn rank<E>(entry: &PaletteEntry<E>, needle: &str) -> u8 {
         1
     } else if name.contains(needle)
         || aliases.iter().any(|alias| alias.contains(needle))
-        || entry.group.to_lowercase().contains(needle)
+        || entry.group.header().to_lowercase().contains(needle)
     {
         2
     } else {
@@ -1184,14 +1305,14 @@ mod tests {
 
     fn entry(
         name: &'static str,
-        group: &str,
+        group: CommandGroup,
         description: fn() -> String,
         arguments: &'static [Argument],
     ) -> PaletteEntry<PaletteEffect<(), &'static str>> {
         PaletteEntry {
             name,
             description,
-            group: group.to_string(),
+            group,
             key: None,
             arguments,
             aliases: &[],
@@ -1262,21 +1383,26 @@ mod tests {
 
     /// A registry in the Client's shape: grouped under headers, a noun before its verbs.
     fn entries() -> Vec<PaletteEntry<PaletteEffect<(), &'static str>>> {
-        let mut dashboard = entry("dashboard", "Dashboard", plain, &[]);
+        let mut dashboard = entry("dashboard", CommandGroup::Screens, plain, &[]);
         dashboard.key = Some("g d".to_string());
         vec![
             dashboard,
-            entry("accounts", "Accounts", plain, &[]),
-            entry("accounts new", "Accounts", plain, ACCOUNT),
-            entry("accounts edit", "Accounts", plain, ACCOUNT),
-            entry("accounts delete", "Accounts", plain, ACCOUNT),
-            entry("budgets", "Budgets", plain, &[]),
-            entry("budgets new", "Budgets", plain, &[]),
-            entry("open", "Ledger", plain, &[]),
-            entry("close", "Ledger", plain, &[]),
-            entry("reports", "Reports", plain, &[]),
-            entry("settings", "Settings", preferences, &[]),
-            entry("transactions reports", "Transactions", plain, &[]),
+            entry("accounts", CommandGroup::Accounts, plain, &[]),
+            entry("accounts new", CommandGroup::Accounts, plain, ACCOUNT),
+            entry("accounts edit", CommandGroup::Accounts, plain, ACCOUNT),
+            entry("accounts delete", CommandGroup::Accounts, plain, ACCOUNT),
+            entry("budgets", CommandGroup::Budgets, plain, &[]),
+            entry("budgets new", CommandGroup::Budgets, plain, &[]),
+            entry("open", CommandGroup::Ledger, plain, &[]),
+            entry("close", CommandGroup::Ledger, plain, &[]),
+            entry("reports", CommandGroup::Reports, plain, &[]),
+            entry("settings", CommandGroup::Settings, preferences, &[]),
+            entry(
+                "transactions reports",
+                CommandGroup::Transactions,
+                plain,
+                &[],
+            ),
         ]
     }
 
@@ -1448,14 +1574,15 @@ mod tests {
         assert_eq!(
             headers(&shell),
             [
-                "Dashboard",
-                "Accounts",
-                "Budgets",
-                "Ledger",
-                "Reports",
-                "Settings",
-                "Transactions"
+                CommandGroup::Screens,
+                CommandGroup::Accounts,
+                CommandGroup::Budgets,
+                CommandGroup::Ledger,
+                CommandGroup::Reports,
+                CommandGroup::Settings,
+                CommandGroup::Transactions,
             ]
+            .map(CommandGroup::header)
         );
 
         assert!(headers(&typed("acc")).is_empty());
@@ -1891,10 +2018,15 @@ mod tests {
     fn with_arguments(text: &str) -> Shell {
         let mut shell = shell();
         shell.set_palette_entries(vec![
-            entry("accounts", "Accounts", plain, &[]),
-            entry("accounts delete", "Accounts", plain, ACCOUNT),
-            entry("budgets budget-category", "Budgets", plain, CATEGORY_AMOUNT),
-            entry("theme", "Settings", plain, THEME),
+            entry("accounts", CommandGroup::Accounts, plain, &[]),
+            entry("accounts delete", CommandGroup::Accounts, plain, ACCOUNT),
+            entry(
+                "budgets budget-category",
+                CommandGroup::Budgets,
+                plain,
+                CATEGORY_AMOUNT,
+            ),
+            entry("theme", CommandGroup::Settings, plain, THEME),
         ]);
         shell.open_palette();
         type_text(&mut shell, text);
@@ -2082,10 +2214,89 @@ mod tests {
             |effect| (*effect == "close").then_some(Unavailable::NoOpenLedger),
         );
 
-        assert_eq!(built[0].group, "Ledger");
+        assert_eq!(built[0].group, CommandGroup::Ledger);
         assert_eq!(built[0].unavailable, Some(Unavailable::NoOpenLedger));
-        assert_eq!(built[1].group, "Navigation and help");
+        assert_eq!(built[1].group, CommandGroup::Navigation);
         assert_eq!(built[1].unavailable, None);
+    }
+
+    #[test]
+    fn a_global_command_sits_under_the_ledgers_the_toasts_its_nouns_or_navigation() {
+        assert_eq!(
+            CommandGroup::of_command(ShellCommand::Close),
+            CommandGroup::Ledger
+        );
+        assert_eq!(
+            CommandGroup::of_command(ShellCommand::ToastsToggle),
+            CommandGroup::Toasts
+        );
+        assert_eq!(
+            CommandGroup::of_command(ShellCommand::Jump(Noun::Bills)),
+            CommandGroup::Bills
+        );
+        assert_eq!(
+            CommandGroup::of_command(ShellCommand::Jump(Noun::Cash)),
+            CommandGroup::Screens
+        );
+        assert_eq!(
+            CommandGroup::of_command(ShellCommand::Help),
+            CommandGroup::Navigation
+        );
+    }
+
+    #[test]
+    fn a_pages_commands_sit_under_its_nouns_group_or_its_settings_pages() {
+        let settings = |page: u8| {
+            if page == 0 {
+                CommandGroup::Units
+            } else {
+                CommandGroup::Settings
+            }
+        };
+        assert_eq!(
+            CommandGroup::of_view(ActiveView::Import, settings),
+            CommandGroup::Transactions
+        );
+        assert_eq!(
+            CommandGroup::of_view(ActiveView::Dashboard, settings),
+            CommandGroup::Screens
+        );
+        assert_eq!(
+            CommandGroup::of_view(ActiveView::Placeholder(Noun::BalanceChecks), settings),
+            CommandGroup::BalanceChecks
+        );
+        assert_eq!(
+            CommandGroup::of_view(ActiveView::Settings(0), settings),
+            CommandGroup::Units
+        );
+        assert_eq!(
+            CommandGroup::of_view(ActiveView::Settings(1), settings),
+            CommandGroup::Settings
+        );
+    }
+
+    #[test]
+    fn the_global_listings_are_the_global_keymaps_listed_commands_with_their_live_keys() {
+        let config = KeyBindingConfig::overriding("jump_dashboard", "g h");
+        let listings = global_listings(&config);
+        let dashboard = listings
+            .iter()
+            .find(|listing| listing.effect == ShellCommand::Jump(Noun::Dashboard))
+            .expect("the Dashboard's jump is listed");
+        assert_eq!(dashboard.chord, "g h");
+        assert_eq!(dashboard.group, CommandGroup::Screens);
+        assert!(
+            listings
+                .iter()
+                .all(|listing| matches!(listing.palette, Palette::Listed { .. })),
+            "a hidden binding is listed"
+        );
+        assert!(
+            listings
+                .iter()
+                .all(|listing| !matches!(listing.effect, ShellCommand::Move(_))),
+            "movement is listed"
+        );
     }
 
     #[test]
@@ -2128,12 +2339,12 @@ mod tests {
     }
 
     fn aliased() -> Vec<PaletteEntry<PaletteEffect<(), &'static str>>> {
-        let mut tags = entry("settings tags", "Settings", plain, &[]);
+        let mut tags = entry("settings tags", CommandGroup::Settings, plain, &[]);
         tags.aliases = &["tags settings"];
         vec![
-            entry("settings general", "Settings", plain, &[]),
+            entry("settings general", CommandGroup::Settings, plain, &[]),
             tags,
-            entry("tags", "Tags", plain, &[]),
+            entry("tags", CommandGroup::Tags, plain, &[]),
         ]
     }
 
@@ -2165,7 +2376,7 @@ mod tests {
 
     #[test]
     fn an_alias_takes_its_commands_arguments() {
-        let mut delete = entry("accounts delete", "Accounts", plain, ACCOUNT);
+        let mut delete = entry("accounts delete", CommandGroup::Accounts, plain, ACCOUNT);
         delete.aliases = &["accounts remove"];
         let mut shell = palette_of(vec![delete], "accounts remove Home Loan");
 
@@ -2184,9 +2395,9 @@ mod tests {
     }
 
     fn with_close_unavailable() -> Vec<PaletteEntry<PaletteEffect<(), &'static str>>> {
-        let mut close = entry("close", "Ledger", plain, &[]);
+        let mut close = entry("close", CommandGroup::Ledger, plain, &[]);
         close.unavailable = Some(Unavailable::NoOpenLedger);
-        vec![entry("open", "Ledger", plain, &[]), close]
+        vec![entry("open", CommandGroup::Ledger, plain, &[]), close]
     }
 
     #[test]
@@ -2209,7 +2420,7 @@ mod tests {
 
     #[test]
     fn select_on_a_command_not_yet_built_runs_it_and_its_row_stays_muted() {
-        let mut cash = entry("cash", "Dashboard", plain, &[]);
+        let mut cash = entry("cash", CommandGroup::Screens, plain, &[]);
         cash.unavailable = Some(Unavailable::NotYetBuilt);
         let mut presenter = PalettePresenter::default();
         presenter.set_entries(vec![cash]);
@@ -2274,7 +2485,11 @@ mod tests {
             .map(|name| {
                 entry(
                     name,
-                    if name.starts_with('a') { "A" } else { "B" },
+                    if name.starts_with('a') {
+                        CommandGroup::Accounts
+                    } else {
+                        CommandGroup::Budgets
+                    },
                     plain,
                     &[],
                 )
@@ -2306,7 +2521,10 @@ mod tests {
         let model = model(&shell);
 
         assert_eq!(model.window, 0..4);
-        assert_eq!(model.visible_rows()[0], PaletteRow::Header("A".to_string()));
+        assert_eq!(
+            model.visible_rows()[0],
+            PaletteRow::Header(CommandGroup::Accounts.header())
+        );
         assert_eq!(model.more_below, 7, "a4, a5 and b1 to b5");
         assert_eq!(
             model.thumb,
@@ -2422,8 +2640,13 @@ mod tests {
     fn with_records(text: &str) -> Shell {
         let mut shell = shell();
         shell.set_palette_entries(vec![
-            entry("accounts delete", "Accounts", plain, ACCOUNT_RECORD),
-            entry("tags merge", "Tags", plain, TAG_INTO),
+            entry(
+                "accounts delete",
+                CommandGroup::Accounts,
+                plain,
+                ACCOUNT_RECORD,
+            ),
+            entry("tags merge", CommandGroup::Tags, plain, TAG_INTO),
         ]);
         shell.set_palette_records(Some(Rc::new(Records)));
         shell.open_palette();

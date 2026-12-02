@@ -4,27 +4,29 @@
 //!
 //! **The keymap is the table** (#846, ADR-0037's 2026-10-30 amendment): the global keymap and each
 //! module's keymap mark every binding `Listed` or `Hidden` (`lib_viper::keymap::Palette`), and
-//! [`entries`] lists each `Listed` one with its live key. A module's come from the pages `Root`
-//! hosts, each page's keys as it holds them now (`PageHandle::keys`, #1169), so a new page is listed
-//! without a line here, and only while it is hosted: a This Ledger page's Commands with a Ledger
-//! open. Running one goes back through its keymap by name ([`CommandEffect::Shell`],
+//! [`entries`] lists each `Listed` one with its live key. A module's come from every built page's
+//! keymaps under `[keybindings]` ([`module_pages`]), whether or not the page is hosted: the listing
+//! is the whole Command set, always, and hosting decides only availability (ADR-0065), so with no
+//! Ledger open a This Ledger page's Commands are listed Unavailable. The global keymap's come from
+//! `lib_shell::global_listings`, which the TUI lists too. Running one goes back through its keymap
+//! by name ([`CommandEffect::Shell`],
 //! [`CommandEffect::Module`]), so the palette and the key can't drift. A binding that takes an
 //! Argument (`accounts delete Home Loan`) says so in its listing, and the palette runs it through
 //! the binding's own constructor of the event (ADR-0037's 2026-11-18 amendment). Every Command is a
 //! keymap's, so there is no table beside the keymaps (ADR-0065); `docs/commands.md` lists them and
 //! `tests/commands_reference.rs` holds it to them.
 //!
-//! `lib_shell::build_entries` builds the palette's entries from them, in `docs/commands.md`'s
+//! `lib_shell::list_entries` builds the palette's entries from them, in `docs/commands.md`'s
 //! group order. A Command that can't run now is listed [`Unavailable`] rather than refused when it
 //! runs: one wanting a Ledger with none open, and a jump to a screen not yet built.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::{ColourChoice, DisplayEvent, SettingsFrameEvent};
 use lib_shell::{
-    CommandGroup, Destination, PaletteEffect, PaletteEntry, ShellCommand, Unavailable,
-    build_entries,
+    CommandGroup, Destination, Listing, PaletteEffect, PaletteEntry, ShellCommand, Unavailable,
+    list_entries,
 };
-use lib_viper::keymap::{ArgumentValue, KeyBound, Palette};
+use lib_viper::keymap::{ArgumentValue, Palette};
 use std::collections::HashSet;
 
 use crate::navigation::active_view::ActiveView;
@@ -198,8 +200,8 @@ pub mod reference {
     use lib_core::configuration::KeyBindingConfig;
     use lib_viper::keymap::Palette;
 
-    use super::{entries, placeholder_pages};
-    use crate::shell::view::page_handle::{PageBinding, test_support::hosted_pages};
+    use super::{entries, module_pages};
+    use crate::shell::view::page_handle::PageBinding;
 
     /// One listed Command as the reference's table gives it.
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,10 +214,10 @@ pub mod reference {
         pub needs_ledger: bool,
     }
 
-    /// Every Command the palette lists with the default keys and every page hosted, in list order.
+    /// Every Command the palette lists with the default keys and a Ledger open, in list order.
     pub fn listed() -> Vec<ListedCommand> {
         let config = KeyBindingConfig::default();
-        entries(&config, hosted_pages(&config), true)
+        entries(&config, true)
             .into_iter()
             .map(|entry| ListedCommand {
                 signature: lib_shell::signature(entry.name, entry.arguments),
@@ -225,7 +227,7 @@ pub mod reference {
             .collect()
     }
 
-    /// The chord of every `Hidden` binding, in the Shell's, Settings', each hosted page's and each
+    /// The chord of every `Hidden` binding, in the Shell's, Settings', each built page's and each
     /// screen not yet built's keymaps, under the default keys.
     pub fn hidden_keys() -> Vec<String> {
         let config = KeyBindingConfig::default();
@@ -260,9 +262,8 @@ pub mod reference {
             .chain(PageBinding::all_of(
                 &lib_transaction_import::keymap::import_keymap(&config),
             ));
-        hosted_pages(&config)
+        module_pages(&config)
             .into_iter()
-            .chain(placeholder_pages(&config))
             .flat_map(|(_, keys)| keys)
             .chain(shell_keys)
             .filter(|binding| matches!(binding.palette, Palette::Hidden))
@@ -271,94 +272,41 @@ pub mod reference {
     }
 }
 
-/// One Command as listed, before `build_entries` builds its entry: a binding
-/// a keymap lists, under its group, with its live chord (empty while unbound) and its effect.
-#[derive(Debug, Clone)]
-struct Listing {
-    group: CommandGroup,
-    command: &'static str,
-    chord: String,
-    palette: Palette,
-    effect: CommandEffect,
+/// Every Command the palette lists under `config`: the global keymap's, Settings', then every
+/// page's ([`module_pages`]), in `docs/commands.md`'s group order and otherwise in that order --
+/// the palette's resting-state (empty query) order, and the order ties fall back to once ranked.
+/// Each is Unavailable as `ledger_open` and what the Desktop has built say.
+pub fn entries(config: &KeyBindingConfig, ledger_open: bool) -> Vec<PaletteEntry<CommandEffect>> {
+    list_entries(&listings(config), |effect: &CommandEffect| {
+        effect.unavailable(ledger_open)
+    })
 }
 
-impl Listing {
-    /// The listed name, which every listing has.
-    #[cfg(test)]
-    fn name(&self) -> &'static str {
-        match self.palette {
-            Palette::Listed { name, .. } => name,
-            Palette::Hidden => "",
-        }
-    }
-}
-
-/// Every Command the palette lists under `config`: the global keymap's, then those
-/// each hosted page in `pages` lists, by its keys as it holds them now, in `docs/commands.md`'s
-/// group order and otherwise in that order -- the palette's resting-state (empty query) order,
-/// and the order ties fall back to once ranked. Each is Unavailable as `ledger_open` and what the
-/// Desktop has built say.
-pub fn entries(
-    config: &KeyBindingConfig,
-    pages: impl IntoIterator<Item = (ActiveView, Vec<PageBinding>)>,
-    ledger_open: bool,
-) -> Vec<PaletteEntry<CommandEffect>> {
-    let mut listings = global_listings(config);
+/// [`entries`] before they are built: the global keymap's, Settings' and every page's.
+fn listings(config: &KeyBindingConfig) -> Vec<Listing<CommandEffect>> {
+    let mut listings: Vec<Listing<CommandEffect>> = lib_shell::global_listings(config)
+        .into_iter()
+        .map(|listing| listing.map_effect(CommandEffect::Shell))
+        .collect();
     listings.extend(settings_listings(config));
-    listings.extend(module_listings(config, pages));
-    build_entries(
-        listings.iter().map(|listing| {
-            (
-                listing.group,
-                [(
-                    KeyBound {
-                        command: listing.command,
-                        chord: &listing.chord,
-                        palette: listing.palette,
-                    },
-                    listing.effect,
-                )],
-            )
-        }),
-        |effect: &CommandEffect| effect.unavailable(ledger_open),
-    )
+    listings.extend(module_listings(module_pages(config)));
+    listings
 }
 
 /// [`entries`] as the palette's Presenter lists them, each effect as the Shell runs it.
 pub fn palette_entries(
     config: &KeyBindingConfig,
-    pages: impl IntoIterator<Item = (ActiveView, Vec<PageBinding>)>,
     ledger_open: bool,
 ) -> Vec<PaletteEntry<PaletteEffect<SettingsPage, CommandEffect>>> {
-    entries(config, pages, ledger_open)
+    entries(config, ledger_open)
         .into_iter()
         .map(|entry| entry.map_effect(CommandEffect::palette_effect))
         .collect()
 }
 
-/// The Commands the Shell's global keymap lists, each under its `docs/commands.md` group: the
-/// Ledger's, Navigation and Help's, the Toasts' or its noun's.
-fn global_listings(config: &KeyBindingConfig) -> Vec<Listing> {
-    let keymap = lib_shell::global_keymap(config);
-    keymap
-        .bindings()
-        .filter(|bound| matches!(bound.palette, Palette::Listed { .. }))
-        .filter_map(|bound| {
-            let command = keymap.event_for(bound.command)?;
-            Some(Listing {
-                group: global_group(command),
-                command: bound.command,
-                chord: bound.chord.to_string(),
-                palette: bound.palette,
-                effect: CommandEffect::Shell(command),
-            })
-        })
-        .collect()
-}
-
 /// The Commands `lib-settings`' keymaps list: `settings <page>` for each Settings page, and the
 /// Colour Commands. Every one is listed whether or not its page is hosted.
-fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing> {
+fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<CommandEffect>> {
     let pages = lib_settings::keymap::settings_page_keymap(config);
     let colour = lib_settings::keymap::colour_keymap(config);
     let page_listings = pages.bindings().filter_map(|bound| {
@@ -393,99 +341,115 @@ pub fn colour_choice(command: &str, arguments: &[ArgumentValue]) -> Option<Colou
     }
 }
 
-fn global_group(command: ShellCommand) -> CommandGroup {
-    match command {
-        ShellCommand::Jump(noun) => noun_group(noun),
-        ShellCommand::Open | ShellCommand::New | ShellCommand::Close | ShellCommand::Exit => {
-            CommandGroup::Ledger
-        }
-        ShellCommand::ToastHistory | ShellCommand::ToastsToggle | ShellCommand::ToastsTest => {
-            CommandGroup::Toasts
-        }
-        _ => CommandGroup::Navigation,
+/// The group a Settings page's Commands sit under: its module's for a page that is a module's
+/// View, the This device and info pages under Settings.
+fn settings_group(page: SettingsPage) -> CommandGroup {
+    match page {
+        SettingsPage::Units => CommandGroup::Units,
+        SettingsPage::Institutions => CommandGroup::Institutions,
+        SettingsPage::Accounts => CommandGroup::Accounts,
+        SettingsPage::Categories => CommandGroup::Categories,
+        SettingsPage::Tags => CommandGroup::Tags,
+        SettingsPage::Payees => CommandGroup::Payees,
+        SettingsPage::General
+        | SettingsPage::Documents
+        | SettingsPage::Inventory
+        | SettingsPage::Ledger
+        | SettingsPage::Display
+        | SettingsPage::SyncServer
+        | SettingsPage::Backups
+        | SettingsPage::Logs
+        | SettingsPage::About
+        | SettingsPage::AiConnections
+        | SettingsPage::History => CommandGroup::Settings,
     }
 }
 
-fn noun_group(noun: Noun) -> CommandGroup {
-    match noun {
-        Noun::Dashboard
-        | Noun::Notifications
-        | Noun::Cash
-        | Noun::Loans
-        | Noun::CreditCards
-        | Noun::Investments => CommandGroup::Screens,
-        Noun::Transactions => CommandGroup::Transactions,
-        Noun::Documents => CommandGroup::Documents,
-        Noun::Inventory => CommandGroup::Inventory,
-        Noun::Bills => CommandGroup::Bills,
-        Noun::Budgets => CommandGroup::Budgets,
-        Noun::Reports => CommandGroup::Reports,
-        Noun::Settings => CommandGroup::Settings,
-        Noun::Accounts => CommandGroup::Accounts,
-        Noun::Categories => CommandGroup::Categories,
-        Noun::Tags => CommandGroup::Tags,
-        Noun::Payees => CommandGroup::Payees,
-        Noun::BalanceChecks => CommandGroup::BalanceChecks,
-    }
+/// Every page with a page keymap and its keys under `config`, listed whether or not `Root` hosts
+/// it (ADR-0065): first each screen not yet built (Balance checks', every Command not yet built,
+/// so running one shows the screen's placeholder, #1605), then each built page, reading every
+/// keymap the page owns from its crates' keymap functions, so a rebind's chord is the live one.
+/// `PageHandle::keys` still answers key dispatch; `view_events.rs` holds the two to the same
+/// listed Commands.
+pub(crate) fn module_pages(config: &KeyBindingConfig) -> Vec<(ActiveView, Vec<PageBinding>)> {
+    vec![
+        (
+            ActiveView::Placeholder(Noun::BalanceChecks),
+            PageBinding::all_of(&lib_balance_checks::keymap::balance_checks_page_keymap(
+                config,
+            )),
+        ),
+        (
+            ActiveView::Settings(SettingsPage::Accounts),
+            PageBinding::all_of(&lib_accounts::keymap::accounts_page_keymap(config)),
+        ),
+        (
+            ActiveView::Bills,
+            PageBinding::all_of(&lib_bills::keymap::bills_page_keymap(config)),
+        ),
+        (
+            ActiveView::Budgets,
+            PageBinding::all_of(&lib_budgets::keymap::budgets_page_keymap(config)),
+        ),
+        (
+            ActiveView::Settings(SettingsPage::Categories),
+            PageBinding::all_of(&lib_categories::keymap::categories_page_keymap(config)),
+        ),
+        (
+            ActiveView::Documents,
+            PageBinding::all_of(&lib_documents::keymap::documents_page_keymap(config)),
+        ),
+        (
+            ActiveView::Settings(SettingsPage::Documents),
+            PageBinding::all_of(&lib_documents::keymap::document_types_page_keymap(config)),
+        ),
+        (
+            ActiveView::Settings(SettingsPage::Institutions),
+            PageBinding::all_of(&lib_institutions::keymap::institutions_page_keymap(config)),
+        ),
+        (
+            ActiveView::Settings(SettingsPage::Inventory),
+            PageBinding::all_of(&lib_inventory::keymap::inventory_page_keymap(config)),
+        ),
+        (
+            ActiveView::Settings(SettingsPage::Payees),
+            PageBinding::all_of(&lib_payees::keymap::payees_page_keymap(config)),
+        ),
+        (
+            ActiveView::Settings(SettingsPage::Tags),
+            PageBinding::all_of(&lib_tags::keymap::tags_page_keymap(config)),
+        ),
+        (
+            ActiveView::Settings(SettingsPage::Logs),
+            PageBinding::all_of(&lib_settings::keymap::logs_keymap(config)),
+        ),
+        (
+            ActiveView::Settings(SettingsPage::SyncServer),
+            PageBinding::all_of(&lib_settings::keymap::sync_server_keymap(config)),
+        ),
+        (
+            ActiveView::Settings(SettingsPage::Backups),
+            PageBinding::all_of(&lib_settings::keymap::backups_keymap(config)),
+        ),
+        (
+            ActiveView::Transactions,
+            PageBinding::all_of(&lib_transactions::keymap::transactions_page_keymap(config)),
+        ),
+        (
+            ActiveView::Settings(SettingsPage::Units),
+            PageBinding::all_of(&lib_units::keymap::units_page_keymap(config)),
+        ),
+    ]
 }
 
-/// The group a page's Commands sit under: its module's, so a Settings page that is a module's View
-/// sits with that module, and the This device and info pages under Settings.
-pub fn group(view: ActiveView) -> CommandGroup {
-    match view {
-        ActiveView::Dashboard => CommandGroup::Screens,
-        ActiveView::Transactions | ActiveView::Import => CommandGroup::Transactions,
-        ActiveView::Documents => CommandGroup::Documents,
-        ActiveView::Bills => CommandGroup::Bills,
-        ActiveView::Budgets => CommandGroup::Budgets,
-        ActiveView::Settings(SettingsPage::Units) => CommandGroup::Units,
-        ActiveView::Settings(SettingsPage::Institutions) => CommandGroup::Institutions,
-        ActiveView::Settings(SettingsPage::Accounts) => CommandGroup::Accounts,
-        ActiveView::Settings(SettingsPage::Categories) => CommandGroup::Categories,
-        ActiveView::Settings(SettingsPage::Tags) => CommandGroup::Tags,
-        ActiveView::Settings(SettingsPage::Payees) => CommandGroup::Payees,
-        ActiveView::Settings(
-            SettingsPage::General
-            | SettingsPage::Documents
-            | SettingsPage::Inventory
-            | SettingsPage::Ledger
-            | SettingsPage::Display
-            | SettingsPage::SyncServer
-            | SettingsPage::Backups
-            | SettingsPage::Logs
-            | SettingsPage::About
-            | SettingsPage::AiConnections
-            | SettingsPage::History,
-        ) => CommandGroup::Settings,
-        ActiveView::Placeholder(noun) => noun_group(noun),
-    }
-}
-
-/// The screens the Desktop hasn't built that have a page keymap, each with its keys: listed
-/// whether or not a page is hosted, since none is, every Command not yet built, so running one
-/// shows the screen's placeholder (#1605).
-fn placeholder_pages(config: &KeyBindingConfig) -> Vec<(ActiveView, Vec<PageBinding>)> {
-    vec![(
-        ActiveView::Placeholder(Noun::BalanceChecks),
-        PageBinding::all_of(&lib_balance_checks::keymap::balance_checks_page_keymap(
-            config,
-        )),
-    )]
-}
-
-/// The Commands each hosted page lists, by its keys as it holds them now (a rebind's chord
-/// included), each running on its page and grouped by [`group`], and before them those of each
-/// screen not yet built ([`placeholder_pages`]), always listed. A Command a page holds in more
-/// than one keymap (a tab's and the page's) is listed once, by the first.
+/// The Commands each of `pages` lists, by its keys under `[keybindings]`, each running on its page
+/// and grouped by its view ([`CommandGroup::of_view`]). A Command a page holds in more than one
+/// keymap (a tab's and the page's) is listed once, by the first.
 fn module_listings(
-    config: &KeyBindingConfig,
     pages: impl IntoIterator<Item = (ActiveView, Vec<PageBinding>)>,
-) -> Vec<Listing> {
-    let mut listings: Vec<Listing> = Vec::new();
-    let hosted = pages
-        .into_iter()
-        .filter(|(page, _)| !matches!(page, ActiveView::Placeholder(_)));
-    for (page, keys) in placeholder_pages(config).into_iter().chain(hosted) {
+) -> Vec<Listing<CommandEffect>> {
+    let mut listings = Vec::new();
+    for (page, keys) in pages {
         let mut listed: HashSet<&'static str> = HashSet::new();
         for binding in keys {
             let Palette::Listed { name, .. } = binding.palette else {
@@ -495,7 +459,7 @@ fn module_listings(
                 continue;
             }
             listings.push(Listing {
-                group: group(page),
+                group: CommandGroup::of_view(page, settings_group),
                 command: binding.command,
                 chord: binding.chord,
                 palette: binding.palette,
@@ -513,12 +477,19 @@ fn module_listings(
 mod tests {
     use super::*;
     use crate::settings::SettingsPage as Page;
-    use crate::shell::view::page_handle::test_support::hosted_pages;
 
     type Entry = PaletteEntry<CommandEffect>;
 
     fn entries_under(config: &KeyBindingConfig) -> Vec<Entry> {
-        entries(config, hosted_pages(config), true)
+        entries(config, true)
+    }
+
+    /// The listed name, which every listing has.
+    fn name_of(listing: &Listing<CommandEffect>) -> &'static str {
+        match listing.palette {
+            Palette::Listed { name, .. } => name,
+            Palette::Hidden => "",
+        }
     }
 
     fn defaults() -> Vec<Entry> {
@@ -533,8 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn an_accounts_verb_row_shows_the_hosted_pages_chord() {
-        let config = KeyBindingConfig::default();
+    fn a_pages_verb_row_shows_the_chord_its_keys_hold() {
         let pages = vec![(
             ActiveView::Settings(Page::Accounts),
             vec![PageBinding {
@@ -548,22 +518,24 @@ mod tests {
                 },
             }],
         )];
-        let row = entries(&config, pages, true)
+        let row = module_listings(pages)
             .into_iter()
-            .find(|entry| entry.name == "accounts new")
+            .find(|listing| name_of(listing) == "accounts new")
             .expect("the accounts new row");
-        assert_eq!(row.key.as_deref(), Some("ctrl+shift+n"));
+        assert_eq!(row.chord, "ctrl+shift+n");
     }
 
     #[test]
-    fn an_accounts_verb_row_is_not_listed_while_no_accounts_page_is_hosted() {
+    fn the_accounts_verbs_are_listed_unavailable_with_no_ledger_open() {
         let config = KeyBindingConfig::default();
-        assert!(
-            entries(&config, [], true)
+        let closed = entries(&config, false);
+        for name in ["accounts new", "accounts edit", "accounts delete"] {
+            let entry = closed
                 .iter()
-                .all(|entry| !entry.name.starts_with("accounts ")),
-            "the Accounts verbs are listed with no Accounts page"
-        );
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed with no Ledger open"));
+            assert_eq!(entry.unavailable, Some(Unavailable::NoOpenLedger), "{name}");
+        }
     }
 
     #[test]
@@ -615,7 +587,7 @@ mod tests {
             .filter(|entry| matches!(entry.effect, CommandEffect::Shell(_)))
             .map(|entry| {
                 (
-                    entry.group.clone(),
+                    entry.group,
                     entry.name,
                     entry.key.clone().unwrap_or_default(),
                     (entry.description)(),
@@ -624,12 +596,7 @@ mod tests {
             .take(15)
             .collect();
         let row = |group: CommandGroup, name: &'static str, key: &str, description: &str| {
-            (
-                group.header(),
-                name,
-                key.to_string(),
-                description.to_string(),
-            )
+            (group, name, key.to_string(), description.to_string())
         };
 
         assert_eq!(
@@ -774,11 +741,11 @@ mod tests {
             lib_inventory::keymap::COLLAPSE,
         ];
         let config = KeyBindingConfig::default();
-        for listing in module_listings(&config, hosted_pages(&config)) {
+        for listing in module_listings(module_pages(&config)) {
             let CommandEffect::Module { command, .. } = listing.effect else {
                 panic!(
                     "{} is a module's but runs no module Command",
-                    listing.name()
+                    name_of(&listing)
                 );
             };
             assert!(!hidden.contains(&command), "{command}");
@@ -788,18 +755,18 @@ mod tests {
     #[test]
     fn a_page_lists_its_commands_under_its_live_keys_once_each() {
         let config = KeyBindingConfig::overriding(lib_units::keymap::SET_BASE, "ctrl+b");
-        let (_, mut keys) = hosted_pages(&config)
+        let (_, mut keys) = module_pages(&config)
             .into_iter()
             .find(|(page, _)| *page == ActiveView::Settings(Page::Units))
-            .expect("the Units page is hosted");
+            .expect("the Units page is listed");
         // A second keymap holding the same Command, as a tab's beside its page's.
         keys.extend(keys.clone());
 
-        let listed = module_listings(&config, [(ActiveView::Settings(Page::Units), keys)]);
+        let listed = module_listings([(ActiveView::Settings(Page::Units), keys)]);
 
         let set_base: Vec<_> = listed
             .iter()
-            .filter(|listing| listing.name() == "units set-base")
+            .filter(|listing| name_of(listing) == "units set-base")
             .collect();
         assert_eq!(set_base.len(), 1, "listed once");
         assert_eq!(set_base[0].chord, "ctrl+b");
@@ -826,17 +793,14 @@ mod tests {
             },
         };
 
-        let listed = module_listings(
-            &KeyBindingConfig::default(),
-            [
-                (ActiveView::Settings(Page::Units), vec![shared("e")]),
-                (ActiveView::Bills, vec![shared("f")]),
-            ],
-        );
+        let listed = module_listings([
+            (ActiveView::Settings(Page::Units), vec![shared("e")]),
+            (ActiveView::Bills, vec![shared("f")]),
+        ]);
 
         let rows: Vec<_> = listed
             .iter()
-            .filter(|listing| listing.name() == "shared verb")
+            .filter(|listing| name_of(listing) == "shared verb")
             .collect();
         assert_eq!(rows.len(), 2, "one row per page");
         assert_eq!(rows[0].group, CommandGroup::Units);
@@ -844,17 +808,29 @@ mod tests {
     }
 
     #[test]
-    fn no_page_hosted_lists_no_built_pages_module_command() {
+    fn with_no_ledger_open_every_pages_commands_are_listed_unavailable() {
         let config = KeyBindingConfig::default();
-        let listed = entries(&config, [], true);
-        assert!(
-            listed.iter().all(|entry| !matches!(
-                entry.effect,
-                CommandEffect::Module { page, .. } if !matches!(page, ActiveView::Placeholder(_))
-            )),
-            "a built page's module Command is listed with no page hosting it"
-        );
-        assert!(listed.iter().any(|entry| entry.name == "settings general"));
+        let closed = entries(&config, false);
+        for (page, keys) in module_pages(&config) {
+            for binding in keys {
+                let Palette::Listed { name, .. } = binding.palette else {
+                    continue;
+                };
+                let entry = closed
+                    .iter()
+                    .find(|entry| entry.name == name)
+                    .unwrap_or_else(|| panic!("{name} is listed with no Ledger open"));
+                let expected =
+                    if matches!(page, ActiveView::Placeholder(_)) || entry.effect.not_yet_built() {
+                        Some(Unavailable::NotYetBuilt)
+                    } else if matches!(page, ActiveView::Settings(page) if !page.needs_ledger()) {
+                        None
+                    } else {
+                        Some(Unavailable::NoOpenLedger)
+                    };
+                assert_eq!(entry.unavailable, expected, "{name}");
+            }
+        }
     }
 
     #[test]
@@ -1002,13 +978,11 @@ mod tests {
         // The palette's resting-state grouping (`lib_shell::palette`) assumes each group's
         // commands sit together, in `docs/commands.md`'s table order.
         let config = KeyBindingConfig::default();
-        let mut listings = global_listings(&config);
-        listings.extend(settings_listings(&config));
-        listings.extend(module_listings(&config, hosted_pages(&config)));
+        let listings = listings(&config);
         let group_of = |name: &str| {
             listings
                 .iter()
-                .find(|listing| listing.name() == name)
+                .find(|listing| name_of(listing) == name)
                 .map(|listing| listing.group)
                 .unwrap_or_else(|| panic!("{name} is listed"))
         };
@@ -1023,7 +997,7 @@ mod tests {
     #[test]
     fn with_no_ledger_open_a_command_needing_one_is_unavailable_and_the_rest_are_not() {
         let config = KeyBindingConfig::default();
-        let closed = entries(&config, hosted_pages(&config), false);
+        let closed = entries(&config, false);
         let unavailable = |name: &str| {
             closed
                 .iter()
@@ -1058,7 +1032,7 @@ mod tests {
     fn a_jump_to_a_screen_not_yet_built_is_unavailable_with_or_without_a_ledger() {
         let config = KeyBindingConfig::default();
         for ledger_open in [true, false] {
-            for entry in entries(&config, hosted_pages(&config), ledger_open) {
+            for entry in entries(&config, ledger_open) {
                 let CommandEffect::Shell(ShellCommand::Jump(noun)) = entry.effect else {
                     continue;
                 };
@@ -1078,7 +1052,7 @@ mod tests {
     fn the_screens_off_the_rail_jump_to_their_placeholders_under_their_groups() {
         let config = KeyBindingConfig::default();
         for ledger_open in [true, false] {
-            let entries = entries(&config, hosted_pages(&config), ledger_open);
+            let entries = entries(&config, ledger_open);
             for (name, noun, group, key) in [
                 (
                     "accounts",
@@ -1104,7 +1078,7 @@ mod tests {
                     CommandEffect::Shell(ShellCommand::Jump(noun)),
                     "{name}"
                 );
-                assert_eq!(entry.group, group.header(), "{name}");
+                assert_eq!(entry.group, group, "{name}");
                 assert_eq!(entry.key.as_deref(), key, "{name}");
                 assert_eq!(entry.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
             }
@@ -1115,7 +1089,7 @@ mod tests {
     fn a_placeholder_screens_commands_are_listed_not_yet_built_with_no_page_hosted() {
         let config = KeyBindingConfig::default();
         for ledger_open in [true, false] {
-            let entries = entries(&config, [], ledger_open);
+            let entries = entries(&config, ledger_open);
             for (name, command, key) in [
                 ("balance-checks new", lib_viper::keymap::NEW, "n"),
                 ("balance-checks edit", lib_viper::keymap::EDIT, "e"),
@@ -1133,7 +1107,7 @@ mod tests {
                     },
                     "{name}"
                 );
-                assert_eq!(entry.group, CommandGroup::BalanceChecks.header(), "{name}");
+                assert_eq!(entry.group, CommandGroup::BalanceChecks, "{name}");
                 assert_eq!(entry.key.as_deref(), Some(key), "{name}");
                 assert_eq!(entry.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
                 assert_eq!(
@@ -1156,21 +1130,6 @@ mod tests {
             assert_eq!(jump.key.as_deref(), Some("g k"));
             assert_eq!(jump.unavailable, Some(Unavailable::NotYetBuilt));
         }
-    }
-
-    #[test]
-    fn a_placeholder_screens_commands_are_listed_once_even_if_handed_in_as_hosted() {
-        let config = KeyBindingConfig::default();
-        let page = ActiveView::Placeholder(Noun::BalanceChecks);
-        let keymap = lib_balance_checks::keymap::balance_checks_page_keymap(&config);
-        let entries = entries(&config, [(page, PageBinding::all_of(&keymap))], true);
-        assert_eq!(
-            entries
-                .iter()
-                .filter(|entry| entry.name == "balance-checks new")
-                .count(),
-            1
-        );
     }
 
     #[test]
@@ -1287,7 +1246,7 @@ mod tests {
                 .iter()
                 .find(|entry| entry.name == name)
                 .unwrap_or_else(|| panic!("{name} is listed"));
-            assert_eq!(row.group, CommandGroup::Colour.header(), "{name}");
+            assert_eq!(row.group, CommandGroup::Colour, "{name}");
             assert_eq!(row.key, None, "{name}");
             assert_eq!(row.unavailable, None, "{name}");
             assert_eq!(
@@ -1310,7 +1269,7 @@ mod tests {
     #[test]
     fn the_pages_not_built_and_the_unbuilt_actions_are_unavailable_not_yet_built() {
         let config = KeyBindingConfig::default();
-        let entries = entries(&config, hosted_pages(&config), true);
+        let entries = entries(&config, true);
         for name in [
             "settings ai-connections",
             "settings history",

@@ -4,12 +4,12 @@
 //! and Argument signature, key and whether a Ledger is needed, with no Command on one side only;
 //! its key-only rows (`—` in the Command column) must be the keys of the `Hidden` bindings. The
 //! Description column is not checked: descriptions are Messages and may be worded per Locale. Both
-//! Clients build from the same keymaps, so this covers the TUI's too.
+//! Clients build from the same keymaps, so the key-only rows checked here cover the TUI's too.
 //!
-//! The entries are read with every page hosted and a Ledger open, since the engine lists a page's
-//! Commands only while it is hosted. `key_clashes.rs` fails a page binding on a key the Shell
-//! keeps, and this test fails when the reference disagrees with the keymaps, so together they stop
-//! a reference edit from bringing a clash back: keep both.
+//! The entries are read with a Ledger open, every page's Commands listed whether or not it is
+//! hosted; the TUI's `src/palette/reference_tests.rs` holds its entries alike. `key_clashes.rs`
+//! fails a page binding on a key the Shell keeps, and this test fails when the reference disagrees
+//! with the keymaps, so together they stop a reference edit from bringing a clash back: keep both.
 //!
 //! A disagreement is fixed in the owning keymap; if the reference itself is wrong, stop and raise
 //! it rather than editing the reference to fit.

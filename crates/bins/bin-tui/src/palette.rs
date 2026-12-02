@@ -15,11 +15,11 @@ use lib_settings::SettingsPage as Page;
 use lib_settings::{SettingsFrameEvent, keymap as settings_keymap};
 use lib_shell::palette::{PaletteCommand, PalettePresenter};
 use lib_shell::{
-    CommandGroup, Destination, DialogCommand, NotYetBuiltViewModel, Noun, PaletteEffect,
+    CommandGroup, Destination, DialogCommand, Listing, NotYetBuiltViewModel, Noun, PaletteEffect,
     PaletteEntry, PaletteEntryRow, PaletteRow, PaletteViewModel, ShellCommand, Unavailable,
-    build_entries, fit_name_column,
+    fit_name_column, list_entries,
 };
-use lib_viper::keymap::{KeyBound, Keymap, Palette};
+use lib_viper::keymap::{Keymap, Palette};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -58,25 +58,15 @@ pub(crate) type Presenter = PalettePresenter<Effect>;
 /// Every Command the palette lists under `config`, in `docs/commands.md`'s group order, each
 /// Unavailable as `ledger_open` and what the TUI has built say.
 pub(crate) fn entries(config: &KeyBindingConfig, ledger_open: bool) -> Vec<PaletteEntry<Effect>> {
-    let mut listings = global_listings(config);
+    let mut listings: Vec<Listing<Effect>> = lib_shell::global_listings(config)
+        .into_iter()
+        .map(|listing| listing.map_effect(PaletteEffect::Shell))
+        .collect();
     listings.extend(settings_listings(config));
     listings.extend(module_listings(config));
-    build_entries(
-        listings.iter().map(|listing| {
-            (
-                listing.group,
-                [(
-                    KeyBound {
-                        command: listing.command,
-                        chord: &listing.chord,
-                        palette: listing.palette,
-                    },
-                    listing.effect,
-                )],
-            )
-        }),
-        |effect: &Effect| unavailable(effect, ledger_open),
-    )
+    list_entries(&listings, |effect: &Effect| {
+        unavailable(effect, ledger_open)
+    })
 }
 
 /// Why `effect` can't run in the TUI now: not yet built, whether or not a Ledger is open, else
@@ -156,37 +146,8 @@ pub(crate) fn placeholder(effect: &Effect) -> Option<Noun> {
     }
 }
 
-/// One listed Command before `build_entries` builds its entry.
-#[derive(Debug, Clone)]
-struct Listing {
-    group: CommandGroup,
-    command: &'static str,
-    chord: String,
-    palette: Palette,
-    effect: Effect,
-}
-
-/// The global keymap's listed Commands, each under its group.
-fn global_listings(config: &KeyBindingConfig) -> Vec<Listing> {
-    let keymap = lib_shell::global_keymap(config);
-    keymap
-        .bindings()
-        .filter(|bound| matches!(bound.palette, Palette::Listed { .. }))
-        .filter_map(|bound| {
-            let command = keymap.event_for(bound.command)?;
-            Some(Listing {
-                group: global_group(command),
-                command: bound.command,
-                chord: bound.chord.to_string(),
-                palette: bound.palette,
-                effect: PaletteEffect::Shell(command),
-            })
-        })
-        .collect()
-}
-
 /// `:settings <page>` for each Settings page, and the Colour Commands.
-fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing> {
+fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
     let pages = settings_keymap::settings_page_keymap(config);
     let colour = settings_keymap::colour_keymap(config);
     let page_listings = pages.bindings().filter_map(|bound| {
@@ -302,8 +263,9 @@ fn module_pages(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<Binding>)> {
     ]
 }
 
-/// Each module page's listed Commands, once each, grouped by [`page_group`].
-fn module_listings(config: &KeyBindingConfig) -> Vec<Listing> {
+/// Each module page's listed Commands, once each, grouped by its view
+/// ([`CommandGroup::of_view`]).
+fn module_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
     let mut listings = Vec::new();
     for (page, keys) in module_pages(config) {
         let mut listed: HashSet<&'static str> = HashSet::new();
@@ -315,7 +277,7 @@ fn module_listings(config: &KeyBindingConfig) -> Vec<Listing> {
                 continue;
             }
             listings.push(Listing {
-                group: page_group(page),
+                group: CommandGroup::of_view(page, settings_group),
                 command,
                 chord,
                 palette,
@@ -329,55 +291,27 @@ fn module_listings(config: &KeyBindingConfig) -> Vec<Listing> {
     listings
 }
 
-fn global_group(command: ShellCommand) -> CommandGroup {
-    match command {
-        ShellCommand::Jump(noun) => noun_group(noun),
-        ShellCommand::Open | ShellCommand::New | ShellCommand::Close | ShellCommand::Exit => {
-            CommandGroup::Ledger
-        }
-        ShellCommand::ToastHistory | ShellCommand::ToastsToggle | ShellCommand::ToastsTest => {
-            CommandGroup::Toasts
-        }
-        _ => CommandGroup::Navigation,
-    }
-}
-
-fn noun_group(noun: Noun) -> CommandGroup {
-    match noun {
-        Noun::Dashboard
-        | Noun::Notifications
-        | Noun::Cash
-        | Noun::Loans
-        | Noun::CreditCards
-        | Noun::Investments => CommandGroup::Screens,
-        Noun::Transactions => CommandGroup::Transactions,
-        Noun::Documents => CommandGroup::Documents,
-        Noun::Inventory => CommandGroup::Inventory,
-        Noun::Bills => CommandGroup::Bills,
-        Noun::Budgets => CommandGroup::Budgets,
-        Noun::Reports => CommandGroup::Reports,
-        Noun::Settings => CommandGroup::Settings,
-        Noun::Accounts => CommandGroup::Accounts,
-        Noun::Categories => CommandGroup::Categories,
-        Noun::Tags => CommandGroup::Tags,
-        Noun::Payees => CommandGroup::Payees,
-        Noun::BalanceChecks => CommandGroup::BalanceChecks,
-    }
-}
-
-/// The group a page's Commands sit under: its module's, and the This device and info pages under
-/// Settings.
-fn page_group(page: ModulePage) -> CommandGroup {
-    use lib_shell::ActiveView as View;
+/// The group a Settings page's Commands sit under: its module's for a page that is a module's
+/// View, else Settings.
+fn settings_group(page: Page) -> CommandGroup {
     match page {
-        View::Settings(Page::Units) => CommandGroup::Units,
-        View::Settings(Page::Institutions) => CommandGroup::Institutions,
-        View::Settings(Page::Accounts) => CommandGroup::Accounts,
-        View::Settings(Page::Categories) => CommandGroup::Categories,
-        View::Settings(Page::Tags) => CommandGroup::Tags,
-        View::Settings(Page::Payees) => CommandGroup::Payees,
-        View::Settings(_) => CommandGroup::Settings,
-        page => noun_group(page.noun()),
+        Page::Units => CommandGroup::Units,
+        Page::Institutions => CommandGroup::Institutions,
+        Page::Accounts => CommandGroup::Accounts,
+        Page::Categories => CommandGroup::Categories,
+        Page::Tags => CommandGroup::Tags,
+        Page::Payees => CommandGroup::Payees,
+        Page::General
+        | Page::Display
+        | Page::Ledger
+        | Page::Documents
+        | Page::Inventory
+        | Page::SyncServer
+        | Page::Backups
+        | Page::Logs
+        | Page::About
+        | Page::AiConnections
+        | Page::History => CommandGroup::Settings,
     }
 }
 
@@ -727,6 +661,9 @@ pub(crate) fn render_not_yet_built(
         inner,
     );
 }
+
+#[cfg(test)]
+mod reference_tests;
 
 #[cfg(test)]
 mod tests {

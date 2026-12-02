@@ -2056,7 +2056,7 @@ mod tests {
         shell.set_palette_entries(vec![PaletteEntry {
             name: "run",
             description: String::new,
-            group: "Tests".to_string(),
+            group: crate::CommandGroup::Navigation,
             key: None,
             arguments: &[],
             aliases: &[],
@@ -2104,7 +2104,7 @@ mod tests {
         let mut entries = vec![PaletteEntry {
             name: "close",
             description: String::new,
-            group: "Ledger".to_string(),
+            group: crate::CommandGroup::Ledger,
             key: None,
             arguments: &[],
             aliases: &[],
@@ -2131,7 +2131,7 @@ mod tests {
         shell.set_palette_entries(vec![PaletteEntry {
             name: "run",
             description: String::new,
-            group: "Tests".to_string(),
+            group: crate::CommandGroup::Navigation,
             key: None,
             arguments: &[],
             aliases: &[],
@@ -2197,7 +2197,7 @@ mod tests {
         shell.set_palette_entries(vec![PaletteEntry {
             name: "toasts",
             description: String::new,
-            group: "Toasts".to_string(),
+            group: crate::CommandGroup::Toasts,
             key: None,
             arguments: &[],
             aliases: &[],
@@ -2223,7 +2223,7 @@ mod tests {
         shell.set_palette_entries(vec![PaletteEntry {
             name: "accounts",
             description: String::new,
-            group: "Accounts".to_string(),
+            group: crate::CommandGroup::Accounts,
             key: Some("g a".to_string()),
             arguments: &[],
             aliases: &[],

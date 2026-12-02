@@ -3073,6 +3073,38 @@ mod tests {
         opened_with(KeyBindingConfig::default())
     }
 
+    /// How many Commands `docs/commands.md` lists: its table rows with a Command, not a key alone.
+    fn reference_command_total() -> usize {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/commands.md");
+        std::fs::read_to_string(path)
+            .expect("docs/commands.md is readable")
+            .lines()
+            .filter(|line| line.starts_with("| `:"))
+            .count()
+    }
+
+    #[test]
+    fn at_rest_the_palette_lists_every_command_of_the_reference_with_or_without_a_ledger() {
+        crate::locale::init_for_tests();
+        for (mut shell, ledger) in [
+            (Shell::new(), "no Ledger open"),
+            (opened(), "a Ledger open"),
+        ] {
+            press(&mut shell, &[KeyCode::Char(':')]);
+            let model = shell
+                .palette
+                .view_model(&shell.palette_keymap, &shell.dialog_keymap)
+                .expect("`:` opens the palette");
+            assert_eq!(model.input.text, "", "{ledger}");
+            let listed = model
+                .rows
+                .iter()
+                .filter(|row| matches!(row, lib_shell::PaletteRow::Entry(_)))
+                .count();
+            assert_eq!(listed, reference_command_total(), "{ledger}");
+        }
+    }
+
     /// `:new` asks nothing, so the Ledger is named for its file, has no Owner and starts its
     /// Financial Year in the Locale's month, January in en-US (ADR-0061).
     #[test]
