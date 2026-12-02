@@ -20,8 +20,10 @@
 //! behind `:open` and `:new` ([`explorer`]), reading folders through [`LedgerFolders`]. A Notice from a View not
 //! yet a module and a failed write pass through it to the Router. It holds the rail's badge counts, read through [`ShellRailCounts`]
 //! after each input while a Ledger is open. It holds the [`History`] the global `undo` and `redo` step
-//! through, reaching the Client through [`ShellRouter::step`] with a [`Step`]. No module depends on it; only the bins and the adapter
-//! answering that port do.
+//! through, reaching the Client through [`ShellRouter::step`] with a [`Step`]. A Command the Client
+//! hasn't built ([`Unavailable::NotYetBuilt`]) shows where it will be: its screen's placeholder, or
+//! the "not yet built" Dialog over the View ([`not_yet_built`]). No module depends on it; only the
+//! bins and the adapter answering that port do.
 
 pub mod dialog;
 mod error;
@@ -32,6 +34,7 @@ pub mod history;
 pub mod keymap;
 pub mod nav;
 pub mod navigation;
+pub mod not_yet_built;
 pub mod palette;
 pub mod presenter;
 pub mod protocols;
@@ -50,6 +53,7 @@ pub use history::{Entry, History, HistoryRow, HistoryViewModel, Step, Stepped, S
 pub use keymap::{ShellCommand, global_keymap};
 pub use nav::{ContextSelection, FocusZone, InputMode, NavState};
 pub use navigation::{ActiveView, Movement, Noun};
+pub use not_yet_built::{NotYetBuiltEvent, NotYetBuiltPresenter, NotYetBuiltViewModel};
 pub use palette::{
     CommandGroup, Destination, PaletteEffect, PaletteEntry, PaletteEntryRow, PaletteKeys,
     PaletteOutcome, PaletteRow, PaletteRun, PaletteViewModel, Thumb, Unavailable, build_entries,

@@ -27,6 +27,8 @@ mod import_mouse;
 mod key_clashes;
 mod ledger_file_keyboard;
 mod ledger_file_mouse;
+mod not_yet_built_keyboard;
+mod not_yet_built_mouse;
 mod palette_keyboard;
 mod palette_mouse;
 mod placeholders_keyboard;

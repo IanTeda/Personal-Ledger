@@ -949,7 +949,7 @@ fn with_no_ledger_close_is_listed_unavailable_and_enter_runs_nothing(app: &mut T
 }
 
 #[gpui::test]
-fn a_screen_not_yet_built_is_listed_unavailable_and_enter_flashes_nothing(
+fn a_screen_not_yet_built_is_listed_unavailable_and_enter_shows_its_placeholder(
     app: &mut TestAppContext,
 ) {
     let mut ui = Harness::new(app);
@@ -968,9 +968,37 @@ fn a_screen_not_yet_built_is_listed_unavailable_and_enter_flashes_nothing(
 
     ui.press("enter");
 
-    assert!(palette(&mut ui).is_some(), "the palette stays open");
-    assert_eq!(ui.noun(), Noun::Dashboard);
+    assert_eq!(palette(&mut ui), None, "the palette closes");
+    assert_eq!(ui.noun(), Noun::Cash, "where `cash` will be");
+    assert!(ui.is_drawn("placeholder-view"));
+    assert_eq!(ui.read(|s| s.nav().mode()), InputMode::Normal);
     assert!(ui.toast_texts().is_empty(), "no Toast flashes");
+}
+
+#[gpui::test]
+fn accounts_shows_the_accounts_placeholder_off_the_rail(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+    type_text(&mut ui, "accounts");
+    let typed = palette(&mut ui).expect("open");
+    assert_eq!(typed.selected, Some("accounts"));
+    assert_eq!(
+        unavailable_of(&typed, "accounts"),
+        Some(Some(lib_shell::Unavailable::NotYetBuilt))
+    );
+
+    ui.press("enter");
+
+    assert_eq!(ui.noun(), Noun::Accounts);
+    assert!(ui.is_drawn("placeholder-view"));
+    assert!(
+        !ui.is_drawn("primary-rail-Accounts"),
+        "the rail is unchanged"
+    );
+    assert_eq!(
+        ui.read(|s| s.command_history().first().cloned()).as_deref(),
+        Some("accounts")
+    );
 }
 
 #[gpui::test]

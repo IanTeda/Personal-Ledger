@@ -10,3 +10,7 @@ pub(crate) mod command;
 pub(crate) mod explorer;
 pub mod movement;
 pub mod nav;
+
+/// A UI test's way to list a built Command not yet built.
+#[cfg(feature = "test-support")]
+pub use command::test_support::mark_not_yet_built;

@@ -299,7 +299,7 @@ fn a_palette_command_that_needs_a_ledger_is_unavailable_and_enter_runs_nothing(
 ) {
     let mut ui = Harness::without_ledger(app);
 
-    for command in [": a c c o u n t s enter", ": i m p o r t enter"] {
+    for command in [": u n i t s enter", ": i m p o r t enter"] {
         ui.press(command);
         assert_eq!(ui.noun(), Noun::Dashboard, "{command}");
         assert!(!ui.refused_without_ledger(), "{command}");

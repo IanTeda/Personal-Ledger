@@ -140,6 +140,10 @@ impl From<Noun> for DesktopIcon {
             Noun::Budgets => DesktopIcon::Budgets,
             Noun::Reports => DesktopIcon::Reports,
             Noun::Settings => DesktopIcon::Settings,
+            Noun::Accounts => DesktopIcon::Accounts,
+            Noun::Categories => DesktopIcon::Categories,
+            Noun::Tags => DesktopIcon::Tags,
+            Noun::Payees => DesktopIcon::Payees,
         }
     }
 }

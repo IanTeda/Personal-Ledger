@@ -22,6 +22,10 @@ command-jump-bills = recurring and upcoming bills
 command-jump-budgets = category limits and actuals
 command-jump-reports = net worth and variance reports
 command-jump-settings = ledger preferences
+command-jump-accounts = your Accounts grouped by type, with their Balances
+command-jump-categories = your Categories as a tree, with their spending
+command-jump-tags = every Tag with its totals
+command-jump-payees = who you pay and who pays you, with their totals
 
 ## The status line's example of `open`'s and `new`'s path Argument before one is typed.
 

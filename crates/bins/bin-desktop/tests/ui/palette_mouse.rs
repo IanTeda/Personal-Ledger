@@ -263,6 +263,20 @@ fn a_palette_opened_by_click_with_no_ledger_lists_close_unavailable_and_runs_not
 }
 
 #[gpui::test]
+fn a_screen_not_yet_built_runs_from_a_palette_opened_by_click_to_its_placeholder(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("a c c o u n t s enter");
+
+    assert_eq!(ui.noun(), Noun::Accounts);
+    assert!(ui.is_drawn("placeholder-view"));
+    assert_eq!(ui.read(|s| s.palette_snapshot()), None);
+}
+
+#[gpui::test]
 fn a_palette_opened_by_click_draws_each_rows_colon_and_the_thumb_while_it_overflows(
     app: &mut TestAppContext,
 ) {

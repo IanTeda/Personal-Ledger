@@ -9,6 +9,7 @@ use lib_toast::Notify;
 use crate::explorer::LedgerFolders;
 use crate::help::{HelpGroup, HelpPresenter};
 use crate::navigation::{Movement, Noun};
+use crate::not_yet_built::NotYetBuiltPresenter;
 use crate::palette::PaletteRun;
 use crate::toast_history::ToastHistoryPresenter;
 use crate::window_size::WindowSize;
@@ -18,6 +19,9 @@ use crate::window_size::WindowSize;
 pub enum ShellDialog {
     Help(HelpPresenter),
     ToastHistory(ToastHistoryPresenter),
+    /// What a Command not yet built shows over the View, when it belongs to no screen not yet
+    /// built.
+    NotYetBuilt(NotYetBuiltPresenter),
 }
 
 /// The Client's root Router, which acts on what the Shell's Presenter decides, each call inside the
@@ -90,7 +94,8 @@ pub trait ShellRouter: Notify {
     /// The keys the View showing `noun` adds to the Help Dialog, if any.
     fn help_group(&mut self, noun: Noun) -> Option<HelpGroup>;
 
-    /// Hosts one of the Shell's own Dialogs over the View.
+    /// Hosts one of the Shell's own Dialogs over the View: Help, the Toast history, or the "not
+    /// yet built" Dialog a Command the Client hasn't built opens.
     fn host_dialog(&mut self, dialog: ShellDialog);
 
     /// `:close`: closes the Open Ledger. The Shell lands on the Dashboard after.

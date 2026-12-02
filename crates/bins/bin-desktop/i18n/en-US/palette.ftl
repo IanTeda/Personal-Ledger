@@ -3,12 +3,8 @@
 
 ## Command descriptions, written in lower case as the palette shows them.
 
-desktop-command-accounts-description = open Settings, Accounts
-desktop-command-categories-description = open Settings, Categories
-desktop-command-payees-description = open Settings, Payees
 desktop-command-import-description = import a bank statement (sample statement for now)
 desktop-command-settings-page-description = open a Settings page
-desktop-command-tags-description = open Settings, Tags
 desktop-command-units-description = open Settings, Units
 desktop-command-institutions-description = open Settings, Institutions
 

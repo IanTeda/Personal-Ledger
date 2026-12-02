@@ -34,9 +34,10 @@ use crate::history::{Entry, History, HistoryViewModel, Step as HistoryStep};
 use crate::keymap::{HELP, OPEN_COMMAND_POPUP, ShellCommand, TOGGLE_RAIL, global_keymap};
 use crate::nav::{ContextSelection, FocusZone, InputMode, NavState};
 use crate::navigation::{Movement, Noun};
+use crate::not_yet_built::NotYetBuiltPresenter;
 use crate::palette::{
     Destination, PaletteCommand, PaletteEffect, PaletteEntry, PaletteOutcome, PalettePresenter,
-    PaletteRun, PaletteViewModel, palette_keymap,
+    PaletteRun, PaletteViewModel, Unavailable, palette_keymap,
 };
 use crate::protocols::{RailCounts, ShellDialog, ShellRailCounts, ShellRouter};
 use crate::rail::{RailMode, RailOverride};
@@ -202,7 +203,7 @@ pub struct ShellPresenter<P, E = (), H = ()> {
     history: History<H>,
 }
 
-impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
+impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
     /// The Shell on the month `clock` reads now, which the Client generated the Schedule for as
     /// it started, and at `nav`, where the launch restored the person to.
     pub fn new(clock: Clock, nav: NavState<P>) -> Self {
@@ -329,15 +330,25 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
     }
 
     /// Runs a palette Command, chosen in the palette or clicked elsewhere (the no Ledger open
-    /// content's `:open`), in Command mode. One that can't run now never gets here: the palette
-    /// lists it Unavailable and select on it does nothing. The file explorer stays in Command mode while it is open; every other Command leaves it first,
-    /// then runs: the Shell's own here, and a Client's through the Router once its destination
-    /// shows, as its key would.
+    /// content's `:open`), in Command mode. One needing a Ledger with none open never gets here:
+    /// the palette lists it Unavailable and select on it does nothing. One the palette lists not
+    /// yet built leaves Command mode and shows where it will be, sending nothing
+    /// ([`Self::not_yet_built`]). The file explorer stays in Command mode while it is open; every
+    /// other Command leaves it first, then runs: the Shell's own here, and a Client's through the
+    /// Router once its destination shows, as its key would.
     pub fn run_palette<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
         &mut self,
         run: PaletteRun<PaletteEffect<P, E>>,
         router: &mut R,
     ) {
+        if self.palette.unavailable(run.name) == Some(Unavailable::NotYetBuilt) {
+            self.navigate(NavInput::ExitMode);
+            match placeholder(&run.effect) {
+                Some(noun) => self.jump(noun, false, router),
+                None => self.not_yet_built(run.name, router),
+            }
+            return;
+        }
         if let PaletteEffect::Shell(command @ (ShellCommand::Open | ShellCommand::New)) = run.effect
         {
             self.explorer.open(explorer_mode(command), router.folders());
@@ -375,6 +386,17 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
                 });
             }
         }
+    }
+
+    /// Opens the "not yet built" Dialog over the View showing, titled `title`: the Command's name
+    /// as the palette lists it, or the key's description for a key with no Command. What running a
+    /// Command the Client hasn't built does when it belongs to no screen not yet built, from the
+    /// palette, a global key or a module's key (ADR-0065's 2026-12-02 amendment).
+    pub fn not_yet_built<R: ShellRouter + ?Sized>(&mut self, title: &str, router: &mut R) {
+        self.host(
+            ShellDialog::NotYetBuilt(NotYetBuiltPresenter::open(title)),
+            router,
+        );
     }
 
     /// Shows `noun`, its scroll reset when it wasn't already showing.
@@ -849,7 +871,17 @@ impl<P: Copy + Eq + Default, E: Clone, H> ShellPresenter<P, E, H> {
     ) -> ShellKey {
         match self.keymap.event(&chord) {
             Some(command) if !command.falls_back() => {
-                self.command(command, router);
+                // A command the palette lists not yet built opens the Dialog instead, unless it
+                // belongs to a screen not yet built, which its jump shows as it runs.
+                let effect = PaletteEffect::Shell(command);
+                match self.palette.not_yet_built(&effect) {
+                    Some(name) if placeholder(&effect).is_none() => {
+                        self.not_yet_built(name, router);
+                    }
+                    _ => {
+                        self.command(command, router);
+                    }
+                }
                 ShellKey::Taken
             }
             fallback => ShellKey::Passed { chord, fallback },
@@ -1088,6 +1120,20 @@ fn failure_message(error: &crate::Error) -> String {
             tracing::error!(error = ?error, "an Undo or Redo step failed on a folder");
             msg::status_step_not_saved_unsaved()
         }
+    }
+}
+
+/// The screen not yet built a Command not yet built belongs to: a jump to one, or a Client's
+/// Command shown there, which the Client marks by its destination. `None` for one that belongs to
+/// a built View, which opens the "not yet built" Dialog over it.
+fn placeholder<P, E>(effect: &PaletteEffect<P, E>) -> Option<Noun> {
+    match effect {
+        PaletteEffect::Shell(ShellCommand::Jump(noun))
+        | PaletteEffect::Client {
+            destination: Some(Destination::Noun(noun)),
+            ..
+        } if noun.is_placeholder() => Some(*noun),
+        PaletteEffect::Shell(_) | PaletteEffect::Client { .. } => None,
     }
 }
 
@@ -2055,7 +2101,7 @@ mod tests {
             key: None,
             arguments: &[],
             aliases: &[],
-            unavailable: Some(crate::palette::Unavailable::NoOpenLedger),
+            unavailable: Some(Unavailable::NoOpenLedger),
             effect: PaletteEffect::Shell(ShellCommand::Close),
         }];
         shell.set_palette_entries(std::mem::take(&mut entries));
@@ -2069,6 +2115,121 @@ mod tests {
         assert!(router.routed.is_empty());
         assert!(shell.palette_open());
         assert_eq!(shell.nav().mode(), InputMode::Command);
+    }
+
+    /// The Shell with the palette open on one Command called `run`, `effect`, listed not yet
+    /// built.
+    fn palette_not_yet_built(effect: PaletteEffect<(), &'static str>) -> Shell {
+        let mut shell = shell();
+        shell.set_palette_entries(vec![PaletteEntry {
+            name: "run",
+            description: String::new,
+            group: "Tests".to_string(),
+            key: None,
+            arguments: &[],
+            aliases: &[],
+            unavailable: Some(Unavailable::NotYetBuilt),
+            effect,
+        }]);
+        shell.command(ShellCommand::Command, &mut RecordingRouter::default());
+        shell
+    }
+
+    #[test]
+    fn enter_on_a_jump_not_yet_built_shows_its_placeholder_noun() {
+        let mut shell =
+            palette_not_yet_built(PaletteEffect::Shell(ShellCommand::Jump(Noun::Accounts)));
+        let mut router = RecordingRouter::default();
+
+        run_on(&mut shell, &mut router);
+
+        assert_eq!(shell.nav().noun(), Noun::Accounts);
+        assert_eq!(shell.nav().mode(), InputMode::Normal);
+        assert_eq!(router.routed, [Routed::ViewScrollReset(Noun::Accounts)]);
+    }
+
+    #[test]
+    fn enter_on_a_client_command_not_yet_built_on_a_placeholder_shows_it_and_runs_nothing() {
+        let mut shell = palette_not_yet_built(PaletteEffect::Client {
+            destination: Some(Destination::Noun(Noun::Tags)),
+            effect: "tags merge",
+        });
+        let mut router = RecordingRouter::default();
+
+        run_on(&mut shell, &mut router);
+
+        assert_eq!(shell.nav().noun(), Noun::Tags);
+        assert_eq!(router.routed, [Routed::ViewScrollReset(Noun::Tags)]);
+    }
+
+    #[test]
+    fn enter_on_a_command_not_yet_built_in_a_built_view_opens_the_dialog_over_it() {
+        let mut shell = palette_not_yet_built(PaletteEffect::Client {
+            destination: Some(Destination::Settings(())),
+            effect: "accounts deactivate",
+        });
+        shell.navigate(NavInput::Show(Noun::Bills));
+        let mut router = RecordingRouter::default();
+
+        run_on(&mut shell, &mut router);
+
+        assert_eq!(
+            router.routed,
+            [Routed::Hosted(ShellDialog::NotYetBuilt(
+                NotYetBuiltPresenter::open("run")
+            ))]
+        );
+        assert_eq!(shell.nav().noun(), Noun::Bills, "over the View you're on");
+        assert!(shell.dialog_open());
+        assert_eq!(shell.nav().mode(), InputMode::Dialog);
+    }
+
+    #[test]
+    fn a_kept_key_the_palette_lists_not_yet_built_opens_the_dialog_titled_with_its_command() {
+        let mut shell = shell();
+        shell.set_palette_entries(vec![PaletteEntry {
+            name: "toasts",
+            description: String::new,
+            group: "Toasts".to_string(),
+            key: None,
+            arguments: &[],
+            aliases: &[],
+            unavailable: Some(Unavailable::NotYetBuilt),
+            effect: PaletteEffect::Shell(ShellCommand::Help),
+        }]);
+
+        let (answer, routed) = press(&mut shell, &["?"]);
+
+        assert_eq!(answer, ShellKey::Taken);
+        assert_eq!(
+            routed,
+            [Routed::Hosted(ShellDialog::NotYetBuilt(
+                NotYetBuiltPresenter::open("toasts")
+            ))]
+        );
+        assert!(shell.dialog_open());
+    }
+
+    #[test]
+    fn a_jump_key_the_palette_lists_not_yet_built_shows_its_placeholder() {
+        let mut shell = shell();
+        shell.set_palette_entries(vec![PaletteEntry {
+            name: "accounts",
+            description: String::new,
+            group: "Accounts".to_string(),
+            key: Some("g a".to_string()),
+            arguments: &[],
+            aliases: &[],
+            unavailable: Some(Unavailable::NotYetBuilt),
+            effect: PaletteEffect::Shell(ShellCommand::Jump(Noun::Accounts)),
+        }]);
+
+        let (answer, routed) = press(&mut shell, &["g", "a"]);
+
+        assert_eq!(answer, ShellKey::Taken);
+        assert_eq!(shell.nav().noun(), Noun::Accounts);
+        assert_eq!(routed, [Routed::ViewScrollReset(Noun::Accounts)]);
+        assert!(!shell.dialog_open());
     }
 
     #[test]

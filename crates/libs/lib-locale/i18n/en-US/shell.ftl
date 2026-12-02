@@ -78,3 +78,8 @@ history-hours-ago = { $hours ->
 history-days-ago = { $days ->
    *[other] { $days } d ago
 }
+
+## A Command not yet built (`lib_shell::NotYetBuiltPresenter`): the "not yet built" Dialog's body,
+## which the placeholder View of a screen not yet built reads too.
+
+not-yet-built-body = This part of the ledger is not built yet.

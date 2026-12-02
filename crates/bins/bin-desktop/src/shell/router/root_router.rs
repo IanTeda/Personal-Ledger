@@ -212,6 +212,9 @@ impl ShellRouter for RootRouter<'_, '_> {
             ShellDialog::ToastHistory(presenter) => {
                 DialogHandle::new(self.cx.new(|_| ModuleDialog::new(presenter, |(), _| {})))
             }
+            ShellDialog::NotYetBuilt(presenter) => {
+                DialogHandle::new(self.cx.new(|_| ModuleDialog::new(presenter, |(), _| {})))
+            }
         };
         super::dialogs::host(self.state, handle, self.cx);
     }

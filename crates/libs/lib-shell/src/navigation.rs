@@ -51,9 +51,11 @@ impl Movement {
     }
 }
 
-/// The thirteen places the primary rail can select. `Noun::default()` is `Dashboard`, the app's
-/// one home noun. Serializable, since the Desktop keeps the noun across a restart. Its display name is a
-/// Message, so each Client names it.
+/// The places the Shell can show: the thirteen the primary rail selects ([`Noun::ALL`]), and the
+/// screens a Client may not have built yet, which a jump or Command still reaches (ADR-0065's
+/// 2026-12-02 amendment). `Noun::default()` is `Dashboard`, the app's one home noun. Serializable,
+/// since the Desktop keeps the noun across a restart. Its display name is a Message, so each
+/// Client names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Noun {
     #[default]
@@ -70,11 +72,20 @@ pub enum Noun {
     Budgets,
     Reports,
     Settings,
+    /// `:accounts` and `g a`: off the Desktop's rail until it is built.
+    Accounts,
+    /// `:categories` and `g c`: off the Desktop's rail until it is built.
+    Categories,
+    /// `:tags`: off the Desktop's rail until it is built.
+    Tags,
+    /// `:payees`: off the Desktop's rail until it is built.
+    Payees,
 }
 
 impl Noun {
-    /// Every noun, in the primary rail's own row order (top to bottom, skipping group
-    /// headings and the divider, which aren't selectable rows).
+    /// Every noun on the primary rail, in its row order (top to bottom, skipping group
+    /// headings and the divider, which aren't selectable rows). The screens not yet built that
+    /// stay off the rail (Accounts, Categories, Tags, Payees) are left out.
     pub const ALL: [Noun; 13] = [
         Noun::Dashboard,
         Noun::Transactions,
@@ -91,15 +102,13 @@ impl Noun {
         Noun::Settings,
     ];
 
-    #[expect(
-        clippy::expect_used,
-        reason = "ALL is a fixed-length array of every Noun, and row_index_round_trips_every_noun checks each one is present exactly once"
-    )]
+    /// The noun's rail row. A noun off the rail browses from the top row, since the rail has no
+    /// row of its own for it.
     fn row_index(self) -> usize {
         Self::ALL
             .iter()
             .position(|noun| *noun == self)
-            .expect("Noun::ALL must list every Noun")
+            .unwrap_or_default()
     }
 
     /// The next row down. Clamps at the last row rather than wrapping -- `gg`/`G` are the
@@ -153,8 +162,9 @@ impl Noun {
         !matches!(self, Noun::Dashboard | Noun::Settings)
     }
 
-    /// Whether this noun is a "not yet built" placeholder view (#420): the rail row and its `g`
-    /// binding are live, but the surface itself is a later map's work.
+    /// Whether this noun is a "not yet built" placeholder view (#420): its jump is live, but the
+    /// surface itself is a later map's work. Accounts, Categories, Tags and Payees are also off
+    /// the rail until built.
     pub fn is_placeholder(self) -> bool {
         matches!(
             self,
@@ -164,6 +174,10 @@ impl Noun {
                 | Noun::Loans
                 | Noun::CreditCards
                 | Noun::Investments
+                | Noun::Accounts
+                | Noun::Categories
+                | Noun::Tags
+                | Noun::Payees
         )
     }
 }
@@ -227,7 +241,11 @@ impl<P> ActiveView<P> {
             | Noun::Loans
             | Noun::CreditCards
             | Noun::Investments
-            | Noun::Reports => Self::Placeholder(noun),
+            | Noun::Reports
+            | Noun::Accounts
+            | Noun::Categories
+            | Noun::Tags
+            | Noun::Payees => Self::Placeholder(noun),
         }
     }
 }
@@ -348,6 +366,24 @@ mod tests {
                 "{noun:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_screens_off_the_rail_are_placeholders_the_rail_leaves_out() {
+        for noun in [Noun::Accounts, Noun::Categories, Noun::Tags, Noun::Payees] {
+            assert!(noun.is_placeholder(), "{noun:?}");
+            assert!(!Noun::ALL.contains(&noun), "{noun:?} is on the rail");
+            assert_eq!(
+                ActiveView::derive(noun, Page::General, false),
+                ActiveView::Placeholder(noun)
+            );
+        }
+    }
+
+    #[test]
+    fn browsing_the_rail_from_a_noun_off_it_starts_at_the_top() {
+        assert_eq!(Noun::Accounts.next_row(), Noun::Transactions);
+        assert_eq!(Noun::Payees.prev_row(), Noun::Dashboard);
     }
 
     #[test]

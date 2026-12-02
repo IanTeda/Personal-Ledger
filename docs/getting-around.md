@@ -20,9 +20,9 @@ Here are the jump letters for each app:
 
 | Go to | Terminal app | Desktop app |
 | --- | --- | --- |
-| Accounts | `g` `a` | Settings › Accounts (`:settings accounts`) |
+| Accounts | `g` `a` | `g` `a` shows where the Accounts screen will be; manage them in Settings › Accounts (`:settings accounts`) |
 | Budgets | `g` `b` | `g` `b` |
-| Categories | `g` `c` | Settings › Categories (`:settings categories`) |
+| Categories | `g` `c` | `g` `c` shows where the Categories screen will be; manage them in Settings › Categories (`:settings categories`) |
 | Dashboard | `g` `d` | `g` `d` |
 | Payees | `g` `p` | Settings › Payees (`:settings payees`) |
 | Reports | `g` `r` | `g` `r` |
@@ -40,7 +40,7 @@ Here are the jump letters for each app:
 | Credit cards | not in the terminal app yet | no key until it is built |
 | Investments | not in the terminal app yet | no key until it is built |
 
-In the desktop app, Accounts, Categories, Payees and Tags no longer have a screen of their own or a `g` key: they are pages inside Settings. `:settings` followed by a page name (such as `:settings tags`) opens any Settings page directly, and so does the Command alias `:<domain> settings` (`:tags settings`, `:units settings`). The screens marked "not yet built" are listed in the command palette but Unavailable: choosing one says "not yet built" and does nothing.
+In the desktop app, Accounts, Categories, Payees and Tags are managed on pages inside Settings. Their own screens aren't built yet: `g` `a`, `g` `c`, `:accounts`, `:categories`, `:tags` and `:payees` show where each will be, a page saying it isn't built yet, and they aren't on the sidebar until they are. `:settings` followed by a page name (such as `:settings tags`) opens any Settings page directly, and so does the Command alias `:<domain> settings` (`:tags settings`, `:units settings`). The other screens marked "not yet built" show the same page when you choose them.
 
 The two apps don't share every screen yet, and Tags and Transactions use different letters in each one. We'd like them to match eventually.
 
@@ -52,7 +52,9 @@ This is your safety net. If you can't remember a shortcut, or you're not sure wh
 
 Every Command is listed in [Commands](commands.md), with its key in each app.
 
-A Command that can't run right now is still listed, drawn muted: it is **Unavailable**. Move onto it and the status line says why, `unavailable — No Ledger open` for one that needs an Open Ledger, or `unavailable — not yet built` for one that app hasn't built yet, and `Enter` does nothing. The terminal app still says "not yet built" when you run such a Command, until its palette catches up.
+A Command that can't run right now is still listed, drawn muted: it is **Unavailable**. Move onto it and the status line says why: `unavailable — No Ledger open` for one that needs an Open Ledger, where `Enter` does nothing, or `unavailable — not yet built` for one that app hasn't built yet.
+
+Running a Command not yet built, by its key or by `Enter` on its row, shows you where it will be instead. One for a screen that isn't built yet shows that screen's "not yet built" page. One for an action on a screen that is built opens a small "not yet built" box over the screen you're on, titled with the Command; `Enter` or `Esc` closes it. Nothing is changed either way. The terminal app still says "not yet built" when you run such a Command, until its palette catches up.
 
 ### 3. Search a screen
 

@@ -38,6 +38,10 @@ impl NounLabel for Noun {
             Noun::Budgets => lib_locale::msg::nav_budgets(),
             Noun::Reports => lib_locale::msg::nav_reports(),
             Noun::Settings => lib_locale::msg::nav_settings(),
+            Noun::Accounts => lib_locale::msg::nav_accounts(),
+            Noun::Categories => lib_locale::msg::nav_categories(),
+            Noun::Tags => lib_locale::msg::nav_tags(),
+            Noun::Payees => lib_locale::msg::nav_payees(),
         }
     }
 }

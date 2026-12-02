@@ -77,9 +77,15 @@ pub enum CommandEffect {
 }
 
 impl CommandEffect {
-    /// Why the palette can't run the effect now, `None` while it can: a jump to a screen not yet
-    /// built, whether or not a Ledger is open, else one needing a Ledger with none open.
+    /// Why the effect can't run now, `None` while it can: a jump to a screen not yet built,
+    /// whether or not a Ledger is open, else one needing a Ledger with none open. The palette's
+    /// entries and a module's key ask it alike, so a key and Enter on its row agree: one not yet
+    /// built shows where it will be (ADR-0065's 2026-12-02 amendment).
     pub fn unavailable(&self, ledger_open: bool) -> Option<Unavailable> {
+        #[cfg(feature = "test-support")]
+        if test_support::marked_not_yet_built(self) {
+            return Some(Unavailable::NotYetBuilt);
+        }
         if matches!(self, Self::Shell(ShellCommand::Jump(noun)) if noun.is_placeholder()) {
             Some(Unavailable::NotYetBuilt)
         } else if self.needs_ledger() && !ledger_open {
@@ -127,6 +133,31 @@ impl CommandEffect {
     }
 }
 
+/// The one test-only way to make a built Command not yet built, so the "not yet built" Dialog a
+/// Command in a built View opens is proved before a group slice lists a real one (#1601).
+#[cfg(feature = "test-support")]
+pub mod test_support {
+    use std::cell::RefCell;
+
+    use super::CommandEffect;
+    use crate::navigation::active_view::ActiveView;
+
+    thread_local! {
+        /// Per thread, so each headless test marks only its own.
+        static MARKED: RefCell<Vec<CommandEffect>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Lists `command` on `page` not yet built for the rest of this test, from the palette's
+    /// entries and the key route alike. Call it before the Shell builds its palette.
+    pub fn mark_not_yet_built(page: ActiveView, command: &'static str) {
+        MARKED.with_borrow_mut(|marked| marked.push(CommandEffect::Module { page, command }));
+    }
+
+    pub(super) fn marked_not_yet_built(effect: &CommandEffect) -> bool {
+        MARKED.with_borrow(|marked| marked.contains(effect))
+    }
+}
+
 /// One [`COMMANDS`] row. `binding` is a plain display string (unlike the
 /// TUI's `crossterm`-typed `Chord`, since `gpui`'s key model has no equivalent to render) --
 /// `None` renders as an em dash in the palette, matching the TUI's `Chord::NONE`.
@@ -144,35 +175,10 @@ pub struct Command {
 }
 
 /// The Commands no keymap has yet, which the palette lists beside the keymaps' ([`entries`]): the
-/// noun aliases with no `g` jump (`accounts`, `categories`, `payees`, `tags`), each
-/// `settings <page>`, the Colour Themes and `import`, until each group's slice moves them into
-/// the keymap that owns them. A Command a keymap lists has no row here
+/// noun aliases `units` and `institutions`, each `settings <page>`, the Colour Themes and
+/// `import`, until each group's slice moves them into the keymap that owns them. A Command a keymap lists has no row here
 /// (`no_commands_row_is_a_command_a_keymap_lists`).
 pub const COMMANDS: &[Command] = &[
-    Command {
-        name: "accounts",
-        group: CommandGroup::Accounts,
-        description: crate::msg::desktop_command_accounts_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(SettingsPage::Accounts),
-        arguments: &[],
-    },
-    Command {
-        name: "categories",
-        group: CommandGroup::Categories,
-        description: crate::msg::desktop_command_categories_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(SettingsPage::Categories),
-        arguments: &[],
-    },
-    Command {
-        name: "payees",
-        group: CommandGroup::Payees,
-        description: crate::msg::desktop_command_payees_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(SettingsPage::Payees),
-        arguments: &[],
-    },
     settings_page_command("settings general", SettingsPage::General),
     settings_page_command("settings ledger", SettingsPage::Ledger),
     settings_page_command("settings display", SettingsPage::Display),
@@ -226,14 +232,6 @@ pub const COMMANDS: &[Command] = &[
         description: crate::msg::desktop_command_institutions_description,
         binding: None,
         effect: CommandEffect::OpenSettingsPage(SettingsPage::Institutions),
-        arguments: &[],
-    },
-    Command {
-        name: "tags",
-        group: CommandGroup::Tags,
-        description: crate::msg::desktop_command_tags_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(SettingsPage::Tags),
         arguments: &[],
     },
     Command {
@@ -439,6 +437,10 @@ fn noun_group(noun: Noun) -> CommandGroup {
         Noun::Budgets => CommandGroup::Budgets,
         Noun::Reports => CommandGroup::Reports,
         Noun::Settings => CommandGroup::Settings,
+        Noun::Accounts => CommandGroup::Accounts,
+        Noun::Categories => CommandGroup::Categories,
+        Noun::Tags => CommandGroup::Tags,
+        Noun::Payees => CommandGroup::Payees,
     }
 }
 
@@ -930,10 +932,6 @@ mod tests {
     #[test]
     fn the_moved_noun_commands_alias_their_settings_page_with_no_binding() {
         for (name, section) in [
-            ("accounts", SettingsPage::Accounts),
-            ("categories", SettingsPage::Categories),
-            ("payees", SettingsPage::Payees),
-            ("tags", SettingsPage::Tags),
             ("units", SettingsPage::Units),
             ("institutions", SettingsPage::Institutions),
         ] {
@@ -1055,6 +1053,43 @@ mod tests {
                         entry.name
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_screens_off_the_rail_jump_to_their_placeholders_under_their_groups() {
+        let config = KeyBindingConfig::default();
+        for ledger_open in [true, false] {
+            let entries = entries(&config, hosted_pages(&config), ledger_open);
+            for (name, noun, group, key) in [
+                (
+                    "accounts",
+                    Noun::Accounts,
+                    CommandGroup::Accounts,
+                    Some("g a"),
+                ),
+                (
+                    "categories",
+                    Noun::Categories,
+                    CommandGroup::Categories,
+                    Some("g c"),
+                ),
+                ("tags", Noun::Tags, CommandGroup::Tags, None),
+                ("payees", Noun::Payees, CommandGroup::Payees, None),
+            ] {
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.name == name)
+                    .unwrap_or_else(|| panic!("{name} is listed"));
+                assert_eq!(
+                    entry.effect,
+                    CommandEffect::Shell(ShellCommand::Jump(noun)),
+                    "{name}"
+                );
+                assert_eq!(entry.group, group.header(), "{name}");
+                assert_eq!(entry.key.as_deref(), key, "{name}");
+                assert_eq!(entry.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
             }
         }
     }

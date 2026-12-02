@@ -27,7 +27,8 @@
 //! The Client builds the entries with [`build_entries`] (ADR-0065): each keymap's listed bindings
 //! under their [`CommandGroup`], and whether each is [`Unavailable`] now, which it decides and
 //! rebuilds on change (a Ledger opening or closing, a rebind). An Unavailable row is listed and
-//! selectable, its reason first on the status line, and select on it does nothing. A Command's
+//! selectable, its reason first on the status line. Select on one needing a Ledger does nothing;
+//! on one not yet built it runs, for the Shell to show where it will be. A Command's
 //! aliases match and run it but are never rows of their own.
 //!
 //! The Client says how many rows it can show ([`PalettePresenter::set_capacity`]), and the view
@@ -204,7 +205,8 @@ pub struct PaletteEntry<E> {
     pub arguments: &'static [Argument],
     /// Its Command aliases: other names the input matches and runs it by, never listed.
     pub aliases: &'static [&'static str],
-    /// Why it can't run now, `None` while it can: it is listed muted and select does nothing.
+    /// Why it can't run now, `None` while it can: it is listed muted, and select does nothing on
+    /// one needing a Ledger and shows where one not yet built will be.
     pub unavailable: Option<Unavailable>,
     pub effect: E,
 }
@@ -451,6 +453,29 @@ impl<E: Clone> PalettePresenter<E> {
     /// The Commands run, as typed, newest first.
     pub fn history(&self) -> &[String] {
         &self.history
+    }
+
+    /// Why the Command listed as `name` can't run now, as the Client said when it listed it;
+    /// `None` while it can, or for a name not listed.
+    pub(crate) fn unavailable(&self, name: &str) -> Option<Unavailable> {
+        self.entries
+            .iter()
+            .find(|entry| entry.name == name)
+            .and_then(|entry| entry.unavailable)
+    }
+
+    /// The name of the Command listed with `effect` that the Client hasn't built, `None` when
+    /// none is: a key's command is checked against the palette's answer for it, so the key and
+    /// Enter on its row agree.
+    pub(crate) fn not_yet_built(&self, effect: &E) -> Option<&'static str>
+    where
+        E: PartialEq,
+    {
+        self.entries
+            .iter()
+            .find(|entry| entry.effect == *effect)
+            .filter(|entry| entry.unavailable == Some(Unavailable::NotYetBuilt))
+            .map(|entry| entry.name)
     }
 
     /// The input typed so far, `None` while closed.
@@ -826,12 +851,13 @@ impl<E: Clone> PalettePresenter<E> {
     }
 
     /// Closes the palette, returning the selected Command to run and recording it in the history
-    /// as typed, argument and all. With nothing matching it just closes; on an Unavailable
-    /// Command it does nothing, the palette left open.
+    /// as typed, argument and all. With nothing matching it just closes. On a Command needing a
+    /// Ledger with none open it does nothing, the palette left open; one not yet built is returned
+    /// like any other, for the Shell to show where it will be (ADR-0065's 2026-12-02 amendment).
     fn select(&mut self) -> PaletteOutcome<E> {
         if self
             .selected()
-            .is_some_and(|entry| entry.unavailable.is_some())
+            .is_some_and(|entry| entry.unavailable == Some(Unavailable::NoOpenLedger))
         {
             return PaletteOutcome::Ignored;
         }
@@ -1952,6 +1978,37 @@ mod tests {
         );
         assert!(presenter.is_open());
         assert!(presenter.history().is_empty());
+    }
+
+    #[test]
+    fn select_on_a_command_not_yet_built_runs_it_and_its_row_stays_muted() {
+        let mut cash = entry("cash", "Dashboard", plain, &[]);
+        cash.unavailable = Some(Unavailable::NotYetBuilt);
+        let mut presenter = PalettePresenter::default();
+        presenter.set_entries(vec![cash]);
+        presenter.open();
+        let keymap = palette_keymap(&KeyBindingConfig::default());
+        let dialog = crate::dialog::dialog_keymap(&KeyBindingConfig::default());
+        let model = presenter
+            .view_model(&keymap, &dialog)
+            .expect("the palette is open");
+        assert_eq!(
+            model.status(false),
+            Some("unavailable \u{2014} not yet built".to_string())
+        );
+
+        assert_eq!(
+            presenter.key("enter", &keymap, &dialog),
+            PaletteOutcome::Run(PaletteRun {
+                name: "cash",
+                effect: PaletteEffect::Client {
+                    destination: None,
+                    effect: "cash",
+                },
+                argument: String::new(),
+            })
+        );
+        assert!(!presenter.is_open());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! The "not yet built" placeholder nouns reached by `g` jumps: each with a jump lands on its noun
-//! and draws the placeholder view, and the screens not yet built have no jump (#1576). Assertions read the Noun back from `Root`, never pixels.
+//! and draws the placeholder view, `g a` and `g c` show Accounts and Categories off the rail
+//! (#1601), and the other screens not yet built have no jump (#1576). Assertions read the Noun back from `Root`, never pixels.
 
 use super::common;
 
@@ -24,10 +25,27 @@ fn each_placeholder_noun_is_reachable_by_a_g_jump_and_renders(app: &mut TestAppC
 }
 
 #[gpui::test]
+fn g_a_and_g_c_show_the_accounts_and_categories_placeholders_off_the_rail(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+
+    for (key, noun) in [("a", Noun::Accounts), ("c", Noun::Categories)] {
+        ui.press(&format!("g {key}"));
+        assert_eq!(ui.noun(), noun, "g {key}");
+        assert!(ui.is_drawn("placeholder-view"), "{noun:?}");
+        assert!(
+            !ui.is_drawn(&format!("primary-rail-{noun:?}")),
+            "the rail is unchanged"
+        );
+    }
+}
+
+#[gpui::test]
 fn a_screen_not_yet_built_has_no_g_jump(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
 
-    for key in ["a", "c", "n", "k", "i"] {
+    for key in ["n", "k", "i"] {
         ui.press(&format!("g {key}"));
         assert_eq!(ui.noun(), Noun::Dashboard, "g {key}");
     }

@@ -8,6 +8,7 @@
 pub(crate) mod dialog_entity;
 pub(crate) mod module_page;
 pub(crate) mod no_ledger;
+pub(crate) mod not_yet_built;
 pub(crate) mod page_clicks;
 pub(crate) mod page_handle;
 pub(crate) mod page_router;

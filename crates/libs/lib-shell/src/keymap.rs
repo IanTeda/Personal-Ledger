@@ -56,6 +56,10 @@ pub const JUMP_BILLS: &str = "jump_bills";
 pub const JUMP_BUDGETS: &str = "jump_budgets";
 pub const JUMP_REPORTS: &str = "jump_reports";
 pub const JUMP_SETTINGS: &str = "jump_settings";
+pub const JUMP_ACCOUNTS: &str = "jump_accounts";
+pub const JUMP_CATEGORIES: &str = "jump_categories";
+pub const JUMP_TAGS: &str = "jump_tags";
+pub const JUMP_PAYEES: &str = "jump_payees";
 
 /// A global key's command, as the Shell's Presenter hands it to the root Router.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -314,6 +318,36 @@ pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
         "settings",
         msg::command_jump_settings,
     ),
+    // The screens a Client may not have built yet keep their reference keys, and a Client that
+    // hasn't built one shows its placeholder (ADR-0065's 2026-12-02 amendment).
+    Binding::listed(
+        JUMP_ACCOUNTS,
+        "g a",
+        ShellCommand::Jump(Noun::Accounts),
+        "accounts",
+        msg::command_jump_accounts,
+    ),
+    Binding::listed(
+        JUMP_CATEGORIES,
+        "g c",
+        ShellCommand::Jump(Noun::Categories),
+        "categories",
+        msg::command_jump_categories,
+    ),
+    Binding::listed(
+        JUMP_TAGS,
+        "",
+        ShellCommand::Jump(Noun::Tags),
+        "tags",
+        msg::command_jump_tags,
+    ),
+    Binding::listed(
+        JUMP_PAYEES,
+        "",
+        ShellCommand::Jump(Noun::Payees),
+        "payees",
+        msg::command_jump_payees,
+    ),
 ];
 
 /// The global keymap under `config`'s overrides.
@@ -429,6 +463,10 @@ mod tests {
             row("investments", "", &[]),
             row("loans", "", &[]),
             row("notifications", "", &[]),
+            row("accounts", "g a", &[]),
+            row("categories", "g c", &[]),
+            row("tags", "", &[]),
+            row("payees", "", &[]),
         ] {
             assert_eq!(actual, (name, key.to_string(), arguments.to_vec()));
         }
@@ -465,9 +503,24 @@ mod tests {
         ] {
             assert_eq!(keymap.event(chord), Some(command), "{chord}");
         }
-        for chord in ["/", "ctrl+l", "g c", "g k", "g a", "g n", "g i"] {
+        for chord in ["/", "ctrl+l", "g k", "g n", "g i"] {
             assert_eq!(keymap.event(chord), None, "{chord}");
         }
+    }
+
+    #[test]
+    fn g_a_and_g_c_jump_to_accounts_and_categories() {
+        let keymap = global_keymap(&KeyBindingConfig::default());
+
+        assert_eq!(
+            keymap.event("g a"),
+            Some(ShellCommand::Jump(Noun::Accounts))
+        );
+        assert_eq!(
+            keymap.event("g c"),
+            Some(ShellCommand::Jump(Noun::Categories))
+        );
+        assert!(keeps(&keymap, "g a"));
     }
 
     #[test]

@@ -24,7 +24,7 @@ pub fn render(noun: Noun, cx: &App) -> AnyElement {
         .child(
             div()
                 .text_color(color::faint_text(cx))
-                .child(crate::msg::desktop_placeholder_body()),
+                .child(lib_locale::msg::not_yet_built_body()),
         )
         .into_any_element()
 }

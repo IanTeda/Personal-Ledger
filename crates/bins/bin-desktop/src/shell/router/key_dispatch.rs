@@ -4,14 +4,16 @@
 use std::time::Duration;
 
 use gpui::{App, ClipboardItem, Context, KeyDownEvent, Keystroke};
-use lib_shell::{DialogCommand, ExplorerOutcome, ShellCommand, ShellInput, ShellKey};
+use lib_shell::{DialogCommand, ExplorerOutcome, ShellCommand, ShellInput, ShellKey, Unavailable};
 use lib_toast::ToastKind;
+use lib_viper::keymap::Palette;
 use lib_viper::text_field::TextEdit;
 use lib_viper::view::{SecretView, TextFieldView};
 
 use super::Root;
 use crate::input::{self, KeyRoute, Offered};
 use crate::navigation::chord::{chord, dialog_chord};
+use crate::navigation::command::CommandEffect;
 use crate::shell::view::dialog_entity::DialogHandle;
 use crate::shell::view::page_handle::{PageHandle, PageKey};
 use crate::{
@@ -104,6 +106,30 @@ impl Root {
             })
             .ok();
         }));
+    }
+
+    /// The title of the "not yet built" Dialog `chord` opens on the active page, `None` while the
+    /// page's binding for it runs a Command the Desktop has built (or it has none): asked of the
+    /// same `CommandEffect::unavailable` as the palette's entries. The Dialog is titled with the
+    /// Command's palette name, or the key itself for a binding the palette doesn't list.
+    fn module_key_not_yet_built(&self, chord: &str, cx: &App) -> Option<String> {
+        let view = self.active_view(cx);
+        let binding = self
+            .hosted_page_keys(cx)
+            .into_iter()
+            .filter(|(page, _)| *page == view)
+            .flat_map(|(_, keys)| keys)
+            .find(|binding| binding.chord == chord)?;
+        let effect = CommandEffect::Module {
+            page: view,
+            command: binding.command,
+        };
+        (effect.unavailable(self.ledger_open()) == Some(Unavailable::NotYetBuilt)).then(|| {
+            match binding.palette {
+                Palette::Listed { name, .. } => name.to_string(),
+                Palette::Hidden => binding.chord,
+            }
+        })
     }
 
     /// Whether the View zone has keyboard focus in `Normal` mode, so the focused View reads keys.
@@ -497,6 +523,14 @@ impl KeyRoute for Keys<'_, '_> {
         let window_size = self.window_size;
         let fallback = self.fallback;
         input::offer(self.cx, |cx| {
+            // A key whose Command the Desktop hasn't built sends nothing and opens the "not yet
+            // built" Dialog over the page, as Enter on its palette row does.
+            if let Some(title) = shell.module_key_not_yet_built(chord, cx) {
+                shell.with_router(window_size, cx, |presenter, router| {
+                    presenter.not_yet_built(&title, router);
+                });
+                return (true, true);
+            }
             let Some(page) = shell.active_page(cx) else {
                 return (false, false);
             };
