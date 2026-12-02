@@ -102,7 +102,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:settings history` | — | every change to this Ledger, to undo or restore | yes |
 | `:sync-server sync` | `s` | sync with the Sync Server now | yes |
 | `:sync-server edit` | `e` | edit the Sync Server's address and access token | yes |
-| `:backups create` | `b` | back up the Ledger now | yes |
+| `:backups create` | `B` | back up the Ledger now | yes |
 | `:backups export` | `X` | export the Ledger as CSV | yes |
 | `:backups edit-git` | `e` | set up or edit Git backup | yes |
 | `:backups remove-api-keys` | `x` | remove every saved API key, after asking | yes |
@@ -158,7 +158,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | — | `enter` | open the selected Account's Transactions | yes |
 | — | `z a` | show or hide deactivated Accounts | yes |
 | — | `/` | filter the Accounts list | yes |
-| — | `b` | record a Balance Check for the selected Account | yes |
+| — | `c` | record a Balance Check for the selected Account | yes |
 
 **Naming rule:** the TUI's singular `account` becomes `accounts`. `off` and `on` become the glossary's `deactivate` and `reactivate`, the same verbs Units use. An action that works on one record takes one optional Argument naming it; run without one, it acts on the selected row.
 
@@ -259,7 +259,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:transactions import [path]` | `i` | bring a bank statement's lines in as Transactions | yes |
 | — | `enter` | open the selected Transaction | yes |
 | — | `/` | search the Transactions list | yes |
-| — | `ctrl+r` | reset the Transactions filters | yes |
+| — | `F` | reset the Transactions filters | yes |
 | — | `p` | Import: choose the selected row's Payee | yes |
 | — | `c` | Import: choose the selected row's Category | yes |
 | — | `n` | Import: make a new Payee from the selected row | yes |
