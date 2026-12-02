@@ -15,13 +15,15 @@
 /// `lib-config` itself, which `lib-settings` may not.
 pub use lib_core::configuration::KeyBindingConfig;
 
+use lib_core::RowID;
 use std::fmt;
 use std::sync::Arc;
 
 /// One command: its name in `[keybindings]`, its chord when nothing overrides it, its event, and
 /// whether the command palette lists it. An empty chord leaves the command unbound until
 /// `[keybindings]` sets one. `argument_event`, when set, builds the event the palette sends from
-/// the binding's listed name and the typed Argument; the key always sends `event`.
+/// the binding's listed name and the Arguments typed, resolved ([`ArgumentValue`]); the key always
+/// sends `event`.
 #[derive(Debug, Clone)]
 pub struct Binding<E> {
     pub command: &'static str,
@@ -29,7 +31,7 @@ pub struct Binding<E> {
     pub event: E,
     /// Private so every `Binding` comes from `hidden`, `listed` or `listed_with_argument`, which
     /// set this and `Palette::Listed::arguments` together: ADR-0037's "can't disagree".
-    pub(crate) argument_event: Option<fn(&'static str, String) -> E>,
+    pub(crate) argument_event: Option<fn(&'static str, &[ArgumentValue]) -> E>,
     pub palette: Palette,
 }
 
@@ -68,8 +70,8 @@ impl<E> Binding<E> {
     }
 
     /// A binding the palette lists as `name` and that takes `arguments` (`accounts delete Home
-    /// Loan`): the palette sends `argument_event`'s event, given `name` and the trimmed text typed
-    /// after it (empty when none was), and the key sends `event`. With no `arguments` the text
+    /// Loan`): the palette sends `argument_event`'s event, given `name` and a value per Argument
+    /// typed, in order (none when nothing was), and the key sends `event`. With no `arguments` the text
     /// after the name is more of the query, so the constructor is dropped and the palette sends
     /// `event` too. A `const fn` rather than a builder on [`Self::listed`]: a `const` method taking
     /// `self` over a generic `E` can't drop it.
@@ -77,7 +79,7 @@ impl<E> Binding<E> {
         command: &'static str,
         chord: &'static str,
         event: E,
-        argument_event: fn(&'static str, String) -> E,
+        argument_event: fn(&'static str, &[ArgumentValue]) -> E,
         name: &'static str,
         description: fn() -> String,
         arguments: &'static [Argument],
@@ -168,6 +170,71 @@ pub struct Argument {
     /// The fixed values Tab completes a typed value to, the first it begins ignoring case; empty
     /// for a free or record Argument.
     pub values: &'static [&'static str],
+    /// The kind of record it names, `None` for a free Argument (`name`, `amount`, `path`): the
+    /// palette completes the name from that kind's records and runs the Command with the record's
+    /// id, refusing a name that matches none.
+    pub record: Option<RecordKind>,
+}
+
+/// A kind of record an Argument names (`accounts delete Home Loan`), whose names the palette
+/// reads through the Shell's records port. Each binding sets its own, so `into` is a Tag on one
+/// Command and a Category on another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RecordKind {
+    Account,
+    Category,
+    Unit,
+    Tag,
+    Payee,
+    Location,
+    Institution,
+    Budget,
+    BillPlan,
+    DocumentType,
+}
+
+impl RecordKind {
+    /// Every kind, in declaration order.
+    pub const ALL: [Self; 10] = [
+        Self::Account,
+        Self::Category,
+        Self::Unit,
+        Self::Tag,
+        Self::Payee,
+        Self::Location,
+        Self::Institution,
+        Self::Budget,
+        Self::BillPlan,
+        Self::DocumentType,
+    ];
+}
+
+/// One Argument's value as the palette hands it to a binding's Argument constructor: a record
+/// Argument's name resolved to the record's id, or a free Argument's text as typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArgumentValue {
+    Record(RowID),
+    Text(String),
+}
+
+impl ArgumentValue {
+    /// The first of `values` as text, empty when it is a record or there is none: a binding taking
+    /// one free Argument reads it so.
+    pub fn first_text(values: &[Self]) -> &str {
+        match values.first() {
+            Some(Self::Text(text)) => text,
+            _ => "",
+        }
+    }
+
+    /// The first of `values` as a record's id, `None` when it is text or there is none: a binding
+    /// taking one record Argument reads it so, `None` meaning the selected row.
+    pub fn first_record(values: &[Self]) -> Option<RowID> {
+        match values.first() {
+            Some(Self::Record(id)) => Some(*id),
+            _ => None,
+        }
+    }
 }
 
 /// One Command the palette lists, as a keymap holds it: the chord is the live one, empty while
@@ -195,14 +262,17 @@ pub struct Keymap<E> {
     bindings: Vec<Bound<E>>,
 }
 
-/// A binding's Argument constructor is an `Arc` so [`Keymap::map`] can wrap it in a closure, which
-/// a `fn` pointer can't hold.
+/// A binding's Argument constructor as a keymap holds it: an `Arc` so [`Keymap::map`] can wrap it in
+/// a closure, which a `fn` pointer can't hold.
+type ArgumentEvent<E> = Arc<dyn Fn(&'static str, &[ArgumentValue]) -> E + Send + Sync>;
+
+/// One binding as a keymap holds it, its Argument constructor an [`ArgumentEvent`].
 #[derive(Clone)]
 struct Bound<E> {
     chord: String,
     command: &'static str,
     event: E,
-    argument_event: Option<Arc<dyn Fn(&'static str, String) -> E + Send + Sync>>,
+    argument_event: Option<ArgumentEvent<E>>,
     palette: Palette,
 }
 
@@ -235,9 +305,9 @@ impl<E: Clone> Keymap<E> {
                     chord: chord.to_string(),
                     command: binding.command,
                     event: binding.event.clone(),
-                    argument_event: binding.argument_event.map(|build| {
-                        Arc::new(build) as Arc<dyn Fn(&'static str, String) -> E + Send + Sync>
-                    }),
+                    argument_event: binding
+                        .argument_event
+                        .map(|build| Arc::new(build) as ArgumentEvent<E>),
                     palette: binding.palette,
                 }
             })
@@ -271,8 +341,9 @@ impl<E: Clone> Keymap<E> {
                     event: wrap(bound.event),
                     argument_event: bound.argument_event.map(|build| {
                         let wrap = wrap.clone();
-                        Arc::new(move |name, argument| wrap(build(name, argument)))
-                            as Arc<dyn Fn(&'static str, String) -> F + Send + Sync>
+                        Arc::new(move |name, arguments: &[ArgumentValue]| {
+                            wrap(build(name, arguments))
+                        }) as ArgumentEvent<F>
                     }),
                     palette: bound.palette,
                 })
@@ -297,15 +368,13 @@ impl<E: Clone> Keymap<E> {
         self.find(command).map(|bound| bound.event.clone())
     }
 
-    /// The event the palette sends for `command` with `argument` typed after its name: the
-    /// binding's Argument constructor's, given its listed name and the trimmed Argument, even an
-    /// empty one; else the plain event, the Argument dropped.
-    pub fn palette_event(&self, command: &str, argument: &str) -> Option<E> {
+    /// The event the palette sends for `command` with `arguments` typed after its name, resolved:
+    /// the binding's Argument constructor's, given its listed name and the values, even none; else
+    /// the plain event, the values dropped.
+    pub fn palette_event(&self, command: &str, arguments: &[ArgumentValue]) -> Option<E> {
         let bound = self.find(command)?;
         match (&bound.argument_event, bound.palette) {
-            (Some(build), Palette::Listed { name, .. }) => {
-                Some(build(name, argument.trim().to_string()))
-            }
+            (Some(build), Palette::Listed { name, .. }) => Some(build(name, arguments)),
             _ => Some(bound.event.clone()),
         }
     }
@@ -716,12 +785,19 @@ mod tests {
         Key,
         Command {
             name: &'static str,
-            argument: String,
+            arguments: Vec<ArgumentValue>,
         },
     }
 
-    fn typed(name: &'static str, argument: String) -> Typed {
-        Typed::Command { name, argument }
+    fn typed(name: &'static str, arguments: &[ArgumentValue]) -> Typed {
+        Typed::Command {
+            name,
+            arguments: arguments.to_vec(),
+        }
+    }
+
+    fn text(value: &str) -> ArgumentValue {
+        ArgumentValue::Text(value.to_string())
     }
 
     fn edit_description() -> String {
@@ -737,6 +813,7 @@ mod tests {
         optional: true,
         preview: row_preview,
         values: &[],
+        record: None,
     }];
 
     /// Hidden, so the palette-flag tests cover every kind of binding: listed with Arguments,
@@ -808,36 +885,37 @@ mod tests {
     }
 
     #[test]
-    fn the_palette_event_is_the_constructors_given_the_listed_name_and_trimmed_argument() {
+    fn the_palette_event_is_the_constructors_given_the_listed_name_and_the_values() {
         let keymap = Keymap::new(TYPED, &KeyBindingConfig::default());
+        let row = RowID::new();
 
         assert_eq!(
-            keymap.palette_event(EDIT, "  Home Loan "),
+            keymap.palette_event(EDIT, &[ArgumentValue::Record(row)]),
             Some(Typed::Command {
                 name: "rows edit",
-                argument: "Home Loan".to_string()
+                arguments: vec![ArgumentValue::Record(row)]
             })
         );
         assert_eq!(
-            keymap.palette_event(EDIT, ""),
+            keymap.palette_event(EDIT, &[]),
             Some(Typed::Command {
                 name: "rows edit",
-                argument: String::new()
+                arguments: Vec::new()
             }),
-            "an empty Argument still goes through the constructor"
+            "no Argument still goes through the constructor"
         );
         assert_eq!(keymap.event("e"), Some(Typed::Key), "a key never does");
         assert_eq!(
-            keymap.palette_event(DELETE, "ignored"),
+            keymap.palette_event(DELETE, &[text("ignored")]),
             Some(Typed::Key),
             "a binding with no constructor sends its plain event"
         );
         assert_eq!(
-            keymap.palette_event(NEW, "ignored"),
+            keymap.palette_event(NEW, &[text("ignored")]),
             Some(Typed::Key),
             "an empty slice of Arguments drops the constructor"
         );
-        assert_eq!(keymap.palette_event("unbound", ""), None);
+        assert_eq!(keymap.palette_event("unbound", &[]), None);
     }
 
     #[test]
@@ -845,12 +923,27 @@ mod tests {
         let keymap = Keymap::new(TYPED, &KeyBindingConfig::default()).map(Some);
 
         assert_eq!(
-            keymap.palette_event(EDIT, "x"),
+            keymap.palette_event(EDIT, &[text("x")]),
             Some(Some(Typed::Command {
                 name: "rows edit",
-                argument: "x".to_string()
+                arguments: vec![text("x")]
             }))
         );
+    }
+
+    #[test]
+    fn the_first_value_reads_as_text_or_as_a_record() {
+        let row = RowID::new();
+
+        assert_eq!(ArgumentValue::first_text(&[text("Home Loan")]), "Home Loan");
+        assert_eq!(ArgumentValue::first_text(&[ArgumentValue::Record(row)]), "");
+        assert_eq!(ArgumentValue::first_text(&[]), "");
+        assert_eq!(
+            ArgumentValue::first_record(&[ArgumentValue::Record(row)]),
+            Some(row)
+        );
+        assert_eq!(ArgumentValue::first_record(&[text("Home Loan")]), None);
+        assert_eq!(ArgumentValue::first_record(&[]), None);
     }
 
     #[test]
@@ -860,7 +953,7 @@ mod tests {
         for bound in keymap.bindings() {
             let takes_argument = placeholders(bound.palette).is_some_and(|names| !names.is_empty());
             let builds_argument = matches!(
-                keymap.palette_event(bound.command, "x"),
+                keymap.palette_event(bound.command, &[text("x")]),
                 Some(Typed::Command { .. })
             );
             assert_eq!(

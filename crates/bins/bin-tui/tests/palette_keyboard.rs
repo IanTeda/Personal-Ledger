@@ -150,3 +150,50 @@ fn the_scroll_bar_draws_only_while_the_list_overflows() {
     assert!(!frame.contains('\u{2590}'), "{frame}");
     assert!(!frame.contains("more below"), "{frame}");
 }
+
+/// `units delete` names its Unit (#1598): Tab completes a code from the Ledger's Units, the status
+/// line shows the Unit resolved, and Enter opens the delete Dialog on it.
+#[test]
+fn a_record_argument_completes_and_runs_on_the_record_named() {
+    let mut shell = shell();
+
+    press(&mut shell, ":");
+    type_text(&mut shell, "units delete v");
+    press(&mut shell, "Tab");
+    let frame = screen(&mut shell);
+    assert!(
+        prompt(&frame).contains(":units delete VAS\u{258c}"),
+        "{}",
+        prompt(&frame)
+    );
+    assert!(frame.contains("[unit] VAS"), "{frame}");
+
+    press(&mut shell, "Enter");
+    let frame = screen(&mut shell);
+    assert!(
+        frame.contains("Delete unit \u{2014} VAS")
+            || frame.contains("Deactivate unit \u{2014} VAS"),
+        "VAS's delete Dialog, not the selected row's:\n{frame}"
+    );
+}
+
+/// A code matching no Unit is refused on the palette's status line, and nothing runs.
+#[test]
+fn a_name_matching_no_record_is_refused_and_nothing_runs() {
+    let mut shell = shell();
+
+    press(&mut shell, ":");
+    type_text(&mut shell, "units delete XYZ");
+    press(&mut shell, "Enter");
+    let frame = screen(&mut shell);
+
+    assert!(
+        frame.contains("COMMAND"),
+        "the palette stays open:\n{frame}"
+    );
+    assert!(frame.contains("no unit named \"XYZ\""), "{frame}");
+    assert!(
+        !frame.contains("unit \u{2014}"),
+        "no Dialog opens:\n{frame}"
+    );
+}

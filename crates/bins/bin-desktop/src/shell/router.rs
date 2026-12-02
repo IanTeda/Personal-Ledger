@@ -552,6 +552,8 @@ impl Root {
             pages,
             self.open.is_some(),
         ));
+        self.presenter
+            .set_palette_records(self.open.as_ref().map(|open| open.ports.palette_records()));
     }
 
     /// Each page `Root` hosts now (the Open Ledger's Views, then the Settings pages) with the keys

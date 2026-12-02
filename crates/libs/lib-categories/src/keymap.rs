@@ -122,12 +122,13 @@ pub const CATEGORIES_PAGE_BINDINGS: &[Binding<CategoriesPageEvent>] = &[
 ];
 
 /// `categories new`'s: the new Category's name. The palette can't hand it to the Add Dialog yet, so a
-/// name typed runs as if left out until `Arguments that name a record` (#1598).
+/// name typed runs as if left out until `Arguments that name a record` (#1613).
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
     preview: msg::categories_argument_name_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Category the other actions take, by name, run as if left out for now.
@@ -136,6 +137,7 @@ const CATEGORY: &[Argument] = &[Argument {
     optional: true,
     preview: msg::categories_argument_category_preview,
     values: &[],
+    record: None,
 }];
 
 /// `categories merge`'s: the Category merged away, then the one kept. Both run as if left out for
@@ -146,12 +148,14 @@ const MERGE_ARGUMENTS: &[Argument] = &[
         optional: true,
         preview: msg::categories_argument_category_preview,
         values: &[],
+        record: None,
     },
     Argument {
         placeholder: "into",
         optional: true,
         preview: msg::categories_argument_into_preview,
         values: &[],
+        record: None,
     },
 ];
 
@@ -227,7 +231,12 @@ mod tests {
         );
         assert_eq!(keymap.event("m"), Some(CategoriesPageEvent::Merge));
         assert_eq!(
-            keymap.palette_event(MERGE, "Food Travel"),
+            keymap.palette_event(
+                MERGE,
+                &[lib_viper::keymap::ArgumentValue::Text(
+                    "Food Travel".to_string()
+                )]
+            ),
             Some(CategoriesPageEvent::Merge),
             "a record Argument runs as if left out"
         );

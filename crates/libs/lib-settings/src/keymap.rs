@@ -17,8 +17,9 @@ use lib_colour_theme::{ColourAppearance, ColourTheme};
 use lib_list_cursor::Step;
 use lib_viper::dialog::dialog_keymap;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, BACK, Binding, END, FOCUS_NEXT, HALF_PAGE_DOWN, HALF_PAGE_UP,
-    HOME, KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, BACK, Binding, END, FOCUS_NEXT, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP,
+    SELECT,
 };
 use lib_viper::view::Hint;
 
@@ -266,6 +267,7 @@ const THEME: &[Argument] = &[Argument {
     optional: false,
     preview: msg::settings_argument_colour_theme_preview,
     values: THEME_VALUES,
+    record: None,
 }];
 
 const APPEARANCE: &[Argument] = &[Argument {
@@ -273,12 +275,13 @@ const APPEARANCE: &[Argument] = &[Argument {
     optional: false,
     preview: msg::settings_argument_colour_appearance_preview,
     values: APPEARANCE_VALUES,
+    record: None,
 }];
 
 /// The event `:colour-theme` sends for the text typed after it: the Colour Theme it names, else
 /// [`DisplayEvent::ShowColour`], as if the Argument were left out.
-fn colour_theme_event(_name: &'static str, argument: String) -> DisplayEvent {
-    let typed = argument.trim().to_lowercase();
+fn colour_theme_event(_name: &'static str, arguments: &[ArgumentValue]) -> DisplayEvent {
+    let typed = ArgumentValue::first_text(arguments).trim().to_lowercase();
     ColourTheme::built_in()
         .iter()
         .find(|theme| theme.id.replace('_', "-") == typed)
@@ -289,8 +292,12 @@ fn colour_theme_event(_name: &'static str, argument: String) -> DisplayEvent {
 
 /// The event `:colour-appearance` sends for the text typed after it: the choice it names, else
 /// [`DisplayEvent::ShowColour`].
-fn colour_appearance_event(_name: &'static str, argument: String) -> DisplayEvent {
-    let appearance = match argument.trim().to_lowercase().as_str() {
+fn colour_appearance_event(_name: &'static str, arguments: &[ArgumentValue]) -> DisplayEvent {
+    let appearance = match ArgumentValue::first_text(arguments)
+        .trim()
+        .to_lowercase()
+        .as_str()
+    {
         "light" => ColourAppearance::Light,
         "dark" => ColourAppearance::Dark,
         "system" => ColourAppearance::System,
@@ -790,7 +797,9 @@ mod tests {
     #[test]
     fn the_colour_commands_choose_what_is_typed_and_show_the_page_otherwise() {
         let keymap = colour_keymap(&KeyBindingConfig::default());
-        let sent = |command, argument| keymap.palette_event(command, argument);
+        let sent = |command, argument: &str| {
+            keymap.palette_event(command, &[ArgumentValue::Text(argument.to_string())])
+        };
 
         assert_eq!(
             sent(COLOUR_THEME, "high-contrast"),

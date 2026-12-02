@@ -2,11 +2,13 @@
 //! shares keep their flat names from `lib_viper::keymap`; those only Units has are namespaced here
 //! (`units.set_base`).
 
+use lib_core::UnitId;
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
-    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, REACTIVATE,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    REACTIVATE, RecordKind,
 };
 
 use crate::msg;
@@ -74,8 +76,8 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
     Binding::listed_with_argument(
         DELETE,
         "d",
-        UnitsPageEvent::Delete,
-        |_, _| UnitsPageEvent::Delete,
+        UnitsPageEvent::Delete(None),
+        delete_named,
         "units delete",
         msg::units_command_delete,
         UNIT,
@@ -136,21 +138,29 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
 ];
 
 /// `units new`'s: the new Unit's code. The palette can't hand it to the Add Dialog yet, so a code
-/// typed runs as if left out until `Arguments that name a record` (#1598).
+/// typed runs as if left out until `Arguments that name a record` (#1613).
 const CODE: &[Argument] = &[Argument {
     placeholder: "code",
     optional: true,
     preview: msg::units_argument_code_preview,
     values: &[],
+    record: None,
 }];
 
-/// The Unit the other actions take, by code, run as if left out for now.
+/// The Unit the other actions take, by code, which the Shell resolves. Only `units delete` acts
+/// on it yet; the others run as if it were left out.
 const UNIT: &[Argument] = &[Argument {
     placeholder: "unit",
     optional: true,
     preview: msg::units_argument_unit_preview,
     values: &[],
+    record: Some(RecordKind::Unit),
 }];
+
+/// `units delete`: the Unit named, `None` for the selected row as the key does.
+fn delete_named(_command: &'static str, arguments: &[ArgumentValue]) -> UnitsPageEvent {
+    UnitsPageEvent::Delete(ArgumentValue::first_record(arguments).map(UnitId::from))
+}
 
 /// The Units page's keymap under `config`'s overrides.
 pub fn units_page_keymap(config: &KeyBindingConfig) -> Keymap<UnitsPageEvent> {
@@ -204,7 +214,7 @@ mod tests {
     fn a_default_chord_reaches_its_event_for_a_shared_and_a_namespaced_command() {
         let keymap = units_page_keymap(&KeyBindingConfig::default());
 
-        assert_eq!(keymap.event("d"), Some(UnitsPageEvent::Delete));
+        assert_eq!(keymap.event("d"), Some(UnitsPageEvent::Delete(None)));
         assert_eq!(keymap.event("B"), Some(UnitsPageEvent::SetBase));
         assert_eq!(keymap.event("p"), Some(UnitsPageEvent::SetPrice));
         assert_eq!(keymap.event("f"), Some(UnitsPageEvent::FetchNow));
@@ -242,7 +252,7 @@ mod tests {
     fn a_keybindings_override_of_a_shared_name_moves_its_event_to_the_new_chord() {
         let keymap = units_page_keymap(&KeyBindingConfig::overriding("delete", "ctrl+x"));
 
-        assert_eq!(keymap.event("ctrl+x"), Some(UnitsPageEvent::Delete));
+        assert_eq!(keymap.event("ctrl+x"), Some(UnitsPageEvent::Delete(None)));
         assert_eq!(keymap.event("d"), None, "the default no longer binds");
         assert_eq!(keymap.chord(DELETE), Some("ctrl+x"));
     }
@@ -290,9 +300,21 @@ mod tests {
         );
         assert_eq!(keymap.event("tab"), Some(UnitsPageEvent::NextTable));
         assert_eq!(
-            keymap.palette_event(SET_BASE, "VAS"),
+            keymap.palette_event(
+                SET_BASE,
+                &[ArgumentValue::Record(UnitId::SEED_VAS.row_id())]
+            ),
             Some(UnitsPageEvent::SetBase),
             "a record Argument runs as if left out"
+        );
+        assert_eq!(
+            keymap.palette_event(DELETE, &[ArgumentValue::Record(UnitId::SEED_VAS.row_id())]),
+            Some(UnitsPageEvent::Delete(Some(UnitId::SEED_VAS))),
+            "units delete runs on the Unit named"
+        );
+        assert_eq!(
+            keymap.palette_event(DELETE, &[]),
+            Some(UnitsPageEvent::Delete(None))
         );
     }
 }

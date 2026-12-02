@@ -38,7 +38,7 @@ use lib_settings::{
     SettingsFrameViewModel, SummarySources, TracingLog, summarise,
 };
 use lib_viper::display::PageDisplay;
-use lib_viper::keymap::KeyBindingConfig;
+use lib_viper::keymap::{ArgumentValue, KeyBindingConfig};
 use lib_viper::presenter::Presenter;
 use lib_viper::text_field::TextEdit;
 use lib_viper::view::TextFieldView;
@@ -342,19 +342,19 @@ impl SettingsView {
         page_key
     }
 
-    /// A palette Command on `section`'s page, by its keymap `command` name, with the `argument`
+    /// A palette Command on `section`'s page, by its keymap `command` name, with the `arguments`
     /// typed after it. Whether the page has it.
     pub fn module_command(
         &mut self,
         section: SettingsPage,
         command: &str,
-        argument: &str,
+        arguments: &[ArgumentValue],
         cx: &mut Context<'_, Self>,
     ) -> bool {
         let taken = self
             .pages
             .get(section)
-            .is_some_and(|page| page.module_command(command, argument, cx));
+            .is_some_and(|page| page.module_command(command, arguments, cx));
         if taken {
             cx.notify();
         }
@@ -683,10 +683,10 @@ impl PageHandle for Entity<SettingsView> {
     }
 
     /// On the open page.
-    fn module_command(&self, command: &str, argument: &str, cx: &mut App) -> bool {
+    fn module_command(&self, command: &str, arguments: &[ArgumentValue], cx: &mut App) -> bool {
         self.update(cx, |view, cx| {
             let section = view.selected_section();
-            view.module_command(section, command, argument, cx)
+            view.module_command(section, command, arguments, cx)
         })
     }
 

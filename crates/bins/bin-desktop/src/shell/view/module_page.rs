@@ -20,6 +20,7 @@
 use gpui::{AnyElement, App, Context, Entity, EventEmitter, Keystroke, Pixels, Point};
 use gpui::{IntoElement as _, Render, Subscription, Window};
 use lib_database::Domain;
+use lib_viper::keymap::ArgumentValue;
 use lib_viper::presenter::{PageMode, PagePresenter, TextKey};
 use lib_viper::text_field::TextEdit;
 
@@ -356,17 +357,17 @@ impl<P: PageView> ModulePage<P> {
     }
 
     /// A palette Command, by its keymap `command` name: the event its key sends, or the one its
-    /// binding builds from `argument` when it takes an Argument ([`Keymap::palette_event`]).
+    /// binding builds from `arguments` when it takes an Argument ([`Keymap::palette_event`]).
     /// The tab or mode it belongs to is shown first ([`PagePresenter::shows`]), in the same input.
     /// Whether the page took the Command's own event: one it refuses once shown is reported
     /// refused, even though its tab or mode now shows.
     pub fn module_command(
         &mut self,
         command: &str,
-        argument: &str,
+        arguments: &[ArgumentValue],
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        let Some(event) = self.presenter.keymap().palette_event(command, argument) else {
+        let Some(event) = self.presenter.keymap().palette_event(command, arguments) else {
             return false;
         };
         let Some(shown) = self.presenter.shows(&event) else {

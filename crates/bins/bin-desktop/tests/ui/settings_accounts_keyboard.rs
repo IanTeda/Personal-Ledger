@@ -286,19 +286,21 @@ fn the_accounts_command_opens_the_page_and_its_dialog(app: &mut TestAppContext) 
     assert_eq!(mode(&mut ui), InputMode::Dialog);
 }
 
+/// The Shell refuses a name that matches no Account on the palette's status line (#1598), so the
+/// Accounts page is neither shown nor told.
 #[gpui::test]
 fn the_accounts_command_names_an_account_it_cannot_find(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
+    let noun = ui.noun();
 
     ui.press(":");
     type_text(&mut ui, "accounts delete rainy");
     ui.press("enter");
-    let page = ui.settings_frame();
-    assert_eq!(page.page, "Accounts");
+    assert_eq!(ui.noun(), noun, "the Accounts page is not shown");
     assert_eq!(ui.dialog(), None);
     assert_eq!(
-        page.status_message.as_deref(),
-        Some(":accounts delete \u{2014} no account named \"rainy\"")
+        ui.palette_drawn().and_then(|drawn| drawn.status).as_deref(),
+        Some("[account] no account named \"rainy\"")
     );
 }
 

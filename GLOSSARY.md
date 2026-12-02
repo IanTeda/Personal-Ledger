@@ -137,7 +137,7 @@ A named action the user can run. Every Command is reachable by its typed name in
 _Avoid_: action, shortcut (a shortcut is the key, not the Command).
 
 **Argument**:
-Text typed after a Command's name in the command palette that names a record or value the Command acts on, as in `accounts delete Home Loan`, `colour-theme nord` or `categories merge Takeaway Dining out`. A Command takes none, one or several, each shown as a placeholder, `<required>` or `[optional]`, in order. A Command that takes none reads that text as more of its search. Run with an optional Argument left out, a Command does what its key does, on the selected row where it needs one.
+Text typed after a Command's name in the command palette that names a record or value the Command acts on, as in `accounts delete Home Loan`, `colour-theme nord` or `categories merge Takeaway Dining out`. A Command takes none, one or several, each shown as a placeholder, `<required>` or `[optional]`, in order. A Command that takes none reads that text as more of its search. Run with an optional Argument left out, a Command does what its key does, on the selected row where it needs one. A name with spaces is quoted when another Argument follows it, as in `tags merge "Work trip" Travel`.
 _Avoid_: parameter, query.
 
 **Command alias**:

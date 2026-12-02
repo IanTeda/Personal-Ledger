@@ -2,17 +2,20 @@
 //! module shares, under its flat name from `lib_viper::keymap`; Accounts has none of its own.
 //! `enter` is `select`, as it is on the Bills page, and opens the selected Account's ledger.
 //! `new`, `edit` and `delete` are listed with an optional Argument (`accounts delete Home Loan`):
-//! the palette sends the typed Command, the key the plain verb. `deactivate` and `reactivate` take
+//! the palette sends the Account it names, resolved by the Shell (or the typed name for `new`),
+//! the key the plain verb. `deactivate` and `reactivate` take
 //! the same Argument, and with `accounts.toggle_inactive`, `search` and `accounts.balance_check` are
 //! not built yet: their events do nothing until the Accounts page grows them, and the Desktop lists
 //! them Unavailable as not yet built.
 
+use lib_core::AccountId;
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
+use lib_viper::keymap::ArgumentValue;
 use lib_viper::keymap::{
     ARROW_DOWN, ARROW_UP, Argument, Binding, DEACTIVATE, DELETE, EDIT, END, HALF_PAGE_DOWN,
     HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
-    REACTIVATE, SEARCH, SELECT,
+    REACTIVATE, RecordKind, SEARCH, SELECT,
 };
 
 use crate::msg;
@@ -70,8 +73,8 @@ pub const ACCOUNTS_PAGE_BINDINGS: &[Binding<AccountsPageEvent>] = &[
     Binding::listed_with_argument(
         DELETE,
         "d",
-        AccountsPageEvent::Delete,
-        typed_delete,
+        AccountsPageEvent::Delete(None),
+        delete_named,
         "accounts delete",
         msg::accounts_command_delete,
         ACCOUNT,
@@ -105,26 +108,39 @@ const NAME: &[Argument] = &[Argument {
     optional: true,
     preview: msg::accounts_argument_name_preview,
     values: &[],
+    record: None,
 }];
 
 /// `accounts edit`'s and `delete`'s: the Account by name, the selected row when none is typed.
+/// The Shell resolves the name, refusing one that names no Account.
 const ACCOUNT: &[Argument] = &[Argument {
     placeholder: "account",
     optional: true,
     preview: msg::accounts_argument_account_preview,
     values: &[],
+    record: Some(RecordKind::Account),
 }];
 
-fn typed_new(command: &'static str, argument: String) -> AccountsPageEvent {
-    typed(command, AccountsCommand::New, argument)
+fn typed_new(command: &'static str, arguments: &[ArgumentValue]) -> AccountsPageEvent {
+    typed(
+        command,
+        AccountsCommand::New,
+        ArgumentValue::first_text(arguments).to_string(),
+    )
 }
 
-fn typed_edit(command: &'static str, argument: String) -> AccountsPageEvent {
-    typed(command, AccountsCommand::Edit, argument)
+/// `accounts edit`: the Account named, as its row's **edit** opens it; with none named, the typed
+/// Command, so an empty page's refusal reaches the status line.
+fn typed_edit(command: &'static str, arguments: &[ArgumentValue]) -> AccountsPageEvent {
+    match ArgumentValue::first_record(arguments) {
+        Some(id) => AccountsPageEvent::EditRow(AccountId::from(id)),
+        None => typed(command, AccountsCommand::Edit, String::new()),
+    }
 }
 
-fn typed_delete(command: &'static str, argument: String) -> AccountsPageEvent {
-    typed(command, AccountsCommand::Delete, argument)
+/// `accounts delete`: the Account named, `None` for the selected row as the key does.
+fn delete_named(_command: &'static str, arguments: &[ArgumentValue]) -> AccountsPageEvent {
+    AccountsPageEvent::Delete(ArgumentValue::first_record(arguments).map(AccountId::from))
 }
 
 /// The palette's event for a verb: the typed Command, so a name that fits no Account reaches the
@@ -152,7 +168,7 @@ mod tests {
 
         assert_eq!(keymap.event("n"), Some(AccountsPageEvent::New));
         assert_eq!(keymap.event("e"), Some(AccountsPageEvent::Edit));
-        assert_eq!(keymap.event("d"), Some(AccountsPageEvent::Delete));
+        assert_eq!(keymap.event("d"), Some(AccountsPageEvent::Delete(None)));
         assert_eq!(keymap.event("j"), Some(AccountsPageEvent::Move(Step::Next)));
         assert_eq!(
             keymap.event("g g"),
@@ -187,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn the_verbs_are_listed_with_an_argument_and_the_palette_sends_the_typed_command() {
+    fn the_verbs_are_listed_with_an_argument_and_the_palette_sends_the_account_named() {
         let keymap = accounts_page_keymap(&KeyBindingConfig::default());
 
         let listed: Vec<_> = keymap
@@ -216,16 +232,30 @@ mod tests {
                 (REACTIVATE, "accounts reactivate", vec![("account", true)]),
             ]
         );
+        let home_loan = AccountId::seed(5);
         assert_eq!(
-            keymap.palette_event(DELETE, " Home Loan "),
+            keymap.palette_event(DELETE, &[ArgumentValue::Record(home_loan.row_id())]),
+            Some(AccountsPageEvent::Delete(Some(home_loan)))
+        );
+        assert_eq!(
+            keymap.palette_event(DELETE, &[]),
+            Some(AccountsPageEvent::Delete(None)),
+            "with none named, the selected row as the key does"
+        );
+        assert_eq!(
+            keymap.palette_event(EDIT, &[ArgumentValue::Record(home_loan.row_id())]),
+            Some(AccountsPageEvent::EditRow(home_loan))
+        );
+        assert_eq!(
+            keymap.palette_event(NEW, &[ArgumentValue::Text("Rainy Day".to_string())]),
             Some(AccountsPageEvent::Command {
-                command: "accounts delete".to_string(),
-                verb: AccountsCommand::Delete,
-                argument: "Home Loan".to_string(),
+                command: "accounts new".to_string(),
+                verb: AccountsCommand::New,
+                argument: "Rainy Day".to_string(),
             })
         );
         assert_eq!(
-            keymap.palette_event(EDIT, ""),
+            keymap.palette_event(EDIT, &[]),
             Some(AccountsPageEvent::Command {
                 command: "accounts edit".to_string(),
                 verb: AccountsCommand::Edit,

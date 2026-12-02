@@ -79,12 +79,13 @@ pub const PAYEES_PAGE_BINDINGS: &[Binding<PayeesPageEvent>] = &[
 ];
 
 /// `payees new`'s: the new Payee's name. The palette can't hand it to the Add Dialog yet, so a
-/// name typed runs as if left out until `Arguments that name a record` (#1598).
+/// name typed runs as if left out until `Arguments that name a record` (#1613).
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
     preview: msg::payees_argument_name_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Payee the other actions take, by name, run as if left out for now.
@@ -93,6 +94,7 @@ const PAYEE: &[Argument] = &[Argument {
     optional: true,
     preview: msg::payees_argument_payee_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Payees page's keymap under `config`'s overrides.
@@ -166,7 +168,10 @@ mod tests {
             Some(PayeesPageEvent::OpenTransactions)
         );
         assert_eq!(
-            keymap.palette_event(DELETE, "Cafe"),
+            keymap.palette_event(
+                DELETE,
+                &[lib_viper::keymap::ArgumentValue::Text("Cafe".to_string())]
+            ),
             Some(PayeesPageEvent::Delete),
             "a record Argument runs as if left out"
         );

@@ -104,12 +104,13 @@ pub const TAGS_PAGE_BINDINGS: &[Binding<TagsPageEvent>] = &[
 ];
 
 /// `tags new`'s: the new Tag's name. The palette can't hand it to the Add Dialog yet, so a
-/// name typed runs as if left out until `Arguments that name a record` (#1598).
+/// name typed runs as if left out until `Arguments that name a record` (#1613).
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
     preview: msg::tags_argument_name_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Tag the other actions take, by name, run as if left out for now.
@@ -118,6 +119,7 @@ const TAG: &[Argument] = &[Argument {
     optional: true,
     preview: msg::tags_argument_tag_preview,
     values: &[],
+    record: None,
 }];
 
 /// `tags merge`'s: the Tag merged away, then the one kept. Both run as if left out for now.
@@ -127,12 +129,14 @@ const MERGE_ARGUMENTS: &[Argument] = &[
         optional: true,
         preview: msg::tags_argument_tag_preview,
         values: &[],
+        record: None,
     },
     Argument {
         placeholder: "into",
         optional: true,
         preview: msg::tags_argument_into_preview,
         values: &[],
+        record: None,
     },
 ];
 
@@ -198,7 +202,12 @@ mod tests {
         );
         assert_eq!(keymap.event("enter"), Some(TagsPageEvent::OpenTransactions));
         assert_eq!(
-            keymap.palette_event(MERGE, "Work Travel"),
+            keymap.palette_event(
+                MERGE,
+                &[lib_viper::keymap::ArgumentValue::Text(
+                    "Work Travel".to_string()
+                )]
+            ),
             Some(TagsPageEvent::Merge),
             "a record Argument runs as if left out"
         );

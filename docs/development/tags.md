@@ -70,7 +70,7 @@ The Desktop reads and writes Tags through `lib-database`; the TUI renders its ow
   - `Enter` is the `select` command: `TagsPageEvent::OpenTransactions` asks `TagsRouter::open_transactions`, which calls `transactions::router::show_filtered` with `TransactionFilters::for_tag`, the Tag's id rather than a name substring. The palette's `tags merge` is the `merge` key's binding (#846): a module Command runs on its page's last-selected row, so the Merge Dialog opens with the selected Tag as the source, and does nothing with no selection.
   - `src/transactions/view/table.rs` draws a Tag's swatch on its chip.
 
-> **Desktop navigation:** `Tags` is no longer a rail noun and has no `g` binding. The page is mounted by the paged Settings surface (`SettingsPage::Tags`), reached from the Settings index, `:settings tags` or its Command alias `:tags settings`; the bare `:tags` is a screen not yet built (#1592). Its listed Commands are the keymap's, each taking one optional record Argument that runs as if left out until #1598, and `tags deactivate` and `tags reactivate` (`a`, `r`) are not built yet, and a persisted `Noun` that no longer exists loads as its Settings page.
+> **Desktop navigation:** `Tags` is no longer a rail noun and has no `g` binding. The page is mounted by the paged Settings surface (`SettingsPage::Tags`), reached from the Settings index, `:settings tags` or its Command alias `:tags settings`; the bare `:tags` is a screen not yet built (#1592). Its listed Commands are the keymap's, each taking one optional record Argument that runs as if left out until #1613, and `tags deactivate` and `tags reactivate` (`a`, `r`) are not built yet, and a persisted `Noun` that no longer exists loads as its Settings page.
 
 ## Tests
 

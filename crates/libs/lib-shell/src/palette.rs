@@ -34,14 +34,25 @@
 //! The Client says how many rows it can show ([`PalettePresenter::set_capacity`]), and the view
 //! model holds the window onto them that follows the selection: the rows in view, how many
 //! Commands are below it and the scroll bar's [`Thumb`].
+//!
+//! An Argument that names a record (`accounts delete Home Loan`, [`Argument::record`]) reads its
+//! kind's names through the [`PaletteRecords`] port the Client hands over
+//! ([`PalettePresenter::set_records`]). Tab completes it to the first name, in name order, that it
+//! begins; select needs a name exactly, ignoring case, and runs with the record's id
+//! ([`ArgumentValue::Record`]), refusing a name that matches none on the status line (ADR-0065's
+//! second amendment). A name with spaces before another Argument is quoted, `tags merge "Work
+//! trip" Travel`, and the split honours the quotes.
 
+use std::fmt;
 use std::ops::Range;
+use std::rc::Rc;
 
+use lib_core::RowID;
 use lib_core::configuration::KeyBindingConfig;
 use lib_locale::msg;
 use lib_viper::keymap::{
-    Argument, BACK, Binding, KeyBound, Keymap, NEXT_FIELD, Palette, SELECT, SELECT_NEXT,
-    SELECT_PREVIOUS,
+    Argument, ArgumentValue, BACK, Binding, KeyBound, Keymap, NEXT_FIELD, Palette, RecordKind,
+    SELECT, SELECT_NEXT, SELECT_PREVIOUS,
 };
 use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::TextFieldView;
@@ -49,6 +60,7 @@ use lib_viper::view::TextFieldView;
 use crate::dialog::DialogCommand;
 use crate::keymap::ShellCommand;
 use crate::navigation::Noun;
+use crate::protocols::PaletteRecords;
 
 /// Walks back through the Commands run before, newest first.
 pub const HISTORY_BACK: &str = "history_back";
@@ -357,8 +369,10 @@ pub enum PaletteEffect<P, E> {
 pub struct PaletteRun<E> {
     pub name: &'static str,
     pub effect: E,
-    /// The text typed after a Command that takes an argument, trimmed; empty for any other.
-    pub argument: String,
+    /// A value per Argument typed after a Command that takes any, in order: a record's id for an
+    /// Argument naming one, else the text typed. Empty when none was typed, or for a Command
+    /// taking none.
+    pub arguments: Vec<ArgumentValue>,
 }
 
 /// What a key did to the palette.
@@ -400,7 +414,6 @@ impl Default for Session {
 }
 
 /// The palette's Presenter.
-#[derive(Debug)]
 pub struct PalettePresenter<E> {
     entries: Vec<PaletteEntry<E>>,
     /// The Commands run, as typed, newest first, each once.
@@ -408,6 +421,9 @@ pub struct PalettePresenter<E> {
     session: Option<Session>,
     /// How many rows the Client can show, `None` for every row.
     capacity: Option<usize>,
+    /// The open Ledger's records, which a record Argument names; `None` with no Ledger open, when
+    /// every name is refused.
+    records: Option<Rc<dyn PaletteRecords>>,
 }
 
 impl<E> Default for PalettePresenter<E> {
@@ -417,7 +433,22 @@ impl<E> Default for PalettePresenter<E> {
             history: Vec::new(),
             session: None,
             capacity: None,
+            records: None,
         }
+    }
+}
+
+/// Hand-written because the records port is a trait object, which has no `Debug`: it shows as
+/// whether one is set.
+impl<E: fmt::Debug> fmt::Debug for PalettePresenter<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PalettePresenter")
+            .field("entries", &self.entries)
+            .field("history", &self.history)
+            .field("session", &self.session)
+            .field("capacity", &self.capacity)
+            .field("has_records", &self.records.is_some())
+            .finish()
     }
 }
 
@@ -429,6 +460,12 @@ impl<E: Clone> PalettePresenter<E> {
             session.selected = 0;
         }
         self.follow_selection();
+    }
+
+    /// Reads a record Argument's names through `records` from now on: the open Ledger's, or `None`
+    /// with none open. The Client sets it as a Ledger opens or closes.
+    pub fn set_records(&mut self, records: Option<Rc<dyn PaletteRecords>>) {
+        self.records = records;
     }
 
     /// Shows at most `rows` rows (group headers counted) from now on, the rest scrolled out of view.
@@ -712,7 +749,8 @@ impl<E: Clone> PalettePresenter<E> {
     }
 
     /// `entry`'s Arguments resolved against `input`, when `input` names it and it takes any: each
-    /// typed value against its placeholder, else the placeholder's preview.
+    /// typed value against its placeholder, a record's own name for one naming a record or the
+    /// refusal for a name matching none, else the placeholder's preview.
     fn resolved_argument(&self, entry: &PaletteEntry<E>, input: &str) -> Option<String> {
         let (head, typed) = self.split(input);
         if entry.arguments.is_empty() || !names(entry, head) {
@@ -725,10 +763,16 @@ impl<E: Clone> PalettePresenter<E> {
                 .iter()
                 .enumerate()
                 .map(|(index, argument)| {
-                    let value = values
-                        .get(index)
-                        .filter(|value| !value.is_empty())
-                        .map_or_else(|| (argument.preview)(), |value| (*value).to_string());
+                    let value = match (
+                        values.get(index).filter(|value| !value.is_empty()),
+                        argument.record,
+                    ) {
+                        (None, _) => (argument.preview)(),
+                        (Some(value), None) => value.clone(),
+                        (Some(value), Some(kind)) => self
+                            .record_named(kind, value)
+                            .map_or_else(|| no_record_named(kind, value), |(name, _)| name),
+                    };
                     format!("{} {value}", placeholder(argument))
                 })
                 .collect::<Vec<_>>()
@@ -736,9 +780,29 @@ impl<E: Clone> PalettePresenter<E> {
         )
     }
 
-    /// The input with the Argument being typed, the last, completed to the first of its `values`
-    /// it begins, ignoring case; `None` when the input names no Command taking Arguments, the last
-    /// is empty, it has no `values` or none fits.
+    /// `kind`'s records in name order, ignoring case: the order Tab completes in.
+    fn records_in_name_order(&self, kind: RecordKind) -> Vec<(String, RowID)> {
+        let mut records = self
+            .records
+            .as_ref()
+            .map(|records| records.palette_records(kind))
+            .unwrap_or_default();
+        records.sort_by_cached_key(|(name, _)| name.to_lowercase());
+        records
+    }
+
+    /// The first of `kind`'s records, in name order, named `name` exactly, ignoring case.
+    fn record_named(&self, kind: RecordKind, name: &str) -> Option<(String, RowID)> {
+        let name = name.to_lowercase();
+        self.records_in_name_order(kind)
+            .into_iter()
+            .find(|(record, _)| record.to_lowercase() == name)
+    }
+
+    /// The input with the Argument being typed, the last, completed to the first of its `values`,
+    /// or of its kind's record names in name order, that it begins, ignoring case, and quoted when
+    /// it has spaces and another Argument follows it; `None` when the input names no Command
+    /// taking Arguments, the last is empty or nothing fits.
     fn completed_argument(&self, input: &str) -> Option<String> {
         let (head, _) = self.split(input);
         let entry = self
@@ -753,14 +817,23 @@ impl<E: Clone> PalettePresenter<E> {
         }
         let argument = entry.arguments.get(before.len())?;
         let last = last.to_lowercase();
-        let value = argument
-            .values
-            .iter()
-            .find(|value| value.to_lowercase().starts_with(&last))?;
+        let value = match argument.record {
+            Some(kind) => self
+                .records_in_name_order(kind)
+                .into_iter()
+                .map(|(name, _)| name)
+                .find(|name| name.to_lowercase().starts_with(&last))?,
+            None => argument
+                .values
+                .iter()
+                .find(|value| value.to_lowercase().starts_with(&last))?
+                .to_string(),
+        };
+        let followed = entry.arguments.len() - 1;
         let mut completed = head.to_string();
-        for typed in before.iter().chain(std::iter::once(value)) {
+        for (index, typed) in before.iter().chain(std::iter::once(&value)).enumerate() {
             completed.push(' ');
-            completed.push_str(typed);
+            completed.push_str(&quoted(typed, index < followed));
         }
         Some(completed)
     }
@@ -770,6 +843,27 @@ impl<E: Clone> PalettePresenter<E> {
         self.input()
             .map(|input| self.split(input).1.to_string())
             .unwrap_or_default()
+    }
+
+    /// The values typed for `entry`'s Arguments, each record named resolved to its id; `None` when
+    /// a name matches no record of its kind, so the Command can't run.
+    fn argument_values(&self, entry: &PaletteEntry<E>) -> Option<Vec<ArgumentValue>> {
+        let input = self.input().unwrap_or_default();
+        let (head, typed) = self.split(input);
+        if entry.arguments.is_empty() || !names(entry, head) {
+            return Some(Vec::new());
+        }
+        argument_values(entry.arguments.len(), typed)
+            .into_iter()
+            .zip(entry.arguments)
+            .filter(|(value, _)| !value.is_empty())
+            .map(|(value, argument)| match argument.record {
+                Some(kind) => self
+                    .record_named(kind, &value)
+                    .map(|(_, id)| ArgumentValue::Record(id)),
+                None => Some(ArgumentValue::Text(value)),
+            })
+            .collect()
     }
 
     fn selected(&self) -> Option<&PaletteEntry<E>> {
@@ -823,7 +917,14 @@ impl<E: Clone> PalettePresenter<E> {
         else {
             return PaletteOutcome::Ignored;
         };
-        let argument = self.argument();
+        // As typed after the name, so a space typed after a value stays for the next one.
+        let argument = self
+            .input()
+            .map(|input| {
+                let head = self.split(input).0;
+                input[head.len()..].trim_start().to_string()
+            })
+            .unwrap_or_default();
         let mut input = name.to_string();
         if takes_argument {
             input.push(' ');
@@ -861,12 +962,19 @@ impl<E: Clone> PalettePresenter<E> {
         {
             return PaletteOutcome::Ignored;
         }
-        let chosen = self
-            .selected()
-            .map(|entry| (entry.name, entry.effect.clone()));
+        let chosen = match self.selected() {
+            Some(entry) => {
+                // A name matching no record is refused where the status line already says so.
+                let Some(arguments) = self.argument_values(entry) else {
+                    return PaletteOutcome::Ignored;
+                };
+                Some((entry.name, entry.effect.clone(), arguments))
+            }
+            None => None,
+        };
         let argument = self.argument();
         self.close();
-        let Some((name, effect)) = chosen else {
+        let Some((name, effect, arguments)) = chosen else {
             return PaletteOutcome::Closed;
         };
         let typed = if argument.is_empty() {
@@ -879,7 +987,7 @@ impl<E: Clone> PalettePresenter<E> {
         PaletteOutcome::Run(PaletteRun {
             name,
             effect,
-            argument,
+            arguments,
         })
     }
 }
@@ -939,13 +1047,70 @@ fn signature(name: &str, arguments: &[Argument]) -> String {
         .join(" ")
 }
 
-/// `typed` split into a value per Argument, of `count`: a word each, the last taking the rest, so
-/// a final Account name keeps its spaces (`Home Loan`).
-fn argument_values(count: usize, typed: &str) -> Vec<&str> {
+/// `typed` split into a value per Argument, of `count`: a word or a double-quoted run each, its
+/// quotes dropped (a quote still open runs to the end), the last taking the rest, so a final
+/// Account name keeps its spaces (`Home Loan`). A space after a value with nothing yet typed after
+/// it is an empty next value, so Tab has nothing to complete there.
+fn argument_values(count: usize, typed: &str) -> Vec<String> {
+    let mut values = Vec::new();
     if typed.is_empty() || count == 0 {
-        return Vec::new();
+        return values;
     }
-    typed.splitn(count, ' ').collect()
+    let mut rest = typed;
+    while values.len() + 1 < count {
+        let (value, after) = match rest.strip_prefix('"') {
+            Some(open) => match open.find('"') {
+                Some(end) => (&open[..end], &open[end + 1..]),
+                None => (open, ""),
+            },
+            None => match rest.find(' ') {
+                Some(end) => (&rest[..end], &rest[end..]),
+                None => (rest, ""),
+            },
+        };
+        values.push(value.to_string());
+        let next = after.trim_start();
+        if next.is_empty() {
+            if after.is_empty() {
+                return values;
+            }
+            values.push(String::new());
+            return values;
+        }
+        rest = next;
+    }
+    let last = rest.trim_end();
+    let last = last
+        .strip_prefix('"')
+        .map_or(last, |open| open.strip_suffix('"').unwrap_or(open));
+    values.push(last.to_string());
+    values
+}
+
+/// `value` as typed back into the input: in double quotes when it has a space and another
+/// Argument follows it, so the split reads it whole.
+fn quoted(value: &str, followed: bool) -> String {
+    if followed && value.contains(' ') {
+        format!("\"{value}\"")
+    } else {
+        value.to_string()
+    }
+}
+
+/// The status line's refusal of `name`, which names no record of `kind`.
+fn no_record_named(kind: RecordKind, name: &str) -> String {
+    match kind {
+        RecordKind::Account => msg::palette_no_account_named(name),
+        RecordKind::Category => msg::palette_no_category_named(name),
+        RecordKind::Unit => msg::palette_no_unit_named(name),
+        RecordKind::Tag => msg::palette_no_tag_named(name),
+        RecordKind::Payee => msg::palette_no_payee_named(name),
+        RecordKind::Location => msg::palette_no_location_named(name),
+        RecordKind::Institution => msg::palette_no_institution_named(name),
+        RecordKind::Budget => msg::palette_no_budget_named(name),
+        RecordKind::BillPlan => msg::palette_no_bill_plan_named(name),
+        RecordKind::DocumentType => msg::palette_no_document_type_named(name),
+    }
 }
 
 /// The first case-insensitive occurrence of `needle` in `name`; `None` for an empty needle.
@@ -1016,6 +1181,7 @@ mod tests {
         optional: true,
         preview: account_preview,
         values: &[],
+        record: None,
     }];
 
     const CATEGORY_AMOUNT: &[Argument] = &[
@@ -1024,12 +1190,14 @@ mod tests {
             optional: false,
             preview: category_preview,
             values: &[],
+            record: None,
         },
         Argument {
             placeholder: "amount",
             optional: true,
             preview: amount_preview,
             values: &[],
+            record: None,
         },
     ];
 
@@ -1038,6 +1206,7 @@ mod tests {
         optional: false,
         preview: theme_preview,
         values: &["catppuccin", "Gruvbox", "gruvbox-light", "nord"],
+        record: None,
     }];
 
     fn preferences() -> String {
@@ -1366,7 +1535,7 @@ mod tests {
             PaletteOutcome::Run(PaletteRun {
                 name: "budgets",
                 effect: "budgets",
-                argument: String::new(),
+                arguments: Vec::new(),
             })
         );
     }
@@ -1486,7 +1655,7 @@ mod tests {
             PaletteOutcome::Run(PaletteRun {
                 name: "accounts delete",
                 effect: "accounts delete",
-                argument: "Home Loan".to_string(),
+                arguments: vec![ArgumentValue::Text("Home Loan".to_string())],
             })
         );
     }
@@ -1506,7 +1675,7 @@ mod tests {
             PaletteOutcome::Run(PaletteRun {
                 name: "budgets",
                 effect: "budgets",
-                argument: String::new(),
+                arguments: Vec::new(),
             })
         );
         assert!(!shell.palette_open());
@@ -1931,7 +2100,7 @@ mod tests {
             PaletteOutcome::Run(PaletteRun {
                 name: "settings tags",
                 effect: "settings tags",
-                argument: String::new(),
+                arguments: Vec::new(),
             })
         );
 
@@ -1962,7 +2131,7 @@ mod tests {
             PaletteOutcome::Run(PaletteRun {
                 name: "accounts delete",
                 effect: "accounts delete",
-                argument: "Home Loan".to_string(),
+                arguments: vec![ArgumentValue::Text("Home Loan".to_string())],
             })
         );
     }
@@ -2016,7 +2185,7 @@ mod tests {
                     destination: None,
                     effect: "cash",
                 },
-                argument: String::new(),
+                arguments: Vec::new(),
             })
         );
         assert!(!presenter.is_open());
@@ -2139,5 +2308,219 @@ mod tests {
 
         assert_eq!(model(&shell).window, 0..4);
         assert_eq!(selected(&shell), Some("b1"));
+    }
+
+    fn tag_preview() -> String {
+        "Holiday".to_string()
+    }
+
+    /// `accounts delete [account]` naming an Account, and `tags merge <tag> <into>` naming two
+    /// Tags, so a name with spaces comes before another Argument.
+    const ACCOUNT_RECORD: &[Argument] = &[Argument {
+        placeholder: "account",
+        optional: true,
+        preview: account_preview,
+        values: &[],
+        record: Some(RecordKind::Account),
+    }];
+
+    const TAG_INTO: &[Argument] = &[
+        Argument {
+            placeholder: "tag",
+            optional: false,
+            preview: tag_preview,
+            values: &[],
+            record: Some(RecordKind::Tag),
+        },
+        Argument {
+            placeholder: "into",
+            optional: false,
+            preview: tag_preview,
+            values: &[],
+            record: Some(RecordKind::Tag),
+        },
+    ];
+
+    fn row(n: u32) -> RowID {
+        lib_core::AccountId::seed(n).row_id()
+    }
+
+    const HOME_LOAN: u32 = 1;
+    const HOLIDAY_FUND: u32 = 2;
+    const WORK_TRIP: u32 = 3;
+    const TRAVEL: u32 = 4;
+
+    /// The open Ledger's records, out of name order, as a store may hold them.
+    struct Records;
+
+    impl PaletteRecords for Records {
+        fn palette_records(&self, kind: RecordKind) -> Vec<(String, RowID)> {
+            let named = |rows: &[(&str, u32)]| {
+                rows.iter()
+                    .map(|(name, n)| ((*name).to_string(), row(*n)))
+                    .collect()
+            };
+            match kind {
+                RecordKind::Account => named(&[
+                    ("Home Loan", HOME_LOAN),
+                    ("ANZ Everyday", 5),
+                    ("Holiday Fund", HOLIDAY_FUND),
+                ]),
+                RecordKind::Tag => named(&[("Travel", TRAVEL), ("Work trip", WORK_TRIP)]),
+                _ => Vec::new(),
+            }
+        }
+    }
+
+    fn with_records(text: &str) -> Shell {
+        let mut shell = shell();
+        shell.set_palette_entries(vec![
+            entry("accounts delete", "Accounts", plain, ACCOUNT_RECORD),
+            entry("tags merge", "Tags", plain, TAG_INTO),
+        ]);
+        shell.set_palette_records(Some(Rc::new(Records)));
+        shell.open_palette();
+        type_text(&mut shell, text);
+        shell
+    }
+
+    fn ran(name: &'static str, arguments: Vec<ArgumentValue>) -> PaletteOutcome<&'static str> {
+        PaletteOutcome::Run(PaletteRun {
+            name,
+            effect: name,
+            arguments,
+        })
+    }
+
+    #[test]
+    fn tab_completes_a_record_argument_to_the_first_name_in_name_order_it_begins() {
+        let mut shell = with_records("accounts delete ho");
+        press(&mut shell, "tab");
+        assert_eq!(
+            input(&shell),
+            "accounts delete Holiday Fund",
+            "Holiday Fund sorts before Home Loan"
+        );
+
+        let mut shell = with_records("accounts delete HOME");
+        press(&mut shell, "tab");
+        assert_eq!(input(&shell), "accounts delete Home Loan");
+
+        let mut shell = with_records("accounts delete zz");
+        press(&mut shell, "tab");
+        assert_eq!(input(&shell), "accounts delete zz", "no name begins `zz`");
+    }
+
+    #[test]
+    fn enter_runs_with_the_id_of_the_record_named_exactly_ignoring_case() {
+        let mut shell = with_records("accounts delete home loan");
+
+        assert_eq!(
+            press(&mut shell, "enter"),
+            ran(
+                "accounts delete",
+                vec![ArgumentValue::Record(row(HOME_LOAN))]
+            )
+        );
+        assert_eq!(
+            shell.palette_history().first().map(String::as_str),
+            Some("accounts delete home loan"),
+            "the history keeps it as typed"
+        );
+    }
+
+    #[test]
+    fn a_record_argument_left_out_runs_with_no_value() {
+        let mut shell = with_records("accounts delete");
+
+        assert_eq!(press(&mut shell, "enter"), ran("accounts delete", vec![]));
+    }
+
+    #[test]
+    fn a_name_matching_no_record_is_refused_on_the_status_line_and_nothing_runs() {
+        for typed in ["accounts delete Home", "accounts delete Rainy Day"] {
+            let mut shell = with_records(typed);
+            let name = typed.trim_start_matches("accounts delete ");
+
+            assert_eq!(
+                model(&shell).status(false),
+                Some(format!("[account] no account named \"{name}\"")),
+                "a prefix is not a name: {typed}"
+            );
+            assert_eq!(press(&mut shell, "enter"), PaletteOutcome::Ignored);
+            assert!(shell.palette_open(), "the palette stays open on {typed}");
+            assert!(shell.palette_history().is_empty(), "nothing ran");
+        }
+    }
+
+    #[test]
+    fn with_no_records_to_read_every_name_is_refused() {
+        let mut shell = with_records("accounts delete Home Loan");
+        shell.set_palette_records(None);
+
+        assert_eq!(
+            model(&shell).argument,
+            Some("[account] no account named \"Home Loan\"".to_string())
+        );
+        assert_eq!(press(&mut shell, "enter"), PaletteOutcome::Ignored);
+    }
+
+    #[test]
+    fn the_argument_preview_shows_the_resolved_record() {
+        assert_eq!(
+            model(&with_records("accounts delete HOME LOAN")).argument,
+            Some("[account] Home Loan".to_string()),
+            "the record's own name"
+        );
+        assert_eq!(
+            model(&with_records("accounts delete")).argument,
+            Some("[account] Home Loan".to_string()),
+            "the preview Message before a name is typed"
+        );
+    }
+
+    #[test]
+    fn a_multi_word_name_before_another_argument_completes_quoted_and_the_quoted_value_resolves() {
+        let mut shell = with_records("tags merge wo");
+        press(&mut shell, "tab");
+        assert_eq!(input(&shell), "tags merge \"Work trip\"");
+
+        type_text(&mut shell, " tr");
+        press(&mut shell, "tab");
+        assert_eq!(
+            input(&shell),
+            "tags merge \"Work trip\" Travel",
+            "the last Argument is not quoted"
+        );
+        assert_eq!(
+            model(&shell).argument,
+            Some("<tag> Work trip \u{b7} <into> Travel".to_string())
+        );
+
+        assert_eq!(
+            press(&mut shell, "enter"),
+            ran(
+                "tags merge",
+                vec![
+                    ArgumentValue::Record(row(WORK_TRIP)),
+                    ArgumentValue::Record(row(TRAVEL)),
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn a_quote_still_open_is_the_value_being_typed() {
+        let mut shell = with_records("tags merge \"work t");
+        press(&mut shell, "tab");
+        assert_eq!(input(&shell), "tags merge \"Work trip\"");
+
+        let mut shell = with_records("tags merge \"Work trip\" ");
+        press(&mut shell, "tab");
+        assert_eq!(
+            input(&shell),
+            "tags merge \"Work trip\" ",
+            "nothing typed for the next Argument yet"
+        );
     }
 }

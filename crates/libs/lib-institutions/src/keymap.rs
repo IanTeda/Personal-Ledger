@@ -1,7 +1,7 @@
 //! The Institutions page's default keys, built on `lib_viper`'s [`Keymap`]. Every command is one
 //! every module shares, under its flat name from `lib_viper::keymap`; Institutions has none of its
 //! own. `new`, `edit` and `delete` are listed with an optional Argument, which runs as if left out
-//! until the palette can name a record (#1598).
+//! until the palette can name a record (#1613).
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
@@ -76,12 +76,13 @@ pub const INSTITUTIONS_PAGE_BINDINGS: &[Binding<InstitutionsPageEvent>] = &[
 ];
 
 /// `institutions new`'s: the new Institution's name. The palette can't hand it to the Add Dialog
-/// yet, so a name typed runs as if left out until `Arguments that name a record` (#1598).
+/// yet, so a name typed runs as if left out until `Arguments that name a record` (#1613).
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
     preview: msg::institutions_argument_name_preview,
     values: &[],
+    record: None,
 }];
 
 /// `institutions edit`'s and `delete`'s: the Institution by name, run as if left out for now.
@@ -90,6 +91,7 @@ const INSTITUTION: &[Argument] = &[Argument {
     optional: true,
     preview: msg::institutions_argument_institution_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Institutions page's keymap under `config`'s overrides.
@@ -181,7 +183,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            keymap.palette_event(EDIT, "Everyday"),
+            keymap.palette_event(
+                EDIT,
+                &[lib_viper::keymap::ArgumentValue::Text(
+                    "Everyday".to_string()
+                )]
+            ),
             Some(InstitutionsPageEvent::Edit),
             "a record Argument runs as if left out"
         );

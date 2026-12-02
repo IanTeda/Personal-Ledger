@@ -33,7 +33,7 @@ impl PresenterPage<NoLedgerCommand> for Root {
                 PaletteRun {
                     name: event.name(),
                     effect: CommandEffect::Shell(command).palette_effect(),
-                    argument: String::new(),
+                    arguments: Vec::new(),
                 },
                 router,
             );

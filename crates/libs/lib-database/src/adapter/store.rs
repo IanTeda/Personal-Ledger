@@ -79,7 +79,7 @@ use lib_institutions::{InstitutionRepository, InstitutionUnits, InstitutionUsage
 use lib_inventory::fake::InMemoryInventory;
 use lib_inventory::{InventoryRepository, InventoryUnits, LocationUsage, LocationUse};
 use lib_payees::{PayeeCategories, PayeeCategory, PayeeRepository, PayeeUsage, PayeeUse};
-use lib_shell::{RailCounts, ShellRailCounts};
+use lib_shell::{PaletteRecords, RailCounts, RecordKind, ShellRailCounts};
 use lib_tag_removal::{TagCount, TagRemovalReads};
 use lib_tags::{TagRepository, TagUsage, TagUse};
 use lib_transaction_import::{ImportAccount, ImportAccounts, ImportCategories};
@@ -2228,15 +2228,67 @@ impl DashboardBudgets for StoredDashboardReads {
 /// `lib-shell`'s rail counts answered by the shared stores of the domains whose rules they are, each
 /// borrowed for the one read (#1026), as [`StoredDashboardReads`] answers the Dashboard's. It calls
 /// `lib-bills`' Needs Attention rule, `lib-budgets`' over-budget count for the default Budget this
-/// month and `lib-documents`' Inbox count, and re-implements none of them. The same struct stands
-/// over the adapters and [`Stores::fake`]'s in-memory stores.
+/// month and `lib-documents`' Inbox count, and re-implements none of them. It answers the palette's
+/// record names too ([`PaletteRecords`], #1598), each kind from its own store. The same struct
+/// stands over the adapters and [`Stores::fake`]'s in-memory stores.
 #[derive(Clone)]
 pub(crate) struct StoredShellReads {
     pub budgets: SharedBudgetsStore,
     pub documents: SharedDocumentsStore,
     /// The other domains' stores as the Budget figures read them, which the Needs Attention count
-    /// reads its Bills from too.
+    /// reads its Bills from too, and the palette its Accounts, Categories, Units, Payees and Bill
+    /// Plans.
     pub budget_reads: StoredBudgetReads,
+    pub institutions: SharedInstitutionsStore,
+    pub tags: SharedTagsStore,
+    pub inventory: SharedInventoryStore,
+}
+
+impl PaletteRecords for StoredShellReads {
+    fn palette_records(&self, kind: RecordKind) -> Vec<(String, RowID)> {
+        let reads = &self.budget_reads;
+        match kind {
+            RecordKind::Account => named(reads.accounts.borrow().accounts().accounts(), |row| {
+                (row.name, row.id.row_id())
+            }),
+            RecordKind::Category => {
+                named(reads.categories.borrow().categories().categories(), |row| {
+                    (row.name, row.id.row_id())
+                })
+            }
+            RecordKind::Unit => named(reads.units.borrow().units().units(), |row| {
+                (row.code, row.id.row_id())
+            }),
+            RecordKind::Tag => named(self.tags.borrow().tags().tags(), |row| {
+                (row.name, row.id.row_id())
+            }),
+            RecordKind::Payee => named(reads.payees.borrow().payees().payees(), |row| {
+                (row.name, row.id.row_id())
+            }),
+            RecordKind::Location => named(self.inventory.borrow().inventory().locations(), |row| {
+                (row.name, row.id.row_id())
+            }),
+            RecordKind::Institution => named(
+                self.institutions.borrow().institutions().institutions(),
+                |row| (row.name, row.id.row_id()),
+            ),
+            RecordKind::Budget => named(self.budgets.borrow().budgets().budgets(), |row| {
+                (row.name, row.id.row_id())
+            }),
+            RecordKind::BillPlan => named(reads.bills.borrow().plans().bill_plans(), |row| {
+                (row.name, row.id.row_id())
+            }),
+            RecordKind::DocumentType => named(
+                self.documents.borrow().documents().document_types(),
+                |row| (row.name, row.id.row_id()),
+            ),
+        }
+    }
+}
+
+/// Each of `rows` as the palette names it.
+fn named<T>(rows: Vec<T>, name: impl Fn(T) -> (String, RowID)) -> Vec<(String, RowID)> {
+    rows.into_iter().map(name).collect()
 }
 
 impl ShellRailCounts for StoredShellReads {
@@ -3774,6 +3826,9 @@ mod shell_reads_tests {
                 units: Rc::new(RefCell::new(InMemoryPorts::sample(now()))),
                 payees: Rc::new(RefCell::new(lib_payees::fake::InMemoryPorts::sample())),
             },
+            institutions: Rc::new(RefCell::new(InMemoryInstitutions::sample())),
+            tags: Rc::new(RefCell::new(lib_tags::fake::InMemoryPorts::sample())),
+            inventory: Rc::new(RefCell::new(InMemoryInventory::sample(today()))),
         }
     }
 
@@ -3801,8 +3856,15 @@ mod shell_reads_tests {
             TransactionsAdapter::load(pending.clone()).expect("the Transactions load");
         let bills = BillsAdapter::load(pending.clone()).expect("the Bills load");
         let documents = DocumentsAdapter::load(pending.clone()).expect("the Documents load");
+        let institutions =
+            InstitutionsAdapter::load(pending.clone()).expect("the Institutions load");
+        let tags = TagsAdapter::load(pending.clone()).expect("the Tags load");
+        let inventory = InventoryAdapter::load(pending.clone()).expect("the Inventory loads");
         let budgets = BudgetsAdapter::load(pending).expect("the Budgets load");
         StoredShellReads {
+            institutions: Rc::new(RefCell::new(institutions)),
+            tags: Rc::new(RefCell::new(tags)),
+            inventory: Rc::new(RefCell::new(inventory)),
             budgets: Rc::new(RefCell::new(budgets)),
             documents: Rc::new(RefCell::new(documents)),
             budget_reads: StoredBudgetReads {

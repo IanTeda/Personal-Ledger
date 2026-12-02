@@ -45,6 +45,9 @@ pub struct UnitsSetup {
     /// The Open Ledger's Clock, which the Units View, its Router and its Dialogs read the day and
     /// the time from.
     pub clock: lib_core::Clock,
+    /// The Open Ledger's record names, which the palette's record Arguments complete and resolve
+    /// to (`LedgerPorts::palette_records()`).
+    pub records: Rc<dyn lib_shell::PaletteRecords>,
 }
 
 impl UnitsSetup {
@@ -69,6 +72,7 @@ impl UnitsSetup {
             dialog_keymap: lib_shell::dialog_keymap(config),
             fetching: None,
             clock,
+            records: ledger.palette_records(),
         };
         (setup, failures)
     }

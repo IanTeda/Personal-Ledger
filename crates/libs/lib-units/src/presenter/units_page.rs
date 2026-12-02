@@ -185,10 +185,11 @@ pub enum UnitsPageEvent {
     NewPriceSource,
     /// A detail pane button: `action` on `row`, as its menu entry runs it.
     Action(MenuAction, UnitsRow),
-    /// New, Edit, Delete, Reactivate and Test act on the selected row's table.
+    /// New, Edit, Delete, Reactivate and Test act on the selected row's table; Delete on the Unit
+    /// the palette named instead, when it named one.
     New,
     Edit,
-    Delete,
+    Delete(Option<UnitId>),
     Reactivate,
     Test,
     SetBase,
@@ -494,7 +495,13 @@ impl UnitsPagePresenter {
             UnitsPageEvent::NewPriceSource => self.open(UnitsDialog::AddPriceSource, router),
             UnitsPageEvent::Action(action, row) => self.run(action, row, router),
             UnitsPageEvent::Edit => self.edit(router),
-            UnitsPageEvent::Delete => {
+            UnitsPageEvent::Delete(Some(id)) => {
+                if self.with_row(UnitsRow::Unit(id), |_| ()).is_some() {
+                    self.select(UnitsRow::Unit(id));
+                    self.run_on_selection(MenuAction::DeleteUnit, router);
+                }
+            }
+            UnitsPageEvent::Delete(None) => {
                 let action = match self.selection() {
                     Some(UnitsRow::Unit(_)) => MenuAction::DeleteUnit,
                     _ => MenuAction::DeleteSource,
@@ -1429,7 +1436,7 @@ mod tests {
             open(UnitsDialog::EditUnit(UnitId::SEED_BTC))
         );
         assert_eq!(
-            page.send(UnitsPageEvent::Delete),
+            page.send(UnitsPageEvent::Delete(None)),
             open(UnitsDialog::DeleteUnit(UnitId::SEED_BTC))
         );
         assert_eq!(
@@ -1437,6 +1444,19 @@ mod tests {
             open(UnitsDialog::SetBaseUnit)
         );
 
+        page.send(UnitsPageEvent::Select(UnitsRow::Source(YAHOO_FINANCE)));
+        assert_eq!(
+            page.send(UnitsPageEvent::Delete(Some(UnitId::SEED_BTC))),
+            open(UnitsDialog::DeleteUnit(UnitId::SEED_BTC)),
+            "the Unit the palette named, from a Price Source row"
+        );
+        page.send(UnitsPageEvent::DialogClosed(None));
+        assert_eq!(
+            page.send(UnitsPageEvent::Edit),
+            open(UnitsDialog::EditUnit(UnitId::SEED_BTC)),
+            "the named Unit is left selected"
+        );
+        page.send(UnitsPageEvent::DialogClosed(None));
         page.send(UnitsPageEvent::Select(UnitsRow::Source(YAHOO_FINANCE)));
         assert_eq!(
             page.send(UnitsPageEvent::New),
@@ -1467,7 +1487,7 @@ mod tests {
         ))];
 
         page.send(UnitsPageEvent::Select(UnitsRow::Source(custom.id)));
-        assert_eq!(page.send(UnitsPageEvent::Delete), open);
+        assert_eq!(page.send(UnitsPageEvent::Delete(None)), open);
         page.send(UnitsPageEvent::OpenMenu(UnitsRow::Source(custom.id)));
         assert_eq!(
             page.send(UnitsPageEvent::Menu(MenuAction::DeleteSource)),
@@ -1614,7 +1634,7 @@ mod tests {
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_BTC)));
 
         assert_eq!(
-            page.send(UnitsPageEvent::Delete),
+            page.send(UnitsPageEvent::Delete(None)),
             vec![RouterCall::OpenDialog(UnitsDialog::DeleteUnit(
                 UnitId::SEED_BTC
             ))]
@@ -1625,7 +1645,7 @@ mod tests {
     fn a_built_in_offers_no_delete_and_manual_entry_offers_nothing() {
         let mut page = Page::new();
         page.send(UnitsPageEvent::Select(UnitsRow::Source(COINGECKO)));
-        assert_eq!(page.send(UnitsPageEvent::Delete), vec![]);
+        assert_eq!(page.send(UnitsPageEvent::Delete(None)), vec![]);
         let actions: Vec<_> = page
             .view()
             .selected_actions
@@ -1637,7 +1657,7 @@ mod tests {
         page.send(UnitsPageEvent::Select(UnitsRow::Source(MANUAL_ENTRY)));
         for event in [
             UnitsPageEvent::Edit,
-            UnitsPageEvent::Delete,
+            UnitsPageEvent::Delete(None),
             UnitsPageEvent::Test,
         ] {
             assert_eq!(page.send(event), vec![]);

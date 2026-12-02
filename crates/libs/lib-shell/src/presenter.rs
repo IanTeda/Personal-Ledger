@@ -10,6 +10,7 @@
 //! A status message answers one key: every key clears it as it arrives ([`ShellPresenter::keypress`]),
 //! before the key is handled, so one the key sets survives; clicks and ticks leave it.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -39,7 +40,7 @@ use crate::palette::{
     Destination, PaletteCommand, PaletteEffect, PaletteEntry, PaletteOutcome, PalettePresenter,
     PaletteRun, PaletteViewModel, Unavailable, palette_keymap,
 };
-use crate::protocols::{RailCounts, ShellDialog, ShellRailCounts, ShellRouter};
+use crate::protocols::{PaletteRecords, RailCounts, ShellDialog, ShellRailCounts, ShellRouter};
 use crate::rail::{RailMode, RailOverride};
 use crate::toast_history::ToastHistoryPresenter;
 use crate::window_size::WindowSize;
@@ -249,6 +250,12 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         self.palette.set_entries(entries);
     }
 
+    /// The open Ledger's records, which the palette's record Arguments name, or `None` with no
+    /// Ledger open. The Client sets it as a Ledger opens or closes.
+    pub fn set_palette_records(&mut self, records: Option<Rc<dyn PaletteRecords>>) {
+        self.palette.set_records(records);
+    }
+
     /// How many rows the Client's palette can show, the rest scrolled out of view.
     pub fn set_palette_capacity(&mut self, rows: usize) {
         self.palette.set_capacity(rows);
@@ -382,7 +389,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
                 router.run_effect(PaletteRun {
                     name: run.name,
                     effect,
-                    argument: run.argument,
+                    arguments: run.arguments,
                 });
             }
         }
@@ -2083,7 +2090,7 @@ mod tests {
                 Routed::RanEffect(PaletteRun {
                     name: "run",
                     effect: "units set-base",
-                    argument: String::new(),
+                    arguments: Vec::new(),
                 }),
             ]
         );

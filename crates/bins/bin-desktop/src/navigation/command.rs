@@ -46,7 +46,7 @@ use lib_shell::{
     CommandGroup, Destination, PaletteEffect, PaletteEntry, ShellCommand, Unavailable,
     build_entries,
 };
-use lib_viper::keymap::{KeyBound, Palette};
+use lib_viper::keymap::{ArgumentValue, KeyBound, Palette};
 use std::collections::HashSet;
 
 use crate::navigation::active_view::ActiveView;
@@ -423,11 +423,11 @@ fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing> {
     page_listings.chain(colour_listings).collect()
 }
 
-/// The choice the Colour Command `command` makes for the text typed after it, `None` when it only
-/// shows Settings › Display.
-pub fn colour_choice(command: &str, argument: &str) -> Option<ColourChoice> {
+/// The choice the Colour Command `command` makes for the value typed after it, `None` when it
+/// only shows Settings › Display.
+pub fn colour_choice(command: &str, arguments: &[ArgumentValue]) -> Option<ColourChoice> {
     let keymap = lib_settings::keymap::colour_keymap(&KeyBindingConfig::default());
-    match keymap.palette_event(command, argument)? {
+    match keymap.palette_event(command, arguments)? {
         DisplayEvent::ChooseColour(choice) => Some(choice),
         _ => None,
     }
@@ -1275,7 +1275,10 @@ mod tests {
         for theme in lib_colour_theme::ColourTheme::built_in() {
             let typed = theme.id.replace('_', "-");
             assert_eq!(
-                colour_choice(lib_settings::keymap::COLOUR_THEME, &typed),
+                colour_choice(
+                    lib_settings::keymap::COLOUR_THEME,
+                    &[ArgumentValue::Text(typed)]
+                ),
                 Some(ColourChoice::Theme(theme.id)),
                 "no command sets Colour Theme {}",
                 theme.id
@@ -1287,12 +1290,15 @@ mod tests {
             ("system", ColourAppearance::System),
         ] {
             assert_eq!(
-                colour_choice(lib_settings::keymap::COLOUR_APPEARANCE, typed),
+                colour_choice(
+                    lib_settings::keymap::COLOUR_APPEARANCE,
+                    &[ArgumentValue::Text(typed.to_string())]
+                ),
                 Some(ColourChoice::Appearance(appearance)),
                 "no command sets {appearance:?}"
             );
         }
-        assert_eq!(colour_choice(lib_settings::keymap::COLOUR_THEME, ""), None);
+        assert_eq!(colour_choice(lib_settings::keymap::COLOUR_THEME, &[]), None);
     }
 
     #[test]

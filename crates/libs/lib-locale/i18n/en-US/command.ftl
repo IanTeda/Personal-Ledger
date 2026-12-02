@@ -65,3 +65,17 @@ palette-unavailable = unavailable — { $reason }
 ## Below the palette's rows while more are scrolled out of view. `$count` is how many.
 
 palette-more-below = … { $count } more below
+
+## The palette's status line when an Argument names no record of its kind
+## (`lib_viper::keymap::RecordKind`), one per kind. `$name` is the name as typed.
+
+palette-no-account-named = no account named "{ $name }"
+palette-no-category-named = no category named "{ $name }"
+palette-no-unit-named = no unit named "{ $name }"
+palette-no-tag-named = no tag named "{ $name }"
+palette-no-payee-named = no payee named "{ $name }"
+palette-no-location-named = no location named "{ $name }"
+palette-no-institution-named = no institution named "{ $name }"
+palette-no-budget-named = no budget named "{ $name }"
+palette-no-bill-plan-named = no bill plan named "{ $name }"
+palette-no-document-type-named = no document type named "{ $name }"

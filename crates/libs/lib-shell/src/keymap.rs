@@ -16,8 +16,9 @@
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, BACK, BACK_DEFAULT, Binding, END, HALF_PAGE_DOWN, HALF_PAGE_UP,
-    HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, PAGE_DOWN, PAGE_UP, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, BACK, BACK_DEFAULT, Binding, END,
+    HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP,
+    PAGE_DOWN, PAGE_UP, SELECT,
 };
 
 use lib_locale::msg;
@@ -120,15 +121,16 @@ const PATH: &[Argument] = &[Argument {
     optional: true,
     preview: msg::command_argument_path_preview,
     values: &[],
+    record: None,
 }];
 
 /// `:open` with its path, which it doesn't act on yet.
-fn open_with_path(_name: &'static str, _path: String) -> ShellCommand {
+fn open_with_path(_name: &'static str, _path: &[ArgumentValue]) -> ShellCommand {
     ShellCommand::Open
 }
 
 /// `:new` with its path, which it doesn't act on yet.
-fn new_with_path(_name: &'static str, _path: String) -> ShellCommand {
+fn new_with_path(_name: &'static str, _path: &[ArgumentValue]) -> ShellCommand {
     ShellCommand::New
 }
 
@@ -549,11 +551,14 @@ mod tests {
         let keymap = global_keymap(&KeyBindingConfig::default());
 
         assert_eq!(
-            keymap.palette_event(OPEN_LEDGER, "~/home.pldb"),
+            keymap.palette_event(
+                OPEN_LEDGER,
+                &[ArgumentValue::Text("~/home.pldb".to_string())]
+            ),
             Some(ShellCommand::Open)
         );
         assert_eq!(
-            keymap.palette_event(NEW_LEDGER, ""),
+            keymap.palette_event(NEW_LEDGER, &[]),
             Some(ShellCommand::New)
         );
     }

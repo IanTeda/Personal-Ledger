@@ -19,6 +19,7 @@ use lib_shell::{
     HelpGroup, LedgerFolders, Movement, PaletteRun, ShellDialog, ShellInput, ShellKey, ShellRouter,
 };
 use lib_toast::{Notice, Notify, ToastKind};
+use lib_viper::keymap::ArgumentValue;
 
 use super::{LedgerFile, OpenLedger, Root, ShellPresenter, explorer::file_name};
 use crate::documents::{DocumentsMode, LibraryScope, LibrarySort};
@@ -253,13 +254,13 @@ impl ShellRouter for RootRouter<'_, '_> {
                 self.settings.update(cx, |view, cx| {
                     view.open_page(crate::settings::SettingsPage::Display, cx)
                 });
-                if let Some(colour) = colour_choice(command, &run.argument) {
+                if let Some(colour) = colour_choice(command, &run.arguments) {
                     self.settings
                         .update(cx, |view, cx| view.choose_colour(colour, cx));
                 }
             }
             CommandEffect::Module { page, command } => {
-                if !self.run_module_command(page, command, &run.argument) {
+                if !self.run_module_command(page, command, &run.arguments) {
                     self.notify(Notice::Status(crate::msg::desktop_status_command_refused(
                         run.name,
                     )));
@@ -489,14 +490,14 @@ impl RootRouter<'_, '_> {
 
     /// A module Command on its page, which the Shell has shown (Settings' page, opened here with
     /// focus in it): the page's Router takes the event its keymap binds `command` to, inside the
-    /// input, as the key's is, or the one it builds from `argument` when the binding takes an
+    /// input, as the key's is, or the one it builds from `arguments` when the binding takes an
     /// Argument. Whether the page took it: a This Ledger page Settings refused to
     /// open with no Ledger open takes nothing.
     fn run_module_command(
         &mut self,
         page: ActiveView,
         command: &'static str,
-        argument: &str,
+        arguments: &[ArgumentValue],
     ) -> bool {
         let cx = &mut *self.cx;
         if let ActiveView::Settings(section) = page
@@ -508,7 +509,7 @@ impl RootRouter<'_, '_> {
         }
         let views = self.open.as_ref().map(|open| &open.views);
         active::page(page, views, self.settings)
-            .is_some_and(|handle| handle.module_command(command, argument, cx))
+            .is_some_and(|handle| handle.module_command(command, arguments, cx))
     }
 }
 

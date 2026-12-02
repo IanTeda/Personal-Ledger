@@ -44,18 +44,21 @@ const NEW_ARGUMENTS: &[Argument] = &[
         optional: true,
         preview: msg::balance_checks_argument_account_preview,
         values: &[],
+        record: None,
     },
     Argument {
         placeholder: "date",
         optional: true,
         preview: msg::balance_checks_argument_date_preview,
         values: &[],
+        record: None,
     },
     Argument {
         placeholder: "balance",
         optional: true,
         preview: msg::balance_checks_argument_balance_preview,
         values: &[],
+        record: None,
     },
 ];
 
@@ -140,16 +143,21 @@ mod tests {
             ]
         );
         assert_eq!(
-            keymap.palette_event(NEW, "Everyday 2026-06-30 1234.56"),
+            keymap.palette_event(
+                NEW,
+                &[lib_viper::keymap::ArgumentValue::Text(
+                    "Everyday 2026-06-30 1234.56".to_string()
+                )]
+            ),
             Some(BalanceChecksPageEvent::New),
             "Arguments run as if left out until the page is built"
         );
         assert_eq!(
-            keymap.palette_event(EDIT, ""),
+            keymap.palette_event(EDIT, &[]),
             Some(BalanceChecksPageEvent::Edit)
         );
         assert_eq!(
-            keymap.palette_event(DELETE, ""),
+            keymap.palette_event(DELETE, &[]),
             Some(BalanceChecksPageEvent::Delete)
         );
     }

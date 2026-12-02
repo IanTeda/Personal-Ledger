@@ -14,8 +14,9 @@
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, Binding, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
-    MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, EDIT, END, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    SELECT,
 };
 
 use crate::msg;
@@ -228,6 +229,7 @@ const NAME: &[Argument] = &[Argument {
     optional: true,
     preview: msg::budgets_argument_name_preview,
     values: &[],
+    record: None,
 }];
 
 /// `budgets switch`'s: the Budget to switch to, by name.
@@ -236,6 +238,7 @@ const BUDGET: &[Argument] = &[Argument {
     optional: true,
     preview: msg::budgets_argument_budget_preview,
     values: &[],
+    record: None,
 }];
 
 /// `budgets stop`'s: the Category to stop budgeting, by name.
@@ -244,6 +247,7 @@ const CATEGORY: &[Argument] = &[Argument {
     optional: true,
     preview: msg::budgets_argument_category_preview,
     values: &[],
+    record: None,
 }];
 
 /// `budgets budget-category`'s and `budgets set-amount`'s: the Category, then its Budget Amount.
@@ -253,35 +257,37 @@ const CATEGORY_AMOUNT: &[Argument] = &[
         optional: true,
         preview: msg::budgets_argument_category_preview,
         values: &[],
+        record: None,
     },
     Argument {
         placeholder: "amount",
         optional: true,
         preview: msg::budgets_argument_amount_preview,
         values: &[],
+        record: None,
     },
 ];
 
 // The Budgets page takes no typed Argument yet: each Command it lists with Arguments runs as its
-// key does, the typed text dropped, until the Arguments that name a record are built (#1598).
+// key does, the typed text dropped, until the Arguments that name a record are built (#1613).
 
-fn new_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
+fn new_named(_command: &'static str, _arguments: &[ArgumentValue]) -> BudgetsPageEvent {
     BudgetsPageEvent::New
 }
 
-fn switch_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
+fn switch_named(_command: &'static str, _arguments: &[ArgumentValue]) -> BudgetsPageEvent {
     BudgetsPageEvent::Switch
 }
 
-fn budget_category_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
+fn budget_category_named(_command: &'static str, _arguments: &[ArgumentValue]) -> BudgetsPageEvent {
     Progress(ProgressEvent::BudgetCategory)
 }
 
-fn set_amount_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
+fn set_amount_named(_command: &'static str, _arguments: &[ArgumentValue]) -> BudgetsPageEvent {
     Progress(ProgressEvent::EditAmount)
 }
 
-fn stop_named(_command: &'static str, _argument: String) -> BudgetsPageEvent {
+fn stop_named(_command: &'static str, _arguments: &[ArgumentValue]) -> BudgetsPageEvent {
     Progress(ProgressEvent::Stop)
 }
 
@@ -360,11 +366,14 @@ mod tests {
         );
         assert_eq!(placeholders(ARCHIVE), Some(vec![]));
         assert_eq!(
-            keymap.palette_event(NEW, "Holiday"),
+            keymap.palette_event(NEW, &[ArgumentValue::Text("Holiday".to_string())]),
             Some(BudgetsPageEvent::New)
         );
         assert_eq!(
-            keymap.palette_event(BUDGET_CATEGORY, "dining 300"),
+            keymap.palette_event(
+                BUDGET_CATEGORY,
+                &[ArgumentValue::Text("dining 300".to_string())]
+            ),
             Some(Progress(ProgressEvent::BudgetCategory))
         );
     }
@@ -462,7 +471,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            keymap.palette_event(STOP, "dining"),
+            keymap.palette_event(STOP, &[ArgumentValue::Text("dining".to_string())]),
             Some(Progress(ProgressEvent::Stop)),
             "a record Argument runs as if left out"
         );

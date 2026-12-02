@@ -224,6 +224,9 @@ impl LedgerPorts {
             budgets: stores.budgets.clone(),
             documents: stores.documents.clone(),
             budget_reads: (*budget_reads).clone(),
+            institutions: stores.institutions.clone(),
+            tags: stores.tags.clone(),
+            inventory: stores.inventory.clone(),
         });
         let ports = Self {
             inventory_reads: Rc::new(StoredInventoryReads {
@@ -441,6 +444,13 @@ impl LedgerPorts {
         self.shell_reads.clone()
     }
 
+    /// The record names the palette's Arguments complete and resolve to, as the trait object its
+    /// Presenter reads.
+    #[must_use]
+    pub fn palette_records(&self) -> Rc<dyn lib_shell::PaletteRecords> {
+        self.shell_reads.clone()
+    }
+
     /// What the Delete account Dialog reads and writes through, as `lib-account-deletion`'s own
     /// bundle: the deletion port and the reads it quotes.
     #[must_use]
@@ -627,5 +637,66 @@ pub(crate) mod test_support {
             secret(),
         )
         .0
+    }
+}
+
+/// The palette's record names over the Sample Ledger (#1598), in memory and from a Ledger file,
+/// with the same assertions.
+#[cfg(test)]
+mod palette_records_tests {
+    use lib_core::{AccountId, RowID, UnitId};
+    use lib_shell::RecordKind;
+
+    use super::{LedgerPorts, test_support};
+
+    /// `kind`'s records, sorted so two sources compare.
+    fn records(ports: &LedgerPorts, kind: RecordKind) -> Vec<(String, RowID)> {
+        let mut records = ports.palette_records().palette_records(kind);
+        records.sort();
+        records
+    }
+
+    fn every_kind_names_its_records(ports: &LedgerPorts) {
+        for kind in RecordKind::ALL {
+            let records = records(ports, kind);
+            assert!(
+                !records.is_empty(),
+                "the Sample Ledger has {kind:?} records"
+            );
+            assert!(
+                records.iter().all(|(name, _)| !name.is_empty()),
+                "every {kind:?} has a name: {records:?}"
+            );
+        }
+        assert!(
+            records(ports, RecordKind::Account)
+                .contains(&("Home Loan".to_string(), AccountId::seed(5).row_id()))
+        );
+        assert!(
+            records(ports, RecordKind::Unit)
+                .contains(&("AUD".to_string(), UnitId::SEED_AUD.row_id())),
+            "a Unit is named by its code"
+        );
+    }
+
+    #[test]
+    fn the_shell_reads_name_every_record_kind_in_memory() {
+        every_kind_names_its_records(&test_support::fakes());
+    }
+
+    #[test]
+    fn the_shell_reads_name_every_record_kind_from_a_ledger_file_as_in_memory() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let file = test_support::file(dir.path());
+        every_kind_names_its_records(&file);
+
+        let memory = test_support::fakes();
+        for kind in RecordKind::ALL {
+            assert_eq!(
+                records(&file, kind),
+                records(&memory, kind),
+                "{kind:?} reads the same from the file as in memory"
+            );
+        }
     }
 }

@@ -62,12 +62,14 @@ pub use palette::{
 pub use presenter::{
     DialogInput, NavInput, ShellInput, ShellKey, ShellPresenter, ShellViewModel, ToastInput,
 };
-pub use protocols::{RailCounts, ShellDialog, ShellRailCounts, ShellRouter};
+pub use protocols::{PaletteRecords, RailCounts, ShellDialog, ShellRailCounts, ShellRouter};
 pub use rail::RailMode;
 pub use toast_history::{
     ToastHistoryEvent, ToastHistoryPresenter, ToastHistoryRow, ToastHistoryViewModel,
 };
 pub use window_size::WindowSize;
 
+/// The kinds of record [`PaletteRecords`] answers for, so its implementer names them here.
+pub use lib_viper::keymap::RecordKind;
 /// What every status-line hint is, the Shell's own and each module's, so the bins name it here.
 pub use lib_viper::view::Hint;

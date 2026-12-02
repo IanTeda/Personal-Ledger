@@ -1,10 +1,13 @@
 //! What the Shell's Presenter asks of the Client: the root Router, which the bin implements, and
-//! the rail's badge counts, which the bin answers from the open Ledger's stores.
+//! the rail's badge counts and the palette's record names, which the bin answers from the open
+//! Ledger's stores.
 
 use std::path::Path;
 
 use chrono::NaiveDate;
+use lib_core::RowID;
 use lib_toast::Notify;
+use lib_viper::keymap::RecordKind;
 
 use crate::explorer::LedgerFolders;
 use crate::help::{HelpGroup, HelpPresenter};
@@ -141,4 +144,12 @@ pub struct RailCounts {
 /// crate, so it receives each count through this port rather than reaching the rules itself.
 pub trait ShellRailCounts {
     fn rail_counts(&self, today: NaiveDate) -> RailCounts;
+}
+
+/// The records a record Argument names (`accounts delete Home Loan`), read from the open Ledger:
+/// each of `kind`'s records as its name and id, inactive ones included, in any order. The Shell
+/// depends on no feature crate, so it reads them through this one port, whether or not the page
+/// the Command runs on is hosted. A Unit is named by its code.
+pub trait PaletteRecords {
+    fn palette_records(&self, kind: RecordKind) -> Vec<(String, RowID)>;
 }

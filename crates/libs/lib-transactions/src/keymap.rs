@@ -96,12 +96,13 @@ pub const TRANSACTIONS_PAGE_BINDINGS: &[Binding<TransactionsPageEvent>] = &[
 ];
 
 /// `transactions new`'s: the Account the Transaction is on. The palette can't hand it to the Add
-/// Dialog yet, so one typed runs as if left out until `Arguments that name a record` (#1598).
+/// Dialog yet, so one typed runs as if left out until `Arguments that name a record` (#1613).
 const NEW_ARGUMENTS: &[Argument] = &[Argument {
     placeholder: "account",
     optional: true,
     preview: msg::transactions_argument_account_preview,
     values: &[],
+    record: None,
 }];
 
 /// `transactions import`'s: the statement's path. The step opens on the seeded statement for now,
@@ -111,6 +112,7 @@ const IMPORT_ARGUMENTS: &[Argument] = &[Argument {
     optional: true,
     preview: msg::transactions_argument_path_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Transactions page's keymap under `config`'s overrides.

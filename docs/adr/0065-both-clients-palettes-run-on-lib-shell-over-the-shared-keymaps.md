@@ -45,3 +45,21 @@ The group slices ([#1590](https://github.com/IanTeda/Personal-Ledger/issues/1590
 - **A per-Client list of unbuilt Command names.** Rejected: stringly typed, and it drifts silently when a name changes.
 - **A key on an unbuilt Command does nothing, or raises an Info Toast.** Rejected: the user is better served by being shown where the Command will live.
 - **Each Presenter raises "not yet built" from its no-op arm.** Rejected: a shared Presenter can't know which Client hasn't built it.
+
+## Amendment: an Argument that names a record completes from the Ledger and runs with the record
+
+A record Argument (`accounts delete Home Loan`) ran as if left out: the palette knew neither which records it could name nor how to hand one to the module. Decided in the grilling of [Where record Arguments get their names, and how a run receives the record](https://github.com/IanTeda/Personal-Ledger/issues/1612), on 2026-12-02, and built in [#1598](https://github.com/IanTeda/Personal-Ledger/issues/1598). The decisions above stand.
+
+- **The binding says what kind of record.** `lib-viper`'s `Argument` gains `record: Option<RecordKind>`, a `lib-viper` enum with one variant per kind the reference names: Account, Category, Unit, Tag, Payee, Location, Institution, Budget, BillPlan and DocumentType. Each binding sets its own, so `into` is a Tag on one Command and a Category on another.
+- **Names come from one Shell read port.** `lib-shell`'s `PaletteRecords` gives a kind's records as name and `RowID`, inactive ones included; a Unit is named by its code. `lib-database`'s `StoredShellReads` answers it over the stores, as it answers `ShellRailCounts`, and both Clients hand it to the palette as a Ledger opens or closes, so a name completes whether or not its Command's page is hosted.
+- **The Shell resolves the name; the binding builds the event from the value.** A binding's Argument constructor takes the resolved values, `ArgumentValue::Record(RowID)` for a record Argument and `ArgumentValue::Text` for a free one (`name`, `amount`, `path`), and `PaletteRun` carries them. A record Command's existing event variant gains `Option<RowID>` (as its typed id), `None` meaning the selected row as its key does; the module selects the row named and runs as its key does.
+- **Matching.** Tab completes the Argument being typed to the first name, in name order, that it begins, ignoring case. Enter needs a name exactly, ignoring case: one matching no record is refused on the palette's status line ("no account named …"), the palette stays open and no event is sent. The Argument preview shows the resolved record's own name, or that refusal.
+- **Quoting.** A name with spaces that isn't the last Argument is wrapped in double quotes by Tab (`tags merge "Work trip" Travel`), and the Argument split honours quotes; the last Argument takes the rest of the line, spaces and all.
+- **Built in two slices.** `accounts delete` (the Desktop) and `units delete` (the TUI) prove it; every other record Command still builds its event with `None`, and its Argument completes but isn't yet passed to its module, until [Every record Argument completes and runs](https://github.com/IanTeda/Personal-Ledger/issues/1613).
+
+### Considered Options
+
+- **A read port per domain that the Shell queries.** Rejected: ten ports for one question, each wired through both Clients.
+- **Each Client handing `PalettePresenter` a completion source per Argument kind.** Rejected: both Clients would build the same sources, and the TUI before it hosts the pages.
+- **Each module's Presenter answering for its own Arguments.** Rejected: a name would complete only while its page is hosted, and each module would resolve and refuse a name its own way, as Accounts did with its own status messages.
+- **The module resolving the typed name** rather than the Shell. Rejected: the refusal would come after the page was shown, and every module would repeat the matching.

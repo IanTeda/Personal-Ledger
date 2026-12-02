@@ -37,10 +37,11 @@ pub enum AccountsPageEvent {
     OpenLedger,
     /// A click on a row: selects it and opens its ledger, as `enter` does.
     Open(AccountId),
-    /// New opens Add; Edit and Delete act on the selected Account.
+    /// New opens Add; Edit acts on the selected Account, and Delete on the Account the palette
+    /// named, else the selected one.
     New,
     Edit,
-    Delete,
+    Delete(Option<AccountId>),
     /// `a` and `r`: deactivate or reactivate the selected Account. Not built yet: the Presenter
     /// does nothing, and the Desktop lists the Commands Unavailable as not yet built.
     Deactivate,
@@ -166,18 +167,18 @@ impl Presenter for AccountsPagePresenter {
                     self.open_edit(id, router);
                 }
             }
-            AccountsPageEvent::Delete => {
+            AccountsPageEvent::Delete(None) => {
                 if let Some(id) = self.selected() {
                     self.open_delete(id, router);
                 }
             }
+            AccountsPageEvent::Delete(Some(id)) | AccountsPageEvent::DeleteRow(id) => {
+                self.select(id);
+                self.open_delete(id, router);
+            }
             AccountsPageEvent::EditRow(id) => {
                 self.select(id);
                 self.open_edit(id, router);
-            }
-            AccountsPageEvent::DeleteRow(id) => {
-                self.select(id);
-                self.open_delete(id, router);
             }
             AccountsPageEvent::DialogClosed(outcome) => {
                 self.open_dialog = None;
@@ -619,10 +620,16 @@ mod tests {
             open(AccountsDialog::EditAccount(everyday))
         );
         assert_eq!(
-            page.send(AccountsPageEvent::Delete),
+            page.send(AccountsPageEvent::Delete(None)),
             [RouterCall::OpenDelete(everyday)],
             "the Router opens lib-account-deletion's Dialog"
         );
+        assert_eq!(
+            page.send(AccountsPageEvent::Delete(Some(AccountId::seed(7)))),
+            [RouterCall::OpenDelete(AccountId::seed(7))],
+            "the Account the palette named, selected"
+        );
+        assert_eq!(page.selected_name().as_deref(), Some("Bitcoin"));
         assert_eq!(
             page.send(AccountsPageEvent::DeleteRow(AccountId::seed(5))),
             [RouterCall::OpenDelete(AccountId::seed(5))]

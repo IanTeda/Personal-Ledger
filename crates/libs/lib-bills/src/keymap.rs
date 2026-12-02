@@ -143,12 +143,13 @@ pub const BILLS_PAGE_BINDINGS: &[Binding<BillsPageEvent>] = &[
 ];
 
 /// `bills new`'s: the new Bill Plan's name. The palette can't hand it to the Add Dialog yet, so a
-/// name typed runs as if left out until `Arguments that name a record` (#1598).
+/// name typed runs as if left out until `Arguments that name a record` (#1613).
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
     preview: msg::bills_argument_name_preview,
     values: &[],
+    record: None,
 }];
 
 /// `bills edit`'s: the Bill Plan by name, run as if left out for now.
@@ -157,6 +158,7 @@ const BILL_PLAN: &[Argument] = &[Argument {
     optional: true,
     preview: msg::bills_argument_bill_plan_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Bills page's keymap under `config`'s overrides.
@@ -252,7 +254,10 @@ mod tests {
         );
         assert_eq!(keymap.event("tab"), Some(BillsPageEvent::NextTab));
         assert_eq!(
-            keymap.palette_event(EDIT, "Rent"),
+            keymap.palette_event(
+                EDIT,
+                &[lib_viper::keymap::ArgumentValue::Text("Rent".to_string())]
+            ),
             Some(BillsPageEvent::Planner(PlannerEvent::Edit)),
             "a record Argument runs as if left out"
         );

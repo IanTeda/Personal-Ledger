@@ -264,7 +264,7 @@ impl View for UnitsView {
         let event = match action {
             Action::OpenNewUnitPopup => UnitsPageEvent::NewUnit,
             Action::OpenEditUnitPopup => UnitsPageEvent::Edit,
-            Action::OpenDeleteUnitPopup => UnitsPageEvent::Delete,
+            Action::OpenDeleteUnitPopup => UnitsPageEvent::Delete(None),
             Action::FetchAllUnits => UnitsPageEvent::FetchAll,
             Action::RunUnitsCommand(event) => event.clone(),
             _ => return,

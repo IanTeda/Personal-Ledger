@@ -27,7 +27,7 @@ use lib_toast::{Display, Notice, ToastKind, Toasts};
 use lib_tracing::{LOG_CAPACITY, LogBuffer};
 use lib_units::presenter::PRICE_CHECK;
 use lib_viper::dialog::{DialogInput, DialogRouter};
-use lib_viper::keymap::Keymap;
+use lib_viper::keymap::{ArgumentValue, Keymap};
 use lib_viper::presenter::Presenter as _;
 use ratatui::{
     Frame,
@@ -862,7 +862,7 @@ impl Shell {
                     .listed()
                     .find(|listed| listed.chord == chord)
                     .map_or_default(|listed| listed.name);
-                self.run_effect(name, PaletteEffect::Shell(command))
+                self.run_effect(name, PaletteEffect::Shell(command), &[])
             }
         }
     }
@@ -927,10 +927,10 @@ impl Shell {
     }
 
     /// What running the palette's chosen Command does: what its key does, the typed Argument
-    /// handed to `:open` and `:new`.
+    /// handed to `:open` and `:new`, and a module Command's Arguments to its keymap.
     fn palette_action(&mut self, run: PaletteRun<crate::palette::Effect>) -> Option<Action> {
-        let path = (!run.argument.is_empty())
-            .then(|| expand_tilde(&run.argument, dirs::home_dir().as_deref()));
+        let typed = ArgumentValue::first_text(&run.arguments);
+        let path = (!typed.is_empty()).then(|| expand_tilde(typed, dirs::home_dir().as_deref()));
         match run.effect {
             PaletteEffect::Shell(ShellCommand::Open) if path.is_some() => {
                 Some(Action::OpenLedger(path))
@@ -938,7 +938,7 @@ impl Shell {
             PaletteEffect::Shell(ShellCommand::New) if path.is_some() => {
                 Some(Action::NewLedger(path))
             }
-            effect => self.run_effect(run.name, effect),
+            effect => self.run_effect(run.name, effect, &run.arguments),
         }
     }
 
@@ -946,7 +946,12 @@ impl Shell {
     /// a module keymap's event on its page. One the TUI hasn't built sends nothing and shows where
     /// it will be, its screen's View or the "not yet built" Dialog over this one; one needing a
     /// Ledger with none open says so.
-    fn run_effect(&mut self, name: &str, effect: crate::palette::Effect) -> Option<Action> {
+    fn run_effect(
+        &mut self,
+        name: &str,
+        effect: crate::palette::Effect,
+        arguments: &[ArgumentValue],
+    ) -> Option<Action> {
         match crate::palette::unavailable(&effect, self.ledger.is_some()) {
             Some(Unavailable::NotYetBuilt) => {
                 let screen = crate::palette::placeholder(&effect).and_then(placeholder_view);
@@ -978,7 +983,7 @@ impl Shell {
                     Some(Action::OpenSettingsPage(SettingsPage::from(page)))
                 }
                 TuiCommand::Module { page, command } => {
-                    module_action(page, command, &self.keybindings)
+                    module_action(page, command, arguments, &self.keybindings)
                 }
                 TuiCommand::Colour(_) => None,
             },
@@ -1509,6 +1514,11 @@ impl Shell {
             Action::OpenCommandPopup => {
                 let entries = self.palette_entries();
                 self.palette.set_entries(entries);
+                self.palette.set_records(
+                    self.ledger
+                        .as_ref()
+                        .map(|ledger| ledger.units.records.clone()),
+                );
                 self.palette.open();
             }
             Action::NotYetBuilt(command) => {
@@ -2856,10 +2866,12 @@ fn placeholder_view(noun: Noun) -> Option<Action> {
 }
 
 /// What a module Command the TUI hosts runs: a Units Command on the Units View, as its key there
-/// does, and the Sync server and Backups keys on their pages (#898).
+/// does or with the Unit the palette named, and the Sync server and Backups keys on their pages
+/// (#898). A key's command has no `arguments`.
 fn module_action(
     page: crate::palette::ModulePage,
     command: &str,
+    arguments: &[ArgumentValue],
     config: &KeyBindingConfig,
 ) -> Option<Action> {
     use lib_settings::{BackupsEvent, SyncServerEvent, keymap as settings_keymap};
@@ -2868,7 +2880,8 @@ fn module_action(
     };
     let page_command = match page {
         lib_settings::SettingsPage::Units => {
-            let event = lib_units::keymap::units_page_keymap(config).event_for(command)?;
+            let event =
+                lib_units::keymap::units_page_keymap(config).palette_event(command, arguments)?;
             return Some(match event {
                 // The palette's `units new` adds a Unit whatever is selected, as before.
                 lib_units::presenter::UnitsPageEvent::New => Action::OpenNewUnitPopup,

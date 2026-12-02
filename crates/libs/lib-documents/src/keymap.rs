@@ -154,12 +154,13 @@ pub const DOCUMENTS_PAGE_BINDINGS: &[Binding<DocumentsPageEvent>] = &[
 ];
 
 /// `documents add`'s and `documents import`'s: a path. The palette can't hand it to the Dialog yet,
-/// so a path typed runs as if left out until `Arguments that name a record` (#1598).
+/// so a path typed runs as if left out until `Arguments that name a record` (#1613).
 const PATH: &[Argument] = &[Argument {
     placeholder: "path",
     optional: true,
     preview: msg::documents_argument_path_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Documents page's keymap under `config`'s overrides.
@@ -236,12 +237,13 @@ pub const DOCUMENT_TYPES_PAGE_BINDINGS: &[Binding<DocumentTypesPageEvent>] = &[
     Binding::hidden(MOVE_TYPE_UP, "K", DocumentTypesPageEvent::Reorder(-1)),
 ];
 
-/// `document-types new`'s: the new Document Type's name, run as if left out for now (#1598).
+/// `document-types new`'s: the new Document Type's name, run as if left out for now (#1613).
 const TYPE_NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
     preview: msg::documents_types_argument_name_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Document Type the other actions take, by name, run as if left out for now.
@@ -250,6 +252,7 @@ const DOCUMENT_TYPE: &[Argument] = &[Argument {
     optional: true,
     preview: msg::documents_types_argument_document_type_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Document Types page's keymap under `config`'s overrides.

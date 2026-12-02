@@ -8,7 +8,7 @@
 )]
 
 use super::common;
-use bin_desktop::shell::router::UnitPricesSnapshot;
+use bin_desktop::shell::router::{SettingsAccountsSnapshot, UnitPricesSnapshot};
 use lib_core::configuration::KeyBindingConfig;
 
 use bin_desktop::navigation::nav::{InputMode, Noun};
@@ -1746,4 +1746,60 @@ fn a_renamed_import_command_runs_and_an_unbuilt_transactions_row_says_so(app: &m
     ui.press("enter");
     assert_eq!(ui.noun(), Noun::Transactions);
     assert!(ui.import().is_some());
+}
+
+/// `accounts delete` names its Account (#1598): Tab completes the name from the Ledger's
+/// Accounts, the status line shows the Account resolved, and Enter opens the Delete account Dialog
+/// on it, whichever row was selected.
+#[gpui::test]
+fn a_record_argument_completes_and_runs_on_the_record_named(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+
+    type_text(&mut ui, "accounts delete Ho");
+    ui.press("tab");
+    assert_eq!(
+        palette(&mut ui).expect("open").input,
+        "accounts delete Home Loan"
+    );
+    assert_eq!(
+        ui.palette_drawn().expect("open").status.as_deref(),
+        Some("[account] Home Loan")
+    );
+
+    ui.press("enter");
+    assert_eq!(palette(&mut ui), None);
+    assert_eq!(ui.dialog(), Some("DeleteAccount"));
+    assert_eq!(
+        ui.settings::<SettingsAccountsSnapshot>()
+            .selected_account
+            .as_deref(),
+        Some("Home Loan"),
+        "the Account named, not the first row"
+    );
+}
+
+/// A name that matches no Account is refused on the palette's status line: the palette stays
+/// open, nothing is shown or opened, and nothing runs.
+#[gpui::test]
+fn a_name_matching_no_record_is_refused_and_nothing_runs(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    let noun = ui.noun();
+    open_palette(&mut ui);
+
+    type_text(&mut ui, "accounts delete Rainy Day");
+    assert_eq!(
+        ui.palette_drawn().expect("open").status.as_deref(),
+        Some("[account] no account named \"Rainy Day\"")
+    );
+    ui.press("enter");
+
+    let still = palette(&mut ui).expect("the palette stays open");
+    assert_eq!(still.input, "accounts delete Rainy Day");
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(ui.noun(), noun, "nothing is shown");
+    assert!(
+        ui.read(|s| s.command_history().to_vec()).is_empty(),
+        "nothing ran"
+    );
 }

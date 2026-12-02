@@ -121,12 +121,13 @@ pub const INVENTORY_PAGE_BINDINGS: &[Binding<InventoryPageEvent>] = &[
 ];
 
 /// `locations new`'s: the new Location's name. The palette can't hand it to the Add Dialog yet, so a
-/// name typed runs as if left out until `Arguments that name a record` (#1598).
+/// name typed runs as if left out until `Arguments that name a record` (#1613).
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
     preview: msg::inventory_argument_name_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Location the Commands that take one name, run as if left out for now.
@@ -135,6 +136,7 @@ const LOCATION: &[Argument] = &[Argument {
     optional: true,
     preview: msg::inventory_argument_location_preview,
     values: &[],
+    record: None,
 }];
 
 /// The Inventory page's keymap under `config`'s overrides.

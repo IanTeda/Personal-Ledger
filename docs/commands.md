@@ -4,7 +4,7 @@ Press `:` in either app to open the command palette, type a Command and press `E
 
 ## How to read the tables
 
-- **Command**: the Command as you type it, with its Argument placeholder where it takes one: `<required>` or `[optional]`. `Tab` completes an Argument that names a record, and an optional Argument left out acts on the selected row or is asked for in a form. `—` means a key with no Command: you press it, and it isn't in the palette.
+- **Command**: the Command as you type it, with its Argument placeholder where it takes one: `<required>` or `[optional]`. `Tab` completes an Argument that names a record, and `Enter` needs the record's whole name, in any case: a name that matches none is refused on the palette's status line and nothing runs. A name with spaces is quoted when another Argument follows it (`tags merge "Work trip" Travel`). An optional Argument left out acts on the selected row or is asked for in a form. `—` means a key with no Command: you press it, and it isn't in the palette.
 - **Shortcut key**: the key that does the same thing without the palette, on the screen the Command belongs to. `—` means no key.
 - **Description**: the text the palette shows beside the Command.
 - **Ledger**: whether the Command needs an Open Ledger.
