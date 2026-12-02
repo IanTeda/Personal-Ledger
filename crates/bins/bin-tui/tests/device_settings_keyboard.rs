@@ -9,11 +9,11 @@ use common::{press, read, run_command, screen, screen_at, shell, writing_config}
 use lib_core::configuration::KeyBindingConfig;
 
 #[test]
-fn toasts_off_by_command_is_saved_to_the_config_file() {
+fn toasts_toggle_by_command_is_saved_to_the_config_file() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let (mut shell, path) = writing_config(shell(), &dir, &[]);
 
-    run_command(&mut shell, "toasts off");
+    run_command(&mut shell, "toasts toggle");
 
     assert_eq!(read(&path), "[General]\ntoasts = false\n");
 }
@@ -52,20 +52,6 @@ fn the_colour_theme_popup_saves_on_enter_and_not_on_esc() {
 }
 
 #[test]
-fn set_appearance_and_set_on_start_save_to_the_config_file() {
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let (mut shell, path) = writing_config(shell(), &dir, &[]);
-
-    run_command(&mut shell, "set appearance light");
-    run_command(&mut shell, "set on-start none");
-
-    assert_eq!(
-        read(&path),
-        "[Display]\ncolour_appearance = light\n\n[General]\non_start = none\n"
-    );
-}
-
-#[test]
 fn a_device_setting_an_environment_variable_sets_is_shown_and_not_saved() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let (mut shell, path) = writing_config(
@@ -81,7 +67,6 @@ fn a_device_setting_an_environment_variable_sets_is_shown_and_not_saved() {
     );
 
     press(&mut shell, "Enter");
-    run_command(&mut shell, "set on-start none");
 
     assert_eq!(read(&path), "", "nothing is written under the variable");
     assert!(
@@ -143,22 +128,6 @@ fn the_start_view_choice_keeps_the_chosen_noun_in_view() {
 }
 
 #[test]
-fn set_start_view_saves_a_noun_and_refuses_one_the_tui_does_not_have() {
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let (mut shell, path) = writing_config(shell(), &dir, &[]);
-
-    run_command(&mut shell, "set start-view bills");
-    assert_eq!(
-        read(&path),
-        "",
-        "nothing is written for a noun the TUI lacks"
-    );
-
-    run_command(&mut shell, "set start-view Units");
-    assert_eq!(read(&path), "[General]\nstart_view = units\n");
-}
-
-#[test]
 fn a_start_view_an_environment_variable_sets_is_shown_and_not_saved() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let (mut shell, path) = writing_config(
@@ -172,7 +141,7 @@ fn a_start_view_an_environment_variable_sets_is_shown_and_not_saved() {
         "the row names what outranks it"
     );
 
-    run_command(&mut shell, "set start-view units");
+    press(&mut shell, "j Enter");
 
     assert_eq!(read(&path), "", "nothing is written under the variable");
     assert!(
@@ -223,7 +192,7 @@ fn toasts_test_by_command_raises_four_and_with_toasts_off_only_the_error_stacks(
     assert!(frame.contains("Test: a Warning Toast"), "{frame}");
 
     let mut shell = common::shell();
-    run_command(&mut shell, "toasts off");
+    run_command(&mut shell, "toasts toggle");
     run_command(&mut shell, "toasts test");
     pass(&mut shell, 3);
     let frame = screen(&mut shell);
@@ -250,17 +219,6 @@ fn the_locale_row_saves_its_choice_and_system_removes_the_key() {
     );
 
     press(&mut shell, "Enter Left Left Enter");
-    assert!(!read(&path).contains("locale"), "{}", read(&path));
-}
-
-#[test]
-fn set_locale_system_in_any_case_removes_the_key() {
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let (mut shell, path) = writing_config(shell(), &dir, &[]);
-    run_command(&mut shell, "set locale en-GB");
-    assert_eq!(read(&path), "[General]\nlocale = en-GB\n");
-
-    run_command(&mut shell, "set locale System");
     assert!(!read(&path).contains("locale"), "{}", read(&path));
 }
 
@@ -393,7 +351,8 @@ fn the_picker_closes_on_the_user_s_own_back_key() {
     bin_tui::locale::init_for_tests();
     let shell = bin_tui::build_shell(keybindings, bin_tui::colours::Colours::default(), None);
     let (mut shell, _path, _config, _data) = data_folder_shell(shell, &[]);
-    run_command(&mut shell, "data");
+    run_command(&mut shell, "settings general");
+    press(&mut shell, "j j j j Enter");
     let frame = screen(&mut shell);
     assert!(frame.contains("Choose data folder"), "{frame}");
     assert!(
@@ -475,49 +434,15 @@ fn an_override_names_itself_and_the_picker_still_writes_the_file() {
 }
 
 #[test]
-fn data_opens_the_picker_over_the_dashboard_with_or_without_a_ledger_and_returns_to_it() {
-    for ledger_open in [true, false] {
-        let base = if ledger_open {
-            shell()
-        } else {
-            common::cold_shell(None)
-        };
-        let (mut shell, path, _config, _data) = data_folder_shell(base, &[]);
-        let before = read(&path);
-        let dashboard = screen(&mut shell);
-
-        run_command(&mut shell, "data");
-        let frame = screen(&mut shell);
-        assert!(frame.contains("Choose data folder"), "{frame}");
-        assert!(frame.contains("NORMAL"), "{frame}");
-
-        press(&mut shell, "Esc");
-        assert_eq!(screen(&mut shell), dashboard, "ledger open: {ledger_open}");
-        assert_eq!(read(&path), before);
-    }
-}
-
-#[test]
 fn picking_the_current_folder_writes_nothing() {
     let (mut shell, path, _config, _data) = data_folder_shell(shell(), &[]);
     let before = read(&path);
 
-    run_command(&mut shell, "data");
-    press(&mut shell, "u");
+    run_command(&mut shell, "settings general");
+    press(&mut shell, "j j j j Enter u");
 
     let frame = screen(&mut shell);
     assert!(!frame.contains("Choose data folder"), "{frame}");
     assert!(!frame.contains("Data folder is now"), "{frame}");
     assert_eq!(read(&path), before);
-}
-
-#[test]
-fn data_takes_no_path_and_set_data_refuses_one() {
-    let (mut shell, path, _config, _data) = data_folder_shell(shell(), &[]);
-    let before = read(&path);
-
-    run_command(&mut shell, "set data /tmp");
-
-    assert_eq!(read(&path), before);
-    assert!(!screen(&mut shell).contains("Choose data folder"));
 }

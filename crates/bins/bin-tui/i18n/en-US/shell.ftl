@@ -113,3 +113,17 @@ tui-toast-write-failed-on-close = Last change to { $name } wasn't saved
 tui-toast-copied = Copied to the clipboard
 tui-toast-not-copied = Couldn't copy to the clipboard
 tui-toast-link-not-opened = Couldn't open { $url } in the browser
+
+## The command palette (`:`), drawn from `lib-shell`'s palette Presenter. The prompt row's match
+## count, for example `3 of 128`.
+
+tui-palette-match-count = { $matches } of { $total }
+
+## The palette's status line keys. Each label sits beside its key, which the caller styles bold, so
+## the key itself is never part of the Message.
+
+tui-palette-hint-select = select
+tui-palette-hint-complete = complete
+tui-palette-hint-run = run
+tui-palette-hint-history = history
+tui-palette-hint-close = close

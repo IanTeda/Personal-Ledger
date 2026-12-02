@@ -17,10 +17,18 @@ use lib_core::configuration::KeyBindingConfig;
 use lib_database::{Domain, Stores, WriteFailure, Writer};
 use lib_locale::format::upper;
 use lib_shell::WindowSize;
+use lib_shell::palette::{PaletteCommand, palette_keymap};
 use lib_shell::window_size::{MIN_COLUMNS, MIN_ROWS};
+use lib_shell::{
+    DialogCommand, NotYetBuiltEvent, NotYetBuiltPresenter, Noun, PaletteEffect, PaletteEntry,
+    PaletteOutcome, PaletteRun, ShellCommand, Unavailable,
+};
 use lib_toast::{Display, Notice, ToastKind, Toasts};
 use lib_tracing::{LOG_CAPACITY, LogBuffer};
 use lib_units::presenter::PRICE_CHECK;
+use lib_viper::dialog::{DialogInput, DialogRouter};
+use lib_viper::keymap::Keymap;
+use lib_viper::presenter::Presenter as _;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout},
@@ -34,6 +42,7 @@ use crate::link::{Outside, System};
 use crate::{
     colours::Colours,
     event::{Event, EventHandler},
+    palette::TuiCommand,
     payee::AliasSource,
     popup::{
         Dim,
@@ -43,7 +52,6 @@ use crate::{
         category::{
             CategoryPopup, edit_popup::EditPopup, move_popup::MovePopup, new_popup::NewPopup,
         },
-        command::{CommandId, CommandPopup, record_history},
         folder_picker::{self, FolderPickerPopup},
         payee::{
             PayeePopup, delete::DeleteCommit, delete::DeletePayeePopup, edit::EditPayeePopup,
@@ -85,10 +93,9 @@ use crate::{
 const TICK_RATE: Duration = Duration::from_millis(250);
 
 /// The command names the Ledger file messages point to. Command syntax the user types, so passed
-/// into the Messages rather than translated (`popup::command::commands::ledger`).
+/// into the Messages rather than translated.
 pub(crate) const OPEN_COMMAND: &str = ":open";
 pub(crate) const NEW_COMMAND: &str = ":new";
-const SET_COMMAND: &str = ":set";
 
 /// What separates one hint item from the next in the footer bar.
 const HINT_SEPARATOR: &str = " \u{b7} ";
@@ -107,24 +114,24 @@ pub struct Shell {
     /// Kept so a view swap (e.g. [`Action::OpenUnits`]) can hand the freshly-hosted view its
     /// own clone, the same way `new()` hands one to the initial Dashboard view.
     action_tx: mpsc::UnboundedSender<Action>,
-    /// The command popup overlay (`docs/ux/tui-mockups/01-shell/README.md` §3a) — `Some` while open. Owned
-    /// here rather than by the active `View`: it floats over whatever view is on screen and
-    /// intercepts keys before the view sees them, per `view/mod.rs`'s "shell's own command
-    /// window" note.
-    command_popup: Option<CommandPopup>,
-    /// Every previously-*run* command's canonical `:name` (most-recent at the front), fed to
-    /// the command popup's own `Ctrl+r` recall (`CommandPopup::recall_history`) — kept here,
-    /// not on `CommandPopup` itself, since `CommandPopup::new()` resets its own state on every
-    /// open and history must survive the popup being closed and reopened. Session-only (lost
-    /// on quit), capped and deduplicated by `popup::command::record_history`.
-    command_history: Vec<String>,
+    /// The command palette (`docs/ux/tui-mockups/08-command-palette/README.md`), on `lib-shell`'s
+    /// Presenter (ADR-0065): open while it holds a session. It floats over whatever View is on
+    /// screen and takes every key before the View sees them. Its history outlives each opening.
+    palette: crate::palette::Presenter,
+    /// The palette's own keys and the Dialog keymap it reads the rest through, under
+    /// `[keybindings]`.
+    palette_keymap: Keymap<PaletteCommand>,
+    dialog_keymap: Keymap<DialogCommand>,
+    /// `lib-shell`'s "not yet built" Dialog, over the View, while a palette Command the TUI hasn't
+    /// built and that belongs to no screen shows where it will be.
+    not_yet_built: Option<NotYetBuiltPresenter>,
     /// The Category-domain popup (`crate::popup::category`) — `Some` while one is open. Owned
-    /// here, mirroring `command_popup`, even though the tree it acts on lives inside
+    /// here, even though the tree it acts on lives inside
     /// `CategoriesView`, not here; see `popup::category::move_popup`'s module doc for how it
-    /// still reaches it. Mutually exclusive with `command_popup`.
+    /// still reaches it. Mutually exclusive with the palette.
     category_popup: Option<CategoryPopup>,
     /// The Settings-domain popup (`crate::popup::settings`) — `Some` while one is open. Owned
-    /// here, mirroring `category_popup`. Mutually exclusive with `command_popup`/
+    /// here, mirroring `category_popup`. Mutually exclusive with the palette/
     /// `category_popup`.
     settings_popup: Option<SettingsPopup>,
     /// The Settings page selected on the index, or open, shared with every `SettingsView` this
@@ -171,8 +178,7 @@ pub struct Shell {
     /// the already-active view leaves it untouched (`Shell::open`).
     view_stack: Vec<Box<dyn View>>,
     /// The status-line message, drawn in the hint bar's place: `:{noun} — not yet built` when a
-    /// `g`-jump chord lands on a placeholder noun (issue #96), matching the command popup's own
-    /// message, or why a Ledger command did nothing (#871). Cleared at the top of every
+    /// `g`-jump chord lands on a placeholder noun (issue #96), or why a Ledger command did nothing (#871). Cleared at the top of every
     /// subsequent keypress, mirroring `bin-desktop`'s own `status_message` -- "any keypress
     /// clears it, not just a timer".
     status_message: Option<String>,
@@ -260,8 +266,10 @@ impl Shell {
             should_quit: false,
             action_rx,
             action_tx,
-            command_popup: None,
-            command_history: Vec::new(),
+            palette: crate::palette::Presenter::default(),
+            palette_keymap: palette_keymap(&keybindings),
+            dialog_keymap: lib_shell::dialog_keymap(&keybindings),
+            not_yet_built: None,
             category_popup: None,
             settings_popup: None,
             settings_page: Rc::default(),
@@ -482,7 +490,6 @@ impl Shell {
     /// `:open [path]`: opens the Ledger file at `path`, or the configured `file` with none. A path
     /// with no file there raises the Error Toast without creating one.
     fn open_ledger(&mut self, path: Option<PathBuf>) {
-        self.command_popup = None;
         let Some(path) = path.or_else(|| self.ledger_file.clone()) else {
             self.status_message = Some(crate::msg::tui_status_no_ledger_file(OPEN_COMMAND));
             return;
@@ -510,7 +517,6 @@ impl Shell {
     /// path that already exists is refused on the status line, and nothing is written to it; a
     /// create that fails raises its Error Toast.
     fn new_ledger(&mut self, path: Option<PathBuf>) {
-        self.command_popup = None;
         let Some(path) = path else {
             self.status_message = Some(crate::msg::tui_status_new_needs_path(NEW_COMMAND));
             return;
@@ -686,7 +692,8 @@ impl Shell {
 
     /// Whether any popup is open: the view behind is inert and Toast timers pause.
     fn popup_open(&self) -> bool {
-        self.command_popup.is_some()
+        self.palette.is_open()
+            || self.not_yet_built.is_some()
             || self.view.dialog_open()
             || self.view.popup_open()
             || self.category_popup.is_some()
@@ -756,14 +763,14 @@ impl Shell {
     }
 
     /// Translates a raw terminal event into an [`Action`]. Precedence: `Ctrl+C` always quits,
-    /// even mid-chord; then, while the command popup, a unit form, the Category popup, or a
+    /// even mid-chord; then, while the palette, a unit form, the Category popup, or a
     /// settings popup is open, it takes every other key over the active view (per §3a, the view
     /// behind it is inert while it's up); then a pending `g` leader consumes the very next key
     /// as its chord
     /// completion (or aborts
     /// silently if it doesn't complete one); otherwise the configured `open_command_popup`
-    /// binding (`self.keybindings`, `:` by default per `docs/navigation-design.md`) opens the command
-    /// popup, the configured `help`
+    /// binding (`self.keybindings`, `:` by default per `docs/navigation-design.md`) opens the
+    /// palette, the configured `help`
     /// binding (`?` by default) opens the placeholder Help view, the configured `back` binding
     /// (`Esc` by default) pops the view-navigation stack ([`Action::PopView`]), `Q` (shift)
     /// quits, `q` (lowercase) also quits via its own [`Action::GracefulQuit`], a lone `g` arms
@@ -784,22 +791,14 @@ impl Shell {
                 if is_hard_quit(key) {
                     return Some(Action::Quit);
                 }
-                if self.command_popup.is_some() {
-                    // Records the highlighted command's canonical name into history on every
-                    // `Enter` that actually has a row selected — regardless of whether it goes
-                    // on to dispatch a real action or hit the "not yet built" fallback
-                    // (`map_command_popup_key`'s own `Enter` arm decides that separately).
-                    // Nothing recorded on an `Esc`-abort or an empty result set, since neither
-                    // reaches here with a selected name.
-                    if key.code == KeyCode::Enter
-                        && let Some(name) = self
-                            .command_popup
-                            .as_ref()
-                            .and_then(CommandPopup::selected_command_name)
-                    {
-                        record_history(&mut self.command_history, name);
-                    }
-                    return self.map_command_popup_key(key);
+                if self.palette.is_open() {
+                    return self.palette_key(key);
+                }
+                if let Some(dialog) = self.not_yet_built.as_mut() {
+                    return not_yet_built_key(dialog, key, &self.dialog_keymap).then(|| {
+                        self.not_yet_built = None;
+                        Action::NoOp
+                    });
                 }
                 if self.view.dialog_open() || self.view.popup_open() {
                     return self.view.handle_key(key);
@@ -894,257 +893,71 @@ impl Shell {
         Some(GlobalKey::Action(action))
     }
 
-    /// Routes a key while the command popup is open. `Esc` closes it (the configured
-    /// `open_command_popup` binding does *not* toggle it shut again — with the default bare
-    /// `:`, that key must reach the input buffer as ordinary typed text, e.g. to filter on a
-    /// literal `:` inside a command's own syntax; matching `bin-desktop`'s own palette, which
-    /// never treated re-pressing its open key as a close); typing, `Backspace` and `↑`/`↓`
-    /// drive the input buffer and selection; `Tab` completes the input to the highlighted
-    /// row's own name up to its first placeholder (`CommandPopup::tab`); `Ctrl+r` walks
-    /// backward through `Shell`'s own `command_history` (`Action::CommandPopupHistoryRecall`,
-    /// applied via `CommandPopup::recall_history`). `Enter` runs the highlighted command if
-    /// it's one of the 6 with real content behind them (`unit`, `unit new/edit/delete`,
-    /// `dashboard`, `settings`); on any other command it shows
-    /// [`Action::CommandPopupSetNotYetBuilt`] instead — the popup stays open either way.
-    /// `map_event` records the highlighted command's name into history on every `Enter`
-    /// press that has one selected, before this method decides which of those two paths it
-    /// takes.
-    fn map_command_popup_key(&self, key: KeyEvent) -> Option<Action> {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        match key.code {
-            KeyCode::Esc => Some(Action::CloseCommandPopup),
-            KeyCode::Up => Some(Action::CommandPopupMoveUp),
-            KeyCode::Down => Some(Action::CommandPopupMoveDown),
-            KeyCode::Backspace => Some(Action::CommandPopupBackspace),
-            KeyCode::Tab => Some(Action::CommandPopupTab),
-            KeyCode::Char('r') if ctrl => Some(Action::CommandPopupHistoryRecall),
-            KeyCode::Enter => {
-                let (id, name) = self.command_popup.as_ref()?.selected()?;
-                self.command_action(id, name)
-            }
-            KeyCode::Char(c) if !ctrl => Some(Action::CommandPopupInput(c)),
-            _ => None,
+    /// Offers `key` to the open palette: its chord through the palette's and the Dialog keymap,
+    /// else typed into its input. A Command chosen runs ([`Shell::palette_action`]).
+    fn palette_key(&mut self, key: KeyEvent) -> Option<Action> {
+        let outcome = crate::units::view::units::chord(key)
+            .map(|chord| {
+                self.palette
+                    .key(&chord, &self.palette_keymap, &self.dialog_keymap)
+            })
+            .filter(|outcome| !matches!(outcome, PaletteOutcome::Ignored))
+            .or_else(|| {
+                crate::units::view::dialog::edited(key).map(|edit| self.palette.edit(edit))
+            })?;
+        match outcome {
+            PaletteOutcome::Run(run) => self.palette_action(run),
+            PaletteOutcome::Changed | PaletteOutcome::Closed => Some(Action::NoOp),
+            PaletteOutcome::Ignored => None,
         }
     }
 
-    /// What `Enter` does on the command with stable id `id`. Dispatch is on the id only, never on
-    /// the command's display text, so the usage line, description and placeholders can be
-    /// localised without changing routing. `name` is used only for the "not yet built" message.
+    /// The palette's entries as the Shell is now: the Ledger open or not, under its key bindings.
+    fn palette_entries(&self) -> Vec<PaletteEntry<crate::palette::Effect>> {
+        crate::palette::entries(&self.keybindings, self.ledger.is_some())
+    }
+
+    /// What running the palette's chosen Command does. One the TUI hasn't built sends nothing and
+    /// shows where it will be: its screen's View, or the "not yet built" Dialog over this one.
     ///
-    /// A command with real content behind it opens it; one that needs a selection the active view
-    /// cannot give, and every command not built yet, shows the "not yet built" message instead.
-    fn command_action(&self, id: CommandId, name: &'static str) -> Option<Action> {
-        if self.ledger.is_none() && !runs_without_ledger(id) {
-            return Some(Action::NoLedgerOpen);
+    /// The interim mapping onto the Shell's own handlers (ADR-0065's third slice): the Commands
+    /// run through their keymap events once the TUI's dispatch moves onto them.
+    fn palette_action(&mut self, run: PaletteRun<crate::palette::Effect>) -> Option<Action> {
+        if crate::palette::unavailable(&run.effect, self.ledger.is_some())
+            == Some(Unavailable::NotYetBuilt)
+        {
+            let screen = crate::palette::placeholder(&run.effect).and_then(placeholder_view);
+            if screen.is_none() {
+                self.not_yet_built = Some(NotYetBuiltPresenter::open(run.name));
+            }
+            return screen.or(Some(Action::NoOp));
         }
         let path = || {
-            self.command_popup
-                .as_ref()
-                .and_then(CommandPopup::argument)
-                .map(|argument| expand_tilde(argument, dirs::home_dir().as_deref()))
+            (!run.argument.is_empty())
+                .then(|| expand_tilde(&run.argument, dirs::home_dir().as_deref()))
         };
-        match id {
-            CommandId::Unit => Some(Action::OpenUnits),
-            CommandId::UnitNew => Some(Action::OpenNewUnitPopup),
-            CommandId::UnitEdit => Some(Action::OpenEditUnitPopup),
-            CommandId::UnitDelete => Some(Action::OpenDeleteUnitPopup),
-            CommandId::UnitsFetchAll => Some(Action::FetchAllUnits),
-            CommandId::Dashboard => Some(Action::OpenDashboard),
-            CommandId::LedgerOpen => Some(Action::OpenLedger(path())),
-            CommandId::LedgerNew => Some(Action::NewLedger(path())),
-            CommandId::Help => Some(Action::OpenHelp),
-            CommandId::LedgerClose => Some(Action::CloseLedger),
-            CommandId::Quit => Some(Action::GracefulQuit),
-            CommandId::Dismiss => Some(Action::DismissNewestToast),
-            CommandId::DismissAll => Some(Action::DismissAllToasts),
-            CommandId::ToastsOn => Some(Action::SetToasts(true)),
-            CommandId::ToastsOff => Some(Action::SetToasts(false)),
-            CommandId::ToastsTest => Some(Action::TestToasts),
-            CommandId::ToastHistory | CommandId::ToastHistoryAlias => {
-                Some(Action::OpenToastHistory)
-            }
-            CommandId::Data => Some(Action::OpenFolderPicker),
-            CommandId::Settings => Some(
-                match self
-                    .command_popup
-                    .as_ref()
-                    .and_then(CommandPopup::argument)
-                    .and_then(SettingsPage::from_command_name)
-                {
-                    Some(page) if page.needs_ledger() && self.ledger.is_none() => {
-                        Action::NoLedgerOpen
-                    }
-                    Some(page) => Action::OpenSettingsPage(page),
-                    None => Action::OpenSettings,
-                },
-            ),
-            CommandId::Set => Some(set_command(
-                self.command_popup.as_ref().and_then(CommandPopup::argument),
-            )),
-            CommandId::SyncNow => Some(Action::RunSettingsCommand(PageCommand::Sync(
-                SyncCommand::Now,
-            ))),
-            CommandId::SyncEdit => Some(Action::RunSettingsCommand(PageCommand::Sync(
-                SyncCommand::Edit,
-            ))),
-            CommandId::BackupNow => Some(Action::RunSettingsCommand(PageCommand::Backup(
-                BackupCommand::Now,
-            ))),
-            CommandId::BackupExport => Some(Action::RunSettingsCommand(PageCommand::Backup(
-                BackupCommand::Export,
-            ))),
-            CommandId::BackupGit => Some(Action::RunSettingsCommand(PageCommand::Backup(
-                BackupCommand::Git,
-            ))),
-            CommandId::Category => Some(Action::OpenCategories),
-            // The command popup has no real typed-argument resolution (`popup::command::
-            // commands::categories`'s own module doc), so `<cat>`/`<parent>`/`<name>` all
-            // mean "the Categories tree's current selection" here — the same target its
-            // own `n`/`e`/`m`/`a` keys act on. Falls back to the ordinary "not yet built"
-            // message when there isn't one (Categories isn't the active view), rather than
-            // silently doing nothing.
-            CommandId::CategoryNew => self
-                .view
-                .category_selection()
-                .map(Action::OpenCategoryNewPopup)
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::CategoryEdit => self
-                .view
-                .category_selection()
-                .map(Action::OpenCategoryEditPopup)
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::CategoryMove => self
-                .view
-                .category_selection()
-                .map(Action::OpenCategoryMovePopup)
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::CategoryArchive => self
-                .view
-                .category_selection()
-                .and_then(|id| {
-                    let node = self.view.category_store()?.find(id)?;
-                    Some(Action::UpdateCategory {
-                        id,
-                        name: node.name.clone(),
-                        note: node.note.clone(),
-                        active: false,
-                    })
-                })
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::Account => Some(Action::OpenAccounts),
-            // Mirrors the Categories arm above — the command popup has no real
-            // typed-argument resolution (`popup::command::commands::accounts`'s own module
-            // doc), so `<acct>`/`<name>`/`<type>`/`<unit>` all mean "the Accounts list's
-            // current selection" here, the same target its own `e`/`d`/`a` keys act on.
-            // `account new` doesn't need a selection (it opens blank either way), but still
-            // only opens when the Accounts view is actually active — `account_store`
-            // serves as that guard since there's no selection prerequisite to check
-            // instead.
-            CommandId::AccountNew => {
-                if self.view.account_store().is_some() {
-                    Some(Action::OpenAccountNewPopup)
-                } else {
-                    Some(Action::CommandPopupSetNotYetBuilt(name))
+        match run.effect {
+            PaletteEffect::Shell(command) => match command {
+                ShellCommand::Open => Some(Action::OpenLedger(path())),
+                ShellCommand::New => Some(Action::NewLedger(path())),
+                ShellCommand::Close => Some(Action::CloseLedger),
+                ShellCommand::Exit => Some(Action::GracefulQuit),
+                ShellCommand::Help => Some(Action::OpenHelp),
+                ShellCommand::ToastHistory => Some(Action::OpenToastHistory),
+                ShellCommand::ToastsToggle => {
+                    Some(Action::SetToasts(!self.toasts.display().toasts_on))
                 }
-            }
-            CommandId::AccountEdit => self
-                .view
-                .account_selection()
-                .map(Action::OpenAccountEditPopup)
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::AccountDelete => self
-                .view
-                .account_selection()
-                .map(Action::OpenAccountDeletePopup)
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::AccountOff => self
-                .view
-                .account_selection()
-                .map(|id| Action::SetAccountActive { id, active: false })
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::AccountOn => self
-                .view
-                .account_selection()
-                .map(|id| Action::SetAccountActive { id, active: true })
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            // "account check <acct> <amount> [date]" falls through to the catch-all below —
-            // Balance Check/reconcile is out of this map's destination entirely (README
-            // §*Not yet designed*), so it's never special-cased, same as Categories' own
-            // "rename"/"merge"/"tree".
-            CommandId::Tag => Some(Action::OpenTags),
-            // Mirrors the Accounts arm above — `tag new` has no selection prerequisite,
-            // only the guard that Tags is actually the active view.
-            CommandId::TagNew => {
-                if self.view.tag_store().is_some() {
-                    Some(Action::OpenTagNewPopup)
-                } else {
-                    Some(Action::CommandPopupSetNotYetBuilt(name))
+                ShellCommand::ToastsTest => Some(Action::TestToasts),
+                ShellCommand::Jump(noun) => built_view(noun),
+                _ => None,
+            },
+            PaletteEffect::Client { effect, .. } => match effect {
+                TuiCommand::OpenSettingsPage(page) => {
+                    Some(Action::OpenSettingsPage(SettingsPage::from(page)))
                 }
-            }
-            CommandId::TagEdit => self
-                .view
-                .tag_selection()
-                .map(Action::OpenTagEditPopup)
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::TagOff => self
-                .view
-                .tag_selection()
-                .map(|id| Action::SetTagActive { id, active: false })
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::TagOn => self
-                .view
-                .tag_selection()
-                .map(|id| Action::SetTagActive { id, active: true })
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            // "tag delete <tag>" only arms the same lightweight confirm the bare `d` key
-            // does (`popup::command::commands::tags`'s own module doc) — it never deletes
-            // on its own, so this carries no id, just the same guard every other Tags
-            // entry above uses.
-            CommandId::TagDelete => self
-                .view
-                .tag_selection()
-                .map(|_| Action::ArmTagDelete)
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::Payee => Some(Action::OpenPayees),
-            // Mirrors the Accounts/Tags arms above — `payee new` has no selection
-            // prerequisite, only the guard that Payees is actually the active view.
-            CommandId::PayeeNew => {
-                if self.view.payee_store().is_some() {
-                    Some(Action::OpenPayeeNewPopup)
-                } else {
-                    Some(Action::CommandPopupSetNotYetBuilt(name))
-                }
-            }
-            CommandId::PayeeEdit => self
-                .view
-                .payee_selection()
-                .map(Action::OpenPayeeEditPopup)
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::PayeeMatch => self
-                .view
-                .payee_selection()
-                .map(Action::OpenPayeeMatchesPopup)
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::PayeeOff => self
-                .view
-                .payee_selection()
-                .map(|id| Action::SetPayeeActive { id, active: false })
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::PayeeOn => self
-                .view
-                .payee_selection()
-                .map(|id| Action::SetPayeeActive { id, active: true })
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            CommandId::PayeeDelete => self
-                .view
-                .payee_selection()
-                .map(Action::OpenPayeeDeletePopup)
-                .or(Some(Action::CommandPopupSetNotYetBuilt(name))),
-            // "payee rename <payee> <new>"/"payee match add <payee> <text>"/"payee
-            // default <payee> <category>" fall through to the catch-all below — each
-            // needs a typed argument (a new name, alias text, or category) the command
-            // popup can't resolve yet, matching Categories' own "rename"/"merge"/"tree".
-            _ => Some(Action::CommandPopupSetNotYetBuilt(name)),
+                TuiCommand::Module { page, command } => module_action(page, command),
+                TuiCommand::Colour(_) => None,
+            },
         }
     }
 
@@ -1161,11 +974,10 @@ impl Shell {
     }
 
     /// Whether `key` matches the configured `open_command_popup` binding (bare `:` by
-    /// default, per `docs/navigation-design.md`) -- opens the command popup. Only consulted while it
-    /// isn't already open; while it is, [`Shell::map_command_popup_key`] routes every key to
-    /// the popup's own input handling instead, deliberately *not* re-checking this binding (a
-    /// bare, printable default key must still be typeable as ordinary input once the popup has
-    /// focus).
+    /// default, per `docs/navigation-design.md`) -- opens the palette. Only consulted while it
+    /// isn't already open; while it is, `palette_key` hands every key to the palette instead,
+    /// deliberately *not* re-checking this binding (a bare, printable default key must still be
+    /// typeable as ordinary input once the palette has focus).
     fn is_open_command_popup(&self, key: KeyEvent) -> bool {
         self.matches_binding(key, "open_command_popup", ":")
     }
@@ -1649,24 +1461,16 @@ impl Shell {
                 self.roll_back_failed_writes();
                 self.view.update(&action);
             }
-            Action::DismissNewestToast => {
-                self.command_popup = None;
-                self.toasts.dismiss_newest();
-            }
             Action::DismissAllToasts => {
-                self.command_popup = None;
                 self.toasts.dismiss_all();
             }
             Action::SetToasts(on) => {
-                self.command_popup = None;
                 self.set_toasts(on);
             }
             Action::TestToasts => {
-                self.command_popup = None;
                 self.toasts.raise_test(lib_toast::test_text, Local::now());
             }
             Action::OpenToastHistory => {
-                self.command_popup = None;
                 self.toast_history = Some(ToastHistoryPopup::new());
             }
             Action::CloseToastHistory => self.toast_history = None,
@@ -1678,37 +1482,10 @@ impl Shell {
                     popup.scroll(down, len);
                 }
             }
-            Action::OpenCommandPopup => self.command_popup = Some(CommandPopup::new()),
-            Action::CloseCommandPopup => self.command_popup = None,
-            Action::CommandPopupInput(c) => {
-                if let Some(popup) = &mut self.command_popup {
-                    popup.push_char(c);
-                }
-            }
-            Action::CommandPopupBackspace => {
-                if let Some(popup) = &mut self.command_popup {
-                    popup.backspace();
-                }
-            }
-            Action::CommandPopupMoveUp => {
-                if let Some(popup) = &mut self.command_popup {
-                    popup.move_up();
-                }
-            }
-            Action::CommandPopupMoveDown => {
-                if let Some(popup) = &mut self.command_popup {
-                    popup.move_down();
-                }
-            }
-            Action::CommandPopupTab => {
-                if let Some(popup) = &mut self.command_popup {
-                    popup.tab();
-                }
-            }
-            Action::CommandPopupSetNotYetBuilt(name) => {
-                if let Some(popup) = &mut self.command_popup {
-                    popup.set_not_yet_built(name);
-                }
+            Action::OpenCommandPopup => {
+                let entries = self.palette_entries();
+                self.palette.set_entries(entries);
+                self.palette.open();
             }
             Action::FlashNotYetBuilt(command) => self.flash_not_yet_built(command),
             Action::OpenLink(url) => {
@@ -1724,12 +1501,6 @@ impl Shell {
                     self.raise_toast(ToastKind::Error, crate::msg::tui_toast_not_copied());
                 }
             },
-            Action::CommandPopupHistoryRecall => {
-                let history = &self.command_history;
-                if let Some(popup) = &mut self.command_popup {
-                    popup.recall_history(history);
-                }
-            }
             Action::PopView => {
                 if !self.view.back()
                     && let Some(previous) = self.view_stack.pop()
@@ -1740,25 +1511,15 @@ impl Shell {
             Action::OpenNewUnitPopup
             | Action::OpenEditUnitPopup
             | Action::OpenDeleteUnitPopup
-            | Action::FetchAllUnits => {
+            | Action::FetchAllUnits
+            | Action::RunUnitsCommand(_) => {
                 if let Some(ledger) = &self.ledger {
                     self.open(UnitsView::new(&ledger.units));
                     self.view.update(&action);
                 }
             }
             Action::SetSetting(field, value) => self.set_setting(field, value),
-            Action::UnknownSetting(name) => {
-                self.command_popup = None;
-                let fields = SettingField::ALL.map(SettingField::command_name).join(", ");
-                self.status_message = Some(match name {
-                    Some(name) => {
-                        crate::msg::tui_settings_set_unknown_field(&name, SET_COMMAND, &fields)
-                    }
-                    None => crate::msg::tui_settings_set_needs_field(SET_COMMAND, &fields),
-                });
-            }
             Action::RunSettingsCommand(command) => {
-                self.command_popup = None;
                 if self.view.id() != ViewId::Settings {
                     self.apply(Action::OpenSettingsPage(command.page()));
                 }
@@ -1781,13 +1542,11 @@ impl Shell {
             Action::OpenColourThemePopup => {
                 self.settings_popup =
                     Some(SettingsPopup::Colour(ColourPopup::theme(&self.colours)));
-                self.command_popup = None;
             }
             Action::OpenColourAppearancePopup => {
                 self.settings_popup = Some(SettingsPopup::Colour(ColourPopup::appearance(
                     &self.colours,
                 )));
-                self.command_popup = None;
             }
             Action::ColourPopupDown | Action::ColourPopupUp => {
                 if let Some(SettingsPopup::Colour(popup)) = &mut self.settings_popup {
@@ -1813,7 +1572,6 @@ impl Shell {
             Action::NewLedger(path) => self.new_ledger(path),
             Action::CloseLedger => self.close_ledger(),
             Action::NoLedgerOpen => {
-                self.command_popup = None;
                 self.status_message = Some(crate::msg::tui_status_no_ledger_open(
                     OPEN_COMMAND,
                     NEW_COMMAND,
@@ -1850,7 +1608,6 @@ impl Shell {
                 if let Some(store) = self.view.category_store() {
                     self.category_popup = Some(CategoryPopup::Move(MovePopup::new(store, id)));
                 }
-                self.command_popup = None;
                 self.settings_popup = None;
             }
             Action::CloseCategoryPopup => self.category_popup = None,
@@ -1885,7 +1642,6 @@ impl Shell {
                 if let Some(store) = self.view.category_store() {
                     self.category_popup = Some(CategoryPopup::New(NewPopup::new(store, id)));
                 }
-                self.command_popup = None;
                 self.settings_popup = None;
             }
             Action::CategoryNewPopupInput(c) => {
@@ -1917,7 +1673,6 @@ impl Shell {
                 if let Some(store) = self.view.category_store() {
                     self.category_popup = Some(CategoryPopup::Edit(EditPopup::new(store, id)));
                 }
-                self.command_popup = None;
                 self.settings_popup = None;
             }
             Action::CategoryEditPopupInput(c) => {
@@ -1950,7 +1705,6 @@ impl Shell {
             }
             Action::OpenAccountNewPopup => {
                 self.account_popup = Some(AccountPopup::New(NewAccountPopup::new()));
-                self.command_popup = None;
                 self.category_popup = None;
                 self.settings_popup = None;
             }
@@ -1994,7 +1748,6 @@ impl Shell {
                 if let Some(store) = self.view.account_store() {
                     self.account_popup = Some(AccountPopup::Edit(EditAccountPopup::new(store, id)));
                 }
-                self.command_popup = None;
                 self.category_popup = None;
                 self.settings_popup = None;
             }
@@ -2032,7 +1785,6 @@ impl Shell {
                     self.account_popup =
                         Some(AccountPopup::Delete(DeleteAccountPopup::new(store, id)));
                 }
-                self.command_popup = None;
                 self.category_popup = None;
                 self.settings_popup = None;
             }
@@ -2063,7 +1815,6 @@ impl Shell {
             Action::OpenTags => self.open(TagsView::new()),
             Action::OpenTagNewPopup => {
                 self.tag_popup = Some(TagPopup::New(NewTagPopup::new()));
-                self.command_popup = None;
                 self.category_popup = None;
                 self.settings_popup = None;
                 self.account_popup = None;
@@ -2096,7 +1847,6 @@ impl Shell {
                 if let Some(store) = self.view.tag_store() {
                     self.tag_popup = Some(TagPopup::Edit(EditTagPopup::new(store, id)));
                 }
-                self.command_popup = None;
                 self.category_popup = None;
                 self.settings_popup = None;
                 self.account_popup = None;
@@ -2126,7 +1876,6 @@ impl Shell {
             Action::ArmTagDelete => self.view.update(&action),
             Action::OpenPayeeNewPopup => {
                 self.payee_popup = Some(PayeePopup::New(NewPayeePopup::new()));
-                self.command_popup = None;
                 self.category_popup = None;
                 self.settings_popup = None;
                 self.account_popup = None;
@@ -2162,7 +1911,6 @@ impl Shell {
                 if let Some(store) = self.view.payee_store() {
                     self.payee_popup = Some(PayeePopup::Edit(EditPayeePopup::new(store, id)));
                 }
-                self.command_popup = None;
                 self.category_popup = None;
                 self.settings_popup = None;
                 self.account_popup = None;
@@ -2191,7 +1939,6 @@ impl Shell {
             }
             Action::OpenPayeeMatchesPopup(id) => {
                 self.payee_popup = Some(PayeePopup::Matches(PayeeMatchesPopup::new(id)));
-                self.command_popup = None;
                 self.category_popup = None;
                 self.settings_popup = None;
                 self.account_popup = None;
@@ -2265,7 +2012,6 @@ impl Shell {
                 if let Some(store) = self.view.payee_store() {
                     self.payee_popup = Some(PayeePopup::Delete(DeletePayeePopup::new(store, id)));
                 }
-                self.command_popup = None;
                 self.category_popup = None;
                 self.settings_popup = None;
                 self.account_popup = None;
@@ -2312,7 +2058,6 @@ impl Shell {
         let mut view: Box<dyn View> = Box::new(view);
 
         if view.id() == self.view.id() {
-            self.command_popup = None;
             self.category_popup = None;
             self.settings_popup = None;
             return;
@@ -2328,7 +2073,6 @@ impl Shell {
             self.view_stack.push(previous);
         }
 
-        self.command_popup = None;
         self.category_popup = None;
         self.settings_popup = None;
         self.account_popup = None;
@@ -2345,7 +2089,6 @@ impl Shell {
     /// and one status line ([`Self::save_ledger_preference`]). Everything else, opening a field
     /// and saving the session's values, is the Settings View's, opened on the field's page first.
     fn set_setting(&mut self, field: SettingField, value: Option<String>) {
-        self.command_popup = None;
         let refusal = self.settings_values.borrow().configuration.refusal(field);
         if let Some(reason) = refusal {
             self.status_message = Some(reason);
@@ -2463,7 +2206,6 @@ impl Shell {
     /// showing, in the current Data folder. Refused on the status line, opening nothing, when
     /// there is no configuration file to write the choice to.
     fn open_folder_picker(&mut self) {
-        self.command_popup = None;
         let (refusal, current) = {
             let values = self.settings_values.borrow();
             let refusal = values.configuration.refusal(SettingField::LedgerFolder);
@@ -2705,7 +2447,7 @@ impl Shell {
             ])
             .split(frame.area());
 
-        let command_popup_open = self.command_popup.is_some();
+        let command_popup_open = self.palette.is_open();
         let unit_dialog_open = self.view.dialog_open();
         let category_popup_open = self.category_popup.is_some();
         let editing = self.view.editing();
@@ -2805,7 +2547,7 @@ impl Shell {
                 crate::msg::tui_footer_close_form(back_key, &noun)
             ))
             .style(dim)
-        } else if base_unit_guard_popup_open || toast_history_open {
+        } else if base_unit_guard_popup_open || toast_history_open || self.not_yet_built.is_some() {
             Line::from(format!(
                 " {} ",
                 crate::msg::tui_footer_close_dialog(back_key)
@@ -2826,9 +2568,8 @@ impl Shell {
             ))
             .style(dim)
         } else if let Some(message) = &self.status_message {
-            // Plain (not dimmed) styling, matching the command popup's own "not yet built"
-            // message treatment (`CommandPopup::render_info_row`) -- it reads as a real
-            // message, not secondary chrome the way the popup-close hints above do.
+            // Plain (not dimmed) styling: it reads as a real message, not secondary chrome the way
+            // the popup-close hints above do.
             Line::from(format!(" {message} "))
         } else if let Some(toast) = self.toasts.echo() {
             // The status-line echo (ADR-0027): below a status-line message, above the hints.
@@ -2899,9 +2640,19 @@ impl Shell {
 
         // Popup overlays — dim the view behind them (never hide it) and float over the whole
         // frame, per §3a. Mutually exclusive: only one is ever `Some` at a time.
-        if let Some(popup) = &self.command_popup {
+        if command_popup_open {
             frame.render_widget(Dim, rows[1]);
-            popup.render(frame, frame.area(), c);
+            crate::palette::render(
+                frame,
+                frame.area(),
+                &mut self.palette,
+                &self.palette_keymap,
+                &self.dialog_keymap,
+                c,
+            );
+        } else if let Some(dialog) = &self.not_yet_built {
+            frame.render_widget(Dim, rows[1]);
+            crate::palette::render_not_yet_built(frame, frame.area(), &dialog.view_model());
         } else if unit_dialog_open {
             frame.render_widget(Dim, rows[1]);
             self.view.render_dialog(frame, frame.area(), c);
@@ -3044,26 +2795,6 @@ fn map_toast_history_key(key: KeyEvent) -> Option<Action> {
     }
 }
 
-/// Whether the command `id` runs with no Ledger open: opening or creating one, help, quit, and the
-/// Toasts, which are the Shell's own and not the Ledger's.
-/// `:set <field> [value]`: the field's [`Action::SetSetting`], with the rest of the line as its
-/// value, so a ledger name may have spaces; [`Action::UnknownSetting`] without a field it knows.
-fn set_command(argument: Option<&str>) -> Action {
-    let Some(argument) = argument else {
-        return Action::UnknownSetting(None);
-    };
-    let (name, value) = argument
-        .split_once(char::is_whitespace)
-        .map_or((argument, None), |(name, value)| (name, Some(value.trim())));
-    match SettingField::from_command_name(name) {
-        Some(field) => Action::SetSetting(
-            field,
-            value.filter(|value| !value.is_empty()).map(str::to_string),
-        ),
-        None => Action::UnknownSetting(Some(name.to_string())),
-    }
-}
-
 /// The built-in Colour Theme `id` names, ignoring case.
 fn colour_theme_id(id: &str) -> Option<&'static str> {
     lib_colour_theme::ColourTheme::built_in()
@@ -3072,25 +2803,91 @@ fn colour_theme_id(id: &str) -> Option<&'static str> {
         .find(|known| known.eq_ignore_ascii_case(id))
 }
 
-fn runs_without_ledger(id: CommandId) -> bool {
-    matches!(
-        id,
-        CommandId::LedgerOpen
-            | CommandId::LedgerNew
-            // Settings' this device pages work without one; `command_action` refuses the rest.
-            | CommandId::Settings
-            | CommandId::Help
-            | CommandId::Quit
-            | CommandId::Dismiss
-            | CommandId::DismissAll
-            | CommandId::ToastsOn
-            | CommandId::ToastsOff
-            | CommandId::ToastsTest
-            | CommandId::ToastHistory
-            | CommandId::ToastHistoryAlias
-            // The Data folder is Configuration, not the Ledger's.
-            | CommandId::Data
-    )
+/// The View a jump to `noun` opens, for the screens the TUI draws.
+fn built_view(noun: Noun) -> Option<Action> {
+    match noun {
+        Noun::Dashboard => Some(Action::OpenDashboard),
+        Noun::Settings => Some(Action::OpenSettings),
+        Noun::Accounts => Some(Action::OpenAccounts),
+        Noun::Categories => Some(Action::OpenCategories),
+        _ => None,
+    }
+}
+
+/// The View standing in for a screen the TUI hasn't built, for the ones it has a View for: a
+/// placeholder box, or the wireframe Tags and Payees Views. `None` for the rest, which show the
+/// "not yet built" Dialog instead.
+fn placeholder_view(noun: Noun) -> Option<Action> {
+    match noun {
+        Noun::Transactions => Some(Action::OpenTransactions),
+        Noun::Budgets => Some(Action::OpenBudgets),
+        Noun::Reports => Some(Action::OpenReports),
+        Noun::BalanceChecks => Some(Action::OpenBalanceChecks),
+        Noun::Tags => Some(Action::OpenTags),
+        Noun::Payees => Some(Action::OpenPayees),
+        _ => None,
+    }
+}
+
+/// What a module Command the TUI hosts runs: a Units Command on the Units View, as its key there
+/// does, and the Sync server and Backups keys on their pages (#898).
+fn module_action(page: crate::palette::ModulePage, command: &str) -> Option<Action> {
+    let lib_shell::ActiveView::Settings(page) = page else {
+        return None;
+    };
+    let page_command = match page {
+        lib_settings::SettingsPage::Units => {
+            let event = lib_units::keymap::units_page_keymap(&KeyBindingConfig::default())
+                .event_for(command)?;
+            return Some(match event {
+                // The palette's `units new` adds a Unit whatever is selected, as before.
+                lib_units::presenter::UnitsPageEvent::New => Action::OpenNewUnitPopup,
+                event => Action::RunUnitsCommand(event),
+            });
+        }
+        lib_settings::SettingsPage::SyncServer => PageCommand::Sync(match command {
+            lib_settings::keymap::SYNC_NOW => SyncCommand::Now,
+            lib_settings::keymap::EDIT_SYNC_SERVER => SyncCommand::Edit,
+            _ => return None,
+        }),
+        lib_settings::SettingsPage::Backups => PageCommand::Backup(match command {
+            lib_settings::keymap::BACKUP_NOW => BackupCommand::Now,
+            lib_settings::keymap::EXPORT_LEDGER => BackupCommand::Export,
+            lib_settings::keymap::EDIT_GIT => BackupCommand::Git,
+            _ => return None,
+        }),
+        _ => return None,
+    };
+    Some(Action::RunSettingsCommand(page_command))
+}
+
+/// Offers `key` to the "not yet built" Dialog, through the Dialog keymap; whether it closed.
+fn not_yet_built_key(
+    dialog: &mut NotYetBuiltPresenter,
+    key: KeyEvent,
+    keymap: &Keymap<DialogCommand>,
+) -> bool {
+    let event = match crate::units::view::units::chord(key).and_then(|chord| keymap.event(&chord)) {
+        Some(DialogCommand::Select) => NotYetBuiltEvent::Input(DialogInput::Select),
+        Some(DialogCommand::Back) => NotYetBuiltEvent::Cancel,
+        _ => return false,
+    };
+    let mut router = Closing(false);
+    dialog.handle(event, &mut router);
+    router.0
+}
+
+/// Notes whether the "not yet built" Dialog asked to close.
+struct Closing(bool);
+
+impl lib_toast::Notify for Closing {
+    fn notify(&mut self, _notice: Notice) {}
+}
+
+impl DialogRouter<()> for Closing {
+    fn close(&mut self, _outcome: Option<()>) {
+        self.0 = true;
+    }
 }
 
 /// Where a `g <letter>` jump chord lands, per `docs/ux/tui-mockups/01-shell/README.md`'s "Jumps"
@@ -3101,7 +2898,7 @@ fn jump(code: KeyCode) -> Option<Jump> {
         // `budget`/`balance_check`/`report`/`txn` (below) still have no real
         // view content (`view::budgets`/`balance_checks`/`reports`/
         // `transactions` are all bare placeholder boxes) -- flashing the same
-        // "not yet built" message the command popup shows for these, rather
+        // "not yet built" message as the status line, rather
         // than silently opening an empty box, closes issue #96.
         KeyCode::Char('b') => Some(Jump::NotYetBuilt("budget")),
         KeyCode::Char('c') => Some(Jump::Open(Action::OpenCategories)),
@@ -3404,89 +3201,83 @@ mod tests {
         Shell::with_keybindings(keybindings).with_open_ledger("test.pldb", stores)
     }
 
-    /// The action a command runs, with the "not yet built" message's text ignored, so two
-    /// routings compare equal whatever display text they were handed.
-    fn routed(action: Option<Action>) -> Option<Action> {
-        match action {
-            Some(Action::CommandPopupSetNotYetBuilt(_)) => {
-                Some(Action::CommandPopupSetNotYetBuilt(""))
-            }
-            other => other,
+    /// What `Enter` on `command`, typed into the palette, does.
+    fn ran(shell: &mut Shell, command: &str) -> Option<Action> {
+        shell.update(Action::OpenCommandPopup);
+        for c in command.chars() {
+            shell.handle_event(Event::Key(KeyEvent::new(
+                KeyCode::Char(c),
+                KeyModifiers::NONE,
+            )));
         }
+        shell.map_event(Event::Key(KeyEvent::new(
+            KeyCode::Enter,
+            KeyModifiers::NONE,
+        )))
     }
 
     #[test]
-    fn every_palette_command_dispatches_by_id() {
-        let shell = opened();
-        for domain in crate::popup::command::DOMAINS {
-            for command in domain.commands {
-                assert!(
-                    shell.command_action(command.id, command.name).is_some(),
-                    "{} ({:?}) has no routing",
-                    command.name,
-                    command.id
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn routing_does_not_depend_on_the_usage_text() {
-        let shell = opened();
-        for domain in crate::popup::command::DOMAINS {
-            for command in domain.commands {
-                assert_eq!(
-                    routed(shell.command_action(command.id, command.name)),
-                    routed(shell.command_action(command.id, "a localised usage line")),
-                    "{} ({:?}) routes on its display text",
-                    command.name,
-                    command.id
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn the_commands_with_content_behind_them_open_it() {
-        let shell = opened();
+    fn the_commands_the_tui_hosts_run_their_actions() {
         let cases = [
-            (CommandId::Unit, Action::OpenUnits),
-            (CommandId::UnitNew, Action::OpenNewUnitPopup),
-            (CommandId::UnitEdit, Action::OpenEditUnitPopup),
-            (CommandId::UnitDelete, Action::OpenDeleteUnitPopup),
-            (CommandId::UnitsFetchAll, Action::FetchAllUnits),
-            (CommandId::Dashboard, Action::OpenDashboard),
-            (CommandId::Settings, Action::OpenSettings),
-            (CommandId::Category, Action::OpenCategories),
-            (CommandId::Account, Action::OpenAccounts),
-            (CommandId::Tag, Action::OpenTags),
-            (CommandId::Payee, Action::OpenPayees),
+            ("units new", Action::OpenNewUnitPopup),
+            (
+                "units fetch-all",
+                Action::RunUnitsCommand(lib_units::presenter::UnitsPageEvent::FetchAll),
+            ),
+            ("dashboard", Action::OpenDashboard),
+            ("settings", Action::OpenSettings),
+            ("categories", Action::OpenCategories),
+            ("accounts", Action::OpenAccounts),
+            ("help", Action::OpenHelp),
+            ("toasts", Action::OpenToastHistory),
+            ("toasts test", Action::TestToasts),
+            ("toasts toggle", Action::SetToasts(false)),
+            ("close", Action::CloseLedger),
+            (
+                "settings history",
+                Action::OpenSettingsPage(SettingsPage::History),
+            ),
+            (
+                "backups create",
+                Action::RunSettingsCommand(PageCommand::Backup(BackupCommand::Now)),
+            ),
         ];
-        for (id, expected) in cases {
-            assert_eq!(
-                shell.command_action(id, "any text"),
-                Some(expected),
-                "{id:?}"
-            );
+        for (command, expected) in cases {
+            let mut shell = opened();
+            assert_eq!(ran(&mut shell, command), Some(expected), "{command}");
+            assert!(!shell.palette.is_open(), "{command} left the palette open");
         }
     }
 
     #[test]
-    fn a_command_that_needs_a_selection_says_not_yet_built_without_one() {
-        let shell = opened();
+    fn a_screen_not_yet_built_opens_its_view_and_any_other_command_the_dialog() {
+        let mut shell = opened();
+        assert_eq!(ran(&mut shell, "budgets"), Some(Action::OpenBudgets));
+
+        let mut shell = opened();
+        assert_eq!(ran(&mut shell, "logs clear"), Some(Action::NoOp));
         assert_eq!(
-            shell.command_action(CommandId::CategoryEdit, "category edit <cat>"),
-            Some(Action::CommandPopupSetNotYetBuilt("category edit <cat>"))
+            shell
+                .not_yet_built
+                .as_ref()
+                .map(|dialog| dialog.view_model().title),
+            Some("logs clear".to_string())
         );
+        shell.handle_event(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+        assert!(shell.not_yet_built.is_none());
+    }
+
+    #[test]
+    fn enter_on_a_command_needing_a_ledger_with_none_open_does_nothing() {
+        let mut shell = Shell::new();
+        assert_eq!(ran(&mut shell, "close"), None);
+        assert!(shell.palette.is_open());
     }
 
     #[test]
     fn exit_quits_with_or_without_a_ledger() {
-        for shell in [opened(), Shell::new()] {
-            assert_eq!(
-                shell.command_action(CommandId::Quit, "exit"),
-                Some(Action::GracefulQuit)
-            );
+        for mut shell in [opened(), Shell::new()] {
+            assert_eq!(ran(&mut shell, "exit"), Some(Action::GracefulQuit));
         }
     }
 
@@ -3782,7 +3573,7 @@ mod tests {
     fn toasts_off_echoes_on_the_footer_but_an_error_still_toasts() {
         crate::locale::init_for_tests();
         let mut shell = opened();
-        let action = shell.command_action(CommandId::ToastsOff, "toasts off");
+        let action = ran(&mut shell, "toasts toggle");
         assert_eq!(action, Some(Action::SetToasts(false)));
         show_toasts(&mut shell, false);
 
@@ -3841,16 +3632,9 @@ mod tests {
     }
 
     #[test]
-    fn the_toasts_command_and_its_alias_open_the_history() {
-        let shell = opened();
-        assert_eq!(
-            shell.command_action(CommandId::ToastHistory, "toasts"),
-            Some(Action::OpenToastHistory)
-        );
-        assert_eq!(
-            shell.command_action(CommandId::ToastHistoryAlias, "messages"),
-            Some(Action::OpenToastHistory)
-        );
+    fn the_toasts_command_opens_the_history() {
+        let mut shell = opened();
+        assert_eq!(ran(&mut shell, "toasts"), Some(Action::OpenToastHistory));
     }
 
     #[test]
@@ -3902,7 +3686,7 @@ mod tests {
             shell.update(Action::Tick);
         }
         assert_eq!(shell.toasts.visible().len(), 2, "timers ran under a popup");
-        shell.update(Action::CloseCommandPopup);
+        shell.palette.close();
         for _ in 0..16 {
             shell.update(Action::Tick);
         }
@@ -3941,29 +3725,6 @@ mod tests {
         assert_ne!(shell.map_event(ctrl_l()), Some(Action::DismissAllToasts));
         let ctrl_k = Event::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
         assert_eq!(shell.map_event(ctrl_k), Some(Action::DismissAllToasts));
-    }
-
-    #[test]
-    fn the_dismiss_commands_dismiss_and_close_the_popup() {
-        crate::locale::init_for_tests();
-        let mut shell = opened();
-        shell.raise_toast(ToastKind::Error, "older");
-        shell.raise_toast(ToastKind::Error, "newer");
-        assert_eq!(
-            shell.command_action(CommandId::Dismiss, "dismiss"),
-            Some(Action::DismissNewestToast)
-        );
-        shell.update(Action::OpenCommandPopup);
-        shell.update(Action::DismissNewestToast);
-        assert!(shell.command_popup.is_none());
-        let left: Vec<_> = shell.toasts.visible().iter().map(Toast::text).collect();
-        assert_eq!(left, vec!["older"]);
-        assert_eq!(
-            shell.command_action(CommandId::DismissAll, "dismiss all"),
-            Some(Action::DismissAllToasts)
-        );
-        shell.update(Action::DismissAllToasts);
-        assert!(shell.toasts.visible().is_empty());
     }
 
     #[test]
@@ -4072,7 +3833,10 @@ mod tests {
                 "COMMAND",
                 "command window",
                 "search",
-                "help",
+                // The palette's rows show Command names, which are syntax, so its sweep is the
+                // chrome around them.
+                "more below",
+                "LEDGER",
             ] {
                 assert!(
                     !text.contains(word),
@@ -4150,7 +3914,7 @@ mod tests {
 
         assert_eq!(drawn_at(&mut shell, 96, 24), before);
         assert_eq!(shell.view.id(), ViewId::Units);
-        assert!(shell.command_popup.is_some());
+        assert!(shell.palette.is_open());
     }
 
     /// Every View is handed the Window Size and draws at each Window Size's reference frame.
@@ -4396,7 +4160,7 @@ mod tests {
     #[test]
     fn bare_colon_opens_the_command_popup() {
         let mut shell = opened();
-        assert!(shell.command_popup.is_none());
+        assert!(!shell.palette.is_open());
 
         let action = shell
             .map_event(Event::Key(KeyEvent::new(
@@ -4406,14 +4170,14 @@ mod tests {
             .expect("the default open_command_popup binding always maps to an action");
         shell.update(action);
 
-        assert!(shell.command_popup.is_some());
+        assert!(shell.palette.is_open());
     }
 
     #[test]
     fn colon_while_the_popup_is_already_open_types_a_literal_colon() {
         // The old `Ctrl+;` toggle-closed on a second press; the new default (a bare,
         // printable `:`) must instead reach the input buffer as ordinary typed text once the
-        // popup already has focus — see `map_command_popup_key`'s own doc.
+        // palette already has focus.
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
 
@@ -4422,9 +4186,8 @@ mod tests {
             KeyModifiers::NONE,
         )));
 
-        assert_eq!(action, Some(Action::CommandPopupInput(':')));
-        shell.update(action.unwrap());
-        assert!(shell.command_popup.is_some());
+        assert_eq!(action, Some(Action::NoOp));
+        assert_eq!(shell.palette.input(), Some(":"));
     }
 
     #[test]
@@ -4467,7 +4230,7 @@ mod tests {
             .expect("esc while open always maps to an action");
         shell.update(action);
 
-        assert!(shell.command_popup.is_none());
+        assert!(!shell.palette.is_open());
     }
 
     #[test]
@@ -4479,7 +4242,8 @@ mod tests {
             KeyCode::Char('b'),
             KeyModifiers::NONE,
         )));
-        assert_eq!(action, Some(Action::CommandPopupInput('b')));
+        assert_eq!(action, Some(Action::NoOp));
+        assert_eq!(shell.palette.input(), Some("b"));
     }
 
     #[test]
@@ -4605,10 +4369,10 @@ mod tests {
     }
 
     #[test]
-    fn selecting_the_unit_command_and_pressing_enter_opens_the_units_view() {
+    fn selecting_settings_units_and_pressing_enter_opens_the_units_page() {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
-        for c in "unit".chars() {
+        for c in "settings units".chars() {
             let action = shell
                 .map_event(Event::Key(KeyEvent::new(
                     KeyCode::Char(c),
@@ -4623,45 +4387,11 @@ mod tests {
                 KeyCode::Enter,
                 KeyModifiers::NONE,
             )))
-            .expect("enter on the `unit` command always maps to an action");
+            .expect("enter on the `settings units` command always maps to an action");
         shell.update(action);
 
-        assert_eq!(shell.view.id(), ViewId::Units);
-        assert!(shell.command_popup.is_none());
-    }
-
-    #[test]
-    fn enter_on_a_command_with_no_real_view_yet_shows_a_not_yet_built_message() {
-        // Filtered down to `report account-balance` — a specific report, reached only via the
-        // Reports screen's own picker (`popup/command/commands/reports.rs`) — which has no
-        // dispatch of its own even though `report list` does. `Enter` should show the
-        // "not yet built" message rather than open a view, and the popup should stay open.
-        let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
-        for c in "account-balance".chars() {
-            let action = shell
-                .map_event(Event::Key(KeyEvent::new(
-                    KeyCode::Char(c),
-                    KeyModifiers::NONE,
-                )))
-                .expect("typing a filter character always maps to an action");
-            shell.update(action);
-        }
-
-        let action = shell
-            .map_event(Event::Key(KeyEvent::new(
-                KeyCode::Enter,
-                KeyModifiers::NONE,
-            )))
-            .expect("enter on an unbuilt command still maps to an action");
-        assert_eq!(
-            action,
-            Action::CommandPopupSetNotYetBuilt("report account-balance")
-        );
-        shell.update(action);
-
-        assert!(shell.command_popup.is_some(), "popup should stay open");
-        assert_eq!(shell.view.id(), ViewId::Dashboard, "no view should open");
+        assert_eq!(shell.settings_page.get(), SettingsPage::Units);
+        assert!(!shell.palette.is_open());
     }
 
     #[test]
@@ -4690,7 +4420,7 @@ mod tests {
         shell.update(action);
 
         assert_eq!(shell.view.id(), ViewId::Dashboard);
-        assert!(shell.command_popup.is_none());
+        assert!(!shell.palette.is_open());
     }
 
     #[test]
@@ -4918,7 +4648,8 @@ mod tests {
             KeyCode::Char('Q'),
             KeyModifiers::NONE,
         )));
-        assert_eq!(action, Some(Action::CommandPopupInput('Q')));
+        assert_eq!(action, Some(Action::NoOp));
+        assert_eq!(shell.palette.input(), Some("Q"));
         assert!(!shell.should_quit);
     }
 
@@ -4954,68 +4685,6 @@ mod tests {
     }
 
     #[test]
-    fn typing_into_the_popup_narrows_the_visible_results() {
-        let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
-        let popup = shell.command_popup.as_ref().expect("just opened");
-        let resting_count = popup.selectable_count();
-
-        type_into_popup(&mut shell, "unit");
-
-        let popup = shell.command_popup.as_ref().expect("still open");
-        let filtered_count = popup.selectable_count();
-        assert!(filtered_count > 0);
-        assert!(filtered_count < resting_count);
-    }
-
-    #[test]
-    fn enter_on_a_selected_command_records_it_into_history() {
-        let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
-        type_into_popup(&mut shell, "dashboard");
-
-        let action = shell
-            .map_event(Event::Key(KeyEvent::new(
-                KeyCode::Enter,
-                KeyModifiers::NONE,
-            )))
-            .expect("enter on a selected command always maps to an action");
-        shell.update(action);
-
-        assert_eq!(shell.command_history, vec!["dashboard".to_string()]);
-    }
-
-    #[test]
-    fn ctrl_r_recall_changes_the_input_buffer() {
-        let mut shell = opened();
-        // Run `dashboard` once via the real Enter round trip so it lands in history, then
-        // reopen a fresh popup (Enter on `dashboard` also closes it, see its own dispatch arm).
-        shell.update(Action::OpenCommandPopup);
-        type_into_popup(&mut shell, "dashboard");
-        let action = shell
-            .map_event(Event::Key(KeyEvent::new(
-                KeyCode::Enter,
-                KeyModifiers::NONE,
-            )))
-            .expect("enter always maps to an action");
-        shell.update(action);
-        assert_eq!(shell.command_history, vec!["dashboard".to_string()]);
-
-        shell.update(Action::OpenCommandPopup);
-        let action = shell
-            .map_event(Event::Key(KeyEvent::new(
-                KeyCode::Char('r'),
-                KeyModifiers::CONTROL,
-            )))
-            .expect("ctrl+r while the popup is open always maps to an action");
-        assert_eq!(action, Action::CommandPopupHistoryRecall);
-        shell.update(action);
-
-        let popup = shell.command_popup.as_ref().expect("still open");
-        assert_eq!(popup.input(), "dashboard");
-    }
-
-    #[test]
     fn question_mark_is_swallowed_while_the_command_popup_is_open() {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
@@ -5024,43 +4693,8 @@ mod tests {
             KeyCode::Char('?'),
             KeyModifiers::NONE,
         )));
-        assert_eq!(action, Some(Action::CommandPopupInput('?')));
-    }
-
-    #[test]
-    fn selecting_each_no_longer_dispatched_list_command_and_pressing_enter_shows_not_yet_built() {
-        // These used to navigate to an empty placeholder box on `Enter`; per this ticket they
-        // now show the "not yet built" message like every other undispatched command, and the
-        // popup stays open rather than navigating anywhere. `category list` (now `category`),
-        // `account list` (now `account`) and `payee list` (now bare `payee`) are no longer
-        // among them — "Categories: :category command grammar", "Accounts: :acct command
-        // grammar" and fixing the `:payee` command gave them real dispatch.
-        let cases: &[&str] = &["check list", "budget list", "report list", "txn recent"];
-
-        for filter in cases {
-            let mut shell = opened();
-            shell.update(Action::OpenCommandPopup);
-            for c in filter.chars() {
-                let action = shell
-                    .map_event(Event::Key(KeyEvent::new(
-                        KeyCode::Char(c),
-                        KeyModifiers::NONE,
-                    )))
-                    .expect("typing a filter character always maps to an action");
-                shell.update(action);
-            }
-
-            let action = shell
-                .map_event(Event::Key(KeyEvent::new(
-                    KeyCode::Enter,
-                    KeyModifiers::NONE,
-                )))
-                .unwrap_or_else(|| panic!("enter on `{filter}` should map to an action"));
-            shell.update(action);
-
-            assert_eq!(shell.view.id(), ViewId::Dashboard, "{filter}");
-            assert!(shell.command_popup.is_some(), "{filter}");
-        }
+        assert_eq!(action, Some(Action::NoOp));
+        assert_eq!(shell.palette.input(), Some("?"));
     }
 
     #[test]
@@ -5135,21 +4769,8 @@ mod tests {
             assert_eq!(action, Some(Action::NoOp), "{key} is typed into the Dialog");
         }
         assert!(!shell.should_quit);
-        assert!(shell.command_popup.is_none());
+        assert!(!shell.palette.is_open());
         assert!(shell.view.dialog_open());
-    }
-
-    #[test]
-    fn opening_a_units_dialog_closes_an_open_command_popup() {
-        crate::locale::init_for_tests();
-        let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
-        assert!(shell.command_popup.is_some());
-
-        shell.update(Action::OpenNewUnitPopup);
-
-        assert!(shell.view.dialog_open());
-        assert!(shell.command_popup.is_none());
     }
 
     /// Presses each key through `map_event` and `update`, as the event loop does.
@@ -5414,10 +5035,10 @@ mod tests {
         crate::locale::init_for_tests();
         let dir = tempfile::TempDir::new().unwrap();
         let (mut shell, path) = writing_to(&dir, &[]);
-        run_command(&mut shell, "set glyphs braille");
+        set(&mut shell, "glyphs braille");
         assert!(!path.exists());
         assert!(drawn(&mut shell).contains("braille isn't a value glyphs takes"));
-        run_command(&mut shell, "set glyphs ascii");
+        set(&mut shell, "glyphs ascii");
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "[Display]\nstatus_glyphs = ascii\n"
@@ -5535,15 +5156,13 @@ mod tests {
     }
 
     #[test]
-    fn opening_the_guard_closes_the_command_popup_and_leaving_settings_closes_the_guard() {
+    fn leaving_settings_closes_the_guard() {
         let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
         shell.update(Action::SetSetting(
             SettingField::BaseUnit,
             Some("BTC".into()),
         ));
         assert!(shell.settings_popup.is_some());
-        assert!(shell.command_popup.is_none());
 
         shell.update(Action::OpenDashboard);
         assert!(shell.settings_popup.is_none());
@@ -5683,13 +5302,13 @@ mod tests {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
         for c in "settings SY".chars() {
-            shell.update(Action::CommandPopupInput(c));
+            shell.handle_event(Event::Key(KeyEvent::new(
+                KeyCode::Char(c),
+                KeyModifiers::NONE,
+            )));
         }
-        shell.update(Action::CommandPopupTab);
-        assert_eq!(
-            shell.command_popup.as_ref().map(CommandPopup::input),
-            Some("settings sync-server")
-        );
+        press(&mut shell, &[KeyCode::Tab]);
+        assert_eq!(shell.palette.input(), Some("settings sync-server"));
         press(&mut shell, &[KeyCode::Enter]);
         assert_eq!(shell.view.id(), ViewId::Settings);
         assert!(drawn(&mut shell).contains("Settings › Sync server"));
@@ -5699,12 +5318,27 @@ mod tests {
         assert_eq!(shell.view.id(), ViewId::Settings);
     }
 
-    /// Opens the command popup and types `text` into it.
+    /// Opens the palette and types `text` into it.
     fn type_command(shell: &mut Shell, text: &str) {
         shell.update(Action::OpenCommandPopup);
         for c in text.chars() {
-            shell.update(Action::CommandPopupInput(c));
+            shell.handle_event(Event::Key(KeyEvent::new(
+                KeyCode::Char(c),
+                KeyModifiers::NONE,
+            )));
         }
+    }
+
+    /// `field [value]` sent as the field's [`Action::SetSetting`], as its row's `enter` sends it.
+    fn set(shell: &mut Shell, text: &str) {
+        let (name, value) = text
+            .split_once(char::is_whitespace)
+            .map_or((text, None), |(name, value)| (name, Some(value.trim())));
+        let field = SettingField::from_command_name(name).expect("a Settings field");
+        shell.update(Action::SetSetting(
+            field,
+            value.filter(|value| !value.is_empty()).map(str::to_string),
+        ));
     }
 
     fn run_command(shell: &mut Shell, text: &str) {
@@ -5717,12 +5351,11 @@ mod tests {
         crate::locale::init_for_tests();
         let by_command_dir = tempfile::TempDir::new().unwrap();
         let (mut by_command, _) = writing_to(&by_command_dir, &[]);
-        run_command(&mut by_command, "set date-style iso");
+        set(&mut by_command, "date-style iso");
         assert_eq!(
             by_command.settings_values.borrow().configuration.date_style,
             Some(lib_core::DateStyle::Iso)
         );
-        assert!(by_command.command_popup.is_none());
         assert_eq!(by_command.settings_page.get(), SettingsPage::Display);
 
         // The Date style row, opened with `enter`, moved one segment back from the Locale's
@@ -5750,7 +5383,7 @@ mod tests {
         crate::locale::init_for_tests();
         let dir = tempfile::TempDir::new().unwrap();
         let (mut shell, _) = writing_to(&dir, &[]);
-        run_command(&mut shell, "set date-style");
+        set(&mut shell, "date-style");
         assert!(shell.view.editing(), "the field is open in place");
         let text = drawn(&mut shell);
         assert!(lines(&text)[0].contains("INSERT"), "{text}");
@@ -5769,35 +5402,14 @@ mod tests {
     fn set_refuses_an_unknown_field_a_value_it_doesnt_take_and_a_read_only_field() {
         crate::locale::init_for_tests();
         let mut shell = opened();
-        // The trailing space: a bare `set` still selects `settings [page]`, which it begins.
-        run_command(&mut shell, "set ");
-        assert!(
-            shell
-                .status_message
-                .as_deref()
-                .is_some_and(|message| message.starts_with(":set needs a field: on-start")),
-            "{:?}",
-            shell.status_message
-        );
-
-        run_command(&mut shell, "set nope 1");
-        assert!(
-            shell
-                .status_message
-                .as_deref()
-                .is_some_and(|message| message.starts_with("nope isn't a Settings field")),
-            "{:?}",
-            shell.status_message
-        );
-
-        run_command(&mut shell, "set fy-start smarch");
+        set(&mut shell, "fy-start smarch");
         assert_eq!(
             shell.status_message.as_deref(),
             Some("smarch isn't a value fy-start takes")
         );
         assert_eq!(stored(&shell).2, lib_core::FinancialYearStart::JULY);
 
-        run_command(&mut shell, "set glyphs ascii");
+        set(&mut shell, "glyphs ascii");
         assert!(
             shell
                 .status_message
@@ -5813,15 +5425,15 @@ mod tests {
         crate::locale::init_for_tests();
         let dir = tempfile::TempDir::new().unwrap();
         let (mut shell, _) = writing_to(&dir, &[]);
-        run_command(&mut shell, "set ledger-name The Teda house");
+        set(&mut shell, "ledger-name The Teda house");
         assert_eq!(stored(&shell).0, "The Teda house");
 
-        run_command(&mut shell, "set appearance light");
+        set(&mut shell, "appearance light");
         assert_eq!(
             shell.colours.colour_appearance(),
             Some(ColourAppearance::Light)
         );
-        run_command(&mut shell, "set colour-theme NORD");
+        set(&mut shell, "colour-theme NORD");
         assert_eq!(shell.colours.colour_theme(), Some("nord"));
     }
 
@@ -5845,7 +5457,7 @@ mod tests {
     fn set_saves_a_ledger_preference_once_and_says_so_like_the_desktop() {
         crate::locale::init_for_tests();
         let mut shell = opened();
-        run_command(&mut shell, "set ledger-name   Teda house  ");
+        set(&mut shell, "ledger-name   Teda house  ");
         assert_eq!(stored(&shell).0, "Teda house", "saved trimmed");
         assert_eq!(
             shell.status_message.as_deref(),
@@ -5853,14 +5465,14 @@ mod tests {
         );
         assert_eq!(shell.settings_page.get(), SettingsPage::Ledger);
 
-        run_command(&mut shell, "set owner Alex Teda");
+        set(&mut shell, "owner Alex Teda");
         assert_eq!(stored(&shell).1.as_deref(), Some("Alex Teda"));
         assert_eq!(
             shell.status_message.as_deref(),
             Some("owner changed to Alex Teda")
         );
 
-        run_command(&mut shell, "set fy-start OCTOBER");
+        set(&mut shell, "fy-start OCTOBER");
         assert_eq!(stored(&shell).2.month(), 10);
         assert_eq!(
             shell.status_message.as_deref(),
@@ -5882,14 +5494,14 @@ mod tests {
         crate::locale::init_for_tests();
         let mut shell = opened();
         for (month, name) in crate::view::settings::field::MONTHS.iter().enumerate() {
-            run_command(&mut shell, &format!("set fy-start {}", name.to_uppercase()));
+            set(&mut shell, &format!("fy-start {}", name.to_uppercase()));
             assert_eq!(
                 stored(&shell).2.month(),
                 u32::try_from(month + 1).unwrap(),
                 "{name}"
             );
         }
-        run_command(&mut shell, "set fy-start oct");
+        set(&mut shell, "fy-start oct");
         assert_eq!(
             shell.status_message.as_deref(),
             Some("oct isn't a value fy-start takes")
@@ -5906,7 +5518,7 @@ mod tests {
         crate::locale::init_for_tests();
         let mut shell = opened();
         let long = "x".repeat(lib_core::LedgerName::NAME_MAX + 1);
-        run_command(&mut shell, &format!("set ledger-name {long}"));
+        set(&mut shell, &format!("ledger-name {long}"));
         assert_eq!(
             shell.status_message.as_deref(),
             Some("A ledger name is at most 60 characters")
@@ -5930,9 +5542,9 @@ mod tests {
         crate::locale::init_for_tests();
         let mut shell = opened();
         shell.status_message = None;
-        run_command(&mut shell, "set ledger-name  Sample Ledger ");
-        run_command(&mut shell, "set owner Sam Sample");
-        run_command(&mut shell, "set fy-start july");
+        set(&mut shell, "ledger-name  Sample Ledger ");
+        set(&mut shell, "owner Sam Sample");
+        set(&mut shell, "fy-start july");
         assert_eq!(shell.status_message, None);
 
         // In place, the field closes with nothing said.
@@ -5946,7 +5558,7 @@ mod tests {
     fn set_owner_with_no_value_opens_the_field_and_emptying_it_clears_the_owner() {
         crate::locale::init_for_tests();
         let mut shell = opened();
-        run_command(&mut shell, "set owner");
+        set(&mut shell, "owner");
         assert!(shell.view.editing(), "the owner is open in place");
         press(&mut shell, &[KeyCode::Backspace; 10]);
         press(&mut shell, &[KeyCode::Enter]);
@@ -5954,7 +5566,7 @@ mod tests {
         assert_eq!(shell.status_message.as_deref(), Some("owner cleared"));
         assert!(row_of(&drawn(&mut shell), "owner").contains("none"));
 
-        run_command(&mut shell, "set ledger-name");
+        set(&mut shell, "ledger-name");
         assert!(shell.view.editing(), "the ledger name is open in place");
     }
 
@@ -6001,24 +5613,18 @@ mod tests {
     }
 
     #[test]
-    fn tab_completes_the_field_and_the_sync_and_backup_subcommands() {
+    fn tab_completes_the_sync_server_and_backups_commands() {
         crate::locale::init_for_tests();
         for (typed, completed) in [
-            ("set date", "set date-style"),
-            ("set FY", "set fy-start"),
-            ("sync e", "sync edit"),
-            ("sync n", "sync now"),
-            ("backup g", "backup git"),
-            ("backup ex", "backup export"),
+            ("sync-server e", "sync-server edit"),
+            ("sync-server s", "sync-server sync"),
+            ("backups edit", "backups edit-git"),
+            ("backups ex", "backups export"),
         ] {
             let mut shell = opened();
             type_command(&mut shell, typed);
-            shell.update(Action::CommandPopupTab);
-            assert_eq!(
-                shell.command_popup.as_ref().map(CommandPopup::input),
-                Some(completed),
-                "{typed}"
-            );
+            press(&mut shell, &[KeyCode::Tab]);
+            assert_eq!(shell.palette.input(), Some(completed), "{typed}");
         }
     }
 
@@ -6026,7 +5632,7 @@ mod tests {
     fn sync_edit_opens_the_sync_server_page_with_its_edit_overlay() {
         crate::locale::init_for_tests();
         let mut shell = opened();
-        run_command(&mut shell, "sync edit");
+        run_command(&mut shell, "sync-server edit");
         assert_eq!(shell.view.id(), ViewId::Settings);
         assert_eq!(shell.settings_page.get(), SettingsPage::SyncServer);
         let text = drawn(&mut shell);
@@ -6044,9 +5650,9 @@ mod tests {
     fn sync_now_and_backup_now_flash_not_yet_built_on_their_page() {
         crate::locale::init_for_tests();
         for (command, page, noun) in [
-            ("sync now", SettingsPage::SyncServer, ":sync"),
-            ("backup now", SettingsPage::Backup, ":backup"),
-            ("backup export", SettingsPage::Backup, ":export csv"),
+            ("sync-server sync", SettingsPage::SyncServer, ":sync"),
+            ("backups create", SettingsPage::Backup, ":backup"),
+            ("backups export", SettingsPage::Backup, ":export csv"),
         ] {
             let mut shell = opened();
             run_command(&mut shell, command);
@@ -6062,7 +5668,7 @@ mod tests {
         let mut shell = opened();
         shell.update(Action::OpenSettingsPage(SettingsPage::General));
         let depth = shell.view_stack.len();
-        run_command(&mut shell, "backup git");
+        run_command(&mut shell, "backups edit-git");
         assert_eq!(shell.view_stack.len(), depth);
         assert!(drawn(&mut shell).contains("set up git backup"));
     }
@@ -6171,7 +5777,7 @@ mod tests {
     fn selecting_the_unit_new_command_and_pressing_enter_opens_the_new_unit_popup() {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
-        for c in "unit new".chars() {
+        for c in "units new".chars() {
             let action = shell
                 .map_event(Event::Key(KeyEvent::new(
                     KeyCode::Char(c),
@@ -6190,14 +5796,14 @@ mod tests {
         shell.update(action);
 
         assert!(shell.view.dialog_open());
-        assert!(shell.command_popup.is_none());
+        assert!(!shell.palette.is_open());
     }
 
     #[test]
     fn selecting_the_unit_edit_command_and_pressing_enter_opens_the_edit_unit_popup() {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
-        for c in "unit edit".chars() {
+        for c in "units edit".chars() {
             let action = shell
                 .map_event(Event::Key(KeyEvent::new(
                     KeyCode::Char(c),
@@ -6216,14 +5822,14 @@ mod tests {
         shell.update(action);
 
         assert!(shell.view.dialog_open());
-        assert!(shell.command_popup.is_none());
+        assert!(!shell.palette.is_open());
     }
 
     #[test]
     fn selecting_the_unit_delete_command_and_pressing_enter_opens_the_delete_unit_popup() {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
-        for c in "unit delete".chars() {
+        for c in "units delete".chars() {
             let action = shell
                 .map_event(Event::Key(KeyEvent::new(
                     KeyCode::Char(c),
@@ -6242,7 +5848,7 @@ mod tests {
         shell.update(action);
 
         assert!(shell.view.dialog_open());
-        assert!(shell.command_popup.is_none());
+        assert!(!shell.palette.is_open());
     }
 
     #[test]
@@ -6310,147 +5916,7 @@ mod tests {
         shell.update(action);
 
         assert_eq!(shell.view.id(), ViewId::Settings);
-        assert!(shell.command_popup.is_none());
-    }
-
-    #[test]
-    fn selecting_a_command_with_args_shows_its_argument_preview_row() {
-        let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
-        for c in "unit edit".chars() {
-            let action = shell
-                .map_event(Event::Key(KeyEvent::new(
-                    KeyCode::Char(c),
-                    KeyModifiers::NONE,
-                )))
-                .expect("typing a filter character always maps to an action");
-            shell.update(action);
-        }
-
-        let popup = shell.command_popup.as_ref().expect("popup should be open");
-        assert_eq!(popup.selected_command_name(), Some("unit edit <code>"));
-
-        let backend = TestBackend::new(96, 30);
-        let mut terminal = Terminal::new(backend).expect("test backend should initialise");
-        terminal
-            .draw(|frame| shell.draw(frame))
-            .expect("drawing the shell with an argument preview should not error");
-
-        let buffer = terminal.backend().buffer();
-        let mut text = String::new();
-        for y in 0..buffer.area.height {
-            for x in 0..buffer.area.width {
-                text.push_str(buffer[(x, y)].symbol());
-            }
-        }
-        assert!(
-            text.contains("<code> — VDHG"),
-            "expected the highlighted command's argument preview to render"
-        );
-    }
-
-    #[test]
-    fn a_zero_arg_command_shows_no_argument_preview_row() {
-        let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
-        for c in "dashboard".chars() {
-            let action = shell
-                .map_event(Event::Key(KeyEvent::new(
-                    KeyCode::Char(c),
-                    KeyModifiers::NONE,
-                )))
-                .expect("typing a filter character always maps to an action");
-            shell.update(action);
-        }
-
-        let popup = shell.command_popup.as_ref().expect("popup should be open");
-        assert_eq!(popup.selected_command_name(), Some("dashboard"));
-        assert_eq!(popup.info_row(), None);
-    }
-
-    #[test]
-    fn typing_after_a_not_yet_built_message_clears_it() {
-        let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
-        for c in "category edit".chars() {
-            let action = shell
-                .map_event(Event::Key(KeyEvent::new(
-                    KeyCode::Char(c),
-                    KeyModifiers::NONE,
-                )))
-                .expect("typing a filter character always maps to an action");
-            shell.update(action);
-        }
-        let action = shell
-            .map_event(Event::Key(KeyEvent::new(
-                KeyCode::Enter,
-                KeyModifiers::NONE,
-            )))
-            .expect("enter on `quit` still maps to an action");
-        shell.update(action);
-        assert!(
-            shell
-                .command_popup
-                .as_ref()
-                .unwrap()
-                .info_row()
-                .is_some_and(|(_, is_message)| is_message)
-        );
-
-        let action = shell
-            .map_event(Event::Key(KeyEvent::new(
-                KeyCode::Backspace,
-                KeyModifiers::NONE,
-            )))
-            .expect("backspace always maps to an action while the popup is open");
-        shell.update(action);
-
-        assert!(
-            shell
-                .command_popup
-                .as_ref()
-                .unwrap()
-                .info_row()
-                .is_none_or(|(_, is_message)| !is_message),
-            "the not-yet-built message should be cleared by a mutating key"
-        );
-    }
-
-    #[test]
-    fn tab_clears_a_showing_not_yet_built_message() {
-        let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
-        for c in "category edit".chars() {
-            let action = shell
-                .map_event(Event::Key(KeyEvent::new(
-                    KeyCode::Char(c),
-                    KeyModifiers::NONE,
-                )))
-                .expect("typing a filter character always maps to an action");
-            shell.update(action);
-        }
-        let action = shell
-            .map_event(Event::Key(KeyEvent::new(
-                KeyCode::Enter,
-                KeyModifiers::NONE,
-            )))
-            .expect("enter on `quit` still maps to an action");
-        shell.update(action);
-
-        let action = shell
-            .map_event(Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)))
-            .expect("tab always maps to an action while the popup is open");
-        assert_eq!(action, Action::CommandPopupTab);
-        shell.update(action);
-
-        assert!(
-            shell
-                .command_popup
-                .as_ref()
-                .unwrap()
-                .info_row()
-                .is_none_or(|(_, is_message)| !is_message)
-        );
+        assert!(!shell.palette.is_open());
     }
 
     #[test]
@@ -6518,18 +5984,6 @@ mod tests {
     }
 
     #[test]
-    fn reopening_the_already_active_view_still_closes_an_open_popup() {
-        let mut shell = opened();
-        shell.update(Action::OpenUnits);
-        shell.update(Action::OpenCommandPopup);
-        assert!(shell.command_popup.is_some());
-
-        shell.update(Action::OpenUnits);
-
-        assert!(shell.command_popup.is_none());
-    }
-
-    #[test]
     fn lowercase_q_quits_the_shell_at_rest() {
         let mut shell = opened();
         let action = shell
@@ -6553,7 +6007,8 @@ mod tests {
             KeyCode::Char('q'),
             KeyModifiers::NONE,
         )));
-        assert_eq!(action, Some(Action::CommandPopupInput('q')));
+        assert_eq!(action, Some(Action::NoOp));
+        assert_eq!(shell.palette.input(), Some("q"));
         assert!(!shell.should_quit);
     }
 
@@ -6682,20 +6137,6 @@ mod tests {
             KeyModifiers::NONE,
         )));
         assert_eq!(action, Some(Action::CategoryMovePopupInput('j')));
-    }
-
-    #[test]
-    fn opening_the_move_popup_closes_an_open_command_popup() {
-        let mut shell = opened();
-        shell.update(Action::OpenCategories);
-        let groceries = category_id_by_name(&shell, "Groceries");
-        shell.update(Action::OpenCommandPopup);
-        assert!(shell.command_popup.is_some());
-
-        shell.update(Action::OpenCategoryMovePopup(groceries));
-
-        assert!(shell.category_popup.is_some());
-        assert!(shell.command_popup.is_none());
     }
 
     #[test]
@@ -7688,126 +7129,6 @@ mod tests {
     }
 
     #[test]
-    fn selecting_category_new_while_categories_is_active_opens_the_new_popup_for_the_selection() {
-        let mut shell = opened();
-        shell.update(Action::OpenCategories);
-        let income = category_id_by_name(&shell, "Income");
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "category new");
-        assert_eq!(action, Action::OpenCategoryNewPopup(income));
-    }
-
-    #[test]
-    fn selecting_category_edit_while_categories_is_active_opens_the_edit_popup_for_the_selection() {
-        let mut shell = opened();
-        shell.update(Action::OpenCategories);
-        let income = category_id_by_name(&shell, "Income");
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "category edit");
-        assert_eq!(action, Action::OpenCategoryEditPopup(income));
-    }
-
-    #[test]
-    fn selecting_category_move_while_categories_is_active_opens_the_move_popup_for_the_selection() {
-        let mut shell = opened();
-        shell.update(Action::OpenCategories);
-        let income = category_id_by_name(&shell, "Income");
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "category move");
-        assert_eq!(action, Action::OpenCategoryMovePopup(income));
-    }
-
-    #[test]
-    fn selecting_category_archive_while_categories_is_active_archives_the_selection_immediately() {
-        let mut shell = opened();
-        shell.update(Action::OpenCategories);
-        // Move the tree selection off the default Income root (`category archive` would just
-        // refuse it, via `set_active`'s own `IsRoot` check) onto its first child.
-        let move_down = shell
-            .map_event(Event::Key(KeyEvent::new(
-                KeyCode::Char('j'),
-                KeyModifiers::NONE,
-            )))
-            .expect("j always maps to an action");
-        shell.update(move_down);
-        let investments = category_id_by_name(&shell, "Investments");
-        assert!(
-            shell
-                .view
-                .category_store()
-                .unwrap()
-                .find(investments)
-                .unwrap()
-                .active
-        );
-
-        shell.update(Action::OpenCommandPopup);
-        let action = select_and_enter(&mut shell, "category archive");
-        assert_eq!(
-            action,
-            Action::UpdateCategory {
-                id: investments,
-                name: "Investments".to_string(),
-                note: None,
-                active: false,
-            }
-        );
-
-        shell.update(action);
-        assert!(
-            !shell
-                .view
-                .category_store()
-                .unwrap()
-                .find(investments)
-                .unwrap()
-                .active
-        );
-    }
-
-    #[test]
-    fn category_new_edit_move_and_archive_fall_back_to_not_yet_built_when_categories_is_not_active()
-    {
-        for (filter, name) in [
-            ("category new", "category new <name> [parent]"),
-            ("category edit", "category edit <cat>"),
-            ("category move", "category move <cat> <parent>"),
-            ("category archive", "category archive <cat>"),
-        ] {
-            let mut shell = opened();
-            shell.update(Action::OpenCommandPopup);
-            let action = select_and_enter(&mut shell, filter);
-            assert_eq!(
-                action,
-                Action::CommandPopupSetNotYetBuilt(name),
-                "{filter} should fall back when Categories isn't the active view"
-            );
-        }
-    }
-
-    #[test]
-    fn category_rename_merge_and_tree_always_show_not_yet_built() {
-        for (filter, name) in [
-            ("category rename", "category rename <cat> <name>"),
-            ("category merge", "category merge <from> <into>"),
-            ("category tree", "category tree [root]"),
-        ] {
-            let mut shell = opened();
-            shell.update(Action::OpenCategories); // even with Categories active...
-            shell.update(Action::OpenCommandPopup);
-            let action = select_and_enter(&mut shell, filter);
-            assert_eq!(
-                action,
-                Action::CommandPopupSetNotYetBuilt(name),
-                "{filter} should have no real dispatch yet"
-            );
-        }
-    }
-
-    #[test]
     fn selecting_the_account_command_and_pressing_enter_opens_the_accounts_view() {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
@@ -7816,156 +7137,6 @@ mod tests {
         // domain's own seven commands, with the bare "account" entry first among them.
         let action = select_and_enter(&mut shell, "accounts");
         assert_eq!(action, Action::OpenAccounts);
-    }
-
-    #[test]
-    fn selecting_account_new_opens_the_new_popup_even_without_a_selection_prerequisite() {
-        let mut shell = opened();
-        shell.update(Action::OpenAccounts);
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "account new");
-        assert_eq!(action, Action::OpenAccountNewPopup);
-    }
-
-    #[test]
-    fn selecting_account_edit_while_accounts_is_active_opens_the_edit_popup_for_the_selection() {
-        let mut shell = opened();
-        shell.update(Action::OpenAccounts);
-        let wallet = account_id_by_name(&shell, "Wallet");
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "account edit");
-        assert_eq!(action, Action::OpenAccountEditPopup(wallet));
-    }
-
-    #[test]
-    fn selecting_account_delete_while_accounts_is_active_opens_the_delete_popup_for_the_selection()
-    {
-        let mut shell = opened();
-        shell.update(Action::OpenAccounts);
-        let wallet = account_id_by_name(&shell, "Wallet");
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "account delete");
-        assert_eq!(action, Action::OpenAccountDeletePopup(wallet));
-    }
-
-    #[test]
-    fn selecting_account_off_while_accounts_is_active_deactivates_the_selection_immediately() {
-        let mut shell = opened();
-        shell.update(Action::OpenAccounts);
-        let wallet = account_id_by_name(&shell, "Wallet");
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "account off");
-        assert_eq!(
-            action,
-            Action::SetAccountActive {
-                id: wallet,
-                active: false
-            }
-        );
-        shell.update(action);
-        assert!(
-            !shell
-                .view
-                .account_store()
-                .unwrap()
-                .find(wallet)
-                .unwrap()
-                .is_active
-        );
-    }
-
-    #[test]
-    fn selecting_account_on_while_accounts_is_active_reactivates_the_selection_immediately() {
-        let mut shell = opened();
-        shell.update(Action::OpenAccounts);
-        let wallet = account_id_by_name(&shell, "Wallet");
-        // `za` first, so deactivating Wallet below doesn't hide it and move the selection
-        // away — `SetAccountActive`'s own `recover_selection` only moves off a row that's
-        // actually no longer visible.
-        shell.map_event(Event::Key(KeyEvent::new(
-            KeyCode::Char('z'),
-            KeyModifiers::NONE,
-        )));
-        shell.map_event(Event::Key(KeyEvent::new(
-            KeyCode::Char('a'),
-            KeyModifiers::NONE,
-        )));
-
-        shell.update(Action::SetAccountActive {
-            id: wallet,
-            active: false,
-        });
-        assert_eq!(
-            shell.view.account_selection(),
-            Some(wallet),
-            "za should have kept Wallet selected"
-        );
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "account on");
-        assert_eq!(
-            action,
-            Action::SetAccountActive {
-                id: wallet,
-                active: true
-            }
-        );
-        shell.update(action);
-        assert!(
-            shell
-                .view
-                .account_store()
-                .unwrap()
-                .find(wallet)
-                .unwrap()
-                .is_active
-        );
-    }
-
-    #[test]
-    fn account_new_edit_delete_off_and_on_fall_back_to_not_yet_built_when_accounts_is_not_active() {
-        for (filter, name) in [
-            ("account edit", "account edit <acct>"),
-            ("account delete", "account delete <acct> [into <acct>]"),
-            ("account off", "account off <acct>"),
-            ("account on", "account on <acct>"),
-        ] {
-            let mut shell = opened();
-            shell.update(Action::OpenCommandPopup);
-            let action = select_and_enter(&mut shell, filter);
-            assert_eq!(
-                action,
-                Action::CommandPopupSetNotYetBuilt(name),
-                "{filter} should fall back when Accounts isn't the active view"
-            );
-        }
-
-        // "account new" is the one exception — it has no selection prerequisite, so it falls
-        // back only when Accounts itself isn't active, which is exactly this case.
-        let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
-        let action = select_and_enter(&mut shell, "account new");
-        assert_eq!(
-            action,
-            Action::CommandPopupSetNotYetBuilt("account new <name> <type> <unit>")
-        );
-    }
-
-    #[test]
-    fn account_check_always_shows_not_yet_built() {
-        let mut shell = opened();
-        shell.update(Action::OpenAccounts); // even with Accounts active...
-        shell.update(Action::OpenCommandPopup);
-        let action = select_and_enter(&mut shell, "account check");
-        assert_eq!(
-            action,
-            Action::CommandPopupSetNotYetBuilt("account check <acct> <amount> [date]"),
-            "account check should have no real dispatch — reconcile is out of this map's destination"
-        );
     }
 
     #[test]
@@ -8265,145 +7436,8 @@ mod tests {
     fn selecting_tag_opens_the_tags_view() {
         let mut shell = opened();
         shell.update(Action::OpenCommandPopup);
-        let action = select_and_enter(&mut shell, "tag");
+        let action = select_and_enter(&mut shell, "tags");
         assert_eq!(action, Action::OpenTags);
-    }
-
-    #[test]
-    fn selecting_tag_new_opens_the_new_popup_even_without_a_selection_prerequisite() {
-        let mut shell = opened();
-        shell.update(Action::OpenTags);
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "tag new");
-        assert_eq!(action, Action::OpenTagNewPopup);
-    }
-
-    #[test]
-    fn selecting_tag_edit_while_tags_is_active_opens_the_edit_popup_for_the_selection() {
-        let mut shell = opened();
-        shell.update(Action::OpenTags);
-        let home_renovation = tag_id_by_name(&shell, "Home Renovation");
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "tag edit");
-        assert_eq!(action, Action::OpenTagEditPopup(home_renovation));
-    }
-
-    #[test]
-    fn selecting_tag_off_while_tags_is_active_deactivates_the_selection_immediately() {
-        let mut shell = opened();
-        shell.update(Action::OpenTags);
-        let home_renovation = tag_id_by_name(&shell, "Home Renovation");
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "tag off");
-        assert_eq!(
-            action,
-            Action::SetTagActive {
-                id: home_renovation,
-                active: false
-            }
-        );
-        shell.update(action);
-        assert!(
-            !shell
-                .view
-                .tag_store()
-                .unwrap()
-                .find(home_renovation)
-                .unwrap()
-                .is_active
-        );
-    }
-
-    #[test]
-    fn selecting_tag_on_while_tags_is_active_reactivates_the_selection_immediately() {
-        let mut shell = opened();
-        shell.update(Action::OpenTags);
-        let home_renovation = tag_id_by_name(&shell, "Home Renovation");
-        // `za` first, so deactivating Home Renovation below doesn't hide it and move the
-        // selection away — mirrors `selecting_account_on_while_accounts_is_active_
-        // reactivates_the_selection_immediately`'s own reasoning.
-        shell.map_event(Event::Key(KeyEvent::new(
-            KeyCode::Char('z'),
-            KeyModifiers::NONE,
-        )));
-        shell.map_event(Event::Key(KeyEvent::new(
-            KeyCode::Char('a'),
-            KeyModifiers::NONE,
-        )));
-
-        shell.update(Action::SetTagActive {
-            id: home_renovation,
-            active: false,
-        });
-        assert_eq!(
-            shell.view.tag_selection(),
-            Some(home_renovation),
-            "za should have kept Home Renovation selected"
-        );
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "tag on");
-        assert_eq!(
-            action,
-            Action::SetTagActive {
-                id: home_renovation,
-                active: true
-            }
-        );
-        shell.update(action);
-        assert!(
-            shell
-                .view
-                .tag_store()
-                .unwrap()
-                .find(home_renovation)
-                .unwrap()
-                .is_active
-        );
-    }
-
-    #[test]
-    fn selecting_tag_delete_while_tags_is_active_arms_the_same_confirm_the_bare_d_key_does() {
-        let mut shell = opened();
-        shell.update(Action::OpenTags);
-        let before_count = shell.view.tag_store().unwrap().tags().len();
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "tag delete");
-        assert_eq!(action, Action::ArmTagDelete);
-        shell.update(action);
-
-        // Arming alone never deletes anything — only `y` on the Tags view itself does.
-        assert_eq!(shell.view.tag_store().unwrap().tags().len(), before_count);
-    }
-
-    #[test]
-    fn tag_new_edit_off_on_and_delete_fall_back_to_not_yet_built_when_tags_is_not_active() {
-        for (filter, name) in [
-            ("tag edit", "tag edit <tag>"),
-            ("tag off", "tag off <tag>"),
-            ("tag on", "tag on <tag>"),
-            ("tag delete", "tag delete <tag>"),
-        ] {
-            let mut shell = opened();
-            shell.update(Action::OpenCommandPopup);
-            let action = select_and_enter(&mut shell, filter);
-            assert_eq!(
-                action,
-                Action::CommandPopupSetNotYetBuilt(name),
-                "{filter} should fall back when Tags isn't the active view"
-            );
-        }
-
-        // "tag new" is the one exception — it has no selection prerequisite, so it falls back
-        // only when Tags itself isn't active, which is exactly this case.
-        let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
-        let action = select_and_enter(&mut shell, "tag new");
-        assert_eq!(action, Action::CommandPopupSetNotYetBuilt("tag new <name>"));
     }
 
     #[test]
@@ -9082,157 +8116,6 @@ mod tests {
         // bare "payee" entry first among them.
         let action = select_and_enter(&mut shell, "payees");
         assert_eq!(action, Action::OpenPayees);
-    }
-
-    #[test]
-    fn selecting_payee_new_opens_the_new_popup_even_without_a_selection_prerequisite() {
-        let mut shell = opened();
-        shell.update(Action::OpenPayees);
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "payee new");
-        assert_eq!(action, Action::OpenPayeeNewPopup);
-    }
-
-    #[test]
-    fn selecting_payee_edit_while_payees_is_active_opens_the_edit_popup_for_the_selection() {
-        let mut shell = opened();
-        shell.update(Action::OpenPayees);
-        let selected = shell.view.payee_selection().unwrap();
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "payee edit");
-        assert_eq!(action, Action::OpenPayeeEditPopup(selected));
-    }
-
-    #[test]
-    fn selecting_payee_match_while_payees_is_active_opens_the_matches_popup_for_the_selection() {
-        let mut shell = opened();
-        shell.update(Action::OpenPayees);
-        let selected = shell.view.payee_selection().unwrap();
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "payee match");
-        assert_eq!(action, Action::OpenPayeeMatchesPopup(selected));
-    }
-
-    #[test]
-    fn selecting_payee_delete_while_payees_is_active_opens_the_delete_popup_for_the_selection() {
-        let mut shell = opened();
-        shell.update(Action::OpenPayees);
-        let selected = shell.view.payee_selection().unwrap();
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "payee delete");
-        assert_eq!(action, Action::OpenPayeeDeletePopup(selected));
-    }
-
-    #[test]
-    fn selecting_payee_off_while_payees_is_active_deactivates_the_selection_immediately() {
-        let mut shell = opened();
-        shell.update(Action::OpenPayees);
-        let selected = shell.view.payee_selection().unwrap();
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "payee off");
-        assert_eq!(
-            action,
-            Action::SetPayeeActive {
-                id: selected,
-                active: false
-            }
-        );
-        shell.update(action);
-        assert!(
-            !shell
-                .view
-                .payee_store()
-                .unwrap()
-                .find(selected)
-                .unwrap()
-                .is_active
-        );
-    }
-
-    #[test]
-    fn selecting_payee_on_while_payees_is_active_reactivates_the_selection_immediately() {
-        let mut shell = opened();
-        shell.update(Action::OpenPayees);
-        let selected = shell.view.payee_selection().unwrap();
-        shell.update(Action::SetPayeeActive {
-            id: selected,
-            active: false,
-        });
-        shell.update(Action::OpenCommandPopup);
-
-        let action = select_and_enter(&mut shell, "payee on");
-        assert_eq!(
-            action,
-            Action::SetPayeeActive {
-                id: selected,
-                active: true
-            }
-        );
-        shell.update(action);
-        assert!(
-            shell
-                .view
-                .payee_store()
-                .unwrap()
-                .find(selected)
-                .unwrap()
-                .is_active
-        );
-    }
-
-    #[test]
-    fn payee_new_edit_match_off_on_and_delete_fall_back_to_not_yet_built_when_payees_is_not_active()
-    {
-        for (filter, name) in [
-            ("payee edit", "payee edit <payee>"),
-            ("payee match", "payee match <payee>"),
-            ("payee off", "payee off <payee>"),
-            ("payee on", "payee on <payee>"),
-            ("payee delete", "payee delete <payee>"),
-        ] {
-            let mut shell = opened();
-            shell.update(Action::OpenCommandPopup);
-            let action = select_and_enter(&mut shell, filter);
-            assert_eq!(
-                action,
-                Action::CommandPopupSetNotYetBuilt(name),
-                "{filter} should fall back when Payees isn't the active view"
-            );
-        }
-
-        // "payee new" is the one exception — it has no selection prerequisite, so it falls
-        // back only when Payees itself isn't active, which is exactly this case.
-        let mut shell = opened();
-        shell.update(Action::OpenCommandPopup);
-        let action = select_and_enter(&mut shell, "payee new");
-        assert_eq!(
-            action,
-            Action::CommandPopupSetNotYetBuilt("payee new <name>")
-        );
-    }
-
-    #[test]
-    fn payee_rename_match_add_and_default_always_fall_back_to_not_yet_built() {
-        for (filter, name) in [
-            ("payee rename", "payee rename <payee> <new>"),
-            ("payee match add", "payee match add <payee> <text>"),
-            ("payee default", "payee default <payee> <category>"),
-        ] {
-            let mut shell = opened();
-            shell.update(Action::OpenPayees);
-            shell.update(Action::OpenCommandPopup);
-            let action = select_and_enter(&mut shell, filter);
-            assert_eq!(
-                action,
-                Action::CommandPopupSetNotYetBuilt(name),
-                "{filter} needs a typed argument the command popup can't resolve yet"
-            );
-        }
     }
 
     mod scheduled_prices {

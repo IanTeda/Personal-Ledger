@@ -10,7 +10,6 @@
 
 pub mod account;
 pub mod category;
-pub mod command;
 pub mod folder_picker;
 pub mod payee;
 pub mod settings;
@@ -26,7 +25,7 @@ use ratatui::{
 /// Reference terminal width `docs/ux/tui-mockups/01-shell/README.md` draws its wireframes against — every
 /// popup's fixed width is computed from this rather than from whatever terminal the user
 /// happens to be running, so opening one looks the same at 96 columns and at 300. Shared so
-/// `popup::command`'s ~78% and a unit form's ~88% (`docs/ux/tui-mockups/07-units/README.md` "The forms")
+/// the palette's ~78% and a unit form's ~88% (`docs/ux/tui-mockups/07-units/README.md` "The forms")
 /// scale off the same baseline.
 pub const REFERENCE_TERMINAL_WIDTH: u16 = 96;
 

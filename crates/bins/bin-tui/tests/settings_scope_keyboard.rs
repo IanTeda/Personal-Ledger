@@ -180,8 +180,8 @@ fn with_no_ledger_open_settings_naming_a_this_ledger_page_is_refused() {
     run_command(&mut shell, "settings units");
     let frame = screen(&mut shell);
 
-    assert!(hint_bar(&frame).contains(REFUSED), "{frame}");
-    assert!(frame.contains("No Ledger open."), "{frame}");
+    assert!(frame.contains("unavailable — No Ledger open"), "{frame}");
+    assert!(!frame.contains("Settings \u{203a} Units"), "{frame}");
 }
 
 #[test]

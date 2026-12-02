@@ -11,6 +11,7 @@ mod fixture;
 mod format;
 pub mod link;
 pub mod locale;
+mod palette;
 mod payee;
 mod popup;
 pub mod price_feed;

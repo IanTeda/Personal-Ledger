@@ -48,8 +48,6 @@ use crate::tag::TagStore;
 pub enum Action {
     /// A periodic tick, driving redraws even without input.
     Tick,
-    /// `:dismiss` — removes the newest Toast.
-    DismissNewestToast,
     /// `:dismiss all`, or the `dismiss_toasts` binding (`Ctrl+L`) in NORMAL mode — removes
     /// every Toast.
     DismissAllToasts,
@@ -73,28 +71,8 @@ pub enum Action {
     /// `Ctrl+C` — the hard-quit safety net, recognised by `Shell` itself before any `View`
     /// sees the key.
     Quit,
-    /// `Ctrl+;` — opens the command popup overlay.
+    /// `:` — opens the command palette.
     OpenCommandPopup,
-    /// `Esc`, or `Ctrl+;` again — closes the command popup overlay.
-    CloseCommandPopup,
-    /// A printable character typed while the command popup is open, appended to its input
-    /// buffer.
-    CommandPopupInput(char),
-    /// `Backspace` while the command popup is open — removes the last character of its input.
-    CommandPopupBackspace,
-    /// `↑` while the command popup is open — moves the selection up one candidate row.
-    CommandPopupMoveUp,
-    /// `↓` while the command popup is open — moves the selection down one candidate row.
-    CommandPopupMoveDown,
-    /// `Tab` while the command popup is open — clears a showing "not yet built" message;
-    /// completion against the filtered candidates isn't built yet, so this has no other
-    /// effect.
-    CommandPopupTab,
-    /// `Enter` on a command outside the 6 with real content behind them (`unit`, `unit
-    /// new/edit/delete`, `dashboard`, `settings`) — shows `":{name} — not yet built"` in the
-    /// popup's info row, replacing whatever argument preview was showing. The popup stays
-    /// open; `Enter` never closes it.
-    CommandPopupSetNotYetBuilt(&'static str),
     /// A key on a page whose action isn't built yet (Settings › Accounts' `n`, `e`, `d` and
     /// `enter`): shows `":{command} — not yet built"` on the status line, as a `g` jump to a
     /// placeholder view does.
@@ -105,11 +83,6 @@ pub enum Action {
     /// `y` on a Settings › About link or a Settings › Logs line: `Shell` copies the text to the
     /// clipboard through its [`crate::link::Outside`].
     CopyText(String),
-    /// `Ctrl+r` while the command popup is open — walks backward through `Shell`'s own
-    /// `command_history`, replacing the input buffer with each entry in turn (see
-    /// `crate::popup::command::CommandPopup::recall_history`'s doc for the cursor's own
-    /// behaviour). A no-op against an empty history.
-    CommandPopupHistoryRecall,
     /// `g u`, or `Enter` on the command popup's `unit` command — opens the Units view
     /// (`docs/ux/tui-mockups/07-units/README.md`), drawn from the `lib-units` page Presenter.
     OpenUnits,
@@ -125,6 +98,9 @@ pub enum Action {
     /// `Enter` on the command popup's `units fetch-all` command: the Units view fetches every
     /// fetching Unit, as `UnitsPageEvent::FetchAll` does.
     FetchAllUnits,
+    /// A Units Command run from the palette: opens the Units view if need be, then sends the page
+    /// the event its key there sends.
+    RunUnitsCommand(lib_units::presenter::UnitsPageEvent),
     /// `g d` (the `docs/ux/tui-mockups/01-shell/README.md` "Jumps" table's chord), or `Enter` on the command
     /// popup's `dashboard` command — returns to the Dashboard view.
     OpenDashboard,
@@ -171,8 +147,6 @@ pub enum Action {
     /// `enter` on the field's row, then `enter` in the open field, and `:set <field> [value]`
     /// (#898). One `Action` for both, so a key and the command can't drift.
     SetSetting(settings::field::SettingField, Option<String>),
-    /// `:set` naming no field, or one Settings doesn't have: refused on the status line.
-    UnknownSetting(Option<String>),
     /// `:sync now|edit` and `:backup now|export|git`: opens the page and runs its key (#898).
     RunSettingsCommand(settings::PageCommand),
     /// A key typed into the base unit guard's confirmation.

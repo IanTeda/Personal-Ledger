@@ -130,6 +130,32 @@ pub enum SettingsPage {
     History,
 }
 
+/// The page `lib-settings` names, which the palette's `:settings <page>` opens.
+impl From<lib_settings::SettingsPage> for SettingsPage {
+    fn from(page: lib_settings::SettingsPage) -> Self {
+        use lib_settings::SettingsPage as Page;
+        match page {
+            Page::General => Self::General,
+            Page::Display => Self::Display,
+            Page::Ledger => Self::Ledger,
+            Page::Units => Self::Units,
+            Page::Institutions => Self::Institutions,
+            Page::Accounts => Self::Accounts,
+            Page::Categories => Self::Categories,
+            Page::Tags => Self::Tags,
+            Page::Payees => Self::Payees,
+            Page::Documents => Self::Documents,
+            Page::Inventory => Self::Inventory,
+            Page::SyncServer => Self::SyncServer,
+            Page::Backups => Self::Backup,
+            Page::Logs => Self::Logs,
+            Page::About => Self::About,
+            Page::AiConnections => Self::AiConnections,
+            Page::History => Self::History,
+        }
+    }
+}
+
 /// Which of the index's two groups a page sits under (ADR-0051, `GLOSSARY.md` **Preference**).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {

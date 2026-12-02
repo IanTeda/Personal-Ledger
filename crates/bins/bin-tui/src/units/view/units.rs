@@ -220,7 +220,7 @@ impl UnitsView {
 
 /// `key` as `[keybindings]` writes a chord (`ctrl+d`, `G`, `tab`, `esc`), or `None` for one the
 /// keymap can't name. crossterm already reports a shifted letter as its capital.
-pub(super) fn chord(key: KeyEvent) -> Option<String> {
+pub(crate) fn chord(key: KeyEvent) -> Option<String> {
     let base = match key.code {
         KeyCode::Char(ch) => ch.to_string(),
         KeyCode::Tab => "tab".to_string(),
@@ -258,14 +258,15 @@ impl View for UnitsView {
         Some(Action::NoOp)
     }
 
-    /// The command window's `unit new`, `unit edit` and `unit delete` act on the page as its
-    /// `n`, `e` and `d` do, and `units fetch-all` as `UnitsPageEvent::FetchAll`.
+    /// The palette's `units new`, `units edit` and `units delete` act on the page as its `n`, `e`
+    /// and `d` do, `units fetch-all` as `UnitsPageEvent::FetchAll`, and the rest as their keys.
     fn update(&mut self, action: &Action) {
         let event = match action {
             Action::OpenNewUnitPopup => UnitsPageEvent::NewUnit,
             Action::OpenEditUnitPopup => UnitsPageEvent::Edit,
             Action::OpenDeleteUnitPopup => UnitsPageEvent::Delete,
             Action::FetchAllUnits => UnitsPageEvent::FetchAll,
+            Action::RunUnitsCommand(event) => event.clone(),
             _ => return,
         };
         self.send(event);

@@ -492,24 +492,21 @@ fn with_no_ledger_open_a_jump_is_refused_on_the_status_line() {
 }
 
 #[test]
-fn with_no_ledger_open_a_command_is_refused_on_the_status_line() {
-    for command in [
-        "settings units",
-        "unit",
-        "dashboard",
-        "close",
-        "report list",
-    ] {
+fn with_no_ledger_open_a_command_needing_one_is_unavailable_in_the_palette() {
+    for command in ["settings units", "units new", "dashboard", "close"] {
         let mut shell = cold_shell(None);
 
         run_command(&mut shell, command);
         let frame = screen(&mut shell);
 
         assert!(
-            hint_bar(&frame).contains("No Ledger open: :open or :new first"),
+            frame.contains("unavailable — No Ledger open"),
             ":{command} wasn't refused:\n{frame}"
         );
-        assert!(!frame.contains("COMMAND"), "{frame}");
+        assert!(
+            frame.contains("COMMAND"),
+            "the palette stays open:\n{frame}"
+        );
     }
 }
 
