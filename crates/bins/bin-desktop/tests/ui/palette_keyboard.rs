@@ -1055,3 +1055,165 @@ fn stepping_down_scrolls_the_rows_in_view_and_the_more_line_counts_down(app: &mu
         drawn.signatures
     );
 }
+
+#[gpui::test]
+fn each_settings_page_is_a_command_and_the_renamed_ones_run(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    for page in [
+        "general",
+        "display",
+        "ai-connections",
+        "logs",
+        "about",
+        "ledger",
+        "units",
+        "institutions",
+        "accounts",
+        "categories",
+        "tags",
+        "payees",
+        "documents",
+        "inventory",
+        "sync-server",
+        "backups",
+        "history",
+    ] {
+        let name = format!("settings {page}");
+        assert!(at_rest.matches.contains(&name.as_str()), "{name} is listed");
+    }
+    for dropped in ["settings tracing", "settings data-backup", "set"] {
+        assert!(!at_rest.matches.contains(&dropped), "{dropped} is listed");
+    }
+    ui.press("escape");
+
+    run(&mut ui, "settings logs");
+    assert_eq!(ui.settings_frame().page, "Logs");
+    run(&mut ui, "settings backups");
+    assert_eq!(ui.settings_frame().page, "Backups");
+}
+
+#[gpui::test]
+fn a_domain_page_is_also_reached_by_its_settings_alias(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+    type_text(&mut ui, "units settings");
+    assert_eq!(
+        palette(&mut ui).expect("open").selected,
+        Some("settings units")
+    );
+
+    ui.press("enter");
+
+    assert_eq!(ui.settings_frame().page, "Units");
+    assert_eq!(
+        ui.read(|s| s.command_history().first().cloned()).as_deref(),
+        Some("settings units"),
+        "the history keeps the Command, not the alias typed"
+    );
+}
+
+#[gpui::test]
+fn a_page_action_opens_its_page_then_runs_on_its_key(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run(&mut ui, "backups create");
+
+    assert_eq!(ui.settings_frame().page, "Backups");
+    let message = ui
+        .settings_frame()
+        .status_message
+        .expect("a status message");
+    assert!(message.to_lowercase().contains("backup"), "{message}");
+    assert_eq!(key_of(&mut ui, "backups create"), "B");
+    assert_eq!(key_of(&mut ui, "backups remove-api-keys"), "x");
+    assert_eq!(key_of(&mut ui, "logs clear"), "c");
+    assert_eq!(key_of(&mut ui, "sync-server sync"), "s");
+}
+
+#[gpui::test]
+fn the_colour_commands_set_what_is_typed_and_show_display_with_no_value(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+    type_text(&mut ui, "colour-theme high");
+    let typed = palette(&mut ui).expect("open");
+    assert_eq!(typed.selected, Some("colour-theme"));
+    assert_eq!(typed.argument.as_deref(), Some("<name> high"));
+
+    ui.press("tab");
+    assert_eq!(
+        palette(&mut ui).expect("open").input,
+        "colour-theme high-contrast"
+    );
+    ui.press("enter");
+
+    assert_eq!(ui.colour_choice().0.as_deref(), Some("high_contrast"));
+    assert_eq!(ui.settings_frame().page, "Display");
+
+    run(&mut ui, "colour-appearance");
+    assert_eq!(
+        ui.colour_choice().1,
+        Some("System".to_string()),
+        "no value changes nothing"
+    );
+    assert_eq!(ui.settings_frame().page, "Display");
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "colour-appearance dark");
+    ui.press("enter");
+    assert_eq!(ui.colour_choice().1, Some("Dark".to_string()));
+    for dropped in ["theme nord", "appearance dark"] {
+        open_palette(&mut ui);
+        type_text(&mut ui, dropped);
+        assert_ne!(palette(&mut ui).expect("open").selected, Some(dropped));
+        ui.press("escape");
+    }
+}
+
+#[gpui::test]
+fn the_pages_and_actions_not_built_are_listed_unavailable_and_enter_says_so(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    let at_rest = open_palette(&mut ui);
+    for name in [
+        "settings ai-connections",
+        "settings history",
+        "sync-server edit",
+        "backups edit-git",
+    ] {
+        assert_eq!(
+            unavailable_of(&at_rest, name),
+            Some(Some(lib_shell::Unavailable::NotYetBuilt)),
+            "{name}"
+        );
+    }
+    assert_eq!(unavailable_of(&at_rest, "settings logs"), Some(None));
+    ui.press("escape");
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "backups edit-git");
+    ui.press("enter");
+
+    assert_eq!(ui.dialog(), Some("NotYetBuilt"));
+    assert_eq!(
+        ui.dialog_value("title").as_deref(),
+        Some("backups edit-git")
+    );
+}
+
+#[gpui::test]
+fn with_no_ledger_a_this_ledger_page_is_unavailable_and_a_this_device_page_is_not(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::without_ledger(app);
+    let at_rest = open_palette(&mut ui);
+
+    assert_eq!(
+        unavailable_of(&at_rest, "settings sync-server"),
+        Some(Some(lib_shell::Unavailable::NoOpenLedger))
+    );
+    assert_eq!(unavailable_of(&at_rest, "settings logs"), Some(None));
+    assert_eq!(unavailable_of(&at_rest, "colour-theme"), Some(None));
+    assert_eq!(unavailable_of(&at_rest, "logs clear"), Some(None));
+}

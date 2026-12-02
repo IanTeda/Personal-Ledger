@@ -94,6 +94,8 @@ impl SettingsPage {
             Self::Backups => msg::settings_purpose_backups(),
             Self::Logs => msg::settings_purpose_logs(),
             Self::About => msg::settings_purpose_about(),
+            Self::AiConnections => msg::settings_purpose_ai_connections(),
+            Self::History => msg::settings_purpose_history(),
         }
     }
 }
@@ -201,7 +203,9 @@ fn ledger_rows(page: SettingsPage, counts: &LedgerCounts) -> Vec<SummaryRow> {
         SettingsPage::General
         | SettingsPage::Display
         | SettingsPage::Logs
-        | SettingsPage::About => Vec::new(),
+        | SettingsPage::About
+        | SettingsPage::AiConnections
+        | SettingsPage::History => Vec::new(),
     }
 }
 

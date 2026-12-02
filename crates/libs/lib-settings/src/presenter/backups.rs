@@ -29,6 +29,9 @@ pub enum BackupsEvent {
     ExportLedger,
     /// `x` or the Remove all API keys button: asks first, since every key is deleted for good.
     RemoveKeys,
+    /// `e`: set up or edit Git backup. Not built, so the Presenter does nothing and each Client
+    /// says so (ADR-0065's 2026-12-02 amendment).
+    EditGit,
 }
 
 /// What the Client hands Backups as it builds it.
@@ -110,6 +113,8 @@ impl Presenter for BackupsPresenter {
                 ));
                 return;
             }
+            // Not built: nothing to edit yet.
+            BackupsEvent::EditGit => return,
         };
         router.notify(Notice::Status(text));
     }

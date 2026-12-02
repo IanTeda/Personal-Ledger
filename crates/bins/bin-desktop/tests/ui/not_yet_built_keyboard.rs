@@ -1,7 +1,7 @@
 //! The "not yet built" Dialog a Command the Desktop hasn't built opens over a built View, by its
-//! key and by Enter on its palette row (ADR-0065's 2026-12-02 amendment). No Command in a built
-//! View is unbuilt yet, so each test marks `units set-base` not yet built, the one test-only
-//! binding. Assertions read the Dialog and `NavState` back from `Root`, never pixels.
+//! key and by Enter on its palette row (ADR-0065's 2026-12-02 amendment). Each test marks `units
+//! set-base` not yet built, the one test-only binding; the real unbuilt ones (`sync-server edit`,
+//! `backups edit-git`) are covered with their pages. Assertions read the Dialog and `NavState` back from `Root`, never pixels.
 
 use super::common;
 

@@ -113,6 +113,9 @@ pub enum DisplayEvent {
     ClickColourTheme(&'static str),
     /// The palette's `theme` or `appearance`.
     ChooseColour(ColourChoice),
+    /// `:colour-theme` or `:colour-appearance` with no value, or one it doesn't know: the Command
+    /// shows this page, which the Client does, so the Presenter has nothing to change.
+    ShowColour,
     /// Whether the page, not Settings' index, has the keyboard, told as the frame draws the page,
     /// which can be every draw. Arriving puts the keyboard on the first field, and leaving takes
     /// it off the fields and the grid; a value the Presenter already holds is not taken.
@@ -142,6 +145,7 @@ impl DisplayEvent {
             | Self::SetGridColumns(_)
             | Self::ClickColourTheme(_)
             | Self::ChooseColour(_)
+            | Self::ShowColour
             | Self::Focused(_) => return None,
         })
     }
@@ -389,6 +393,8 @@ impl Presenter for DisplayPresenter {
                 self.choose_theme(id, router);
                 Vec::new()
             }
+            // The Client has shown the page; there is nothing to change.
+            DisplayEvent::ShowColour => Vec::new(),
             // A Command writes and reports even the value shown, as `:toasts` and a theme do.
             DisplayEvent::ChooseColour(ColourChoice::Appearance(appearance)) => self
                 .form

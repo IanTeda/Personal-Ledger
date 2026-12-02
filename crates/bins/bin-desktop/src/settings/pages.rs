@@ -240,7 +240,7 @@ impl SettingsPages {
         }
     }
 
-    /// The page's handle, `None` for a This Ledger page with no Ledger open. The one match on the
+    /// The page's handle, `None` for a This Ledger page with no Ledger open and for a page not built. The one match on the
     /// page: a new page fails to compile here.
     pub fn get(&self, page: SettingsPage) -> Option<&dyn SettingsPageHandle> {
         let ledger = self.ledger.as_ref();
@@ -272,6 +272,8 @@ impl SettingsPages {
                 ledger.map(|pages| &pages.sync_server as &dyn SettingsPageHandle)
             }
             SettingsPage::Backups => ledger.map(|pages| &pages.backups as &dyn SettingsPageHandle),
+            // Not built in either Client.
+            SettingsPage::AiConnections | SettingsPage::History => None,
         }
     }
 

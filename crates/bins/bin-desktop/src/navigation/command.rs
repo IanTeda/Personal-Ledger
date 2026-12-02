@@ -40,9 +40,8 @@
 //! group order. A Command that can't run now is listed [`Unavailable`] rather than refused when it
 //! runs: one wanting a Ledger with none open, and a jump to a screen not yet built.
 
-use lib_colour_theme::ColourAppearance;
 use lib_core::configuration::KeyBindingConfig;
-use lib_settings::ColourChoice;
+use lib_settings::{ColourChoice, DisplayEvent, SettingsFrameEvent};
 use lib_shell::{
     CommandGroup, Destination, PaletteEffect, PaletteEntry, ShellCommand, Unavailable,
     build_entries,
@@ -60,9 +59,11 @@ use crate::{navigation::nav::Noun, settings::SettingsPage};
 pub enum CommandEffect {
     /// `:settings <page>`: opens that Settings page with focus in it.
     OpenSettingsPage(SettingsPage),
-    /// Sets the `colour_theme` or `colour_appearance` Preference, the same as picking it in
-    /// Settings' Colour Theme group.
-    Colour(ColourChoice),
+    /// `:colour-theme` or `:colour-appearance`, by its keymap command: shows Settings › Display and
+    /// sets the `colour_theme` or `colour_appearance` Preference to what was typed, the same as
+    /// picking it in Settings' Colour Theme group. With no value, or one it doesn't know, it only
+    /// shows the page.
+    Colour(&'static str),
     /// `:import`: opens the stubbed 6e Import "match payees" step on the seeded statement.
     Import,
     /// A Command the Shell's global keymap lists: runs as its key does.
@@ -86,12 +87,31 @@ impl CommandEffect {
         if test_support::marked_not_yet_built(self) {
             return Some(Unavailable::NotYetBuilt);
         }
-        if matches!(self, Self::Shell(ShellCommand::Jump(noun)) if noun.is_placeholder()) {
+        if self.not_yet_built() {
             Some(Unavailable::NotYetBuilt)
         } else if self.needs_ledger() && !ledger_open {
             Some(Unavailable::NoOpenLedger)
         } else {
             None
+        }
+    }
+
+    /// Whether the Desktop has no run for the effect: a jump to a screen it hasn't drawn, a
+    /// Settings page it hasn't built, and the Commands whose events the Presenters leave to do
+    /// nothing (Sync server's edit, Backups' Git backup).
+    fn not_yet_built(&self) -> bool {
+        match self {
+            Self::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
+            Self::OpenSettingsPage(page) => !SettingsPage::ALL.contains(page),
+            Self::Module {
+                page: ActiveView::Settings(SettingsPage::SyncServer),
+                command,
+            } => *command == lib_settings::keymap::EDIT_SYNC_SERVER,
+            Self::Module {
+                page: ActiveView::Settings(SettingsPage::Backups),
+                command,
+            } => *command == lib_settings::keymap::EDIT_GIT,
+            _ => false,
         }
     }
 
@@ -124,7 +144,7 @@ impl CommandEffect {
             Self::OpenSettingsPage(section) => Some(Destination::Settings(section)),
             Self::Import => Some(ActiveView::Import.destination()),
             Self::Module { page, .. } => Some(page.destination()),
-            Self::Colour(_) => None,
+            Self::Colour(_) => Some(Destination::Settings(SettingsPage::Display)),
         };
         PaletteEffect::Client {
             destination,
@@ -175,49 +195,10 @@ pub struct Command {
 }
 
 /// The Commands no keymap has yet, which the palette lists beside the keymaps' ([`entries`]): the
-/// noun aliases `units` and `institutions`, each `settings <page>`, the Colour Themes and
-/// `import`, until each group's slice moves them into the keymap that owns them. A Command a keymap lists has no row here
+/// noun aliases `units` and `institutions` and `import`, until each group's slice moves them into
+/// the keymap that owns them. A Command a keymap lists has no row here
 /// (`no_commands_row_is_a_command_a_keymap_lists`).
 pub const COMMANDS: &[Command] = &[
-    settings_page_command("settings general", SettingsPage::General),
-    settings_page_command("settings ledger", SettingsPage::Ledger),
-    settings_page_command("settings display", SettingsPage::Display),
-    settings_page_command("settings units", SettingsPage::Units),
-    settings_page_command("settings institutions", SettingsPage::Institutions),
-    settings_page_command("settings accounts", SettingsPage::Accounts),
-    settings_page_command("settings categories", SettingsPage::Categories),
-    settings_page_command("settings tags", SettingsPage::Tags),
-    settings_page_command("settings payees", SettingsPage::Payees),
-    settings_page_command("settings documents", SettingsPage::Documents),
-    settings_page_command("settings inventory", SettingsPage::Inventory),
-    settings_page_command("settings sync-server", SettingsPage::SyncServer),
-    settings_page_command("settings backups", SettingsPage::Backups),
-    settings_page_command("settings logs", SettingsPage::Logs),
-    settings_page_command("settings about", SettingsPage::About),
-    colour_theme_command("theme modernist", "modernist", || {
-        colour_theme_description(lib_locale::msg::colour_theme_modernist())
-    }),
-    colour_theme_command("theme high-contrast", "high_contrast", || {
-        colour_theme_description(lib_locale::msg::colour_theme_high_contrast())
-    }),
-    colour_theme_command("theme catppuccin", "catppuccin", || {
-        colour_theme_description(lib_locale::msg::colour_theme_catppuccin())
-    }),
-    colour_theme_command("theme gruvbox", "gruvbox", || {
-        colour_theme_description(lib_locale::msg::colour_theme_gruvbox())
-    }),
-    colour_theme_command("theme nord", "nord", || {
-        colour_theme_description(lib_locale::msg::colour_theme_nord())
-    }),
-    colour_appearance_command("appearance light", ColourAppearance::Light, || {
-        colour_appearance_description(lib_locale::msg::colour_appearance_light())
-    }),
-    colour_appearance_command("appearance dark", ColourAppearance::Dark, || {
-        colour_appearance_description(lib_locale::msg::colour_appearance_dark())
-    }),
-    colour_appearance_command("appearance system", ColourAppearance::System, || {
-        colour_appearance_description(lib_locale::msg::colour_appearance_system())
-    }),
     Command {
         name: "units",
         group: CommandGroup::Units,
@@ -243,61 +224,6 @@ pub const COMMANDS: &[Command] = &[
         arguments: &[],
     },
 ];
-
-const fn settings_page_command(name: &'static str, section: SettingsPage) -> Command {
-    Command {
-        name,
-        group: CommandGroup::Settings,
-        // A fn pointer cannot capture `section`, so the description is the same sentence for
-        // every page, naming it by the command itself.
-        description: settings_page_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(section),
-        arguments: &[],
-    }
-}
-
-fn settings_page_description() -> String {
-    crate::msg::desktop_command_settings_page_description()
-}
-
-const fn colour_theme_command(
-    name: &'static str,
-    id: &'static str,
-    description: fn() -> String,
-) -> Command {
-    Command {
-        name,
-        group: CommandGroup::Colour,
-        description,
-        binding: None,
-        effect: CommandEffect::Colour(ColourChoice::Theme(id)),
-        arguments: &[],
-    }
-}
-
-const fn colour_appearance_command(
-    name: &'static str,
-    appearance: ColourAppearance,
-    description: fn() -> String,
-) -> Command {
-    Command {
-        name,
-        group: CommandGroup::Colour,
-        description,
-        binding: None,
-        effect: CommandEffect::Colour(ColourChoice::Appearance(appearance)),
-        arguments: &[],
-    }
-}
-
-fn colour_theme_description(theme: String) -> String {
-    crate::msg::desktop_command_colour_theme_description(&theme)
-}
-
-fn colour_appearance_description(appearance: String) -> String {
-    crate::msg::desktop_command_colour_appearance_description(&appearance)
-}
 
 /// One Command as listed, before `build_entries` builds its entry: a [`COMMANDS`] row or a binding
 /// a keymap lists, under its group, with its live chord (empty while unbound) and its effect.
@@ -348,6 +274,7 @@ pub fn entries(
     ledger_open: bool,
 ) -> Vec<PaletteEntry<CommandEffect>> {
     let mut listings = global_listings(config);
+    listings.extend(settings_listings(config));
     listings.extend(COMMANDS.iter().map(Listing::from_command));
     listings.extend(module_listings(pages));
     build_entries(
@@ -407,6 +334,43 @@ fn global_listings(config: &KeyBindingConfig) -> Vec<Listing> {
             })
         })
         .collect()
+}
+
+/// The Commands `lib-settings`' keymaps list: `settings <page>` for each Settings page, and the
+/// Colour Commands. Every one is listed whether or not its page is hosted.
+fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing> {
+    let pages = lib_settings::keymap::settings_page_keymap(config);
+    let colour = lib_settings::keymap::colour_keymap(config);
+    let page_listings = pages.bindings().filter_map(|bound| {
+        let SettingsFrameEvent::OpenPage(page) = pages.event_for(bound.command)? else {
+            return None;
+        };
+        Some(Listing {
+            group: CommandGroup::Settings,
+            command: bound.command,
+            chord: bound.chord.to_string(),
+            palette: bound.palette,
+            effect: CommandEffect::OpenSettingsPage(page),
+        })
+    });
+    let colour_listings = colour.bindings().map(|bound| Listing {
+        group: CommandGroup::Colour,
+        command: bound.command,
+        chord: bound.chord.to_string(),
+        palette: bound.palette,
+        effect: CommandEffect::Colour(bound.command),
+    });
+    page_listings.chain(colour_listings).collect()
+}
+
+/// The choice the Colour Command `command` makes for the text typed after it, `None` when it only
+/// shows Settings › Display.
+pub fn colour_choice(command: &str, argument: &str) -> Option<ColourChoice> {
+    let keymap = lib_settings::keymap::colour_keymap(&KeyBindingConfig::default());
+    match keymap.palette_event(command, argument)? {
+        DisplayEvent::ChooseColour(choice) => Some(choice),
+        _ => None,
+    }
 }
 
 fn global_group(command: ShellCommand) -> CommandGroup {
@@ -469,7 +433,9 @@ pub fn group(view: ActiveView) -> CommandGroup {
             | SettingsPage::SyncServer
             | SettingsPage::Backups
             | SettingsPage::Logs
-            | SettingsPage::About,
+            | SettingsPage::About
+            | SettingsPage::AiConnections
+            | SettingsPage::History,
         ) => CommandGroup::Settings,
         ActiveView::Placeholder(noun) => noun_group(noun),
     }
@@ -878,7 +844,10 @@ mod tests {
 
     #[test]
     fn every_settings_page_has_a_command() {
-        for section in SettingsPage::ALL {
+        let pages = SettingsPage::ALL
+            .into_iter()
+            .chain([SettingsPage::AiConnections, SettingsPage::History]);
+        for section in pages {
             let name = format!("settings {}", section.id());
             assert_eq!(
                 effect(&name),
@@ -954,6 +923,13 @@ mod tests {
             else {
                 continue;
             };
+            // These pages' Commands are named by the page (`logs clear`) and have no bare noun.
+            if matches!(
+                page,
+                SettingsPage::Logs | SettingsPage::SyncServer | SettingsPage::Backups
+            ) {
+                continue;
+            }
             let noun = entries
                 .iter()
                 .position(|row| row.name == page.id())
@@ -986,6 +962,7 @@ mod tests {
         // commands sit together, in `docs/commands.md`'s table order.
         let config = KeyBindingConfig::default();
         let mut listings = global_listings(&config);
+        listings.extend(settings_listings(&config));
         listings.extend(COMMANDS.iter().map(Listing::from_command));
         listings.extend(module_listings(hosted_pages(&config)));
         let group_of = |name: &str| {
@@ -1151,27 +1128,99 @@ mod tests {
     }
 
     #[test]
-    fn every_built_in_colour_theme_and_appearance_has_a_command() {
+    fn every_built_in_colour_theme_and_appearance_has_a_command_that_sets_it() {
+        use lib_colour_theme::ColourAppearance;
         for theme in lib_colour_theme::ColourTheme::built_in() {
-            assert!(
-                COMMANDS
-                    .iter()
-                    .any(|c| c.effect == CommandEffect::Colour(ColourChoice::Theme(theme.id))),
+            let typed = theme.id.replace('_', "-");
+            assert_eq!(
+                colour_choice(lib_settings::keymap::COLOUR_THEME, &typed),
+                Some(ColourChoice::Theme(theme.id)),
                 "no command sets Colour Theme {}",
                 theme.id
             );
         }
-        for appearance in [
-            ColourAppearance::Light,
-            ColourAppearance::Dark,
-            ColourAppearance::System,
+        for (typed, appearance) in [
+            ("light", ColourAppearance::Light),
+            ("dark", ColourAppearance::Dark),
+            ("system", ColourAppearance::System),
         ] {
-            assert!(
-                COMMANDS.iter().any(
-                    |c| c.effect == CommandEffect::Colour(ColourChoice::Appearance(appearance))
-                ),
+            assert_eq!(
+                colour_choice(lib_settings::keymap::COLOUR_APPEARANCE, typed),
+                Some(ColourChoice::Appearance(appearance)),
                 "no command sets {appearance:?}"
             );
+        }
+        assert_eq!(colour_choice(lib_settings::keymap::COLOUR_THEME, ""), None);
+    }
+
+    #[test]
+    fn the_colour_commands_are_listed_under_colour_with_a_required_argument_and_no_key() {
+        let entries = defaults();
+        for (name, placeholder, values) in [
+            (
+                "colour-theme",
+                "name",
+                [
+                    "modernist",
+                    "high-contrast",
+                    "catppuccin",
+                    "gruvbox",
+                    "nord",
+                ]
+                .as_slice(),
+            ),
+            (
+                "colour-appearance",
+                "choice",
+                ["light", "dark", "system"].as_slice(),
+            ),
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.group, CommandGroup::Colour.header(), "{name}");
+            assert_eq!(row.key, None, "{name}");
+            assert_eq!(row.unavailable, None, "{name}");
+            assert_eq!(
+                row.arguments
+                    .iter()
+                    .map(|argument| (argument.placeholder, argument.optional, argument.values))
+                    .collect::<Vec<_>>(),
+                [(placeholder, false, values)],
+                "{name}"
+            );
+        }
+        for dropped in ["theme nord", "appearance dark", "set"] {
+            assert!(
+                entries.iter().all(|entry| entry.name != dropped),
+                "{dropped}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_pages_not_built_and_the_unbuilt_actions_are_unavailable_not_yet_built() {
+        let config = KeyBindingConfig::default();
+        let entries = entries(&config, hosted_pages(&config), true);
+        for name in [
+            "settings ai-connections",
+            "settings history",
+            "sync-server edit",
+            "backups edit-git",
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
+        }
+        for name in ["sync-server sync", "backups create", "backups export"] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.unavailable, None, "{name}");
         }
     }
 }

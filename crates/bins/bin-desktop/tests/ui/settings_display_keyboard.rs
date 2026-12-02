@@ -427,8 +427,8 @@ fn settings_display_from_the_palette_puts_focus_back_on_the_first_control(
 fn the_theme_and_appearance_commands_save_to_the_conf_file(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
 
-    ui.press(": t h e m e space n o r d enter");
-    ui.press(": a p p e a r a n c e space l i g h t enter");
+    ui.press(": c o l o u r - t h e m e space n o r d enter");
+    ui.press(": c o l o u r - a p p e a r a n c e space l i g h t enter");
 
     assert_eq!(
         ui.colour_choice(),
@@ -477,8 +477,8 @@ fn undoing_a_theme_and_an_appearance_repaints_the_window_in_the_earlier_ones(
     app: &mut TestAppContext,
 ) {
     let mut ui = Harness::new(app);
-    ui.press(": t h e m e space n o r d enter");
-    ui.press(": a p p e a r a n c e space l i g h t enter");
+    ui.press(": c o l o u r - t h e m e space n o r d enter");
+    ui.press(": c o l o u r - a p p e a r a n c e space l i g h t enter");
 
     ui.press("u");
     assert_eq!(ui.colour_choice().1, Some("System".to_string()));
@@ -503,7 +503,7 @@ fn undoing_a_theme_and_an_appearance_repaints_the_window_in_the_earlier_ones(
 #[gpui::test]
 fn a_grid_pick_is_undone_and_repeating_the_theme_makes_no_entry(app: &mut TestAppContext) {
     let mut ui = Harness::with_conf_file(app, "[Display]\ncolour_theme = nord\n");
-    ui.press(": t h e m e space n o r d enter");
+    ui.press(": c o l o u r - t h e m e space n o r d enter");
 
     ui.press("u");
 

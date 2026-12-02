@@ -315,9 +315,9 @@ impl SettingsFramePresenter {
     }
 
     /// Whether `page` can show: every This device page, and a This Ledger page only with a Ledger
-    /// open.
+    /// open. A page not built (AI connections, History) never does.
     pub fn can_show(&self, page: SettingsPage) -> bool {
-        self.ledger_open || !page.needs_ledger()
+        SettingsPage::ALL.contains(&page) && (self.ledger_open || !page.needs_ledger())
     }
 
     /// Whether `back` has something to back out of: the picker, or a page on show, the keyboard in
@@ -539,10 +539,14 @@ impl SettingsFramePresenter {
     }
 
     /// Whether `page` may be chosen. With no Ledger open a This Ledger page is refused on the
-    /// status line, and the frame stays as it was.
+    /// status line, and the frame stays as it was; a page not built is refused without a word.
     fn allowed(&self, page: SettingsPage, router: &mut dyn SettingsRouter) -> bool {
         if self.can_show(page) {
             return true;
+        }
+        // A page not built does nothing, whatever the Ledger: the Client shows where it will be.
+        if !SettingsPage::ALL.contains(&page) {
+            return false;
         }
         router.notify(Notice::Status(msg::settings_status_refused_no_ledger(
             ":open", ":new",
@@ -862,6 +866,21 @@ mod tests {
             ],
         );
         frame
+    }
+
+    #[test]
+    fn opening_a_page_not_built_does_nothing_even_with_a_ledger_open() {
+        for page in [SettingsPage::AiConnections, SettingsPage::History] {
+            let mut frame = frame();
+            let before = frame.selected();
+
+            let router = send(&mut frame, [E::OpenPage(page)]);
+
+            assert_eq!(frame.selected(), before, "{page:?}");
+            assert_eq!(frame.focus(), SettingsFocus::Index, "{page:?}");
+            assert!(router.pages_changed().is_empty(), "{page:?}");
+            assert!(router.statuses().is_empty(), "{page:?}");
+        }
     }
 
     #[test]

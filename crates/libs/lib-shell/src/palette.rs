@@ -893,9 +893,11 @@ fn names<E>(entry: &PaletteEntry<E>, head: &str) -> bool {
             .any(|alias| head.eq_ignore_ascii_case(alias))
 }
 
-/// Ranks `entry` against a lowercased, possibly empty `needle`: `0` for a name or alias starting
-/// with it (every entry at rest, so the entries' order wins), `1` for the needle anywhere in the
-/// name, an alias or the group, `2` for a match in the description alone.
+/// Ranks `entry` against a lowercased, possibly empty `needle`: `0` for the needle being the whole
+/// name, so a Command's own name outranks another's alias that starts with it (`accounts` over
+/// `settings accounts`, which `accounts settings` aliases), `1` for a name or alias starting with
+/// it (every entry at rest, so the entries' order wins), `2` for the needle anywhere in the name, an
+/// alias or the group, `3` for a match in the description alone.
 fn rank<E>(entry: &PaletteEntry<E>, needle: &str) -> u8 {
     let name = entry.name.to_lowercase();
     let aliases: Vec<String> = entry
@@ -903,18 +905,20 @@ fn rank<E>(entry: &PaletteEntry<E>, needle: &str) -> u8 {
         .iter()
         .map(|alias| alias.to_lowercase())
         .collect();
-    if needle.is_empty()
+    if !needle.is_empty() && name == needle {
+        0
+    } else if needle.is_empty()
         || name.starts_with(needle)
         || aliases.iter().any(|alias| alias.starts_with(needle))
     {
-        0
+        1
     } else if name.contains(needle)
         || aliases.iter().any(|alias| alias.contains(needle))
         || entry.group.to_lowercase().contains(needle)
     {
-        1
-    } else {
         2
+    } else {
+        3
     }
 }
 
@@ -1934,6 +1938,13 @@ mod tests {
         let resting = palette_of(aliased(), "");
         assert!(!names(&resting).contains(&"tags settings"));
         assert_eq!(model(&resting).total, 3);
+    }
+
+    #[test]
+    fn a_name_typed_whole_outranks_an_alias_that_starts_with_it() {
+        let shell = palette_of(aliased(), "tags");
+
+        assert_eq!(names(&shell)[..2], ["tags", "settings tags"]);
     }
 
     #[test]

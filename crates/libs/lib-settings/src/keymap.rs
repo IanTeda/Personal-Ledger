@@ -13,19 +13,23 @@
 //!
 //! [`SettingsFramePresenter::takes`]: crate::presenter::SettingsFramePresenter::takes
 
+use lib_colour_theme::{ColourAppearance, ColourTheme};
 use lib_list_cursor::Step;
 use lib_viper::dialog::dialog_keymap;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, BACK, Binding, END, FOCUS_NEXT, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
-    KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, BACK, Binding, END, FOCUS_NEXT, HALF_PAGE_DOWN, HALF_PAGE_UP,
+    HOME, KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, SELECT,
 };
 use lib_viper::view::Hint;
 
 use crate::msg;
 
+use crate::page::SettingsPage;
 use crate::presenter::{
-    BackupsEvent, DisplayEvent, GeneralEvent, LedgerEvent, LogScroll, LogsEvent, SettingsFrameEvent,
+    BackupsEvent, DisplayEvent, GeneralEvent, LedgerEvent, LogScroll, LogsEvent,
+    SettingsFrameEvent, SyncServerEvent,
 };
+use crate::protocols::ColourChoice;
 
 /// From the index into the page on show.
 pub const ENTER_PAGE: &str = "settings.enter_page";
@@ -66,6 +70,261 @@ pub const SETTINGS_FRAME_BINDINGS: &[Binding<SettingsFrameEvent>] = &[
 /// The frame's keymap under `config`'s overrides.
 pub fn settings_frame_keymap(config: &KeyBindingConfig) -> Keymap<SettingsFrameEvent> {
     Keymap::new(SETTINGS_FRAME_BINDINGS, config)
+}
+
+/// `:settings general`: opens the page.
+pub const OPEN_GENERAL: &str = "settings.open_general";
+/// `:settings display`: opens the page.
+pub const OPEN_DISPLAY: &str = "settings.open_display";
+/// `:settings ai-connections`: opens the page.
+pub const OPEN_AI_CONNECTIONS: &str = "settings.open_ai_connections";
+/// `:settings logs`: opens the page.
+pub const OPEN_LOGS: &str = "settings.open_logs";
+/// `:settings about`: opens the page.
+pub const OPEN_ABOUT: &str = "settings.open_about";
+/// `:settings ledger`: opens the page.
+pub const OPEN_LEDGER: &str = "settings.open_ledger";
+/// `:settings units`: opens the page.
+pub const OPEN_UNITS: &str = "settings.open_units";
+/// `:settings institutions`: opens the page.
+pub const OPEN_INSTITUTIONS: &str = "settings.open_institutions";
+/// `:settings accounts`: opens the page.
+pub const OPEN_ACCOUNTS: &str = "settings.open_accounts";
+/// `:settings categories`: opens the page.
+pub const OPEN_CATEGORIES: &str = "settings.open_categories";
+/// `:settings tags`: opens the page.
+pub const OPEN_TAGS: &str = "settings.open_tags";
+/// `:settings payees`: opens the page.
+pub const OPEN_PAYEES: &str = "settings.open_payees";
+/// `:settings documents`: opens the page.
+pub const OPEN_DOCUMENTS: &str = "settings.open_documents";
+/// `:settings inventory`: opens the page.
+pub const OPEN_INVENTORY: &str = "settings.open_inventory";
+/// `:settings sync-server`: opens the page.
+pub const OPEN_SYNC_SERVER: &str = "settings.open_sync_server";
+/// `:settings backups`: opens the page.
+pub const OPEN_BACKUPS: &str = "settings.open_backups";
+/// `:settings history`: opens the page.
+pub const OPEN_HISTORY: &str = "settings.open_history";
+
+/// Every Settings page's Command (`:settings <page>`), each listed with no key (`g s`, which shows
+/// the index, is the Shell's `settings`). A Command alias `:<domain> settings` reaches each This
+/// Ledger page with a domain behind it. The palette lists the whole set, an unbuilt page's
+/// (`ai-connections`, `history`) included: the Client marks those not yet built.
+pub const SETTINGS_PAGE_BINDINGS: &[Binding<SettingsFrameEvent>] = &[
+    Binding::listed(
+        OPEN_GENERAL,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::General),
+        "settings general",
+        msg::settings_command_general,
+    ),
+    Binding::listed(
+        OPEN_DISPLAY,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Display),
+        "settings display",
+        msg::settings_command_display,
+    ),
+    Binding::listed(
+        OPEN_AI_CONNECTIONS,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::AiConnections),
+        "settings ai-connections",
+        msg::settings_command_ai_connections,
+    ),
+    Binding::listed(
+        OPEN_LOGS,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Logs),
+        "settings logs",
+        msg::settings_command_logs,
+    ),
+    Binding::listed(
+        OPEN_ABOUT,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::About),
+        "settings about",
+        msg::settings_command_about,
+    ),
+    Binding::listed(
+        OPEN_LEDGER,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Ledger),
+        "settings ledger",
+        msg::settings_command_ledger,
+    ),
+    Binding::listed(
+        OPEN_UNITS,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Units),
+        "settings units",
+        msg::settings_command_units,
+    )
+    .with_aliases(&["units settings"]),
+    Binding::listed(
+        OPEN_INSTITUTIONS,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Institutions),
+        "settings institutions",
+        msg::settings_command_institutions,
+    )
+    .with_aliases(&["institutions settings"]),
+    Binding::listed(
+        OPEN_ACCOUNTS,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Accounts),
+        "settings accounts",
+        msg::settings_command_accounts,
+    )
+    .with_aliases(&["accounts settings"]),
+    Binding::listed(
+        OPEN_CATEGORIES,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Categories),
+        "settings categories",
+        msg::settings_command_categories,
+    )
+    .with_aliases(&["categories settings"]),
+    Binding::listed(
+        OPEN_TAGS,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Tags),
+        "settings tags",
+        msg::settings_command_tags,
+    )
+    .with_aliases(&["tags settings"]),
+    Binding::listed(
+        OPEN_PAYEES,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Payees),
+        "settings payees",
+        msg::settings_command_payees,
+    )
+    .with_aliases(&["payees settings"]),
+    Binding::listed(
+        OPEN_DOCUMENTS,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Documents),
+        "settings documents",
+        msg::settings_command_documents,
+    )
+    .with_aliases(&["documents settings"]),
+    Binding::listed(
+        OPEN_INVENTORY,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Inventory),
+        "settings inventory",
+        msg::settings_command_inventory,
+    )
+    .with_aliases(&["inventory settings"]),
+    Binding::listed(
+        OPEN_SYNC_SERVER,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::SyncServer),
+        "settings sync-server",
+        msg::settings_command_sync_server,
+    ),
+    Binding::listed(
+        OPEN_BACKUPS,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Backups),
+        "settings backups",
+        msg::settings_command_backups,
+    ),
+    Binding::listed(
+        OPEN_HISTORY,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::History),
+        "settings history",
+        msg::settings_command_history,
+    ),
+];
+
+/// The Settings page Commands' keymap under `config`'s overrides.
+pub fn settings_page_keymap(config: &KeyBindingConfig) -> Keymap<SettingsFrameEvent> {
+    Keymap::new(SETTINGS_PAGE_BINDINGS, config)
+}
+
+/// `:colour-theme <name>`: use a Colour Theme.
+pub const COLOUR_THEME: &str = "settings.colour_theme";
+/// `:colour-appearance <choice>`: use the Light, Dark or System appearance.
+pub const COLOUR_APPEARANCE: &str = "settings.colour_appearance";
+
+/// The built-in Colour Themes' ids as typed: Tab completes to the first a value begins.
+const THEME_VALUES: &[&str] = &[
+    "modernist",
+    "high-contrast",
+    "catppuccin",
+    "gruvbox",
+    "nord",
+];
+const APPEARANCE_VALUES: &[&str] = &["light", "dark", "system"];
+
+const THEME: &[Argument] = &[Argument {
+    placeholder: "name",
+    optional: false,
+    preview: msg::settings_argument_colour_theme_preview,
+    values: THEME_VALUES,
+}];
+
+const APPEARANCE: &[Argument] = &[Argument {
+    placeholder: "choice",
+    optional: false,
+    preview: msg::settings_argument_colour_appearance_preview,
+    values: APPEARANCE_VALUES,
+}];
+
+/// The event `:colour-theme` sends for the text typed after it: the Colour Theme it names, else
+/// [`DisplayEvent::ShowColour`], as if the Argument were left out.
+fn colour_theme_event(_name: &'static str, argument: String) -> DisplayEvent {
+    let typed = argument.trim().to_lowercase();
+    ColourTheme::built_in()
+        .iter()
+        .find(|theme| theme.id.replace('_', "-") == typed)
+        .map_or(DisplayEvent::ShowColour, |theme| {
+            DisplayEvent::ChooseColour(ColourChoice::Theme(theme.id))
+        })
+}
+
+/// The event `:colour-appearance` sends for the text typed after it: the choice it names, else
+/// [`DisplayEvent::ShowColour`].
+fn colour_appearance_event(_name: &'static str, argument: String) -> DisplayEvent {
+    let appearance = match argument.trim().to_lowercase().as_str() {
+        "light" => ColourAppearance::Light,
+        "dark" => ColourAppearance::Dark,
+        "system" => ColourAppearance::System,
+        _ => return DisplayEvent::ShowColour,
+    };
+    DisplayEvent::ChooseColour(ColourChoice::Appearance(appearance))
+}
+
+/// The Colour Commands, each listed with no key. With no Argument, or one it doesn't know, each
+/// shows Settings › Display and changes nothing.
+pub const COLOUR_BINDINGS: &[Binding<DisplayEvent>] = &[
+    Binding::listed_with_argument(
+        COLOUR_THEME,
+        "",
+        DisplayEvent::ShowColour,
+        colour_theme_event,
+        "colour-theme",
+        msg::settings_command_colour_theme,
+        THEME,
+    ),
+    Binding::listed_with_argument(
+        COLOUR_APPEARANCE,
+        "",
+        DisplayEvent::ShowColour,
+        colour_appearance_event,
+        "colour-appearance",
+        msg::settings_command_colour_appearance,
+        APPEARANCE,
+    ),
+];
+
+/// The Colour Commands' keymap under `config`'s overrides.
+pub fn colour_keymap(config: &KeyBindingConfig) -> Keymap<DisplayEvent> {
+    Keymap::new(COLOUR_BINDINGS, config)
 }
 
 /// The chord of the Shell's `back` under `config`, which the frame's and the pages' legends show.
@@ -195,16 +454,78 @@ pub fn ledger_keymap(config: &KeyBindingConfig) -> Keymap<LedgerEvent> {
     Keymap::new(LEDGER_BINDINGS, config)
 }
 
+/// On Settings › Sync server, sync now.
+pub const SYNC_NOW: &str = "settings.sync_now";
+/// On Settings › Sync server, edit the server's address and access token.
+pub const EDIT_SYNC_SERVER: &str = "settings.edit_sync_server";
+
+/// Settings › Sync server's commands: `s` syncs now and `e` edits the address and access token,
+/// which is not built. Both are listed in the palette, which opens the page first.
+pub const SYNC_SERVER_BINDINGS: &[Binding<SyncServerEvent>] = &[
+    Binding::listed(
+        SYNC_NOW,
+        "s",
+        SyncServerEvent::SyncNow,
+        "sync-server sync",
+        msg::settings_command_sync,
+    ),
+    Binding::listed(
+        EDIT_SYNC_SERVER,
+        "e",
+        SyncServerEvent::Edit,
+        "sync-server edit",
+        msg::settings_command_sync_edit,
+    ),
+];
+
+/// Settings › Sync server's keymap under `config`'s overrides.
+pub fn sync_server_keymap(config: &KeyBindingConfig) -> Keymap<SyncServerEvent> {
+    Keymap::new(SYNC_SERVER_BINDINGS, config)
+}
+
 /// On Settings › Backups, Remove all API keys.
 pub const REMOVE_API_KEYS: &str = "settings.remove_api_keys";
 
-/// Settings › Backups's commands, with today's key: `x` Remove all API keys, which asks
-/// first. Not listed in the palette.
-pub const BACKUPS_BINDINGS: &[Binding<BackupsEvent>] = &[Binding::hidden(
-    REMOVE_API_KEYS,
-    "x",
-    BackupsEvent::RemoveKeys,
-)];
+/// On Settings › Backups, back up now.
+pub const BACKUP_NOW: &str = "settings.backup_now";
+/// On Settings › Backups, export the Ledger as CSV.
+pub const EXPORT_LEDGER: &str = "settings.export_ledger";
+/// On Settings › Backups, set up or edit Git backup.
+pub const EDIT_GIT: &str = "settings.edit_git";
+
+/// Settings › Backups's commands: `B` backs up now, `X` exports, `e` edits Git backup (not built)
+/// and `x` Remove all API keys, which asks first. `b` is the Shell's sidebar toggle. All are listed
+/// in the palette, which opens the page first.
+pub const BACKUPS_BINDINGS: &[Binding<BackupsEvent>] = &[
+    Binding::listed(
+        BACKUP_NOW,
+        "B",
+        BackupsEvent::BackupNow,
+        "backups create",
+        msg::settings_command_backups_create,
+    ),
+    Binding::listed(
+        EXPORT_LEDGER,
+        "X",
+        BackupsEvent::ExportLedger,
+        "backups export",
+        msg::settings_command_backups_export,
+    ),
+    Binding::listed(
+        EDIT_GIT,
+        "e",
+        BackupsEvent::EditGit,
+        "backups edit-git",
+        msg::settings_command_backups_edit_git,
+    ),
+    Binding::listed(
+        REMOVE_API_KEYS,
+        "x",
+        BackupsEvent::RemoveKeys,
+        "backups remove-api-keys",
+        msg::settings_command_backups_remove_api_keys,
+    ),
+];
 
 /// Settings › Backups's keymap under `config`'s overrides.
 pub fn backups_keymap(config: &KeyBindingConfig) -> Keymap<BackupsEvent> {
@@ -221,7 +542,7 @@ pub const OLDEST: &str = "settings.log_oldest";
 pub const CLEAR_LOGS: &str = "settings.clear_logs";
 
 /// Settings › Logs's commands, with today's keys: `h`/`l` the level, `j`/`k` a line, `J`/`K` a
-/// page, `G` the oldest entry and `c` Clear logs. None is listed in the palette.
+/// page, `G` the oldest entry and `c` Clear logs, which the palette lists as `logs clear`.
 pub const LOGS_BINDINGS: &[Binding<LogsEvent>] = &[
     Binding::hidden(PREVIOUS_CHOICE, "h", LogsEvent::Level(Step::Prev)),
     Binding::hidden(NEXT_CHOICE, "l", LogsEvent::Level(Step::Next)),
@@ -250,7 +571,13 @@ pub const LOGS_BINDINGS: &[Binding<LogsEvent>] = &[
     ),
     Binding::hidden(PAGE_UP, "K", LogsEvent::Scroll(LogScroll::Page(Step::Prev))),
     Binding::hidden(OLDEST, "G", LogsEvent::Scroll(LogScroll::Oldest)),
-    Binding::hidden(CLEAR_LOGS, "c", LogsEvent::ClearLogs),
+    Binding::listed(
+        CLEAR_LOGS,
+        "c",
+        LogsEvent::ClearLogs,
+        "logs clear",
+        msg::settings_command_logs_clear,
+    ),
 ];
 
 /// Settings › Logs's keymap under `config`'s overrides.
@@ -261,6 +588,7 @@ pub fn logs_keymap(config: &KeyBindingConfig) -> Keymap<LogsEvent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lib_viper::keymap::Palette;
 
     #[test]
     fn the_back_chord_is_esc_until_a_rebind_moves_it() {
@@ -375,6 +703,124 @@ mod tests {
         ] {
             assert_eq!(keymap.event(chord), Some(event), "{chord}");
         }
-        assert_eq!(keymap.listed().count(), 0, "the palette lists none");
+        assert_eq!(
+            keymap
+                .listed()
+                .map(|listed| listed.name)
+                .collect::<Vec<_>>(),
+            ["logs clear"]
+        );
+    }
+
+    #[test]
+    fn each_page_has_a_listed_command_with_no_key_and_the_domain_pages_an_alias() {
+        lib_locale::init_with_layers("en-US", &[msg::LAYER]);
+        let keymap = settings_page_keymap(&KeyBindingConfig::default());
+        let mut pages: Vec<_> = SettingsPage::ALL.to_vec();
+        pages.extend([SettingsPage::AiConnections, SettingsPage::History]);
+
+        let listed: Vec<_> = keymap.bindings().collect();
+        assert_eq!(listed.len(), 17);
+        for page in pages {
+            let name = format!("settings {}", page.id());
+            let bound = listed
+                .iter()
+                .find(|bound| matches!(bound.palette, Palette::Listed { name: n, .. } if n == name))
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(bound.chord, "", "{name} has no key");
+            let command = keymap.event_for(bound.command);
+            assert_eq!(command, Some(SettingsFrameEvent::OpenPage(page)), "{name}");
+            let Palette::Listed {
+                description,
+                aliases,
+                ..
+            } = bound.palette
+            else {
+                unreachable!("matched as listed");
+            };
+            assert!(!description().is_empty(), "{name}");
+            let domain = matches!(
+                page,
+                SettingsPage::Units
+                    | SettingsPage::Institutions
+                    | SettingsPage::Accounts
+                    | SettingsPage::Categories
+                    | SettingsPage::Tags
+                    | SettingsPage::Payees
+                    | SettingsPage::Documents
+                    | SettingsPage::Inventory
+            );
+            assert_eq!(aliases.len(), usize::from(domain), "{name}");
+            if domain {
+                assert_eq!(aliases, [format!("{} settings", page.id())], "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_page_actions_are_listed_on_their_keys() {
+        let sync = sync_server_keymap(&KeyBindingConfig::default());
+        assert_eq!(sync.event("s"), Some(SyncServerEvent::SyncNow));
+        assert_eq!(sync.event("e"), Some(SyncServerEvent::Edit));
+
+        let backups = backups_keymap(&KeyBindingConfig::default());
+        for (chord, event) in [
+            ("B", BackupsEvent::BackupNow),
+            ("X", BackupsEvent::ExportLedger),
+            ("e", BackupsEvent::EditGit),
+            ("x", BackupsEvent::RemoveKeys),
+        ] {
+            assert_eq!(backups.event(chord), Some(event), "{chord}");
+        }
+        assert_eq!(backups.event("b"), None, "b is the Shell's sidebar toggle");
+        assert_eq!(
+            backups
+                .listed()
+                .map(|listed| listed.name)
+                .collect::<Vec<_>>(),
+            [
+                "backups create",
+                "backups export",
+                "backups edit-git",
+                "backups remove-api-keys"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_colour_commands_choose_what_is_typed_and_show_the_page_otherwise() {
+        let keymap = colour_keymap(&KeyBindingConfig::default());
+        let sent = |command, argument| keymap.palette_event(command, argument);
+
+        assert_eq!(
+            sent(COLOUR_THEME, "high-contrast"),
+            Some(DisplayEvent::ChooseColour(ColourChoice::Theme(
+                "high_contrast"
+            )))
+        );
+        assert_eq!(
+            sent(COLOUR_THEME, " Nord "),
+            Some(DisplayEvent::ChooseColour(ColourChoice::Theme("nord")))
+        );
+        assert_eq!(sent(COLOUR_THEME, ""), Some(DisplayEvent::ShowColour));
+        assert_eq!(sent(COLOUR_THEME, "nope"), Some(DisplayEvent::ShowColour));
+        assert_eq!(
+            sent(COLOUR_APPEARANCE, "dark"),
+            Some(DisplayEvent::ChooseColour(ColourChoice::Appearance(
+                ColourAppearance::Dark
+            )))
+        );
+        assert_eq!(sent(COLOUR_APPEARANCE, "x"), Some(DisplayEvent::ShowColour));
+    }
+
+    #[test]
+    fn every_built_in_colour_theme_is_a_completion_of_colour_theme() {
+        for theme in ColourTheme::built_in() {
+            assert!(
+                THEME_VALUES.contains(&theme.id.replace('_', "-").as_str()),
+                "{}",
+                theme.id
+            );
+        }
     }
 }

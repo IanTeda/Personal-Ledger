@@ -169,3 +169,59 @@ fn x_then_enter_removes_every_key_and_says_so(app: &mut TestAppContext) {
         Some("API keys removed")
     );
 }
+
+#[gpui::test]
+fn capital_b_and_x_back_up_and_export_and_say_so_on_the_status_line(app: &mut TestAppContext) {
+    let mut ui = on_page(app);
+    ui.press("l");
+
+    ui.press("B");
+    let message = ui
+        .settings_frame()
+        .status_message
+        .expect("a status message");
+    assert!(message.to_lowercase().contains("backup"), "{message}");
+
+    ui.press("X");
+    let message = ui
+        .settings_frame()
+        .status_message
+        .expect("a status message");
+    assert!(message.to_lowercase().contains("export"), "{message}");
+}
+
+#[gpui::test]
+fn lower_case_b_is_the_sidebar_toggle_not_a_backup(app: &mut TestAppContext) {
+    let mut ui = on_page(app);
+    ui.press("l");
+
+    ui.press("b");
+
+    assert_eq!(ui.settings_frame().status_message, None);
+}
+
+#[gpui::test]
+fn x_asks_before_removing_every_api_key(app: &mut TestAppContext) {
+    let mut ui = on_page(app);
+    ui.press("l");
+
+    ui.press("x");
+
+    assert_eq!(ui.dialog(), Some("RemoveApiKeys"));
+}
+
+#[gpui::test]
+fn e_is_not_yet_built_so_it_opens_the_dialog_over_the_page(app: &mut TestAppContext) {
+    let mut ui = on_page(app);
+    ui.press("l");
+
+    ui.press("e");
+
+    assert_eq!(ui.dialog(), Some("NotYetBuilt"));
+    assert_eq!(
+        ui.dialog_value("title").as_deref(),
+        Some("backups edit-git")
+    );
+    ui.press("escape");
+    assert_eq!(ui.dialog(), None);
+}

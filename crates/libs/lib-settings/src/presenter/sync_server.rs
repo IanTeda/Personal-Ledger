@@ -9,7 +9,7 @@ use lib_viper::keymap::{KeyBindingConfig, Keymap};
 use lib_viper::presenter::{PagePresenter, Presenter};
 use lib_viper::view::Hint;
 
-use crate::keymap::PlainPageKeys;
+use crate::keymap::{settings_plain_page_legend, sync_server_keymap};
 use crate::msg;
 
 /// The mockup's own placeholder values, which the Sync server index summary quotes too.
@@ -19,8 +19,11 @@ pub(crate) const PLACEHOLDER_LAST: &str = "14 sep 2026 \u{b7} 09:14";
 /// What the person asks of Settings › Sync server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncServerEvent {
-    /// The "Sync now" button.
+    /// The "Sync now" button, or `s`.
     SyncNow,
+    /// `e`: edit the server's address and access token. Not built, so the Presenter does nothing
+    /// and each Client says so (ADR-0065's 2026-12-02 amendment).
+    Edit,
 }
 
 /// Settings › Sync server as the Client draws it.
@@ -38,17 +41,19 @@ pub struct SyncServerViewModel {
     pub hints: Vec<Hint>,
 }
 
-/// Settings › Sync server's Presenter. It holds no state, and its only events are its buttons' clicks,
-/// so its keymap binds nothing.
+/// Settings › Sync server's Presenter. It holds no state: its events are its button's click and
+/// the keys that sync and edit.
 #[derive(Debug)]
 pub struct SyncServerPresenter {
-    keys: PlainPageKeys<SyncServerEvent>,
+    keymap: Keymap<SyncServerEvent>,
+    legend: Vec<Hint>,
 }
 
 impl SyncServerPresenter {
     pub fn new(config: &KeyBindingConfig) -> Self {
         Self {
-            keys: PlainPageKeys::new(config),
+            keymap: sync_server_keymap(config),
+            legend: settings_plain_page_legend(config),
         }
     }
 }
@@ -63,6 +68,8 @@ impl Presenter for SyncServerPresenter {
             SyncServerEvent::SyncNow => router.notify(Notice::Status(
                 msg::settings_status_sync_now_not_implemented(),
             )),
+            // Not built: nothing to edit yet.
+            SyncServerEvent::Edit => {}
         }
     }
 
@@ -75,7 +82,7 @@ impl Presenter for SyncServerPresenter {
             last_label: msg::settings_sync_last(),
             last: PLACEHOLDER_LAST.to_string(),
             sync_now: msg::settings_sync_now(),
-            hints: self.keys.legend.clone(),
+            hints: self.legend.clone(),
         }
     }
 }
@@ -90,12 +97,13 @@ impl PagePresenter for SyncServerPresenter {
     }
 
     fn keymap(&self) -> &Keymap<SyncServerEvent> {
-        &self.keys.keymap
+        &self.keymap
     }
 
-    /// The legend, which reads the frame's chords.
+    /// The keymap, and the legend, which reads the frame's chords.
     fn rebind(&mut self, keys: &KeyBindingConfig) {
-        self.keys.rebind(keys);
+        self.keymap = sync_server_keymap(keys);
+        self.legend = settings_plain_page_legend(keys);
     }
 }
 
@@ -114,6 +122,16 @@ mod tests {
             notices,
             [Notice::Status("sync now — not implemented".to_string())]
         );
+    }
+
+    #[test]
+    fn edit_is_not_built_and_does_nothing() {
+        let mut notices: Vec<Notice> = Vec::new();
+
+        SyncServerPresenter::new(&KeyBindingConfig::default())
+            .handle(SyncServerEvent::Edit, &mut notices);
+
+        assert!(notices.is_empty());
     }
 
     #[test]

@@ -82,6 +82,11 @@ pub enum SettingsPage {
     Backups,
     Logs,
     About,
+    /// Not built in either Client: listed by `:settings ai-connections` so the Command exists, and
+    /// left out of [`Self::ALL`], the index and the picker until a page is built.
+    AiConnections,
+    /// Not built in either Client, as [`Self::AiConnections`].
+    History,
 }
 
 impl SettingsPage {
@@ -111,7 +116,9 @@ impl SettingsPage {
     /// a page (#933, ADR-0037).
     pub fn scope_group(self) -> ScopeGroup {
         match self {
-            Self::General | Self::Display | Self::Logs | Self::About => ScopeGroup::ThisDevice,
+            Self::General | Self::Display | Self::Logs | Self::About | Self::AiConnections => {
+                ScopeGroup::ThisDevice
+            }
             Self::Ledger
             | Self::Units
             | Self::Institutions
@@ -122,7 +129,8 @@ impl SettingsPage {
             | Self::Documents
             | Self::Inventory
             | Self::SyncServer
-            | Self::Backups => ScopeGroup::ThisLedger,
+            | Self::Backups
+            | Self::History => ScopeGroup::ThisLedger,
         }
     }
 
@@ -150,6 +158,8 @@ impl SettingsPage {
             Self::Backups => msg::settings_section_backups(),
             Self::Logs => msg::settings_section_logs(),
             Self::About => msg::settings_section_about(),
+            Self::AiConnections => msg::settings_section_ai_connections(),
+            Self::History => msg::settings_section_history(),
         }
     }
 
@@ -171,6 +181,8 @@ impl SettingsPage {
             Self::Backups => msg::settings_description_backups(),
             Self::Logs => msg::settings_description_logs(),
             Self::About => msg::settings_description_about(),
+            Self::AiConnections => msg::settings_description_ai_connections(),
+            Self::History => msg::settings_description_history(),
         }
     }
 
@@ -178,8 +190,10 @@ impl SettingsPage {
     /// distinction the README says the UI must make legible (#63, #101, ADR-0014).
     pub fn scope_note(self, facts: ScopeFacts) -> String {
         match self {
-            Self::General | Self::Display => msg::settings_scope_this_device(),
-            Self::Ledger => msg::settings_scope_ledger(),
+            Self::General | Self::Display | Self::AiConnections => {
+                msg::settings_scope_this_device()
+            }
+            Self::Ledger | Self::History => msg::settings_scope_ledger(),
             Self::Units | Self::Institutions => msg::settings_scope_synced_change_sets(),
             Self::Accounts
             | Self::Categories
@@ -194,16 +208,12 @@ impl SettingsPage {
         }
     }
 
-    /// This page's position among [`Self::ALL`].
-    #[expect(
-        clippy::expect_used,
-        reason = "ALL is a fixed-length array of every SettingsPage, and index_round_trips_every_page checks each one is present exactly once"
-    )]
+    /// This page's position among [`Self::ALL`]; a page not built is past the end.
     pub fn index(self) -> usize {
         Self::ALL
             .iter()
             .position(|page| *page == self)
-            .expect("SettingsPage::ALL must list every SettingsPage")
+            .unwrap_or(Self::ALL.len())
     }
 
     /// A stable id for persistence, never translated and never reused: a renamed label must not
@@ -225,6 +235,8 @@ impl SettingsPage {
             Self::Backups => "backups",
             Self::Logs => "logs",
             Self::About => "about",
+            Self::AiConnections => "ai-connections",
+            Self::History => "history",
         }
     }
 
@@ -261,6 +273,20 @@ mod tests {
         for page in SettingsPage::ALL {
             assert_eq!(SettingsPage::from_id(page.id()), page);
         }
+    }
+
+    #[test]
+    fn the_pages_not_built_have_ids_but_no_place_in_the_index() {
+        for (page, id) in [
+            (SettingsPage::AiConnections, "ai-connections"),
+            (SettingsPage::History, "history"),
+        ] {
+            assert_eq!(page.id(), id);
+            assert!(!SettingsPage::ALL.contains(&page));
+            assert_eq!(SettingsPage::from_id(id), SettingsPage::General);
+        }
+        assert!(!SettingsPage::AiConnections.needs_ledger());
+        assert!(SettingsPage::History.needs_ledger());
     }
 
     #[test]

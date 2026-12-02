@@ -294,3 +294,38 @@ fn a_palette_opened_by_click_draws_each_rows_colon_and_the_thumb_while_it_overfl
     assert_eq!(fits.more_below, 0);
     assert!(!fits.thumb);
 }
+
+#[gpui::test]
+fn a_settings_and_a_colour_command_run_from_a_palette_opened_by_click(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("s e t t i n g s space l o g s enter");
+
+    assert_eq!(ui.noun(), Noun::Settings);
+    assert_eq!(ui.settings_frame().page, "Logs");
+
+    // The page's own hints replace the status line's `:` hint.
+    ui.press(":");
+    ui.press("c o l o u r - t h e m e space n o r d enter");
+
+    assert_eq!(ui.colour_choice().0.as_deref(), Some("nord"));
+    assert_eq!(ui.settings_frame().page, "Display");
+}
+
+#[gpui::test]
+fn an_unbuilt_settings_command_is_unavailable_from_a_palette_opened_by_click(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("s e t t i n g s space h i s t o r y");
+
+    let palette = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(palette.selected, Some("settings history"));
+    assert_eq!(
+        palette.unavailable[0],
+        Some(lib_shell::Unavailable::NotYetBuilt)
+    );
+}

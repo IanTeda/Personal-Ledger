@@ -23,7 +23,7 @@ use lib_toast::{Notice, Notify, ToastKind};
 use super::{LedgerFile, OpenLedger, Root, ShellPresenter, explorer::file_name};
 use crate::documents::{DocumentsMode, LibraryScope, LibrarySort};
 use crate::navigation::active_view::ActiveView;
-use crate::navigation::command::CommandEffect;
+use crate::navigation::command::{CommandEffect, colour_choice};
 use crate::navigation::nav::Noun;
 use crate::settings::state::SettingsView;
 use crate::shell::state::ShellState;
@@ -248,9 +248,15 @@ impl ShellRouter for RootRouter<'_, '_> {
                 self.settings
                     .update(cx, |view, cx| view.open_page(section, cx));
             }
-            CommandEffect::Colour(colour) => {
-                self.settings
-                    .update(cx, |view, cx| view.choose_colour(colour, cx));
+            // The Shell has shown Settings › Display; a value typed is then set.
+            CommandEffect::Colour(command) => {
+                self.settings.update(cx, |view, cx| {
+                    view.open_page(crate::settings::SettingsPage::Display, cx)
+                });
+                if let Some(colour) = colour_choice(command, &run.argument) {
+                    self.settings
+                        .update(cx, |view, cx| view.choose_colour(colour, cx));
+                }
             }
             CommandEffect::Module { page, command } => {
                 if !self.run_module_command(page, command, &run.argument) {

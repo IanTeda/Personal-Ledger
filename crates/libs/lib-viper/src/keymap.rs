@@ -101,6 +101,40 @@ impl<E> Binding<E> {
     }
 }
 
+impl<E> Binding<E> {
+    /// This listed binding with its Command aliases (`GLOSSARY.md`): other names the palette
+    /// matches and runs it by, chained after [`Self::listed`] (`:units settings` for `settings
+    /// units`). A `const fn` so a keymap's `const` bindings can carry them.
+    ///
+    /// # Panics
+    ///
+    /// In const evaluation, on a [`Palette::Hidden`] binding, which has no name to alias.
+    #[must_use]
+    #[expect(
+        clippy::panic,
+        reason = "const evaluation fails the build for a hidden binding, which a keymap's author must fix"
+    )]
+    pub const fn with_aliases(mut self, aliases: &'static [&'static str]) -> Self {
+        match self.palette {
+            Palette::Listed {
+                name,
+                description,
+                arguments,
+                ..
+            } => {
+                self.palette = Palette::Listed {
+                    name,
+                    description,
+                    arguments,
+                    aliases,
+                };
+            }
+            Palette::Hidden => panic!("a hidden binding has no name to alias"),
+        }
+        self
+    }
+}
+
 /// Whether the command palette lists a binding's Command.
 #[derive(Debug, Clone, Copy)]
 pub enum Palette {
@@ -505,6 +539,23 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_listed_binding_carries_its_command_aliases() {
+        const ALIASED: Binding<Event> = Binding::listed(
+            DELETE,
+            "d",
+            Event::Delete,
+            "rows delete",
+            delete_description,
+        )
+        .with_aliases(&["rows remove"]);
+
+        let Palette::Listed { name, aliases, .. } = ALIASED.palette else {
+            panic!("the binding is listed");
+        };
+        assert_eq!((name, aliases), ("rows delete", &["rows remove"][..]));
     }
 
     #[test]

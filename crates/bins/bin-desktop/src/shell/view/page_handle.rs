@@ -353,6 +353,18 @@ pub(crate) mod test_support {
                 PageBinding::all_of(&lib_tags::keymap::tags_page_keymap(config)),
             ),
             (
+                ActiveView::Settings(SettingsPage::Logs),
+                PageBinding::all_of(&lib_settings::keymap::logs_keymap(config)),
+            ),
+            (
+                ActiveView::Settings(SettingsPage::SyncServer),
+                PageBinding::all_of(&lib_settings::keymap::sync_server_keymap(config)),
+            ),
+            (
+                ActiveView::Settings(SettingsPage::Backups),
+                PageBinding::all_of(&lib_settings::keymap::backups_keymap(config)),
+            ),
+            (
                 ActiveView::Transactions,
                 PageBinding::all_of(&lib_transactions::keymap::transactions_page_keymap(config)),
             ),
