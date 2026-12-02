@@ -91,7 +91,7 @@ pub trait PageView: PagePresenter + Sized + 'static {
 
     /// Follows a handle in the widget state (a scroll back to the top, onto the selection), and
     /// the View event it asks the Shell for (a status reset), from what [`Self::before`] noted and
-    /// what the Router left in `setup` for it (Tracing's list effects).
+    /// what the Router left in `setup` for it (Logs's list effects).
     fn after(
         &self,
         _before: Self::Before,
@@ -102,7 +102,7 @@ pub trait PageView: PagePresenter + Sized + 'static {
     }
 
     /// What the page follows besides the Ledger, built over `setup` as the page is: a source that
-    /// signals outside any input (Tracing's log capture), each signal sent as the page's own event
+    /// signals outside any input (Logs's log capture), each signal sent as the page's own event
     /// through [`ModulePage::send`]. The page keeps the subscriptions for its life. None by default.
     ///
     /// A hook of its own, not a [`PageCue`]: it builds subscriptions once, at construction, rather
@@ -209,7 +209,7 @@ pub enum PageCue {
 /// How a host lays a page out, [`PageView::layout`].
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PageLayout {
-    /// The page fills the body's height and scrolls inside itself (Tracing's log box), rather than
+    /// The page fills the body's height and scrolls inside itself (Logs's log box), rather than
     /// the body scrolling the whole page.
     pub fills_page: bool,
     /// The narrowest the page lays out at, when it has content that must not squeeze (the
@@ -289,7 +289,7 @@ impl<P: PageView> ModulePage<P> {
     }
 
     /// Hosts `presenter` on no Ledger, for a page that reads no Ledger domain and stands before a
-    /// Ledger (and its `Announcer`) exists: General, Tracing and About. It follows only
+    /// Ledger (and its `Announcer`) exists: General, Logs and About. It follows only
     /// [`PageView::subscribe`]'s sources.
     pub fn detached(presenter: P, setup: P::Setup, cx: &mut Context<'_, Self>) -> Self {
         debug_assert!(
@@ -327,7 +327,7 @@ impl<P: PageView> ModulePage<P> {
         &self.setup
     }
 
-    /// The widget state the View keeps, for a test's snapshot (Tracing's list scroll).
+    /// The widget state the View keeps, for a test's snapshot (Logs's list scroll).
     pub fn widgets(&self) -> &P::Widgets {
         &self.widgets
     }

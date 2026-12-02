@@ -24,8 +24,7 @@ use lib_viper::view::Hint;
 use crate::msg;
 
 use crate::presenter::{
-    DataBackupEvent, DisplayEvent, GeneralEvent, LedgerEvent, LogScroll, SettingsFrameEvent,
-    TracingEvent,
+    BackupsEvent, DisplayEvent, GeneralEvent, LedgerEvent, LogScroll, LogsEvent, SettingsFrameEvent,
 };
 
 /// From the index into the page on show.
@@ -196,75 +195,67 @@ pub fn ledger_keymap(config: &KeyBindingConfig) -> Keymap<LedgerEvent> {
     Keymap::new(LEDGER_BINDINGS, config)
 }
 
-/// On Settings › Data & backup, Remove all API keys.
+/// On Settings › Backups, Remove all API keys.
 pub const REMOVE_API_KEYS: &str = "settings.remove_api_keys";
 
-/// Settings › Data & backup's commands, with today's key: `x` Remove all API keys, which asks
+/// Settings › Backups's commands, with today's key: `x` Remove all API keys, which asks
 /// first. Not listed in the palette.
-pub const DATA_BACKUP_BINDINGS: &[Binding<DataBackupEvent>] = &[Binding::hidden(
+pub const BACKUPS_BINDINGS: &[Binding<BackupsEvent>] = &[Binding::hidden(
     REMOVE_API_KEYS,
     "x",
-    DataBackupEvent::RemoveKeys,
+    BackupsEvent::RemoveKeys,
 )];
 
-/// Settings › Data & backup's keymap under `config`'s overrides.
-pub fn data_backup_keymap(config: &KeyBindingConfig) -> Keymap<DataBackupEvent> {
-    Keymap::new(DATA_BACKUP_BINDINGS, config)
+/// Settings › Backups's keymap under `config`'s overrides.
+pub fn backups_keymap(config: &KeyBindingConfig) -> Keymap<BackupsEvent> {
+    Keymap::new(BACKUPS_BINDINGS, config)
 }
 
-/// On Settings › Tracing, a page of the log box down.
+/// On Settings › Logs, a page of the log box down.
 pub const PAGE_DOWN: &str = "settings.log_page_down";
-/// On Settings › Tracing, a page of the log box up.
+/// On Settings › Logs, a page of the log box up.
 pub const PAGE_UP: &str = "settings.log_page_up";
-/// On Settings › Tracing, the log box's oldest entry.
+/// On Settings › Logs, the log box's oldest entry.
 pub const OLDEST: &str = "settings.log_oldest";
-/// On Settings › Tracing, Clear logs.
+/// On Settings › Logs, Clear logs.
 pub const CLEAR_LOGS: &str = "settings.clear_logs";
 
-/// Settings › Tracing's commands, with today's keys: `h`/`l` the level, `j`/`k` a line, `J`/`K` a
+/// Settings › Logs's commands, with today's keys: `h`/`l` the level, `j`/`k` a line, `J`/`K` a
 /// page, `G` the oldest entry and `c` Clear logs. None is listed in the palette.
-pub const TRACING_BINDINGS: &[Binding<TracingEvent>] = &[
-    Binding::hidden(PREVIOUS_CHOICE, "h", TracingEvent::Level(Step::Prev)),
-    Binding::hidden(NEXT_CHOICE, "l", TracingEvent::Level(Step::Next)),
-    Binding::hidden(CHOICE_LEFT, "left", TracingEvent::Level(Step::Prev)),
-    Binding::hidden(CHOICE_RIGHT, "right", TracingEvent::Level(Step::Next)),
+pub const LOGS_BINDINGS: &[Binding<LogsEvent>] = &[
+    Binding::hidden(PREVIOUS_CHOICE, "h", LogsEvent::Level(Step::Prev)),
+    Binding::hidden(NEXT_CHOICE, "l", LogsEvent::Level(Step::Next)),
+    Binding::hidden(CHOICE_LEFT, "left", LogsEvent::Level(Step::Prev)),
+    Binding::hidden(CHOICE_RIGHT, "right", LogsEvent::Level(Step::Next)),
     Binding::hidden(
         MOVE_DOWN,
         "j",
-        TracingEvent::Scroll(LogScroll::Line(Step::Next)),
+        LogsEvent::Scroll(LogScroll::Line(Step::Next)),
     ),
-    Binding::hidden(
-        MOVE_UP,
-        "k",
-        TracingEvent::Scroll(LogScroll::Line(Step::Prev)),
-    ),
+    Binding::hidden(MOVE_UP, "k", LogsEvent::Scroll(LogScroll::Line(Step::Prev))),
     Binding::hidden(
         ARROW_DOWN,
         "down",
-        TracingEvent::Scroll(LogScroll::Line(Step::Next)),
+        LogsEvent::Scroll(LogScroll::Line(Step::Next)),
     ),
     Binding::hidden(
         ARROW_UP,
         "up",
-        TracingEvent::Scroll(LogScroll::Line(Step::Prev)),
+        LogsEvent::Scroll(LogScroll::Line(Step::Prev)),
     ),
     Binding::hidden(
         PAGE_DOWN,
         "J",
-        TracingEvent::Scroll(LogScroll::Page(Step::Next)),
+        LogsEvent::Scroll(LogScroll::Page(Step::Next)),
     ),
-    Binding::hidden(
-        PAGE_UP,
-        "K",
-        TracingEvent::Scroll(LogScroll::Page(Step::Prev)),
-    ),
-    Binding::hidden(OLDEST, "G", TracingEvent::Scroll(LogScroll::Oldest)),
-    Binding::hidden(CLEAR_LOGS, "c", TracingEvent::ClearLogs),
+    Binding::hidden(PAGE_UP, "K", LogsEvent::Scroll(LogScroll::Page(Step::Prev))),
+    Binding::hidden(OLDEST, "G", LogsEvent::Scroll(LogScroll::Oldest)),
+    Binding::hidden(CLEAR_LOGS, "c", LogsEvent::ClearLogs),
 ];
 
-/// Settings › Tracing's keymap under `config`'s overrides.
-pub fn tracing_keymap(config: &KeyBindingConfig) -> Keymap<TracingEvent> {
-    Keymap::new(TRACING_BINDINGS, config)
+/// Settings › Logs's keymap under `config`'s overrides.
+pub fn logs_keymap(config: &KeyBindingConfig) -> Keymap<LogsEvent> {
+    Keymap::new(LOGS_BINDINGS, config)
 }
 
 #[cfg(test)]
@@ -368,19 +359,19 @@ mod tests {
 
     #[test]
     fn the_tracing_defaults_are_todays_keys() {
-        let keymap = tracing_keymap(&KeyBindingConfig::default());
+        let keymap = logs_keymap(&KeyBindingConfig::default());
 
         for (chord, event) in [
-            ("h", TracingEvent::Level(Step::Prev)),
-            ("left", TracingEvent::Level(Step::Prev)),
-            ("l", TracingEvent::Level(Step::Next)),
-            ("right", TracingEvent::Level(Step::Next)),
-            ("j", TracingEvent::Scroll(LogScroll::Line(Step::Next))),
-            ("up", TracingEvent::Scroll(LogScroll::Line(Step::Prev))),
-            ("J", TracingEvent::Scroll(LogScroll::Page(Step::Next))),
-            ("K", TracingEvent::Scroll(LogScroll::Page(Step::Prev))),
-            ("G", TracingEvent::Scroll(LogScroll::Oldest)),
-            ("c", TracingEvent::ClearLogs),
+            ("h", LogsEvent::Level(Step::Prev)),
+            ("left", LogsEvent::Level(Step::Prev)),
+            ("l", LogsEvent::Level(Step::Next)),
+            ("right", LogsEvent::Level(Step::Next)),
+            ("j", LogsEvent::Scroll(LogScroll::Line(Step::Next))),
+            ("up", LogsEvent::Scroll(LogScroll::Line(Step::Prev))),
+            ("J", LogsEvent::Scroll(LogScroll::Page(Step::Next))),
+            ("K", LogsEvent::Scroll(LogScroll::Page(Step::Prev))),
+            ("G", LogsEvent::Scroll(LogScroll::Oldest)),
+            ("c", LogsEvent::ClearLogs),
         ] {
             assert_eq!(keymap.event(chord), Some(event), "{chord}");
         }

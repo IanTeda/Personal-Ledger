@@ -290,7 +290,7 @@ pub fn quit(writer: &lib_database::Writer) {
 }
 
 /// Opens the main window and runs the app until it quits. Tracing is already initialised, feeding
-/// `logs` for the Tracing page, and `started` is what [`start`] made of the Ledger file: the Shell
+/// `logs` for the Logs page, and `started` is what [`start`] made of the Ledger file: the Shell
 /// opens it as its Open Ledger, or starts with none, raising the failure as a Toast.
 pub fn run(config: &lib_config::Config, logs: lib_tracing::LogBuffer, started: Started) {
     let opened = started.path().map(std::path::Path::to_path_buf);

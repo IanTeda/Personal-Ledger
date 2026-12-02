@@ -643,7 +643,7 @@ impl<'a> Harness<'a> {
         self.advance_clock(router::WRITE_FAILURE_POLL);
     }
 
-    /// Lets the Tracing page's live feed pull what was pushed: past its coalescing window.
+    /// Lets the Logs page's live feed pull what was pushed: past its coalescing window.
     pub fn settle_logs(&mut self) {
         self.cx.run_until_parked();
         self.cx.executor().advance_clock(router::LOG_COALESCE * 2);

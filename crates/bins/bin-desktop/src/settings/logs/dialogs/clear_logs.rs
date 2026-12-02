@@ -1,4 +1,4 @@
-//! The Tracing page's **Clear logs** confirm (issue #502), on the shared `crate::dialog` frame's
+//! The Logs page's **Clear logs** confirm (issue #502), on the shared `crate::dialog` frame's
 //! destructive variant, an Entity in the Dialog host (`shell::view::dialog_entity`). Nothing to
 //! type: `enter` or the button clears, `esc` or Cancel keeps. Every Dialog command reaches
 //! `lib-settings`' `ClearLogsPresenter` as a `DialogInput`; this draws its view model, hands a
@@ -12,7 +12,7 @@ use crate::dialog;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks};
 
 /// `lib-settings`' [`ClearLogsPresenter`] hosted in a `ModuleDialog`: its confirm lands on the
-/// Tracing page that opened it.
+/// Logs page that opened it.
 impl DialogView for ClearLogsPresenter {
     type Widgets = ();
 

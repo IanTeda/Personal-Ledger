@@ -1,4 +1,4 @@
-## Settings › Data & backup's API key facts: the encryption key's fingerprint, and Remove all API
+## Settings › Backups's API key facts: the encryption key's fingerprint, and Remove all API
 ## keys with its confirm Dialog (ADR-0043).
 
 settings-backup-encryption-key = Encryption key

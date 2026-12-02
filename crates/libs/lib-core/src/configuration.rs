@@ -21,7 +21,7 @@ pub enum Section {
     General,
     /// `[Display]`: Settings › Display.
     Display,
-    /// `[Logs]`: Settings › Tracing.
+    /// `[Logs]`: Settings › Logs.
     Logs,
 }
 

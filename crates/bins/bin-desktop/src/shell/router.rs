@@ -67,10 +67,10 @@ pub use snapshots::{
     BillRowSnapshot, BillsSnapshot, BudgetRowSnapshot, BudgetsSnapshot, ChipSnapshot,
     DashboardBillSnapshot, DisplayDatesSnapshot, DocumentsSnapshot, HelpGroup, ImportRowSnapshot,
     ImportSnapshot, PageKeysSnapshot, PageSnapshot, PaletteDrawnSnapshot, PaletteSnapshot,
-    SettingsAccountsSnapshot, SettingsCategoriesSnapshot, SettingsDataBackupSnapshot,
+    SettingsAccountsSnapshot, SettingsBackupsSnapshot, SettingsCategoriesSnapshot,
     SettingsDisplaySnapshot, SettingsDocumentTypesSnapshot, SettingsGeneralSnapshot,
     SettingsInstitutionsSnapshot, SettingsInventorySnapshot, SettingsLedgerSnapshot,
-    SettingsPayeesSnapshot, SettingsSnapshot, SettingsTagsSnapshot, SettingsTracingSnapshot,
+    SettingsLogsSnapshot, SettingsPayeesSnapshot, SettingsSnapshot, SettingsTagsSnapshot,
     SettingsUnitsSnapshot, StatusSnapshot, ToastSnapshot, ToastsSnapshot, TransactionsSnapshot,
     UnitPricesSnapshot,
 };
@@ -119,7 +119,7 @@ pub struct ShellBindings {
     pub keybindings: KeyBindingConfig,
 }
 
-/// The live log capture the Tracing page shows, and the configured `log` level it opens on.
+/// The live log capture the Logs page shows, and the configured `log` level it opens on.
 pub struct ShellLogs {
     pub buffer: lib_tracing::LogBuffer,
     pub configured_level: Option<lib_tracing::Levels>,
@@ -204,7 +204,7 @@ pub fn build(
     shell.start_caret_blink(cx);
     shell.set_log_capture(
         logs.buffer,
-        crate::settings::tracing::log::opening_level(logs.configured_level),
+        crate::settings::logs::log::opening_level(logs.configured_level),
         cx,
     );
     shell

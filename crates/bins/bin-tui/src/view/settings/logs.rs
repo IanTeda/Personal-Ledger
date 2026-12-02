@@ -3,7 +3,7 @@
 //! row over the log box, which takes the rest of the page and always draws its scrollbar.
 //!
 //! The filter only narrows what is drawn: the capture keeps recording at `debug` whatever it is
-//! set to, so changing it is instant and retroactive, as on the Desktop's Tracing page. `C` asks
+//! set to, so changing it is instant and retroactive, as on the Desktop's Logs page. `C` asks
 //! first, as the Desktop's Clear logs Dialog does; the confirm is the Settings View's own popup,
 //! drawn over the page like the picker, so it needs no Dialog host of its own.
 //!
@@ -403,7 +403,7 @@ fn line(entry: &LogEntry) -> String {
     format!("{} {}", timestamp(entry), body(entry))
 }
 
-/// The short "subsystem" a target shows as, as the Desktop's Tracing page names it: for our own
+/// The short "subsystem" a target shows as, as the Desktop's Logs page names it: for our own
 /// crates the first module after the crate (`bin_tui::shell` is `shell`), or the crate without
 /// its `bin_`/`lib_` prefix at its root; a dependency shows as its crate.
 fn subsystem(target: &str) -> &str {

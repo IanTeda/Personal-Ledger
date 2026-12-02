@@ -58,7 +58,7 @@ impl ClearLogsPresenter {
         self.log.clear();
         router.notify(Notice::Toast(
             ToastKind::Info,
-            msg::settings_tracing_toast_cleared(),
+            msg::settings_logs_toast_cleared(),
         ));
         router.close(Some(ClearLogsOutcome::Cleared));
     }
@@ -82,9 +82,9 @@ impl Presenter for ClearLogsPresenter {
 
     fn view_model(&self) -> ClearLogsViewModel {
         ClearLogsViewModel {
-            title: msg::settings_tracing_clear_title(),
-            warning: msg::settings_tracing_clear_warning(),
-            confirm: msg::settings_tracing_clear(),
+            title: msg::settings_logs_clear_title(),
+            warning: msg::settings_logs_clear_warning(),
+            confirm: msg::settings_logs_clear(),
             // A plain confirm has at most the one confirm field, so no `tab`.
             hints: vec![
                 self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),

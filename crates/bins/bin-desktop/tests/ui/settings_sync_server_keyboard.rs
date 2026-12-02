@@ -21,7 +21,7 @@ fn j_and_k_page_past_sync_server_to_its_neighbours(app: &mut TestAppContext) {
     let mut ui = on_sync_server(app);
 
     ui.press("j");
-    assert_eq!(ui.settings_frame().page, "DataBackup");
+    assert_eq!(ui.settings_frame().page, "Backups");
     ui.press("k k");
     assert_eq!(ui.settings_frame().page, "Inventory");
 }

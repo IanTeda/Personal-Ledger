@@ -209,7 +209,7 @@ const DOT_BORDER: gpui::Pixels = px(1.5);
 /// with a centred 8px accent-filled inner circle standing in for the mockup's own `box-shadow:
 /// inset 0 0 0 4px var(--color-bg)` ring effect -- `gpui` has no inset-shadow primitive, so two
 /// concentric circles reproduce the same "accent ring around a punched-out centre" look.
-/// Shared by the Tracing and Display pages' radio groups, so it lives with the other form widgets.
+/// Shared by the Logs and Display pages' radio groups, so it lives with the other form widgets.
 pub(crate) fn radio_dot(checked: bool, cx: &App) -> impl IntoElement {
     div()
         .w(DOT_SIZE)

@@ -1,4 +1,4 @@
-//! The Desktop's half of Settings › Tracing's capture: [`CaptureLog`] answers `lib-settings`'
+//! The Desktop's half of Settings › Logs's capture: [`CaptureLog`] answers `lib-settings`'
 //! `TracingLog` port over `lib_tracing`'s [`LogBuffer`], the ring the app's tracing subscriber
 //! feeds from any thread, [`LogFeed`] is what the page subscribes to for word that it gained
 //! entries, and [`opening_level`] picks the radio the page opens on.
@@ -8,11 +8,11 @@ use std::rc::Rc;
 use gpui::{Context, EventEmitter};
 
 use lib_settings::log::{LogLevel, LogLine};
-use lib_settings::{TracingLevel, TracingLog};
+use lib_settings::{LogsLevel, TracingLog};
 use lib_tracing::{LogBuffer, LogEntry};
 use tracing::Level;
 
-/// `lib-tracing`'s capture as the Tracing page reads it.
+/// `lib-tracing`'s capture as the Logs page reads it.
 pub struct CaptureLog {
     buffer: LogBuffer,
 }
@@ -50,7 +50,7 @@ impl TracingLog for CaptureLog {
 pub struct LogAppended;
 
 /// Where the capture's wake reaches the gpui side: the capture feed (`shell/router/log_feed.rs`)
-/// signals it on the main thread once a burst settles, and the Tracing page subscribes to it as it
+/// signals it on the main thread once a burst settles, and the Logs page subscribes to it as it
 /// is built (`PageView::subscribe`), before the real capture is handed over.
 pub struct LogFeed;
 
@@ -86,13 +86,13 @@ fn level(level: Level) -> LogLevel {
 
 /// The radio the page opens on: the configured `log` level, clamped to the four offered, so the
 /// page starts by showing what the console and log file show.
-pub fn opening_level(configured: Option<lib_tracing::Levels>) -> TracingLevel {
+pub fn opening_level(configured: Option<lib_tracing::Levels>) -> LogsLevel {
     use lib_tracing::Levels;
     match configured {
-        Some(Levels::OFF | Levels::ERROR) => TracingLevel::Error,
-        Some(Levels::WARN) => TracingLevel::Warn,
-        Some(Levels::INFO) | None => TracingLevel::Info,
-        Some(Levels::DEBUG | Levels::TRACE) => TracingLevel::Debug,
+        Some(Levels::OFF | Levels::ERROR) => LogsLevel::Error,
+        Some(Levels::WARN) => LogsLevel::Warn,
+        Some(Levels::INFO) | None => LogsLevel::Info,
+        Some(Levels::DEBUG | Levels::TRACE) => LogsLevel::Debug,
     }
 }
 
@@ -141,13 +141,13 @@ mod tests {
     fn the_page_opens_on_the_configured_level_clamped() {
         use lib_tracing::Levels;
         let cases = [
-            (Some(Levels::OFF), TracingLevel::Error),
-            (Some(Levels::ERROR), TracingLevel::Error),
-            (Some(Levels::WARN), TracingLevel::Warn),
-            (Some(Levels::INFO), TracingLevel::Info),
-            (None, TracingLevel::Info),
-            (Some(Levels::DEBUG), TracingLevel::Debug),
-            (Some(Levels::TRACE), TracingLevel::Debug),
+            (Some(Levels::OFF), LogsLevel::Error),
+            (Some(Levels::ERROR), LogsLevel::Error),
+            (Some(Levels::WARN), LogsLevel::Warn),
+            (Some(Levels::INFO), LogsLevel::Info),
+            (None, LogsLevel::Info),
+            (Some(Levels::DEBUG), LogsLevel::Debug),
+            (Some(Levels::TRACE), LogsLevel::Debug),
         ];
         for (configured, expected) in cases {
             assert_eq!(opening_level(configured), expected);

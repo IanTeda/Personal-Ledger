@@ -34,12 +34,12 @@ The other ~210 call sites are in the per-entity modules (`categories/`, `payees/
 
 ## Spans are invisible on their own
 
-`lib_tracing::init` builds its `fmt` layers without span events (no `FmtSpan`), and the capture layer behind the Settings › Tracing page implements only `on_event`. So an `#[instrument]` span shows nowhere by itself: it only prefixes events emitted inside it, and its `err` emits an `ERROR` event when the function returns `Err`. A successful Load leaves no line at any level.
+`lib_tracing::init` builds its `fmt` layers without span events (no `FmtSpan`), and the capture layer behind the Settings › Logs page implements only `on_event`. So an `#[instrument]` span shows nowhere by itself: it only prefixes events emitted inside it, and its `err` emits an `ERROR` event when the function returns `Err`. A successful Load leaves no line at any level.
 
 ## What a reader sees
 
 - **Console and log file:** filtered by the `log` Configuration (default `info`), `RUST_LOG` overriding, `calloop` capped at `warn`. At `info` a normal session shows startup lines from `lib-tracing`, `lib-locale` and dependencies, and the Bill Schedule line once a month.
-- **Settings › Tracing page:** a ring of the last 1000 events (`LOG_CAPACITY`), recording our own crates at `debug` and dependencies at the console's level. Its level radios (Error, Warn, Info, Debug) filter the view only, retroactively, for the session; they are not a Preference and do not change what is recorded.
+- **Settings › Logs page:** a ring of the last 1000 events (`LOG_CAPACITY`), recording our own crates at `debug` and dependencies at the console's level. Its level radios (Error, Warn, Info, Debug) filter the view only, retroactively, for the session; they are not a Preference and do not change what is recorded.
 
 ## The current convention
 

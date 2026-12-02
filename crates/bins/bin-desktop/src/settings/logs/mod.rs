@@ -1,11 +1,11 @@
-//! The **Tracing (Logs)** Settings page (ADR-0037, and its amendment's one folder per page): the
-//! live log capture. `lib-settings`' Tracing Presenter is the [`PageView`] the generic `ModulePage`
+//! The **Logs** Settings page (ADR-0037, and its amendment's one folder per page): the
+//! live log capture. `lib-settings`' Logs Presenter is the [`PageView`] the generic `ModulePage`
 //! hosts (ADR-0056), with the virtualised list that shows its rows as the page's widget state
-//! ([`LogList`]). The Presenter tells its Router (`super::router`'s `TracingRouter` impl on the
+//! ([`LogList`]). The Presenter tells its Router (`super::router`'s `LogsRouter` impl on the
 //! generic page Router) how the rows changed and where to scroll, queued in the page's
-//! [`TracingPageSetup`]; [`PageView::after`] applies that to the list. The capture is read through
+//! [`LogsPageSetup`]; [`PageView::after`] applies that to the list. The capture is read through
 //! the `TracingLog` port (`log.rs`); the page subscribes to the capture feed's [`LogFeed`]
-//! (`PageView::subscribe`), and each signal is a [`TracingEvent::LogChanged`] input.
+//! (`PageView::subscribe`), and each signal is a [`LogsEvent::LogChanged`] input.
 //! Clear logs is a module Dialog (`dialogs/`) the Router hosts. The page has no form: the level
 //! radios filter the mirror at once.
 
@@ -22,8 +22,8 @@ use gpui::{
 };
 use lib_database::Domain;
 use lib_settings::{
-    LogChange, LogListChange, LogScroll, TracingEvent, TracingLevel, TracingLog, TracingPresenter,
-    TracingSetup, TracingViewModel,
+    LogChange, LogListChange, LogScroll, LogsEvent, LogsLevel, LogsPresenter, LogsSetup,
+    LogsViewModel, TracingLog,
 };
 use lib_viper::keymap::KeyBindingConfig;
 
@@ -42,21 +42,21 @@ pub const LOG_LINE_STEP: Pixels = px(17.6);
 /// Rows measured beyond the log box's visible edge, so scrolling doesn't pop rows in.
 const LOG_LIST_OVERDRAW: Pixels = px(200.0);
 
-/// The Tracing page: the Presenter in the generic page Entity, following the capture through
+/// The Logs page: the Presenter in the generic page Entity, following the capture through
 /// [`LogFeed`].
-pub type TracingPage = ModulePage<TracingPresenter>;
+pub type LogsPage = ModulePage<LogsPresenter>;
 
-/// Tracing reading `log`, opening on `level`, under `config`'s keys, told of new entries by `feed`. Tracing reads no Ledger, so it stands before one
+/// Logs reading `log`, opening on `level`, under `config`'s keys, told of new entries by `feed`. Logs reads no Ledger, so it stands before one
 /// is open.
-pub fn tracing_page(
+pub fn logs_page(
     log: Rc<dyn TracingLog>,
-    level: TracingLevel,
+    level: LogsLevel,
     config: &KeyBindingConfig,
     feed: Entity<LogFeed>,
-    cx: &mut Context<'_, TracingPage>,
-) -> TracingPage {
-    let presenter = TracingPresenter::new(TracingSetup { log, level }, config);
-    let setup = TracingPageSetup {
+    cx: &mut Context<'_, LogsPage>,
+) -> LogsPage {
+    let presenter = LogsPresenter::new(LogsSetup { log, level }, config);
+    let setup = LogsPageSetup {
         feed,
         list_effects: ListEffects::default(),
     };
@@ -85,28 +85,28 @@ pub(super) enum LogListEffect {
 /// for the handle.
 pub(super) type ListEffects = Rc<RefCell<Vec<LogListEffect>>>;
 
-/// What Tracing's Router is built from: the capture feed the page subscribes to, and the list
-/// effects the Router queues for [`PageView::after`]. Owned by the page, so each Tracing page has
+/// What Logs's Router is built from: the capture feed the page subscribes to, and the list
+/// effects the Router queues for [`PageView::after`]. Owned by the page, so each Logs page has
 /// its own queue.
-pub struct TracingPageSetup {
+pub struct LogsPageSetup {
     feed: Entity<LogFeed>,
     list_effects: ListEffects,
 }
 
-impl TracingPageSetup {
+impl LogsPageSetup {
     /// The list effects queued since `after` last applied them, for the Router to queue onto.
     pub(super) fn list_effects(&self) -> std::cell::RefMut<'_, Vec<LogListEffect>> {
         self.list_effects.borrow_mut()
     }
 }
 
-impl PageView for TracingPresenter {
+impl PageView for LogsPresenter {
     /// The capture feed the page subscribes to, and the list effects its Router queues.
-    type Setup = TracingPageSetup;
+    type Setup = LogsPageSetup;
     type Widgets = LogList;
     type Before = ();
 
-    /// Tracing reads the capture, not the Ledger.
+    /// Logs reads the capture, not the Ledger.
     const REPAINTS: &'static [Domain] = &[];
 
     /// The log box fills the page and scrolls itself, so a movement the keymap doesn't bind does
@@ -124,7 +124,7 @@ impl PageView for TracingPresenter {
     fn after(
         &self,
         _before: (),
-        setup: &TracingPageSetup,
+        setup: &LogsPageSetup,
         widgets: &mut LogList,
     ) -> Option<ViewEvent> {
         for effect in setup.list_effects.take() {
@@ -137,26 +137,26 @@ impl PageView for TracingPresenter {
     }
 
     /// Each signal of the capture feed pulls the new entries in, as one input.
-    fn subscribe(setup: &TracingPageSetup, cx: &mut Context<'_, TracingPage>) -> Vec<Subscription> {
+    fn subscribe(setup: &LogsPageSetup, cx: &mut Context<'_, LogsPage>) -> Vec<Subscription> {
         vec![cx.subscribe(&setup.feed, |page, _, _: &LogAppended, cx| {
-            page.send(TracingEvent::LogChanged, cx);
+            page.send(LogsEvent::LogChanged, cx);
         })]
     }
 
     fn render(
-        view: &TracingViewModel,
+        view: &LogsViewModel,
         page: PageDraw<'_, Self>,
         _window: &mut Window,
-        cx: &mut Context<'_, TracingPage>,
+        cx: &mut Context<'_, LogsPage>,
     ) -> AnyElement {
         render::page(view, page.widgets.0.clone(), page.clicks, cx)
     }
 
     /// The Presenter's legend, rebound keys included, which the `?` cheat sheet reads.
-    fn status(view: &TracingViewModel) -> PageStatus {
+    fn status(view: &LogsViewModel) -> PageStatus {
         PageStatus {
             hints: view.hints.clone(),
-            right: StatusRight::of_settings_page(SettingsPage::Tracing),
+            right: StatusRight::of_settings_page(SettingsPage::Logs),
         }
     }
 
@@ -165,20 +165,20 @@ impl PageView for TracingPresenter {
     }
 }
 
-impl SettingsPageView for TracingPresenter {
-    const PAGE: SettingsPage = SettingsPage::Tracing;
+impl SettingsPageView for LogsPresenter {
+    const PAGE: SettingsPage = SettingsPage::Logs;
 }
 
 /// Reads `log` from now on, opening on `level`, with the list restarted at its top over what it
 /// shows: the level is chosen afresh, which is how the Presenter restarts the list.
 pub fn configure(
-    page: &mut TracingPage,
+    page: &mut LogsPage,
     log: Rc<dyn TracingLog>,
-    level: TracingLevel,
-    cx: &mut Context<'_, TracingPage>,
+    level: LogsLevel,
+    cx: &mut Context<'_, LogsPage>,
 ) {
     page.update_presenter(cx, |presenter| presenter.configure(log, level));
-    page.send(TracingEvent::ChooseLevel(level), cx);
+    page.send(LogsEvent::ChooseLevel(level), cx);
 }
 
 /// Keeps `list` in step with the rows the Presenter shows: a level or clear restarts it, new
@@ -221,14 +221,14 @@ fn scroll(list: &ListState, scroll: LogScroll) {
     }
 }
 
-impl PageSnapshot for SettingsTracingSnapshot {
-    type Presenter = TracingPresenter;
+impl PageSnapshot for SettingsLogsSnapshot {
+    type Presenter = LogsPresenter;
 
-    /// The Tracing page's state.
-    fn read(page: &TracingPage, _cx: &App) -> Self {
+    /// The Logs page's state.
+    fn read(page: &LogsPage, _cx: &App) -> Self {
         let view = page.view_model();
-        SettingsTracingSnapshot {
-            tracing_level: format!("{:?}", view.level),
+        SettingsLogsSnapshot {
+            logs_level: format!("{:?}", view.level),
             log_line_count: view.entries.len(),
             log_lines: view.entries.iter().map(|entry| entry.body()).collect(),
             log_hidden_count: view.hidden,
@@ -237,13 +237,13 @@ impl PageSnapshot for SettingsTracingSnapshot {
     }
 }
 
-/// The Tracing page: the chosen level (`TracingLevel` variant name), how many entries the filter
+/// The Logs page: the chosen level (`LogsLevel` variant name), how many entries the filter
 /// shows, their bodies newest first (`subsystem: message key=value`), how many it hides, and the
 /// list's top row.
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SettingsTracingSnapshot {
-    pub tracing_level: String,
+pub struct SettingsLogsSnapshot {
+    pub logs_level: String,
     pub log_line_count: usize,
     pub log_lines: Vec<String>,
     pub log_hidden_count: usize,

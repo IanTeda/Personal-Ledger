@@ -39,8 +39,8 @@ settings-section-payees = Payees
 settings-section-documents = Documents
 settings-section-inventory = Inventory
 settings-section-sync-server = Sync server
-settings-section-data-backup = Data & backup
-settings-section-tracing = Tracing (Logs)
+settings-section-backups = Backups
+settings-section-logs = Logs
 settings-section-about = About
 
 ## Each page's one-line description under its name on the Medium index page.
@@ -57,8 +57,8 @@ settings-description-payees = who you pay and who pays you
 settings-description-documents = document types and where files are kept
 settings-description-inventory = item types and depreciation
 settings-description-sync-server = server address, sign-in, interval
-settings-description-data-backup = backups, export and the ledger file
-settings-description-tracing = log level and the live log
+settings-description-backups = backups, export and the ledger file
+settings-description-logs = log level and the live log
 settings-description-about = version, licences and credits
 
 ## Each page's scope note, right of its heading. `$unit` and `$size` are the backup's Unit code and
@@ -69,8 +69,8 @@ settings-scope-ledger = preferences · synced · ledger identity
 settings-scope-synced-change-sets = synced · change sets
 settings-scope-ledger-data = ledger data · synced
 settings-scope-sync-server = synced
-settings-scope-data-backup = local files
-settings-scope-tracing = this device · diagnostic · last { $entries ->
+settings-scope-backups = local files
+settings-scope-logs = this device · diagnostic · last { $entries ->
     [one] { $entries } entry
    *[other] { $entries } entries
 }

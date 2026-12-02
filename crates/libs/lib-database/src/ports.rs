@@ -147,7 +147,7 @@ pub struct LedgerPorts {
     settings_reads: Rc<StoredSettingsReads>,
     /// The Settings › Ledger page's base Unit write ([`LedgerPreferencesAdapter`]).
     ledger_preferences: Rc<LedgerPreferencesAdapter>,
-    /// Settings › Data & backup's fingerprint and Remove all API keys ([`lib_settings::ApiKeys`]).
+    /// Settings › Backups's fingerprint and Remove all API keys ([`lib_settings::ApiKeys`]).
     api_keys: Rc<ApiKeysAdapter>,
     /// The Dashboard's Bills and Budgets reads ([`StoredDashboardReads`]).
     dashboard_reads: Rc<StoredDashboardReads>,

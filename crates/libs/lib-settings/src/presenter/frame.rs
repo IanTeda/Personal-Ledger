@@ -782,7 +782,7 @@ mod tests {
 
         let router = send(&mut frame, [E::Move(Step::Next), E::Move(Step::Next)]);
 
-        assert_eq!(frame.selected(), SettingsPage::Tracing);
+        assert_eq!(frame.selected(), SettingsPage::Logs);
         assert!(
             router.pages_changed().is_empty(),
             "history records pages, not the cursor"
@@ -795,7 +795,7 @@ mod tests {
         assert!(frame.view_model().index_page);
         assert_eq!(
             rows(&frame),
-            (vec![], vec![SettingsPage::Tracing]),
+            (vec![], vec![SettingsPage::Logs]),
             "no row is selected while the index shows; the cursor's is tinted"
         );
     }
@@ -831,7 +831,7 @@ mod tests {
         );
 
         send(&mut frame, [E::Move(Step::Last), E::Move(Step::Next)]);
-        assert_eq!(frame.selected(), SettingsPage::DataBackup);
+        assert_eq!(frame.selected(), SettingsPage::Backups);
 
         send(&mut frame, [E::Move(Step::First)]);
         assert_eq!(frame.selected(), SettingsPage::General);
@@ -985,7 +985,7 @@ mod tests {
         send(
             &mut frame,
             [
-                E::OpenPage(SettingsPage::Tracing),
+                E::OpenPage(SettingsPage::Logs),
                 E::ClickIndex(SettingsPage::About),
             ],
         );
@@ -1330,11 +1330,11 @@ mod tests {
             &mut frame,
             [E::StepPage(Step::Next), E::StepPage(Step::Next)],
         );
-        assert_eq!(frame.selected(), SettingsPage::Tracing);
+        assert_eq!(frame.selected(), SettingsPage::Logs);
         assert_eq!(frame.focus(), SettingsFocus::Page);
         assert_eq!(
             router.pages_changed(),
-            [SettingsPage::Display, SettingsPage::Tracing]
+            [SettingsPage::Display, SettingsPage::Logs]
         );
 
         send(&mut frame, [E::StepPage(Step::Prev)]);
@@ -1373,12 +1373,12 @@ mod tests {
         );
         assert_eq!(
             frame.view_model().picker.and_then(|picker| picker.chosen),
-            Some(SettingsPage::Tracing),
+            Some(SettingsPage::Logs),
             "h is swallowed"
         );
 
         let router = send(&mut frame, [E::Select]);
-        assert_eq!(frame.selected(), SettingsPage::Tracing);
+        assert_eq!(frame.selected(), SettingsPage::Logs);
         assert_eq!(frame.focus(), SettingsFocus::Page);
         assert!(!frame.picker_open());
         assert_eq!(frame.mode(), None, "closing the picker leaves its mode");
@@ -1386,7 +1386,7 @@ mod tests {
             router.shell(),
             [
                 Routed::PickerClosed,
-                Routed::PageChanged(SettingsPage::Tracing)
+                Routed::PageChanged(SettingsPage::Logs)
             ]
         );
     }
@@ -1535,7 +1535,7 @@ mod tests {
     fn the_scope_note_follows_the_page_on_show() {
         let mut frame = frame();
 
-        send(&mut frame, [E::ClickIndex(SettingsPage::Tracing)]);
+        send(&mut frame, [E::ClickIndex(SettingsPage::Logs)]);
 
         assert_eq!(
             frame.view_model().scope_note,
@@ -1617,12 +1617,12 @@ mod tests {
         let router = send(&mut frame, [E::Move(Step::Next)]);
         assert_eq!(
             router.keyboard(),
-            [PageSelected(P::Tracing)],
+            [PageSelected(P::Logs)],
             "no page held the keyboard, so none loses it"
         );
 
         let router = send(&mut frame, [E::EnterPage]);
-        assert_eq!(router.keyboard(), [KeyboardEntered(P::Tracing)]);
+        assert_eq!(router.keyboard(), [KeyboardEntered(P::Logs)]);
     }
 
     #[test]

@@ -470,7 +470,7 @@ fn display_names_the_configuration_file(app: &mut TestAppContext) {
 
 #[gpui::test]
 fn logs_names_the_configuration_file(app: &mut TestAppContext) {
-    names_the_configuration_file(app, "Tracing");
+    names_the_configuration_file(app, "Logs");
 }
 
 #[gpui::test]

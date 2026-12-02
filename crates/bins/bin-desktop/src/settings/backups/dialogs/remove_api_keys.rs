@@ -1,4 +1,4 @@
-//! The Data & backup page's **Remove all API keys** confirm (#1392), on the shared `crate::dialog` frame's
+//! The Backups page's **Remove all API keys** confirm (#1392), on the shared `crate::dialog` frame's
 //! destructive variant, an Entity in the Dialog host (`shell::view::dialog_entity`). Nothing to
 //! type: `enter` or the button deletes every key, `esc` or Cancel keeps them. Every Dialog command reaches
 //! `lib-settings`' `RemoveApiKeysPresenter` as a `DialogInput`; this draws its view model, hands a
@@ -12,7 +12,7 @@ use crate::dialog;
 use crate::shell::view::dialog_entity::{DialogView, ModuleDialogClicks};
 
 /// `lib-settings`' [`RemoveApiKeysPresenter`] hosted in a `ModuleDialog`: its confirm lands on the
-/// Data & backup page that opened it.
+/// Backups page that opened it.
 impl DialogView for RemoveApiKeysPresenter {
     type Widgets = ();
 

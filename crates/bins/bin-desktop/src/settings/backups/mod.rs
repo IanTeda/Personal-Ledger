@@ -1,5 +1,5 @@
-//! The Settings › Data & backup page (ADR-0037's amendment, one folder per page): `lib-settings`'
-//! Data & backup Presenter is the [`PageView`] the generic `ModulePage` hosts (ADR-0056), drawn
+//! The Settings › Backups page (ADR-0037's amendment, one folder per page): `lib-settings`'
+//! Backups Presenter is the [`PageView`] the generic `ModulePage` hosts (ADR-0056), drawn
 //! from its view model through `PageClicks` (`render.rs`). Both buttons are permanently out of
 //! scope for this map, so each only says so on the status line, as a Notice. The page also shows
 //! the encryption key's fingerprint and opens the Remove all API keys confirm (`dialogs/`, #1392).
@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, Context, Window};
 use lib_database::Domain;
-use lib_settings::{ApiKeys, DataBackupPresenter, DataBackupSetup, DataBackupViewModel};
+use lib_settings::{ApiKeys, BackupsPresenter, BackupsSetup, BackupsViewModel};
 use lib_viper::keymap::KeyBindingConfig;
 
 use crate::announcer::Announcer;
@@ -23,21 +23,21 @@ use crate::shell::view::module_page::{
 use crate::shell::view::page_router::page_router;
 use crate::shell::view::statusline::{PageStatus, StatusRight};
 
-/// The Data & backup page: the Presenter in the generic page Entity.
-pub type DataBackupPage = ModulePage<DataBackupPresenter>;
+/// The Backups page: the Presenter in the generic page Entity.
+pub type BackupsPage = ModulePage<BackupsPresenter>;
 
 /// The page over `keys`, its keys built from `config`.
-pub fn data_backup_page(
+pub fn backups_page(
     keys: Rc<dyn ApiKeys>,
     config: &KeyBindingConfig,
     announcer: &gpui::Entity<Announcer>,
-    cx: &mut Context<'_, DataBackupPage>,
-) -> DataBackupPage {
-    let presenter = DataBackupPresenter::new(DataBackupSetup { keys }, config);
+    cx: &mut Context<'_, BackupsPage>,
+) -> BackupsPage {
+    let presenter = BackupsPresenter::new(BackupsSetup { keys }, config);
     ModulePage::new(presenter, (), announcer, cx)
 }
 
-impl PageView for DataBackupPresenter {
+impl PageView for BackupsPresenter {
     type Setup = ();
     type Widgets = ();
     type Before = ();
@@ -56,33 +56,33 @@ impl PageView for DataBackupPresenter {
     page_router!();
 
     fn render(
-        view: &DataBackupViewModel,
+        view: &BackupsViewModel,
         page: PageDraw<'_, Self>,
         _window: &mut Window,
-        cx: &mut Context<'_, DataBackupPage>,
+        cx: &mut Context<'_, BackupsPage>,
     ) -> AnyElement {
         render::page(view, page.clicks, cx)
     }
 
-    fn status(view: &DataBackupViewModel) -> PageStatus {
+    fn status(view: &BackupsViewModel) -> PageStatus {
         PageStatus {
             hints: view.hints.clone(),
-            right: StatusRight::of_settings_page(SettingsPage::DataBackup),
+            right: StatusRight::of_settings_page(SettingsPage::Backups),
         }
     }
 }
 
-impl SettingsPageView for DataBackupPresenter {
-    const PAGE: SettingsPage = SettingsPage::DataBackup;
+impl SettingsPageView for BackupsPresenter {
+    const PAGE: SettingsPage = SettingsPage::Backups;
 }
 
-impl PageSnapshot for SettingsDataBackupSnapshot {
-    type Presenter = DataBackupPresenter;
+impl PageSnapshot for SettingsBackupsSnapshot {
+    type Presenter = BackupsPresenter;
 
     /// The page's rows as drawn: the encryption key's fact is read from the keys port.
-    fn read(page: &DataBackupPage, _cx: &gpui::App) -> Self {
+    fn read(page: &BackupsPage, _cx: &gpui::App) -> Self {
         let view = page.view_model();
-        SettingsDataBackupSnapshot {
+        SettingsBackupsSnapshot {
             rows: view
                 .rows
                 .into_iter()
@@ -92,14 +92,14 @@ impl PageSnapshot for SettingsDataBackupSnapshot {
     }
 }
 
-/// The Data & backup page: each row's label and value, as drawn.
+/// The Backups page: each row's label and value, as drawn.
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SettingsDataBackupSnapshot {
+pub struct SettingsBackupsSnapshot {
     pub rows: Vec<(String, String)>,
 }
 
-impl SettingsDataBackupSnapshot {
+impl SettingsBackupsSnapshot {
     /// The value of the row labelled `label`.
     #[must_use]
     pub fn value(&self, label: &str) -> Option<&str> {

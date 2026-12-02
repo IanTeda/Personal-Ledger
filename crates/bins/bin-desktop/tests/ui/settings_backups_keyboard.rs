@@ -1,10 +1,10 @@
-//! The Settings Data & backup page driven by keys: paging to it and the focus behaviour. State is
+//! The Settings Backups page driven by keys: paging to it and the focus behaviour. State is
 //! read back from `Root`.
 
 use super::common;
 
 use bin_desktop::WindowSize;
-use bin_desktop::shell::router::{SettingsDataBackupSnapshot, SettingsUnitsSnapshot};
+use bin_desktop::shell::router::{SettingsBackupsSnapshot, SettingsUnitsSnapshot};
 use common::Harness;
 use gpui::TestAppContext;
 
@@ -15,22 +15,22 @@ fn on_page(app: &mut TestAppContext) -> Harness<'_> {
 fn to_page(mut ui: Harness<'_>) -> Harness<'_> {
     ui.press("g s");
     ui.press(&["j"; 14].join(" "));
-    assert_eq!(ui.settings_frame().page, "DataBackup");
+    assert_eq!(ui.settings_frame().page, "Backups");
     ui
 }
 
 #[gpui::test]
-fn data_backup_is_the_last_page_after_sync_server(app: &mut TestAppContext) {
+fn backups_is_the_last_page_after_sync_server(app: &mut TestAppContext) {
     let mut ui = on_page(app);
 
     ui.press("k");
     assert_eq!(ui.settings_frame().page, "SyncServer");
     ui.press("j j");
-    assert_eq!(ui.settings_frame().page, "DataBackup");
+    assert_eq!(ui.settings_frame().page, "Backups");
 }
 
 #[gpui::test]
-fn data_backup_takes_focus_with_l_and_escape_returns(app: &mut TestAppContext) {
+fn backups_takes_focus_with_l_and_escape_returns(app: &mut TestAppContext) {
     let mut ui = on_page(app);
 
     ui.press("l");
@@ -49,7 +49,7 @@ fn keys_alone_do_not_trigger_the_buttons(app: &mut TestAppContext) {
 }
 
 fn encryption_key(ui: &mut Harness<'_>) -> Option<String> {
-    ui.settings::<SettingsDataBackupSnapshot>()
+    ui.settings::<SettingsBackupsSnapshot>()
         .value("Encryption key")
         .map(str::to_string)
 }
@@ -110,7 +110,7 @@ fn the_encryption_key_fact_shows_the_secrets_fingerprint_never_the_secret(
 
     ui.press("escape");
     ui.press(&["j"; 9].join(" "));
-    assert_eq!(ui.settings_frame().page, "DataBackup");
+    assert_eq!(ui.settings_frame().page, "Backups");
 
     let fingerprint = encryption_key(&mut ui).expect("the fact is drawn");
     assert_eq!(fingerprint.len(), 9, "{fingerprint}");
@@ -125,7 +125,7 @@ fn removing_all_api_keys_deletes_every_key_so_sources_read_not_set(app: &mut Tes
 
     ui.press("escape");
     ui.press(&["j"; 9].join(" "));
-    assert_eq!(ui.settings_frame().page, "DataBackup");
+    assert_eq!(ui.settings_frame().page, "Backups");
     ui.press("l x");
     assert_eq!(ui.dialog(), Some("RemoveApiKeys"));
     ui.press("enter");

@@ -191,8 +191,8 @@ pub const COMMANDS: &[Command] = &[
     settings_page_command("settings documents", SettingsPage::Documents),
     settings_page_command("settings inventory", SettingsPage::Inventory),
     settings_page_command("settings sync-server", SettingsPage::SyncServer),
-    settings_page_command("settings data-backup", SettingsPage::DataBackup),
-    settings_page_command("settings tracing", SettingsPage::Tracing),
+    settings_page_command("settings backups", SettingsPage::Backups),
+    settings_page_command("settings logs", SettingsPage::Logs),
     settings_page_command("settings about", SettingsPage::About),
     colour_theme_command("theme modernist", "modernist", || {
         colour_theme_description(lib_locale::msg::colour_theme_modernist())
@@ -467,8 +467,8 @@ pub fn group(view: ActiveView) -> CommandGroup {
             | SettingsPage::Ledger
             | SettingsPage::Display
             | SettingsPage::SyncServer
-            | SettingsPage::DataBackup
-            | SettingsPage::Tracing
+            | SettingsPage::Backups
+            | SettingsPage::Logs
             | SettingsPage::About,
         ) => CommandGroup::Settings,
         ActiveView::Placeholder(noun) => noun_group(noun),

@@ -159,8 +159,8 @@ fn clicking_settings_on_the_rail_opens_its_this_device_pages(app: &mut TestAppCo
     ui.click("primary-rail-Settings");
     assert_eq!(ui.noun(), Noun::Settings);
     assert_eq!(ui.settings_frame().page, "General");
-    ui.click("settings-index-Tracing");
-    assert_eq!(ui.settings_frame().page, "Tracing");
+    ui.click("settings-index-Logs");
+    assert_eq!(ui.settings_frame().page, "Logs");
 }
 
 #[gpui::test]

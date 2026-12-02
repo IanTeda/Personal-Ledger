@@ -12,15 +12,15 @@ pub use crate::inventory::SettingsInventorySnapshot;
 #[doc(hidden)]
 pub use crate::payees::SettingsPayeesSnapshot;
 #[doc(hidden)]
-pub use crate::settings::data_backup::SettingsDataBackupSnapshot;
+pub use crate::settings::backups::SettingsBackupsSnapshot;
 #[doc(hidden)]
 pub use crate::settings::general::SettingsGeneralSnapshot;
 #[doc(hidden)]
 pub use crate::settings::ledger::SettingsLedgerSnapshot;
 #[doc(hidden)]
-pub use crate::settings::snapshot::{PageSnapshot, SettingsDisplaySnapshot, SettingsSnapshot};
+pub use crate::settings::logs::SettingsLogsSnapshot;
 #[doc(hidden)]
-pub use crate::settings::tracing::SettingsTracingSnapshot;
+pub use crate::settings::snapshot::{PageSnapshot, SettingsDisplaySnapshot, SettingsSnapshot};
 use crate::shell::router::Root;
 #[doc(hidden)]
 pub use crate::tags::SettingsTagsSnapshot;

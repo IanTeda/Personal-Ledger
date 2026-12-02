@@ -4,10 +4,10 @@ use gpui::{
 };
 use gpui_component::scroll::{Scrollbar, ScrollbarShow};
 use lib_settings::log::{LogLevel, LogLine};
-use lib_settings::{TracingEvent, TracingLevel, TracingViewModel};
+use lib_settings::{LogsEvent, LogsLevel, LogsViewModel};
 
 use crate::{
-    dialog::OnClick, form::fields::radio_dot, settings::tracing::TracingPage,
+    dialog::OnClick, form::fields::radio_dot, settings::logs::LogsPage,
     shell::view::page_clicks::PageClicks, theme::color,
 };
 
@@ -15,9 +15,9 @@ const LOG_TEXT_SIZE: gpui::Pixels = px(11.0);
 
 /// The level row and Clear logs over the log box, which shows `list`.
 pub(super) fn page(
-    view: &TracingViewModel,
+    view: &LogsViewModel,
     list: ListState,
-    clicks: &PageClicks<TracingPage>,
+    clicks: &PageClicks<LogsPage>,
     cx: &App,
 ) -> AnyElement {
     div()
@@ -36,7 +36,7 @@ pub(super) fn page(
                 .child(level_row(view, clicks, cx))
                 .child(clear_logs_button(
                     view.clear_label.clone(),
-                    clicks.click(TracingEvent::ClearLogs),
+                    clicks.click(LogsEvent::ClearLogs),
                     cx,
                 )),
         )
@@ -44,11 +44,7 @@ pub(super) fn page(
         .into_any_element()
 }
 
-fn level_row(
-    view: &TracingViewModel,
-    clicks: &PageClicks<TracingPage>,
-    cx: &App,
-) -> impl IntoElement {
+fn level_row(view: &LogsViewModel, clicks: &PageClicks<LogsPage>, cx: &App) -> impl IntoElement {
     div()
         .flex()
         .gap(px(8.0))
@@ -57,20 +53,20 @@ fn level_row(
                 choice.value,
                 choice.label.clone(),
                 choice.value == view.level,
-                clicks.click(TracingEvent::ChooseLevel(choice.value)),
+                clicks.click(LogsEvent::ChooseLevel(choice.value)),
                 cx,
             )
         }))
 }
 
 fn radio_option(
-    level: TracingLevel,
+    level: LogsLevel,
     label: String,
     checked: bool,
     on_click: OnClick,
     cx: &App,
 ) -> impl IntoElement {
-    let id = format!("tracing-level-{}", format!("{level:?}").to_lowercase());
+    let id = format!("logs-level-{}", format!("{level:?}").to_lowercase());
     div()
         .debug_selector({
             let id = id.clone();
@@ -88,10 +84,10 @@ fn radio_option(
 
 /// The log box: `flex:1; min-height:0; border:1px solid rgba(32,30,29,.30); #eae9e9;
 /// padding:10px 12px`, monospace 11px/1.6 muted, with the scroll bar always shown.
-fn log_box(view: &TracingViewModel, list_state: ListState, cx: &App) -> impl IntoElement {
+fn log_box(view: &LogsViewModel, list_state: ListState, cx: &App) -> impl IntoElement {
     let frame = div()
-        .id("tracing-log-box")
-        .debug_selector(|| "tracing-log-box".to_string())
+        .id("logs-log-box")
+        .debug_selector(|| "logs-log-box".to_string())
         .relative()
         .flex_1()
         .min_h(px(0.0))
@@ -111,7 +107,7 @@ fn log_box(view: &TracingViewModel, list_state: ListState, cx: &App) -> impl Int
             .p(px(24.0))
             .child(
                 div()
-                    .debug_selector(|| "tracing-log-empty".to_string())
+                    .debug_selector(|| "logs-log-empty".to_string())
                     .text_color(color::faint_text(cx))
                     .font_family(crate::theme::type_scale::FONT_FAMILY)
                     .child(message),
@@ -153,7 +149,7 @@ fn entry_row(index: usize, entry: &LogLine, cx: &App) -> AnyElement {
         ..Default::default()
     };
     div()
-        .debug_selector(move || format!("tracing-log-row-{index}"))
+        .debug_selector(move || format!("logs-log-row-{index}"))
         .flex()
         .gap(px(8.0))
         .pr(px(12.0))

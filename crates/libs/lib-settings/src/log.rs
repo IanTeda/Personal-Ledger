@@ -1,5 +1,5 @@
-//! What Settings › Tracing shows of the log capture, `gpui`-free: a captured [`LogLine`], the
-//! [`TracingLevel`] view filter over it and the one-line entry format (issue #499). The capture
+//! What Settings › Logs shows of the log capture, `gpui`-free: a captured [`LogLine`], the
+//! [`LogsLevel`] view filter over it and the one-line entry format (issue #499). The capture
 //! itself is `lib-tracing`'s, which this crate may not depend on, so the Client hands lines in
 //! through [`TracingLog`](crate::TracingLog).
 //!
@@ -86,12 +86,12 @@ pub fn subsystem(target: &str) -> &str {
     }
 }
 
-/// The **Tracing (Logs)** page's level radios: the most verbose level the log box shows. A view
+/// The **Logs** page's level radios: the most verbose level the log box shows. A view
 /// filter over what the capture already holds (it records at `debug`), so changing it is instant
 /// and retroactive. Session only, not a Preference (issue #501). There is no `trace` or `off`:
 /// the capture never records `trace`, and `off` would only ever show the empty state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TracingLevel {
+pub enum LogsLevel {
     Error,
     Warn,
     /// `lib_tracing::init`'s own default when no `log` level is configured.
@@ -100,15 +100,15 @@ pub enum TracingLevel {
     Debug,
 }
 
-impl TracingLevel {
-    pub const ALL: [TracingLevel; 4] = [Self::Error, Self::Warn, Self::Info, Self::Debug];
+impl LogsLevel {
+    pub const ALL: [LogsLevel; 4] = [Self::Error, Self::Warn, Self::Info, Self::Debug];
 
     pub fn label(self) -> String {
         match self {
-            Self::Error => msg::settings_tracing_level_error(),
-            Self::Warn => msg::settings_tracing_level_warn(),
-            Self::Info => msg::settings_tracing_level_info(),
-            Self::Debug => msg::settings_tracing_level_debug(),
+            Self::Error => msg::settings_logs_level_error(),
+            Self::Warn => msg::settings_logs_level_warn(),
+            Self::Info => msg::settings_logs_level_info(),
+            Self::Debug => msg::settings_logs_level_debug(),
         }
     }
 
@@ -198,11 +198,11 @@ mod tests {
 
     #[test]
     fn tracing_level_admits_its_own_level_and_anything_more_severe() {
-        assert!(TracingLevel::Warn.admits(LogLevel::Error));
-        assert!(TracingLevel::Warn.admits(LogLevel::Warn));
-        assert!(!TracingLevel::Warn.admits(LogLevel::Info));
-        assert!(TracingLevel::Debug.admits(LogLevel::Debug));
-        assert!(!TracingLevel::Debug.admits(LogLevel::Trace));
-        assert!(!TracingLevel::Error.admits(LogLevel::Warn));
+        assert!(LogsLevel::Warn.admits(LogLevel::Error));
+        assert!(LogsLevel::Warn.admits(LogLevel::Warn));
+        assert!(!LogsLevel::Warn.admits(LogLevel::Info));
+        assert!(LogsLevel::Debug.admits(LogLevel::Debug));
+        assert!(!LogsLevel::Debug.admits(LogLevel::Trace));
+        assert!(!LogsLevel::Error.admits(LogLevel::Warn));
     }
 }

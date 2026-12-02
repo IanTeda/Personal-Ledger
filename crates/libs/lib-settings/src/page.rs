@@ -79,8 +79,8 @@ pub enum SettingsPage {
     Documents,
     Inventory,
     SyncServer,
-    DataBackup,
-    Tracing,
+    Backups,
+    Logs,
     About,
 }
 
@@ -92,7 +92,7 @@ impl SettingsPage {
     pub const ALL: [SettingsPage; 15] = [
         SettingsPage::General,
         SettingsPage::Display,
-        SettingsPage::Tracing,
+        SettingsPage::Logs,
         SettingsPage::About,
         SettingsPage::Ledger,
         SettingsPage::Units,
@@ -104,14 +104,14 @@ impl SettingsPage {
         SettingsPage::Documents,
         SettingsPage::Inventory,
         SettingsPage::SyncServer,
-        SettingsPage::DataBackup,
+        SettingsPage::Backups,
     ];
 
     /// The group the page sits in on the index. It stays with the page's identity rather than on
     /// a page (#933, ADR-0037).
     pub fn scope_group(self) -> ScopeGroup {
         match self {
-            Self::General | Self::Display | Self::Tracing | Self::About => ScopeGroup::ThisDevice,
+            Self::General | Self::Display | Self::Logs | Self::About => ScopeGroup::ThisDevice,
             Self::Ledger
             | Self::Units
             | Self::Institutions
@@ -122,7 +122,7 @@ impl SettingsPage {
             | Self::Documents
             | Self::Inventory
             | Self::SyncServer
-            | Self::DataBackup => ScopeGroup::ThisLedger,
+            | Self::Backups => ScopeGroup::ThisLedger,
         }
     }
 
@@ -147,8 +147,8 @@ impl SettingsPage {
             Self::Documents => msg::settings_section_documents(),
             Self::Inventory => msg::settings_section_inventory(),
             Self::SyncServer => msg::settings_section_sync_server(),
-            Self::DataBackup => msg::settings_section_data_backup(),
-            Self::Tracing => msg::settings_section_tracing(),
+            Self::Backups => msg::settings_section_backups(),
+            Self::Logs => msg::settings_section_logs(),
             Self::About => msg::settings_section_about(),
         }
     }
@@ -168,8 +168,8 @@ impl SettingsPage {
             Self::Documents => msg::settings_description_documents(),
             Self::Inventory => msg::settings_description_inventory(),
             Self::SyncServer => msg::settings_description_sync_server(),
-            Self::DataBackup => msg::settings_description_data_backup(),
-            Self::Tracing => msg::settings_description_tracing(),
+            Self::Backups => msg::settings_description_backups(),
+            Self::Logs => msg::settings_description_logs(),
             Self::About => msg::settings_description_about(),
         }
     }
@@ -188,8 +188,8 @@ impl SettingsPage {
             | Self::Documents
             | Self::Inventory => msg::settings_scope_ledger_data(),
             Self::SyncServer => msg::settings_scope_sync_server(),
-            Self::DataBackup => msg::settings_scope_data_backup(),
-            Self::Tracing => msg::settings_scope_tracing(count(facts.log_capacity)),
+            Self::Backups => msg::settings_scope_backups(),
+            Self::Logs => msg::settings_scope_logs(count(facts.log_capacity)),
             Self::About => msg::settings_scope_about(),
         }
     }
@@ -222,8 +222,8 @@ impl SettingsPage {
             Self::Documents => "documents",
             Self::Inventory => "inventory",
             Self::SyncServer => "sync-server",
-            Self::DataBackup => "data-backup",
-            Self::Tracing => "tracing",
+            Self::Backups => "backups",
+            Self::Logs => "logs",
             Self::About => "about",
         }
     }
@@ -277,7 +277,7 @@ mod tests {
             [
                 "general",
                 "display",
-                "tracing",
+                "logs",
                 "about",
                 "ledger",
                 "units",
@@ -289,7 +289,7 @@ mod tests {
                 "documents",
                 "inventory",
                 "sync-server",
-                "data-backup",
+                "backups",
             ]
         );
     }
@@ -336,12 +336,12 @@ mod tests {
             "no interval until the Sync server has one"
         );
         assert_eq!(
-            SettingsPage::DataBackup.scope_note(facts),
+            SettingsPage::Backups.scope_note(facts),
             "local files",
-            "no size until Data & backup reads one"
+            "no size until Backups reads one"
         );
         assert_eq!(
-            SettingsPage::Tracing.scope_note(ScopeFacts { log_capacity: 1 }),
+            SettingsPage::Logs.scope_note(ScopeFacts { log_capacity: 1 }),
             "this device · diagnostic · last 1 entry"
         );
     }

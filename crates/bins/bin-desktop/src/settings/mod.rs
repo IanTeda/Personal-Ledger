@@ -17,19 +17,19 @@
 //! grid) measures its own element as it paints (#1222).
 
 pub mod about;
+pub mod backups;
 pub(crate) mod controls;
-pub mod data_backup;
 pub mod device;
 pub mod display;
 pub mod general;
 pub mod ledger;
+pub mod logs;
 pub mod pages;
 mod pane;
 pub mod router;
 pub mod snapshot;
 pub mod state;
 pub mod sync_server;
-pub mod tracing;
 
 use crate::navigation::nav::NounLabel;
 
@@ -74,7 +74,7 @@ fn index_page_child(page: SettingsPage) -> usize {
     INDEX_PAGE_FIRST_GROUP + groups + page.index()
 }
 
-/// The page's scope note, right of its heading and on the status line. The Tracing note counts the
+/// The page's scope note, right of its heading and on the status line. The Logs note counts the
 /// entries the log capture keeps, which is `lib-tracing`'s to say.
 pub fn scope_note(page: SettingsPage) -> String {
     page.scope_note(ScopeFacts {
@@ -99,8 +99,8 @@ pub fn icon(page: SettingsPage) -> DesktopIcon {
         SettingsPage::Documents => DesktopIcon::Documents,
         SettingsPage::Inventory => DesktopIcon::Inventory,
         SettingsPage::SyncServer => DesktopIcon::SettingsSyncServer,
-        SettingsPage::DataBackup => DesktopIcon::SettingsDataBackup,
-        SettingsPage::Tracing => DesktopIcon::SettingsTracing,
+        SettingsPage::Backups => DesktopIcon::SettingsBackups,
+        SettingsPage::Logs => DesktopIcon::SettingsLogs,
         SettingsPage::About => DesktopIcon::SettingsAbout,
     }
 }
@@ -181,7 +181,7 @@ impl Render for SettingsView {
             .unwrap_or_else(|| scope_note(self.selected_section()).into_any_element());
         let content = page.view().into_any_element();
         let pane = page.side_pane(cx);
-        // Tracing's log box fills the page and scrolls itself, so its body must not scroll too.
+        // Logs's log box fills the page and scrolls itself, so its body must not scroll too.
         let layout = page.layout();
         let fills = layout.fills_page;
         let body = div()

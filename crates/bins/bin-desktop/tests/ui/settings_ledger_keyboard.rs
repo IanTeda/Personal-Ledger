@@ -29,7 +29,7 @@ fn shift_g_and_g_g_jump_to_the_index_ends(app: &mut TestAppContext) {
     let mut ui = on_settings(app);
 
     ui.press("shift-g");
-    assert_eq!(ui.settings_frame().page, "DataBackup");
+    assert_eq!(ui.settings_frame().page, "Backups");
     ui.press("g g");
     assert_eq!(ui.settings_frame().page, "General");
 }

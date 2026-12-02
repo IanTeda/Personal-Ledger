@@ -21,10 +21,10 @@ pub use keys::{DisplayDatesSnapshot, PageKeysSnapshot};
 pub use overlays::{ToastSnapshot, ToastsSnapshot};
 pub use palette::{PaletteDrawnSnapshot, PaletteSnapshot};
 pub use settings::{
-    PageSnapshot, SettingsAccountsSnapshot, SettingsCategoriesSnapshot, SettingsDataBackupSnapshot,
+    PageSnapshot, SettingsAccountsSnapshot, SettingsBackupsSnapshot, SettingsCategoriesSnapshot,
     SettingsDisplaySnapshot, SettingsDocumentTypesSnapshot, SettingsGeneralSnapshot,
     SettingsInstitutionsSnapshot, SettingsInventorySnapshot, SettingsLedgerSnapshot,
-    SettingsPayeesSnapshot, SettingsSnapshot, SettingsTagsSnapshot, SettingsTracingSnapshot,
+    SettingsLogsSnapshot, SettingsPayeesSnapshot, SettingsSnapshot, SettingsTagsSnapshot,
     SettingsUnitsSnapshot, UnitPricesSnapshot,
 };
 pub use status::StatusSnapshot;

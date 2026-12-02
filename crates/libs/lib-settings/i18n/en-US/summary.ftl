@@ -6,7 +6,7 @@
 
 settings-purpose-general = How Personal Ledger starts on this computer and where it looks for Ledger files. Nothing here changes a Ledger.
 settings-purpose-display = How Personal Ledger looks on this computer: the date format, row density, status glyphs and colour theme. Nothing here changes a Ledger.
-settings-purpose-tracing = The log level and the live log of what Personal Ledger is doing on this computer, for when something goes wrong. Nothing here changes a Ledger.
+settings-purpose-logs = The log level and the live log of what Personal Ledger is doing on this computer, for when something goes wrong. Nothing here changes a Ledger.
 settings-purpose-about = Which version of Personal Ledger this is, what it is built with, and its licences and credits.
 settings-purpose-ledger = The Ledger's own identity: its name, owner, the month its financial year starts and its base unit. Every device that opens the Ledger shares them.
 settings-purpose-units = The currencies and other units the Ledger counts in, their precision and price sources, and which one is the base unit.
@@ -18,7 +18,7 @@ settings-purpose-payees = Who you pay and who pays you, with the default categor
 settings-purpose-documents = The document types the library files by, which of them track a date and remind you, and where the files are kept.
 settings-purpose-inventory = The locations and areas you keep your belongings in, and the items in them, with their value and depreciation.
 settings-purpose-sync-server = The Sync Server this Ledger syncs through: its address, whether it is connected and when it last synced.
-settings-purpose-data-backup = Where the Ledger file lives on this computer, when it was last backed up, and exporting it as CSV.
+settings-purpose-backups = Where the Ledger file lives on this computer, when it was last backed up, and exporting it as CSV.
 
 ## The two kinds of setting, one paragraph each.
 

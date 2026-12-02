@@ -263,7 +263,7 @@ impl ApiKeySecret {
         self.inner.configured.borrow().is_some()
     }
 
-    /// The secret's fingerprint, as Settings › Data & backup shows it so two devices can be seen to
+    /// The secret's fingerprint, as Settings › Backups shows it so two devices can be seen to
     /// share one (`3F9A-21C0`): the first four bytes of the derived key's `key_check`, which is
     /// not secret. `None` with no secret set.
     pub fn fingerprint(&self) -> Option<String> {

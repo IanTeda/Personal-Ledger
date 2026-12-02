@@ -90,9 +90,9 @@ fn at_medium_the_caret_opens_the_picker_and_a_row_jumps_to_its_page(app: &mut Te
     assert_eq!(mode(&mut ui), InputMode::Filter);
     assert!(ui.is_drawn("settings-picker-About"));
 
-    ui.click("settings-picker-Tracing");
+    ui.click("settings-picker-Logs");
     let settings = ui.settings_frame();
-    assert_eq!(settings.page, "Tracing");
+    assert_eq!(settings.page, "Logs");
     assert_eq!(settings.picker_chosen, None);
     assert_eq!(mode(&mut ui), InputMode::Normal);
 }
@@ -167,10 +167,10 @@ fn at_x_large_the_docked_index_opens_the_full_width_page(app: &mut TestAppContex
     assert!(!ui.is_drawn("settings-crumb-picker"));
 }
 
-/// Whether the wheel brought Data & backup, the last row, wholly inside the index page's scroll.
+/// Whether the wheel brought Backups, the last row, wholly inside the index page's scroll.
 fn index_row_bottom_on_show(ui: &mut Harness<'_>) -> bool {
     let frame = ui.bounds("settings-index-page");
-    ui.bounds("settings-index-page-DataBackup").bottom() <= frame.bottom()
+    ui.bounds("settings-index-page-Backups").bottom() <= frame.bottom()
 }
 
 #[gpui::test]
@@ -188,17 +188,17 @@ fn at_medium_the_index_page_has_a_scrollbar_and_scrolls_by_wheel(app: &mut TestA
     );
     assert_eq!(scrollbar.size.height, frame.size.height);
 
-    let before = ui.bounds("settings-index-page-DataBackup").top();
+    let before = ui.bounds("settings-index-page-Backups").top();
     ui.scroll_at(
         frame.center(),
         gpui::point(gpui::px(0.0), gpui::px(-2000.0)),
     );
-    let after = ui.bounds("settings-index-page-DataBackup").top();
+    let after = ui.bounds("settings-index-page-Backups").top();
     assert!(after < before, "the wheel scrolls the rows up");
     assert!(index_row_bottom_on_show(&mut ui));
 
-    ui.click("settings-index-page-DataBackup");
-    assert_eq!(ui.settings_frame().page, "DataBackup");
+    ui.click("settings-index-page-Backups");
+    assert_eq!(ui.settings_frame().page, "Backups");
 }
 
 #[gpui::test]
@@ -219,8 +219,8 @@ fn at_medium_every_index_row_carries_its_icon(app: &mut TestAppContext) {
         "Documents",
         "Inventory",
         "SyncServer",
-        "DataBackup",
-        "Tracing",
+        "Backups",
+        "Logs",
         "About",
     ] {
         let row = ui.bounds(&format!("settings-index-page-{page}"));

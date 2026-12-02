@@ -17,7 +17,7 @@ use crate::error::{Error, Result};
 use crate::log::{LogLevel, LogLine};
 use crate::page::SettingsPage;
 use crate::presenter::{ClearLogsPresenter, DisplayOutput, LogListChange, LogScroll};
-use crate::protocols::{DeviceRouter, DeviceSnapshot, SettingsRouter, TracingLog, TracingRouter};
+use crate::protocols::{DeviceRouter, DeviceSnapshot, LogsRouter, SettingsRouter, TracingLog};
 use crate::protocols::{
     HeadlineAmount, LedgerCounts, LedgerPreferences, LedgerReads, LedgerRouter, LedgerSummaries,
 };
@@ -304,7 +304,7 @@ impl LedgerPreferences for InMemoryLedgerUnits {
     }
 }
 
-impl TracingRouter for RecordingRouter {
+impl LogsRouter for RecordingRouter {
     fn scroll(&mut self, scroll: LogScroll) {
         self.routed.push(Routed::LogScrolled(scroll));
     }

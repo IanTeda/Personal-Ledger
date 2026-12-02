@@ -1,4 +1,4 @@
-## Settings › Sync server, Data & backup and About: stand-in pages. Their values are the mockup's own
+## Settings › Sync server, Backups and About: stand-in pages. Their values are the mockup's own
 ## placeholders and their buttons say so on the status line.
 
 settings-sync-url = Server URL

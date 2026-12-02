@@ -20,7 +20,7 @@ async fn main() -> Result<()> {
     let log_file_path = config.logs_config().log_file_path();
     // Held for the lifetime of `main` -- dropping it stops the background worker that
     // flushes buffered log lines to `log_file_path` (when configured).
-    // The Tracing page's live view of this run's events.
+    // The Logs page's live view of this run's events.
     let logs = lib_tracing::LogBuffer::new(lib_tracing::LOG_CAPACITY);
     let _log_guard = lib_tracing::init(telemetry_level, log_file_path, Some(logs.clone()))?;
     // The Ledger On start names opens before any window; with none named, or one that won't open,

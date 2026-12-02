@@ -92,7 +92,7 @@ fn the_page_on_show_survives_leaving_and_returning(app: &mut TestAppContext) {
 const PAGES: [&str; 15] = [
     "General",
     "Display",
-    "Tracing",
+    "Logs",
     "About",
     "Ledger",
     "Units",
@@ -104,7 +104,7 @@ const PAGES: [&str; 15] = [
     "Documents",
     "Inventory",
     "SyncServer",
-    "DataBackup",
+    "Backups",
 ];
 
 /// The status line's hint keys, in order.
@@ -174,11 +174,11 @@ fn at_medium_esc_back_to_the_index_shows_the_page_it_left(app: &mut TestAppConte
     ui.press("g s enter p k");
     ui.press(&vec!["j"; PAGES.len()].join(" "));
     ui.press("enter");
-    assert_eq!(ui.settings_frame().page, "DataBackup");
+    assert_eq!(ui.settings_frame().page, "Backups");
 
     ui.press("escape");
 
-    assert!(index_row_on_show(&mut ui, "settings-index-page-DataBackup"));
+    assert!(index_row_on_show(&mut ui, "settings-index-page-Backups"));
 }
 
 #[gpui::test]
@@ -225,7 +225,7 @@ fn at_medium_brackets_step_through_every_page(app: &mut TestAppContext) {
     ui.press("]");
     assert_eq!(
         ui.settings_frame().page,
-        "DataBackup",
+        "Backups",
         "stops at the last page"
     );
     ui.press("[ [");
@@ -292,7 +292,7 @@ fn at_medium_the_picker_moves_with_the_arrows_and_stops_at_either_end(app: &mut 
     ui.press(&vec!["j"; PAGES.len()].join(" "));
     assert_eq!(
         ui.settings_frame().picker_chosen.as_deref(),
-        Some("DataBackup")
+        Some("Backups")
     );
 }
 
@@ -396,7 +396,7 @@ fn at_large_and_x_large_every_page_opens_beside_the_docked_index(app: &mut TestA
         }
         // `[`, `]` and `p` are Medium's; here they leave the page alone.
         ui.press("] p");
-        assert_eq!(ui.settings_frame().page, "DataBackup");
+        assert_eq!(ui.settings_frame().page, "Backups");
         assert_eq!(ui.settings_frame().picker_chosen, None);
     }
 }
@@ -530,7 +530,7 @@ fn back_and_forward_show_the_page_itself(app: &mut TestAppContext) {
     assert!(ui.is_drawn("settings-page"));
 
     ui.press("escape j enter");
-    assert_eq!(ui.settings_frame().page, "Tracing");
+    assert_eq!(ui.settings_frame().page, "Logs");
     ui.click("topbar-back");
     let settings = ui.settings_frame();
     assert_eq!(
@@ -541,7 +541,7 @@ fn back_and_forward_show_the_page_itself(app: &mut TestAppContext) {
 
     ui.click("topbar-forward");
     let settings = ui.settings_frame();
-    assert_eq!(settings.page, "Tracing");
+    assert_eq!(settings.page, "Logs");
     assert!(settings.page_focused);
 }
 

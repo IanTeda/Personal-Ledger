@@ -33,9 +33,9 @@ use gpui::{AnyView, App, Context, Entity, EventEmitter, Keystroke, ScrollHandle,
 use lib_list_cursor::Step;
 use lib_settings::{
     ColourChoice, DataFolderOutcome, DevicePorts, DeviceSnapshot, DisplayEvent, DisplayOutput,
-    GeneralEvent, LedgerSummaries, PageRows, PageSummary, RestoreSettings, ScopeFacts, ScopeGroup,
-    SettingsFrameEvent, SettingsFramePresenter, SettingsFrameSetup, SettingsFrameViewModel,
-    SummarySources, TracingLevel, TracingLog, summarise,
+    GeneralEvent, LedgerSummaries, LogsLevel, PageRows, PageSummary, RestoreSettings, ScopeFacts,
+    ScopeGroup, SettingsFrameEvent, SettingsFramePresenter, SettingsFrameSetup,
+    SettingsFrameViewModel, SummarySources, TracingLog, summarise,
 };
 use lib_viper::display::PageDisplay;
 use lib_viper::keymap::KeyBindingConfig;
@@ -74,7 +74,7 @@ pub struct SettingsView {
 
 impl SettingsView {
     /// Builds the This device pages, which stand with no Ledger open, and the frame, their keys
-    /// from `config`; [`Self::open_ledger`] adds the This Ledger pages. The Tracing capture
+    /// from `config`; [`Self::open_ledger`] adds the This Ledger pages. The Logs capture
     /// arrives later, through `Root::set_log_capture`, and a `[keybindings]` change through
     /// [`PageHandle::rebind`].
     pub fn new(
@@ -118,22 +118,22 @@ impl SettingsView {
     }
 
     // -----------------------------------------------------------------------------------------
-    // Tracing
+    // Logs
     // -----------------------------------------------------------------------------------------
 
-    /// Hands the Tracing page the app's live log capture, opening on `level`.
+    /// Hands the Logs page the app's live log capture, opening on `level`.
     pub fn set_log_capture(
         &mut self,
         log: Rc<dyn TracingLog>,
-        level: TracingLevel,
+        level: LogsLevel,
         cx: &mut Context<'_, Self>,
     ) {
-        self.pages.tracing.update(cx, |page, cx| {
-            super::tracing::configure(page, log, level, cx)
-        });
+        self.pages
+            .tracing
+            .update(cx, |page, cx| super::logs::configure(page, log, level, cx));
     }
 
-    /// The capture gained entries: tells the Tracing page, which subscribes to the feed.
+    /// The capture gained entries: tells the Logs page, which subscribes to the feed.
     pub fn log_appended(&mut self, cx: &mut Context<'_, Self>) {
         self.pages.log_feed.update(cx, |feed, cx| feed.signal(cx));
     }
@@ -804,8 +804,8 @@ mod tests {
     use lib_inventory::presenter::InventoryPagePresenter;
     use lib_payees::presenter::PayeesPagePresenter;
     use lib_settings::{
-        AboutPresenter, DataBackupPresenter, DisplayPresenter, GeneralPresenter, LedgerPresenter,
-        SyncServerPresenter, TracingPresenter,
+        AboutPresenter, BackupsPresenter, DisplayPresenter, GeneralPresenter, LedgerPresenter,
+        LogsPresenter, SyncServerPresenter,
     };
     use lib_tags::presenter::TagsPagePresenter;
     use lib_units::presenter::UnitsPagePresenter;
@@ -831,8 +831,8 @@ mod tests {
             SettingsPage::Documents => found::<DocumentTypesPagePresenter>(view),
             SettingsPage::Inventory => found::<InventoryPagePresenter>(view),
             SettingsPage::SyncServer => found::<SyncServerPresenter>(view),
-            SettingsPage::DataBackup => found::<DataBackupPresenter>(view),
-            SettingsPage::Tracing => found::<TracingPresenter>(view),
+            SettingsPage::Backups => found::<BackupsPresenter>(view),
+            SettingsPage::Logs => found::<LogsPresenter>(view),
             SettingsPage::About => found::<AboutPresenter>(view),
         }
     }

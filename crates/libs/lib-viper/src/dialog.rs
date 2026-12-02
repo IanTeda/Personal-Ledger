@@ -3,7 +3,7 @@
 //! module's Dialogs close through (#988).
 //!
 //! The Dialog keymap ([`dialog_keymap`]) lives here too (#1167), so a page Presenter that builds a
-//! Dialog's keys on a rebind (Settings › Tracing) reaches it without `lib-shell`, which only the
+//! Dialog's keys on a rebind (Settings › Logs) reaches it without `lib-shell`, which only the
 //! bins may depend on and which re-exports it. The Client resolves a key through it and turns each
 //! [`DialogCommand`] into its input. `back` isn't an input: the host decides it, closing an open
 //! select first, otherwise cancelling the Dialog. A Dialog's Presenter reads the chords its hints

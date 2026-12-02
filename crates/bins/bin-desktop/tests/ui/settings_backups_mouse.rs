@@ -1,4 +1,4 @@
-//! The Settings Data & backup page driven by clicks: Backup now and Export ledger. Both are
+//! The Settings Backups page driven by clicks: Backup now and Export ledger. Both are
 //! stand-ins with no OS call behind them, so the test asserts only that each reports in the status
 //! line. Only elements tagged with `debug_selector` are clicked.
 
@@ -10,8 +10,8 @@ use gpui::TestAppContext;
 fn on_page(app: &mut TestAppContext) -> Harness<'_> {
     let mut ui = Harness::new(app);
     ui.press("g s");
-    ui.click("settings-index-DataBackup");
-    assert_eq!(ui.settings_frame().page, "DataBackup");
+    ui.click("settings-index-Backups");
+    assert_eq!(ui.settings_frame().page, "Backups");
     assert_eq!(ui.settings_frame().status_message, None);
     ui
 }

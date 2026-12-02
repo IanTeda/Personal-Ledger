@@ -91,8 +91,8 @@ impl SettingsPage {
             Self::Documents => msg::settings_purpose_documents(),
             Self::Inventory => msg::settings_purpose_inventory(),
             Self::SyncServer => msg::settings_purpose_sync_server(),
-            Self::DataBackup => msg::settings_purpose_data_backup(),
-            Self::Tracing => msg::settings_purpose_tracing(),
+            Self::Backups => msg::settings_purpose_backups(),
+            Self::Logs => msg::settings_purpose_logs(),
             Self::About => msg::settings_purpose_about(),
         }
     }
@@ -196,11 +196,11 @@ fn ledger_rows(page: SettingsPage, counts: &LedgerCounts) -> Vec<SummaryRow> {
             number(msg::settings_summary_items(), counts.items),
         ],
         // Neither has data of its own yet, so neither quotes a value (#1161).
-        SettingsPage::SyncServer | SettingsPage::DataBackup => Vec::new(),
+        SettingsPage::SyncServer | SettingsPage::Backups => Vec::new(),
         // A This device page's rows are its Presenter's, `PageRows::Device`.
         SettingsPage::General
         | SettingsPage::Display
-        | SettingsPage::Tracing
+        | SettingsPage::Logs
         | SettingsPage::About => Vec::new(),
     }
 }
@@ -328,7 +328,7 @@ mod tests {
         let ledger = FixedLedgerSummaries::sample();
         for page in ScopeGroup::ThisLedger.pages() {
             let summary = summarise(page, of_ledger(Some(&ledger)));
-            let stub = matches!(page, SettingsPage::SyncServer | SettingsPage::DataBackup);
+            let stub = matches!(page, SettingsPage::SyncServer | SettingsPage::Backups);
             assert_eq!(summary.rows.is_empty(), stub, "{page:?} quotes values");
             assert!(summary.open_enabled);
             assert_eq!(summary.note, None);

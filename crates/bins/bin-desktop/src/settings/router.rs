@@ -1,6 +1,6 @@
 //! The Settings module's Routers for the Desktop: [`FrameRouter`], what the frame's Presenter asks
 //! of the Shell, and the generic page Router's impls of what the pages' Presenters ask:
-//! `DeviceRouter` for the This device pages ([`DevicePage`]), `TracingRouter` for Tracing and
+//! `DeviceRouter` for the This device pages ([`DevicePage`]), `LogsRouter` for Logs and
 //! `LedgerRouter` for Ledger. Each goes through its Entity's gpui context, which is why a Router is
 //! built for each `handle` call. A page change reaches the root Router as [`PageChanged`], which
 //! feeds the Shell's history; the picker's mode is the View's own (`ViewEvent::EnterMode`); Toasts
@@ -13,15 +13,15 @@ use std::path::PathBuf;
 use gpui::{Context, ScrollHandle};
 use lib_colour_theme::ColourAppearance;
 use lib_settings::{
-    ClearLogsPresenter, DataBackupPresenter, DisplayOutput, DisplayPresenter, GeneralPresenter,
-    LedgerPresenter, LogListChange, LogScroll, RemoveApiKeysPresenter, SettingsPage,
-    SettingsRouter, TracingPresenter,
+    BackupsPresenter, ClearLogsPresenter, DisplayOutput, DisplayPresenter, GeneralPresenter,
+    LedgerPresenter, LogListChange, LogScroll, LogsPresenter, RemoveApiKeysPresenter, SettingsPage,
+    SettingsRouter,
 };
 use lib_toast::{Notice, Notify};
 
+use super::logs::LogListEffect;
 use super::pages::SettingsPages;
 use super::state::SettingsView;
-use super::tracing::LogListEffect;
 use crate::shell::view::module_page::{PageCue, PageView};
 use crate::shell::view::page_router::PageRouter;
 use crate::view::event::{ViewEvent, ViewMode};
@@ -133,10 +133,10 @@ impl<P: DevicePage> lib_settings::DeviceRouter for PageRouter<'_, '_, P> {
     }
 }
 
-/// `impl lib_settings::TracingRouter` for the Tracing page: the log box's list and the Dialog it
+/// `impl lib_settings::LogsRouter` for the Logs page: the log box's list and the Dialog it
 /// opens. The list is the page's widget state, which the Router never holds: it queues what the
 /// Presenter asks of it in the Setup's `list_effects`, for its `PageView::after` to apply.
-impl lib_settings::TracingRouter for PageRouter<'_, '_, TracingPresenter> {
+impl lib_settings::LogsRouter for PageRouter<'_, '_, LogsPresenter> {
     fn scroll(&mut self, to: LogScroll) {
         self.setup.list_effects().push(LogListEffect::Scroll(to));
     }
@@ -162,10 +162,10 @@ impl lib_settings::LedgerRouter for PageRouter<'_, '_, LedgerPresenter> {
     fn base_unit_changed(&mut self) {}
 }
 
-/// `impl lib_settings::DataBackupRouter` for the Data & backup page: the Dialog Remove all API keys
+/// `impl lib_settings::BackupsRouter` for the Backups page: the Dialog Remove all API keys
 /// opens, which asks first since every key is deleted for good (#1392). It clears the status line
 /// as the page's other Dialogs do.
-impl lib_settings::DataBackupRouter for PageRouter<'_, '_, DataBackupPresenter> {
+impl lib_settings::BackupsRouter for PageRouter<'_, '_, BackupsPresenter> {
     fn open_remove_api_keys(&mut self, dialog: RemoveApiKeysPresenter) {
         self.cx.emit(ViewEvent::SetStatus(None));
         self.open(dialog);

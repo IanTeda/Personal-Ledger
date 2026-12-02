@@ -26,17 +26,17 @@ use crate::{
     settings::{
         SettingsPage,
         about::{AboutPage, about_page},
-        data_backup::{DataBackupPage, data_backup_page},
+        backups::{BackupsPage, backups_page},
         display::{DisplayPage, display_page},
         general::{GeneralPage, general_page},
         ledger::{LedgerPage, ledger_page},
+        logs::{
+            LogsPage,
+            log::{CaptureLog, LogFeed},
+            logs_page,
+        },
         state::SettingsView,
         sync_server::{SyncServerPage, sync_server_page},
-        tracing::{
-            TracingPage,
-            log::{CaptureLog, LogFeed},
-            tracing_page,
-        },
     },
     shell::view::{
         module_page::PageCue, page_handle::SettingsPageHandle, page_router::Built,
@@ -80,8 +80,8 @@ pub struct SettingsSetup {
 pub struct SettingsPages {
     pub general: Entity<GeneralPage>,
     pub display: Entity<DisplayPage>,
-    pub tracing: Entity<TracingPage>,
-    /// What the capture feed signals the Tracing page through.
+    pub tracing: Entity<LogsPage>,
+    /// What the capture feed signals the Logs page through.
     pub log_feed: Entity<LogFeed>,
     pub about: Entity<AboutPage>,
     /// The This Ledger pages, `None` with no Ledger open.
@@ -100,7 +100,7 @@ pub struct LedgerPages {
     pub documents: Entity<DocumentTypesPage>,
     pub inventory: Entity<InventoryPage>,
     pub sync_server: Entity<SyncServerPage>,
-    pub data_backup: Entity<DataBackupPage>,
+    pub backups: Entity<BackupsPage>,
     /// The Open Ledger's counts, which the X-Large index pane quotes for a This Ledger page.
     pub summaries: CachedCounts,
     /// Drops the cached counts as a write lands, so the pane recounts once rather than every draw.
@@ -186,7 +186,7 @@ impl LedgerPages {
             ),
             inventory: inventory_page(inventory.0, inventory.1, announcer.clone(), cx),
             sync_server: cx.new(|cx| sync_server_page(config, announcer, cx)),
-            data_backup: cx.new(|cx| data_backup_page(api_keys, config, announcer, cx)),
+            backups: cx.new(|cx| backups_page(api_keys, config, announcer, cx)),
         }
     }
 }
@@ -208,11 +208,11 @@ impl SettingsPages {
             display: cx.new(|cx| display_page(device, snapshot.clone(), config, cx)),
             // A private, empty capture until `set_log_capture` hands over the real one.
             tracing: cx.new(|cx| {
-                tracing_page(
+                logs_page(
                     Rc::new(CaptureLog::new(lib_tracing::LogBuffer::new(
                         lib_tracing::LOG_CAPACITY,
                     ))),
-                    lib_settings::TracingLevel::default(),
+                    lib_settings::LogsLevel::default(),
                     config,
                     log_feed.clone(),
                     cx,
@@ -247,7 +247,7 @@ impl SettingsPages {
         match page {
             SettingsPage::General => Some(&self.general),
             SettingsPage::Display => Some(&self.display),
-            SettingsPage::Tracing => Some(&self.tracing),
+            SettingsPage::Logs => Some(&self.tracing),
             SettingsPage::About => Some(&self.about),
             SettingsPage::Ledger => ledger.map(|pages| &pages.ledger as &dyn SettingsPageHandle),
             SettingsPage::Units => ledger.map(|pages| &pages.units as &dyn SettingsPageHandle),
@@ -271,9 +271,7 @@ impl SettingsPages {
             SettingsPage::SyncServer => {
                 ledger.map(|pages| &pages.sync_server as &dyn SettingsPageHandle)
             }
-            SettingsPage::DataBackup => {
-                ledger.map(|pages| &pages.data_backup as &dyn SettingsPageHandle)
-            }
+            SettingsPage::Backups => ledger.map(|pages| &pages.backups as &dyn SettingsPageHandle),
         }
     }
 

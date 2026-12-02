@@ -193,9 +193,9 @@ pub enum DeviceRefusal {
     Refused(Error),
 }
 
-/// What only the Shell does for Settings › Tracing: the log box's list is the Client's, and Clear
+/// What only the Shell does for Settings › Logs: the log box's list is the Client's, and Clear
 /// logs is a Dialog it hosts.
-pub trait TracingRouter: Notify {
+pub trait LogsRouter: Notify {
     /// Scrolls the log box.
     fn scroll(&mut self, scroll: LogScroll);
 
@@ -206,11 +206,11 @@ pub trait TracingRouter: Notify {
     fn open_clear_logs(&mut self, dialog: ClearLogsPresenter);
 }
 
-/// The log capture Settings › Tracing reads and Clear logs empties. The Client answers it over its
-/// capture ring, which fills from any thread and signals the page ([`TracingEvent::LogChanged`])
+/// The log capture Settings › Logs reads and Clear logs empties. The Client answers it over its
+/// capture ring, which fills from any thread and signals the page ([`LogsEvent::LogChanged`])
 /// when entries arrive.
 ///
-/// [`TracingEvent::LogChanged`]: crate::TracingEvent::LogChanged
+/// [`LogsEvent::LogChanged`]: crate::LogsEvent::LogChanged
 pub trait TracingLog {
     /// How many entries the capture keeps before it evicts the oldest.
     fn capacity(&self) -> usize;
@@ -236,7 +236,7 @@ pub struct SettingsLedger {
     pub api_keys: Rc<dyn ApiKeys>,
 }
 
-/// What Settings › Data & backup shows and does of the Ledger's Price Source API keys. The secret
+/// What Settings › Backups shows and does of the Ledger's Price Source API keys. The secret
 /// itself never crosses this port: only its fingerprint, and the way out when it is lost.
 pub trait ApiKeys {
     /// The device's API key secret's fingerprint (`3F9A-21C0`), `None` with no secret set.
@@ -246,8 +246,8 @@ pub trait ApiKeys {
     fn remove_all(&self);
 }
 
-/// What only the Shell does for Settings › Data & backup: Remove all API keys is a Dialog it hosts.
-pub trait DataBackupRouter: Notify {
+/// What only the Shell does for Settings › Backups: Remove all API keys is a Dialog it hosts.
+pub trait BackupsRouter: Notify {
     /// Opens the Remove all API keys Dialog, which `dialog` is the Presenter of.
     fn open_remove_api_keys(&mut self, dialog: RemoveApiKeysPresenter);
 }

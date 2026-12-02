@@ -1,4 +1,4 @@
-//! Draws the **Data & backup** section (`docs/ux/desktop-mockups/16-settings/README.md`'s "2a resting state"): a
+//! Draws the **Backups** section (`docs/ux/desktop-mockups/16-settings/README.md`'s "2a resting state"): a
 //! 300px column of label/value rows (Store location, Last backup), then two buttons -- **Backup
 //! now** and **Export ledger (CSV)** -- same plain, unbordered row shape as
 //! `settings::sync_server` (a distinct component from `general::summary_panel`'s bordered
@@ -9,9 +9,9 @@
 //! `sync_server::sync_now_button`, their sample status-line messages name no issue.
 
 use gpui::{AnyElement, App, Window, div, prelude::*, px};
-use lib_settings::{DataBackupEvent, DataBackupRow, DataBackupViewModel};
+use lib_settings::{BackupsEvent, BackupsRow, BackupsViewModel};
 
-use super::DataBackupPage;
+use super::BackupsPage;
 use crate::shell::view::page_clicks::PageClicks;
 use crate::theme::color;
 
@@ -19,8 +19,8 @@ const COLUMN_WIDTH: gpui::Pixels = px(300.0);
 
 /// The page drawn from `model`.
 pub(super) fn page(
-    model: &DataBackupViewModel,
-    clicks: &PageClicks<DataBackupPage>,
+    model: &BackupsViewModel,
+    clicks: &PageClicks<BackupsPage>,
     cx: &App,
 ) -> AnyElement {
     div()
@@ -34,27 +34,27 @@ pub(super) fn page(
             "settings-backup-now",
             model.backup_now.clone(),
             true,
-            clicks.send(DataBackupEvent::BackupNow),
+            clicks.send(BackupsEvent::BackupNow),
             cx,
         ))
         .child(button(
             "settings-export-ledger",
             model.export_ledger.clone(),
             false,
-            clicks.send(DataBackupEvent::ExportLedger),
+            clicks.send(BackupsEvent::ExportLedger),
             cx,
         ))
         .child(button(
             "settings-remove-api-keys",
             model.remove_keys.clone(),
             false,
-            clicks.send(DataBackupEvent::RemoveKeys),
+            clicks.send(BackupsEvent::RemoveKeys),
             cx,
         ))
         .into_any_element()
 }
 
-fn row(data: &DataBackupRow, cx: &App) -> impl IntoElement {
+fn row(data: &BackupsRow, cx: &App) -> impl IntoElement {
     div()
         .flex()
         .justify_between()
