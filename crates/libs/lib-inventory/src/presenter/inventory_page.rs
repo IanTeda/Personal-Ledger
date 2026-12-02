@@ -37,12 +37,14 @@ pub enum InventoryPageEvent {
     Toggle(LocationId),
     /// A double-click on a row: selects it and opens its Edit Dialog.
     EditRow(InventoryRow),
-    /// New opens Add location; Edit and Remove act on the selected row.
+    /// New opens Add location; Edit and Remove act on the selected row. Remove acts instead on
+    /// the Location the palette named, selected, when it named one.
     New,
     Edit,
-    Remove,
-    /// `a`: Add area to the selected Location (or the selected Area's).
-    AddArea,
+    Remove(Option<LocationId>),
+    /// `a`: Add area to the selected Location (or the selected Area's), or to the Location the
+    /// palette named, selected.
+    AddArea(Option<LocationId>),
     /// `J`/`K`: move the selected Area a place down (`1`) or up (`-1`) its Location.
     MoveArea(isize),
     /// `right` opens a closed Location, or steps from an open one into its first Area.
@@ -204,12 +206,24 @@ impl Presenter for InventoryPagePresenter {
                     self.open_edit(row, router);
                 }
             }
-            InventoryPageEvent::Remove => {
+            InventoryPageEvent::Remove(None) => {
                 if let Some(row) = self.selected() {
                     self.open_remove(row, router);
                 }
             }
-            InventoryPageEvent::AddArea => self.add_area_for_selection(router),
+            InventoryPageEvent::Remove(Some(id)) => {
+                if self.location_exists(id) {
+                    self.select(Some(InventoryRow::Location(id)));
+                    self.open_remove(InventoryRow::Location(id), router);
+                }
+            }
+            InventoryPageEvent::AddArea(None) => self.add_area_for_selection(router),
+            InventoryPageEvent::AddArea(Some(id)) => {
+                if self.location_exists(id) {
+                    self.select(Some(InventoryRow::Location(id)));
+                    self.open(InventoryDialog::AddArea(id), router);
+                }
+            }
             InventoryPageEvent::MoveArea(delta) => {
                 if let Some(InventoryRow::Area(area)) = self.selected() {
                     self.move_area(area, delta);
@@ -448,6 +462,16 @@ impl InventoryPagePresenter {
     /// `a`: Add area for the selected Location (or the selected Area's). The Location opens when
     /// the Area lands (`land`), not before, so a cancelled Dialog leaves it as it was. With no
     /// Location it is a Toast.
+    /// Whether Location `id` is still in the Ledger.
+    fn location_exists(&self, id: LocationId) -> bool {
+        self.inventory
+            .borrow()
+            .inventory()
+            .locations
+            .iter()
+            .any(|location| location.id == id)
+    }
+
     fn add_area_for_selection(&mut self, router: &mut dyn InventoryRouter) {
         let Some(location) = self.selected_location() else {
             router.notify(Notice::Toast(
@@ -806,7 +830,7 @@ mod tests {
             ))]
         );
         assert_eq!(
-            page.send(InventoryPageEvent::Remove),
+            page.send(InventoryPageEvent::Remove(None)),
             [RouterCall::OpenDialog(InventoryDialog::RemoveLocation(
                 elm.id
             ))]
@@ -819,8 +843,38 @@ mod tests {
         );
         assert_eq!(page.view().selected, Some(InventoryRow::Area(area)));
         assert_eq!(
-            page.send(InventoryPageEvent::Remove),
+            page.send(InventoryPageEvent::Remove(None)),
             [RouterCall::OpenDialog(InventoryDialog::RemoveArea(area))]
+        );
+    }
+
+    #[test]
+    fn remove_and_add_area_naming_a_location_select_it_and_open_its_dialog() {
+        let mut page = Page::new();
+        let storage = page.locations()[1].clone();
+
+        assert_eq!(
+            page.send(InventoryPageEvent::Remove(Some(storage.id))),
+            [RouterCall::OpenDialog(InventoryDialog::RemoveLocation(
+                storage.id
+            ))]
+        );
+        assert_eq!(
+            page.view().selected,
+            Some(InventoryRow::Location(storage.id))
+        );
+        page.send(InventoryPageEvent::DialogClosed(None));
+        page.send(InventoryPageEvent::Select(InventoryRow::Location(
+            page.elm().id,
+        )));
+        assert_eq!(
+            page.send(InventoryPageEvent::AddArea(Some(storage.id))),
+            [RouterCall::OpenDialog(InventoryDialog::AddArea(storage.id))]
+        );
+        assert_eq!(
+            page.send(InventoryPageEvent::Remove(Some(LocationId::seed(99)))),
+            [],
+            "a Location gone since is left alone"
         );
     }
 
@@ -836,7 +890,7 @@ mod tests {
         page.send(InventoryPageEvent::Expand);
 
         assert_eq!(
-            page.send(InventoryPageEvent::Remove),
+            page.send(InventoryPageEvent::Remove(None)),
             [RouterCall::OpenDialog(InventoryDialog::AreaBlocked(only))]
         );
     }
@@ -847,7 +901,7 @@ mod tests {
         let elm = page.elm();
 
         assert_eq!(
-            page.send(InventoryPageEvent::AddArea),
+            page.send(InventoryPageEvent::AddArea(None)),
             [RouterCall::OpenDialog(InventoryDialog::AddArea(elm.id))]
         );
         assert_eq!(
@@ -859,7 +913,7 @@ mod tests {
         assert_eq!(page.view().rows.len(), 3, "the Location stays closed");
         page.send(InventoryPageEvent::Expand);
         assert_eq!(
-            page.send(InventoryPageEvent::AddArea),
+            page.send(InventoryPageEvent::AddArea(None)),
             [RouterCall::OpenDialog(InventoryDialog::AddArea(elm.id))],
             "an Area adds to its own Location"
         );
@@ -871,13 +925,13 @@ mod tests {
 
         assert_eq!(page.view().selected, None);
         assert_eq!(page.send(InventoryPageEvent::Edit), []);
-        assert_eq!(page.send(InventoryPageEvent::Remove), []);
+        assert_eq!(page.send(InventoryPageEvent::Remove(None)), []);
         page.send(InventoryPageEvent::Move(Step::Next));
         page.send(InventoryPageEvent::MoveArea(1));
         page.send(InventoryPageEvent::Expand);
         assert_eq!(page.view().rows, []);
         assert_eq!(
-            page.send(InventoryPageEvent::AddArea),
+            page.send(InventoryPageEvent::AddArea(None)),
             [RouterCall::Notice(Notice::Toast(
                 ToastKind::Info,
                 "Add a location first".into()

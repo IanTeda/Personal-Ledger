@@ -5,7 +5,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{cold_shell, ledger_file_with, press, run_command, screen};
+use common::{cold_shell, ledger_file_with, open_file, press, run_command, screen};
 use lib_core::{AccountId, InstitutionId, UnitId};
 use lib_database::{InstitutionsStore, TransactionsStore};
 
@@ -86,7 +86,7 @@ fn this_ledger_counts_the_opened_file_s_rows() {
     let path = directory.path().join("household.pldb");
     let counts = differing_file(&path).expect("the seed has BTC");
     let mut shell = cold_shell(None);
-    run_command(&mut shell, &format!("open {}", path.display()));
+    open_file(&mut shell, &path);
 
     run_command(&mut shell, "settings ledger");
     let frame = screen(&mut shell);
@@ -118,7 +118,7 @@ fn the_base_unit_guard_quotes_the_opened_file_s_rows() {
     let path = directory.path().join("household.pldb");
     let counts = differing_file(&path).expect("the seed has BTC");
     let mut shell = cold_shell(None);
-    run_command(&mut shell, &format!("open {}", path.display()));
+    open_file(&mut shell, &path);
     run_command(&mut shell, "settings ledger");
 
     // base unit, open it, choose btc, commit: the guard opens on aud → btc.

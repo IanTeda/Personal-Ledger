@@ -20,8 +20,8 @@ pub enum PlannerEvent {
     Move(Step),
     /// A click on row `index`.
     Select(usize),
-    /// `Enter` and `e`: the selected Plan's Edit form.
-    Edit,
+    /// `Enter` and `e`: the selected Plan's Edit form, or the Plan the palette named, selected.
+    Edit(Option<BillPlanId>),
     /// A row's edit button: select it, then edit.
     EditRow(usize),
 }
@@ -131,7 +131,14 @@ impl Presenter for PlannerPresenter {
                 self.selected = lib_list_cursor::step(self.clamped(len), len, step);
             }
             PlannerEvent::Select(index) => self.selected = index,
-            PlannerEvent::Edit => self.edit(router),
+            PlannerEvent::Edit(None) => self.edit(router),
+            PlannerEvent::Edit(Some(id)) => {
+                let plans = self.plans();
+                if let Some(index) = planner_order(&plans).iter().position(|plan| plan.id == id) {
+                    self.selected = index;
+                    self.edit(router);
+                }
+            }
             PlannerEvent::EditRow(index) => {
                 self.selected = index;
                 self.edit(router);

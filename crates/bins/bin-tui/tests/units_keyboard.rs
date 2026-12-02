@@ -5,7 +5,7 @@
 mod common;
 
 use bin_tui::event::Event;
-use common::{press, run_command, screen, shell, shell_with_failures, type_text};
+use common::{open_file, press, run_command, screen, shell, shell_with_failures, type_text};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use lib_database::{Domain, WriteFailure};
 
@@ -293,7 +293,7 @@ fn deleting_a_unit_an_account_in_the_opened_file_uses_is_refused() {
         storage.accounts.accounts_mut().upsert_account(account);
     });
     let mut shell = common::cold_shell(None);
-    run_command(&mut shell, &format!("open {}", path.display()));
+    open_file(&mut shell, &path);
 
     run_command(&mut shell, "settings units");
 
@@ -340,7 +340,7 @@ fn deleting_a_unit_a_budget_in_the_opened_file_uses_is_refused() {
         storage.budgets.upsert_budget(&budget);
     });
     let mut shell = common::cold_shell(None);
-    run_command(&mut shell, &format!("open {}", path.display()));
+    open_file(&mut shell, &path);
 
     run_command(&mut shell, "settings units");
 
@@ -385,7 +385,7 @@ fn a_unit_only_the_sample_uses_can_be_deleted_from_the_opened_file() {
         }
     });
     let mut shell = common::cold_shell(None);
-    run_command(&mut shell, &format!("open {}", path.display()));
+    open_file(&mut shell, &path);
 
     run_command(&mut shell, "settings units");
 

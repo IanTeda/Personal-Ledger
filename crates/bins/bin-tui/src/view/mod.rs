@@ -104,8 +104,7 @@ pub enum Action {
     /// `g d` (the `docs/ux/tui-mockups/01-shell/README.md` "Jumps" table's chord), or `Enter` on the command
     /// popup's `dashboard` command — returns to the Dashboard view.
     OpenDashboard,
-    /// `Enter` on the command popup's `open [path]` command — opens the Ledger file at the path,
-    /// or the configured `file` with none, and lands on the Dashboard.
+    /// `Enter` on the command popup's `open` command — opens the configured Ledger file, and lands on the Dashboard.
     OpenLedger(Option<std::path::PathBuf>),
     /// `Enter` on the command popup's `new <path>` command — creates and migrates a Ledger file at
     /// the path, which must not exist yet, and opens it.

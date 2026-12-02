@@ -99,7 +99,13 @@ impl Dialog {
                 Self::UnitForm(Box::new(UnitFormPresenter::edit(ports, id, keys)?))
             }
             Which::DeleteUnit(id) => Self::DeleteUnit(DeleteUnitPresenter::new(ports, id, keys)?),
-            Which::SetBaseUnit => Self::SetBaseUnit(SetBaseUnitPresenter::new(ports, keys)),
+            Which::SetBaseUnit(chosen) => {
+                let dialog = SetBaseUnitPresenter::new(ports, keys);
+                Self::SetBaseUnit(match chosen {
+                    Some(id) => dialog.choosing(id),
+                    None => dialog,
+                })
+            }
             Which::SetPrice(id) => {
                 Self::SetPrice(SetPricePresenter::new(ports, clock.clone(), id, keys)?)
             }

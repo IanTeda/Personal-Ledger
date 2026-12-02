@@ -3,7 +3,7 @@
 //! Balance checks table gives them.
 
 use lib_core::configuration::KeyBindingConfig;
-use lib_viper::keymap::{Argument, Binding, DELETE, EDIT, Keymap, NEW};
+use lib_viper::keymap::{Argument, Binding, DELETE, EDIT, Keymap, NEW, RecordKind};
 
 use crate::{BalanceChecksPageEvent, msg};
 
@@ -36,15 +36,15 @@ pub const BALANCE_CHECKS_PAGE_BINDINGS: &[Binding<BalanceChecksPageEvent>] = &[
 ];
 
 /// `balance-checks new`'s, each optional: the Account (a record), the statement's date and the
-/// Balance it gives (values). Nothing reads them until the page is built, so they run as if left
-/// out.
+/// Balance it gives (values). The Shell resolves the Account; nothing reads them until the page is
+/// built, so the Command stays not yet built.
 const NEW_ARGUMENTS: &[Argument] = &[
     Argument {
         placeholder: "account",
         optional: true,
         preview: msg::balance_checks_argument_account_preview,
         values: &[],
-        record: None,
+        record: Some(RecordKind::Account),
     },
     Argument {
         placeholder: "date",

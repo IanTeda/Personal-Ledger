@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | TUI-082 | — | the empty state: just opened, nothing typed, every Command at rest under its group header, 128 in all |
 | TUI-005 | Budgets | the original design card: `:bud`, the argument preview in the status line |
-| TUI-067 | Ledger | at rest, no Ledger open: `open [path]` selected, `new [path]`, `close`, `exit` |
+| TUI-067 | Ledger | at rest, no Ledger open: `open` selected, `new`, `close`, `exit` |
 | TUI-068 | Ledger | at rest, no Ledger open: `exit` (`ctrl+w`) selected, `close` muted |
 | TUI-069 | Help | `:help`, no Ledger open |
 | TUI-070 | Dashboard | `:dashboard` |

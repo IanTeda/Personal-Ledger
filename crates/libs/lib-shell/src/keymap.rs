@@ -16,9 +16,8 @@
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, BACK, BACK_DEFAULT, Binding, END,
-    HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP,
-    PAGE_DOWN, PAGE_UP, SELECT,
+    ARROW_DOWN, ARROW_UP, BACK, BACK_DEFAULT, Binding, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
+    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, PAGE_DOWN, PAGE_UP, SELECT,
 };
 
 use lib_locale::msg;
@@ -114,50 +113,20 @@ impl ShellCommand {
     }
 }
 
-/// `open`'s and `new`'s: the Ledger file. The explorer opens on its own folder for now, the typed
-/// path dropped.
-const PATH: &[Argument] = &[Argument {
-    placeholder: "path",
-    optional: true,
-    preview: msg::command_argument_path_preview,
-    values: &[],
-    record: None,
-}];
-
-/// `:open` with its path, which it doesn't act on yet.
-fn open_with_path(_name: &'static str, _path: &[ArgumentValue]) -> ShellCommand {
-    ShellCommand::Open
-}
-
-/// `:new` with its path, which it doesn't act on yet.
-fn new_with_path(_name: &'static str, _path: &[ArgumentValue]) -> ShellCommand {
-    ShellCommand::New
-}
-
 /// The global keymap's commands with their default keys, in `docs/commands.md`'s order: the
 /// Ledger, Navigation and Help, Toasts and the Dashboard tables, then the jumps the later tables
 /// own. A Command with no Shortcut key there is unbound unless `[keybindings]` sets one, and a key
 /// with no Command is hidden. The ones the Shell falls back on are a list's movement and `enter`,
 /// focus `tab`, and `insert`.
 pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
-    Binding::listed_with_argument(
+    Binding::listed(
         OPEN_LEDGER,
         "",
         ShellCommand::Open,
-        open_with_path,
         "open",
         msg::command_open,
-        PATH,
     ),
-    Binding::listed_with_argument(
-        NEW_LEDGER,
-        "",
-        ShellCommand::New,
-        new_with_path,
-        "new",
-        msg::command_new,
-        PATH,
-    ),
+    Binding::listed(NEW_LEDGER, "", ShellCommand::New, "new", msg::command_new),
     Binding::listed(
         CLOSE_LEDGER,
         "",
@@ -459,8 +428,8 @@ mod tests {
         };
 
         for (actual, (name, key, arguments)) in [
-            row("open", "", &["path"]),
-            row("new", "", &["path"]),
+            row("open", "", &[]),
+            row("new", "", &[]),
             row("close", "", &[]),
             row("exit", "ctrl+w", &[]),
             row("help", "?", &[]),
@@ -547,14 +516,18 @@ mod tests {
     }
 
     #[test]
-    fn open_and_new_with_a_path_run_as_without_one() {
+    fn open_and_new_take_no_path() {
         let keymap = global_keymap(&KeyBindingConfig::default());
 
+        for command in [OPEN_LEDGER, NEW_LEDGER] {
+            let arguments = keymap.bindings().find_map(|bound| match bound.palette {
+                Palette::Listed { arguments, .. } if bound.command == command => Some(arguments),
+                _ => None,
+            });
+            assert_eq!(arguments.map(<[_]>::len), Some(0), "{command}");
+        }
         assert_eq!(
-            keymap.palette_event(
-                OPEN_LEDGER,
-                &[ArgumentValue::Text("~/home.pldb".to_string())]
-            ),
+            keymap.palette_event(OPEN_LEDGER, &[]),
             Some(ShellCommand::Open)
         );
         assert_eq!(

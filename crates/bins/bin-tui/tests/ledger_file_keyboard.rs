@@ -3,7 +3,9 @@
 
 mod common;
 
-use common::{cold_shell, press, run_command, screen, shell_with_failures, type_text};
+use common::{
+    cold_shell, new_file, open_file, press, run_command, screen, shell_with_failures, type_text,
+};
 use lib_database::{
     AccountsStore as _, CategoriesStore as _, Domain, InstitutionsStore as _, PayeesStore as _,
     TagsStore as _, WriteFailure,
@@ -81,7 +83,7 @@ fn open_with_a_path_opens_that_ledger_file() {
     ledger_file(&path);
     let mut shell = cold_shell(None);
 
-    run_command(&mut shell, &format!("open {}", path.display()));
+    open_file(&mut shell, &path);
     let frame = screen(&mut shell);
 
     assert!(frame.contains("Opened ledger household.pldb"), "{frame}");
@@ -129,7 +131,7 @@ fn opening_a_missing_file_raises_an_error_toast_and_creates_nothing() {
     let path = directory.path().join("missing.pldb");
     let mut shell = cold_shell(None);
 
-    run_command(&mut shell, &format!("open {}", path.display()));
+    open_file(&mut shell, &path);
     let frame = screen(&mut shell);
 
     assert!(
@@ -147,7 +149,7 @@ fn opening_a_file_that_is_not_a_ledger_raises_an_error_toast() {
     std::fs::write(&path, "not a database").expect("a file to write");
     let mut shell = cold_shell(None);
 
-    run_command(&mut shell, &format!("open {}", path.display()));
+    open_file(&mut shell, &path);
     let frame = screen(&mut shell);
 
     assert!(
@@ -163,7 +165,7 @@ fn new_creates_a_ledger_file_and_opens_it() {
     let path = directory.path().join("business.pldb");
     let mut shell = cold_shell(None);
 
-    run_command(&mut shell, &format!("new {}", path.display()));
+    new_file(&mut shell, &path);
     let frame = screen(&mut shell);
 
     assert!(frame.contains("Created ledger business.pldb"), "{frame}");
@@ -180,7 +182,7 @@ fn new_creates_the_ledger_on_the_locales_currency_with_none_of_the_sample_rows()
     let path = directory.path().join("business.pldb");
     let mut shell = cold_shell(None);
 
-    run_command(&mut shell, &format!("new {}", path.display()));
+    new_file(&mut shell, &path);
     run_command(&mut shell, "settings units");
     let frame = screen(&mut shell);
 
@@ -215,9 +217,9 @@ fn opening_a_file_that_is_not_a_complete_ledger_raises_an_error_toast_and_keeps_
     writer.close().expect("the writer is running");
     drop(writer);
     let mut shell = cold_shell(None);
-    run_command(&mut shell, &format!("new {}", path.display()));
+    new_file(&mut shell, &path);
 
-    run_command(&mut shell, &format!("open {}", cut_short.display()));
+    open_file(&mut shell, &cut_short);
     let frame = screen(&mut shell);
 
     assert!(
@@ -237,7 +239,7 @@ fn new_refuses_a_path_that_exists_and_writes_nothing() {
     std::fs::write(&path, "already here").expect("a file to write");
     let mut shell = cold_shell(None);
 
-    run_command(&mut shell, &format!("new {}", path.display()));
+    new_file(&mut shell, &path);
     let frame = screen(&mut shell);
 
     assert!(hint_bar(&frame).contains("already exists"), "{frame}");
@@ -253,7 +255,7 @@ fn close_returns_to_no_ledger_open() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("household.pldb");
     let mut shell = cold_shell(None);
-    run_command(&mut shell, &format!("new {}", path.display()));
+    new_file(&mut shell, &path);
 
     run_command(&mut shell, "close");
     let frame = screen(&mut shell);
@@ -301,7 +303,7 @@ fn a_write_that_fails_just_before_open_raises_an_error_toast() {
         .send(failed_units_write())
         .expect("the Shell holds the receiver");
 
-    run_command(&mut shell, &format!("open {}", other.display()));
+    open_file(&mut shell, &other);
     let frame = screen(&mut shell);
 
     assert!(frame.contains("Opened ledger other.pldb"), "{frame}");
@@ -316,11 +318,11 @@ fn a_unit_added_after_new_is_there_after_close_and_open() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("household.pldb");
     let mut shell = cold_shell(None);
-    run_command(&mut shell, &format!("new {}", path.display()));
+    new_file(&mut shell, &path);
     add_gold(&mut shell);
     run_command(&mut shell, "close");
 
-    run_command(&mut shell, &format!("open {}", path.display()));
+    open_file(&mut shell, &path);
     run_command(&mut shell, "settings units");
     let frame = screen(&mut shell);
 
@@ -333,10 +335,10 @@ fn reopening_the_open_ledger_file_keeps_its_last_write() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("household.pldb");
     let mut shell = cold_shell(None);
-    run_command(&mut shell, &format!("new {}", path.display()));
+    new_file(&mut shell, &path);
     add_gold(&mut shell);
 
-    run_command(&mut shell, &format!("open {}", path.display()));
+    open_file(&mut shell, &path);
     run_command(&mut shell, "settings units");
     let frame = screen(&mut shell);
 
@@ -440,10 +442,10 @@ fn open_over_an_open_ledger_that_fails_keeps_the_open_ledger() {
     let notes = directory.path().join("notes.pldb");
     std::fs::write(&notes, "not a database").expect("a file to write");
     let mut shell = cold_shell(None);
-    run_command(&mut shell, &format!("new {}", path.display()));
+    new_file(&mut shell, &path);
     add_gold(&mut shell);
 
-    run_command(&mut shell, &format!("open {}", notes.display()));
+    open_file(&mut shell, &notes);
     let frame = screen(&mut shell);
 
     assert!(
@@ -464,10 +466,10 @@ fn open_over_an_open_ledger_swaps_to_the_new_file_on_the_dashboard() {
     let second = directory.path().join("business.pldb");
     ledger_file(&second);
     let mut shell = cold_shell(None);
-    run_command(&mut shell, &format!("new {}", first.display()));
+    new_file(&mut shell, &first);
     add_gold(&mut shell);
 
-    run_command(&mut shell, &format!("open {}", second.display()));
+    open_file(&mut shell, &second);
     let frame = screen(&mut shell);
 
     assert!(frame.contains("Opened ledger business.pldb"), "{frame}");

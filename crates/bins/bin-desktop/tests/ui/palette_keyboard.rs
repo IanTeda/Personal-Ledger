@@ -8,7 +8,9 @@
 )]
 
 use super::common;
-use bin_desktop::shell::router::{SettingsAccountsSnapshot, UnitPricesSnapshot};
+use bin_desktop::shell::router::{
+    SettingsAccountsSnapshot, SettingsTagsSnapshot, UnitPricesSnapshot,
+};
 use lib_core::configuration::KeyBindingConfig;
 
 use bin_desktop::navigation::nav::{InputMode, Noun};
@@ -804,8 +806,8 @@ fn a_command_taking_an_argument_draws_its_placeholder_after_its_name(app: &mut T
             .position(|matched| *matched == name)
             .map(|row| at_rest.signatures[row].clone())
     };
-    assert_eq!(signature("open").as_deref(), Some("open [path]"));
-    assert_eq!(signature("new").as_deref(), Some("new [path]"));
+    assert_eq!(signature("open").as_deref(), Some("open"));
+    assert_eq!(signature("new").as_deref(), Some("new"));
     assert_eq!(
         signature("accounts new").as_deref(),
         Some("accounts new [name]")
@@ -815,10 +817,14 @@ fn a_command_taking_an_argument_draws_its_placeholder_after_its_name(app: &mut T
         Some("accounts delete [account]")
     );
     assert_eq!(signature("close").as_deref(), Some("close"), "no Argument");
+    type_text(&mut ui, "accounts delete");
     let drawn = ui.palette_drawn().expect("open");
     assert!(
-        drawn.signatures.contains(&":open [path]".to_string()),
-        "drawn whole in a wide window"
+        drawn
+            .signatures
+            .contains(&":accounts delete [account]".to_string()),
+        "drawn whole in a wide window: {:?}",
+        drawn.signatures
     );
 }
 
@@ -890,7 +896,7 @@ fn the_resolved_argument_outranks_a_cut_signature(app: &mut TestAppContext) {
     let drawn = ui.palette_drawn().expect("open");
     assert_eq!(
         drawn.status.as_deref(),
-        Some("[category] dining \u{b7} [amount] 300.00")
+        Some("[category] Dining \u{b7} [amount] 300.00")
     );
 }
 
@@ -1534,7 +1540,7 @@ fn a_renamed_tags_command_runs_and_an_unbuilt_categories_row_says_so(app: &mut T
     ui.press("escape");
 
     open_palette(&mut ui);
-    type_text(&mut ui, "categories merge Food Travel");
+    type_text(&mut ui, "categories merge Groceries Dining");
     ui.press("enter");
     assert_eq!(ui.dialog(), Some("NotYetBuilt"));
     assert_eq!(
@@ -1587,8 +1593,8 @@ fn the_bills_budgets_documents_inventory_and_reports_tables_are_listed_as_the_re
         ("budgets export", "budgets export", "x"),
         ("documents", "documents", "g f"),
         ("documents inbox", "documents inbox", "\u{2014}"),
-        ("documents add", "documents add [path]", "a"),
-        ("documents import", "documents import [path]", "I"),
+        ("documents add", "documents add", "a"),
+        ("documents import", "documents import", "I"),
         ("documents edit", "documents edit", "e"),
         ("documents accept-all", "documents accept-all", "Y"),
         ("document-types new", "document-types new [name]", "n"),
@@ -1695,7 +1701,7 @@ fn the_transactions_and_balance_checks_tables_are_listed_as_the_reference_gives_
         ("transactions edit", "transactions edit", "e"),
         ("transactions delete", "transactions delete", "d"),
         ("transactions filter", "transactions filter", "f"),
-        ("transactions import", "transactions import [path]", "i"),
+        ("transactions import", "transactions import", "i"),
         ("balance-checks", "balance-checks", "g k"),
         (
             "balance-checks new",
@@ -1801,5 +1807,173 @@ fn a_name_matching_no_record_is_refused_and_nothing_runs(app: &mut TestAppContex
     assert!(
         ui.read(|s| s.command_history().to_vec()).is_empty(),
         "nothing ran"
+    );
+}
+
+/// Types `typed`, Tab-completes the record it ends on to `completed` and runs it (#1613).
+fn run_naming(ui: &mut Harness<'_>, typed: &str, completed: &str) {
+    open_palette(ui);
+    type_text(ui, typed);
+    ui.press("tab");
+    assert_eq!(palette(ui).expect("open").input, completed);
+    ui.press("enter");
+    assert_eq!(palette(ui), None, "the Command ran");
+}
+
+/// Every record Argument runs on the record it names (#1613), one test per `RecordKind` beside
+/// `accounts delete` above: the Dialog opens on that record, not the page's selected row.
+#[gpui::test]
+fn institutions_edit_runs_on_the_institution_named(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run_naming(
+        &mut ui,
+        "institutions edit am",
+        "institutions edit American Express",
+    );
+
+    assert_eq!(ui.dialog(), Some("EditInstitution"));
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("American Express"));
+}
+
+#[gpui::test]
+fn units_edit_runs_on_the_unit_named(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run_naming(&mut ui, "units edit v", "units edit VAS");
+
+    assert_eq!(ui.dialog(), Some("EditUnit"));
+    assert_eq!(ui.dialog_value("code").as_deref(), Some("VAS"));
+}
+
+#[gpui::test]
+fn units_set_base_opens_with_the_unit_named_chosen(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run_naming(&mut ui, "units set-base v", "units set-base VAS");
+
+    assert_eq!(ui.dialog(), Some("SetBaseUnit"));
+    assert_eq!(
+        ui.dialog_value("base").as_deref(),
+        Some("VAS \u{2014} Vanguard Aus Shares"),
+        "the Unit named, not the base Unit"
+    );
+}
+
+#[gpui::test]
+fn categories_delete_runs_on_the_category_named(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run_naming(
+        &mut ui,
+        "categories delete gro",
+        "categories delete Groceries",
+    );
+
+    assert_eq!(ui.dialog(), Some("DeleteCategory"));
+}
+
+#[gpui::test]
+fn tags_remove_runs_on_the_tag_named(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run_naming(&mut ui, "tags remove gi", "tags remove gift");
+
+    assert_eq!(ui.dialog(), Some("RemoveTag"));
+    assert_eq!(
+        ui.settings::<SettingsTagsSnapshot>()
+            .selected_tag
+            .as_deref(),
+        Some("gift"),
+        "the Tag named, not the first row"
+    );
+}
+
+#[gpui::test]
+fn tags_merge_opens_with_both_tags_chosen(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run_naming(&mut ui, "tags merge gift sh", "tags merge gift shared");
+
+    assert_eq!(ui.dialog(), Some("MergeTags"));
+    assert_eq!(ui.dialog_value("source").as_deref(), Some("gift"));
+    assert_eq!(ui.dialog_value("target").as_deref(), Some("shared"));
+}
+
+#[gpui::test]
+fn payees_edit_runs_on_the_payee_named(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run_naming(&mut ui, "payees edit ca", "payees edit Cafe Vittoria");
+
+    assert_eq!(ui.dialog(), Some("EditPayee"));
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Cafe Vittoria"));
+}
+
+#[gpui::test]
+fn locations_edit_runs_on_the_location_named(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run_naming(&mut ui, "locations edit st", "locations edit Storage unit");
+
+    assert_eq!(ui.dialog(), Some("EditLocation"));
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Storage unit"));
+}
+
+#[gpui::test]
+fn budgets_set_amount_opens_the_dialog_with_the_amount_typed(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    open_palette(&mut ui);
+    type_text(&mut ui, "budgets set-amount din");
+    ui.press("tab");
+    type_text(&mut ui, " 123");
+    assert_eq!(
+        palette(&mut ui).expect("open").input,
+        "budgets set-amount Dining 123"
+    );
+    ui.press("enter");
+
+    assert_eq!(ui.dialog(), Some("EditLimit"));
+    assert_eq!(ui.dialog_value("amount").as_deref(), Some("123"));
+}
+
+#[gpui::test]
+fn budgets_switch_runs_on_the_budget_named(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run_naming(
+        &mut ui,
+        "budgets switch pers",
+        "budgets switch Personal spending",
+    );
+
+    assert_eq!(ui.dialog(), None, "the Budget is shown, no Switcher opens");
+}
+
+#[gpui::test]
+fn bills_edit_runs_on_the_bill_plan_named(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run_naming(&mut ui, "bills edit re", "bills edit Rent");
+
+    assert_eq!(ui.dialog(), Some("Edit"));
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Rent"));
+}
+
+#[gpui::test]
+fn document_types_edit_runs_on_the_document_type_named(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+
+    run_naming(
+        &mut ui,
+        "document-types edit warr",
+        "document-types edit Warranties & manuals",
+    );
+
+    assert_eq!(ui.dialog(), Some("EditDocumentType"));
+    assert_eq!(
+        ui.dialog_value("name").as_deref(),
+        Some("Warranties & manuals")
     );
 }

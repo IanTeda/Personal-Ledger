@@ -28,10 +28,6 @@ command-jump-tags = every Tag with its totals
 command-jump-payees = who you pay and who pays you, with their totals
 command-jump-balance-checks = your Balance Checks by Account, and whether each agrees
 
-## The status line's example of `open`'s and `new`'s path Argument before one is typed.
-
-command-argument-path-preview = ~/ledgers/household.pldb
-
 ## The command palette's group headers (`lib_shell::palette::CommandGroup`), one per table of
 ## `docs/commands.md`, in sentence case; a Client may draw them upper case.
 

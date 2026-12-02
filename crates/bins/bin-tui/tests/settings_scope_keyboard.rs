@@ -5,7 +5,8 @@
 mod common;
 
 use common::{
-    cold_shell, press, read, run_command, screen, screen_at, shell, type_text, writing_config,
+    cold_shell, new_file, press, read, run_command, screen, screen_at, shell, type_text,
+    writing_config,
 };
 
 const REFUSED: &str = "No Ledger open: :open or :new first";
@@ -112,7 +113,7 @@ fn with_no_ledger_open_a_remembered_this_ledger_page_gives_way_to_general() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("household.pldb");
     let mut shell = cold_shell(None);
-    run_command(&mut shell, &format!("new {}", path.display()));
+    new_file(&mut shell, &path);
     run_command(&mut shell, "settings units");
     run_command(&mut shell, "close");
 
@@ -127,7 +128,7 @@ fn with_no_ledger_open_a_remembered_this_device_page_is_kept() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("household.pldb");
     let mut shell = cold_shell(None);
-    run_command(&mut shell, &format!("new {}", path.display()));
+    new_file(&mut shell, &path);
     run_command(&mut shell, "settings logs");
     run_command(&mut shell, "close");
 

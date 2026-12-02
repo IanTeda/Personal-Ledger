@@ -315,10 +315,6 @@ documents-command-import = import files into the Inbox
 documents-command-edit = edit the selected Document
 documents-command-delete = delete the selected Document, keeping its file
 
-## The palette status line's example of the path `documents add` and `documents import` take.
-
-documents-argument-path-preview = ~/Documents/receipt.pdf
-
 ## The Documents page's Dialogs: Add, Edit, Import, Edit extracted facts, Accept all and the link picker. `$title` is a Document's Title, `$path` a path as typed, `$record` a linked record's name and `$count` a count.
 
 documents-dialog-hint-cancel = cancel

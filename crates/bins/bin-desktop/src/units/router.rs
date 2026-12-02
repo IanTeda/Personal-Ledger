@@ -42,7 +42,13 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
                     landed,
                 );
             }
-            Which::SetBaseUnit => self.open(SetBaseUnitPresenter::new(ports, keys)),
+            Which::SetBaseUnit(chosen) => {
+                let dialog = SetBaseUnitPresenter::new(ports, keys);
+                self.open(match chosen {
+                    Some(id) => dialog.choosing(id),
+                    None => dialog,
+                });
+            }
             Which::SetPrice(id) => {
                 let Some(set) = SetPricePresenter::new(ports, setup.clock.clone(), id, keys) else {
                     return false;

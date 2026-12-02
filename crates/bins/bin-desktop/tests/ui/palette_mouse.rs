@@ -194,17 +194,14 @@ fn a_palette_opened_by_click_draws_placeholders_and_previews_the_argument(
     let mut ui = Harness::new(app);
     ui.click("hint-command");
 
-    ui.press("o p e n");
+    ui.press("a c c o u n t s space n e w");
 
     let drawn = ui.palette_drawn().expect("open");
     assert_eq!(
         drawn.signatures.first().map(String::as_str),
-        Some(":open [path]")
+        Some(":accounts new [name]")
     );
-    assert_eq!(
-        drawn.status.as_deref(),
-        Some("[path] ~/ledgers/household.pldb")
-    );
+    assert_eq!(drawn.status.as_deref(), Some("[name] Everyday Spending"));
     ui.bounds("palette-status");
 }
 

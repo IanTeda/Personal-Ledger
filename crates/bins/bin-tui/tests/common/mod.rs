@@ -148,6 +148,24 @@ pub fn run_command(shell: &mut Shell, command: &str) {
     press(shell, "Enter");
 }
 
+/// `:open` on `path`: the palette's `:open` takes no path, so `path` is made the Shell's Ledger
+/// file first, as `[General]`'s configures it.
+pub fn open_file(shell: &mut Shell, path: &Path) {
+    point_at(shell, path);
+    run_command(shell, "open");
+}
+
+/// `:new` on `path`, the Shell's Ledger file made it first, as [`open_file`] does.
+pub fn new_file(shell: &mut Shell, path: &Path) {
+    point_at(shell, path);
+    run_command(shell, "new");
+}
+
+fn point_at(shell: &mut Shell, path: &Path) {
+    let current = std::mem::replace(shell, cold_shell(None));
+    *shell = current.with_ledger_file(path);
+}
+
 /// Every row of the frame as one string, drawn at [`WIDTH`] by [`HEIGHT`].
 pub fn screen(shell: &mut Shell) -> String {
     screen_at(shell, WIDTH)

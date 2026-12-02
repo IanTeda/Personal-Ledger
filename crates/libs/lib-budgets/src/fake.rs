@@ -175,6 +175,8 @@ pub enum Routed {
     NewBudget(BudgetId),
     EditBudget(BudgetId),
     Limit(BudgetId, CategoryId, Period),
+    /// `Limit` with the amount the palette typed.
+    LimitWith(BudgetId, CategoryId, Period, String),
     LimitPicker(BudgetId),
     Stop(BudgetId, CategoryId, Period),
     Fill(BudgetId, Period),
@@ -227,8 +229,17 @@ impl BudgetsRouter for RecordingRouter {
         self.open(Routed::EditBudget(id))
     }
 
-    fn open_limit(&mut self, budget: BudgetId, category: CategoryId, month: Period) -> bool {
-        self.open(Routed::Limit(budget, category, month))
+    fn open_limit(
+        &mut self,
+        budget: BudgetId,
+        category: CategoryId,
+        month: Period,
+        amount: Option<String>,
+    ) -> bool {
+        self.open(match amount {
+            Some(amount) => Routed::LimitWith(budget, category, month, amount),
+            None => Routed::Limit(budget, category, month),
+        })
     }
 
     fn open_limit_picker(&mut self, budget: BudgetId) -> bool {

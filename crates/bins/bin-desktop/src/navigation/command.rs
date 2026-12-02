@@ -1258,8 +1258,8 @@ mod tests {
                 .map(|argument| (argument.placeholder, argument.optional))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(placeholders("open"), [("path", true)]);
-        assert_eq!(placeholders("new"), [("path", true)]);
+        assert_eq!(placeholders("open"), []);
+        assert_eq!(placeholders("new"), []);
         assert_eq!(placeholders("budgets new"), [("name", true)]);
         assert_eq!(placeholders("budgets switch"), [("budget", true)]);
         assert_eq!(
@@ -1595,13 +1595,13 @@ mod tests {
                 "documents add",
                 "a",
                 "add a Document you already know the meaning of",
-                vec!["path"],
+                vec![],
             ),
             (
                 "documents import",
                 "I",
                 "import files into the Inbox",
-                vec!["path"],
+                vec![],
             ),
             ("documents edit", "e", "edit the selected Document", vec![]),
             (
@@ -1725,7 +1725,7 @@ mod tests {
                 "transactions import",
                 "i",
                 "bring a bank statement's lines in as Transactions",
-                vec!["path"],
+                vec![],
             ),
             (
                 "balance-checks",

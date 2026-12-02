@@ -17,8 +17,8 @@ Commands are named by one rule: every Command starts with its group's full plura
 
 | Command | Shortcut key | Description | Ledger |
 | --- | --- | --- | --- |
-| `:open [path]` | — | open a Ledger file | no |
-| `:new [path]` | — | create a Ledger file and open it | no |
+| `:open` | — | open a Ledger file | no |
+| `:new` | — | create a Ledger file and open it | no |
 | `:close` | — | close the Open Ledger | yes |
 | `:exit` | `ctrl+w` | quit the app | no |
 
@@ -256,7 +256,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:transactions edit` | `e` | edit the selected Transaction | yes |
 | `:transactions delete` | `d` | delete the selected Transaction, confirming by Payee and amount | yes |
 | `:transactions filter` | `f` | filter the Transactions by Account, Status, date and text | yes |
-| `:transactions import [path]` | `i` | bring a bank statement's lines in as Transactions | yes |
+| `:transactions import` | `i` | bring a bank statement's lines in as Transactions | yes |
 | — | `enter` | open the selected Transaction | yes |
 | — | `/` | search the Transactions list | yes |
 | — | `F` | reset the Transactions filters | yes |
@@ -340,8 +340,8 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:documents` | `g f` | receipts, statements and what they prove | yes |
 | `:documents inbox` | — | file the Documents waiting in the Inbox | yes |
 | `:documents library` | — | browse the filed Documents | yes |
-| `:documents add [path]` | `a` | add a Document you already know the meaning of | yes |
-| `:documents import [path]` | `I` | import files into the Inbox | yes |
+| `:documents add` | `a` | add a Document you already know the meaning of | yes |
+| `:documents import` | `I` | import files into the Inbox | yes |
 | `:documents edit` | `e` | edit the selected Document | yes |
 | `:documents delete` | `d` | delete the selected Document, keeping its file | yes |
 | `:documents accept-all` | `Y` | accept every Strong Suggested Link in the Inbox | yes |

@@ -191,7 +191,7 @@ fn page_header(
     cx: &App,
 ) -> impl IntoElement {
     let hover = color::muted(cx);
-    let on_title = clicks.send(BudgetsPageEvent::Switch);
+    let on_title = clicks.send(BudgetsPageEvent::Switch(None));
     let on_action = clicks.send(header.action_event.clone());
     div()
         .flex()

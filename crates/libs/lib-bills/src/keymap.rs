@@ -4,11 +4,13 @@
 //! keys are key rows, hidden from it (#1594). Each is today's key, checked against both Clients' global keys by their clash
 //! tests.
 
+use lib_core::BillPlanId;
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, Binding, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
-    MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, EDIT, END, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    RecordKind, SELECT,
 };
 
 use crate::msg;
@@ -98,8 +100,8 @@ pub const BILLS_PAGE_BINDINGS: &[Binding<BillsPageEvent>] = &[
     Binding::listed_with_argument(
         EDIT,
         "e",
-        BillsPageEvent::Planner(PlannerEvent::Edit),
-        |_, _| BillsPageEvent::Planner(PlannerEvent::Edit),
+        BillsPageEvent::Planner(PlannerEvent::Edit(None)),
+        edit_named,
         "bills edit",
         msg::bills_command_edit,
         BILL_PLAN,
@@ -143,7 +145,7 @@ pub const BILLS_PAGE_BINDINGS: &[Binding<BillsPageEvent>] = &[
 ];
 
 /// `bills new`'s: the new Bill Plan's name. The palette can't hand it to the Add Dialog yet, so a
-/// name typed runs as if left out until `Arguments that name a record` (#1613).
+/// name typed runs as if left out.
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
@@ -152,14 +154,21 @@ const NAME: &[Argument] = &[Argument {
     record: None,
 }];
 
-/// `bills edit`'s: the Bill Plan by name, run as if left out for now.
+/// `bills edit`'s: the Bill Plan by name, which the Shell resolves.
 const BILL_PLAN: &[Argument] = &[Argument {
     placeholder: "bill-plan",
     optional: true,
     preview: msg::bills_argument_bill_plan_preview,
     values: &[],
-    record: None,
+    record: Some(RecordKind::BillPlan),
 }];
+
+/// `bills edit`: the Bill Plan named, `None` for the selected one as the key does.
+fn edit_named(_command: &'static str, arguments: &[ArgumentValue]) -> BillsPageEvent {
+    BillsPageEvent::Planner(PlannerEvent::Edit(
+        ArgumentValue::first_record(arguments).map(BillPlanId::from),
+    ))
+}
 
 /// The Bills page's keymap under `config`'s overrides.
 pub fn bills_page_keymap(config: &KeyBindingConfig) -> Keymap<BillsPageEvent> {
@@ -253,13 +262,15 @@ mod tests {
             ]
         );
         assert_eq!(keymap.event("tab"), Some(BillsPageEvent::NextTab));
+        let rent = BillPlanId::seed(1);
         assert_eq!(
-            keymap.palette_event(
-                EDIT,
-                &[lib_viper::keymap::ArgumentValue::Text("Rent".to_string())]
-            ),
-            Some(BillsPageEvent::Planner(PlannerEvent::Edit)),
-            "a record Argument runs as if left out"
+            keymap.palette_event(EDIT, &[ArgumentValue::Record(rent.row_id())]),
+            Some(BillsPageEvent::Planner(PlannerEvent::Edit(Some(rent)))),
+            "edit runs on the Bill Plan named"
+        );
+        assert_eq!(
+            keymap.palette_event(EDIT, &[]),
+            Some(BillsPageEvent::Planner(PlannerEvent::Edit(None)))
         );
     }
 }

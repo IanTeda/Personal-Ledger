@@ -220,8 +220,15 @@ pub trait BudgetsRouter: Notify {
     fn open_edit_budget(&mut self, id: BudgetId) -> bool;
 
     /// Edit budget on Category `category` of Budget `budget`, starting in `month`, or its Category
-    /// picker when the Category has no amount this month.
-    fn open_limit(&mut self, budget: BudgetId, category: CategoryId, month: Period) -> bool;
+    /// picker when the Category has no amount this month. With an `amount`, as the palette typed
+    /// it, the Dialog opens with it in the amount field, for its own validation to judge.
+    fn open_limit(
+        &mut self,
+        budget: BudgetId,
+        category: CategoryId,
+        month: Period,
+        amount: Option<String>,
+    ) -> bool;
 
     /// Budget a category: Edit budget with its Category picker.
     fn open_limit_picker(&mut self, budget: BudgetId) -> bool;

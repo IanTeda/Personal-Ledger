@@ -106,8 +106,6 @@ transactions-command-delete = delete the selected Transaction, confirming by Pay
 transactions-command-filter = filter the Transactions by Account, Status, date and text
 transactions-command-import = bring a bank statement's lines in as Transactions
 
-## The palette status line's example of each Argument before one is typed: an Account's name and a
-## statement's path.
+## The palette status line's example of an Account's name, before one is typed.
 
 transactions-argument-account-preview = Everyday
-transactions-argument-path-preview = statement.csv

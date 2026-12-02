@@ -490,8 +490,8 @@ impl Shell {
         }
     }
 
-    /// `:open [path]`: opens the Ledger file at `path`, or the configured `file` with none. A path
-    /// with no file there raises the Error Toast without creating one.
+    /// `:open`: opens the configured Ledger file (the palette gives no path, so `path` is `None`).
+    /// A path with no file there raises the Error Toast without creating one.
     fn open_ledger(&mut self, path: Option<PathBuf>) {
         let Some(path) = path.or_else(|| self.ledger_file.clone()) else {
             self.status_message = Some(crate::msg::tui_status_no_ledger_file(OPEN_COMMAND));
@@ -514,13 +514,13 @@ impl Shell {
         }
     }
 
-    /// `:new <path>`: creates a Ledger file at `path` with what every new Ledger starts with, the
+    /// `:new`: creates a Ledger file at `path`, the configured Ledger file when none is given, with what every new Ledger starts with, the
     /// Locale's Currency as its base Unit (ADR-0054), the file name as its name, no Owner and the
     /// Locale's Financial year start (ADR-0061), asking nothing (#758), and opens it. A
     /// path that already exists is refused on the status line, and nothing is written to it; a
     /// create that fails raises its Error Toast.
     fn new_ledger(&mut self, path: Option<PathBuf>) {
-        let Some(path) = path else {
+        let Some(path) = path.or_else(|| self.ledger_file.clone()) else {
             self.status_message = Some(crate::msg::tui_status_new_needs_path(NEW_COMMAND));
             return;
         };
@@ -926,20 +926,10 @@ impl Shell {
         crate::palette::entries(&self.keybindings, self.ledger.is_some())
     }
 
-    /// What running the palette's chosen Command does: what its key does, the typed Argument
-    /// handed to `:open` and `:new`, and a module Command's Arguments to its keymap.
+    /// What running the palette's chosen Command does: what its key does, and a module Command's
+    /// Arguments handed to its keymap.
     fn palette_action(&mut self, run: PaletteRun<crate::palette::Effect>) -> Option<Action> {
-        let typed = ArgumentValue::first_text(&run.arguments);
-        let path = (!typed.is_empty()).then(|| expand_tilde(typed, dirs::home_dir().as_deref()));
-        match run.effect {
-            PaletteEffect::Shell(ShellCommand::Open) if path.is_some() => {
-                Some(Action::OpenLedger(path))
-            }
-            PaletteEffect::Shell(ShellCommand::New) if path.is_some() => {
-                Some(Action::NewLedger(path))
-            }
-            effect => self.run_effect(run.name, effect, &run.arguments),
-        }
+        self.run_effect(run.name, run.effect, &run.arguments)
     }
 
     /// What a Command does, by its key or the palette, named `name`: the global keymap's event, or
@@ -2760,23 +2750,6 @@ fn draw_too_small(frame: &mut Frame<'_>, c: &Colours) {
     c.paint_base(frame.buffer_mut());
 }
 
-/// `typed` as a path, with a leading `~` (alone or as `~/…`) taken as `home`. The shell does this
-/// for a command line but not for a path typed into `:open` or `:new`; `~user` stays as typed, and
-/// so does everything when there is no home directory.
-fn expand_tilde(typed: &str, home: Option<&Path>) -> PathBuf {
-    let Some(home) = home else {
-        return PathBuf::from(typed);
-    };
-    match typed.strip_prefix('~') {
-        Some("") => home.to_path_buf(),
-        Some(rest) => match rest.strip_prefix('/') {
-            Some(under_home) => home.join(under_home),
-            None => PathBuf::from(typed),
-        },
-        None => PathBuf::from(typed),
-    }
-}
-
 /// The configuration file's `path` fitted to `room` columns: the full path with `home` as `~`
 /// when it fits, else as many trailing folders as fit behind `\u{2026}/`, and never less than
 /// `\u{2026}/<file name>`, which wins over the hints when even that is too long.
@@ -3090,25 +3063,6 @@ mod tests {
         );
         assert_eq!(fit(26), "\u{2026}/personal-ledger.conf");
         assert_eq!(fit(5), "\u{2026}/personal-ledger.conf");
-    }
-
-    #[test]
-    fn expand_tilde_takes_a_leading_tilde_as_the_home_directory() {
-        let home = Path::new("/home/ian");
-        assert_eq!(expand_tilde("~", Some(home)), PathBuf::from("/home/ian"));
-        assert_eq!(
-            expand_tilde("~/x.pldb", Some(home)),
-            PathBuf::from("/home/ian/x.pldb")
-        );
-        assert_eq!(
-            expand_tilde("dir/x.pldb", Some(home)),
-            PathBuf::from("dir/x.pldb")
-        );
-        assert_eq!(
-            expand_tilde("~other/x.pldb", Some(home)),
-            PathBuf::from("~other/x.pldb")
-        );
-        assert_eq!(expand_tilde("~/x.pldb", None), PathBuf::from("~/x.pldb"));
     }
 
     use lib_toast::Toast;

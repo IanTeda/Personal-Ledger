@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | DESKTOP-205 | — | the empty state: just opened, nothing typed, every Command at rest under its group header, 128 in all |
 | DESKTOP-004 | Budgets | the original design card: `:bud`, the argument preview in the status line (`budgets set-amount [category] [amount]`) |
-| DESKTOP-190 | Ledger | at rest, no Ledger open: `open [path]` selected, `new [path]`, `close` muted, `exit` (`ctrl+w`) |
+| DESKTOP-190 | Ledger | at rest, no Ledger open: `open` selected, `new`, `close` muted, `exit` (`ctrl+w`) |
 | DESKTOP-191 | Navigation | at rest: `help`, `sidebar toggle`, then the Dashboard's `g d`; the screens not yet built Unavailable, with no jump |
 | DESKTOP-192 | Settings | `:settings` and one row per page (`settings general`, `settings logs`, `settings backups`, …) |
 | DESKTOP-193 | Accounts | `:accounts`, with the argument row |

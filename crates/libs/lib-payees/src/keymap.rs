@@ -1,11 +1,13 @@
 //! The Payees page's default keys, built on `lib_viper`'s [`Keymap`]. Every command is one every
 //! module shares, under its flat name from `lib_viper::keymap`; Payees has none of its own.
 
+use lib_core::PayeeId;
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
-    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, REACTIVATE, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    REACTIVATE, RecordKind, SELECT,
 };
 
 use crate::msg;
@@ -53,7 +55,7 @@ pub const PAYEES_PAGE_BINDINGS: &[Binding<PayeesPageEvent>] = &[
         EDIT,
         "e",
         PayeesPageEvent::Edit,
-        |_, _| PayeesPageEvent::Edit,
+        edit_named,
         "payees edit",
         msg::payees_command_edit,
         PAYEE,
@@ -62,7 +64,7 @@ pub const PAYEES_PAGE_BINDINGS: &[Binding<PayeesPageEvent>] = &[
         DELETE,
         "d",
         PayeesPageEvent::Delete,
-        |_, _| PayeesPageEvent::Delete,
+        delete_named,
         "payees delete",
         msg::payees_command_delete,
         PAYEE,
@@ -79,7 +81,7 @@ pub const PAYEES_PAGE_BINDINGS: &[Binding<PayeesPageEvent>] = &[
 ];
 
 /// `payees new`'s: the new Payee's name. The palette can't hand it to the Add Dialog yet, so a
-/// name typed runs as if left out until `Arguments that name a record` (#1613).
+/// name typed runs as if left out.
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
@@ -88,14 +90,31 @@ const NAME: &[Argument] = &[Argument {
     record: None,
 }];
 
-/// The Payee the other actions take, by name, run as if left out for now.
+/// The Payee the other actions take, by name, which the Shell resolves. `payees reactivate` isn't
+/// built yet, so it runs as if the Payee were left out.
 const PAYEE: &[Argument] = &[Argument {
     placeholder: "payee",
     optional: true,
     preview: msg::payees_argument_payee_preview,
     values: &[],
-    record: None,
+    record: Some(RecordKind::Payee),
 }];
+
+/// `payees edit`: the Payee named, its row's **edit**; none, the selected row.
+fn edit_named(_command: &'static str, arguments: &[ArgumentValue]) -> PayeesPageEvent {
+    match ArgumentValue::first_record(arguments) {
+        Some(id) => PayeesPageEvent::EditRow(PayeeId::from(id)),
+        None => PayeesPageEvent::Edit,
+    }
+}
+
+/// `payees delete`: the Payee named, its row's **delete**; none, the selected row.
+fn delete_named(_command: &'static str, arguments: &[ArgumentValue]) -> PayeesPageEvent {
+    match ArgumentValue::first_record(arguments) {
+        Some(id) => PayeesPageEvent::DeleteRow(PayeeId::from(id)),
+        None => PayeesPageEvent::Delete,
+    }
+}
 
 /// The Payees page's keymap under `config`'s overrides.
 pub fn payees_page_keymap(config: &KeyBindingConfig) -> Keymap<PayeesPageEvent> {
@@ -167,13 +186,20 @@ mod tests {
             keymap.event("enter"),
             Some(PayeesPageEvent::OpenTransactions)
         );
+        let cafe = PayeeId::seed(3);
         assert_eq!(
-            keymap.palette_event(
-                DELETE,
-                &[lib_viper::keymap::ArgumentValue::Text("Cafe".to_string())]
-            ),
-            Some(PayeesPageEvent::Delete),
-            "a record Argument runs as if left out"
+            keymap.palette_event(DELETE, &[ArgumentValue::Record(cafe.row_id())]),
+            Some(PayeesPageEvent::DeleteRow(cafe)),
+            "delete runs on the Payee named"
+        );
+        assert_eq!(
+            keymap.palette_event(EDIT, &[ArgumentValue::Record(cafe.row_id())]),
+            Some(PayeesPageEvent::EditRow(cafe))
+        );
+        assert_eq!(
+            keymap.palette_event(EDIT, &[]),
+            Some(PayeesPageEvent::Edit),
+            "with none named, the selected row as the key does"
         );
     }
 }

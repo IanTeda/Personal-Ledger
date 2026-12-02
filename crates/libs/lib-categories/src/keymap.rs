@@ -2,12 +2,13 @@
 //! and `delete` are the flat names every module shares (`lib_viper::keymap`); the tree's own
 //! commands, adding a sub-category and opening and folding a parent, are namespaced by the module.
 
+use lib_core::CategoryId;
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, Binding, DEACTIVATE, DELETE, EDIT, END, HALF_PAGE_DOWN,
-    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
-    REACTIVATE,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, DEACTIVATE, DELETE, EDIT, END,
+    HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW,
+    PAGE_DOWN, PAGE_UP, REACTIVATE, RecordKind,
 };
 
 use crate::msg;
@@ -67,7 +68,7 @@ pub const CATEGORIES_PAGE_BINDINGS: &[Binding<CategoriesPageEvent>] = &[
         EDIT,
         "e",
         CategoriesPageEvent::Edit,
-        |_, _| CategoriesPageEvent::Edit,
+        edit_named,
         "categories edit",
         msg::categories_command_edit,
         CATEGORY,
@@ -76,7 +77,7 @@ pub const CATEGORIES_PAGE_BINDINGS: &[Binding<CategoriesPageEvent>] = &[
         DELETE,
         "d",
         CategoriesPageEvent::Delete,
-        |_, _| CategoriesPageEvent::Delete,
+        delete_named,
         "categories delete",
         msg::categories_command_delete,
         CATEGORY,
@@ -122,7 +123,7 @@ pub const CATEGORIES_PAGE_BINDINGS: &[Binding<CategoriesPageEvent>] = &[
 ];
 
 /// `categories new`'s: the new Category's name. The palette can't hand it to the Add Dialog yet, so a
-/// name typed runs as if left out until `Arguments that name a record` (#1613).
+/// name typed runs as if left out.
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
@@ -131,31 +132,49 @@ const NAME: &[Argument] = &[Argument {
     record: None,
 }];
 
-/// The Category the other actions take, by name, run as if left out for now.
+/// The Category the other actions take, by name, which the Shell resolves. Only `edit` and
+/// `delete` act on it; `deactivate` and `reactivate` aren't built yet and run as if it were left
+/// out.
 const CATEGORY: &[Argument] = &[Argument {
     placeholder: "category",
     optional: true,
     preview: msg::categories_argument_category_preview,
     values: &[],
-    record: None,
+    record: Some(RecordKind::Category),
 }];
 
-/// `categories merge`'s: the Category merged away, then the one kept. Both run as if left out for
-/// now, and the Command itself is not built yet (#1583).
+/// `categories edit`: the Category named, its row's **edit**; none, the selected row.
+fn edit_named(_command: &'static str, arguments: &[ArgumentValue]) -> CategoriesPageEvent {
+    match ArgumentValue::first_record(arguments) {
+        Some(id) => CategoriesPageEvent::EditRow(CategoryId::from(id)),
+        None => CategoriesPageEvent::Edit,
+    }
+}
+
+/// `categories delete`: the Category named, its row's **delete**; none, the selected row.
+fn delete_named(_command: &'static str, arguments: &[ArgumentValue]) -> CategoriesPageEvent {
+    match ArgumentValue::first_record(arguments) {
+        Some(id) => CategoriesPageEvent::DeleteRow(CategoryId::from(id)),
+        None => CategoriesPageEvent::Delete,
+    }
+}
+
+/// `categories merge`'s: the Category merged away, then the one kept, both resolved by the Shell.
+/// The Command itself is not built yet (#1583), so it still runs as if both were left out.
 const MERGE_ARGUMENTS: &[Argument] = &[
     Argument {
         placeholder: "category",
         optional: true,
         preview: msg::categories_argument_category_preview,
         values: &[],
-        record: None,
+        record: Some(RecordKind::Category),
     },
     Argument {
         placeholder: "into",
         optional: true,
         preview: msg::categories_argument_into_preview,
         values: &[],
-        record: None,
+        record: Some(RecordKind::Category),
     },
 ];
 
@@ -230,15 +249,25 @@ mod tests {
             ]
         );
         assert_eq!(keymap.event("m"), Some(CategoriesPageEvent::Merge));
+        let food = CategoryId::seed(2);
         assert_eq!(
-            keymap.palette_event(
-                MERGE,
-                &[lib_viper::keymap::ArgumentValue::Text(
-                    "Food Travel".to_string()
-                )]
-            ),
+            keymap.palette_event(MERGE, &[ArgumentValue::Record(food.row_id())]),
             Some(CategoriesPageEvent::Merge),
-            "a record Argument runs as if left out"
+            "merge isn't built, so it runs as if left out"
+        );
+        assert_eq!(
+            keymap.palette_event(DELETE, &[ArgumentValue::Record(food.row_id())]),
+            Some(CategoriesPageEvent::DeleteRow(food)),
+            "delete runs on the Category named"
+        );
+        assert_eq!(
+            keymap.palette_event(EDIT, &[ArgumentValue::Record(food.row_id())]),
+            Some(CategoriesPageEvent::EditRow(food))
+        );
+        assert_eq!(
+            keymap.palette_event(EDIT, &[]),
+            Some(CategoriesPageEvent::Edit),
+            "with none named, the selected row as the key does"
         );
     }
 }

@@ -187,6 +187,14 @@ impl LimitFormPresenter {
         Some(form)
     }
 
+    /// The form with `amount` typed into its amount field as the palette had it, for the form's
+    /// own validation to judge: an unreadable one blocks confirm and shows its error.
+    #[must_use]
+    pub fn with_amount(mut self, amount: &str) -> Self {
+        self.amount.set_text(amount);
+        self
+    }
+
     /// **+ Budget a category**: Edit budget with its Category picker.
     pub fn picker(
         ports: &SharedPorts,
@@ -817,6 +825,14 @@ mod tests {
         assert!(view.stop.is_some());
         assert_eq!(view.focused, LimitField::Amount);
         assert_eq!(view.starting.options.len(), 3);
+    }
+
+    #[test]
+    fn an_amount_typed_in_the_palette_fills_the_amount_field() {
+        let mut form = Form::edit();
+        form.presenter = form.presenter.with_amount("320.50");
+        assert_eq!(form.view().amount.text, "320.50");
+        assert_eq!(form.view().amount_error, None);
     }
 
     #[test]

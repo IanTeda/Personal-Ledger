@@ -12,7 +12,8 @@ use lib_list_cursor::Step;
 use lib_viper::keymap::{
     ARROW_DOWN, ARROW_UP, Argument, BACK, BACK_DEFAULT, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN,
     HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, NEXT_FIELD,
-    PAGE_DOWN, PAGE_UP, PREVIOUS_FIELD, SEARCH, SELECT, SELECT_NEXT, SELECT_PREVIOUS, SUBMIT,
+    PAGE_DOWN, PAGE_UP, PREVIOUS_FIELD, RecordKind, SEARCH, SELECT, SELECT_NEXT, SELECT_PREVIOUS,
+    SUBMIT,
 };
 
 use crate::msg;
@@ -82,37 +83,25 @@ pub const TRANSACTIONS_PAGE_BINDINGS: &[Binding<TransactionsPageEvent>] = &[
         "transactions filter",
         msg::transactions_command_filter,
     ),
-    Binding::listed_with_argument(
+    Binding::listed(
         IMPORT,
         "i",
         TransactionsPageEvent::Import,
-        |_, _| TransactionsPageEvent::Import,
         "transactions import",
         msg::transactions_command_import,
-        IMPORT_ARGUMENTS,
     ),
     // The Shell's `/` sends it by name, so it binds the Shell's chord, which the legend reads.
     Binding::hidden(SEARCH, "/", TransactionsPageEvent::StartSearch),
 ];
 
-/// `transactions new`'s: the Account the Transaction is on. The palette can't hand it to the Add
-/// Dialog yet, so one typed runs as if left out until `Arguments that name a record` (#1613).
+/// `transactions new`'s: the Account the Transaction is on, which the Shell resolves. There is no
+/// Add Dialog to hand it to yet, so the Command answers that it isn't built, whatever is named.
 const NEW_ARGUMENTS: &[Argument] = &[Argument {
     placeholder: "account",
     optional: true,
     preview: msg::transactions_argument_account_preview,
     values: &[],
-    record: None,
-}];
-
-/// `transactions import`'s: the statement's path. The step opens on the seeded statement for now,
-/// so one typed runs as if left out.
-const IMPORT_ARGUMENTS: &[Argument] = &[Argument {
-    placeholder: "path",
-    optional: true,
-    preview: msg::transactions_argument_path_preview,
-    values: &[],
-    record: None,
+    record: Some(RecordKind::Account),
 }];
 
 /// The Transactions page's keymap under `config`'s overrides.
@@ -272,7 +261,7 @@ mod tests {
                 ("transactions edit", "e", vec![]),
                 ("transactions delete", "d", vec![]),
                 ("transactions filter", "f", vec![]),
-                ("transactions import", "i", vec!["path"]),
+                ("transactions import", "i", vec![]),
             ]
         );
     }

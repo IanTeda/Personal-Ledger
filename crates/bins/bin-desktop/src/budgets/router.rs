@@ -91,7 +91,13 @@ impl BudgetsRouter for BudgetsPageRouter<'_, '_> {
         self.open_found(presenter)
     }
 
-    fn open_limit(&mut self, budget: BudgetId, category: CategoryId, month: Period) -> bool {
+    fn open_limit(
+        &mut self,
+        budget: BudgetId,
+        category: CategoryId,
+        month: Period,
+        amount: Option<String>,
+    ) -> bool {
         let presenter = LimitFormPresenter::edit(
             self.ports(),
             self.clock(),
@@ -99,7 +105,11 @@ impl BudgetsRouter for BudgetsPageRouter<'_, '_> {
             category,
             month,
             self.keys(),
-        );
+        )
+        .map(|form| match &amount {
+            Some(amount) => form.with_amount(amount),
+            None => form,
+        });
         self.open_found(presenter)
     }
 

@@ -77,8 +77,9 @@ pub enum BudgetsPageEvent {
     NextTab,
     /// `1`/`2`/`3`, a click on a tab, or **Edit plan**.
     ShowTab(BudgetsTab),
-    /// `B` and a click on the title: the Switcher.
-    Switch,
+    /// `B` and a click on the title: the Switcher; or, with the Budget the palette named, that
+    /// Budget shown, as picking it in the Switcher does.
+    Switch(Option<BudgetId>),
     /// `n`: New budget.
     New,
     /// The Budget-wide verbs, on the Budget on show.
@@ -435,9 +436,10 @@ impl Presenter for BudgetsPagePresenter {
             },
             BudgetsPageEvent::NextTab => self.show_tab(self.tab.next()),
             BudgetsPageEvent::ShowTab(tab) => self.show_tab(tab),
-            BudgetsPageEvent::Switch => {
+            BudgetsPageEvent::Switch(None) => {
                 router.open_switcher(self.current);
             }
+            BudgetsPageEvent::Switch(Some(id)) => self.show_budget(id),
             BudgetsPageEvent::New => {
                 router.open_new_budget(self.current);
             }
@@ -499,7 +501,7 @@ impl Presenter for BudgetsPagePresenter {
                     router.open_manage(self.current);
                 }
                 Some(BudgetsOutcome::Limit(category, month)) => {
-                    router.open_limit(self.current, category, month);
+                    router.open_limit(self.current, category, month, None);
                 }
                 Some(BudgetsOutcome::Stop(category, month)) => {
                     router.open_stop(self.current, category, month);
@@ -841,7 +843,7 @@ mod tests {
 
         assert_eq!(
             page.presenter.keymap().event("ctrl+b"),
-            Some(BudgetsPageEvent::Switch)
+            Some(BudgetsPageEvent::Switch(None))
         );
         let hints = page.presenter.view_model().hints;
         assert!(hints.iter().any(|hint| hint.chord == "ctrl+b"));
@@ -851,7 +853,7 @@ mod tests {
     fn the_switcher_and_new_budget_open_on_the_budget_shown() {
         let mut page = Page::new();
 
-        page.send(BudgetsPageEvent::Switch);
+        page.send(BudgetsPageEvent::Switch(None));
         page.send(BudgetsPageEvent::New);
         page.send(BudgetsPageEvent::Manage);
 
@@ -1121,6 +1123,59 @@ mod tests {
             page.router.routed,
             [Routed::BillsPeriod(Period::of(today()).prev())]
         );
+    }
+
+    #[test]
+    fn a_named_category_is_selected_and_its_dialog_opens_with_the_amount_typed() {
+        let mut page = Page::new();
+        let budget = page.presenter.current();
+        let month = Period::of(today());
+        let category = CategoryId::seed(7);
+
+        page.send(BudgetsPageEvent::Progress(ProgressEvent::EditAmount(
+            Some(category),
+            Some("320".to_string()),
+        )));
+        page.send(BudgetsPageEvent::Progress(ProgressEvent::BudgetCategory(
+            Some(category),
+            None,
+        )));
+        page.send(BudgetsPageEvent::Progress(ProgressEvent::Stop(Some(
+            category,
+        ))));
+
+        assert_eq!(
+            page.router.routed,
+            [
+                Routed::LimitWith(budget, category, month, "320".to_string()),
+                Routed::Limit(budget, category, month),
+                Routed::Stop(budget, category, month),
+            ]
+        );
+        let TabBody::Progress(progress) = page.presenter.view_model().body else {
+            panic!("the Progress tab");
+        };
+        let selected = progress.selected.expect("a row selected");
+        assert_eq!(progress.rows[selected].name, "Groceries");
+    }
+
+    #[test]
+    fn switch_naming_a_budget_shows_it_without_the_switcher() {
+        let mut page = Page::new();
+        let other = page
+            .ports
+            .borrow()
+            .budgets
+            .budgets
+            .iter()
+            .map(|budget| budget.id)
+            .find(|id| *id != page.presenter.current())
+            .expect("a second Budget");
+
+        page.send(BudgetsPageEvent::Switch(Some(other)));
+
+        assert_eq!(page.presenter.current(), other);
+        assert!(page.router.routed.is_empty());
     }
 
     #[test]

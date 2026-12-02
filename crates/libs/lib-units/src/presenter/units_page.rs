@@ -185,19 +185,21 @@ pub enum UnitsPageEvent {
     NewPriceSource,
     /// A detail pane button: `action` on `row`, as its menu entry runs it.
     Action(MenuAction, UnitsRow),
-    /// New, Edit, Delete, Reactivate and Test act on the selected row's table; Delete on the Unit
-    /// the palette named instead, when it named one.
+    /// New, Edit, Delete, Reactivate and Test act on the selected row's table; Edit, Delete and
+    /// Reactivate on the Unit the palette named instead, when it named one, which they select.
     New,
-    Edit,
+    Edit(Option<UnitId>),
     Delete(Option<UnitId>),
-    Reactivate,
+    Reactivate(Option<UnitId>),
     Test,
-    SetBase,
-    /// `p`: Set price on the selected Unit, when it is on Manual entry.
-    SetPrice,
-    /// `f`: fetch the selected Unit's price now, when its source fetches and it is active, or on a
-    /// Price Source row every Unit that source values.
-    FetchNow,
+    /// `B`: the Set base unit Dialog, with the Unit the palette named chosen, else the base Unit.
+    SetBase(Option<UnitId>),
+    /// `p`: Set price on the selected Unit (the one the palette named, selected), when it is on
+    /// Manual entry.
+    SetPrice(Option<UnitId>),
+    /// `f`: fetch the selected Unit's price now (or the palette's named one, selected), when its
+    /// source fetches and it is active, or on a Price Source row every Unit that source values.
+    FetchNow(Option<UnitId>),
     /// The palette's `units fetch-all`: every fetching source's Units, one round per source.
     FetchAll,
     /// `enter`: the selected Unit's prices view, or the selected Price Source's Edit Dialog.
@@ -494,12 +496,10 @@ impl UnitsPagePresenter {
             UnitsPageEvent::NewUnit => self.open(UnitsDialog::AddUnit, router),
             UnitsPageEvent::NewPriceSource => self.open(UnitsDialog::AddPriceSource, router),
             UnitsPageEvent::Action(action, row) => self.run(action, row, router),
-            UnitsPageEvent::Edit => self.edit(router),
+            UnitsPageEvent::Edit(Some(id)) => self.run_on_unit(id, MenuAction::EditUnit, router),
+            UnitsPageEvent::Edit(None) => self.edit(router),
             UnitsPageEvent::Delete(Some(id)) => {
-                if self.with_row(UnitsRow::Unit(id), |_| ()).is_some() {
-                    self.select(UnitsRow::Unit(id));
-                    self.run_on_selection(MenuAction::DeleteUnit, router);
-                }
+                self.run_on_unit(id, MenuAction::DeleteUnit, router);
             }
             UnitsPageEvent::Delete(None) => {
                 let action = match self.selection() {
@@ -508,13 +508,28 @@ impl UnitsPagePresenter {
                 };
                 self.run_on_selection(action, router);
             }
-            UnitsPageEvent::Reactivate => {
+            UnitsPageEvent::Reactivate(Some(id)) => {
+                self.run_on_unit(id, MenuAction::ReactivateUnit, router);
+            }
+            UnitsPageEvent::Reactivate(None) => {
                 self.run_on_selection(MenuAction::ReactivateUnit, router);
             }
             UnitsPageEvent::Test => self.test(router),
-            UnitsPageEvent::SetBase => self.open(UnitsDialog::SetBaseUnit, router),
-            UnitsPageEvent::SetPrice => self.run_on_selection(MenuAction::SetPrice, router),
-            UnitsPageEvent::FetchNow => self.run_on_selection(MenuAction::FetchNow, router),
+            UnitsPageEvent::SetBase(Some(id)) => {
+                if self.with_row(UnitsRow::Unit(id), |_| ()).is_some() {
+                    self.select(UnitsRow::Unit(id));
+                    self.open(UnitsDialog::SetBaseUnit(Some(id)), router);
+                }
+            }
+            UnitsPageEvent::SetBase(None) => self.open(UnitsDialog::SetBaseUnit(None), router),
+            UnitsPageEvent::SetPrice(Some(id)) => {
+                self.run_on_unit(id, MenuAction::SetPrice, router);
+            }
+            UnitsPageEvent::SetPrice(None) => self.run_on_selection(MenuAction::SetPrice, router),
+            UnitsPageEvent::FetchNow(Some(id)) => {
+                self.run_on_unit(id, MenuAction::FetchNow, router);
+            }
+            UnitsPageEvent::FetchNow(None) => self.run_on_selection(MenuAction::FetchNow, router),
             UnitsPageEvent::FetchAll => self.fetch_all(router),
             UnitsPageEvent::Open => match self.selection() {
                 Some(UnitsRow::Unit(_)) => self.run_on_selection(MenuAction::Prices, router),
@@ -899,6 +914,14 @@ impl UnitsPagePresenter {
             _ => MenuAction::EditSource,
         };
         self.run_on_selection(action, router);
+    }
+
+    /// Selects Unit `id`, when it is still a row, and runs `action` on it: the palette's named Unit.
+    fn run_on_unit(&mut self, id: UnitId, action: MenuAction, router: &mut dyn UnitsRouter) {
+        if self.with_row(UnitsRow::Unit(id), |_| ()).is_some() {
+            self.select(UnitsRow::Unit(id));
+            self.run_on_selection(action, router);
+        }
     }
 
     fn run_on_selection(&mut self, action: MenuAction, router: &mut dyn UnitsRouter) {
@@ -1432,7 +1455,7 @@ mod tests {
         page.send(UnitsPageEvent::DialogClosed(None));
         assert_eq!(page.view().open_dialog, None);
         assert_eq!(
-            page.send(UnitsPageEvent::Edit),
+            page.send(UnitsPageEvent::Edit(None)),
             open(UnitsDialog::EditUnit(UnitId::SEED_BTC))
         );
         assert_eq!(
@@ -1440,8 +1463,8 @@ mod tests {
             open(UnitsDialog::DeleteUnit(UnitId::SEED_BTC))
         );
         assert_eq!(
-            page.send(UnitsPageEvent::SetBase),
-            open(UnitsDialog::SetBaseUnit)
+            page.send(UnitsPageEvent::SetBase(None)),
+            open(UnitsDialog::SetBaseUnit(None))
         );
 
         page.send(UnitsPageEvent::Select(UnitsRow::Source(YAHOO_FINANCE)));
@@ -1452,18 +1475,32 @@ mod tests {
         );
         page.send(UnitsPageEvent::DialogClosed(None));
         assert_eq!(
-            page.send(UnitsPageEvent::Edit),
+            page.send(UnitsPageEvent::Edit(None)),
             open(UnitsDialog::EditUnit(UnitId::SEED_BTC)),
             "the named Unit is left selected"
         );
         page.send(UnitsPageEvent::DialogClosed(None));
         page.send(UnitsPageEvent::Select(UnitsRow::Source(YAHOO_FINANCE)));
         assert_eq!(
+            page.send(UnitsPageEvent::Edit(Some(UnitId::SEED_VAS))),
+            open(UnitsDialog::EditUnit(UnitId::SEED_VAS)),
+            "edit on the Unit the palette named, from a Price Source row"
+        );
+        page.send(UnitsPageEvent::DialogClosed(None));
+        assert_eq!(
+            page.send(UnitsPageEvent::SetBase(Some(UnitId::SEED_AUD))),
+            open(UnitsDialog::SetBaseUnit(Some(UnitId::SEED_AUD))),
+            "set-base opens with the Unit named chosen"
+        );
+        page.send(UnitsPageEvent::DialogClosed(None));
+        assert_eq!(page.selected(), "AUD");
+        page.send(UnitsPageEvent::Select(UnitsRow::Source(YAHOO_FINANCE)));
+        assert_eq!(
             page.send(UnitsPageEvent::New),
             open(UnitsDialog::AddPriceSource)
         );
         assert_eq!(
-            page.send(UnitsPageEvent::Edit),
+            page.send(UnitsPageEvent::Edit(None)),
             open(UnitsDialog::EditPriceSource(YAHOO_FINANCE))
         );
         assert_eq!(
@@ -1656,7 +1693,7 @@ mod tests {
 
         page.send(UnitsPageEvent::Select(UnitsRow::Source(MANUAL_ENTRY)));
         for event in [
-            UnitsPageEvent::Edit,
+            UnitsPageEvent::Edit(None),
             UnitsPageEvent::Delete(None),
             UnitsPageEvent::Test,
         ] {
@@ -1708,7 +1745,7 @@ mod tests {
         ))];
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
 
-        assert_eq!(page.send(UnitsPageEvent::SetPrice), open);
+        assert_eq!(page.send(UnitsPageEvent::SetPrice(None)), open);
         page.send(UnitsPageEvent::OpenMenu(UnitsRow::Unit(UnitId::SEED_VAS)));
         let labels: Vec<_> = page
             .view()
@@ -1737,7 +1774,7 @@ mod tests {
         );
 
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_BTC)));
-        assert_eq!(page.send(UnitsPageEvent::SetPrice), vec![]);
+        assert_eq!(page.send(UnitsPageEvent::SetPrice(None)), vec![]);
         assert_eq!(
             page.send(UnitsPageEvent::Action(
                 MenuAction::SetPrice,
@@ -1837,7 +1874,7 @@ mod tests {
         assert_eq!(page.view().units[1].kind_meta, "Crypto · inactive");
         assert_eq!(page.view().units[1].flags, "inactive");
 
-        let calls = page.send(UnitsPageEvent::Reactivate);
+        let calls = page.send(UnitsPageEvent::Reactivate(None));
 
         assert_eq!(
             calls,
@@ -1851,7 +1888,7 @@ mod tests {
         );
         assert!(page.ports.borrow().units.units[1].is_active);
         assert_eq!(
-            page.send(UnitsPageEvent::Reactivate),
+            page.send(UnitsPageEvent::Reactivate(None)),
             vec![],
             "an active Unit has none"
         );
@@ -1870,7 +1907,7 @@ mod tests {
 
         page.send(UnitsPageEvent::NewUnit);
         let added = page.send(saved());
-        page.send(UnitsPageEvent::Edit);
+        page.send(UnitsPageEvent::Edit(None));
         let edited = page.send(saved());
 
         assert_eq!(
@@ -2538,7 +2575,7 @@ mod tests {
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
             assert!(offers_fetch(&on.page));
 
-            assert_eq!(on.page.send(UnitsPageEvent::FetchNow), vec![]);
+            assert_eq!(on.page.send(UnitsPageEvent::FetchNow(None)), vec![]);
             assert_eq!(
                 on.prices.transport().urls(),
                 ["https://api.frankfurter.dev/v2/rate/EUR/AUD"]
@@ -2584,7 +2621,7 @@ mod tests {
             on.page.ports.borrow_mut().units.units.push(unit);
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(id)));
             assert!(offers_fetch(&on.page), "{code}");
-            on.page.send(UnitsPageEvent::FetchNow);
+            on.page.send(UnitsPageEvent::FetchNow(None));
             let requests = on.prices.transport().requests();
             let [(_, request)] = requests.as_slice() else {
                 panic!("one request for {code}, not {requests:?}");
@@ -2696,7 +2733,7 @@ mod tests {
             on.page
                 .send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
             assert!(!offers_fetch(&on.page));
-            on.page.send(UnitsPageEvent::FetchNow);
+            on.page.send(UnitsPageEvent::FetchNow(None));
 
             on.page
                 .ports
@@ -2709,7 +2746,7 @@ mod tests {
                 .is_active = false;
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
             assert!(!offers_fetch(&on.page));
-            on.page.send(UnitsPageEvent::FetchNow);
+            on.page.send(UnitsPageEvent::FetchNow(None));
 
             assert!(on.prices.transport().requests().is_empty());
         }
@@ -2735,7 +2772,7 @@ mod tests {
                 .send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
             assert!(offers_fetch(&on.page));
 
-            let told = notices(on.page.send(UnitsPageEvent::FetchNow));
+            let told = notices(on.page.send(UnitsPageEvent::FetchNow(None)));
 
             assert_eq!(told, [info("Fetching prices from Frankfurter\u{2026}")]);
             assert_eq!(
@@ -2754,9 +2791,9 @@ mod tests {
             let mut on = fetching();
             on.page
                 .send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-            on.page.send(UnitsPageEvent::FetchNow);
+            on.page.send(UnitsPageEvent::FetchNow(None));
 
-            let told = notices(on.page.send(UnitsPageEvent::FetchNow));
+            let told = notices(on.page.send(UnitsPageEvent::FetchNow(None)));
 
             assert_eq!(told, [info("Already fetching prices from Frankfurter")]);
             assert_eq!(on.prices.transport().requests().len(), 1);
@@ -2779,7 +2816,7 @@ mod tests {
             on.page.ports.borrow_mut().units.units.push(usd);
             on.page
                 .send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
-            on.page.send(UnitsPageEvent::FetchNow);
+            on.page.send(UnitsPageEvent::FetchNow(None));
             let mut notices = on.prices.land(on.prices.transport().answer_last(200, BODY));
             assert_eq!(notices, [], "the round is held until its last response");
             let first = on.prices.transport().requests()[0].0;
@@ -2927,7 +2964,7 @@ mod tests {
         /// Fetches EUR now and answers it with `status` and `body`, through the Client's door.
         fn fetch_eur(on: &mut Fetching, status: u16, body: &str) -> Vec<Notice> {
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
-            on.page.send(UnitsPageEvent::FetchNow);
+            on.page.send(UnitsPageEvent::FetchNow(None));
             on.prices
                 .land(on.prices.transport().answer_last(status, body))
         }
@@ -2936,11 +2973,11 @@ mod tests {
         fn f_held_by_a_retry_after_raises_one_waiting_toast_and_the_pump_adds_nothing() {
             let mut on = fetching();
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
-            on.page.send(UnitsPageEvent::FetchNow);
+            on.page.send(UnitsPageEvent::FetchNow(None));
             on.prices
                 .land(on.prices.transport().answer_last_with(429, "", Some("40")));
 
-            let told = notices(on.page.send(UnitsPageEvent::FetchNow));
+            let told = notices(on.page.send(UnitsPageEvent::FetchNow(None)));
             let pumped = on.prices.pump();
 
             assert_eq!(told, [info("Waiting for Frankfurter, 40 s\u{2026}")]);
@@ -3131,7 +3168,7 @@ mod tests {
                 .source_id = id;
             on.page.send(UnitsPageEvent::Select(UnitsRow::Unit(on.eur)));
 
-            let calls = on.page.send(UnitsPageEvent::FetchNow);
+            let calls = on.page.send(UnitsPageEvent::FetchNow(None));
 
             assert!(on.prices.transport().requests().is_empty());
             assert_eq!(

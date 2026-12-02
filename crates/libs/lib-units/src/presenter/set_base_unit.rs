@@ -70,6 +70,16 @@ impl SetBaseUnitPresenter {
     }
 }
 
+impl SetBaseUnitPresenter {
+    /// The Dialog opened with Unit `id` chosen instead of the base Unit, as `units set-base` with a
+    /// Unit named opens it; an id that is no active Unit leaves the base Unit chosen.
+    #[must_use]
+    pub fn choosing(mut self, id: UnitId) -> Self {
+        self.base.choose_value(&id);
+        self
+    }
+}
+
 impl Presenter for SetBaseUnitPresenter {
     type Event = SetBaseUnitEvent;
     type ViewModel = SetBaseUnitViewModel;
@@ -309,5 +319,24 @@ mod tests {
         let view = dialog.view_model();
         assert!(!view.list.is_open());
         assert_eq!(view.base.chosen, Some(UnitId::SEED_AUD));
+    }
+
+    #[test]
+    fn opened_choosing_a_unit_the_select_starts_on_it_not_the_base_unit() {
+        let (_, shared) = sample();
+        let base = SetBaseUnitPresenter::new(shared.clone(), DialogKeys::default()).view_model();
+        let other = base
+            .base
+            .options
+            .iter()
+            .map(|choice| choice.value)
+            .find(|id| Some(*id) != base.base.chosen)
+            .expect("a second active Unit");
+
+        let view = SetBaseUnitPresenter::new(shared, DialogKeys::default())
+            .choosing(other)
+            .view_model();
+
+        assert_eq!(view.base.chosen, Some(other));
     }
 }

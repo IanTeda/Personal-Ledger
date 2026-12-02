@@ -35,7 +35,7 @@ fn colon_opens_the_palette_with_every_command_under_its_group() {
         frame.contains("LEDGER"),
         "the first group's header:\n{frame}"
     );
-    assert!(frame.contains(":open [path]"), "{frame}");
+    assert!(frame.contains(":open"), "{frame}");
     assert!(frame.contains(":exit"), "{frame}");
     assert!(frame.contains("more below"), "{frame}");
 }
@@ -196,4 +196,49 @@ fn a_name_matching_no_record_is_refused_and_nothing_runs() {
         !frame.contains("unit \u{2014}"),
         "no Dialog opens:\n{frame}"
     );
+}
+
+/// `units set-base` names its Unit (#1613): the Set base unit Dialog opens with that Unit chosen,
+/// not the base Unit.
+#[test]
+fn units_set_base_opens_with_the_unit_named_chosen() {
+    let mut shell = shell();
+
+    press(&mut shell, ":");
+    type_text(&mut shell, "units set-base v");
+    press(&mut shell, "Tab");
+    press(&mut shell, "Enter");
+    let frame = screen(&mut shell);
+
+    assert!(frame.contains("Set base unit"), "{frame}");
+    assert!(frame.contains("VAS"), "the Unit named is chosen:\n{frame}");
+}
+
+/// `units edit` names its Unit (#1613): the Edit Dialog opens on it, whichever row is selected.
+#[test]
+fn units_edit_runs_on_the_unit_named() {
+    let mut shell = shell();
+
+    press(&mut shell, ":");
+    type_text(&mut shell, "units edit v");
+    press(&mut shell, "Tab");
+    press(&mut shell, "Enter");
+    let frame = screen(&mut shell);
+
+    assert!(frame.contains("Edit unit"), "{frame}");
+    assert!(frame.contains("Vanguard Aus Shares"), "{frame}");
+}
+
+/// A record Command whose page the TUI hasn't built stays "not yet built" with its record named.
+#[test]
+fn a_record_command_on_an_unbuilt_page_stays_not_yet_built() {
+    let mut shell = shell();
+
+    press(&mut shell, ":");
+    type_text(&mut shell, "tags remove gift");
+    press(&mut shell, "Enter");
+    let frame = screen(&mut shell);
+
+    assert!(frame.contains(":tags remove"), "{frame}");
+    assert!(frame.contains("is not built yet"), "{frame}");
 }

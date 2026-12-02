@@ -12,11 +12,12 @@
 //! rows, hidden from the palette (#1594).
 
 use lib_core::configuration::KeyBindingConfig;
+use lib_core::{BudgetId, CategoryId};
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
     ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, EDIT, END, HALF_PAGE_DOWN,
     HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
-    SELECT,
+    RecordKind, SELECT,
 };
 
 use crate::msg;
@@ -112,7 +113,7 @@ pub const BUDGETS_PAGE_BINDINGS: &[Binding<BudgetsPageEvent>] = &[
     Binding::listed_with_argument(
         SWITCH,
         "B",
-        BudgetsPageEvent::Switch,
+        BudgetsPageEvent::Switch(None),
         switch_named,
         "budgets switch",
         msg::budgets_command_switch,
@@ -163,7 +164,7 @@ pub const BUDGETS_PAGE_BINDINGS: &[Binding<BudgetsPageEvent>] = &[
     Binding::listed_with_argument(
         BUDGET_CATEGORY,
         "c",
-        Progress(ProgressEvent::BudgetCategory),
+        Progress(ProgressEvent::BudgetCategory(None, None)),
         budget_category_named,
         "budgets budget-category",
         msg::budgets_command_budget_category,
@@ -172,7 +173,7 @@ pub const BUDGETS_PAGE_BINDINGS: &[Binding<BudgetsPageEvent>] = &[
     Binding::listed_with_argument(
         EDIT,
         "e",
-        Progress(ProgressEvent::EditAmount),
+        Progress(ProgressEvent::EditAmount(None, None)),
         set_amount_named,
         "budgets set-amount",
         msg::budgets_command_set_amount,
@@ -181,7 +182,7 @@ pub const BUDGETS_PAGE_BINDINGS: &[Binding<BudgetsPageEvent>] = &[
     Binding::listed_with_argument(
         STOP,
         "s",
-        Progress(ProgressEvent::Stop),
+        Progress(ProgressEvent::Stop(None)),
         stop_named,
         "budgets stop",
         msg::budgets_command_stop,
@@ -232,32 +233,33 @@ const NAME: &[Argument] = &[Argument {
     record: None,
 }];
 
-/// `budgets switch`'s: the Budget to switch to, by name.
+/// `budgets switch`'s: the Budget to switch to, by name, which the Shell resolves.
 const BUDGET: &[Argument] = &[Argument {
     placeholder: "budget",
     optional: true,
     preview: msg::budgets_argument_budget_preview,
     values: &[],
-    record: None,
+    record: Some(RecordKind::Budget),
 }];
 
-/// `budgets stop`'s: the Category to stop budgeting, by name.
+/// `budgets stop`'s: the Category to stop budgeting, by name, which the Shell resolves.
 const CATEGORY: &[Argument] = &[Argument {
     placeholder: "category",
     optional: true,
     preview: msg::budgets_argument_category_preview,
     values: &[],
-    record: None,
+    record: Some(RecordKind::Category),
 }];
 
-/// `budgets budget-category`'s and `budgets set-amount`'s: the Category, then its Budget Amount.
+/// `budgets budget-category`'s and `budgets set-amount`'s: the Category, which the Shell resolves,
+/// then its Budget Amount as typed, which the Dialog's amount field judges.
 const CATEGORY_AMOUNT: &[Argument] = &[
     Argument {
         placeholder: "category",
         optional: true,
         preview: msg::budgets_argument_category_preview,
         values: &[],
-        record: None,
+        record: Some(RecordKind::Category),
     },
     Argument {
         placeholder: "amount",
@@ -268,27 +270,48 @@ const CATEGORY_AMOUNT: &[Argument] = &[
     },
 ];
 
-// The Budgets page takes no typed Argument yet: each Command it lists with Arguments runs as its
-// key does, the typed text dropped, until the Arguments that name a record are built (#1613).
-
+/// `budgets new`: the name typed isn't handed to the New budget Dialog yet, so it runs as if left
+/// out.
 fn new_named(_command: &'static str, _arguments: &[ArgumentValue]) -> BudgetsPageEvent {
     BudgetsPageEvent::New
 }
 
-fn switch_named(_command: &'static str, _arguments: &[ArgumentValue]) -> BudgetsPageEvent {
-    BudgetsPageEvent::Switch
+/// `budgets switch`: the Budget named, shown; `None` for the Switcher.
+fn switch_named(_command: &'static str, arguments: &[ArgumentValue]) -> BudgetsPageEvent {
+    BudgetsPageEvent::Switch(ArgumentValue::first_record(arguments).map(BudgetId::from))
 }
 
-fn budget_category_named(_command: &'static str, _arguments: &[ArgumentValue]) -> BudgetsPageEvent {
-    Progress(ProgressEvent::BudgetCategory)
+/// `budgets budget-category`: the Category named and the amount typed after it.
+fn budget_category_named(_command: &'static str, arguments: &[ArgumentValue]) -> BudgetsPageEvent {
+    Progress(ProgressEvent::BudgetCategory(
+        category(arguments),
+        amount(arguments),
+    ))
 }
 
-fn set_amount_named(_command: &'static str, _arguments: &[ArgumentValue]) -> BudgetsPageEvent {
-    Progress(ProgressEvent::EditAmount)
+/// `budgets set-amount`: the Category named and the amount typed after it.
+fn set_amount_named(_command: &'static str, arguments: &[ArgumentValue]) -> BudgetsPageEvent {
+    Progress(ProgressEvent::EditAmount(
+        category(arguments),
+        amount(arguments),
+    ))
 }
 
-fn stop_named(_command: &'static str, _arguments: &[ArgumentValue]) -> BudgetsPageEvent {
-    Progress(ProgressEvent::Stop)
+/// `budgets stop`: the Category named.
+fn stop_named(_command: &'static str, arguments: &[ArgumentValue]) -> BudgetsPageEvent {
+    Progress(ProgressEvent::Stop(category(arguments)))
+}
+
+fn category(arguments: &[ArgumentValue]) -> Option<CategoryId> {
+    ArgumentValue::first_record(arguments).map(CategoryId::from)
+}
+
+/// The text typed as the Argument after the Category, `None` when nothing was.
+fn amount(arguments: &[ArgumentValue]) -> Option<String> {
+    match arguments.get(1) {
+        Some(ArgumentValue::Text(text)) if !text.is_empty() => Some(text.clone()),
+        _ => None,
+    }
 }
 
 /// The Budgets page's keymap under `config`'s overrides.
@@ -369,12 +392,41 @@ mod tests {
             keymap.palette_event(NEW, &[ArgumentValue::Text("Holiday".to_string())]),
             Some(BudgetsPageEvent::New)
         );
+        let dining = CategoryId::seed(4);
+        let named = ArgumentValue::Record(dining.row_id());
         assert_eq!(
             keymap.palette_event(
                 BUDGET_CATEGORY,
-                &[ArgumentValue::Text("dining 300".to_string())]
+                &[named.clone(), ArgumentValue::Text("300".to_string())]
             ),
-            Some(Progress(ProgressEvent::BudgetCategory))
+            Some(Progress(ProgressEvent::BudgetCategory(
+                Some(dining),
+                Some("300".to_string())
+            )))
+        );
+        assert_eq!(
+            keymap.palette_event(
+                EDIT,
+                &[named.clone(), ArgumentValue::Text("abc".to_string())]
+            ),
+            Some(Progress(ProgressEvent::EditAmount(
+                Some(dining),
+                Some("abc".to_string())
+            ))),
+            "the amount goes to the Dialog as typed, for its own validation"
+        );
+        assert_eq!(
+            keymap.palette_event(EDIT, std::slice::from_ref(&named)),
+            Some(Progress(ProgressEvent::EditAmount(Some(dining), None)))
+        );
+        assert_eq!(
+            keymap.palette_event(EDIT, &[]),
+            Some(Progress(ProgressEvent::EditAmount(None, None)))
+        );
+        let budget = BudgetId::seed(1);
+        assert_eq!(
+            keymap.palette_event(SWITCH, &[ArgumentValue::Record(budget.row_id())]),
+            Some(BudgetsPageEvent::Switch(Some(budget)))
         );
     }
 
@@ -471,9 +523,9 @@ mod tests {
             ]
         );
         assert_eq!(
-            keymap.palette_event(STOP, &[ArgumentValue::Text("dining".to_string())]),
-            Some(Progress(ProgressEvent::Stop)),
-            "a record Argument runs as if left out"
+            keymap.palette_event(STOP, &[ArgumentValue::Record(CategoryId::seed(4).row_id())]),
+            Some(Progress(ProgressEvent::Stop(Some(CategoryId::seed(4))))),
+            "stop runs on the Category named"
         );
     }
 }

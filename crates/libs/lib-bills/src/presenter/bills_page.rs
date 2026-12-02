@@ -211,7 +211,7 @@ impl Presenter for BillsPagePresenter {
             },
             BillsPageEvent::Open => match self.tab {
                 BillsTab::Schedule => self.schedule.handle(ScheduleEvent::Open, router),
-                BillsTab::Planner => self.planner.handle(PlannerEvent::Edit, router),
+                BillsTab::Planner => self.planner.handle(PlannerEvent::Edit(None), router),
             },
             BillsPageEvent::NextTab => self.show_tab(self.tab.next()),
             BillsPageEvent::ShowTab(tab) => self.show_tab(tab),
@@ -875,7 +875,7 @@ mod tests {
         let second = page.view().planner.rows[1].id;
 
         page.send(BillsPageEvent::Open);
-        page.send(BillsPageEvent::Planner(PlannerEvent::Edit));
+        page.send(BillsPageEvent::Planner(PlannerEvent::Edit(None)));
         page.send(BillsPageEvent::New);
 
         assert_eq!(
@@ -886,6 +886,19 @@ mod tests {
                 Routed::PlanForm(None),
             ]
         );
+    }
+
+    #[test]
+    fn edit_naming_a_plan_selects_it_and_opens_its_edit_form() {
+        let mut page = Page::new();
+        page.send(BillsPageEvent::NextTab);
+        let third = page.view().planner.rows[2].id;
+        page.router.routed.clear();
+
+        page.send(BillsPageEvent::Planner(PlannerEvent::Edit(Some(third))));
+
+        assert_eq!(page.router.routed, [Routed::PlanForm(Some(third))]);
+        assert_eq!(page.view().planner.rows[2].id, third);
     }
 
     #[test]
@@ -1141,7 +1154,7 @@ mod tests {
             Some(BillsTab::Schedule)
         );
         assert_eq!(
-            BillsPageEvent::Planner(PlannerEvent::Edit).tab(),
+            BillsPageEvent::Planner(PlannerEvent::Edit(None)).tab(),
             Some(BillsTab::Planner)
         );
         assert_eq!(BillsPageEvent::New.tab(), None);

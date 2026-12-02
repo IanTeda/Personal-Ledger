@@ -11,11 +11,13 @@
 //!
 //! [`DocumentsPagePresenter::takes`]: crate::presenter::DocumentsPagePresenter::takes
 
+use lib_core::DocumentTypeId;
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
-    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, SEARCH, SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    RecordKind, SEARCH, SELECT,
 };
 
 use crate::msg;
@@ -108,23 +110,19 @@ pub const DOCUMENTS_PAGE_BINDINGS: &[Binding<DocumentsPageEvent>] = &[
         "documents library",
         msg::documents_command_library,
     ),
-    Binding::listed_with_argument(
+    Binding::listed(
         ADD,
         "a",
         DocumentsPageEvent::Add,
-        |_, _| DocumentsPageEvent::Add,
         "documents add",
         msg::documents_command_add,
-        PATH,
     ),
-    Binding::listed_with_argument(
+    Binding::listed(
         IMPORT,
         "I",
         DocumentsPageEvent::Import,
-        |_, _| DocumentsPageEvent::Import,
         "documents import",
         msg::documents_command_import,
-        PATH,
     ),
     Binding::hidden(SORT, "s", DocumentsPageEvent::Sort),
     Binding::listed(
@@ -152,16 +150,6 @@ pub const DOCUMENTS_PAGE_BINDINGS: &[Binding<DocumentsPageEvent>] = &[
     ),
     Binding::hidden(SKIP, "x", DocumentsPageEvent::Skip),
 ];
-
-/// `documents add`'s and `documents import`'s: a path. The palette can't hand it to the Dialog yet,
-/// so a path typed runs as if left out until `Arguments that name a record` (#1613).
-const PATH: &[Argument] = &[Argument {
-    placeholder: "path",
-    optional: true,
-    preview: msg::documents_argument_path_preview,
-    values: &[],
-    record: None,
-}];
 
 /// The Documents page's keymap under `config`'s overrides.
 pub fn documents_page_keymap(config: &KeyBindingConfig) -> Keymap<DocumentsPageEvent> {
@@ -219,7 +207,7 @@ pub const DOCUMENT_TYPES_PAGE_BINDINGS: &[Binding<DocumentTypesPageEvent>] = &[
         EDIT,
         "e",
         DocumentTypesPageEvent::Edit,
-        |_, _| DocumentTypesPageEvent::Edit,
+        edit_named,
         "document-types edit",
         msg::documents_types_command_edit,
         DOCUMENT_TYPE,
@@ -228,7 +216,7 @@ pub const DOCUMENT_TYPES_PAGE_BINDINGS: &[Binding<DocumentTypesPageEvent>] = &[
         REMOVE_TYPE,
         "x",
         DocumentTypesPageEvent::Remove,
-        |_, _| DocumentTypesPageEvent::Remove,
+        remove_named,
         "document-types remove",
         msg::documents_types_command_remove,
         DOCUMENT_TYPE,
@@ -237,7 +225,7 @@ pub const DOCUMENT_TYPES_PAGE_BINDINGS: &[Binding<DocumentTypesPageEvent>] = &[
     Binding::hidden(MOVE_TYPE_UP, "K", DocumentTypesPageEvent::Reorder(-1)),
 ];
 
-/// `document-types new`'s: the new Document Type's name, run as if left out for now (#1613).
+/// `document-types new`'s: the new Document Type's name, run as if left out.
 const TYPE_NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
@@ -246,14 +234,30 @@ const TYPE_NAME: &[Argument] = &[Argument {
     record: None,
 }];
 
-/// The Document Type the other actions take, by name, run as if left out for now.
+/// The Document Type the other actions take, by name, which the Shell resolves.
 const DOCUMENT_TYPE: &[Argument] = &[Argument {
     placeholder: "document-type",
     optional: true,
     preview: msg::documents_types_argument_document_type_preview,
     values: &[],
-    record: None,
+    record: Some(RecordKind::DocumentType),
 }];
+
+/// `document-types edit`: the Document Type named, its row's **edit**; none, the selected row.
+fn edit_named(_command: &'static str, arguments: &[ArgumentValue]) -> DocumentTypesPageEvent {
+    match ArgumentValue::first_record(arguments) {
+        Some(id) => DocumentTypesPageEvent::EditRow(DocumentTypeId::from(id)),
+        None => DocumentTypesPageEvent::Edit,
+    }
+}
+
+/// `document-types remove`: the Document Type named, its row's **remove**; none, the selected row.
+fn remove_named(_command: &'static str, arguments: &[ArgumentValue]) -> DocumentTypesPageEvent {
+    match ArgumentValue::first_record(arguments) {
+        Some(id) => DocumentTypesPageEvent::RemoveRow(DocumentTypeId::from(id)),
+        None => DocumentTypesPageEvent::Remove,
+    }
+}
 
 /// The Document Types page's keymap under `config`'s overrides.
 pub fn document_types_page_keymap(config: &KeyBindingConfig) -> Keymap<DocumentTypesPageEvent> {
@@ -394,6 +398,41 @@ mod tests {
                 "document-types edit",
                 "document-types remove"
             ]
+        );
+    }
+
+    #[test]
+    fn documents_add_and_import_take_no_argument() {
+        let keymap = documents_page_keymap(&KeyBindingConfig::default());
+
+        for bound in keymap.bindings() {
+            if let lib_viper::keymap::Palette::Listed {
+                name, arguments, ..
+            } = bound.palette
+                && matches!(name, "documents add" | "documents import")
+            {
+                assert!(arguments.is_empty(), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn edit_and_remove_run_on_the_document_type_named() {
+        let keymap = document_types_page_keymap(&KeyBindingConfig::default());
+        let receipt = DocumentTypeId::seed(2);
+
+        assert_eq!(
+            keymap.palette_event(EDIT, &[ArgumentValue::Record(receipt.row_id())]),
+            Some(DocumentTypesPageEvent::EditRow(receipt))
+        );
+        assert_eq!(
+            keymap.palette_event(REMOVE_TYPE, &[ArgumentValue::Record(receipt.row_id())]),
+            Some(DocumentTypesPageEvent::RemoveRow(receipt))
+        );
+        assert_eq!(
+            keymap.palette_event(REMOVE_TYPE, &[]),
+            Some(DocumentTypesPageEvent::Remove),
+            "with none named, the selected row as the key does"
         );
     }
 }

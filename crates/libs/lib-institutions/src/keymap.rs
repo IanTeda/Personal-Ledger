@@ -1,13 +1,15 @@
 //! The Institutions page's default keys, built on `lib_viper`'s [`Keymap`]. Every command is one
 //! every module shares, under its flat name from `lib_viper::keymap`; Institutions has none of its
-//! own. `new`, `edit` and `delete` are listed with an optional Argument, which runs as if left out
-//! until the palette can name a record (#1613).
+//! own. `new`, `edit` and `delete` are listed with an optional Argument: `edit` and `delete` run on
+//! the Institution the Shell resolved from the name typed, the key on the selected row.
 
+use lib_core::InstitutionId;
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME,
-    Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, DELETE, EDIT, END, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    RecordKind,
 };
 
 use crate::msg;
@@ -59,7 +61,7 @@ pub const INSTITUTIONS_PAGE_BINDINGS: &[Binding<InstitutionsPageEvent>] = &[
         EDIT,
         "e",
         InstitutionsPageEvent::Edit,
-        |_, _| InstitutionsPageEvent::Edit,
+        edit_named,
         "institutions edit",
         msg::institutions_command_edit,
         INSTITUTION,
@@ -68,7 +70,7 @@ pub const INSTITUTIONS_PAGE_BINDINGS: &[Binding<InstitutionsPageEvent>] = &[
         DELETE,
         "d",
         InstitutionsPageEvent::Delete,
-        |_, _| InstitutionsPageEvent::Delete,
+        delete_named,
         "institutions delete",
         msg::institutions_command_delete,
         INSTITUTION,
@@ -76,7 +78,7 @@ pub const INSTITUTIONS_PAGE_BINDINGS: &[Binding<InstitutionsPageEvent>] = &[
 ];
 
 /// `institutions new`'s: the new Institution's name. The palette can't hand it to the Add Dialog
-/// yet, so a name typed runs as if left out until `Arguments that name a record` (#1613).
+/// yet, so a name typed runs as if left out.
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
@@ -85,14 +87,30 @@ const NAME: &[Argument] = &[Argument {
     record: None,
 }];
 
-/// `institutions edit`'s and `delete`'s: the Institution by name, run as if left out for now.
+/// `institutions edit`'s and `delete`'s: the Institution by name, which the Shell resolves.
 const INSTITUTION: &[Argument] = &[Argument {
     placeholder: "institution",
     optional: true,
     preview: msg::institutions_argument_institution_preview,
     values: &[],
-    record: None,
+    record: Some(RecordKind::Institution),
 }];
+
+/// `institutions edit`: the Institution named, its row's **edit**; none, the selected row.
+fn edit_named(_command: &'static str, arguments: &[ArgumentValue]) -> InstitutionsPageEvent {
+    match ArgumentValue::first_record(arguments) {
+        Some(id) => InstitutionsPageEvent::EditRow(InstitutionId::from(id)),
+        None => InstitutionsPageEvent::Edit,
+    }
+}
+
+/// `institutions delete`: the Institution named, its row's **delete**; none, the selected row.
+fn delete_named(_command: &'static str, arguments: &[ArgumentValue]) -> InstitutionsPageEvent {
+    match ArgumentValue::first_record(arguments) {
+        Some(id) => InstitutionsPageEvent::DeleteRow(InstitutionId::from(id)),
+        None => InstitutionsPageEvent::Delete,
+    }
+}
 
 /// The Institutions page's keymap under `config`'s overrides.
 pub fn institutions_page_keymap(config: &KeyBindingConfig) -> Keymap<InstitutionsPageEvent> {
@@ -182,15 +200,20 @@ mod tests {
                 ),
             ]
         );
+        let amex = InstitutionId::seed(2);
         assert_eq!(
-            keymap.palette_event(
-                EDIT,
-                &[lib_viper::keymap::ArgumentValue::Text(
-                    "Everyday".to_string()
-                )]
-            ),
+            keymap.palette_event(EDIT, &[ArgumentValue::Record(amex.row_id())]),
+            Some(InstitutionsPageEvent::EditRow(amex)),
+            "edit runs on the Institution named"
+        );
+        assert_eq!(
+            keymap.palette_event(DELETE, &[ArgumentValue::Record(amex.row_id())]),
+            Some(InstitutionsPageEvent::DeleteRow(amex))
+        );
+        assert_eq!(
+            keymap.palette_event(EDIT, &[]),
             Some(InstitutionsPageEvent::Edit),
-            "a record Argument runs as if left out"
+            "with none named, the selected row as the key does"
         );
     }
 }

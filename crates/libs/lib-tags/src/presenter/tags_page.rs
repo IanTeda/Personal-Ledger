@@ -30,11 +30,13 @@ pub enum TagsPageEvent {
     Select(TagId),
     /// Shows the selected row's Transactions.
     OpenTransactions,
-    /// New opens Add; Edit, Remove and Merge act on the selected Tag.
+    /// New opens Add; Edit and Remove act on the selected Tag. Merge acts on the Tag merged away
+    /// (the selected one when `None`) into the Tag kept (the flagged duplicate's, when it has
+    /// one, if `None`), which the palette names.
     New,
     Edit,
     Remove,
-    Merge,
+    Merge(Option<TagId>, Option<TagId>),
     /// `a` and `r`: deactivate or reactivate the selected Tag. Not built yet: the Presenter does
     /// nothing, and the Desktop lists the Commands Unavailable as not yet built.
     Deactivate,
@@ -110,12 +112,13 @@ impl Presenter for TagsPagePresenter {
     type ViewModel = TagsPageViewModel;
     type Router<'r> = dyn TagsRouter + 'r;
 
-    /// Whether the page takes `event` now: Edit, Remove and Merge act on the selected Tag, so with
-    /// no Tag to act on the page refuses them rather than ignoring them.
+    /// Whether the page takes `event` now: Edit, Remove and Merge act on the selected Tag unless
+    /// a merge names the Tag merged away, so with no Tag to act on the page refuses them rather
+    /// than ignoring them.
     fn takes(&self, event: &TagsPageEvent) -> bool {
         !matches!(
             event,
-            TagsPageEvent::Edit | TagsPageEvent::Remove | TagsPageEvent::Merge
+            TagsPageEvent::Edit | TagsPageEvent::Remove | TagsPageEvent::Merge(None, _)
         ) || self.selected().is_some()
     }
 
@@ -141,9 +144,10 @@ impl Presenter for TagsPagePresenter {
                     self.open(TagsDialog::RemoveTag(id), router);
                 }
             }
-            TagsPageEvent::Merge => {
-                if let Some(id) = self.selected() {
-                    self.open_merge(Some(id), router);
+            TagsPageEvent::Merge(source, into) => {
+                if let Some(id) = source.or_else(|| self.selected()) {
+                    self.select(id);
+                    self.open_merge(Some(id), into, router);
                 }
             }
             // Not built yet (#1592): the Desktop lists these Commands Unavailable, not yet built.
@@ -158,7 +162,7 @@ impl Presenter for TagsPagePresenter {
             }
             TagsPageEvent::MergeRow(id) => {
                 self.select(id);
-                self.open_merge(Some(id), router);
+                self.open_merge(Some(id), None, router);
             }
             TagsPageEvent::DialogClosed(outcome) => {
                 self.open_dialog = None;
@@ -256,13 +260,20 @@ impl TagsPagePresenter {
         }
     }
 
-    /// Opens the Merge Dialog with `source` as the source Tag and, when it is flagged as a likely
-    /// duplicate, its suggested target (#354).
-    fn open_merge(&mut self, source: Option<TagId>, router: &mut dyn TagsRouter) {
-        let target = source.and_then(|id| {
-            let ports = self.ports.borrow();
-            let groups = duplicate_groups(&ports.tags(), &*ports);
-            duplicate_of(&groups, id)
+    /// Opens the Merge Dialog with `source` as the source Tag and `into` as the target; with no
+    /// `into`, a source flagged as a likely duplicate brings its suggested target (#354).
+    fn open_merge(
+        &mut self,
+        source: Option<TagId>,
+        into: Option<TagId>,
+        router: &mut dyn TagsRouter,
+    ) {
+        let target = into.filter(|id| self.ids().contains(id)).or_else(|| {
+            source.and_then(|id| {
+                let ports = self.ports.borrow();
+                let groups = duplicate_groups(&ports.tags(), &*ports);
+                duplicate_of(&groups, id)
+            })
         });
         self.open(TagsDialog::MergeTags { source, target }, router);
     }
@@ -519,11 +530,45 @@ mod tests {
         );
         page.send(TagsPageEvent::Select(SHARED));
         assert_eq!(
-            page.send(TagsPageEvent::Merge),
+            page.send(TagsPageEvent::Merge(None, None)),
             [RouterCall::OpenDialog(TagsDialog::MergeTags {
                 source: Some(SHARED),
                 target: None,
             })]
+        );
+    }
+
+    #[test]
+    fn merge_named_opens_the_dialog_with_both_tags_chosen_and_either_left_out_falls_back() {
+        let (_, shared) = sample();
+        let mut page = Page::new(shared);
+
+        assert_eq!(
+            page.send(TagsPageEvent::Merge(Some(SHARED), Some(WORK_TRIP))),
+            [RouterCall::OpenDialog(TagsDialog::MergeTags {
+                source: Some(SHARED),
+                target: Some(WORK_TRIP),
+            })]
+        );
+        assert_eq!(page.selected_name().as_deref(), Some("shared"));
+        page.send(TagsPageEvent::DialogClosed(None));
+        assert_eq!(
+            page.send(TagsPageEvent::Merge(Some(WORK_TRIP_DUPLICATE), None)),
+            [RouterCall::OpenDialog(TagsDialog::MergeTags {
+                source: Some(WORK_TRIP_DUPLICATE),
+                target: Some(WORK_TRIP),
+            })],
+            "no Tag kept named: the flagged duplicate's suggestion"
+        );
+        page.send(TagsPageEvent::DialogClosed(None));
+        page.send(TagsPageEvent::Select(SHARED));
+        assert_eq!(
+            page.send(TagsPageEvent::Merge(None, Some(WORK_TRIP))),
+            [RouterCall::OpenDialog(TagsDialog::MergeTags {
+                source: Some(SHARED),
+                target: Some(WORK_TRIP),
+            })],
+            "no Tag merged away named: the selected one"
         );
     }
 
@@ -620,7 +665,7 @@ mod tests {
         assert_eq!(page.presenter.keymap().event("n"), Some(TagsPageEvent::New));
         assert_eq!(
             page.presenter.keymap().event_for(MERGE),
-            Some(TagsPageEvent::Merge)
+            Some(TagsPageEvent::Merge(None, None))
         );
     }
 

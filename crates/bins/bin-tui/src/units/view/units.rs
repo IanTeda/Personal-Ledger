@@ -263,7 +263,7 @@ impl View for UnitsView {
     fn update(&mut self, action: &Action) {
         let event = match action {
             Action::OpenNewUnitPopup => UnitsPageEvent::NewUnit,
-            Action::OpenEditUnitPopup => UnitsPageEvent::Edit,
+            Action::OpenEditUnitPopup => UnitsPageEvent::Edit(None),
             Action::OpenDeleteUnitPopup => UnitsPageEvent::Delete(None),
             Action::FetchAllUnits => UnitsPageEvent::FetchAll,
             Action::RunUnitsCommand(event) => event.clone(),

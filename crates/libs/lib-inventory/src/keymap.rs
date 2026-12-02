@@ -3,15 +3,18 @@
 //! flat `delete` defaults to `d` in `[keybindings]`, and the page has always removed on `x`. So are
 //! the tree's own commands, adding and reordering an Area and opening and folding a Location.
 
+use lib_core::LocationId;
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, Binding, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP, HOME, Keymap,
-    MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, EDIT, END, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    RecordKind,
 };
 
 use crate::msg;
 
+use crate::InventoryRow;
 use crate::presenter::InventoryPageEvent;
 
 /// Remove the selected Location or Area, opening the Remove Dialog on it.
@@ -75,7 +78,7 @@ pub const INVENTORY_PAGE_BINDINGS: &[Binding<InventoryPageEvent>] = &[
         EDIT,
         "e",
         InventoryPageEvent::Edit,
-        |_, _| InventoryPageEvent::Edit,
+        edit_named,
         "locations edit",
         msg::inventory_command_edit,
         LOCATION,
@@ -83,8 +86,8 @@ pub const INVENTORY_PAGE_BINDINGS: &[Binding<InventoryPageEvent>] = &[
     Binding::listed_with_argument(
         REMOVE,
         "x",
-        InventoryPageEvent::Remove,
-        |_, _| InventoryPageEvent::Remove,
+        InventoryPageEvent::Remove(None),
+        remove_named,
         "locations remove",
         msg::inventory_command_remove,
         LOCATION,
@@ -92,8 +95,8 @@ pub const INVENTORY_PAGE_BINDINGS: &[Binding<InventoryPageEvent>] = &[
     Binding::listed_with_argument(
         ADD_AREA,
         "a",
-        InventoryPageEvent::AddArea,
-        |_, _| InventoryPageEvent::AddArea,
+        InventoryPageEvent::AddArea(None),
+        add_area_named,
         "areas new",
         msg::inventory_command_add_area,
         LOCATION,
@@ -110,7 +113,7 @@ pub const INVENTORY_PAGE_BINDINGS: &[Binding<InventoryPageEvent>] = &[
     Binding::listed(
         REMOVE_AREA,
         "x",
-        InventoryPageEvent::Remove,
+        InventoryPageEvent::Remove(None),
         "areas remove",
         msg::inventory_command_remove_area,
     ),
@@ -121,7 +124,7 @@ pub const INVENTORY_PAGE_BINDINGS: &[Binding<InventoryPageEvent>] = &[
 ];
 
 /// `locations new`'s: the new Location's name. The palette can't hand it to the Add Dialog yet, so a
-/// name typed runs as if left out until `Arguments that name a record` (#1613).
+/// name typed runs as if left out.
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
@@ -130,14 +133,36 @@ const NAME: &[Argument] = &[Argument {
     record: None,
 }];
 
-/// The Location the Commands that take one name, run as if left out for now.
+/// The Location the Commands that take one name, which the Shell resolves.
 const LOCATION: &[Argument] = &[Argument {
     placeholder: "location",
     optional: true,
     preview: msg::inventory_argument_location_preview,
     values: &[],
-    record: None,
+    record: Some(RecordKind::Location),
 }];
+
+/// `locations edit`: the Location named, its row's **edit**; none, the selected row.
+fn edit_named(_command: &'static str, arguments: &[ArgumentValue]) -> InventoryPageEvent {
+    match named(arguments) {
+        Some(id) => InventoryPageEvent::EditRow(InventoryRow::Location(id)),
+        None => InventoryPageEvent::Edit,
+    }
+}
+
+/// `locations remove`: the Location named, `None` for the selected row as the key does.
+fn remove_named(_command: &'static str, arguments: &[ArgumentValue]) -> InventoryPageEvent {
+    InventoryPageEvent::Remove(named(arguments))
+}
+
+/// `areas new`: the Location the Area goes in, `None` for the selected row's.
+fn add_area_named(_command: &'static str, arguments: &[ArgumentValue]) -> InventoryPageEvent {
+    InventoryPageEvent::AddArea(named(arguments))
+}
+
+fn named(arguments: &[ArgumentValue]) -> Option<LocationId> {
+    ArgumentValue::first_record(arguments).map(LocationId::from)
+}
 
 /// The Inventory page's keymap under `config`'s overrides.
 pub fn inventory_page_keymap(config: &KeyBindingConfig) -> Keymap<InventoryPageEvent> {
@@ -154,8 +179,8 @@ mod tests {
 
         assert_eq!(keymap.event("n"), Some(InventoryPageEvent::New));
         assert_eq!(keymap.event("e"), Some(InventoryPageEvent::Edit));
-        assert_eq!(keymap.event("x"), Some(InventoryPageEvent::Remove));
-        assert_eq!(keymap.event("a"), Some(InventoryPageEvent::AddArea));
+        assert_eq!(keymap.event("x"), Some(InventoryPageEvent::Remove(None)));
+        assert_eq!(keymap.event("a"), Some(InventoryPageEvent::AddArea(None)));
         assert_eq!(keymap.event("J"), Some(InventoryPageEvent::MoveArea(1)));
         assert_eq!(keymap.event("K"), Some(InventoryPageEvent::MoveArea(-1)));
         assert_eq!(keymap.event("right"), Some(InventoryPageEvent::Expand));
@@ -175,7 +200,7 @@ mod tests {
         let keymap =
             inventory_page_keymap(&KeyBindingConfig::overriding("inventory.add_area", "s"));
 
-        assert_eq!(keymap.event("s"), Some(InventoryPageEvent::AddArea));
+        assert_eq!(keymap.event("s"), Some(InventoryPageEvent::AddArea(None)));
         assert_eq!(keymap.event("a"), None, "the default no longer binds");
         // `new` is the flat name every module shares, so one override moves it here too.
         let flat = inventory_page_keymap(&KeyBindingConfig::overriding("new", "c"));
@@ -209,6 +234,24 @@ mod tests {
                 ("areas edit", "e", vec![]),
                 ("areas remove", "x", vec![]),
             ]
+        );
+        let elm = LocationId::seed(1);
+        assert_eq!(
+            keymap.palette_event(EDIT, &[ArgumentValue::Record(elm.row_id())]),
+            Some(InventoryPageEvent::EditRow(InventoryRow::Location(elm))),
+            "edit runs on the Location named"
+        );
+        assert_eq!(
+            keymap.palette_event(REMOVE, &[ArgumentValue::Record(elm.row_id())]),
+            Some(InventoryPageEvent::Remove(Some(elm)))
+        );
+        assert_eq!(
+            keymap.palette_event(ADD_AREA, &[ArgumentValue::Record(elm.row_id())]),
+            Some(InventoryPageEvent::AddArea(Some(elm)))
+        );
+        assert_eq!(
+            keymap.palette_event(ADD_AREA, &[]),
+            Some(InventoryPageEvent::AddArea(None))
         );
         assert_eq!(
             keymap.event_for(EDIT_AREA),

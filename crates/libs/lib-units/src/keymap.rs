@@ -67,8 +67,8 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
     Binding::listed_with_argument(
         EDIT,
         "e",
-        UnitsPageEvent::Edit,
-        |_, _| UnitsPageEvent::Edit,
+        UnitsPageEvent::Edit(None),
+        edit_named,
         "units edit",
         msg::units_command_edit,
         UNIT,
@@ -85,8 +85,8 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
     Binding::listed_with_argument(
         REACTIVATE,
         "r",
-        UnitsPageEvent::Reactivate,
-        |_, _| UnitsPageEvent::Reactivate,
+        UnitsPageEvent::Reactivate(None),
+        reactivate_named,
         "units reactivate",
         msg::units_command_reactivate,
         UNIT,
@@ -102,8 +102,8 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
     Binding::listed_with_argument(
         SET_BASE,
         "B",
-        UnitsPageEvent::SetBase,
-        |_, _| UnitsPageEvent::SetBase,
+        UnitsPageEvent::SetBase(None),
+        set_base_named,
         "units set-base",
         msg::units_command_set_base,
         UNIT,
@@ -111,8 +111,8 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
     Binding::listed_with_argument(
         SET_PRICE,
         "p",
-        UnitsPageEvent::SetPrice,
-        |_, _| UnitsPageEvent::SetPrice,
+        UnitsPageEvent::SetPrice(None),
+        set_price_named,
         "units set-price",
         msg::units_command_set_price,
         UNIT,
@@ -120,8 +120,8 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
     Binding::listed_with_argument(
         FETCH_NOW,
         "f",
-        UnitsPageEvent::FetchNow,
-        |_, _| UnitsPageEvent::FetchNow,
+        UnitsPageEvent::FetchNow(None),
+        fetch_named,
         "units fetch",
         msg::units_command_fetch,
         UNIT,
@@ -138,7 +138,7 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
 ];
 
 /// `units new`'s: the new Unit's code. The palette can't hand it to the Add Dialog yet, so a code
-/// typed runs as if left out until `Arguments that name a record` (#1613).
+/// typed runs as if left out.
 const CODE: &[Argument] = &[Argument {
     placeholder: "code",
     optional: true,
@@ -147,8 +147,7 @@ const CODE: &[Argument] = &[Argument {
     record: None,
 }];
 
-/// The Unit the other actions take, by code, which the Shell resolves. Only `units delete` acts
-/// on it yet; the others run as if it were left out.
+/// The Unit the other actions take, by code, which the Shell resolves.
 const UNIT: &[Argument] = &[Argument {
     placeholder: "unit",
     optional: true,
@@ -157,9 +156,39 @@ const UNIT: &[Argument] = &[Argument {
     record: Some(RecordKind::Unit),
 }];
 
+/// `units edit`: the Unit named, selected, `None` for the selected row as the key does.
+fn edit_named(_command: &'static str, arguments: &[ArgumentValue]) -> UnitsPageEvent {
+    UnitsPageEvent::Edit(named(arguments))
+}
+
+/// `units reactivate`: the Unit named, `None` for the selected row.
+fn reactivate_named(_command: &'static str, arguments: &[ArgumentValue]) -> UnitsPageEvent {
+    UnitsPageEvent::Reactivate(named(arguments))
+}
+
+/// `units set-base`: the Dialog with the Unit named chosen, `None` for the base Unit.
+fn set_base_named(_command: &'static str, arguments: &[ArgumentValue]) -> UnitsPageEvent {
+    UnitsPageEvent::SetBase(named(arguments))
+}
+
+/// `units set-price`: the Unit named, `None` for the selected row.
+fn set_price_named(_command: &'static str, arguments: &[ArgumentValue]) -> UnitsPageEvent {
+    UnitsPageEvent::SetPrice(named(arguments))
+}
+
+/// `units fetch`: the Unit named, `None` for the selected row.
+fn fetch_named(_command: &'static str, arguments: &[ArgumentValue]) -> UnitsPageEvent {
+    UnitsPageEvent::FetchNow(named(arguments))
+}
+
+/// The Unit the first Argument named, if it did.
+fn named(arguments: &[ArgumentValue]) -> Option<UnitId> {
+    ArgumentValue::first_record(arguments).map(UnitId::from)
+}
+
 /// `units delete`: the Unit named, `None` for the selected row as the key does.
 fn delete_named(_command: &'static str, arguments: &[ArgumentValue]) -> UnitsPageEvent {
-    UnitsPageEvent::Delete(ArgumentValue::first_record(arguments).map(UnitId::from))
+    UnitsPageEvent::Delete(named(arguments))
 }
 
 /// The Units page's keymap under `config`'s overrides.
@@ -215,9 +244,9 @@ mod tests {
         let keymap = units_page_keymap(&KeyBindingConfig::default());
 
         assert_eq!(keymap.event("d"), Some(UnitsPageEvent::Delete(None)));
-        assert_eq!(keymap.event("B"), Some(UnitsPageEvent::SetBase));
-        assert_eq!(keymap.event("p"), Some(UnitsPageEvent::SetPrice));
-        assert_eq!(keymap.event("f"), Some(UnitsPageEvent::FetchNow));
+        assert_eq!(keymap.event("B"), Some(UnitsPageEvent::SetBase(None)));
+        assert_eq!(keymap.event("p"), Some(UnitsPageEvent::SetPrice(None)));
+        assert_eq!(keymap.event("f"), Some(UnitsPageEvent::FetchNow(None)));
         assert_eq!(keymap.event("g g"), Some(UnitsPageEvent::Move(Step::First)));
         assert_eq!(keymap.event("down"), Some(UnitsPageEvent::Move(Step::Next)));
         assert_eq!(keymap.event("end"), Some(UnitsPageEvent::Move(Step::Last)));
@@ -244,7 +273,7 @@ mod tests {
         );
         assert_eq!(
             units_page_keymap(&config).event("P"),
-            Some(UnitsPageEvent::SetPrice)
+            Some(UnitsPageEvent::SetPrice(None))
         );
     }
 
@@ -261,11 +290,11 @@ mod tests {
     fn a_keybindings_override_of_a_namespaced_name_moves_only_that_command() {
         let keymap = units_page_keymap(&KeyBindingConfig::overriding("units.set_base", "S"));
 
-        assert_eq!(keymap.event("S"), Some(UnitsPageEvent::SetBase));
+        assert_eq!(keymap.event("S"), Some(UnitsPageEvent::SetBase(None)));
         assert_eq!(keymap.event("B"), None);
         // `set_base` alone names no Units command, so it can't move this one.
         let flat = units_page_keymap(&KeyBindingConfig::overriding("set_base", "x"));
-        assert_eq!(flat.event("B"), Some(UnitsPageEvent::SetBase));
+        assert_eq!(flat.event("B"), Some(UnitsPageEvent::SetBase(None)));
     }
 
     #[test]
@@ -299,13 +328,26 @@ mod tests {
             ]
         );
         assert_eq!(keymap.event("tab"), Some(UnitsPageEvent::NextTable));
-        assert_eq!(
-            keymap.palette_event(
-                SET_BASE,
-                &[ArgumentValue::Record(UnitId::SEED_VAS.row_id())]
+        let vas = ArgumentValue::Record(UnitId::SEED_VAS.row_id());
+        for (command, event) in [
+            (SET_BASE, UnitsPageEvent::SetBase(Some(UnitId::SEED_VAS))),
+            (EDIT, UnitsPageEvent::Edit(Some(UnitId::SEED_VAS))),
+            (
+                REACTIVATE,
+                UnitsPageEvent::Reactivate(Some(UnitId::SEED_VAS)),
             ),
-            Some(UnitsPageEvent::SetBase),
-            "a record Argument runs as if left out"
+            (SET_PRICE, UnitsPageEvent::SetPrice(Some(UnitId::SEED_VAS))),
+            (FETCH_NOW, UnitsPageEvent::FetchNow(Some(UnitId::SEED_VAS))),
+        ] {
+            assert_eq!(
+                keymap.palette_event(command, std::slice::from_ref(&vas)),
+                Some(event),
+                "{command} runs on the Unit named"
+            );
+        }
+        assert_eq!(
+            keymap.palette_event(SET_BASE, &[]),
+            Some(UnitsPageEvent::SetBase(None))
         );
         assert_eq!(
             keymap.palette_event(DELETE, &[ArgumentValue::Record(UnitId::SEED_VAS.row_id())]),

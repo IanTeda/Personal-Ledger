@@ -250,7 +250,8 @@ pub enum UnitsDialog {
     AddUnit,
     EditUnit(UnitId),
     DeleteUnit(UnitId),
-    SetBaseUnit,
+    /// With the Unit the palette named chosen, else the base Unit, which the Dialog opens on.
+    SetBaseUnit(Option<UnitId>),
     SetPrice(UnitId),
     AddPriceSource,
     EditPriceSource(PriceSourceId),

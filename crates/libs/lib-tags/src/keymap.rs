@@ -2,12 +2,13 @@
 //! the flat names every module shares (`lib_viper::keymap`). Remove and merge are the module's own:
 //! the flat `delete` defaults to `d` in `[keybindings]`, and the page has always removed on `x`.
 
+use lib_core::TagId;
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, Binding, DEACTIVATE, EDIT, END, HALF_PAGE_DOWN, HALF_PAGE_UP,
-    HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP, REACTIVATE,
-    SELECT,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, DEACTIVATE, EDIT, END, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    REACTIVATE, RecordKind, SELECT,
 };
 
 use crate::msg;
@@ -60,7 +61,7 @@ pub const TAGS_PAGE_BINDINGS: &[Binding<TagsPageEvent>] = &[
         EDIT,
         "e",
         TagsPageEvent::Edit,
-        |_, _| TagsPageEvent::Edit,
+        edit_named,
         "tags edit",
         msg::tags_command_edit,
         TAG,
@@ -69,7 +70,7 @@ pub const TAGS_PAGE_BINDINGS: &[Binding<TagsPageEvent>] = &[
         REMOVE,
         "x",
         TagsPageEvent::Remove,
-        |_, _| TagsPageEvent::Remove,
+        remove_named,
         "tags remove",
         msg::tags_command_remove,
         TAG,
@@ -77,8 +78,8 @@ pub const TAGS_PAGE_BINDINGS: &[Binding<TagsPageEvent>] = &[
     Binding::listed_with_argument(
         MERGE,
         "m",
-        TagsPageEvent::Merge,
-        |_, _| TagsPageEvent::Merge,
+        TagsPageEvent::Merge(None, None),
+        merge_named,
         "tags merge",
         msg::tags_command_merge,
         MERGE_ARGUMENTS,
@@ -104,7 +105,7 @@ pub const TAGS_PAGE_BINDINGS: &[Binding<TagsPageEvent>] = &[
 ];
 
 /// `tags new`'s: the new Tag's name. The palette can't hand it to the Add Dialog yet, so a
-/// name typed runs as if left out until `Arguments that name a record` (#1613).
+/// name typed runs as if left out.
 const NAME: &[Argument] = &[Argument {
     placeholder: "name",
     optional: true,
@@ -113,32 +114,59 @@ const NAME: &[Argument] = &[Argument {
     record: None,
 }];
 
-/// The Tag the other actions take, by name, run as if left out for now.
+/// The Tag the other actions take, by name, which the Shell resolves. `tags deactivate` and
+/// `reactivate` aren't built yet, so they run as if the Tag were left out.
 const TAG: &[Argument] = &[Argument {
     placeholder: "tag",
     optional: true,
     preview: msg::tags_argument_tag_preview,
     values: &[],
-    record: None,
+    record: Some(RecordKind::Tag),
 }];
 
-/// `tags merge`'s: the Tag merged away, then the one kept. Both run as if left out for now.
+/// `tags merge`'s: the Tag merged away, then the one kept, both resolved by the Shell.
 const MERGE_ARGUMENTS: &[Argument] = &[
     Argument {
         placeholder: "tag",
         optional: true,
         preview: msg::tags_argument_tag_preview,
         values: &[],
-        record: None,
+        record: Some(RecordKind::Tag),
     },
     Argument {
         placeholder: "into",
         optional: true,
         preview: msg::tags_argument_into_preview,
         values: &[],
-        record: None,
+        record: Some(RecordKind::Tag),
     },
 ];
+
+/// `tags edit`: the Tag named, its row's **edit**; none, the selected row.
+fn edit_named(_command: &'static str, arguments: &[ArgumentValue]) -> TagsPageEvent {
+    match ArgumentValue::first_record(arguments) {
+        Some(id) => TagsPageEvent::EditRow(TagId::from(id)),
+        None => TagsPageEvent::Edit,
+    }
+}
+
+/// `tags remove`: the Tag named, its row's **remove**; none, the selected row.
+fn remove_named(_command: &'static str, arguments: &[ArgumentValue]) -> TagsPageEvent {
+    match ArgumentValue::first_record(arguments) {
+        Some(id) => TagsPageEvent::RemoveRow(TagId::from(id)),
+        None => TagsPageEvent::Remove,
+    }
+}
+
+/// `tags merge`: the Tag merged away and the one it goes into, either `None` when left out. Only
+/// the first Argument can be left out with the second given, so a second alone is `into`'s.
+fn merge_named(_command: &'static str, arguments: &[ArgumentValue]) -> TagsPageEvent {
+    let tag = |at: usize| match arguments.get(at) {
+        Some(ArgumentValue::Record(id)) => Some(TagId::from(*id)),
+        _ => None,
+    };
+    TagsPageEvent::Merge(tag(0), tag(1))
+}
 
 /// The Tags page's keymap under `config`'s overrides.
 pub fn tags_page_keymap(config: &KeyBindingConfig) -> Keymap<TagsPageEvent> {
@@ -156,7 +184,7 @@ mod tests {
         assert_eq!(keymap.event("n"), Some(TagsPageEvent::New));
         assert_eq!(keymap.event("e"), Some(TagsPageEvent::Edit));
         assert_eq!(keymap.event("x"), Some(TagsPageEvent::Remove));
-        assert_eq!(keymap.event("m"), Some(TagsPageEvent::Merge));
+        assert_eq!(keymap.event("m"), Some(TagsPageEvent::Merge(None, None)));
         assert_eq!(keymap.event("j"), Some(TagsPageEvent::Move(Step::Next)));
         assert_eq!(keymap.event("g g"), Some(TagsPageEvent::Move(Step::First)));
     }
@@ -165,7 +193,7 @@ mod tests {
     fn a_keybindings_override_moves_the_event_to_the_new_chord() {
         let keymap = tags_page_keymap(&KeyBindingConfig::overriding("tags.merge", "u"));
 
-        assert_eq!(keymap.event("u"), Some(TagsPageEvent::Merge));
+        assert_eq!(keymap.event("u"), Some(TagsPageEvent::Merge(None, None)));
         assert_eq!(keymap.event("m"), None, "the default no longer binds");
         // `new` is the flat name every module shares, so one override moves it here too.
         let flat = tags_page_keymap(&KeyBindingConfig::overriding("new", "a"));
@@ -201,15 +229,33 @@ mod tests {
             ]
         );
         assert_eq!(keymap.event("enter"), Some(TagsPageEvent::OpenTransactions));
+        let (work_trip, travel) = (TagId::seed(3), TagId::seed(4));
         assert_eq!(
             keymap.palette_event(
                 MERGE,
-                &[lib_viper::keymap::ArgumentValue::Text(
-                    "Work Travel".to_string()
-                )]
+                &[
+                    ArgumentValue::Record(work_trip.row_id()),
+                    ArgumentValue::Record(travel.row_id())
+                ]
             ),
-            Some(TagsPageEvent::Merge),
-            "a record Argument runs as if left out"
+            Some(TagsPageEvent::Merge(Some(work_trip), Some(travel))),
+            "merge runs on both Tags named"
+        );
+        assert_eq!(
+            keymap.palette_event(MERGE, &[ArgumentValue::Record(work_trip.row_id())]),
+            Some(TagsPageEvent::Merge(Some(work_trip), None))
+        );
+        assert_eq!(
+            keymap.palette_event(MERGE, &[]),
+            Some(TagsPageEvent::Merge(None, None))
+        );
+        assert_eq!(
+            keymap.palette_event(EDIT, &[ArgumentValue::Record(work_trip.row_id())]),
+            Some(TagsPageEvent::EditRow(work_trip))
+        );
+        assert_eq!(
+            keymap.palette_event(REMOVE, &[ArgumentValue::Record(work_trip.row_id())]),
+            Some(TagsPageEvent::RemoveRow(work_trip))
         );
     }
 }

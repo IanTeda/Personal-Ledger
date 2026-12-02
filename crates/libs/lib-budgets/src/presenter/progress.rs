@@ -17,17 +17,19 @@ use crate::protocols::{BudgetReads, BudgetsRouter};
 use crate::{Budget, CategoryFigures, PeriodFigures, msg, period_figures};
 
 /// What the Progress tab is told.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProgressEvent {
     /// `[`/`]` and the nav's arrows: a calendar month back or on.
     PreviousPeriod,
     NextPeriod,
-    /// `e`: Edit budget on the selected row.
-    EditAmount,
-    /// `s`: Stop budgeting the selected row.
-    Stop,
-    /// `c`: Budget a category, with its Category picker.
-    BudgetCategory,
+    /// `e`: Edit budget on the selected row, or on the Category the palette named, selected, with
+    /// the amount it typed in the Dialog's amount field.
+    EditAmount(Option<CategoryId>, Option<String>),
+    /// `s`: Stop budgeting the selected row, or the Category the palette named, selected.
+    Stop(Option<CategoryId>),
+    /// `c`: Budget a category, with its Category picker; or the Category the palette named,
+    /// selected, with the amount it typed in the Dialog's amount field.
+    BudgetCategory(Option<CategoryId>, Option<String>),
     /// A click on row `index`: selects it, and opens its detail when it was already selected.
     Select(usize),
     /// A row's `edit` or `set`.
@@ -149,17 +151,25 @@ impl BudgetsPagePresenter {
                 self.progress.period = self.progress.period.next();
                 self.progress.selected = 0;
             }
-            ProgressEvent::EditAmount => {
-                if let Some(category) = self.progress_leaf(self.progress.selected) {
-                    router.open_limit(self.current, category, self.progress.period);
+            ProgressEvent::EditAmount(category, amount) => {
+                let category = category.or_else(|| self.progress_leaf(self.progress.selected));
+                if let Some(category) = category {
+                    self.select_progress_category(category);
+                    router.open_limit(self.current, category, self.progress.period, amount);
                 }
             }
-            ProgressEvent::Stop => {
-                if let Some(category) = self.progress_leaf(self.progress.selected) {
+            ProgressEvent::Stop(category) => {
+                let category = category.or_else(|| self.progress_leaf(self.progress.selected));
+                if let Some(category) = category {
+                    self.select_progress_category(category);
                     router.open_stop(self.current, category, self.progress.period);
                 }
             }
-            ProgressEvent::BudgetCategory => {
+            ProgressEvent::BudgetCategory(Some(category), amount) => {
+                self.select_progress_category(category);
+                router.open_limit(self.current, category, self.progress.period, amount);
+            }
+            ProgressEvent::BudgetCategory(None, _) => {
                 router.open_limit_picker(self.current);
             }
             ProgressEvent::Select(index) => {
@@ -172,7 +182,7 @@ impl BudgetsPagePresenter {
             ProgressEvent::Action(index) => {
                 self.progress.selected = index;
                 if let Some(category) = self.progress_leaf(index) {
-                    router.open_limit(self.current, category, self.progress.period);
+                    router.open_limit(self.current, category, self.progress.period, None);
                 }
             }
             ProgressEvent::KnownCosts => router.show_bills_period(self.progress.period),
@@ -197,6 +207,20 @@ impl BudgetsPagePresenter {
             self.progress.period,
             self.today(),
         ))
+    }
+
+    /// Selects Category `category`'s row, when the month shown has one: an unbudgeted Category has
+    /// none, and the Dialog its Command opens is the picker with it chosen.
+    fn select_progress_category(&mut self, category: CategoryId) {
+        let row = self.progress_figures().and_then(|figures| {
+            figures
+                .rows
+                .iter()
+                .position(|row| row.category_id == category)
+        });
+        if let Some(row) = row {
+            self.progress.selected = row;
+        }
     }
 
     /// Row `index`'s Category, when it is a leaf: a parent only rolls up.
