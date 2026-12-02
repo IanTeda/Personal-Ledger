@@ -32,9 +32,9 @@
 //! open. Running one goes back through its keymap by name ([`CommandEffect::Shell`],
 //! [`CommandEffect::Module`]), so the palette and the key can't drift. A binding that takes an
 //! Argument (`accounts delete Home Loan`) says so in its listing, and the palette runs it through
-//! the binding's own constructor of the event (ADR-0037's 2026-11-18 amendment). [`COMMANDS`] keeps
-//! only the Commands no keymap has, each under its `lib_shell` [`CommandGroup`], until each group's
-//! slice moves its rows into the owning keymap (ADR-0065).
+//! the binding's own constructor of the event (ADR-0037's 2026-11-18 amendment). Every Command is a
+//! keymap's, so there is no table beside the keymaps (ADR-0065); `docs/commands.md` lists them and
+//! `tests/commands_reference.rs` holds it to them.
 //!
 //! `lib_shell::build_entries` builds the palette's entries from them, in `docs/commands.md`'s
 //! group order. A Command that can't run now is listed [`Unavailable`] rather than refused when it
@@ -46,7 +46,7 @@ use lib_shell::{
     CommandGroup, Destination, PaletteEffect, PaletteEntry, ShellCommand, Unavailable,
     build_entries,
 };
-use lib_viper::keymap::{Argument, KeyBound, Palette};
+use lib_viper::keymap::{KeyBound, Palette};
 use std::collections::HashSet;
 
 use crate::navigation::active_view::ActiveView;
@@ -213,27 +213,96 @@ pub mod test_support {
     }
 }
 
-/// One [`COMMANDS`] row. `binding` is a plain display string (unlike the
-/// TUI's `crossterm`-typed `Chord`, since `gpui`'s key model has no equivalent to render) --
-/// `None` renders as an em dash in the palette, matching the TUI's `Chord::NONE`.
-pub struct Command {
-    /// The command as typed: a stable English id, never translated.
-    pub name: &'static str,
-    /// The palette's resting-state group (mirroring `bin-tui`'s own per-domain grouping).
-    pub group: CommandGroup,
-    /// The description Message, resolved in the Locale in effect when called.
-    pub description: fn() -> String,
-    pub binding: Option<&'static str>,
-    pub effect: CommandEffect,
-    /// The Arguments typed after the name, drawn as its placeholders.
-    pub arguments: &'static [Argument],
+/// What `tests/commands_reference.rs` reads the palette's built entries and keymaps as, so the
+/// test holds `docs/commands.md` to the keymaps both Clients build from.
+#[cfg(feature = "test-support")]
+pub mod reference {
+    use lib_core::configuration::KeyBindingConfig;
+    use lib_viper::keymap::Palette;
+
+    use super::{entries, placeholder_pages};
+    use crate::shell::view::page_handle::{PageBinding, test_support::hosted_pages};
+
+    /// One listed Command as the reference's table gives it.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ListedCommand {
+        /// The name then each Argument's placeholder, as typed.
+        pub signature: String,
+        /// The live key, empty while unbound.
+        pub key: String,
+        /// Whether it needs an Open Ledger, whether or not the Desktop has built it.
+        pub needs_ledger: bool,
+    }
+
+    /// Every Command the palette lists with the default keys and every page hosted, in list order.
+    pub fn listed() -> Vec<ListedCommand> {
+        let config = KeyBindingConfig::default();
+        entries(&config, hosted_pages(&config), true)
+            .into_iter()
+            .map(|entry| ListedCommand {
+                signature: std::iter::once(entry.name.to_string())
+                    .chain(entry.arguments.iter().map(|argument| {
+                        if argument.optional {
+                            format!("[{}]", argument.placeholder)
+                        } else {
+                            format!("<{}>", argument.placeholder)
+                        }
+                    }))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                key: entry.key.unwrap_or_default(),
+                needs_ledger: entry.effect.needs_ledger(),
+            })
+            .collect()
+    }
+
+    /// The chord of every `Hidden` binding, in the Shell's, Settings', each hosted page's and each
+    /// screen not yet built's keymaps, under the default keys.
+    pub fn hidden_keys() -> Vec<String> {
+        let config = KeyBindingConfig::default();
+        let global = lib_shell::global_keymap(&config);
+        let settings = lib_settings::keymap::settings_page_keymap(&config);
+        let colour = lib_settings::keymap::colour_keymap(&config);
+        let shell_keys = PageBinding::all_of(&global)
+            .into_iter()
+            .chain(PageBinding::all_of(&settings))
+            .chain(PageBinding::all_of(&colour))
+            .chain(PageBinding::all_of(
+                &lib_settings::keymap::settings_frame_keymap(&config),
+            ))
+            .chain(PageBinding::all_of(&lib_settings::keymap::general_keymap(
+                &config,
+            )))
+            .chain(PageBinding::all_of(&lib_settings::keymap::display_keymap(
+                &config,
+            )))
+            .chain(PageBinding::all_of(&lib_settings::keymap::ledger_keymap(
+                &config,
+            )))
+            .chain(PageBinding::all_of(&lib_units::keymap::unit_prices_keymap(
+                &config,
+            )))
+            .chain(PageBinding::all_of(
+                &lib_transactions::keymap::transactions_filter_keymap(&config),
+            ))
+            .chain(PageBinding::all_of(
+                &lib_transaction_import::keymap::import_select_keymap(&config),
+            ))
+            .chain(PageBinding::all_of(
+                &lib_transaction_import::keymap::import_keymap(&config),
+            ));
+        hosted_pages(&config)
+            .into_iter()
+            .chain(placeholder_pages(&config))
+            .flat_map(|(_, keys)| keys)
+            .chain(shell_keys)
+            .filter(|binding| matches!(binding.palette, Palette::Hidden))
+            .map(|binding| binding.chord)
+            .collect()
+    }
 }
 
-/// The Commands no keymap has yet: none, every group's rows having moved into the keymap that owns
-/// them. A Command a keymap lists has no row here (`no_commands_row_is_a_command_a_keymap_lists`).
-pub const COMMANDS: &[Command] = &[];
-
-/// One Command as listed, before `build_entries` builds its entry: a [`COMMANDS`] row or a binding
+/// One Command as listed, before `build_entries` builds its entry: a binding
 /// a keymap lists, under its group, with its live chord (empty while unbound) and its effect.
 #[derive(Debug, Clone)]
 struct Listing {
@@ -245,22 +314,6 @@ struct Listing {
 }
 
 impl Listing {
-    /// `command` as listed.
-    fn from_command(command: &Command) -> Self {
-        Self {
-            group: command.group,
-            command: command.name,
-            chord: command.binding.unwrap_or_default().to_string(),
-            palette: Palette::Listed {
-                name: command.name,
-                description: command.description,
-                arguments: command.arguments,
-                aliases: &[],
-            },
-            effect: command.effect,
-        }
-    }
-
     /// The listed name, which every listing has.
     #[cfg(test)]
     fn name(&self) -> &'static str {
@@ -271,7 +324,7 @@ impl Listing {
     }
 }
 
-/// Every Command the palette lists under `config`: the global keymap's, [`COMMANDS`], then those
+/// Every Command the palette lists under `config`: the global keymap's, then those
 /// each hosted page in `pages` lists, by its keys as it holds them now, in `docs/commands.md`'s
 /// group order and otherwise in that order -- the palette's resting-state (empty query) order,
 /// and the order ties fall back to once ranked. Each is Unavailable as `ledger_open` and what the
@@ -283,7 +336,6 @@ pub fn entries(
 ) -> Vec<PaletteEntry<CommandEffect>> {
     let mut listings = global_listings(config);
     listings.extend(settings_listings(config));
-    listings.extend(COMMANDS.iter().map(Listing::from_command));
     listings.extend(module_listings(config, pages));
     build_entries(
         listings.iter().map(|listing| {
@@ -569,22 +621,6 @@ mod tests {
                 1,
                 "{} is listed twice",
                 entry.name
-            );
-        }
-    }
-
-    #[test]
-    fn no_commands_row_is_a_command_a_keymap_lists() {
-        let config = KeyBindingConfig::default();
-        let listed: Vec<_> = global_listings(&config)
-            .into_iter()
-            .chain(module_listings(&config, hosted_pages(&config)))
-            .collect();
-        for command in COMMANDS {
-            assert!(
-                listed.iter().all(|listing| listing.name() != command.name),
-                "{} is in COMMANDS and a keymap",
-                command.name
             );
         }
     }
@@ -933,10 +969,6 @@ mod tests {
         let entries = defaults();
         for name in ["units", "institutions"] {
             assert!(entries.iter().all(|entry| entry.name != name), "{name}");
-            assert!(
-                COMMANDS.iter().all(|command| command.name != name),
-                "{name}"
-            );
         }
         for (page, alias) in [
             ("settings units", "units settings"),
@@ -1012,7 +1044,6 @@ mod tests {
         let config = KeyBindingConfig::default();
         let mut listings = global_listings(&config);
         listings.extend(settings_listings(&config));
-        listings.extend(COMMANDS.iter().map(Listing::from_command));
         listings.extend(module_listings(&config, hosted_pages(&config)));
         let group_of = |name: &str| {
             listings

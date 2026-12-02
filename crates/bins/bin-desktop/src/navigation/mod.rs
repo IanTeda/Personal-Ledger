@@ -14,3 +14,7 @@ pub mod nav;
 /// A UI test's way to list a built Command not yet built.
 #[cfg(feature = "test-support")]
 pub use command::test_support::mark_not_yet_built;
+
+/// `tests/commands_reference.rs`' way to read the palette's entries and keymaps.
+#[cfg(feature = "test-support")]
+pub use command::reference;

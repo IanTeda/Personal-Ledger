@@ -300,7 +300,7 @@ impl<P: PageView> SettingsPageHandle for Entity<ModulePage<P>> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) mod test_support {
     use lib_viper::keymap::KeyBindingConfig;
 
