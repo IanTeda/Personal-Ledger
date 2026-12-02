@@ -4,7 +4,7 @@
 //! ([`super::list`]).
 //!
 //! A wireframe: the rows are the fixture's until #805's Tags chain moves the TUI onto `lib-tags`,
-//! so `n`, `e`, `x` and `m` show the Shell's "not yet built" flash. The counts are derived from
+//! so `n`, `e`, `x` and `m` open the Shell's "not yet built" Dialog. The counts are derived from
 //! the rows on each draw.
 //!
 //! At X-Large the page docks its detail pane (DESKTOP-144, [`super::pane`]) in place of the merge
@@ -115,12 +115,12 @@ impl Page for TagsPage {
                 self.selected = lib_list_cursor::step(self.selected, FIXTURE.len(), step);
                 Action::NoOp
             }
-            Command::New => Action::FlashNotYetBuilt("tag new"),
-            Command::Edit => Action::FlashNotYetBuilt("tag edit"),
-            Command::Remove => Action::FlashNotYetBuilt("tag remove"),
+            Command::New => Action::NotYetBuilt("tags new"),
+            Command::Edit => Action::NotYetBuilt("tags edit"),
+            Command::Remove => Action::NotYetBuilt("tags remove"),
             // Only a likely duplicate merges; on any other Tag `m` does nothing.
             Command::Merge if FIXTURE[self.selected].duplicate_of.is_none() => Action::NoOp,
-            Command::Merge => Action::FlashNotYetBuilt("tag merge"),
+            Command::Merge => Action::NotYetBuilt("tags merge"),
             Command::OpenView => Action::OpenTags,
         })
     }
@@ -271,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn selecting_the_duplicate_says_what_the_merge_does_and_m_flashes() {
+    fn selecting_the_duplicate_says_what_the_merge_does_and_m_shows_not_yet_built() {
         crate::locale::init_for_tests();
         let mut view = page();
         for _ in 0..4 {
@@ -282,7 +282,7 @@ mod tests {
         assert!(text.contains("Every transaction tagged Shared"), "{text}");
         assert_eq!(
             view.handle_key(key(KeyCode::Char('m'))),
-            Some(Action::FlashNotYetBuilt("tag merge"))
+            Some(Action::NotYetBuilt("tags merge"))
         );
     }
 
@@ -292,7 +292,7 @@ mod tests {
         assert_eq!(page.handle_key(key(KeyCode::Char('m'))), Some(Action::NoOp));
         assert_eq!(
             page.handle_key(key(KeyCode::Char('x'))),
-            Some(Action::FlashNotYetBuilt("tag remove"))
+            Some(Action::NotYetBuilt("tags remove"))
         );
     }
 

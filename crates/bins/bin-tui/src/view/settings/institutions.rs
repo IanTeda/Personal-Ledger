@@ -3,7 +3,7 @@
 //! bright and the rest dim. Drawn by the list-page pattern ([`super::list`]).
 //!
 //! A wireframe: the rows are the fixture's until #805's Institutions chain moves the TUI onto
-//! `lib-institutions`, so `n`, `e` and `d` show the Shell's "not yet built" flash. The types are
+//! `lib-institutions`, so `n`, `e` and `d` open the Shell's "not yet built" Dialog. The types are
 //! `lib_core::AccountType`, the one enum the Accounts page groups by, so the two pages cannot
 //! disagree. The counts are derived from the rows on each draw.
 //!
@@ -139,9 +139,9 @@ impl Page for InstitutionsPage {
                 self.selected = lib_list_cursor::step(self.selected, FIXTURE.len(), step);
                 Action::NoOp
             }
-            Command::New => Action::FlashNotYetBuilt("institution new"),
-            Command::Edit => Action::FlashNotYetBuilt("institution edit"),
-            Command::Delete => Action::FlashNotYetBuilt("institution delete"),
+            Command::New => Action::NotYetBuilt("institutions new"),
+            Command::Edit => Action::NotYetBuilt("institutions edit"),
+            Command::Delete => Action::NotYetBuilt("institutions delete"),
         })
     }
 
@@ -340,16 +340,16 @@ mod tests {
     }
 
     #[test]
-    fn n_e_and_d_flash_not_yet_built() {
+    fn n_e_and_d_show_not_yet_built() {
         let mut page = InstitutionsPage::new();
         for (code, command) in [
-            (KeyCode::Char('n'), "institution new"),
-            (KeyCode::Char('e'), "institution edit"),
-            (KeyCode::Char('d'), "institution delete"),
+            (KeyCode::Char('n'), "institutions new"),
+            (KeyCode::Char('e'), "institutions edit"),
+            (KeyCode::Char('d'), "institutions delete"),
         ] {
             assert_eq!(
                 page.handle_key(key(code)),
-                Some(Action::FlashNotYetBuilt(command))
+                Some(Action::NotYetBuilt(command))
             );
         }
     }

@@ -35,7 +35,7 @@ Full rationale: [`docs/research/leader-key-conventions.md`](https://github.com/I
 
 Both clients bind the same idea — `g` then a letter jumps straight to a noun — to their own noun set, which currently differs between them (the clients don't show the same set of domains yet):
 
-`bin-tui` (`crates/bins/bin-tui/src/shell.rs`'s `pending_leader` handling): `g a` Accounts, `g b` Budgets, `g c` Categories, `g d` Dashboard, `g g` Tags (doubled — `t` was already Transactions'), `g k` Balance Checks, `g p` Payees, `g r` Reports, `g s` Settings, `g t` Transactions, `g u` Units.
+`bin-tui` (`crates/bins/bin-tui/src/shell.rs`'s `pending_leader` handling) reads the same `lib_shell::keymap::GLOBAL_BINDINGS` `g` chords as `bin-desktop` (#1597): `g g` is the move to the first row, so Tags lost its jump, and `g p` (Payees), `g r` (Reports) and `g u` (Units) went; Tags, Payees and Units are reached by `:tags`, `:payees` and `:settings units`. A jump to a screen the TUI hasn't built opens its placeholder View, or `lib-shell`'s "not yet built" Dialog.
 
 `bin-desktop` (`lib_shell::keymap::GLOBAL_BINDINGS`, each jump a `jump_<noun>` command `[keybindings]` can rebind): `g a` Notifications, `g b` Budgets, `g c` Cash, `g d` Dashboard, `g f` Documents, `g i` Investments, `g k` Credit Cards, `g n` Loans, `g s` Settings, `g t` Transactions, `g w` Bills.
 
@@ -68,11 +68,11 @@ See [#158](https://github.com/IanTeda/Personal-Ledger/issues/158)'s own resoluti
 
 When one page draws several tables, they share one selection, and the keys treat them as one list (`bin-desktop`'s Settings › Units, #714, following the Categories and Inventory pages, whose rows of two kinds already walk as one list):
 
-- **`j`/`k` walk the tables as one list, in drawn order.** `g g`, `G` and `Ctrl-d`/`Ctrl-u` move over the same list, so `j` on the first table's last row selects the second table's first row. One row is selected at a time, in whichever table it is in. In the TUI `g g` is the Tags jump, so `Home` moves to the first row there.
+- **`j`/`k` walk the tables as one list, in drawn order.** `g g`, `G` and `Ctrl-d`/`Ctrl-u` move over the same list, so `j` on the first table's last row selects the second table's first row. One row is selected at a time, in whichever table it is in. `Home` moves to the first row too.
 - **`Tab` jumps between the tables.** It moves to the other table's last-selected row, or its first row if none has been selected yet. The page claims `Tab` ahead of the router while it has focus, as Bills claims it for its tabs; `Shift-Tab` is untouched and still cycles the focus zones.
 - **The row keys follow the selected row's table.** `n`, `e`, `d` and the like act on the table the selection is in, and a row that offers no such action ignores the key. The status line switches with the table, and its `tab` hint names the table it jumps to.
 - **A click on any table's row selects it**, at every Window Size, and the keys carry on from there.
-- **A page's own keys never take a global key.** The Shell's global keys win in both Clients, so a module's default chord is one neither Client takes: Set base unit is `B`, since `b` toggles the Desktop's rail. The TUI has no `Ctrl+U` shortcut to Units (`g u` opens it in the TUI today), so `Ctrl-u` moves up half a page in both. A test in each Client checks every module's defaults against its global keys (#764).
+- **A page's own keys never take a global key.** The Shell's global keys win in both Clients, so a module's default chord is one neither Client takes: Set base unit is `B`, since `b` toggles the Desktop's rail. Neither Client has a `Ctrl+U` shortcut to Units, so `Ctrl-u` moves up half a page in both. A test in each Client checks every module's defaults against its global keys (#764).
 
 ## What's actually configurable
 

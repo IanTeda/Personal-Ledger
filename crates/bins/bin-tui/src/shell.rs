@@ -97,6 +97,9 @@ const TICK_RATE: Duration = Duration::from_millis(250);
 pub(crate) const OPEN_COMMAND: &str = ":open";
 pub(crate) const NEW_COMMAND: &str = ":new";
 
+/// The first key of every `g` chord in `lib_shell::global_keymap`.
+const LEADER: &str = "g";
+
 /// What separates one hint item from the next in the footer bar.
 const HINT_SEPARATOR: &str = " \u{b7} ";
 
@@ -829,18 +832,7 @@ impl Shell {
                 }
                 if self.pending_leader {
                     self.pending_leader = false;
-                    return match jump(key.code) {
-                        None => None,
-                        // With no Ledger open there's nothing to jump to but Settings, whose this
-                        // device pages work without one (TUI-059).
-                        Some(Jump::Open(Action::OpenSettings)) => Some(Action::OpenSettings),
-                        Some(_) if self.ledger.is_none() => Some(Action::NoLedgerOpen),
-                        Some(Jump::Open(action)) => Some(action),
-                        Some(Jump::NotYetBuilt(noun)) => {
-                            self.flash_not_yet_built(noun);
-                            None
-                        }
-                    };
+                    return self.leader_chord(key);
                 }
                 match self.global_key(key) {
                     Some(GlobalKey::Action(action)) => Some(action),
@@ -855,9 +847,24 @@ impl Shell {
         }
     }
 
-    /// Shows `:{noun} — not yet built` on the status line, for a jump to a placeholder view.
-    fn flash_not_yet_built(&mut self, noun: &str) {
-        self.status_message = Some(crate::msg::tui_footer_not_yet_built(&format!(":{noun}")));
+    /// What `key` after the `g` leader runs, through `lib_shell::global_keymap`'s `g` chords, as
+    /// the Desktop reads them: a jump, or `g g`'s move to the first row. A key that completes no
+    /// chord does nothing.
+    fn leader_chord(&mut self, key: KeyEvent) -> Option<Action> {
+        let chord = format!("{LEADER} {}", crate::units::view::units::chord(key)?);
+        let keymap = lib_shell::global_keymap(&self.keybindings);
+        match keymap.event(&chord)? {
+            ShellCommand::Move(lib_list_cursor::Step::First) => self
+                .view
+                .handle_key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE)),
+            command => {
+                let name = keymap
+                    .listed()
+                    .find(|listed| listed.chord == chord)
+                    .map_or_default(|listed| listed.name);
+                self.run_effect(name, PaletteEffect::Shell(command))
+            }
+        }
     }
 
     /// What the Shell's global keys make of `key` in NORMAL mode, ahead of the active view, or
@@ -885,7 +892,9 @@ impl Shell {
             Action::Quit
         } else if is_graceful_quit(key) {
             Action::GracefulQuit
-        } else if key.code == KeyCode::Char('g') && key.modifiers == KeyModifiers::NONE {
+        } else if crate::units::view::units::chord(key).as_deref() == Some(LEADER)
+            && lib_shell::global_keymap(&self.keybindings).is_prefix(LEADER)
+        {
             return Some(GlobalKey::ArmLeader);
         } else {
             return None;
@@ -917,29 +926,42 @@ impl Shell {
         crate::palette::entries(&self.keybindings, self.ledger.is_some())
     }
 
-    /// What running the palette's chosen Command does. One the TUI hasn't built sends nothing and
-    /// shows where it will be: its screen's View, or the "not yet built" Dialog over this one.
-    ///
-    /// The interim mapping onto the Shell's own handlers (ADR-0065's third slice): the Commands
-    /// run through their keymap events once the TUI's dispatch moves onto them.
+    /// What running the palette's chosen Command does: what its key does, the typed Argument
+    /// handed to `:open` and `:new`.
     fn palette_action(&mut self, run: PaletteRun<crate::palette::Effect>) -> Option<Action> {
-        if crate::palette::unavailable(&run.effect, self.ledger.is_some())
-            == Some(Unavailable::NotYetBuilt)
-        {
-            let screen = crate::palette::placeholder(&run.effect).and_then(placeholder_view);
-            if screen.is_none() {
-                self.not_yet_built = Some(NotYetBuiltPresenter::open(run.name));
-            }
-            return screen.or(Some(Action::NoOp));
-        }
-        let path = || {
-            (!run.argument.is_empty())
-                .then(|| expand_tilde(&run.argument, dirs::home_dir().as_deref()))
-        };
+        let path = (!run.argument.is_empty())
+            .then(|| expand_tilde(&run.argument, dirs::home_dir().as_deref()));
         match run.effect {
+            PaletteEffect::Shell(ShellCommand::Open) if path.is_some() => {
+                Some(Action::OpenLedger(path))
+            }
+            PaletteEffect::Shell(ShellCommand::New) if path.is_some() => {
+                Some(Action::NewLedger(path))
+            }
+            effect => self.run_effect(run.name, effect),
+        }
+    }
+
+    /// What a Command does, by its key or the palette, named `name`: the global keymap's event, or
+    /// a module keymap's event on its page. One the TUI hasn't built sends nothing and shows where
+    /// it will be, its screen's View or the "not yet built" Dialog over this one; one needing a
+    /// Ledger with none open says so.
+    fn run_effect(&mut self, name: &str, effect: crate::palette::Effect) -> Option<Action> {
+        match crate::palette::unavailable(&effect, self.ledger.is_some()) {
+            Some(Unavailable::NotYetBuilt) => {
+                let screen = crate::palette::placeholder(&effect).and_then(placeholder_view);
+                if screen.is_none() {
+                    self.not_yet_built = Some(NotYetBuiltPresenter::open(name));
+                }
+                return screen.or(Some(Action::NoOp));
+            }
+            Some(Unavailable::NoOpenLedger) => return Some(Action::NoLedgerOpen),
+            None => {}
+        }
+        match effect {
             PaletteEffect::Shell(command) => match command {
-                ShellCommand::Open => Some(Action::OpenLedger(path())),
-                ShellCommand::New => Some(Action::NewLedger(path())),
+                ShellCommand::Open => Some(Action::OpenLedger(None)),
+                ShellCommand::New => Some(Action::NewLedger(None)),
                 ShellCommand::Close => Some(Action::CloseLedger),
                 ShellCommand::Exit => Some(Action::GracefulQuit),
                 ShellCommand::Help => Some(Action::OpenHelp),
@@ -955,7 +977,9 @@ impl Shell {
                 TuiCommand::OpenSettingsPage(page) => {
                     Some(Action::OpenSettingsPage(SettingsPage::from(page)))
                 }
-                TuiCommand::Module { page, command } => module_action(page, command),
+                TuiCommand::Module { page, command } => {
+                    module_action(page, command, &self.keybindings)
+                }
                 TuiCommand::Colour(_) => None,
             },
         }
@@ -1487,7 +1511,9 @@ impl Shell {
                 self.palette.set_entries(entries);
                 self.palette.open();
             }
-            Action::FlashNotYetBuilt(command) => self.flash_not_yet_built(command),
+            Action::NotYetBuilt(command) => {
+                self.not_yet_built = Some(NotYetBuiltPresenter::open(command));
+            }
             Action::OpenLink(url) => {
                 if let Err(error) = self.outside.open(url) {
                     tracing::warn!(%error, url, "Could not open a link in the browser");
@@ -2831,31 +2857,38 @@ fn placeholder_view(noun: Noun) -> Option<Action> {
 
 /// What a module Command the TUI hosts runs: a Units Command on the Units View, as its key there
 /// does, and the Sync server and Backups keys on their pages (#898).
-fn module_action(page: crate::palette::ModulePage, command: &str) -> Option<Action> {
+fn module_action(
+    page: crate::palette::ModulePage,
+    command: &str,
+    config: &KeyBindingConfig,
+) -> Option<Action> {
+    use lib_settings::{BackupsEvent, SyncServerEvent, keymap as settings_keymap};
     let lib_shell::ActiveView::Settings(page) = page else {
         return None;
     };
     let page_command = match page {
         lib_settings::SettingsPage::Units => {
-            let event = lib_units::keymap::units_page_keymap(&KeyBindingConfig::default())
-                .event_for(command)?;
+            let event = lib_units::keymap::units_page_keymap(config).event_for(command)?;
             return Some(match event {
                 // The palette's `units new` adds a Unit whatever is selected, as before.
                 lib_units::presenter::UnitsPageEvent::New => Action::OpenNewUnitPopup,
                 event => Action::RunUnitsCommand(event),
             });
         }
-        lib_settings::SettingsPage::SyncServer => PageCommand::Sync(match command {
-            lib_settings::keymap::SYNC_NOW => SyncCommand::Now,
-            lib_settings::keymap::EDIT_SYNC_SERVER => SyncCommand::Edit,
-            _ => return None,
-        }),
-        lib_settings::SettingsPage::Backups => PageCommand::Backup(match command {
-            lib_settings::keymap::BACKUP_NOW => BackupCommand::Now,
-            lib_settings::keymap::EXPORT_LEDGER => BackupCommand::Export,
-            lib_settings::keymap::EDIT_GIT => BackupCommand::Git,
-            _ => return None,
-        }),
+        lib_settings::SettingsPage::SyncServer => PageCommand::Sync(
+            match settings_keymap::sync_server_keymap(config).event_for(command)? {
+                SyncServerEvent::SyncNow => SyncCommand::Now,
+                SyncServerEvent::Edit => SyncCommand::Edit,
+            },
+        ),
+        lib_settings::SettingsPage::Backups => PageCommand::Backup(
+            match settings_keymap::backups_keymap(config).event_for(command)? {
+                BackupsEvent::BackupNow => BackupCommand::Now,
+                BackupsEvent::ExportLedger => BackupCommand::Export,
+                BackupsEvent::EditGit => BackupCommand::Git,
+                BackupsEvent::RemoveKeys => return None,
+            },
+        ),
         _ => return None,
     };
     Some(Action::RunSettingsCommand(page_command))
@@ -2888,41 +2921,6 @@ impl DialogRouter<()> for Closing {
     fn close(&mut self, _outcome: Option<()>) {
         self.0 = true;
     }
-}
-
-/// Where a `g <letter>` jump chord lands, per `docs/ux/tui-mockups/01-shell/README.md`'s "Jumps"
-/// table, or `None` for a letter that completes no chord.
-fn jump(code: KeyCode) -> Option<Jump> {
-    match code {
-        KeyCode::Char('a') => Some(Jump::Open(Action::OpenAccounts)),
-        // `budget`/`balance_check`/`report`/`txn` (below) still have no real
-        // view content (`view::budgets`/`balance_checks`/`reports`/
-        // `transactions` are all bare placeholder boxes) -- flashing the same
-        // "not yet built" message as the status line, rather
-        // than silently opening an empty box, closes issue #96.
-        KeyCode::Char('b') => Some(Jump::NotYetBuilt("budget")),
-        KeyCode::Char('c') => Some(Jump::Open(Action::OpenCategories)),
-        KeyCode::Char('d') => Some(Jump::Open(Action::OpenDashboard)),
-        // `t` is already Transactions', so Tags gets the leader key doubled
-        // instead — the one letter left unclaimed once every other domain had
-        // already taken its own initial.
-        KeyCode::Char('g') => Some(Jump::Open(Action::OpenTags)),
-        KeyCode::Char('k') => Some(Jump::NotYetBuilt("check")),
-        KeyCode::Char('p') => Some(Jump::Open(Action::OpenPayees)),
-        KeyCode::Char('r') => Some(Jump::NotYetBuilt("report")),
-        KeyCode::Char('s') => Some(Jump::Open(Action::OpenSettings)),
-        KeyCode::Char('t') => Some(Jump::NotYetBuilt("txn")),
-        KeyCode::Char('u') => Some(Jump::Open(Action::OpenUnits)),
-        _ => None,
-    }
-}
-
-/// Where a `g` jump chord lands ([`jump`]).
-enum Jump {
-    Open(Action),
-    /// A noun whose view is still a bare placeholder: the jump flashes `:{noun} — not yet built`
-    /// rather than silently opening an empty box (issue #96).
-    NotYetBuilt(&'static str),
 }
 
 /// A key the Shell keeps in NORMAL mode ([`Shell::global_key`]).
@@ -3238,8 +3236,8 @@ mod tests {
                 Action::OpenSettingsPage(SettingsPage::History),
             ),
             (
-                "backups create",
-                Action::RunSettingsCommand(PageCommand::Backup(BackupCommand::Now)),
+                "backups edit-git",
+                Action::RunSettingsCommand(PageCommand::Backup(BackupCommand::Git)),
             ),
         ];
         for (command, expected) in cases {
@@ -3616,7 +3614,7 @@ mod tests {
             "{line}"
         );
 
-        shell.flash_not_yet_built("report");
+        shell.status_message = Some(":report".to_string());
         let line = footer(&mut shell);
         assert!(
             line.contains(":report") && !line.contains("echoed"),
@@ -3807,13 +3805,15 @@ mod tests {
     }
 
     #[test]
-    fn a_jump_with_nothing_behind_it_flashes_the_command_it_names() {
+    fn a_key_with_nothing_behind_it_opens_the_not_yet_built_dialog_titled_by_its_command() {
         crate::locale::init_for_tests();
         let mut shell = opened();
-        shell.flash_not_yet_built("report");
+        shell.update(Action::NotYetBuilt("backups create"));
+        assert!(shell.not_yet_built.is_some());
+        let text = drawn(&mut shell);
         assert!(
-            drawn(&mut shell).contains(":report \u{2014} not yet built"),
-            "the not-yet-built flash should name the command"
+            text.contains("backups create"),
+            "the not-yet-built Dialog should name the command:\n{text}"
         );
     }
 
@@ -4484,60 +4484,51 @@ mod tests {
         assert!(shell.should_quit);
     }
 
-    #[test]
-    fn g_then_g_opens_the_tags_view() {
-        let mut shell = opened();
-        shell.update(Action::OpenUnits);
-        assert_eq!(shell.view.id(), ViewId::Units);
-
+    /// Presses `g` then `letter` on `shell`, as the person types the chord.
+    fn leader(shell: &mut Shell, letter: char) -> Option<Action> {
         let armed = shell.map_event(Event::Key(KeyEvent::new(
             KeyCode::Char('g'),
             KeyModifiers::NONE,
         )));
         assert_eq!(armed, None, "a lone `g` arms the leader without an action");
         assert!(shell.pending_leader);
+        shell.map_event(Event::Key(KeyEvent::new(
+            KeyCode::Char(letter),
+            KeyModifiers::NONE,
+        )))
+    }
 
-        let action = shell
-            .map_event(Event::Key(KeyEvent::new(
-                KeyCode::Char('g'),
+    #[test]
+    fn g_then_g_moves_to_the_first_row() {
+        let mut shell = opened();
+        shell.update(Action::OpenSettings);
+        for _ in 0..3 {
+            shell.handle_event(Event::Key(KeyEvent::new(
+                KeyCode::Char('j'),
                 KeyModifiers::NONE,
-            )))
-            .expect("the second `g` completing the `g g` chord always maps to an action");
-        shell.update(action);
+            )));
+        }
+        assert_ne!(shell.settings_page.get(), SettingsPage::ALL[0]);
 
-        assert_eq!(shell.view.id(), ViewId::Tags);
+        leader(&mut shell, 'g');
+
+        assert_eq!(shell.view.id(), ViewId::Settings);
+        assert_eq!(shell.settings_page.get(), SettingsPage::ALL[0]);
         assert!(!shell.pending_leader);
     }
 
     #[test]
     fn g_then_letter_opens_the_matching_view() {
-        // Only nouns with a real `view::` implementation -- `budget`/`check`/`report`/`txn`
-        // (below) are still bare placeholder boxes and covered by their own test instead,
-        // since completing their chord now flashes "not yet built" rather than navigating
-        // (issue #96).
         let cases: &[(char, ViewId)] = &[
             ('a', ViewId::Accounts),
             ('c', ViewId::Categories),
             ('d', ViewId::Dashboard),
-            ('g', ViewId::Tags),
-            ('p', ViewId::Payees),
             ('s', ViewId::Settings),
-            ('u', ViewId::Units),
         ];
 
         for (letter, expected_view) in cases {
             let mut shell = opened();
-            let armed = shell.map_event(Event::Key(KeyEvent::new(
-                KeyCode::Char('g'),
-                KeyModifiers::NONE,
-            )));
-            assert_eq!(armed, None, "g {letter}: a lone `g` should arm the leader");
-
-            let action = shell
-                .map_event(Event::Key(KeyEvent::new(
-                    KeyCode::Char(*letter),
-                    KeyModifiers::NONE,
-                )))
+            let action = leader(&mut shell, *letter)
                 .unwrap_or_else(|| panic!("g {letter} should complete a known chord"));
             shell.update(action);
 
@@ -4547,45 +4538,46 @@ mod tests {
     }
 
     #[test]
-    fn g_then_letter_flashes_not_yet_built_for_placeholder_nouns() {
-        // `view::budgets`/`balance_checks`/`reports`/`transactions` are all still bare
-        // placeholder boxes -- landing on any of them via a `g`-jump should flash the same
-        // "not yet built" message the command popup already shows for these (issue #96),
-        // rather than silently opening the empty box.
-        let cases: &[(char, &str)] = &[
-            ('b', "budget"),
-            ('k', "check"),
-            ('r', "report"),
-            ('t', "txn"),
+    fn g_then_letter_opens_the_placeholder_or_the_dialog_for_a_screen_not_yet_built() {
+        let screens: &[(char, ViewId)] = &[
+            ('b', ViewId::Budgets),
+            ('k', ViewId::BalanceChecks),
+            ('t', ViewId::Transactions),
         ];
-
-        for (letter, noun) in cases {
+        for (letter, expected_view) in screens {
             let mut shell = opened();
-            let armed = shell.map_event(Event::Key(KeyEvent::new(
-                KeyCode::Char('g'),
-                KeyModifiers::NONE,
-            )));
-            assert_eq!(armed, None, "g {letter}: a lone `g` should arm the leader");
+            let action = leader(&mut shell, *letter)
+                .unwrap_or_else(|| panic!("g {letter} should complete a known chord"));
+            shell.update(action);
 
-            let action = shell.map_event(Event::Key(KeyEvent::new(
-                KeyCode::Char(*letter),
-                KeyModifiers::NONE,
-            )));
+            assert_eq!(shell.view.id(), *expected_view, "g {letter}");
+            assert_eq!(shell.status_message, None, "g {letter}: no flash");
+            assert!(shell.not_yet_built.is_none(), "g {letter}");
+        }
 
+        for (letter, command) in [('w', "bills"), ('f', "documents")] {
+            let mut shell = opened();
+            let action = leader(&mut shell, letter);
+            assert_eq!(action, Some(Action::NoOp), "g {letter}");
             assert_eq!(
-                action, None,
-                "g {letter}: should not dispatch a navigation action"
+                shell
+                    .not_yet_built
+                    .as_ref()
+                    .map(|dialog| dialog.view_model().title),
+                Some(command.to_string()),
+                "g {letter}"
             );
-            assert_eq!(
-                shell.status_message,
-                Some(crate::msg::tui_footer_not_yet_built(&format!(":{noun}"))),
-                "g {letter}: should flash the not-yet-built message"
-            );
-            assert_eq!(
-                shell.view.id(),
-                ViewId::Dashboard,
-                "g {letter}: should stay on the Dashboard, not open the placeholder view"
-            );
+            assert_eq!(shell.view.id(), ViewId::Dashboard, "g {letter}");
+        }
+    }
+
+    #[test]
+    fn g_then_a_letter_the_global_keymap_does_not_bind_does_nothing() {
+        for letter in ['p', 'u', 'r'] {
+            let mut shell = opened();
+            assert_eq!(leader(&mut shell, letter), None, "g {letter}");
+            assert_eq!(shell.view.id(), ViewId::Dashboard, "g {letter}");
+            assert!(shell.not_yet_built.is_none(), "g {letter}");
             assert!(!shell.pending_leader, "g {letter}");
         }
     }
@@ -4593,14 +4585,7 @@ mod tests {
     #[test]
     fn a_status_line_message_clears_on_the_next_keypress() {
         let mut shell = opened();
-        shell.map_event(Event::Key(KeyEvent::new(
-            KeyCode::Char('g'),
-            KeyModifiers::NONE,
-        )));
-        shell.map_event(Event::Key(KeyEvent::new(
-            KeyCode::Char('b'),
-            KeyModifiers::NONE,
-        )));
+        shell.update(Action::NoLedgerOpen);
         assert!(shell.status_message.is_some());
 
         shell.map_event(Event::Key(KeyEvent::new(
@@ -5206,16 +5191,15 @@ mod tests {
     }
 
     #[test]
-    fn settings_accounts_keys_flash_not_yet_built() {
+    fn settings_accounts_keys_open_the_not_yet_built_dialog() {
         crate::locale::init_for_tests();
         let mut shell = opened();
         shell.update(Action::OpenSettingsPage(SettingsPage::Accounts));
         press(&mut shell, &[KeyCode::Char('e')]);
         let text = drawn(&mut shell);
-        assert!(
-            text.contains(":account edit \u{2014} not yet built"),
-            "{text}"
-        );
+        assert!(text.contains("accounts edit"), "{text}");
+        assert!(shell.not_yet_built.is_some());
+        assert_eq!(shell.status_message, None);
         assert_eq!(shell.view.id(), ViewId::Settings);
     }
 
@@ -5647,22 +5631,33 @@ mod tests {
     }
 
     #[test]
-    fn sync_now_and_backup_now_flash_not_yet_built_on_their_page() {
+    fn sync_now_and_backup_now_open_the_not_yet_built_dialog() {
         crate::locale::init_for_tests();
-        for (command, page, noun) in [
-            ("sync-server sync", SettingsPage::SyncServer, ":sync"),
-            ("backups create", SettingsPage::Backup, ":backup"),
-            ("backups export", SettingsPage::Backup, ":export csv"),
-        ] {
+        for command in ["sync-server sync", "backups create", "backups export"] {
             let mut shell = opened();
             run_command(&mut shell, command);
-            assert_eq!(shell.settings_page.get(), page, "{command}");
             assert_eq!(
-                shell.status_message,
-                Some(crate::msg::tui_footer_not_yet_built(noun)),
+                shell
+                    .not_yet_built
+                    .as_ref()
+                    .map(|dialog| dialog.view_model().title),
+                Some(command.to_string()),
                 "{command}"
             );
+            assert_eq!(shell.status_message, None, "{command}");
         }
+
+        // The page's own key does the same.
+        let mut shell = opened();
+        shell.update(Action::OpenSettingsPage(SettingsPage::SyncServer));
+        press(&mut shell, &[KeyCode::Char('s')]);
+        assert_eq!(
+            shell
+                .not_yet_built
+                .as_ref()
+                .map(|dialog| dialog.view_model().title),
+            Some("sync-server sync".to_string())
+        );
 
         // From a page of an open Settings, too, without stacking a second Settings.
         let mut shell = opened();

@@ -3,7 +3,7 @@
 //! subcategory under the selected row. Drawn by the list-page pattern ([`super::list`]).
 //!
 //! A wireframe: the tree is the fixture's until #805's Categories chain moves the TUI onto
-//! `lib-categories`, so `n`, `s`, `e` and `d` show the Shell's "not yet built" flash. The counts
+//! `lib-categories`, so `n`, `s`, `e` and `d` open the Shell's "not yet built" Dialog. The counts
 //! and the depth are derived from the tree on each draw. Expanding and collapsing is real.
 //!
 //! At X-Large the page docks its detail pane (DESKTOP-143, [`super::pane`]): CATEGORY, a parent's
@@ -249,10 +249,10 @@ impl Page for CategoriesPage {
                 self.set_open(matches!(key.code, KeyCode::Right | KeyCode::Char('l')));
                 Action::NoOp
             }
-            Command::New => Action::FlashNotYetBuilt("category new"),
-            Command::NewSub => Action::FlashNotYetBuilt("category new subcategory"),
-            Command::Edit => Action::FlashNotYetBuilt("category edit"),
-            Command::Delete => Action::FlashNotYetBuilt("category delete"),
+            Command::New => Action::NotYetBuilt("categories new"),
+            Command::NewSub => Action::NotYetBuilt("categories new-child"),
+            Command::Edit => Action::NotYetBuilt("categories edit"),
+            Command::Delete => Action::NotYetBuilt("categories delete"),
             Command::OpenView => Action::OpenCategories,
         })
     }
@@ -435,17 +435,17 @@ mod tests {
     }
 
     #[test]
-    fn s_n_e_and_d_flash_not_yet_built_and_o_opens_the_categories_view() {
+    fn s_n_e_and_d_show_not_yet_built_and_o_opens_the_categories_view() {
         let mut page = CategoriesPage::new();
         for (code, command) in [
-            (KeyCode::Char('n'), "category new"),
-            (KeyCode::Char('s'), "category new subcategory"),
-            (KeyCode::Char('e'), "category edit"),
-            (KeyCode::Char('d'), "category delete"),
+            (KeyCode::Char('n'), "categories new"),
+            (KeyCode::Char('s'), "categories new-child"),
+            (KeyCode::Char('e'), "categories edit"),
+            (KeyCode::Char('d'), "categories delete"),
         ] {
             assert_eq!(
                 page.handle_key(key(code)),
-                Some(Action::FlashNotYetBuilt(command))
+                Some(Action::NotYetBuilt(command))
             );
         }
         assert_eq!(

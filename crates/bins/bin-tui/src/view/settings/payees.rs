@@ -3,7 +3,7 @@
 //! Category. Drawn by the list-page pattern ([`super::list`]).
 //!
 //! A wireframe: the rows are the fixture's until #805's Payees chain moves the TUI onto
-//! `lib-payees`, so `n`, `e` and `d` show the Shell's "not yet built" flash. The count is derived
+//! `lib-payees`, so `n`, `e` and `d` open the Shell's "not yet built" Dialog. The count is derived
 //! from the rows on each draw.
 //!
 //! At X-Large the page docks its detail pane (DESKTOP-145, [`super::pane`]) in place of the
@@ -125,9 +125,9 @@ impl Page for PayeesPage {
                 self.selected = lib_list_cursor::step(self.selected, FIXTURE.len(), step);
                 Action::NoOp
             }
-            Command::New => Action::FlashNotYetBuilt("payee new"),
-            Command::Edit => Action::FlashNotYetBuilt("payee edit"),
-            Command::Delete => Action::FlashNotYetBuilt("payee delete"),
+            Command::New => Action::NotYetBuilt("payees new"),
+            Command::Edit => Action::NotYetBuilt("payees edit"),
+            Command::Delete => Action::NotYetBuilt("payees delete"),
             Command::OpenView => Action::OpenPayees,
         })
     }
@@ -295,16 +295,16 @@ mod tests {
     }
 
     #[test]
-    fn keys_flash_not_yet_built_and_o_opens_the_payees_view() {
+    fn keys_show_not_yet_built_and_o_opens_the_payees_view() {
         let mut page = PayeesPage::new();
         for (code, command) in [
-            (KeyCode::Char('n'), "payee new"),
-            (KeyCode::Char('e'), "payee edit"),
-            (KeyCode::Char('d'), "payee delete"),
+            (KeyCode::Char('n'), "payees new"),
+            (KeyCode::Char('e'), "payees edit"),
+            (KeyCode::Char('d'), "payees delete"),
         ] {
             assert_eq!(
                 page.handle_key(key(code)),
-                Some(Action::FlashNotYetBuilt(command))
+                Some(Action::NotYetBuilt(command))
             );
         }
         assert_eq!(

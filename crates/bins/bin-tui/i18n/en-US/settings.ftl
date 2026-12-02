@@ -198,11 +198,8 @@ tui-settings-read-only-config = { $field } is in personal-ledger.conf, and there
 # `$source` is an environment variable's name or a file's path.
 tui-settings-set-shadowed = { $field } is set by { $source }, which outranks your personal-ledger.conf: change it there
 
-## `:set` refusals and the line echoing an open field as the command. `$set` is `:set` and
-## `$fields` the field names it takes: command syntax, so never translated.
+## A value a field refuses, and the line echoing an open field as the command.
 
-tui-settings-set-needs-field = { $set } needs a field: { $fields }
-tui-settings-set-unknown-field = { $field } isn't a Settings field: { $set } takes { $fields }
 tui-settings-set-bad-value = { $value } isn't a value { $field } takes
 tui-settings-set-echo = — the same edit as a command
 

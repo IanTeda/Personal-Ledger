@@ -8,7 +8,7 @@
 //! so a key the pane names is one the page takes. A Desktop button no key reaches is left out.
 //!
 //! Every pane but History's ends with ACTIVITY, the page's Success and Info outcomes, which then
-//! raise no Toast. No page here has one yet, since each of their keys flashes "not yet built", so
+//! raise no Toast. No page here has one yet, since each of their keys opens the "not yet built" Dialog, so
 //! ACTIVITY draws only its note until a page's Presenter gives it lines.
 
 use ratatui::{

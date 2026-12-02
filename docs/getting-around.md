@@ -21,28 +21,23 @@ Here are the jump letters for each app:
 | Go to | Terminal app | Desktop app |
 | --- | --- | --- |
 | Accounts | `g` `a` | `g` `a` shows where the Accounts screen will be; manage them in Settings › Accounts (`:settings accounts`) |
-| Budgets | `g` `b` | `g` `b` |
+| Balance checks | `g` `k` shows where the Balance checks screen will be | `g` `k` shows where the Balance checks screen will be |
+| Bills | `g` `w` says it isn't built yet | `g` `w` |
+| Budgets | `g` `b` shows where the Budgets screen will be | `g` `b` |
 | Categories | `g` `c` | `g` `c` shows where the Categories screen will be; manage them in Settings › Categories (`:settings categories`) |
 | Dashboard | `g` `d` | `g` `d` |
-| Payees | `g` `p` | Settings › Payees (`:settings payees`) |
-| Reports | `g` `r` | `g` `r` |
+| Documents | `g` `f` says it isn't built yet | `g` `f` |
+| Payees | `:payees` | Settings › Payees (`:settings payees`) |
+| Reports | `:reports` | `:reports` |
 | Settings | `g` `s` | `g` `s` |
-| Tags | `g` `g` | Settings › Tags (`:settings tags`) |
-| Transactions | `g` `t` | `g` `t` |
-| Units | `g` `u` | Settings › Units (`:settings units`) |
-| Balance checks | `g` `k` | not in the desktop app yet |
-| Bills | not in the terminal app yet | `g` `w` |
-| Documents | not in the terminal app yet | `g` `f` |
-| Notifications | not in the terminal app yet | no key until it is built |
-| Cash | not in the terminal app yet | no key until it is built |
-| Inventory | not in the terminal app yet | no key until it is built |
-| Loans | not in the terminal app yet | no key until it is built |
-| Credit cards | not in the terminal app yet | no key until it is built |
-| Investments | not in the terminal app yet | no key until it is built |
+| Tags | `:tags` | Settings › Tags (`:settings tags`) |
+| Transactions | `g` `t` shows where the Transactions screen will be | `g` `t` |
+| Units | Settings › Units (`:settings units`) | Settings › Units (`:settings units`) |
+| Notifications, Cash, Inventory, Loans, Credit cards, Investments | no key until it is built | no key until it is built |
 
 In the desktop app, Accounts, Categories, Payees and Tags are managed on pages inside Settings. Their own screens aren't built yet: `g` `a`, `g` `c`, `:accounts`, `:categories`, `:tags` and `:payees` show where each will be, a page saying it isn't built yet, and they aren't on the sidebar until they are. `:settings` followed by a page name (such as `:settings tags`) opens any Settings page directly, and so does the Command alias `:<domain> settings` (`:tags settings`, `:units settings`). The other screens marked "not yet built" show the same page when you choose them.
 
-The two apps don't share every screen yet, and Tags and Transactions use different letters in each one. We'd like them to match eventually.
+Both apps read the same jump letters, and `g` `g` moves to the first row in both. The two apps don't share every screen yet, so a letter for a screen one app hasn't built shows where it will be.
 
 ### 2. Do anything by name with `:`
 
@@ -54,7 +49,7 @@ Every Command is listed in [Commands](commands.md), with its key in each app.
 
 A Command that can't run right now is still listed, drawn muted: it is **Unavailable**. Move onto it and the status line says why: `unavailable — No Ledger open` for one that needs an Open Ledger, where `Enter` does nothing, or `unavailable — not yet built` for one that app hasn't built yet.
 
-Running a Command not yet built, by its key or by `Enter` on its row, shows you where it will be instead. One for a screen that isn't built yet shows that screen's "not yet built" page. One for an action on a screen that is built opens a small "not yet built" box over the screen you're on, titled with the Command; `Enter` or `Esc` closes it. Nothing is changed either way. The terminal app still says "not yet built" when you run such a Command, until its palette catches up.
+Running a Command not yet built, by its key or by `Enter` on its row, shows you where it will be instead. One for a screen that isn't built yet shows that screen's "not yet built" page. One for an action on a screen that is built opens a small "not yet built" box over the screen you're on, titled with the Command; `Enter` or `Esc` closes it. Nothing is changed either way.
 
 ### 3. Search a screen
 

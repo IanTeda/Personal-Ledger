@@ -47,7 +47,8 @@
 //! like the picker and which, like a field open in place, takes every key and shows `INSERT`.
 //! AI Connections and History are wireframes too, on [`list::Page`] ([`ai_connections`],
 //! [`history`]): AI Connections opens the same overlay frame for a model provider's `n` and `e`,
-//! and History's undo keys only flash "not yet built", as `u` and `ctrl r` bind nowhere else.
+//! and History's undo keys only open the "not yet built" Dialog, as `u` and `ctrl r` bind nowhere
+//! else.
 //!
 //! Every page but Units reads its keys from one table ([`keys`]), which both its `handle_key`
 //! and its hint bar are built from, so the two can't drift; Units keeps its Presenter's hints.

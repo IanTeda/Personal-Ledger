@@ -89,11 +89,6 @@ tui-form-noun-account = account
 tui-form-noun-tag = tag
 tui-form-noun-payee = payee
 
-## Flashes on the footer when a jump chord lands on a command with nothing behind it yet.
-## `$command` is the command as typed, including its leading colon.
-
-tui-footer-not-yet-built = { $command } — not yet built
-
 ## Toasts. The line above the stack counting Toasts held back out of view.
 
 tui-toast-more = +{ $count } more

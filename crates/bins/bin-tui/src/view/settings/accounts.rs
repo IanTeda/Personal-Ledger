@@ -3,9 +3,9 @@
 //! worth in the heading's note. Drawn by the list-page pattern ([`super::list`]).
 //!
 //! A wireframe: the rows are [`fixture`]'s until #805's Accounts chain moves the TUI onto
-//! `lib-accounts`, so `n`, `e`, `d` and `enter` show the Shell's "not yet built" flash. `o` opens
-//! the Accounts View, which `Shell` pushes Settings under, so `esc` there comes back to this
-//! page and row. The counts and net worth are derived from the rows on each draw.
+//! `lib-accounts`, so `n`, `e` and `d` open the Shell's "not yet built" Dialog and `enter` the
+//! Transactions placeholder. `o` opens the Accounts View, which `Shell` pushes Settings under, so
+//! `esc` there comes back to this page and row. The counts and net worth are derived from the rows on each draw.
 //!
 //! At X-Large the page docks its detail pane (TUI-056, DESKTOP-142, [`super::pane`]): ACCOUNT,
 //! RECENT TRANSACTIONS and ACTIVITY for the selected Account, drawn from the same fixture.
@@ -119,10 +119,10 @@ impl AccountsPage {
                 self.selected = lib_list_cursor::step(self.selected, self.accounts.len(), step);
                 Action::NoOp
             }
-            Command::Ledger => Action::FlashNotYetBuilt("account ledger"),
-            Command::New => Action::FlashNotYetBuilt("account new"),
-            Command::Edit => Action::FlashNotYetBuilt("account edit"),
-            Command::Delete => Action::FlashNotYetBuilt("account delete"),
+            Command::Ledger => Action::OpenTransactions,
+            Command::New => Action::NotYetBuilt("accounts new"),
+            Command::Edit => Action::NotYetBuilt("accounts edit"),
+            Command::Delete => Action::NotYetBuilt("accounts delete"),
             Command::OpenView => Action::OpenAccounts,
         })
     }
@@ -363,19 +363,22 @@ mod tests {
     }
 
     #[test]
-    fn its_keys_flash_not_yet_built_and_o_opens_the_accounts_view() {
+    fn its_keys_show_not_yet_built_enter_the_transactions_and_o_the_accounts_view() {
         let mut view = accounts_page();
         for (code, command) in [
-            (KeyCode::Char('n'), "account new"),
-            (KeyCode::Char('e'), "account edit"),
-            (KeyCode::Char('d'), "account delete"),
-            (KeyCode::Enter, "account ledger"),
+            (KeyCode::Char('n'), "accounts new"),
+            (KeyCode::Char('e'), "accounts edit"),
+            (KeyCode::Char('d'), "accounts delete"),
         ] {
             assert_eq!(
                 view.handle_key(key(code)),
-                Some(Action::FlashNotYetBuilt(command))
+                Some(Action::NotYetBuilt(command))
             );
         }
+        assert_eq!(
+            view.handle_key(key(KeyCode::Enter)),
+            Some(Action::OpenTransactions)
+        );
         assert_eq!(
             view.handle_key(key(KeyCode::Char('o'))),
             Some(Action::OpenAccounts)

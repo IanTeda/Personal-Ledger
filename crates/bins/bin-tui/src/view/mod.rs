@@ -35,8 +35,8 @@ use crate::tag::TagStore;
 /// action registry the command window will dispatch through (ADR-0013) is later work; this
 /// only needs enough to drive the event loop and let a `View` react to a tick.
 ///
-/// The `CommandPopup*` variants drive `Shell`'s own command window (`crate::popup::command`)
-/// rather than the active `View` — they exist here because `Shell`'s event loop only redraws
+/// The `CommandPopup*` variants drive `Shell`'s command palette (`crate::palette`) rather than
+/// the active `View` — they exist here because `Shell`'s event loop only redraws
 /// in response to an `Action`, and every `View::update` implementation ignores variants it
 /// doesn't care about, so adding shell-chrome messages alongside `Quit`/`Tick` costs a `View`
 /// nothing. The `CategoryMovePopup*`/`MoveCategory`/`CreateCategoryChild` variants are the
@@ -73,17 +73,17 @@ pub enum Action {
     Quit,
     /// `:` — opens the command palette.
     OpenCommandPopup,
-    /// A key on a page whose action isn't built yet (Settings › Accounts' `n`, `e`, `d` and
-    /// `enter`): shows `":{command} — not yet built"` on the status line, as a `g` jump to a
-    /// placeholder view does.
-    FlashNotYetBuilt(&'static str),
+    /// A key on a page whose action isn't built yet (Settings › Accounts' `n`, `e` and `d`):
+    /// opens `lib-shell`'s "not yet built" Dialog over the View, titled with the Command's
+    /// `docs/commands.md` name, as the palette does for one (ADR-0065's 2026-12-02 amendment).
+    NotYetBuilt(&'static str),
     /// `enter` on a Settings › About link: `Shell` opens the URL in the browser through its
     /// [`crate::link::Outside`].
     OpenLink(&'static str),
     /// `y` on a Settings › About link or a Settings › Logs line: `Shell` copies the text to the
     /// clipboard through its [`crate::link::Outside`].
     CopyText(String),
-    /// `g u`, or `Enter` on the command popup's `unit` command — opens the Units view
+    /// `o` on Settings › Units — opens the Units view
     /// (`docs/ux/tui-mockups/07-units/README.md`), drawn from the `lib-units` page Presenter.
     OpenUnits,
     /// `Enter` on the command popup's `unit new` command — opens the Units view if need be, then
@@ -130,11 +130,9 @@ pub enum Action {
     /// `?`, or `Enter` on the command popup's `help` command — opens the placeholder Help
     /// view.
     OpenHelp,
-    /// `g p`, or `Enter` on the command popup's `payee list` command — opens the placeholder
-    /// Payees view.
+    /// `:payees` — opens the placeholder Payees view.
     OpenPayees,
-    /// `g r`, or `Enter` on the command popup's `report list` command — opens the placeholder
-    /// Reports view.
+    /// `:reports` — opens the placeholder Reports view.
     OpenReports,
     /// `g s`, or `Enter` on the command popup's `settings` command — opens the Settings view on
     /// its index page, with the page last left selected (`docs/ux/tui-mockups/05-settings/
@@ -376,12 +374,9 @@ pub enum Action {
         id: RowID,
         active: bool,
     },
-    /// `g g`, or `Enter` on the command popup's `tag` entry — opens the Tags catalog screen
+    /// `:tags` — opens the Tags catalog screen
     /// (`view::tags::TagsView`, "Tags: screen — list, summary box, and lightweight delete").
-    /// Every other domain claimed its own initial as a `g <letter>` chord; Transactions
-    /// already has `t`, so Tags doubles the leader key itself instead, once the letter
-    /// shortage became a real discoverability gap (nothing on Dashboard or in the jump table
-    /// otherwise pointed at `:tag` at all).
+    /// It has no `g` jump: `g g` is the shared keymap's move to the first row.
     OpenTags,
     /// `n` on the Tags list — opens the new-tag popup (`crate::popup::tag::new`, "Tags: new
     /// popup").
@@ -440,7 +435,7 @@ pub enum Action {
     /// lightweight delete-confirm state the Tags list's own bare `d` key does
     /// (`TagsView::handle_key`'s `pending_delete`), against whatever the list currently has
     /// selected. Still needs `y` on the Tags view itself to actually delete — this command
-    /// never deletes on its own, per `popup::command::commands::tags`'s own module doc.
+    /// never deletes on its own.
     ArmTagDelete,
     /// `n` on the Payees list, or `:payee new <name>` — opens the new-payee popup
     /// (`crate::popup::payee::new`, "Payees: 8b new popup").
@@ -649,7 +644,7 @@ pub trait View {
 
     /// The currently-selected category, if this view is `CategoriesView` and has one — lets
     /// `Shell` dispatch the `:category` command grammar's `new`/`edit`/`move`/`archive` entries
-    /// (`popup::command::commands::categories`) against the tree's own selection, the same
+    /// against the tree's own selection, the same
     /// target its `n`/`e`/`m`/`a` keys already act on, since the command popup has no real
     /// typed-argument resolution to supply a `<cat>` from instead.
     fn category_selection(&self) -> Option<RowID> {
@@ -731,7 +726,7 @@ pub trait View {
 
     /// The currently-selected account, if this view is `AccountsView` and has one — lets
     /// `Shell` dispatch the `:account` command grammar's `edit`/`delete`/`off`/`on` entries
-    /// (`popup::command::commands::accounts`) against the list's own selection, the same
+    /// against the list's own selection, the same
     /// target its `e`/`d`/`a` keys already act on, since the command popup has no real
     /// typed-argument resolution to supply an `<acct>` from instead. Mirrors
     /// `category_selection`.
@@ -749,7 +744,7 @@ pub trait View {
 
     /// The currently-selected Tag, if this view is `TagsView` and has one — lets `Shell`
     /// dispatch the `:tag` command grammar's `edit`/`off`/`on`/`delete` entries
-    /// (`popup::command::commands::tags`) against the list's own selection, the same target
+    /// against the list's own selection, the same target
     /// its `e`/`d` keys already act on, since the command popup has no real typed-argument
     /// resolution to supply a `<tag>` from instead. Mirrors `account_selection`.
     fn tag_selection(&self) -> Option<RowID> {

@@ -24,9 +24,9 @@
 //! than `y` aborts the arm with no mutation; `y` calls `TagStore::delete` unconditionally (it's
 //! never refused, per the map's own decision that removing a Tag is harmless and reversible).
 //!
-//! **Reachable via `g g`** (`Shell`'s own leader chord, doubled — see [`Action::OpenTags`]'s
-//! own doc for why) or `:tag` in the command popup. No Dashboard menu row exists; Dashboard has
-//! no per-domain menu at all, only headline widgets.
+//! **Reachable via `:tags`** in the palette, a placeholder until the TUI's redesign (#805); it
+//! has no `g` jump. No Dashboard menu row exists; Dashboard has no per-domain menu at all, only
+//! headline widgets.
 //!
 //! **`n`/`e` open the new/edit-tag popups** (`crate::popup::tag::new`/`edit`, "Tags: new
 //! popup"/"Tags: edit popup") — `Shell` owns the popups themselves, mirroring `view::
@@ -34,8 +34,7 @@
 //! [`Action::OpenTagNewPopup`]/[`Action::OpenTagEditPopup`], and reacts to the eventual
 //! [`Action::CreateTag`]/[`Action::UpdateTag`] in [`TagsView::update`].
 //!
-//! **The `:tag` command grammar** (`popup::command::commands::tags`, "Tags: :tag command
-//! grammar") reaches these exact same code paths rather than a parallel one: `tag off`/`tag
+//! **The old `:tag` command grammar** ("Tags: :tag command grammar") reached these exact same code paths rather than a parallel one: `tag off`/`tag
 //! on` dispatch [`Action::SetTagActive`], handled here identically to [`Action::UpdateTag`]'s
 //! own `TagStore::set_active` call; `tag delete` dispatches [`Action::ArmTagDelete`], which
 //! just sets `pending_delete = true` — the exact same state bare `d` arms, still gated behind
@@ -139,7 +138,7 @@ pub struct TagsView {
     /// transactions` has no real filtered jump yet, so `enter` here can't do the design doc's
     /// own "opens the full transactions view filtered to this tag"; this states that plainly
     /// rather than silently doing nothing indistinguishable from an unhandled key, mirroring
-    /// `popup::command::CommandPopup`'s own `not_yet_built` field.
+    /// the old command popup's own `not_yet_built` field.
     transactions_not_yet_built: bool,
     /// Toasts raised since `Shell` last drained them (`View::take_toasts`).
     toasts: Vec<(ToastKind, String)>,

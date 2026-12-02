@@ -24,8 +24,7 @@
 //! `Action::CreateAccount`/`UpdateAccount`/`DeleteAccount` that eventually land back in
 //! [`AccountsView::update`], are `Shell`'s concern). `a` deactivates the selection directly
 //! (see its own `handle_key` arm) — routed through `Action::SetAccountActive` rather than
-//! mutated here in place, so the `:account off <acct>` command (`popup::command::commands::
-//! accounts`) reaches the exact same code path. Also not wired: `tab` (focus the ledger list)
+//! mutated here in place, so the old `:account off <acct>` command reached the exact same code path. Also not wired: `tab` (focus the ledger list)
 //! and `enter` (move focus into it too, per the handoff's "no separate ledger screen"
 //! decision) — the ledger here is a static display, not yet its own navigable focus, the same
 //! simplification `view::categories`'s own transactions list makes.

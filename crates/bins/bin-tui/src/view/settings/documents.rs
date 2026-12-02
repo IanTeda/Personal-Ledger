@@ -3,7 +3,7 @@
 //! `J`/`K` move the selected type. Drawn by the list-page pattern ([`super::list`]).
 //!
 //! A wireframe: the types are the fixture's until #805's Documents chain moves the TUI onto
-//! `lib-documents`, so `n`, `e` and `x` show the Shell's "not yet built" flash; reordering is real
+//! `lib-documents`, so `n`, `e` and `x` open the Shell's "not yet built" Dialog; reordering is real
 //! but lasts only while the page does. The counts are derived from the rows on each draw.
 //!
 //! At X-Large the page docks its detail pane (DESKTOP-146, [`super::pane`]): DOCUMENT TYPE and
@@ -165,9 +165,9 @@ impl Page for DocumentsPage {
                 self.shift(key.code == KeyCode::Char('K'));
                 Action::NoOp
             }
-            Command::New => Action::FlashNotYetBuilt("document type new"),
-            Command::Edit => Action::FlashNotYetBuilt("document type edit"),
-            Command::Remove => Action::FlashNotYetBuilt("document type remove"),
+            Command::New => Action::NotYetBuilt("document-types new"),
+            Command::Edit => Action::NotYetBuilt("document-types edit"),
+            Command::Remove => Action::NotYetBuilt("document-types remove"),
         })
     }
 
@@ -340,16 +340,16 @@ mod tests {
     }
 
     #[test]
-    fn n_e_and_x_flash_not_yet_built() {
+    fn n_e_and_x_show_not_yet_built() {
         let mut page = DocumentsPage::new();
         for (code, command) in [
-            (KeyCode::Char('n'), "document type new"),
-            (KeyCode::Char('e'), "document type edit"),
-            (KeyCode::Char('x'), "document type remove"),
+            (KeyCode::Char('n'), "document-types new"),
+            (KeyCode::Char('e'), "document-types edit"),
+            (KeyCode::Char('x'), "document-types remove"),
         ] {
             assert_eq!(
                 page.handle_key(key(code)),
-                Some(Action::FlashNotYetBuilt(command))
+                Some(Action::NotYetBuilt(command))
             );
         }
     }

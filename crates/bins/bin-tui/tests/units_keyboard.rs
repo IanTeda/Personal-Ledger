@@ -5,7 +5,7 @@
 mod common;
 
 use bin_tui::event::Event;
-use common::{press, screen, shell, shell_with_failures, type_text};
+use common::{press, run_command, screen, shell, shell_with_failures, type_text};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use lib_database::{Domain, WriteFailure};
 
@@ -13,7 +13,9 @@ use lib_database::{Domain, WriteFailure};
 fn g_u_draws_the_sample_units_and_price_sources() {
     let mut shell = shell();
 
-    press(&mut shell, "g u");
+    run_command(&mut shell, "settings units");
+
+    press(&mut shell, "o");
     let frame = screen(&mut shell);
 
     assert!(frame.contains("UNITS"), "{frame}");
@@ -29,7 +31,8 @@ fn g_u_draws_the_sample_units_and_price_sources() {
 #[test]
 fn j_moves_the_selection_and_the_summary_follows() {
     let mut shell = shell();
-    press(&mut shell, "g u");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
 
     press(&mut shell, "j");
     let frame = screen(&mut shell);
@@ -41,7 +44,9 @@ fn j_moves_the_selection_and_the_summary_follows() {
 #[test]
 fn a_unit_added_through_its_dialog_shows_in_the_table() {
     let mut shell = shell();
-    press(&mut shell, "g u n");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "n");
     let open = screen(&mut shell);
     assert!(open.contains("INSERT"), "{open}");
     assert!(open.contains("esc close unit form"), "{open}");
@@ -71,7 +76,9 @@ fn precision_line(frame: &str) -> Vec<String> {
 #[test]
 fn add_unit_starts_precision_on_its_type_and_takes_a_typed_one() {
     let mut shell = shell();
-    press(&mut shell, "g u n");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "n");
     assert!(precision_line(&screen(&mut shell)).contains(&"2".to_string()));
 
     // Tab to Type and step Currency to Crypto.
@@ -89,7 +96,9 @@ fn add_unit_starts_precision_on_its_type_and_takes_a_typed_one() {
 #[test]
 fn deleting_a_unit_in_use_opens_offering_deactivate_with_its_usage() {
     let mut shell = shell();
-    press(&mut shell, "g u d");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "d");
 
     let frame = screen(&mut shell);
 
@@ -111,7 +120,11 @@ fn deleting_a_unit_in_use_opens_offering_deactivate_with_its_usage() {
 fn capital_b_opens_set_base_unit() {
     let mut shell = shell();
 
-    press(&mut shell, "g u B");
+    run_command(&mut shell, "settings units");
+
+    press(&mut shell, "o");
+
+    press(&mut shell, "B");
     let frame = screen(&mut shell);
 
     assert!(
@@ -123,7 +136,9 @@ fn capital_b_opens_set_base_unit() {
 #[test]
 fn ctrl_u_moves_the_selection_up_half_a_page() {
     let mut shell = shell();
-    press(&mut shell, "g u G");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "G");
     assert!(!screen(&mut shell).contains("Bitcoin"));
 
     shell.handle_event(Event::Key(KeyEvent::new(
@@ -141,7 +156,9 @@ fn ctrl_u_moves_the_selection_up_half_a_page() {
 #[test]
 fn editing_a_unit_shows_what_uses_it() {
     let mut shell = shell();
-    press(&mut shell, "g u e");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "e");
 
     let frame = screen(&mut shell);
 
@@ -153,7 +170,9 @@ fn deleting_the_base_unit_moves_the_base_first() {
     let mut shell = shell();
     // Add xau, which nothing uses, and make it the base: the base select lists by code, so it is
     // the last option.
-    press(&mut shell, "g u n");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "n");
     type_text(&mut shell, "XAU");
     press(&mut shell, "Tab Tab");
     type_text(&mut shell, "Gold");
@@ -180,7 +199,9 @@ fn deleting_the_base_unit_moves_the_base_first() {
 #[test]
 fn esc_cancels_a_dialog_and_leaves_the_view_open() {
     let mut shell = shell();
-    press(&mut shell, "g u n");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "n");
     type_text(&mut shell, "zzz");
 
     press(&mut shell, "Esc");
@@ -193,7 +214,8 @@ fn esc_cancels_a_dialog_and_leaves_the_view_open() {
 #[test]
 fn a_failed_units_write_raises_an_error_toast() {
     let (mut shell, report) = shell_with_failures();
-    press(&mut shell, "g u");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
 
     report
         .send(WriteFailure {
@@ -214,7 +236,9 @@ fn a_failed_units_write_raises_an_error_toast() {
 fn p_sets_a_manual_entry_units_price_and_toasts_its_week() {
     let mut shell = shell();
     // vas, the third Unit, is on Manual entry.
-    press(&mut shell, "g u j j p");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j j p");
     let open = screen(&mut shell);
     assert!(open.contains("Set price — VAS"), "{open}");
 
@@ -233,7 +257,11 @@ fn p_sets_a_manual_entry_units_price_and_toasts_its_week() {
 fn p_on_a_unit_its_source_prices_opens_nothing() {
     let mut shell = shell();
 
-    press(&mut shell, "g u j p");
+    run_command(&mut shell, "settings units");
+
+    press(&mut shell, "o");
+
+    press(&mut shell, "j p");
     let frame = screen(&mut shell);
 
     assert!(!frame.contains("Set price"), "{frame}");
@@ -265,9 +293,13 @@ fn deleting_a_unit_an_account_in_the_opened_file_uses_is_refused() {
         storage.accounts.accounts_mut().upsert_account(account);
     });
     let mut shell = common::cold_shell(None);
-    common::run_command(&mut shell, &format!("open {}", path.display()));
+    run_command(&mut shell, &format!("open {}", path.display()));
 
-    press(&mut shell, "g u j j j d");
+    run_command(&mut shell, "settings units");
+
+    press(&mut shell, "o");
+
+    press(&mut shell, "j j j d");
     let frame = screen(&mut shell);
 
     assert!(
@@ -308,9 +340,13 @@ fn deleting_a_unit_a_budget_in_the_opened_file_uses_is_refused() {
         storage.budgets.upsert_budget(&budget);
     });
     let mut shell = common::cold_shell(None);
-    common::run_command(&mut shell, &format!("open {}", path.display()));
+    run_command(&mut shell, &format!("open {}", path.display()));
 
-    press(&mut shell, "g u j j j d");
+    run_command(&mut shell, "settings units");
+
+    press(&mut shell, "o");
+
+    press(&mut shell, "j j j d");
     let frame = screen(&mut shell);
 
     assert!(
@@ -349,9 +385,13 @@ fn a_unit_only_the_sample_uses_can_be_deleted_from_the_opened_file() {
         }
     });
     let mut shell = common::cold_shell(None);
-    common::run_command(&mut shell, &format!("open {}", path.display()));
+    run_command(&mut shell, &format!("open {}", path.display()));
 
-    press(&mut shell, "g u j d");
+    run_command(&mut shell, "settings units");
+
+    press(&mut shell, "o");
+
+    press(&mut shell, "j d");
     let dialog = screen(&mut shell);
     assert!(
         !dialog.contains(&lib_units::msg::units_deactivate_title("BTC")),
@@ -368,7 +408,9 @@ fn a_unit_only_the_sample_uses_can_be_deleted_from_the_opened_file() {
 fn f_on_a_frankfurter_unit_writes_this_weeks_price_and_shows_a_success_toast() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u j j");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j j");
     assert!(screen(&mut shell).contains("Frankfurter"));
 
     press(&mut shell, "f");
@@ -387,7 +429,9 @@ fn f_on_a_frankfurter_unit_writes_this_weeks_price_and_shows_a_success_toast() {
 fn f_on_a_coingecko_unit_asks_in_lower_case_and_writes_the_price() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u j");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j");
     let docked = common::screen_sized(&mut shell, 220, 60);
     assert!(docked.contains("Powered by CoinGecko"), "{docked}");
 
@@ -407,7 +451,9 @@ fn f_on_a_coingecko_unit_asks_in_lower_case_and_writes_the_price() {
 fn f_after_a_429_waits_out_its_retry_after_and_a_tick_sends_it_once_the_clock_passes() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u j f");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j f");
     // The TUI reads the real time, so the provider asks for the shortest wait it can.
     transport.answer_last_with(429, "", Some("1"));
     shell.handle_event(Event::Tick);
@@ -488,7 +534,9 @@ fn f_on_a_custom_sources_and_a_yahoo_unit_sends_their_headers_and_writes_their_p
         abc_on_a_broker_and_bhp_on_yahoo,
     );
     // ABC, AUD, BHP, …
-    press(&mut shell, "g u f");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "f");
     let (_, abc) = transport.requests().pop().expect("f on ABC sent a request");
     assert_eq!(abc.url, "https://broker.example/quote/ABC");
     assert_eq!(abc.headers, [("X-Client".into(), "ledger; v1".into())]);
@@ -522,10 +570,12 @@ fn f_on_a_custom_sources_and_a_yahoo_unit_sends_their_headers_and_writes_their_p
 fn closing_the_ledger_drops_in_flight_fetches_without_writing() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u j j f");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j j f");
     assert_eq!(transport.requests().len(), 1);
 
-    common::run_command(&mut shell, "close");
+    run_command(&mut shell, "close");
     transport.answer_last(200, r#"{"base":"EUR","quote":"AUD","rate":1.6512}"#);
     shell.handle_event(Event::Tick);
 
@@ -537,7 +587,9 @@ fn closing_the_ledger_drops_in_flight_fetches_without_writing() {
 fn f_answered_not_found_warns_and_flags_the_row_the_weekly_prices_and_last_fetch() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u j j f");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j j f");
     transport.answer_last(404, r#"{"message":"not found"}"#);
     shell.handle_event(Event::Tick);
 
@@ -559,7 +611,9 @@ fn f_answered_not_found_warns_and_flags_the_row_the_weekly_prices_and_last_fetch
 fn f_failing_its_round_warns_and_shows_the_reason_in_last_updated() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u j j f");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j j f");
     transport.answer(
         transport.requests()[0].0,
         lib_units::TransportOutcome::Failed(lib_units::TransportError::Offline),
@@ -587,7 +641,9 @@ fn an_out_of_date_price_flags_the_weekly_prices_heading() {
         Box::new(ports),
         std::rc::Rc::new(lib_database::InMemoryCommit::default()),
     );
-    press(&mut shell, "g u j");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j");
     let frame = large(&mut shell);
 
     assert!(frame.contains("WEEKLY PRICES  BTC · CoinGecko"), "{frame}");
@@ -602,7 +658,9 @@ fn large(shell: &mut bin_tui::shell::Shell) -> String {
 #[test]
 fn the_weekly_prices_region_draws_the_selected_units_price_history() {
     let mut shell = shell();
-    press(&mut shell, "g u j");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j");
     let frame = large(&mut shell);
 
     assert!(frame.contains("WEEKLY PRICES  BTC · CoinGecko"), "{frame}");
@@ -624,7 +682,9 @@ fn the_weekly_prices_region_draws_the_selected_units_price_history() {
 #[test]
 fn the_weekly_prices_region_keeps_the_last_unit_while_a_price_source_is_selected() {
     let mut shell = shell();
-    press(&mut shell, "g u j Tab");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j Tab");
     let frame = large(&mut shell);
 
     assert!(frame.contains("WEEKLY PRICES  BTC · CoinGecko"), "{frame}");
@@ -633,7 +693,8 @@ fn the_weekly_prices_region_keeps_the_last_unit_while_a_price_source_is_selected
 #[test]
 fn the_weekly_prices_region_says_why_the_base_and_an_unpriced_unit_have_no_prices() {
     let mut shell = shell();
-    press(&mut shell, "g u");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
     let base = large(&mut shell);
     assert!(
         base.contains("AUD is the base unit: everything is valued in it, so it has no price."),
@@ -652,7 +713,9 @@ fn the_weekly_prices_region_says_why_the_base_and_an_unpriced_unit_have_no_price
 #[test]
 fn a_manual_entry_units_week_shows_its_close_with_no_open_high_or_low() {
     let mut shell = shell();
-    press(&mut shell, "g u j j p");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j j p");
     type_text(&mut shell, "42");
     press(&mut shell, "Enter");
     let frame = large(&mut shell);
@@ -672,7 +735,9 @@ fn a_manual_entry_units_week_shows_its_close_with_no_open_high_or_low() {
 #[test]
 fn a_medium_terminal_shows_week_close_and_change_only() {
     let mut shell = shell();
-    press(&mut shell, "g u j");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j");
     let frame = common::screen_sized(&mut shell, 96, 48);
 
     assert!(
@@ -693,7 +758,9 @@ fn a_medium_terminal_shows_week_close_and_change_only() {
 fn f_on_a_price_source_row_fetches_its_units_and_toasts_the_start_then_the_outcome() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u Tab j f");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "Tab j f");
 
     assert_eq!(
         transport.urls(),
@@ -731,7 +798,9 @@ fn f_on_a_price_source_row_fetches_its_units_and_toasts_the_start_then_the_outco
 fn coingeckos_edit_dialog_takes_a_masked_demo_key_and_remove_key_clears_it() {
     let mut shell = shell();
     // The sources list by name, so CoinGecko is first.
-    press(&mut shell, "g u Tab");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "Tab");
     let pane = common::screen_sized(&mut shell, 220, 60);
     assert!(
         pane.contains("API key") && pane.contains("Not set"),
@@ -771,7 +840,9 @@ fn coingeckos_edit_dialog_takes_a_masked_demo_key_and_remove_key_clears_it() {
 fn t_on_a_price_source_row_tests_its_first_unit_and_answers_with_one_toast_writing_nothing() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u Tab j t");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "Tab j t");
     assert_eq!(
         transport.urls(),
         ["https://api.frankfurter.dev/v2/rate/EUR/AUD"]
@@ -801,7 +872,9 @@ fn t_on_a_price_source_row_tests_its_first_unit_and_answers_with_one_toast_writi
 fn a_built_ins_edit_dialog_tests_its_first_unit_inline() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u Tab e");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "Tab e");
     let open = screen(&mut shell);
     assert!(open.contains("[ Test price source ]"), "{open}");
     assert!(
@@ -844,7 +917,9 @@ fn a_built_ins_edit_dialog_tests_its_first_unit_inline() {
 fn test_with_symbol_on_an_unsaved_custom_source_shows_no_price_and_its_response_indented() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u Tab n");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "Tab n");
     type_text(&mut shell, "Broker");
     press(&mut shell, "Tab Tab");
     type_text(&mut shell, "https://broker.example");
@@ -875,7 +950,7 @@ fn test_with_symbol_on_an_unsaved_custom_source_shows_no_price_and_its_response_
 }
 
 /// Adds AED, quoted in aud, on Frankfurter, with an Account in it opened in June 2019, so every
-/// week since then wants a Weekly Price. Its code sorts first, so `g u` selects it.
+/// week since then wants a Weekly Price. Its code sorts first, so opening the Units View selects it.
 #[expect(
     clippy::expect_used,
     reason = "test helper: the sample has Accounts and the date is a literal"
@@ -925,7 +1000,8 @@ fn aed_history(transport: &lib_units::fake::FakeTransport) -> (lib_units::Reques
 fn a_unit_with_accounts_opened_in_2019_fills_its_empty_weeks_back_to_then_on_open() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell_with(transport.clone(), responses, aed_held_since_2019);
-    press(&mut shell, "g u");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
     let (id, url) = aed_history(&transport);
     assert!(url.contains("&from=2019-06-03&"), "{url}");
     let frame = common::screen_sized(&mut shell, 220, 60);
@@ -960,7 +1036,8 @@ fn a_unit_with_accounts_opened_in_2019_fills_its_empty_weeks_back_to_then_on_ope
 fn a_failed_backfill_says_so_in_place_and_raises_no_toast() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell_with(transport.clone(), responses, aed_held_since_2019);
-    press(&mut shell, "g u");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
     let (id, _) = aed_history(&transport);
 
     transport.answer(
@@ -982,7 +1059,9 @@ fn a_failed_backfill_says_so_in_place_and_raises_no_toast() {
 fn a_custom_sources_history_request_is_typed_and_tested_after_its_price() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u Tab n");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "Tab n");
     type_text(&mut shell, "Broker");
     press(&mut shell, "Tab Tab");
     type_text(&mut shell, "https://broker.example");
@@ -1030,7 +1109,7 @@ fn a_custom_sources_history_request_is_typed_and_tested_after_its_price() {
 
 /// Adds AAA on a Custom source whose history is a list of `[ms, close]` pairs, AAB on one keyed
 /// by date and AAC on one with no history request, each created three weeks ago. Their codes sort
-/// first, so `g u` selects AAA.
+/// first, so opening the Units View selects AAA.
 fn custom_units(fakes: &mut lib_database::FakeStores) {
     let mut source = |name: &str, history: Option<lib_units::HistoryEndpoint>| {
         lib_units::add_custom_source(
@@ -1094,7 +1173,8 @@ fn custom_units(fakes: &mut lib_database::FakeStores) {
 fn a_custom_source_backfills_from_either_shape_and_one_without_a_history_request_says_so() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell_with(transport.clone(), responses, custom_units);
-    press(&mut shell, "g u");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
     let history = |path: &str| {
         transport
             .requests()
@@ -1155,7 +1235,9 @@ fn a_custom_source_backfills_from_either_shape_and_one_without_a_history_request
 fn z_in_btcs_prices_view_steps_to_daily_prices_naming_the_grain_and_back_to_weekly() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u j Enter");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j Enter");
     assert!(large(&mut shell).contains("WEEKLY CLOSE"));
 
     press(&mut shell, "z");
@@ -1191,7 +1273,9 @@ fn z_in_btcs_prices_view_steps_to_daily_prices_naming_the_grain_and_back_to_week
 fn a_failed_daily_request_says_why_in_place_without_a_toast() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
-    press(&mut shell, "g u j Enter z");
+    run_command(&mut shell, "settings units");
+    press(&mut shell, "o");
+    press(&mut shell, "j Enter z");
     transport.answer_last(404, "{}");
     shell.handle_event(Event::Tick);
 
@@ -1208,7 +1292,7 @@ fn units_fetch_all_from_the_palette_fetches_every_source_and_lands_each_price() 
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut shell = common::fetching_shell(transport.clone(), responses);
 
-    common::run_command(&mut shell, "units fetch-all");
+    run_command(&mut shell, "units fetch-all");
 
     assert_eq!(
         transport.urls(),

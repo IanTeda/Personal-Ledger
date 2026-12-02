@@ -181,7 +181,7 @@ fn new_creates_the_ledger_on_the_locales_currency_with_none_of_the_sample_rows()
     let mut shell = cold_shell(None);
 
     run_command(&mut shell, &format!("new {}", path.display()));
-    press(&mut shell, "g u");
+    run_command(&mut shell, "settings units");
     let frame = screen(&mut shell);
 
     assert!(frame.contains("USD"), "en-US's Currency:\n{frame}");
@@ -321,7 +321,7 @@ fn a_unit_added_after_new_is_there_after_close_and_open() {
     run_command(&mut shell, "close");
 
     run_command(&mut shell, &format!("open {}", path.display()));
-    press(&mut shell, "g u");
+    run_command(&mut shell, "settings units");
     let frame = screen(&mut shell);
 
     assert!(frame.contains("XAU"), "{frame}");
@@ -337,7 +337,7 @@ fn reopening_the_open_ledger_file_keeps_its_last_write() {
     add_gold(&mut shell);
 
     run_command(&mut shell, &format!("open {}", path.display()));
-    press(&mut shell, "g u");
+    run_command(&mut shell, "settings units");
     let frame = screen(&mut shell);
 
     assert!(frame.contains("XAU"), "{frame}");
@@ -345,7 +345,8 @@ fn reopening_the_open_ledger_file_keeps_its_last_write() {
 
 /// Adds the Unit `xau` (Gold) in the Units View.
 fn add_gold(shell: &mut bin_tui::Shell) {
-    press(shell, "g u n");
+    run_command(shell, "settings units");
+    press(shell, "n");
     type_text(shell, "XAU");
     press(shell, "Tab Tab");
     type_text(shell, "Gold");
@@ -481,7 +482,7 @@ fn open_over_an_open_ledger_swaps_to_the_new_file_on_the_dashboard() {
 fn with_no_ledger_open_a_jump_is_refused_on_the_status_line() {
     let mut shell = cold_shell(None);
 
-    press(&mut shell, "g u");
+    press(&mut shell, "g a");
     let frame = screen(&mut shell);
 
     assert!(

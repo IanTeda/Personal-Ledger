@@ -6,7 +6,7 @@
 //! every key while open.
 //!
 //! A wireframe: there is no backup or Git Backup writer yet, so the facts are fixed values, `b`,
-//! `X`, `P` and the overlay's Save flash the Shell's "not yet built", and the overlay tests on a
+//! `X`, `P` and the overlay's Save open the Shell's "not yet built" Dialog, and the overlay tests on a
 //! sample.
 
 use chrono::{NaiveDate, NaiveTime};
@@ -108,7 +108,7 @@ impl BackupPage {
                 }
                 Outcome::Save => {
                     self.overlay = None;
-                    Action::FlashNotYetBuilt("git-backup save")
+                    Action::NotYetBuilt("git-backup save")
                 }
             });
         }
@@ -118,9 +118,9 @@ impl BackupPage {
     /// What a key, or `:backup now|export|git`, does: the one path both take.
     pub(super) fn run(&mut self, command: BackupCommand) -> Action {
         match command {
-            BackupCommand::Now => Action::FlashNotYetBuilt("backup"),
-            BackupCommand::Export => Action::FlashNotYetBuilt("export csv"),
-            BackupCommand::Push => Action::FlashNotYetBuilt("git-backup push"),
+            BackupCommand::Now => Action::NotYetBuilt("backups create"),
+            BackupCommand::Export => Action::NotYetBuilt("backups export"),
+            BackupCommand::Push => Action::NotYetBuilt("git-backup push"),
             BackupCommand::Git => {
                 self.overlay = Some(GitBackupPopup::new(REMOTE, BRANCH, SIZE));
                 Action::NoOp
@@ -293,16 +293,16 @@ mod tests {
     }
 
     #[test]
-    fn b_x_and_p_flash_not_yet_built() {
+    fn b_x_and_p_show_not_yet_built() {
         let mut view = backup_page();
         for (code, command) in [
-            (KeyCode::Char('b'), "backup"),
-            (KeyCode::Char('X'), "export csv"),
+            (KeyCode::Char('b'), "backups create"),
+            (KeyCode::Char('X'), "backups export"),
             (KeyCode::Char('P'), "git-backup push"),
         ] {
             assert_eq!(
                 view.handle_key(KeyEvent::new(code, KeyModifiers::SHIFT)),
-                Some(Action::FlashNotYetBuilt(command))
+                Some(Action::NotYetBuilt(command))
             );
         }
     }

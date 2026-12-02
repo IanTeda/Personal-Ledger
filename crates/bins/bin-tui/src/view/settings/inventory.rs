@@ -5,7 +5,7 @@
 //! ([`super::list`]).
 //!
 //! A wireframe: the tree is the fixture's until #805's Inventory chain moves the TUI onto
-//! `lib-inventory`, so `n`, `a`, `e` and `x` show the Shell's "not yet built" flash; expanding,
+//! `lib-inventory`, so `n`, `a`, `e` and `x` open the Shell's "not yet built" Dialog; expanding,
 //! collapsing and reordering are real but last only while the page does. The counts are derived
 //! from the tree on each draw.
 //!
@@ -207,10 +207,10 @@ impl Page for InventoryPage {
                 self.shift(key.code == KeyCode::Char('K'));
                 Action::NoOp
             }
-            Command::New => Action::FlashNotYetBuilt("location new"),
-            Command::NewArea => Action::FlashNotYetBuilt("location area new"),
-            Command::Edit => Action::FlashNotYetBuilt("location edit"),
-            Command::Remove => Action::FlashNotYetBuilt("location remove"),
+            Command::New => Action::NotYetBuilt("locations new"),
+            Command::NewArea => Action::NotYetBuilt("areas new"),
+            Command::Edit => Action::NotYetBuilt("locations edit"),
+            Command::Remove => Action::NotYetBuilt("locations remove"),
         })
     }
 
@@ -422,17 +422,17 @@ mod tests {
     }
 
     #[test]
-    fn n_a_e_and_x_flash_not_yet_built() {
+    fn n_a_e_and_x_show_not_yet_built() {
         let mut page = InventoryPage::new();
         for (code, command) in [
-            (KeyCode::Char('n'), "location new"),
-            (KeyCode::Char('a'), "location area new"),
-            (KeyCode::Char('e'), "location edit"),
-            (KeyCode::Char('x'), "location remove"),
+            (KeyCode::Char('n'), "locations new"),
+            (KeyCode::Char('a'), "areas new"),
+            (KeyCode::Char('e'), "locations edit"),
+            (KeyCode::Char('x'), "locations remove"),
         ] {
             assert_eq!(
                 page.handle_key(key(code)),
-                Some(Action::FlashNotYetBuilt(command))
+                Some(Action::NotYetBuilt(command))
             );
         }
     }

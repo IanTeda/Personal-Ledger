@@ -3,7 +3,7 @@
 //! page and which takes every key while open.
 //!
 //! A wireframe: the Client can't call the Sync Server yet, so the facts are fixed values, `s` and
-//! the overlay's Save flash the Shell's "not yet built", and the overlay tests on a sample.
+//! the overlay's Save open the Shell's "not yet built" Dialog, and the overlay tests on a sample.
 
 use chrono::NaiveDate;
 use crossterm::event::KeyEvent;
@@ -76,7 +76,7 @@ impl SyncServerPage {
                 }
                 Outcome::Save => {
                     self.overlay = None;
-                    Action::FlashNotYetBuilt("sync-server save")
+                    Action::NotYetBuilt("sync-server save")
                 }
             });
         }
@@ -86,7 +86,7 @@ impl SyncServerPage {
     /// What a key, or `:sync now|edit`, does: the one path both take.
     pub(super) fn run(&mut self, command: SyncCommand) -> Action {
         match command {
-            SyncCommand::Now => Action::FlashNotYetBuilt("sync"),
+            SyncCommand::Now => Action::NotYetBuilt("sync-server sync"),
             SyncCommand::Edit => {
                 self.overlay = Some(SyncServerPopup::new(SERVER_URL));
                 Action::NoOp
@@ -237,7 +237,7 @@ mod tests {
         view.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
         assert_eq!(
             view.handle_key(key(KeyCode::Enter)),
-            Some(Action::FlashNotYetBuilt("sync-server save"))
+            Some(Action::NotYetBuilt("sync-server save"))
         );
         assert!(!view.popup_open());
     }
@@ -258,11 +258,11 @@ mod tests {
     }
 
     #[test]
-    fn s_flashes_not_yet_built() {
+    fn s_shows_not_yet_built() {
         let mut view = sync_page();
         assert_eq!(
             view.handle_key(key(KeyCode::Char('s'))),
-            Some(Action::FlashNotYetBuilt("sync"))
+            Some(Action::NotYetBuilt("sync-server sync"))
         );
     }
 

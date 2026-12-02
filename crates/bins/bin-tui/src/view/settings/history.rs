@@ -9,7 +9,7 @@
 //! since History is the record.
 //!
 //! A wireframe: there is no undo stack yet, so the rows are [`CHANGES`], and `enter`, `u` and
-//! `ctrl r` flash the Shell's "not yet built". `u` and `ctrl r` are not bound app-wide: undo needs
+//! `ctrl r` open the Shell's "not yet built" Dialog. `u` and `ctrl r` are not bound app-wide: undo needs
 //! its own design first, so they do something here only to say so.
 
 use chrono::NaiveTime;
@@ -301,13 +301,13 @@ impl list::Page for HistoryPage {
                 self.selected = 0;
                 Action::NoOp
             }
-            Command::Undo => Action::FlashNotYetBuilt("history undo"),
-            Command::Redo => Action::FlashNotYetBuilt("history redo"),
+            Command::Undo => Action::NotYetBuilt("history undo"),
+            Command::Redo => Action::NotYetBuilt("history redo"),
             Command::Restore if self.selected < undone.len() => {
-                Action::FlashNotYetBuilt("history redo to here")
+                Action::NotYetBuilt("history redo to here")
             }
             Command::Restore if self.selected < undone.len() + applied.len() => {
-                Action::FlashNotYetBuilt("history restore to here")
+                Action::NotYetBuilt("history restore to here")
             }
             Command::Restore => Action::NoOp,
         })
@@ -627,24 +627,24 @@ mod tests {
     }
 
     #[test]
-    fn enter_u_and_ctrl_r_flash_not_yet_built_on_this_page_only() {
+    fn enter_u_and_ctrl_r_show_not_yet_built_on_this_page_only() {
         let mut view = page();
         assert_eq!(
             view.handle_key(key(KeyCode::Enter)),
-            Some(Action::FlashNotYetBuilt("history redo to here"))
+            Some(Action::NotYetBuilt("history redo to here"))
         );
         view.handle_key(key(KeyCode::Char('G')));
         assert_eq!(
             view.handle_key(key(KeyCode::Enter)),
-            Some(Action::FlashNotYetBuilt("history restore to here"))
+            Some(Action::NotYetBuilt("history restore to here"))
         );
         assert_eq!(
             view.handle_key(key(KeyCode::Char('u'))),
-            Some(Action::FlashNotYetBuilt("history undo"))
+            Some(Action::NotYetBuilt("history undo"))
         );
         assert_eq!(
             view.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL)),
-            Some(Action::FlashNotYetBuilt("history redo"))
+            Some(Action::NotYetBuilt("history redo"))
         );
 
         for other in [

@@ -6,8 +6,8 @@
 //! offered" (ADR-0034). `tab` moves between the blocks.
 //!
 //! A wireframe: there is no `lib-mcp` server and no provider client yet, so both lists are
-//! [`PROVIDERS`] and [`ASSISTANTS`], and every key but the movement flashes the Shell's "not yet
-//! built". `n` and `e` on a provider open the Add / Edit model provider overlay
+//! [`PROVIDERS`] and [`ASSISTANTS`], and every key but the movement opens the Shell's "not yet
+//! built" Dialog. `n` and `e` on a provider open the Add / Edit model provider overlay
 //! (`popup::settings::provider`), which the Settings View draws over the page and which takes
 //! every key while open; its API key is masked.
 //!
@@ -235,7 +235,7 @@ impl AiConnectionsPage {
             }
             Outcome::Save => {
                 self.overlay = None;
-                Action::FlashNotYetBuilt("provider save")
+                Action::NotYetBuilt("provider save")
             }
         })
     }
@@ -278,15 +278,15 @@ impl list::Page for AiConnectionsPage {
                 self.overlay = Some(ProviderPopup::new(provider.name, provider.model, false));
                 Action::NoOp
             }
-            Command::New => Action::FlashNotYetBuilt("assistant add"),
-            Command::Edit => Action::FlashNotYetBuilt("assistant edit"),
-            Command::Test if providers => Action::FlashNotYetBuilt("provider test"),
-            Command::Test => Action::FlashNotYetBuilt("assistant test"),
-            Command::Default if providers => Action::FlashNotYetBuilt("provider default"),
+            Command::New => Action::NotYetBuilt("assistant add"),
+            Command::Edit => Action::NotYetBuilt("assistant edit"),
+            Command::Test if providers => Action::NotYetBuilt("provider test"),
+            Command::Test => Action::NotYetBuilt("assistant test"),
+            Command::Default if providers => Action::NotYetBuilt("provider default"),
             // An assistant has no default to make.
             Command::Default => Action::NoOp,
-            Command::Remove if providers => Action::FlashNotYetBuilt("provider remove"),
-            Command::Remove => Action::FlashNotYetBuilt("assistant revoke"),
+            Command::Remove if providers => Action::NotYetBuilt("provider remove"),
+            Command::Remove => Action::NotYetBuilt("assistant revoke"),
         })
     }
 
@@ -573,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn every_other_key_flashes_not_yet_built_by_block() {
+    fn every_other_key_shows_not_yet_built_by_block() {
         let mut page = AiConnectionsPage::new();
         let mut handle = |code| {
             let modifiers = if code == KeyCode::Char('D') {
@@ -585,15 +585,15 @@ mod tests {
         };
         assert_eq!(
             handle(KeyCode::Char('t')),
-            Some(Action::FlashNotYetBuilt("provider test"))
+            Some(Action::NotYetBuilt("provider test"))
         );
         assert_eq!(
             handle(KeyCode::Char('D')),
-            Some(Action::FlashNotYetBuilt("provider default"))
+            Some(Action::NotYetBuilt("provider default"))
         );
         assert_eq!(
             handle(KeyCode::Char('x')),
-            Some(Action::FlashNotYetBuilt("provider remove"))
+            Some(Action::NotYetBuilt("provider remove"))
         );
         handle(KeyCode::Tab);
         for (code, command) in [
@@ -602,7 +602,7 @@ mod tests {
             (KeyCode::Char('t'), "assistant test"),
             (KeyCode::Char('x'), "assistant revoke"),
         ] {
-            assert_eq!(handle(code), Some(Action::FlashNotYetBuilt(command)));
+            assert_eq!(handle(code), Some(Action::NotYetBuilt(command)));
         }
     }
 
@@ -630,12 +630,12 @@ mod tests {
         }
         assert!(!text.contains("sk-hunter2"), "the key shows:\n{text}");
 
-        // A locked Save keeps it open; a passing test unlocks it and Save flashes.
+        // A locked Save keeps it open; a passing test unlocks it and Save says it is not yet built.
         assert_eq!(view.handle_key(key(KeyCode::Enter)), Some(Action::NoOp));
         view.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
         assert_eq!(
             view.handle_key(key(KeyCode::Enter)),
-            Some(Action::FlashNotYetBuilt("provider save"))
+            Some(Action::NotYetBuilt("provider save"))
         );
         assert!(!view.popup_open());
 

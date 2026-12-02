@@ -92,8 +92,8 @@ pub(crate) fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavaila
 }
 
 /// Whether the TUI runs `effect`: the Ledger, Help and Toasts Commands, the jumps to the screens it
-/// draws, every Settings page, the Units Commands and the Sync server and Backups keys it had
-/// before (#898). Everything else waits for the TUI's redesign (#805).
+/// draws, every Settings page, the Units Commands and the Sync server and Git backup edit forms
+/// (#898). Everything else waits for the TUI's redesign (#805).
 fn built(effect: &Effect) -> bool {
     match effect {
         PaletteEffect::Shell(ShellCommand::Jump(noun)) => matches!(
@@ -113,16 +113,11 @@ fn built(effect: &Effect) -> bool {
             TuiCommand::Module {
                 page: lib_shell::ActiveView::Settings(Page::SyncServer),
                 command,
-            } => [settings_keymap::SYNC_NOW, settings_keymap::EDIT_SYNC_SERVER].contains(command),
+            } => *command == settings_keymap::EDIT_SYNC_SERVER,
             TuiCommand::Module {
                 page: lib_shell::ActiveView::Settings(Page::Backups),
                 command,
-            } => [
-                settings_keymap::BACKUP_NOW,
-                settings_keymap::EXPORT_LEDGER,
-                settings_keymap::EDIT_GIT,
-            ]
-            .contains(command),
+            } => *command == settings_keymap::EDIT_GIT,
             TuiCommand::Module { .. } => false,
         },
     }
@@ -776,8 +771,8 @@ mod tests {
             "settings",
             "settings history",
             "units set-base",
-            "sync-server sync",
-            "backups create",
+            "sync-server edit",
+            "backups edit-git",
         ] {
             let entry = named(name, true).expect("listed");
             assert_eq!(entry.unavailable, None, "{name}");
@@ -795,6 +790,8 @@ mod tests {
                 "balance-checks",
                 "colour-theme",
                 "backups remove-api-keys",
+                "sync-server sync",
+                "backups create",
                 "logs clear",
                 "accounts new",
                 "sidebar toggle",
