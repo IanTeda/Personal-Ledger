@@ -42,15 +42,14 @@ pub const PAYEES_PAGE_BINDINGS: &[Binding<PayeesPageEvent>] = &[
     ),
     Binding::hidden(PAGE_UP, "pageup", PayeesPageEvent::Move(Step::HalfPageUp)),
     Binding::hidden(SELECT, "enter", PayeesPageEvent::OpenTransactions),
-    Binding::listed_with_argument(
+    Binding::listed(
         NEW,
         "n",
         PayeesPageEvent::New,
-        |_, _| PayeesPageEvent::New,
         "payees new",
         msg::payees_command_new,
-        NAME,
-    ),
+    )
+    .with_arguments(NAME),
     Binding::listed_with_argument(
         EDIT,
         "e",
@@ -69,15 +68,14 @@ pub const PAYEES_PAGE_BINDINGS: &[Binding<PayeesPageEvent>] = &[
         msg::payees_command_delete,
         PAYEE,
     ),
-    Binding::listed_with_argument(
+    Binding::listed(
         REACTIVATE,
         "r",
         PayeesPageEvent::Reactivate,
-        |_, _| PayeesPageEvent::Reactivate,
         "payees reactivate",
         msg::payees_command_reactivate,
-        PAYEE,
-    ),
+    )
+    .with_arguments(PAYEE),
 ];
 
 /// `payees new`'s: the new Payee's name. The palette can't hand it to the Add Dialog yet, so a

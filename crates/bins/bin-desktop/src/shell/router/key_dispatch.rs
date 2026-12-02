@@ -34,10 +34,14 @@ impl Root {
     /// `"open"`, `"new"` or `"data"` echo, each read from its Presenter and paired with its own
     /// hint text under the key `back` is bound to now: "esc closes ...", or the folder picker's
     /// keys, naming the folder its Use picks (DESKTOP-187).
-    pub(super) fn command_echo(&self) -> Option<(String, String)> {
-        if let Some(palette) = self.presenter.palette() {
+    /// `palette` is this frame's palette view model, built once by the caller.
+    pub(super) fn command_echo(
+        &self,
+        palette: Option<&lib_shell::PaletteViewModel>,
+    ) -> Option<(String, String)> {
+        if let Some(palette) = palette {
             Some((
-                palette.input.text,
+                palette.input.text.clone(),
                 crate::msg::desktop_status_close_command_window(&palette.keys.close),
             ))
         } else if let Some(explorer) = self.presenter.explorer() {

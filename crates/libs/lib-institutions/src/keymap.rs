@@ -48,15 +48,14 @@ pub const INSTITUTIONS_PAGE_BINDINGS: &[Binding<InstitutionsPageEvent>] = &[
         "pageup",
         InstitutionsPageEvent::Move(Step::HalfPageUp),
     ),
-    Binding::listed_with_argument(
+    Binding::listed(
         NEW,
         "n",
         InstitutionsPageEvent::New,
-        |_, _| InstitutionsPageEvent::New,
         "institutions new",
         msg::institutions_command_new,
-        NAME,
-    ),
+    )
+    .with_arguments(NAME),
     Binding::listed_with_argument(
         EDIT,
         "e",

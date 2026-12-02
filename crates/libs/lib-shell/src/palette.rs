@@ -49,6 +49,7 @@ use std::rc::Rc;
 
 use lib_core::RowID;
 use lib_core::configuration::KeyBindingConfig;
+use lib_list_cursor::Step;
 use lib_locale::msg;
 use lib_viper::keymap::{
     Argument, ArgumentValue, BACK, Binding, KeyBound, Keymap, NEXT_FIELD, Palette, RecordKind,
@@ -223,6 +224,23 @@ pub struct PaletteEntry<E> {
     pub effect: E,
 }
 
+impl<E> PaletteEntry<E> {
+    /// The same entry with its effect as `f` makes it, for a Client that lists one effect type and
+    /// runs another.
+    pub fn map_effect<F>(self, f: impl FnOnce(E) -> F) -> PaletteEntry<F> {
+        PaletteEntry {
+            name: self.name,
+            description: self.description,
+            group: self.group,
+            key: self.key,
+            arguments: self.arguments,
+            aliases: self.aliases,
+            unavailable: self.unavailable,
+            effect: f(self.effect),
+        }
+    }
+}
+
 /// One row of the palette's list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteRow {
@@ -301,10 +319,15 @@ impl PaletteViewModel {
 
     /// Why the selected Command can't run now, `None` while it can or nothing is selected.
     pub fn selected_unavailable(&self) -> Option<Unavailable> {
-        self.rows.iter().find_map(|row| match row {
-            PaletteRow::Entry(entry) if entry.selected => entry.unavailable,
-            _ => None,
-        })
+        self.selected_entry()?.unavailable
+    }
+
+    /// The selected Command's row, `None` with nothing selected.
+    fn selected_entry(&self) -> Option<&PaletteEntryRow> {
+        match self.rows.get(self.selected_row?)? {
+            PaletteRow::Entry(entry) => Some(entry),
+            PaletteRow::Header(_) => None,
+        }
     }
 
     /// What the status line shows in place of the keys, `None` for the keys: an Unavailable
@@ -320,10 +343,7 @@ impl PaletteViewModel {
         if !selected_cut {
             return None;
         }
-        self.rows.iter().find_map(|row| match row {
-            PaletteRow::Entry(entry) if entry.selected => Some(entry.signature.clone()),
-            _ => None,
-        })
+        self.selected_entry().map(|entry| entry.signature.clone())
     }
 }
 
@@ -470,7 +490,11 @@ impl<E: Clone> PalettePresenter<E> {
 
     /// Shows at most `rows` rows (group headers counted) from now on, the rest scrolled out of view.
     pub fn set_capacity(&mut self, rows: usize) {
-        self.capacity = Some(rows.max(1));
+        let capacity = Some(rows.max(1));
+        if self.capacity == capacity {
+            return;
+        }
+        self.capacity = capacity;
         self.follow_selection();
     }
 
@@ -566,8 +590,8 @@ impl<E: Clone> PalettePresenter<E> {
                 PaletteOutcome::Closed
             }
             Some(DialogCommand::Select) => self.select(),
-            Some(DialogCommand::SelectNext) => self.move_selection(1),
-            Some(DialogCommand::SelectPrevious) => self.move_selection(-1),
+            Some(DialogCommand::SelectNext) => self.move_selection(Step::Next),
+            Some(DialogCommand::SelectPrevious) => self.move_selection(Step::Prev),
             Some(DialogCommand::NextField) => self.complete(),
             _ => PaletteOutcome::Ignored,
         }
@@ -680,14 +704,10 @@ impl<E: Clone> PalettePresenter<E> {
         let input = session.input.text();
         let matches = self.matches(input);
         let selected = session.selected.min(matches.len().saturating_sub(1));
-        let (rows, selected_row) = self.rows(&matches, selected, input);
-        let len = rows.len();
+        let (len, selected_row, headed) = row_layout(&matches, selected, input.is_empty());
         let mut top = session.top;
         if let Some(row) = selected_row {
-            let wanted = match row.checked_sub(1).and_then(|above| rows.get(above)) {
-                Some(PaletteRow::Header(_)) => row - 1,
-                _ => row,
-            };
+            let wanted = if headed { row - 1 } else { row };
             if wanted < top {
                 top = wanted;
             } else if row >= top + capacity {
@@ -744,7 +764,7 @@ impl<E: Clone> PalettePresenter<E> {
                     || entry.group.to_lowercase().contains(&needle)
             })
             .collect();
-        matches.sort_by_key(|entry| rank(entry, &needle));
+        matches.sort_by_cached_key(|entry| rank(entry, &needle));
         matches
     }
 
@@ -791,10 +811,14 @@ impl<E: Clone> PalettePresenter<E> {
         records
     }
 
-    /// The first of `kind`'s records, in name order, named `name` exactly, ignoring case.
+    /// The first of `kind`'s records, in name order, named `name` exactly, ignoring case. Every
+    /// record it could be shares one lowercased name, so name order among them is the port's
+    /// order and no sort is needed.
     fn record_named(&self, kind: RecordKind, name: &str) -> Option<(String, RowID)> {
         let name = name.to_lowercase();
-        self.records_in_name_order(kind)
+        self.records
+            .as_ref()?
+            .palette_records(kind)
             .into_iter()
             .find(|(record, _)| record.to_lowercase() == name)
     }
@@ -887,7 +911,7 @@ impl<E: Clone> PalettePresenter<E> {
     }
 
     /// Moves the selection `by` rows, clamped to the matches.
-    fn move_selection(&mut self, by: isize) -> PaletteOutcome<E> {
+    fn move_selection(&mut self, step: Step) -> PaletteOutcome<E> {
         let count = self
             .session
             .as_ref()
@@ -895,8 +919,7 @@ impl<E: Clone> PalettePresenter<E> {
         let Some(session) = self.session.as_mut() else {
             return PaletteOutcome::Ignored;
         };
-        let last = count.saturating_sub(1);
-        session.selected = session.selected.saturating_add_signed(by).min(last);
+        session.selected = lib_list_cursor::step(session.selected, count, step);
         self.follow_selection();
         PaletteOutcome::Changed
     }
@@ -956,13 +979,11 @@ impl<E: Clone> PalettePresenter<E> {
     /// Ledger with none open it does nothing, the palette left open; one not yet built is returned
     /// like any other, for the Shell to show where it will be (ADR-0065's 2026-12-02 amendment).
     fn select(&mut self) -> PaletteOutcome<E> {
-        if self
-            .selected()
-            .is_some_and(|entry| entry.unavailable == Some(Unavailable::NoOpenLedger))
-        {
+        let selected = self.selected();
+        if selected.is_some_and(|entry| entry.unavailable == Some(Unavailable::NoOpenLedger)) {
             return PaletteOutcome::Ignored;
         }
-        let chosen = match self.selected() {
+        let chosen = match selected {
             Some(entry) => {
                 // A name matching no record is refused where the status line already says so.
                 let Some(arguments) = self.argument_values(entry) else {
@@ -999,6 +1020,32 @@ fn names<E>(entry: &PaletteEntry<E>, head: &str) -> bool {
             .aliases
             .iter()
             .any(|alias| head.eq_ignore_ascii_case(alias))
+}
+
+/// The row count [`PalettePresenter::rows`] gives `matches`, the `selected` match's row and
+/// whether a group header sits right above it, without building the rows' text.
+fn row_layout<E>(
+    matches: &[&PaletteEntry<E>],
+    selected: usize,
+    at_rest: bool,
+) -> (usize, Option<usize>, bool) {
+    let mut len = 0;
+    let mut selected_row = None;
+    let mut headed = false;
+    let mut last_group: Option<&str> = None;
+    for (index, entry) in matches.iter().enumerate() {
+        let header = at_rest && last_group != Some(entry.group.as_str());
+        if header {
+            len += 1;
+            last_group = Some(entry.group.as_str());
+        }
+        if index == selected {
+            selected_row = Some(len);
+            headed = header;
+        }
+        len += 1;
+    }
+    (len, selected_row, headed)
 }
 
 /// Ranks `entry` against a lowercased, possibly empty `needle`: `0` for the needle being the whole
@@ -1039,8 +1086,8 @@ fn placeholder(argument: &Argument) -> String {
     }
 }
 
-/// `name` then each of `arguments`' placeholders, space-separated.
-fn signature(name: &str, arguments: &[Argument]) -> String {
+/// `name` then each of `arguments`' placeholders, space-separated: `accounts delete [account]`.
+pub fn signature(name: &str, arguments: &[Argument]) -> String {
     std::iter::once(name.to_string())
         .chain(arguments.iter().map(placeholder))
         .collect::<Vec<_>>()

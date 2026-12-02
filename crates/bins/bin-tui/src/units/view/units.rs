@@ -258,14 +258,10 @@ impl View for UnitsView {
         Some(Action::NoOp)
     }
 
-    /// The palette's `units new`, `units edit` and `units delete` act on the page as its `n`, `e`
-    /// and `d` do, `units fetch-all` as `UnitsPageEvent::FetchAll`, and the rest as their keys.
+    /// `units new` acts on the page as its `n` does, and every other Units Command as its key.
     fn update(&mut self, action: &Action) {
         let event = match action {
             Action::OpenNewUnitPopup => UnitsPageEvent::NewUnit,
-            Action::OpenEditUnitPopup => UnitsPageEvent::Edit(None),
-            Action::OpenDeleteUnitPopup => UnitsPageEvent::Delete(None),
-            Action::FetchAllUnits => UnitsPageEvent::FetchAll,
             Action::RunUnitsCommand(event) => event.clone(),
             _ => return,
         };

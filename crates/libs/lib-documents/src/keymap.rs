@@ -194,15 +194,14 @@ pub const DOCUMENT_TYPES_PAGE_BINDINGS: &[Binding<DocumentTypesPageEvent>] = &[
         "pageup",
         DocumentTypesPageEvent::Move(Step::HalfPageUp),
     ),
-    Binding::listed_with_argument(
+    Binding::listed(
         NEW,
         "n",
         DocumentTypesPageEvent::New,
-        |_, _| DocumentTypesPageEvent::New,
         "document-types new",
         msg::documents_types_command_new,
-        TYPE_NAME,
-    ),
+    )
+    .with_arguments(TYPE_NAME),
     Binding::listed_with_argument(
         EDIT,
         "e",

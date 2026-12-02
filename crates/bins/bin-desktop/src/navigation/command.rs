@@ -1,28 +1,6 @@
-//! The command registry driving `lib-shell`'s palette Presenter (`lib_shell::palette`)
-//! (`docs/ux/desktop-mockups/01-shell/README.md`'s "Command registry" section): "every rail
-//! item, every context-rail footer affordance, and every view action registers a command with:
-//! command string, description, kind ... optional binding, and a handler." Mirrors the shape of
-//! `bin-tui`'s own per-domain registry (`crates/bins/bin-tui/src/popup/command/commands/`,
-//! `docs/ux/tui-mockups/navigation.md`'s "Commands" section) -- plain, hand-authored data, one flat
-//! array rather than domain modules (the desktop registry is small enough not to need
-//! splitting the way the TUI's much larger one does), but each `Command` now carries a
-//! `group` field so the palette's own resting-state list can group by it the same way.
-//!
-//! **This reverses the "1d" spec's original "Results are ranked across kinds, not grouped"**
-//! (recorded when the palette was first built, issue #151) -- the user's own later call, for
-//! consistency with the TUI's own domain-headed resting-state list
-//! (`bin-tui/src/popup/command/mod.rs`'s `Row::Header`), take precedence over that earlier
-//! spec text.
-//!
-//! `Command::effect` (issue #144's own architecture review, "deepen the command's interface")
-//! replaces an earlier `handler: Option<fn(&mut NavState)>` plus a `CommandKind` taxonomy field
-//! that was almost entirely decorative (nothing rendered it, one test read it). That shape
-//! couldn't express "open a `Root`-owned dialog" -- `open`/`new` had `handler: None` and
-//! `Root::run_command` matched on `command.name` string literals to special-case them, a
-//! typo-prone escape hatch mirrored in the type system by nothing at all. `CommandEffect` is a
-//! closed enum instead: every command's effect is real, exhaustively matched, compiler-checked
-//! -- the same shape `bin-tui`'s own `Action` enum already uses (ADR-0013), just per-command
-//! rather than per-keypress.
+//! The Commands the Desktop lists in `lib-shell`'s palette Presenter (`lib_shell::palette`), and the
+//! effect each runs, [`CommandEffect`]: a closed enum, so every Command's effect is exhaustively
+//! matched rather than special-cased by name.
 //!
 //! **The keymap is the table** (#846, ADR-0037's 2026-10-30 amendment): the global keymap and each
 //! module's keymap mark every binding `Listed` or `Hidden` (`lib_viper::keymap::Palette`), and
@@ -240,16 +218,7 @@ pub mod reference {
         entries(&config, hosted_pages(&config), true)
             .into_iter()
             .map(|entry| ListedCommand {
-                signature: std::iter::once(entry.name.to_string())
-                    .chain(entry.arguments.iter().map(|argument| {
-                        if argument.optional {
-                            format!("[{}]", argument.placeholder)
-                        } else {
-                            format!("<{}>", argument.placeholder)
-                        }
-                    }))
-                    .collect::<Vec<_>>()
-                    .join(" "),
+                signature: lib_shell::signature(entry.name, entry.arguments),
                 key: entry.key.unwrap_or_default(),
                 needs_ledger: entry.effect.needs_ledger(),
             })
@@ -363,16 +332,7 @@ pub fn palette_entries(
 ) -> Vec<PaletteEntry<PaletteEffect<SettingsPage, CommandEffect>>> {
     entries(config, pages, ledger_open)
         .into_iter()
-        .map(|entry| PaletteEntry {
-            name: entry.name,
-            description: entry.description,
-            group: entry.group,
-            key: entry.key,
-            arguments: entry.arguments,
-            aliases: entry.aliases,
-            unavailable: entry.unavailable,
-            effect: entry.effect.palette_effect(),
-        })
+        .map(|entry| entry.map_effect(CommandEffect::palette_effect))
         .collect()
 }
 

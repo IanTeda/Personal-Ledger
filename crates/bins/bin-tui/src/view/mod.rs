@@ -61,9 +61,6 @@ pub enum Action {
     OpenToastHistory,
     /// `Esc` in the Toast history popup.
     CloseToastHistory,
-    /// `:data`, or `enter` on Settings › General's data folder — opens the Data folder picker
-    /// (TUI-064) over the View showing.
-    OpenFolderPicker,
     /// Any key while the Data folder picker is open; it takes them all.
     FolderPickerKey(KeyEvent),
     /// `j`/`↓` (`true`) or `k`/`↑` in the Toast history popup — scrolls one entry.
@@ -86,18 +83,8 @@ pub enum Action {
     /// `o` on Settings › Units — opens the Units view
     /// (`docs/ux/tui-mockups/07-units/README.md`), drawn from the `lib-units` page Presenter.
     OpenUnits,
-    /// `Enter` on the command popup's `unit new` command — opens the Units view if need be, then
-    /// its Add unit Dialog, as `n` there does.
+    /// Opens the Units view if need be, then its Add unit Dialog, as `n` there does.
     OpenNewUnitPopup,
-    /// `Enter` on the command popup's `unit edit` command — the Units view's Edit on its
-    /// selection, as `e` there does.
-    OpenEditUnitPopup,
-    /// `Enter` on the command popup's `unit delete` command — the Units view's Delete on its
-    /// selection, as `d` there does.
-    OpenDeleteUnitPopup,
-    /// `Enter` on the command popup's `units fetch-all` command: the Units view fetches every
-    /// fetching Unit, as `UnitsPageEvent::FetchAll` does.
-    FetchAllUnits,
     /// A Units Command run from the palette: opens the Units view if need be, then sends the page
     /// the event its key there sends.
     RunUnitsCommand(lib_units::presenter::UnitsPageEvent),
@@ -641,15 +628,6 @@ pub trait View {
         None
     }
 
-    /// The currently-selected category, if this view is `CategoriesView` and has one — lets
-    /// `Shell` dispatch the `:category` command grammar's `new`/`edit`/`move`/`archive` entries
-    /// against the tree's own selection, the same
-    /// target its `n`/`e`/`m`/`a` keys already act on, since the command popup has no real
-    /// typed-argument resolution to supply a `<cat>` from instead.
-    fn category_selection(&self) -> Option<RowID> {
-        None
-    }
-
     /// Hands `Shell` the Toasts this view raised since the last call, oldest first. A view
     /// owns its store, so it is the one that learns a delete went through or a write was
     /// refused; `Shell` owns the Toast stack and drains this after every [`Action`].
@@ -720,16 +698,6 @@ pub trait View {
     /// `Box<dyn View>` trait object. Mutation still goes through `View::update`
     /// (`Action::CreateAccount`), never through this.
     fn account_store(&self) -> Option<&dyn AccountStore> {
-        None
-    }
-
-    /// The currently-selected account, if this view is `AccountsView` and has one — lets
-    /// `Shell` dispatch the `:account` command grammar's `edit`/`delete`/`off`/`on` entries
-    /// against the list's own selection, the same
-    /// target its `e`/`d`/`a` keys already act on, since the command popup has no real
-    /// typed-argument resolution to supply an `<acct>` from instead. Mirrors
-    /// `category_selection`.
-    fn account_selection(&self) -> Option<RowID> {
         None
     }
 

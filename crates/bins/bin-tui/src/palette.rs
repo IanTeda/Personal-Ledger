@@ -96,10 +96,7 @@ pub(crate) fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavaila
 /// (#898). Everything else waits for the TUI's redesign (#805).
 fn built(effect: &Effect) -> bool {
     match effect {
-        PaletteEffect::Shell(ShellCommand::Jump(noun)) => matches!(
-            noun,
-            Noun::Dashboard | Noun::Settings | Noun::Accounts | Noun::Categories
-        ),
+        PaletteEffect::Shell(ShellCommand::Jump(noun)) => crate::shell::built_view(*noun).is_some(),
         // The TUI has no sidebar.
         PaletteEffect::Shell(ShellCommand::ToggleRail) => false,
         PaletteEffect::Shell(_) => true,

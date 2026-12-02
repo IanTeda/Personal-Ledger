@@ -125,6 +125,8 @@ pub struct Shell {
     /// `[keybindings]`.
     palette_keymap: Keymap<PaletteCommand>,
     dialog_keymap: Keymap<DialogCommand>,
+    /// The Shell's global keymap under `[keybindings]`, read for the `g` leader's chords.
+    global_keymap: Keymap<ShellCommand>,
     /// `lib-shell`'s "not yet built" Dialog, over the View, while a palette Command the TUI hasn't
     /// built and that belongs to no screen shows where it will be.
     not_yet_built: Option<NotYetBuiltPresenter>,
@@ -272,6 +274,7 @@ impl Shell {
             palette: crate::palette::Presenter::default(),
             palette_keymap: palette_keymap(&keybindings),
             dialog_keymap: lib_shell::dialog_keymap(&keybindings),
+            global_keymap: lib_shell::global_keymap(&keybindings),
             not_yet_built: None,
             category_popup: None,
             settings_popup: None,
@@ -852,7 +855,7 @@ impl Shell {
     /// chord does nothing.
     fn leader_chord(&mut self, key: KeyEvent) -> Option<Action> {
         let chord = format!("{LEADER} {}", crate::units::view::units::chord(key)?);
-        let keymap = lib_shell::global_keymap(&self.keybindings);
+        let keymap = &self.global_keymap;
         match keymap.event(&chord)? {
             ShellCommand::Move(lib_list_cursor::Step::First) => self
                 .view
@@ -893,7 +896,7 @@ impl Shell {
         } else if is_graceful_quit(key) {
             Action::GracefulQuit
         } else if crate::units::view::units::chord(key).as_deref() == Some(LEADER)
-            && lib_shell::global_keymap(&self.keybindings).is_prefix(LEADER)
+            && self.global_keymap.is_prefix(LEADER)
         {
             return Some(GlobalKey::ArmLeader);
         } else {
@@ -1493,7 +1496,6 @@ impl Shell {
                 self.toast_history = Some(ToastHistoryPopup::new());
             }
             Action::CloseToastHistory => self.toast_history = None,
-            Action::OpenFolderPicker => self.open_folder_picker(),
             Action::FolderPickerKey(key) => self.folder_picker_key(key),
             Action::ToastHistoryScroll(down) => {
                 let len = self.toasts.history().len();
@@ -1534,11 +1536,7 @@ impl Shell {
                     self.view = previous;
                 }
             }
-            Action::OpenNewUnitPopup
-            | Action::OpenEditUnitPopup
-            | Action::OpenDeleteUnitPopup
-            | Action::FetchAllUnits
-            | Action::RunUnitsCommand(_) => {
+            Action::OpenNewUnitPopup | Action::RunUnitsCommand(_) => {
                 if let Some(ledger) = &self.ledger {
                     self.open(UnitsView::new(&ledger.units));
                     self.view.update(&action);
@@ -2813,7 +2811,7 @@ fn colour_theme_id(id: &str) -> Option<&'static str> {
 }
 
 /// The View a jump to `noun` opens, for the screens the TUI draws.
-fn built_view(noun: Noun) -> Option<Action> {
+pub(crate) fn built_view(noun: Noun) -> Option<Action> {
     match noun {
         Noun::Dashboard => Some(Action::OpenDashboard),
         Noun::Settings => Some(Action::OpenSettings),
@@ -4686,8 +4684,8 @@ mod tests {
         crate::locale::init_for_tests();
         for open in [
             Action::OpenNewUnitPopup,
-            Action::OpenEditUnitPopup,
-            Action::OpenDeleteUnitPopup,
+            Action::RunUnitsCommand(lib_units::presenter::UnitsPageEvent::Edit(None)),
+            Action::RunUnitsCommand(lib_units::presenter::UnitsPageEvent::Delete(None)),
         ] {
             let mut shell = opened();
             shell.update(open.clone());
@@ -5829,7 +5827,9 @@ mod tests {
     #[test]
     fn renders_the_open_edit_unit_popup_without_panicking() {
         let mut shell = opened();
-        shell.update(Action::OpenEditUnitPopup);
+        shell.update(Action::RunUnitsCommand(
+            lib_units::presenter::UnitsPageEvent::Edit(None),
+        ));
 
         let backend = TestBackend::new(96, 30);
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");
@@ -5842,7 +5842,9 @@ mod tests {
     #[test]
     fn renders_the_open_delete_unit_popup_without_panicking() {
         let mut shell = opened();
-        shell.update(Action::OpenDeleteUnitPopup);
+        shell.update(Action::RunUnitsCommand(
+            lib_units::presenter::UnitsPageEvent::Delete(None),
+        ));
 
         let backend = TestBackend::new(96, 30);
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");

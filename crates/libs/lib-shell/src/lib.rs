@@ -57,7 +57,7 @@ pub use not_yet_built::{NotYetBuiltEvent, NotYetBuiltPresenter, NotYetBuiltViewM
 pub use palette::{
     CommandGroup, Destination, PaletteEffect, PaletteEntry, PaletteEntryRow, PaletteKeys,
     PaletteOutcome, PaletteRow, PaletteRun, PaletteViewModel, Thumb, Unavailable, build_entries,
-    fit_name_column,
+    fit_name_column, signature,
 };
 pub use presenter::{
     DialogInput, NavInput, ShellInput, ShellKey, ShellPresenter, ShellViewModel, ToastInput,

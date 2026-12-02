@@ -88,15 +88,14 @@ pub const BILLS_PAGE_BINDINGS: &[Binding<BillsPageEvent>] = &[
     ),
     Binding::hidden(PAGE_UP, "pageup", BillsPageEvent::Move(Step::HalfPageUp)),
     Binding::hidden(SELECT, "enter", BillsPageEvent::Open),
-    Binding::listed_with_argument(
+    Binding::listed(
         NEW,
         "n",
         BillsPageEvent::New,
-        |_, _| BillsPageEvent::New,
         "bills new",
         msg::bills_command_new,
-        NAME,
-    ),
+    )
+    .with_arguments(NAME),
     Binding::listed_with_argument(
         EDIT,
         "e",

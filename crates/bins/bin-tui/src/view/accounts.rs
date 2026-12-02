@@ -485,10 +485,6 @@ impl View for AccountsView {
     fn account_store(&self) -> Option<&dyn AccountStore> {
         Some(&self.store)
     }
-
-    fn account_selection(&self) -> Option<RowID> {
-        Some(self.selected)
-    }
 }
 
 impl AccountsView {

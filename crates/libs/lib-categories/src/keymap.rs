@@ -55,15 +55,14 @@ pub const CATEGORIES_PAGE_BINDINGS: &[Binding<CategoriesPageEvent>] = &[
         "pageup",
         CategoriesPageEvent::Move(Step::HalfPageUp),
     ),
-    Binding::listed_with_argument(
+    Binding::listed(
         NEW,
         "n",
         CategoriesPageEvent::New,
-        |_, _| CategoriesPageEvent::New,
         "categories new",
         msg::categories_command_new,
-        NAME,
-    ),
+    )
+    .with_arguments(NAME),
     Binding::listed_with_argument(
         EDIT,
         "e",
@@ -82,42 +81,38 @@ pub const CATEGORIES_PAGE_BINDINGS: &[Binding<CategoriesPageEvent>] = &[
         msg::categories_command_delete,
         CATEGORY,
     ),
-    Binding::listed_with_argument(
+    Binding::listed(
         NEW_CHILD,
         "N",
         CategoriesPageEvent::NewChild,
-        |_, _| CategoriesPageEvent::NewChild,
         "categories new-child",
         msg::categories_command_new_child,
-        NAME,
-    ),
-    Binding::listed_with_argument(
+    )
+    .with_arguments(NAME),
+    Binding::listed(
         MERGE,
         "m",
         CategoriesPageEvent::Merge,
-        |_, _| CategoriesPageEvent::Merge,
         "categories merge",
         msg::categories_command_merge,
-        MERGE_ARGUMENTS,
-    ),
-    Binding::listed_with_argument(
+    )
+    .with_arguments(MERGE_ARGUMENTS),
+    Binding::listed(
         DEACTIVATE,
         "a",
         CategoriesPageEvent::Deactivate,
-        |_, _| CategoriesPageEvent::Deactivate,
         "categories deactivate",
         msg::categories_command_deactivate,
-        CATEGORY,
-    ),
-    Binding::listed_with_argument(
+    )
+    .with_arguments(CATEGORY),
+    Binding::listed(
         REACTIVATE,
         "r",
         CategoriesPageEvent::Reactivate,
-        |_, _| CategoriesPageEvent::Reactivate,
         "categories reactivate",
         msg::categories_command_reactivate,
-        CATEGORY,
-    ),
+    )
+    .with_arguments(CATEGORY),
     Binding::hidden(EXPAND, "right", CategoriesPageEvent::Expand),
     Binding::hidden(COLLAPSE, "left", CategoriesPageEvent::Collapse),
 ];

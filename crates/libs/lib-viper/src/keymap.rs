@@ -135,6 +135,39 @@ impl<E> Binding<E> {
         }
         self
     }
+
+    /// This listed binding taking `arguments`, chained after [`Self::listed`], for a Command whose
+    /// typed values don't change the event it sends (`tags new`, whose name its Dialog asks for):
+    /// the palette and the key both send `event`. A Command built from its values takes
+    /// [`Self::listed_with_argument`].
+    ///
+    /// # Panics
+    ///
+    /// In const evaluation, on a [`Palette::Hidden`] binding, which the palette never lists.
+    #[must_use]
+    #[expect(
+        clippy::panic,
+        reason = "const evaluation fails the build for a hidden binding, which a keymap's author must fix"
+    )]
+    pub const fn with_arguments(mut self, arguments: &'static [Argument]) -> Self {
+        match self.palette {
+            Palette::Listed {
+                name,
+                description,
+                aliases,
+                ..
+            } => {
+                self.palette = Palette::Listed {
+                    name,
+                    description,
+                    arguments,
+                    aliases,
+                };
+            }
+            Palette::Hidden => panic!("a hidden binding takes no Arguments"),
+        }
+        self
+    }
 }
 
 /// Whether the command palette lists a binding's Command.

@@ -48,15 +48,14 @@ pub const TAGS_PAGE_BINDINGS: &[Binding<TagsPageEvent>] = &[
     ),
     Binding::hidden(PAGE_UP, "pageup", TagsPageEvent::Move(Step::HalfPageUp)),
     Binding::hidden(SELECT, "enter", TagsPageEvent::OpenTransactions),
-    Binding::listed_with_argument(
+    Binding::listed(
         NEW,
         "n",
         TagsPageEvent::New,
-        |_, _| TagsPageEvent::New,
         "tags new",
         msg::tags_command_new,
-        NAME,
-    ),
+    )
+    .with_arguments(NAME),
     Binding::listed_with_argument(
         EDIT,
         "e",
@@ -84,24 +83,22 @@ pub const TAGS_PAGE_BINDINGS: &[Binding<TagsPageEvent>] = &[
         msg::tags_command_merge,
         MERGE_ARGUMENTS,
     ),
-    Binding::listed_with_argument(
+    Binding::listed(
         DEACTIVATE,
         "a",
         TagsPageEvent::Deactivate,
-        |_, _| TagsPageEvent::Deactivate,
         "tags deactivate",
         msg::tags_command_deactivate,
-        TAG,
-    ),
-    Binding::listed_with_argument(
+    )
+    .with_arguments(TAG),
+    Binding::listed(
         REACTIVATE,
         "r",
         TagsPageEvent::Reactivate,
-        |_, _| TagsPageEvent::Reactivate,
         "tags reactivate",
         msg::tags_command_reactivate,
-        TAG,
-    ),
+    )
+    .with_arguments(TAG),
 ];
 
 /// `tags new`'s: the new Tag's name. The palette can't hand it to the Add Dialog yet, so a

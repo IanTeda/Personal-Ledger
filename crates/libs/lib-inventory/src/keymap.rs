@@ -65,15 +65,14 @@ pub const INVENTORY_PAGE_BINDINGS: &[Binding<InventoryPageEvent>] = &[
         "pageup",
         InventoryPageEvent::Move(Step::HalfPageUp),
     ),
-    Binding::listed_with_argument(
+    Binding::listed(
         NEW,
         "n",
         InventoryPageEvent::New,
-        |_, _| InventoryPageEvent::New,
         "locations new",
         msg::inventory_command_new,
-        NAME,
-    ),
+    )
+    .with_arguments(NAME),
     Binding::listed_with_argument(
         EDIT,
         "e",

@@ -53,15 +53,14 @@ pub const TRANSACTIONS_PAGE_BINDINGS: &[Binding<TransactionsPageEvent>] = &[
     moves(PAGE_DOWN, "pagedown", Step::HalfPageDown),
     moves(PAGE_UP, "pageup", Step::HalfPageUp),
     Binding::hidden(SELECT, "enter", TransactionsPageEvent::Open),
-    Binding::listed_with_argument(
+    Binding::listed(
         NEW,
         "n",
         TransactionsPageEvent::New,
-        |_, _| TransactionsPageEvent::New,
         "transactions new",
         msg::transactions_command_new,
-        NEW_ARGUMENTS,
-    ),
+    )
+    .with_arguments(NEW_ARGUMENTS),
     Binding::listed(
         EDIT,
         "e",

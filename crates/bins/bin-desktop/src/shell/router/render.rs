@@ -140,6 +140,7 @@ impl Render for Root {
         };
         // Hidden while the history is open, which lists them in full.
         let toast_history_open = self.toast_history_open();
+        let palette = self.presenter.palette();
         let toast_layer = if toast_history_open {
             None
         } else {
@@ -280,27 +281,30 @@ impl Render for Root {
                     ),
             )
             .child(
-                StatusLine::new(self.presenter.view_model(), self.command_echo())
-                    .ledger(
-                        self.ledger_open(),
-                        self.ledger_path().map(std::path::Path::to_path_buf),
-                    )
-                    .configuration(self.configuration_file.clone())
-                    .toast_echo(
-                        self.presenter
-                            .toasts()
-                            .echo()
-                            .filter(|_| !toast_history_open)
-                            .map(|toast| (toast.kind(), toast.text().to_string())),
-                    )
-                    .page(view_status.status)
-                    .mode_label(
-                        crate::navigation::active_view::mode_label(active_view)
-                            .filter(|_| self.nav().mode() == InputMode::Normal),
-                    )
-                    .on_hint(on_hint),
+                StatusLine::new(
+                    self.presenter.view_model(),
+                    self.command_echo(palette.as_ref()),
+                )
+                .ledger(
+                    self.ledger_open(),
+                    self.ledger_path().map(std::path::Path::to_path_buf),
+                )
+                .configuration(self.configuration_file.clone())
+                .toast_echo(
+                    self.presenter
+                        .toasts()
+                        .echo()
+                        .filter(|_| !toast_history_open)
+                        .map(|toast| (toast.kind(), toast.text().to_string())),
+                )
+                .page(view_status.status)
+                .mode_label(
+                    crate::navigation::active_view::mode_label(active_view)
+                        .filter(|_| self.nav().mode() == InputMode::Normal),
+                )
+                .on_hint(on_hint),
             )
-            .children(self.presenter.palette().map(|palette| {
+            .children(palette.map(|palette| {
                 crate::shell::view::palette::render(
                     &palette,
                     window.viewport_size().width,

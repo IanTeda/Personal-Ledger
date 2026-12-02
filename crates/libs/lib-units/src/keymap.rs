@@ -55,15 +55,14 @@ pub const UNITS_PAGE_BINDINGS: &[Binding<UnitsPageEvent>] = &[
         UnitsPageEvent::Move(Step::HalfPageDown),
     ),
     Binding::hidden(PAGE_UP, "pageup", UnitsPageEvent::Move(Step::HalfPageUp)),
-    Binding::listed_with_argument(
+    Binding::listed(
         NEW,
         "n",
         UnitsPageEvent::New,
-        |_, _| UnitsPageEvent::New,
         "units new",
         msg::units_command_new,
-        CODE,
-    ),
+    )
+    .with_arguments(CODE),
     Binding::listed_with_argument(
         EDIT,
         "e",

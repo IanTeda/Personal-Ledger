@@ -10,15 +10,14 @@ use crate::{BalanceChecksPageEvent, msg};
 /// The Balance checks page's commands. A Client that hasn't built the page lists each one not yet
 /// built, and running one shows the Balance checks placeholder.
 pub const BALANCE_CHECKS_PAGE_BINDINGS: &[Binding<BalanceChecksPageEvent>] = &[
-    Binding::listed_with_argument(
+    Binding::listed(
         NEW,
         "n",
         BalanceChecksPageEvent::New,
-        |_, _| BalanceChecksPageEvent::New,
         "balance-checks new",
         msg::balance_checks_command_new,
-        NEW_ARGUMENTS,
-    ),
+    )
+    .with_arguments(NEW_ARGUMENTS),
     Binding::listed(
         EDIT,
         "e",

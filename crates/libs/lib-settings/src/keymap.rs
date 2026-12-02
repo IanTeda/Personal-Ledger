@@ -282,28 +282,18 @@ const APPEARANCE: &[Argument] = &[Argument {
 /// [`DisplayEvent::ShowColour`], as if the Argument were left out.
 fn colour_theme_event(_name: &'static str, arguments: &[ArgumentValue]) -> DisplayEvent {
     let typed = ArgumentValue::first_text(arguments).trim().to_lowercase();
-    ColourTheme::built_in()
-        .iter()
-        .find(|theme| theme.id.replace('_', "-") == typed)
-        .map_or(DisplayEvent::ShowColour, |theme| {
-            DisplayEvent::ChooseColour(ColourChoice::Theme(theme.id))
-        })
+    ColourTheme::by_id(&typed.replace('-', "_")).map_or(DisplayEvent::ShowColour, |theme| {
+        DisplayEvent::ChooseColour(ColourChoice::Theme(theme.id))
+    })
 }
 
 /// The event `:colour-appearance` sends for the text typed after it: the choice it names, else
 /// [`DisplayEvent::ShowColour`].
 fn colour_appearance_event(_name: &'static str, arguments: &[ArgumentValue]) -> DisplayEvent {
-    let appearance = match ArgumentValue::first_text(arguments)
-        .trim()
-        .to_lowercase()
-        .as_str()
-    {
-        "light" => ColourAppearance::Light,
-        "dark" => ColourAppearance::Dark,
-        "system" => ColourAppearance::System,
-        _ => return DisplayEvent::ShowColour,
-    };
-    DisplayEvent::ChooseColour(ColourChoice::Appearance(appearance))
+    ColourAppearance::from_key(ArgumentValue::first_text(arguments))
+        .map_or(DisplayEvent::ShowColour, |appearance| {
+            DisplayEvent::ChooseColour(ColourChoice::Appearance(appearance))
+        })
 }
 
 /// The Colour Commands, each listed with no key. With no Argument, or one it doesn't know, each

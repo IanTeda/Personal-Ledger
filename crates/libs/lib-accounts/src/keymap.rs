@@ -79,24 +79,22 @@ pub const ACCOUNTS_PAGE_BINDINGS: &[Binding<AccountsPageEvent>] = &[
         msg::accounts_command_delete,
         ACCOUNT,
     ),
-    Binding::listed_with_argument(
+    Binding::listed(
         DEACTIVATE,
         "a",
         AccountsPageEvent::Deactivate,
-        |_, _| AccountsPageEvent::Deactivate,
         "accounts deactivate",
         msg::accounts_command_deactivate,
-        ACCOUNT,
-    ),
-    Binding::listed_with_argument(
+    )
+    .with_arguments(ACCOUNT),
+    Binding::listed(
         REACTIVATE,
         "r",
         AccountsPageEvent::Reactivate,
-        |_, _| AccountsPageEvent::Reactivate,
         "accounts reactivate",
         msg::accounts_command_reactivate,
-        ACCOUNT,
-    ),
+    )
+    .with_arguments(ACCOUNT),
     Binding::hidden(TOGGLE_INACTIVE, "z a", AccountsPageEvent::ToggleInactive),
     Binding::hidden(SEARCH, "/", AccountsPageEvent::Filter),
     Binding::hidden(BALANCE_CHECK, "c", AccountsPageEvent::RecordBalanceCheck),
