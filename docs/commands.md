@@ -76,7 +76,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:loans` | — | what you owe on loans | yes |
 | `:notifications` | — | durable notifications | yes |
 
-**Naming rule:** no change. A screen not yet built gets no `g` jump until it is built, so `g c`, `g k` and `g a` stay the TUI's Categories, Balance checks and Accounts.
+**Naming rule:** no change. A screen not yet built still has its `g` jump and shows a placeholder (ADR-0065's 2026-12-02 amendment, #1605), so `g a`, `g c` and `g k` open the Accounts, Categories and Balance checks placeholders.
 
 ## Settings
 
@@ -213,7 +213,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | — | `right` | expand the selected Category | yes |
 | — | `left` | collapse the selected Category | yes |
 
-**Naming rule:** the TUI's singular `category` becomes `categories`; `archive` becomes the glossary's `deactivate`, with `reactivate` beside it, the verbs Accounts and Units use. `:categories merge` is the one Command with two Arguments: the Category merged away, then the one kept.
+**Naming rule:** the TUI's singular `category` becomes `categories`; `archive` becomes the glossary's `deactivate`, with `reactivate` beside it, the verbs Accounts and Units use. `:categories merge` takes two Arguments, the Category merged away then the one kept, as `:tags merge` and Budgets' `budget-category` and `set-amount` take two.
 
 `:categories move <category> <parent>` and `:categories rename <category> <name>`, which the TUI lists today, are dropped: a Category's parent and name are set in its edit form. `:categories tree [root]` is dropped: it printed a subtree for scripts, which the palette has no use for.
 

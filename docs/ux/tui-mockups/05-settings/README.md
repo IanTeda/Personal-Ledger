@@ -171,7 +171,7 @@ Page keys (shown in the hint bar):
 | Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory | `n` add · `e` edit · `d` delete (typed confirm) · `o` open the full view where one exists. Plus Desktop's per-page keys: Tags `x` remove, `m` merge · Documents and Inventory areas `J`/`K` reorder · Categories and Inventory `→`/`←` expand / collapse · Inventory `a` new area · Accounts `enter` open the account's ledger · Units `t` test a price source |
 | AI Connections | `n` add (provider or assistant, by focused block) · `e` edit · `t` test · `D` make default · `x` remove / revoke |
 | Sync Server | `s` sync now · `e` edit (dialog) |
-| Backups | `b` back up now · `X` export ledger (CSV) · `e` edit Git backup (dialog) · `P` push now |
+| Backups | `B` back up now · `X` export ledger (CSV) · `e` edit Git backup (dialog) · `P` push now |
 | History | `enter` restore to here (or redo to here, on a greyed row) · `f` area filter |
 | General | `enter` edit; on Data folder, `enter change` opens the folder picker · `space` toggle Toasts · `t` test Toasts, with Toasts selected (`t test` joins the hints only then) |
 | Logs | `←→` level · `j/k` scroll · `g/G` newest / oldest · `C` clear · `y` copy line |

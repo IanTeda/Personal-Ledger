@@ -56,7 +56,7 @@ row 0        status line     "ledger · accounts / everyday spending"
                              right: `Synced HH:mm` only
 rows 1..n-2  two panes       left 41 cols fixed · right Min(0)
 row n-1      keybind hints   j/k · enter ledger · n new · e edit · d delete
-                             · a off · b check · tab focus  (one row, always)
+                             · a off · c check · tab focus  (one row, always)
 ```
 
 `Layout::horizontal([Constraint::Length(41), Constraint::Min(0)])`. Each pane is a stack of `Constraint::Length` blocks over a `Min(0)` list — no fixed heights on anything holding a list.
@@ -221,7 +221,7 @@ acct check  <acct> <amount> [date]    records a Balance Check, prints the varian
 ## Interactions & behaviour
 - **Modal**: `NORMAL` in the list, `INSERT` inside a form overlay. Overlays dim the view behind and grey the app command line, exactly like the shell's palette.
 - **Motion**: `j/k` row (skipping type headers) · `g/G` top/bottom · `tab` list↔ledger focus · `za` show inactive · `/` filters by name across all types.
-- **Operations**: `n` new · `e` edit · `d` delete · `a` deactivate (`off` in the hint bar) · `b` balance check · `enter` opens the account ledger (not designed yet — see below).
+- **Operations**: `n` new · `e` edit · `d` delete · `a` deactivate (`off` in the hint bar) · `c` balance check · `enter` opens the account ledger (not designed yet — see below).
 - Redraw is event-driven. A save emits `AccountSaved`, a delete `AccountDeleted`, and the list reloads via `AccountsLoaded` + `AccountBalancesLoaded` — the same balance query the dashboard's account snapshot uses, so compute it once.
 - Balances are the expensive part of this screen: `AccountBalancesLoaded` carries `Vec<(RowID, Money)>` for every account at once. Don't compute per row during render.
 - No mouse support required.
@@ -243,7 +243,7 @@ Never rely on colour alone: negatives carry a minus sign, transaction status is 
 
 ## Not yet designed
 - **The account ledger** behind `enter` — the full transaction list with filters, jump-to-date and status stepping (sketched early as `6e`).
-- **Balance check / reconcile** (`b`) — asserted vs computed, variance, and how a check is superseded (sketched early as `6i`).
+- **Balance check / reconcile** (`c`) — asserted vs computed, variance, and how a check is superseded (sketched early as `6i`).
 - **Transfers between accounts** — the `Transfer → Offset` row in `7a` is a placeholder payee; the two-sided transfer is not modelled yet.
 - **Institution** — deliberately not an entity in V1; accounts carry the bank's name in their own name.
 
