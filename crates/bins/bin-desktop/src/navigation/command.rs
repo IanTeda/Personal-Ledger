@@ -96,14 +96,18 @@ impl CommandEffect {
         }
     }
 
-    /// Whether the Desktop has no run for the effect: a jump to a screen it hasn't drawn, a
-    /// Settings page it hasn't built, and the Commands whose events the Presenters leave to do
+    /// Whether the Desktop has no run for the effect: a jump to a screen it hasn't drawn or any
+    /// Command on one (Balance checks'), a Settings page it hasn't built, and the Commands whose events the Presenters leave to do
     /// nothing (Sync server's edit, Backups' Git backup, Accounts' deactivate and reactivate, its
     /// inactive toggle, filter and Balance Check, Categories' merge, deactivate and reactivate, Tags'
     /// deactivate and reactivate, Payees' reactivate).
     fn not_yet_built(&self) -> bool {
         match self {
             Self::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
+            Self::Module {
+                page: ActiveView::Placeholder(_),
+                ..
+            } => true,
             Self::OpenSettingsPage(page) => !SettingsPage::ALL.contains(page),
             Self::Module {
                 page: ActiveView::Settings(SettingsPage::SyncServer),
@@ -287,7 +291,7 @@ pub fn entries(
     let mut listings = global_listings(config);
     listings.extend(settings_listings(config));
     listings.extend(COMMANDS.iter().map(Listing::from_command));
-    listings.extend(module_listings(pages));
+    listings.extend(module_listings(config, pages));
     build_entries(
         listings.iter().map(|listing| {
             (
@@ -416,6 +420,7 @@ fn noun_group(noun: Noun) -> CommandGroup {
         Noun::Categories => CommandGroup::Categories,
         Noun::Tags => CommandGroup::Tags,
         Noun::Payees => CommandGroup::Payees,
+        Noun::BalanceChecks => CommandGroup::BalanceChecks,
     }
 }
 
@@ -451,14 +456,31 @@ pub fn group(view: ActiveView) -> CommandGroup {
     }
 }
 
+/// The screens the Desktop hasn't built that have a page keymap, each with its keys: listed
+/// whether or not a page is hosted, since none is, every Command not yet built, so running one
+/// shows the screen's placeholder (#1605).
+fn placeholder_pages(config: &KeyBindingConfig) -> Vec<(ActiveView, Vec<PageBinding>)> {
+    vec![(
+        ActiveView::Placeholder(Noun::BalanceChecks),
+        PageBinding::all_of(&lib_balance_checks::keymap::balance_checks_page_keymap(
+            config,
+        )),
+    )]
+}
+
 /// The Commands each hosted page lists, by its keys as it holds them now (a rebind's chord
-/// included), each running on its page and grouped by [`group`]. A Command a page holds in more
+/// included), each running on its page and grouped by [`group`], and before them those of each
+/// screen not yet built ([`placeholder_pages`]), always listed. A Command a page holds in more
 /// than one keymap (a tab's and the page's) is listed once, by the first.
 fn module_listings(
+    config: &KeyBindingConfig,
     pages: impl IntoIterator<Item = (ActiveView, Vec<PageBinding>)>,
 ) -> Vec<Listing> {
     let mut listings: Vec<Listing> = Vec::new();
-    for (page, keys) in pages {
+    let hosted = pages
+        .into_iter()
+        .filter(|(page, _)| !matches!(page, ActiveView::Placeholder(_)));
+    for (page, keys) in placeholder_pages(config).into_iter().chain(hosted) {
         let mut listed: HashSet<&'static str> = HashSet::new();
         for binding in keys {
             let Palette::Listed { name, .. } = binding.palette else {
@@ -563,7 +585,7 @@ mod tests {
         let config = KeyBindingConfig::default();
         let listed: Vec<_> = global_listings(&config)
             .into_iter()
-            .chain(module_listings(hosted_pages(&config)))
+            .chain(module_listings(&config, hosted_pages(&config)))
             .collect();
         for command in COMMANDS {
             assert!(
@@ -762,7 +784,8 @@ mod tests {
             lib_inventory::keymap::EXPAND,
             lib_inventory::keymap::COLLAPSE,
         ];
-        for listing in module_listings(hosted_pages(&KeyBindingConfig::default())) {
+        let config = KeyBindingConfig::default();
+        for listing in module_listings(&config, hosted_pages(&config)) {
             let CommandEffect::Module { command, .. } = listing.effect else {
                 panic!(
                     "{} is a module's but runs no module Command",
@@ -783,7 +806,7 @@ mod tests {
         // A second keymap holding the same Command, as a tab's beside its page's.
         keys.extend(keys.clone());
 
-        let listed = module_listings([(ActiveView::Settings(Page::Units), keys)]);
+        let listed = module_listings(&config, [(ActiveView::Settings(Page::Units), keys)]);
 
         let set_base: Vec<_> = listed
             .iter()
@@ -814,10 +837,13 @@ mod tests {
             },
         };
 
-        let listed = module_listings([
-            (ActiveView::Settings(Page::Units), vec![shared("e")]),
-            (ActiveView::Bills, vec![shared("f")]),
-        ]);
+        let listed = module_listings(
+            &KeyBindingConfig::default(),
+            [
+                (ActiveView::Settings(Page::Units), vec![shared("e")]),
+                (ActiveView::Bills, vec![shared("f")]),
+            ],
+        );
 
         let rows: Vec<_> = listed
             .iter()
@@ -829,14 +855,15 @@ mod tests {
     }
 
     #[test]
-    fn no_page_hosted_lists_no_module_command() {
+    fn no_page_hosted_lists_no_built_pages_module_command() {
         let config = KeyBindingConfig::default();
         let listed = entries(&config, [], true);
         assert!(
-            listed
-                .iter()
-                .all(|entry| !matches!(entry.effect, CommandEffect::Module { .. })),
-            "a module Command is listed with no page hosting it"
+            listed.iter().all(|entry| !matches!(
+                entry.effect,
+                CommandEffect::Module { page, .. } if !matches!(page, ActiveView::Placeholder(_))
+            )),
+            "a built page's module Command is listed with no page hosting it"
         );
         assert!(listed.iter().any(|entry| entry.name == "settings general"));
     }
@@ -993,7 +1020,7 @@ mod tests {
         let mut listings = global_listings(&config);
         listings.extend(settings_listings(&config));
         listings.extend(COMMANDS.iter().map(Listing::from_command));
-        listings.extend(module_listings(hosted_pages(&config)));
+        listings.extend(module_listings(&config, hosted_pages(&config)));
         let group_of = |name: &str| {
             listings
                 .iter()
@@ -1098,6 +1125,68 @@ mod tests {
                 assert_eq!(entry.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
             }
         }
+    }
+
+    #[test]
+    fn a_placeholder_screens_commands_are_listed_not_yet_built_with_no_page_hosted() {
+        let config = KeyBindingConfig::default();
+        for ledger_open in [true, false] {
+            let entries = entries(&config, [], ledger_open);
+            for (name, command, key) in [
+                ("balance-checks new", lib_viper::keymap::NEW, "n"),
+                ("balance-checks edit", lib_viper::keymap::EDIT, "e"),
+                ("balance-checks delete", lib_viper::keymap::DELETE, "d"),
+            ] {
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.name == name)
+                    .unwrap_or_else(|| panic!("{name} is listed"));
+                assert_eq!(
+                    entry.effect,
+                    CommandEffect::Module {
+                        page: ActiveView::Placeholder(Noun::BalanceChecks),
+                        command,
+                    },
+                    "{name}"
+                );
+                assert_eq!(entry.group, CommandGroup::BalanceChecks.header(), "{name}");
+                assert_eq!(entry.key.as_deref(), Some(key), "{name}");
+                assert_eq!(entry.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
+                assert_eq!(
+                    entry.effect.palette_effect(),
+                    PaletteEffect::Client {
+                        destination: Some(Destination::Noun(Noun::BalanceChecks)),
+                        effect: entry.effect,
+                    },
+                    "{name} goes to the placeholder"
+                );
+            }
+            let jump = entries
+                .iter()
+                .find(|entry| entry.name == "balance-checks")
+                .expect("balance-checks is listed");
+            assert_eq!(
+                jump.effect,
+                CommandEffect::Shell(ShellCommand::Jump(Noun::BalanceChecks))
+            );
+            assert_eq!(jump.key.as_deref(), Some("g k"));
+            assert_eq!(jump.unavailable, Some(Unavailable::NotYetBuilt));
+        }
+    }
+
+    #[test]
+    fn a_placeholder_screens_commands_are_listed_once_even_if_handed_in_as_hosted() {
+        let config = KeyBindingConfig::default();
+        let page = ActiveView::Placeholder(Noun::BalanceChecks);
+        let keymap = lib_balance_checks::keymap::balance_checks_page_keymap(&config);
+        let entries = entries(&config, [(page, PageBinding::all_of(&keymap))], true);
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|entry| entry.name == "balance-checks new")
+                .count(),
+            1
+        );
     }
 
     #[test]

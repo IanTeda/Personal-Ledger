@@ -26,6 +26,7 @@ command-jump-accounts = your Accounts grouped by type, with their Balances
 command-jump-categories = your Categories as a tree, with their spending
 command-jump-tags = every Tag with its totals
 command-jump-payees = who you pay and who pays you, with their totals
+command-jump-balance-checks = your Balance Checks by Account, and whether each agrees
 
 ## The status line's example of `open`'s and `new`'s path Argument before one is typed.
 

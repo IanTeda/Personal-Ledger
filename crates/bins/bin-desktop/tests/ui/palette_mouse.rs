@@ -400,3 +400,17 @@ fn a_budgets_command_and_an_unbuilt_reports_one_from_a_palette_opened_by_click(
     assert_eq!(palette.selected, Some("budgets set-amount"));
     assert_eq!(palette.unavailable[0], None);
 }
+
+#[gpui::test]
+fn a_balance_checks_action_runs_from_a_palette_opened_by_click_to_its_placeholder(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    ui.click("hint-command");
+
+    ui.press("b a l a n c e - c h e c k s space n e w enter");
+
+    assert_eq!(ui.noun(), Noun::BalanceChecks);
+    assert!(ui.is_drawn("placeholder-view"));
+    assert_eq!(ui.read(|s| s.palette_snapshot()), None);
+}

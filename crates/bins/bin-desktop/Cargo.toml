@@ -31,6 +31,7 @@ test-support = ["gpui/test-support"]
 [dependencies]
 ## -- Internal Dependencies --
 lib_accounts = { path = "../../libs/lib-accounts" }
+lib_balance_checks = { path = "../../libs/lib-balance-checks" }
 lib_bills = { path = "../../libs/lib-bills" }
 lib_bill_payments = { path = "../../libs/lib-bill-payments" }
 lib_account_deletion = { path = "../../libs/lib-account-deletion" }

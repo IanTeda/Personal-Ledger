@@ -1006,6 +1006,98 @@ fn accounts_shows_the_accounts_placeholder_off_the_rail(app: &mut TestAppContext
 }
 
 #[gpui::test]
+fn balance_checks_shows_its_placeholder_off_the_rail(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+    type_text(&mut ui, "balance-checks");
+    let typed = palette(&mut ui).expect("open");
+    assert_eq!(typed.selected, Some("balance-checks"));
+    assert_eq!(
+        unavailable_of(&typed, "balance-checks"),
+        Some(Some(lib_shell::Unavailable::NotYetBuilt))
+    );
+
+    ui.press("enter");
+
+    assert_eq!(ui.noun(), Noun::BalanceChecks);
+    assert!(ui.is_drawn("placeholder-view"));
+    assert!(
+        !ui.is_drawn("primary-rail-BalanceChecks"),
+        "the rail is unchanged"
+    );
+}
+
+/// Asserts the Balance checks rows are listed as `docs/commands.md` gives them, each not yet built.
+fn assert_balance_checks_listed_not_yet_built(ui: &mut Harness<'_>) {
+    let at_rest = open_palette(ui);
+    for (name, signature, key) in [
+        ("balance-checks", "balance-checks", "g k"),
+        (
+            "balance-checks new",
+            "balance-checks new [account] [date] [balance]",
+            "n",
+        ),
+        ("balance-checks edit", "balance-checks edit", "e"),
+        ("balance-checks delete", "balance-checks delete", "d"),
+    ] {
+        assert!(at_rest.matches.contains(&name), "{name} is listed");
+        let row = at_rest
+            .matches
+            .iter()
+            .position(|matched| *matched == name)
+            .expect("the row just found");
+        assert_eq!(at_rest.signatures[row], signature, "{name}");
+        assert_eq!(at_rest.keys[row], key, "{name}");
+        assert_eq!(
+            at_rest.unavailable[row],
+            Some(lib_shell::Unavailable::NotYetBuilt),
+            "{name}"
+        );
+    }
+    ui.press("escape");
+}
+
+#[gpui::test]
+fn balance_checks_actions_are_listed_not_yet_built_with_no_page_hosted(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    assert_balance_checks_listed_not_yet_built(&mut ui);
+}
+
+#[gpui::test]
+fn balance_checks_actions_are_listed_not_yet_built_with_no_ledger_open(app: &mut TestAppContext) {
+    let mut ui = Harness::without_ledger(app);
+    assert_balance_checks_listed_not_yet_built(&mut ui);
+}
+
+#[gpui::test]
+fn enter_on_a_balance_checks_action_shows_the_balance_checks_placeholder(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    for name in [
+        "balance-checks new",
+        "balance-checks edit",
+        "balance-checks delete",
+    ] {
+        ui.press("g d");
+        open_palette(&mut ui);
+        type_text(&mut ui, name);
+        assert_eq!(palette(&mut ui).expect("open").selected, Some(name));
+        assert_eq!(
+            ui.palette_drawn().expect("open").status.as_deref(),
+            Some("unavailable \u{2014} not yet built"),
+            "{name} is drawn muted as not yet built"
+        );
+
+        ui.press("enter");
+
+        assert_eq!(palette(&mut ui), None, "{name}: the palette closes");
+        assert_eq!(ui.noun(), Noun::BalanceChecks, "{name}");
+        assert!(ui.is_drawn("placeholder-view"), "{name}");
+        assert_eq!(ui.dialog(), None, "{name}: no Dialog opens");
+        assert!(ui.toast_texts().is_empty(), "{name}: no Toast flashes");
+    }
+}
+
+#[gpui::test]
 fn every_row_in_view_draws_its_leading_colon(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     open_palette(&mut ui);

@@ -80,12 +80,14 @@ pub enum Noun {
     Tags,
     /// `:payees`: off the Desktop's rail until it is built.
     Payees,
+    /// `:balance-checks` and `g k`: off the Desktop's rail until it is built.
+    BalanceChecks,
 }
 
 impl Noun {
     /// Every noun on the primary rail, in its row order (top to bottom, skipping group
     /// headings and the divider, which aren't selectable rows). The screens not yet built that
-    /// stay off the rail (Accounts, Categories, Tags, Payees) are left out.
+    /// stay off the rail (Accounts, Categories, Tags, Payees, Balance checks) are left out.
     pub const ALL: [Noun; 13] = [
         Noun::Dashboard,
         Noun::Transactions,
@@ -163,8 +165,8 @@ impl Noun {
     }
 
     /// Whether this noun is a "not yet built" placeholder view (#420): its jump is live, but the
-    /// surface itself is a later map's work, Inventory and Reports among them. Accounts, Categories, Tags and Payees are also off
-    /// the rail until built.
+    /// surface itself is a later map's work, Inventory and Reports among them. Accounts, Categories, Tags, Payees and Balance
+    /// checks are also off the rail until built.
     pub fn is_placeholder(self) -> bool {
         matches!(
             self,
@@ -179,6 +181,7 @@ impl Noun {
                 | Noun::Categories
                 | Noun::Tags
                 | Noun::Payees
+                | Noun::BalanceChecks
         )
     }
 }
@@ -246,7 +249,8 @@ impl<P> ActiveView<P> {
             | Noun::Accounts
             | Noun::Categories
             | Noun::Tags
-            | Noun::Payees => Self::Placeholder(noun),
+            | Noun::Payees
+            | Noun::BalanceChecks => Self::Placeholder(noun),
         }
     }
 }
@@ -379,6 +383,17 @@ mod tests {
                 ActiveView::Placeholder(noun)
             );
         }
+    }
+
+    #[test]
+    fn balance_checks_is_a_placeholder_the_rail_leaves_out() {
+        assert!(Noun::BalanceChecks.is_placeholder());
+        assert!(Noun::BalanceChecks.needs_ledger());
+        assert!(!Noun::ALL.contains(&Noun::BalanceChecks));
+        assert_eq!(
+            ActiveView::derive(Noun::BalanceChecks, Page::General, false),
+            ActiveView::Placeholder(Noun::BalanceChecks)
+        );
     }
 
     #[test]

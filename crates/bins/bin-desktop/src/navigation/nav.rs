@@ -42,6 +42,7 @@ impl NounLabel for Noun {
             Noun::Categories => lib_locale::msg::nav_categories(),
             Noun::Tags => lib_locale::msg::nav_tags(),
             Noun::Payees => lib_locale::msg::nav_payees(),
+            Noun::BalanceChecks => lib_locale::msg::nav_balance_checks(),
         }
     }
 }

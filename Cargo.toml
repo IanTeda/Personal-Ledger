@@ -72,6 +72,7 @@ members = [
   "./crates/bins/bin-tui",
   "./crates/libs/lib-colour-theme",
   "./crates/libs/lib-accounts",
+  "./crates/libs/lib-balance-checks",
   "./crates/libs/lib-bills",
   "./crates/libs/lib-account-deletion",
   "./crates/libs/lib-unit-deletion",

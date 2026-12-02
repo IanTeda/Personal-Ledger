@@ -60,6 +60,7 @@ pub const JUMP_ACCOUNTS: &str = "jump_accounts";
 pub const JUMP_CATEGORIES: &str = "jump_categories";
 pub const JUMP_TAGS: &str = "jump_tags";
 pub const JUMP_PAYEES: &str = "jump_payees";
+pub const JUMP_BALANCE_CHECKS: &str = "jump_balance_checks";
 
 /// A global key's command, as the Shell's Presenter hands it to the root Router.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -349,6 +350,13 @@ pub const GLOBAL_BINDINGS: &[Binding<ShellCommand>] = &[
         "payees",
         msg::command_jump_payees,
     ),
+    Binding::listed(
+        JUMP_BALANCE_CHECKS,
+        "g k",
+        ShellCommand::Jump(Noun::BalanceChecks),
+        "balance-checks",
+        msg::command_jump_balance_checks,
+    ),
 ];
 
 /// The global keymap under `config`'s overrides.
@@ -468,6 +476,7 @@ mod tests {
             row("categories", "g c", &[]),
             row("tags", "", &[]),
             row("payees", "", &[]),
+            row("balance-checks", "g k", &[]),
         ] {
             assert_eq!(actual, (name, key.to_string(), arguments.to_vec()));
         }
@@ -504,7 +513,7 @@ mod tests {
         ] {
             assert_eq!(keymap.event(chord), Some(command), "{chord}");
         }
-        for chord in ["/", "ctrl+l", "g k", "g n", "g i"] {
+        for chord in ["/", "ctrl+l", "g n", "g i"] {
             assert_eq!(keymap.event(chord), None, "{chord}");
         }
     }
@@ -522,6 +531,17 @@ mod tests {
             Some(ShellCommand::Jump(Noun::Categories))
         );
         assert!(keeps(&keymap, "g a"));
+    }
+
+    #[test]
+    fn g_k_jumps_to_balance_checks() {
+        let keymap = global_keymap(&KeyBindingConfig::default());
+
+        assert_eq!(
+            keymap.event("g k"),
+            Some(ShellCommand::Jump(Noun::BalanceChecks))
+        );
+        assert_eq!(keymap.chord(JUMP_BALANCE_CHECKS), Some("g k"));
     }
 
     #[test]

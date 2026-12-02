@@ -144,6 +144,8 @@ impl From<Noun> for DesktopIcon {
             Noun::Categories => DesktopIcon::Categories,
             Noun::Tags => DesktopIcon::Tags,
             Noun::Payees => DesktopIcon::Payees,
+            // A Balance Check belongs to an Account, and the screen is off the rail until built.
+            Noun::BalanceChecks => DesktopIcon::Accounts,
         }
     }
 }
