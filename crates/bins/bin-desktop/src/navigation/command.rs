@@ -910,7 +910,7 @@ mod tests {
         };
 
         assert_eq!(unavailable("close"), Some(Unavailable::NoOpenLedger));
-        assert_eq!(unavailable("dashboard"), Some(Unavailable::NoOpenLedger));
+        assert_eq!(unavailable("dashboard"), None);
         assert_eq!(unavailable("cash"), Some(Unavailable::NotYetBuilt));
         assert_eq!(unavailable("help"), None);
         assert_eq!(unavailable("toasts toggle"), None);

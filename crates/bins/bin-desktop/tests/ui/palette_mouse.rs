@@ -236,10 +236,7 @@ fn a_palette_opened_by_click_with_no_ledger_lists_close_unavailable_and_runs_not
         .iter()
         .position(|name| *name == "dashboard")
         .expect("dashboard is listed");
-    assert_eq!(
-        at_rest.unavailable[dashboard],
-        Some(lib_shell::Unavailable::NoOpenLedger)
-    );
+    assert_eq!(at_rest.unavailable[dashboard], None);
 
     ui.press("c l o s e");
     let palette = ui.read(|s| s.palette_snapshot()).expect("open");

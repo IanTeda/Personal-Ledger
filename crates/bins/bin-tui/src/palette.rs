@@ -667,7 +667,7 @@ mod tests {
 
     #[test]
     fn a_command_needing_a_ledger_is_unavailable_with_none_open() {
-        for name in ["close", "dashboard", "settings ledger", "units new"] {
+        for name in ["close", "settings ledger", "units new"] {
             let entry = named(name, false).expect("listed");
             assert_eq!(entry.unavailable, Some(Unavailable::NoOpenLedger), "{name}");
         }
@@ -676,6 +676,7 @@ mod tests {
             "new",
             "exit",
             "help",
+            "dashboard",
             "settings",
             "settings general",
         ] {

@@ -69,7 +69,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 
 | Command | Shortcut key | Description | Ledger |
 | --- | --- | --- | --- |
-| `:dashboard` | `g d` | net worth and budget health | yes |
+| `:dashboard` | `g d` | net worth and budget health | no |
 | `:cash` | — | cash and bank balances | yes |
 | `:credit-cards` | — | card balances | yes |
 | `:investments` | — | holdings and returns | yes |

@@ -113,11 +113,11 @@ impl ShellCommand {
     }
 
     /// Whether running this command needs a Ledger open (#977, `docs/commands.md`'s Ledger
-    /// column): `:close` and the Dashboard's jump, which read the Ledger, and a jump to any other
-    /// Noun by [`Noun::needs_ledger`]. The rest run with none open.
+    /// column): `:close`, which reads the Ledger, and a jump by [`Noun::needs_ledger`], so the
+    /// Dashboard's needs none. The rest run with none open.
     pub fn needs_ledger(self) -> bool {
         match self {
-            Self::Close | Self::Jump(Noun::Dashboard) => true,
+            Self::Close => true,
             Self::Jump(noun) => noun.needs_ledger(),
             _ => false,
         }
@@ -363,9 +363,9 @@ mod tests {
     use lib_viper::keymap::Palette;
 
     #[test]
-    fn needs_ledger_is_close_the_dashboard_and_the_nouns_own_rule() {
+    fn needs_ledger_is_close_and_the_nouns_own_rule() {
         assert!(ShellCommand::Close.needs_ledger());
-        assert!(ShellCommand::Jump(Noun::Dashboard).needs_ledger());
+        assert!(!ShellCommand::Jump(Noun::Dashboard).needs_ledger());
         assert!(ShellCommand::Jump(Noun::Accounts).needs_ledger());
         assert!(!ShellCommand::Jump(Noun::Settings).needs_ledger());
         assert!(!ShellCommand::Help.needs_ledger());

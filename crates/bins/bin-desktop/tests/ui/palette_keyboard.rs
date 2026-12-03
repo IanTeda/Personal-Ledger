@@ -661,6 +661,19 @@ fn a_page_key_rebound_while_the_app_runs_shows_in_the_palette(app: &mut TestAppC
 }
 
 #[gpui::test]
+fn the_dashboard_needs_no_ledger_for_its_command_or_its_key(app: &mut TestAppContext) {
+    let mut ui = Harness::without_ledger(app);
+    ui.press("g s");
+    let open = open_palette(&mut ui);
+    assert_eq!(unavailable_of(&open, "dashboard"), Some(None));
+    ui.press("escape");
+
+    ui.press("g d");
+
+    assert_eq!(ui.noun(), Noun::Dashboard);
+}
+
+#[gpui::test]
 fn module_commands_stay_listed_unavailable_once_the_ledger_closes(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     let open = open_palette(&mut ui);
@@ -956,10 +969,7 @@ fn with_no_ledger_close_is_listed_unavailable_and_enter_runs_nothing(app: &mut T
         unavailable_of(&at_rest, "close"),
         Some(Some(Unavailable::NoOpenLedger))
     );
-    assert_eq!(
-        unavailable_of(&at_rest, "dashboard"),
-        Some(Some(Unavailable::NoOpenLedger))
-    );
+    assert_eq!(unavailable_of(&at_rest, "dashboard"), Some(None));
     assert_eq!(unavailable_of(&at_rest, "open"), Some(None));
     assert_eq!(unavailable_of(&at_rest, "help"), Some(None));
     assert_eq!(unavailable_of(&at_rest, "toasts toggle"), Some(None));

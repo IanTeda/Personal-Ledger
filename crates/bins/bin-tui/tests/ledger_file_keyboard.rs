@@ -496,7 +496,7 @@ fn with_no_ledger_open_a_jump_is_refused_on_the_status_line() {
 
 #[test]
 fn with_no_ledger_open_a_command_needing_one_is_unavailable_in_the_palette() {
-    for command in ["settings units", "units new", "dashboard", "close"] {
+    for command in ["settings units", "units new", "close"] {
         let mut shell = cold_shell(None);
 
         run_command(&mut shell, command);

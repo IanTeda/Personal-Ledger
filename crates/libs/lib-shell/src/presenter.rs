@@ -893,10 +893,13 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
                 // A command the palette lists not yet built opens the Dialog instead, unless it
                 // belongs to a screen not yet built, which its jump shows as it runs.
                 let effect = PaletteEffect::Shell(command);
-                match self.palette.not_yet_built(&effect) {
-                    Some(name) if placeholder(&effect).is_none() => {
-                        self.open_not_yet_built(name, router);
+                match self.palette.unavailable(&effect) {
+                    Some(Unavailable::NotYetBuilt) if placeholder(&effect).is_none() => {
+                        if let Some(name) = self.palette.not_yet_built(&effect) {
+                            self.open_not_yet_built(name, router);
+                        }
                     }
+                    Some(Unavailable::NoOpenLedger) => router.refused_without_ledger(),
                     _ => {
                         self.command(command, router);
                     }
@@ -2289,6 +2292,36 @@ mod tests {
         assert_eq!(shell.nav().noun(), Noun::Accounts);
         assert_eq!(routed, [Routed::ViewScrollReset(Noun::Accounts)]);
         assert!(!shell.dialog_open());
+    }
+
+    #[test]
+    fn a_close_key_with_no_ledger_open_is_refused_and_closes_nothing() {
+        let mut shell = shell();
+        shell.set_palette_entries(vec![PaletteEntry {
+            name: "close",
+            description: String::new,
+            group: crate::CommandGroup::Ledger,
+            key: Some("ctrl+w".to_string()),
+            arguments: &[],
+            aliases: &[],
+            unavailable: Some(Unavailable::NoOpenLedger),
+            effect: PaletteEffect::Shell(ShellCommand::Close),
+        }]);
+        let mut config = KeyBindingConfig::default();
+        config.bindings.insert(
+            crate::keymap::CLOSE_LEDGER.to_string(),
+            "ctrl+w".to_string(),
+        );
+        shell.set_keymap(&config);
+        let mut router = RecordingRouter {
+            ledger_open: false,
+            ..RecordingRouter::default()
+        };
+
+        let answer = shell.key("ctrl+w", &mut router);
+
+        assert_eq!(answer, ShellKey::Taken);
+        assert_eq!(router.routed, [Routed::RefusedWithoutLedger]);
     }
 
     #[test]

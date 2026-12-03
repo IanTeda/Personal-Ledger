@@ -4624,6 +4624,18 @@ mod tests {
     }
 
     #[test]
+    fn g_keys_with_no_ledger_open_refuse_a_noun_needing_one_and_show_the_dashboard() {
+        crate::locale::init_for_tests();
+        let mut shell = Shell::new();
+        assert_eq!(leader(&mut shell, 'a'), Some(Action::NoLedgerOpen));
+        assert_eq!(leader(&mut shell, 'd'), Some(Action::OpenDashboard));
+
+        let mut shell = opened();
+        shell.update(Action::CloseLedger);
+        assert_eq!(leader(&mut shell, 'a'), Some(Action::NoLedgerOpen));
+    }
+
+    #[test]
     fn g_then_letter_opens_the_placeholder_or_the_dialog_for_a_screen_not_yet_built() {
         let screens: &[(char, ViewId)] = &[
             ('b', ViewId::Budgets),
