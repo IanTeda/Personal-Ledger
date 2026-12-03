@@ -895,11 +895,7 @@ impl Shell {
                     .find(|listed| listed.chord == chord)
                     .map_or_default(|listed| listed.name);
                 let effect = PaletteEffect::Shell(command);
-                let unavailable = self
-                    .palette_entries()
-                    .into_iter()
-                    .find(|entry| entry.effect == effect)
-                    .and_then(|entry| entry.unavailable);
+                let unavailable = self.palette.unavailable(&effect);
                 self.run_effect(name, effect, &[], unavailable)
             }
         }

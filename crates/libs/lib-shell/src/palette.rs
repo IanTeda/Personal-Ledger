@@ -755,6 +755,24 @@ impl<E: Clone> PalettePresenter<E> {
         &self.history
     }
 
+    /// The held entry listed with `effect`: the one search every answer below reads.
+    fn entry(&self, effect: &E) -> Option<&PaletteEntry<E>>
+    where
+        E: PartialEq,
+    {
+        self.entries.iter().find(|entry| entry.effect == *effect)
+    }
+
+    /// Why the Command listed with `effect` can't run, from the held entry. `None` covers both
+    /// "listed and available" and "unlisted"; a key route that must tell those apart uses
+    /// `key_not_yet_built`.
+    pub fn unavailable(&self, effect: &E) -> Option<Unavailable>
+    where
+        E: PartialEq,
+    {
+        self.entry(effect).and_then(|entry| entry.unavailable)
+    }
+
     /// The name of the Command listed with `effect` that the Client hasn't built, `None` when
     /// none is: a key's command, global or a module's, is checked against the palette's answer for
     /// it, so the key and Enter on its row agree.
@@ -762,9 +780,7 @@ impl<E: Clone> PalettePresenter<E> {
     where
         E: PartialEq,
     {
-        self.entries
-            .iter()
-            .find(|entry| entry.effect == *effect)
+        self.entry(effect)
             .filter(|entry| entry.unavailable == Some(Unavailable::NotYetBuilt))
             .map(|entry| entry.name)
     }
@@ -784,7 +800,7 @@ impl<E: Clone> PalettePresenter<E> {
     where
         E: PartialEq,
     {
-        if let Some(entry) = self.entries.iter().find(|entry| entry.effect == *effect) {
+        if let Some(entry) = self.entry(effect) {
             return (entry.unavailable == Some(Unavailable::NotYetBuilt))
                 .then(|| entry.name.to_string());
         }
@@ -2362,6 +2378,33 @@ mod tests {
                 (!ledger_open).then_some(Unavailable::NoOpenLedger)
             );
         }
+    }
+
+    #[test]
+    fn unavailable_answers_the_held_entrys_reason_and_none_for_available_or_unlisted() {
+        let marked = KeyBound {
+            not_yet_built: true,
+            ..listed("accounts deactivate", "a")
+        };
+        let listings = [
+            Listing::of(marked, CommandGroup::Accounts, "deactivate"),
+            Listing::of(listed("accounts new", "n"), CommandGroup::Accounts, "new"),
+            Listing::of(listed("accounts edit", "e"), CommandGroup::Accounts, "edit"),
+        ];
+        let mut palette = PalettePresenter::default();
+        palette.set_entries(list_entries(&listings, |effect| {
+            (*effect == "edit").then_some(Unavailable::NoOpenLedger)
+        }));
+        assert_eq!(
+            palette.unavailable(&"deactivate"),
+            Some(Unavailable::NotYetBuilt)
+        );
+        assert_eq!(
+            palette.unavailable(&"edit"),
+            Some(Unavailable::NoOpenLedger)
+        );
+        assert_eq!(palette.unavailable(&"new"), None);
+        assert_eq!(palette.unavailable(&"missing"), None);
     }
 
     #[test]
