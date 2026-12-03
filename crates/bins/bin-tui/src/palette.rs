@@ -49,46 +49,14 @@ pub(crate) fn presenter() -> Presenter {
     Presenter::new(unavailable)
 }
 
-/// Every Command the palette lists under `config`, as the palette builds its entries from
-/// [`listings`] with a Ledger open or not: for the tests that read what is listed, each entry's
-/// availability the palette's own answer for it.
+/// The palette under `config` with a Ledger open or not, on the TUI's availability rule
+/// ([`presenter`]) over [`listings`]: for the tests that read what is listed, through its
+/// `PalettePresenter::entries`.
 #[cfg(test)]
-pub(crate) fn entries(
-    config: &KeyBindingConfig,
-    ledger_open: bool,
-) -> Vec<lib_shell::PaletteEntry<Effect>> {
-    use lib_viper::keymap::Palette;
-    let mut listings = listings(config);
-    // The palette's own order: by group, otherwise as listed (a stable sort).
-    listings.sort_by_key(|listing| listing.group);
+pub(crate) fn palette(config: &KeyBindingConfig, ledger_open: bool) -> Presenter {
     let mut palette = presenter();
-    palette.set_listings(&listings, ledger_open);
-    listings
-        .into_iter()
-        .filter_map(|listing| {
-            let Palette::Listed {
-                name,
-                description,
-                arguments,
-                aliases,
-            } = listing.binding.palette
-            else {
-                return None;
-            };
-            Some(lib_shell::PaletteEntry {
-                name,
-                description,
-                group: listing.group,
-                key: (!listing.binding.chord.is_empty()).then(|| listing.binding.chord.clone()),
-                arguments,
-                aliases,
-                unavailable: palette
-                    .availability(&listing.effect, Some(&listing.binding))
-                    .map(|blocked| blocked.reason),
-                effect: listing.effect,
-            })
-        })
-        .collect()
+    palette.set_listings(&listings(config), ledger_open);
+    palette
 }
 
 /// Why `effect` can't run in the TUI now: not yet built, whether or not a Ledger is open, else
@@ -512,14 +480,18 @@ mod tests {
     use super::*;
 
     fn named(name: &str, ledger_open: bool) -> Option<lib_shell::PaletteEntry<Effect>> {
-        entries(&KeyBindingConfig::default(), ledger_open)
-            .into_iter()
+        palette(&KeyBindingConfig::default(), ledger_open)
+            .entries()
+            .iter()
             .find(|entry| entry.name == name)
+            .cloned()
     }
 
     #[test]
     fn every_command_is_listed_once() {
-        let entries = entries(&KeyBindingConfig::default(), true);
+        let entries = palette(&KeyBindingConfig::default(), true)
+            .entries()
+            .to_vec();
         let names: HashSet<_> = entries.iter().map(|entry| entry.name).collect();
         assert_eq!(names.len(), entries.len());
         for name in [

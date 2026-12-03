@@ -69,46 +69,17 @@ fn not_yet_built(effect: &Effect) -> bool {
     }
 }
 
-/// Every Command the palette lists under `config`, as the palette builds its entries from
-/// `lib_commands::listings` under [`unavailable`] with a Ledger open or not: for the tests that
-/// read what is listed, each entry's availability the palette's own answer for it.
+/// The palette under `config` with a Ledger open or not, on the Desktop's availability rule
+/// ([`unavailable`]) over `lib_commands::listings`: for the tests that read what is listed, through
+/// its [`lib_shell::palette::PalettePresenter::entries`].
 #[cfg(test)]
-pub(crate) fn entries(
+pub(crate) fn palette(
     config: &KeyBindingConfig,
     ledger_open: bool,
-) -> Vec<lib_shell::PaletteEntry<Effect>> {
-    use lib_viper::keymap::Palette;
-    let mut listings = lib_commands::listings(config);
-    // The palette's own order: by group, otherwise as listed (a stable sort).
-    listings.sort_by_key(|listing| listing.group);
+) -> lib_shell::palette::PalettePresenter<Effect> {
     let mut palette = lib_shell::palette::PalettePresenter::new(unavailable);
-    palette.set_listings(&listings, ledger_open);
-    listings
-        .into_iter()
-        .filter_map(|listing| {
-            let Palette::Listed {
-                name,
-                description,
-                arguments,
-                aliases,
-            } = listing.binding.palette
-            else {
-                return None;
-            };
-            Some(lib_shell::PaletteEntry {
-                name,
-                description,
-                group: listing.group,
-                key: (!listing.binding.chord.is_empty()).then(|| listing.binding.chord.clone()),
-                arguments,
-                aliases,
-                unavailable: palette
-                    .availability(&listing.effect, Some(&listing.binding))
-                    .map(|blocked| blocked.reason),
-                effect: listing.effect,
-            })
-        })
-        .collect()
+    palette.set_listings(&lib_commands::listings(config), ledger_open);
+    palette
 }
 
 /// The choice the Colour Command `command` makes for the value typed after it, `None` when it
@@ -133,7 +104,7 @@ mod tests {
     type Entry = lib_shell::PaletteEntry<Effect>;
 
     fn entries_under(config: &KeyBindingConfig) -> Vec<Entry> {
-        entries(config, true)
+        palette(config, true).entries().to_vec()
     }
 
     /// The listed name, which every listing has.
@@ -158,7 +129,7 @@ mod tests {
     #[test]
     fn the_accounts_verbs_are_listed_unavailable_with_no_ledger_open() {
         let config = KeyBindingConfig::default();
-        let closed = entries(&config, false);
+        let closed = palette(&config, false).entries().to_vec();
         for name in ["accounts new", "accounts edit", "accounts delete"] {
             let entry = closed
                 .iter()
@@ -366,7 +337,7 @@ mod tests {
     #[test]
     fn with_no_ledger_open_every_pages_commands_are_listed_unavailable() {
         let config = KeyBindingConfig::default();
-        let closed = entries(&config, false);
+        let closed = palette(&config, false).entries().to_vec();
         for (page, keys) in lib_commands::module_pages(&config) {
             for binding in keys {
                 let Palette::Listed { name, .. } = binding.palette else {
@@ -580,7 +551,7 @@ mod tests {
     #[test]
     fn with_no_ledger_open_a_command_needing_one_is_unavailable_and_the_rest_are_not() {
         let config = KeyBindingConfig::default();
-        let closed = entries(&config, false);
+        let closed = palette(&config, false).entries().to_vec();
         let unavailable = |name: &str| {
             closed
                 .iter()
@@ -615,7 +586,7 @@ mod tests {
     fn a_jump_to_a_screen_not_yet_built_is_unavailable_with_or_without_a_ledger() {
         let config = KeyBindingConfig::default();
         for ledger_open in [true, false] {
-            for entry in entries(&config, ledger_open) {
+            for entry in palette(&config, ledger_open).entries() {
                 let PaletteEffect::Shell(ShellCommand::Jump(noun)) = entry.effect else {
                     continue;
                 };
@@ -635,7 +606,7 @@ mod tests {
     fn the_screens_off_the_rail_jump_to_their_placeholders_under_their_groups() {
         let config = KeyBindingConfig::default();
         for ledger_open in [true, false] {
-            let entries = entries(&config, ledger_open);
+            let entries = palette(&config, ledger_open).entries().to_vec();
             for (name, noun, group, key) in [
                 (
                     "accounts",
@@ -672,7 +643,7 @@ mod tests {
     fn a_placeholder_screens_commands_are_shown_not_yet_built_with_no_page_hosted() {
         let config = KeyBindingConfig::default();
         for ledger_open in [true, false] {
-            let entries = entries(&config, ledger_open);
+            let entries = palette(&config, ledger_open).entries().to_vec();
             for (name, command, key) in [
                 ("balance-checks new", lib_viper::keymap::NEW, "n"),
                 ("balance-checks edit", lib_viper::keymap::EDIT, "e"),
@@ -851,7 +822,7 @@ mod tests {
     #[test]
     fn the_pages_not_built_and_the_unbuilt_actions_are_unavailable_not_yet_built() {
         let config = KeyBindingConfig::default();
-        let entries = entries(&config, true);
+        let entries = palette(&config, true).entries().to_vec();
         for name in [
             "settings ai-connections",
             "settings history",

@@ -731,6 +731,13 @@ impl<E> PalettePresenter<E> {
             records: None,
         }
     }
+
+    /// The Commands the palette lists, in the order it lists them (by group, otherwise as the
+    /// listings gave them), each with the `unavailable` `set_listings` gave it. A real read, which
+    /// a Client's tests use to see what its palette lists.
+    pub fn entries(&self) -> &[PaletteEntry<E>] {
+        &self.entries
+    }
 }
 
 /// Hand-written because the records port is a trait object, which has no `Debug`: it shows as
@@ -2544,6 +2551,49 @@ mod tests {
         let mut palette = PalettePresenter::new(test_rule);
         palette.set_listings(&listings, ledger_open);
         palette
+    }
+
+    #[test]
+    fn entries_lists_the_listings_in_group_order_each_with_its_availability() {
+        let marked = KeyBound {
+            not_yet_built: true,
+            ..listed("accounts deactivate", "a")
+        };
+        let listings = [
+            Listing::of(listed("accounts edit", "e"), CommandGroup::Accounts, "edit"),
+            Listing {
+                group: CommandGroup::Ledger,
+                binding: hidden_binding("", false),
+                effect: "move",
+            },
+            Listing::of(marked, CommandGroup::Accounts, "deactivate"),
+            Listing::of(listed("open", "o"), CommandGroup::Ledger, "open"),
+        ];
+        let mut palette = PalettePresenter::new(test_rule);
+        palette.set_listings(&listings, false);
+
+        let listed_entries: Vec<_> = palette
+            .entries()
+            .iter()
+            .map(|entry| (entry.name, entry.group, entry.unavailable))
+            .collect();
+        assert_eq!(
+            listed_entries,
+            vec![
+                ("open", CommandGroup::Ledger, None),
+                (
+                    "accounts edit",
+                    CommandGroup::Accounts,
+                    Some(Unavailable::NoOpenLedger)
+                ),
+                (
+                    "accounts deactivate",
+                    CommandGroup::Accounts,
+                    Some(Unavailable::NotYetBuilt)
+                ),
+            ],
+            "the hidden binding is left out; the rest sit in group order, each with its availability"
+        );
     }
 
     fn blocked(title: &str, reason: Unavailable) -> Option<Blocked> {
