@@ -11,8 +11,9 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Paragraph},
 };
 
-use super::{Group, SettingsPage, clip, render_heading, render_ruled_heading};
+use super::{Group, SettingsPage, render_heading, render_ruled_heading};
 use crate::colours::Colours;
+use crate::format::clip;
 use crate::msg;
 
 /// The page-name column, wide enough for the longest label.

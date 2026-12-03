@@ -24,7 +24,7 @@
 //! the caret and word keys and the mouse as [`TextEdit`]s ([`PalettePresenter::edit`]), a list
 //! step's letter included, before it offers the palette the key.
 //!
-//! The Client builds the entries with [`list_entries`] or [`build_entries`] (ADR-0065): each
+//! The Client builds the entries with [`list_entries`] (ADR-0065): each
 //! keymap's listed bindings under their [`CommandGroup`], the global keymap's from
 //! [`global_listings`] alike in both Clients, and whether each is [`Unavailable`] now, which it
 //! decides and rebuilds on change (a Ledger opening or closing, a rebind). An Unavailable row is
@@ -306,75 +306,45 @@ pub fn page_listings<P: Copy>(
         .collect()
 }
 
-/// The palette's entries from `listings`, as [`build_entries`] builds them.
+/// The palette's entries from `listings`, in group order and otherwise in the order given: the
+/// resting list's order, and the order ties fall back to once ranked. A hidden binding is left
+/// out; a listed one keeps its live chord as its key, its Arguments and its aliases. A binding
+/// marked not yet built is [`Unavailable::NotYetBuilt`]; `unavailable` says whether each other
+/// effect can run now.
 pub fn list_entries<E: Clone>(
     listings: &[Listing<E>],
     unavailable: impl Fn(&E) -> Option<Unavailable>,
 ) -> Vec<PaletteEntry<E>> {
-    build_entries(
-        listings.iter().map(|listing| {
-            (
-                listing.group,
-                [(
-                    KeyBound {
-                        command: listing.command,
-                        chord: &listing.chord,
-                        palette: listing.palette,
-                        not_yet_built: listing.not_yet_built,
-                    },
-                    listing.effect.clone(),
-                )],
-            )
-        }),
-        unavailable,
-    )
-}
-
-/// The palette's entries from each group's bindings, each with the effect it runs, in group order
-/// and otherwise in the order given: the resting list's order, and the order ties fall back to
-/// once ranked. A hidden binding is left out; a listed one keeps its live chord as its key, its
-/// Arguments and its aliases. A binding marked not yet built is [`Unavailable::NotYetBuilt`];
-/// `unavailable` says whether each other effect can run now.
-pub fn build_entries<'a, E, I>(
-    groups: impl IntoIterator<Item = (CommandGroup, I)>,
-    unavailable: impl Fn(&E) -> Option<Unavailable>,
-) -> Vec<PaletteEntry<E>>
-where
-    I: IntoIterator<Item = (KeyBound<'a>, E)>,
-{
-    let mut grouped: Vec<(CommandGroup, PaletteEntry<E>)> = Vec::new();
-    for (group, bindings) in groups {
-        for (binding, effect) in bindings {
+    let mut entries: Vec<PaletteEntry<E>> = listings
+        .iter()
+        .filter_map(|listing| {
             let Palette::Listed {
                 name,
                 description,
                 arguments,
                 aliases,
-            } = binding.palette
+            } = listing.palette
             else {
-                continue;
+                return None;
             };
-            grouped.push((
-                group,
-                PaletteEntry {
-                    name,
-                    description,
-                    group,
-                    key: (!binding.chord.is_empty()).then(|| binding.chord.to_string()),
-                    arguments,
-                    aliases,
-                    unavailable: if binding.not_yet_built {
-                        Some(Unavailable::NotYetBuilt)
-                    } else {
-                        unavailable(&effect)
-                    },
-                    effect,
+            Some(PaletteEntry {
+                name,
+                description,
+                group: listing.group,
+                key: (!listing.chord.is_empty()).then(|| listing.chord.clone()),
+                arguments,
+                aliases,
+                unavailable: if listing.not_yet_built {
+                    Some(Unavailable::NotYetBuilt)
+                } else {
+                    unavailable(&listing.effect)
                 },
-            ));
-        }
-    }
-    grouped.sort_by_key(|(group, _)| *group);
-    grouped.into_iter().map(|(_, entry)| entry).collect()
+                effect: listing.effect.clone(),
+            })
+        })
+        .collect();
+    entries.sort_by_key(|entry| entry.group);
+    entries
 }
 
 /// One Command the palette lists, as the Client hands it over.
@@ -399,23 +369,6 @@ pub struct PaletteEntry<E> {
     /// one needing a Ledger and shows where one not yet built will be.
     pub unavailable: Option<Unavailable>,
     pub effect: E,
-}
-
-impl<E> PaletteEntry<E> {
-    /// The same entry with its effect as `f` makes it, for a Client that lists one effect type and
-    /// runs another.
-    pub fn map_effect<F>(self, f: impl FnOnce(E) -> F) -> PaletteEntry<F> {
-        PaletteEntry {
-            name: self.name,
-            description: self.description,
-            group: self.group,
-            key: self.key,
-            arguments: self.arguments,
-            aliases: self.aliases,
-            unavailable: self.unavailable,
-            effect: f(self.effect),
-        }
-    }
 }
 
 /// One row of the palette's list.
@@ -636,6 +589,7 @@ impl Default for Session {
 /// the lowercased texts the matching compares against.
 #[derive(Debug, Clone)]
 struct Indexed {
+    signature: String,
     description: String,
     description_lower: String,
     group_header: String,
@@ -649,6 +603,7 @@ impl Indexed {
         let description = (entry.description)();
         let group_header = entry.group.header();
         Self {
+            signature: signature(entry.name, entry.arguments),
             description_lower: description.to_lowercase(),
             description,
             group_header_lower: group_header.to_lowercase(),
@@ -756,7 +711,7 @@ impl<E: Clone> PalettePresenter<E> {
     }
 
     /// The held entry listed with `effect`: the one search every answer below reads.
-    fn entry(&self, effect: &E) -> Option<&PaletteEntry<E>>
+    pub(crate) fn entry(&self, effect: &E) -> Option<&PaletteEntry<E>>
     where
         E: PartialEq,
     {
@@ -931,7 +886,7 @@ impl<E: Clone> PalettePresenter<E> {
             }
             rows.push(PaletteRow::Entry(PaletteEntryRow {
                 name: entry.name,
-                signature: signature(entry.name, entry.arguments),
+                signature: text.signature.clone(),
                 matched: matched(entry.name, &query),
                 key: entry.key.clone().unwrap_or_else(|| "\u{2014}".to_string()),
                 description: text.description.clone(),
@@ -2496,28 +2451,20 @@ mod tests {
     }
 
     #[test]
-    fn build_entries_lists_the_groups_in_order_each_in_the_order_given_without_hidden_bindings() {
+    fn list_entries_lists_the_groups_in_order_each_in_the_order_given_without_hidden_bindings() {
         let hidden = KeyBound {
             command: "move_down",
             chord: "j",
             palette: Palette::Hidden,
             not_yet_built: false,
         };
-        let built = build_entries(
-            [
-                (
-                    CommandGroup::Reports,
-                    vec![(listed("reports", "g r"), "reports")],
-                ),
-                (
-                    CommandGroup::Ledger,
-                    vec![(listed("open", ""), "open"), (hidden, "move")],
-                ),
-                (
-                    CommandGroup::Accounts,
-                    vec![(listed("accounts", ""), "accounts")],
-                ),
-                (CommandGroup::Ledger, vec![(listed("close", ""), "close")]),
+        let built = list_entries(
+            &[
+                Listing::of(listed("reports", "g r"), CommandGroup::Reports, "reports"),
+                Listing::of(listed("open", ""), CommandGroup::Ledger, "open"),
+                Listing::of(hidden, CommandGroup::Ledger, "move"),
+                Listing::of(listed("accounts", ""), CommandGroup::Accounts, "accounts"),
+                Listing::of(listed("close", ""), CommandGroup::Ledger, "close"),
             ],
             |_| None,
         );
@@ -2529,14 +2476,11 @@ mod tests {
     }
 
     #[test]
-    fn build_entries_heads_each_entry_with_its_groups_message_and_asks_its_availability() {
-        let built = build_entries(
-            [
-                (
-                    CommandGroup::Navigation,
-                    vec![(listed("help", "?"), "help")],
-                ),
-                (CommandGroup::Ledger, vec![(listed("close", ""), "close")]),
+    fn list_entries_heads_each_entry_with_its_groups_message_and_asks_its_availability() {
+        let built = list_entries(
+            &[
+                Listing::of(listed("help", "?"), CommandGroup::Navigation, "help"),
+                Listing::of(listed("close", ""), CommandGroup::Ledger, "close"),
             ],
             |effect| (*effect == "close").then_some(Unavailable::NoOpenLedger),
         );

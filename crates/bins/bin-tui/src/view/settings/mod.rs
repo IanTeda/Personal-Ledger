@@ -96,6 +96,7 @@ use ratatui::{
 };
 
 use crate::colours::Colours;
+use crate::format::clip;
 use crate::msg;
 use crate::popup::settings::edit::{FieldEditor, Outcome};
 use crate::units::UnitsSetup;
@@ -1224,16 +1225,6 @@ fn moment(date: Option<chrono::NaiveDate>, hour: u32, minute: u32) -> String {
     )
 }
 
-/// `text` cut to `width` cells, ending in `…` when it doesn't fit: cells clip, they don't wrap.
-fn clip(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
-        return text.to_string();
-    }
-    let mut clipped: String = text.chars().take(width.saturating_sub(1)).collect();
-    clipped.push('…');
-    clipped
-}
-
 #[cfg(test)]
 mod tests {
     use crossterm::event::KeyModifiers;
@@ -2031,11 +2022,5 @@ mod tests {
             .map(|(key, label)| format!("{key} {label}"))
             .collect();
         assert_eq!(tail, ["[/] pages", "p picker", "esc settings"]);
-    }
-
-    #[test]
-    fn clip_ends_in_an_ellipsis_only_when_it_cuts() {
-        assert_eq!(clip("units", 5), "units");
-        assert_eq!(clip("units and prices", 6), "units…");
     }
 }

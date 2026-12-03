@@ -58,8 +58,8 @@ pub use navigation::{ActiveView, Movement, Noun};
 pub use not_yet_built::{NotYetBuiltEvent, NotYetBuiltPresenter, NotYetBuiltViewModel};
 pub use palette::{
     CommandGroup, Destination, Listing, PaletteEffect, PaletteEntry, PaletteEntryRow, PaletteKeys,
-    PaletteOutcome, PaletteRow, PaletteRun, PaletteViewModel, Thumb, Unavailable, build_entries,
-    fit_name_column, global_listings, list_entries, page_listings, signature,
+    PaletteOutcome, PaletteRow, PaletteRun, PaletteViewModel, Thumb, Unavailable, fit_name_column,
+    global_listings, list_entries, page_listings, signature,
 };
 pub use presenter::{
     DialogInput, NavInput, ShellInput, ShellKey, ShellPresenter, ShellViewModel, ToastInput,

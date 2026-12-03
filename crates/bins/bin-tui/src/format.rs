@@ -63,6 +63,16 @@ pub fn month_year(date: NaiveDate) -> String {
     format_year_month(date.year(), date.month()).to_lowercase()
 }
 
+/// `text` cut to `width` cells, ending in `…` when it doesn't fit: cells clip, they don't wrap.
+pub fn clip(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    let mut clipped: String = text.chars().take(width.saturating_sub(1)).collect();
+    clipped.push('…');
+    clipped
+}
+
 #[cfg(test)]
 mod tests {
     use std::str::FromStr;
@@ -120,5 +130,11 @@ mod tests {
             assert_eq!(date(d), "sep 12, 2026");
             assert_eq!(day_month(d), "sep 12");
         });
+    }
+
+    #[test]
+    fn clip_ends_in_an_ellipsis_only_when_it_cuts() {
+        assert_eq!(clip("units", 5), "units");
+        assert_eq!(clip("units and prices", 6), "units…");
     }
 }

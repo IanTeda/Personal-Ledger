@@ -179,30 +179,31 @@ pub fn layout(model: &PaletteViewModel, viewport_width: Pixels, window: &Window)
         text_width(window, text, type_scale::BODY, type_scale::WEIGHT_REGULAR) + BOLD_SLACK
     };
     let visible = model.visible_rows();
-    let typed = |entry: &PaletteEntryRow| format!(":{}", entry.signature);
-    let widths: Vec<Option<Pixels>> = visible
+    let typed: Vec<Option<(String, Pixels)>> = visible
         .iter()
         .map(|row| match row {
-            PaletteRow::Entry(entry) => Some(measure(&typed(entry))),
+            PaletteRow::Entry(entry) => {
+                let text = format!(":{}", entry.signature);
+                let width = measure(&text);
+                Some((text, width))
+            }
             PaletteRow::Header(_) => None,
         })
         .collect();
-    let name_column = fit_name_column(widths.iter().flatten().copied(), max);
-    let signatures = visible
-        .iter()
-        .zip(&widths)
-        .map(|(row, width)| match (row, width) {
-            (PaletteRow::Entry(entry), Some(width)) if *width > name_column => {
-                Some(DrawnSignature {
-                    text: cut(&typed(entry), name_column, &measure),
-                    cut: true,
-                })
-            }
-            (PaletteRow::Entry(entry), _) => Some(DrawnSignature {
-                text: typed(entry),
-                cut: false,
-            }),
-            (PaletteRow::Header(_), _) => None,
+    let name_column = fit_name_column(typed.iter().flatten().map(|(_, width)| *width), max);
+    let signatures = typed
+        .into_iter()
+        .map(|typed| {
+            typed.map(|(text, width)| {
+                if width > name_column {
+                    DrawnSignature {
+                        text: cut(&text, name_column, &measure),
+                        cut: true,
+                    }
+                } else {
+                    DrawnSignature { text, cut: false }
+                }
+            })
         })
         .collect();
     PaletteLayout {
@@ -213,14 +214,15 @@ pub fn layout(model: &PaletteViewModel, viewport_width: Pixels, window: &Window)
 
 /// The longest start of `signature` that fits `width` with `…` after it.
 fn cut(signature: &str, width: Pixels, measure: &impl Fn(&str) -> Pixels) -> String {
-    let mut ends: Vec<usize> = signature.char_indices().map(|(at, _)| at).collect();
-    while let Some(end) = ends.pop() {
-        let text = format!("{}{ELLIPSIS}", signature[..end].trim_end());
-        if measure(&text) <= width {
-            return text;
-        }
+    // A longer start is never narrower, so the ends that fit come first: measure by halving
+    // rather than once per character.
+    let cut_at = |end: usize| format!("{}{ELLIPSIS}", signature[..end].trim_end());
+    let ends: Vec<usize> = signature.char_indices().map(|(at, _)| at).collect();
+    let fitting = ends.partition_point(|&end| measure(&cut_at(end)) <= width);
+    match fitting.checked_sub(1) {
+        Some(last) => cut_at(ends[last]),
+        None => ELLIPSIS.to_string(),
     }
-    ELLIPSIS.to_string()
 }
 
 /// The status line under the rows: what [`PaletteViewModel::status`] gives in place of the keys

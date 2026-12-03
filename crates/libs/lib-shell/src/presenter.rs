@@ -351,7 +351,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
     /// content's `:open`), in Command mode. One needing a Ledger with none open never gets here:
     /// the palette lists it Unavailable and select on it does nothing. One the palette lists not
     /// yet built leaves Command mode and shows where it will be, sending nothing
-    /// ([`Self::not_yet_built`]). The file explorer stays in Command mode while it is open; every
+    /// ([`Self::open_not_yet_built`]). The file explorer stays in Command mode while it is open; every
     /// other Command leaves it first, then runs: the Shell's own here, and a Client's through the
     /// Router once its destination shows, as its key would.
     pub fn run_palette<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
@@ -893,13 +893,17 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
                 // A command the palette lists not yet built opens the Dialog instead, unless it
                 // belongs to a screen not yet built, which its jump shows as it runs.
                 let effect = PaletteEffect::Shell(command);
-                match self.palette.unavailable(&effect) {
-                    Some(Unavailable::NotYetBuilt) if placeholder(&effect).is_none() => {
-                        if let Some(name) = self.palette.not_yet_built(&effect) {
-                            self.open_not_yet_built(name, router);
-                        }
+                let listed = self
+                    .palette
+                    .entry(&effect)
+                    .map(|entry| (entry.name, entry.unavailable));
+                match listed {
+                    Some((name, Some(Unavailable::NotYetBuilt)))
+                        if placeholder(&effect).is_none() =>
+                    {
+                        self.open_not_yet_built(name, router);
                     }
-                    Some(Unavailable::NoOpenLedger) => router.refused_without_ledger(),
+                    Some((_, Some(Unavailable::NoOpenLedger))) => router.refused_without_ledger(),
                     _ => {
                         self.command(command, router);
                     }

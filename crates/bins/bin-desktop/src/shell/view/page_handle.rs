@@ -141,6 +141,13 @@ pub trait PageHandle {
     fn display(&self, display: PageDisplay, cx: &mut App);
     /// Every key the page holds now, each with its chord.
     fn keys(&self, cx: &App) -> Vec<PageBinding>;
+    /// The page's binding for `chord`, as [`Self::keys`] lists it: a module key's route reads
+    /// only the one it needs.
+    fn binding(&self, chord: &str, cx: &App) -> Option<PageBinding> {
+        self.keys(cx)
+            .into_iter()
+            .find(|binding| binding.chord == chord)
+    }
     /// The status line's hints and right-hand text for the page's own state; `None` leaves the
     /// Shell's strip and the Ledger file.
     fn page_status(&self, cx: &App) -> Option<PageStatus>;
@@ -219,6 +226,15 @@ impl<P: PageView> PageHandle for Entity<ModulePage<P>> {
             .into_iter()
             .map(PageBinding::from)
             .collect()
+    }
+
+    fn binding(&self, chord: &str, cx: &App) -> Option<PageBinding> {
+        self.read(cx)
+            .presenter()
+            .bindings()
+            .into_iter()
+            .find(|binding| binding.chord == chord)
+            .map(PageBinding::from)
     }
 
     /// An empty status (the Dashboard words no hints of its own) leaves the Shell's strip.

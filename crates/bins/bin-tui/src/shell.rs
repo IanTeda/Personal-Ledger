@@ -1015,7 +1015,19 @@ impl Shell {
                 }
                 ShellCommand::ToastsTest => Some(Action::TestToasts),
                 ShellCommand::Jump(noun) => built_view(noun),
-                _ => None,
+                // Kept keys and the sidebar the palette never runs here: written out so a new
+                // Shell Command can't fall through unrun.
+                ShellCommand::Command
+                | ShellCommand::ToggleRail
+                | ShellCommand::FocusPrevious
+                | ShellCommand::FocusNext
+                | ShellCommand::Back
+                | ShellCommand::Undo
+                | ShellCommand::Redo
+                | ShellCommand::ChangeDataFolder
+                | ShellCommand::Insert
+                | ShellCommand::Move(_)
+                | ShellCommand::Select => None,
             },
             PaletteEffect::Client { effect, .. } => match effect {
                 ClientCommand::OpenSettingsPage(page) => {

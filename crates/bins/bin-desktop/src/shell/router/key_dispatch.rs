@@ -127,10 +127,7 @@ impl Root {
             ActiveView::Settings(section) => settings.pages().get(section)?,
             _ => self.active_page(cx)?,
         };
-        let binding = page
-            .keys(cx)
-            .into_iter()
-            .find(|binding| binding.chord == chord)?;
+        let binding = page.binding(chord, cx)?;
         let effect = ClientCommand::Module {
             page: view,
             command: binding.command,

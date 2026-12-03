@@ -27,6 +27,7 @@ use ratatui::{
 };
 
 use crate::colours::Colours;
+use crate::format::clip;
 use crate::popup::REFERENCE_TERMINAL_WIDTH;
 
 /// Where a module Command acts, as the Desktop names its pages: a Settings page, a screen, or a
@@ -256,8 +257,6 @@ const CHROME_ROWS: u16 = 5;
 /// Cells between the name, key and description columns.
 const COLUMN_GAP: usize = 2;
 
-const ELLIPSIS: char = '\u{2026}';
-
 /// Draws the open palette over `area`, the whole frame, telling the Presenter how many rows fit
 /// first so the window it returns is the one drawn. Nothing while it is closed.
 pub(crate) fn render(
@@ -437,14 +436,7 @@ fn entry_line(
 
     let full = format!(":{}", entry.signature);
     let cut = full.chars().count() > name_column;
-    let shown: String = if cut {
-        full.chars()
-            .take(name_column.saturating_sub(1))
-            .chain(std::iter::once(ELLIPSIS))
-            .collect()
-    } else {
-        full
-    };
+    let shown = clip(&full, name_column);
     // The name is the signature up to its first placeholder; the rest is drawn muted.
     let name_cells = 1 + entry.name.chars().count();
     let mut spans = Vec::new();
@@ -485,13 +477,7 @@ fn shown_width(spans: &[Span<'_>]) -> usize {
 
 /// `text` padded or cut with `…` to exactly `width` cells, so a selected row's style covers it.
 fn fit(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
-        return pad(text, width);
-    }
-    text.chars()
-        .take(width.saturating_sub(1))
-        .chain(std::iter::once(ELLIPSIS))
-        .collect()
+    pad(&clip(text, width), width)
 }
 
 fn pad(text: &str, width: usize) -> String {
