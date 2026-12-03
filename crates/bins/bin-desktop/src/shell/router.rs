@@ -93,7 +93,9 @@ use lib_documents::presenter::DocumentsPageEvent;
 use lib_ledger_creation::presenter::SharedLedgerCreation;
 use lib_shell::{LedgerFolders, NavInput, ToastInput};
 
-use crate::shell::view::page_handle::{PageBinding, PageHandle};
+#[cfg(test)]
+use crate::shell::view::page_handle::PageBinding;
+use crate::shell::view::page_handle::PageHandle;
 use crate::view::active;
 use crate::{
     documents::{DocumentsMode, LibraryScope, LibrarySort},
@@ -554,7 +556,10 @@ impl Root {
     }
 
     /// Each page `Root` hosts now (the Open Ledger's Views, then the Settings pages) with the keys
-    /// it holds, which key dispatch reads.
+    /// it holds. Key dispatch reads only the active page's keys, so this is test-only: the
+    /// `every_hosted_page_lists_the_commands_its_module_page_keymaps_do` check in `view_events.rs`
+    /// reads every page's keys to hold the palette's listed Commands to them.
+    #[cfg(test)]
     pub(crate) fn hosted_page_keys(&self, cx: &App) -> Vec<(ActiveView, Vec<PageBinding>)> {
         let views = self.open.as_ref().map(|open| open.views.each());
         let settings = self.settings.read(cx).pages().each();

@@ -326,11 +326,11 @@ where
 pub struct PaletteEntry<E> {
     /// The Command as typed: a stable English id, never translated.
     pub name: &'static str,
-    /// The description Message, resolved in the Locale in effect when drawn.
+    /// The description Message, resolved in the Locale then in effect when `set_entries` takes the entries (each time the palette opens).
     pub description: fn() -> String,
-    /// The resting list's group the Command sits under, its header resolved in the Locale in effect
-    /// when drawn. The Client hands the entries over grouped, in the order the resting list shows
-    /// them.
+    /// The resting list's group the Command sits under, its header resolved in the Locale then in
+    /// effect when `set_entries` takes the entries. The Client hands the entries over grouped, in the
+    /// order the resting list shows them.
     pub group: CommandGroup,
     /// The key it is bound to now, `None` while unbound.
     pub key: Option<String>,
@@ -514,8 +514,8 @@ pub struct PaletteRun<E> {
     /// Argument naming one, else the text typed. Empty when none was typed, or for a Command
     /// taking none.
     pub arguments: Vec<ArgumentValue>,
-    /// Why the chosen entry can't run now, as the Client listed it: read off the entry chosen, not
-    /// its name, which can repeat across pages. Only [`Unavailable::NotYetBuilt`] reaches a run;
+    /// Why the chosen entry can't run now, as the Client listed it. The run carries it so the
+    /// Presenter needn't look the entry up again. Only [`Unavailable::NotYetBuilt`] reaches a run;
     /// select on one needing a Ledger with none open does nothing.
     pub unavailable: Option<Unavailable>,
 }
