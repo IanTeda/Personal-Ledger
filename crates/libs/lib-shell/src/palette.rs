@@ -44,6 +44,7 @@
 //! second amendment). A name with spaces before another Argument is quoted, `tags merge "Work
 //! trip" Travel`, and the split honours the quotes.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::ops::Range;
 use std::rc::Rc;
@@ -53,12 +54,13 @@ use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_locale::msg;
 use lib_viper::keymap::{
-    Argument, ArgumentValue, BACK, Binding, KeyBound, Keymap, NEXT_FIELD, Palette, RecordKind,
-    SELECT, SELECT_NEXT, SELECT_PREVIOUS,
+    Argument, ArgumentValue, BACK, Binding, KeyBound, Keymap, NEXT_FIELD, PageBinding, Palette,
+    RecordKind, SELECT, SELECT_NEXT, SELECT_PREVIOUS,
 };
 use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::TextFieldView;
 
+use crate::client_command::ClientCommand;
 use crate::dialog::DialogCommand;
 use crate::keymap::ShellCommand;
 use crate::navigation::{ActiveView, Noun};
@@ -268,6 +270,38 @@ pub fn global_listings(config: &KeyBindingConfig) -> Vec<Listing<ShellCommand>> 
                 CommandGroup::of_command(command),
                 command,
             ))
+        })
+        .collect()
+}
+
+/// The Commands one module page lists from `bindings`, its keymaps' bindings in binding order, for
+/// both Clients alike: each palette name once, by its first binding (a tab's keymap and the page's
+/// can list one name twice), each running [`ClientCommand::Module`] on `page` once its
+/// destination shows, keeping its binding's not-yet-built mark, under the page's group
+/// ([`CommandGroup::of_view`], a Settings page's by `settings_group`).
+pub fn page_listings<P: Copy>(
+    page: ActiveView<P>,
+    bindings: &[PageBinding],
+    settings_group: impl Fn(P) -> CommandGroup,
+) -> Vec<Listing<PaletteEffect<P, ClientCommand<P>>>> {
+    let group = CommandGroup::of_view(page, settings_group);
+    let mut listed: HashSet<&'static str> = HashSet::new();
+    bindings
+        .iter()
+        .filter(|binding| match binding.palette {
+            Palette::Listed { name, .. } => listed.insert(name),
+            Palette::Hidden => false,
+        })
+        .map(|binding| {
+            Listing::of(
+                binding.as_bound(),
+                group,
+                ClientCommand::Module {
+                    page,
+                    command: binding.command,
+                }
+                .palette_effect(),
+            )
         })
         .collect()
 }
@@ -525,6 +559,23 @@ pub enum PaletteEffect<P, E> {
         destination: Option<Destination<P>>,
         effect: E,
     },
+}
+
+impl<P, E> PaletteEffect<P, E> {
+    /// The Noun the Command shows: a jump's, or a Client's Command whose destination is a Noun.
+    /// `None` for a Settings destination and for any other Shell Command. A Client narrows it to
+    /// the screens it draws, or the Shell to the placeholders, to show where a Command not yet
+    /// built will be.
+    pub fn noun(&self) -> Option<Noun> {
+        match self {
+            Self::Shell(ShellCommand::Jump(noun))
+            | Self::Client {
+                destination: Some(Destination::Noun(noun)),
+                ..
+            } => Some(*noun),
+            Self::Shell(_) | Self::Client { .. } => None,
+        }
+    }
 }
 
 /// A Command chosen on select, for the Client to run.
@@ -2935,5 +2986,149 @@ mod tests {
             "tags merge \"Work trip\" ",
             "nothing typed for the next Argument yet"
         );
+    }
+    /// A Client's Settings pages: a module's View and a This device page.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Page {
+        Units,
+        Logs,
+    }
+
+    fn page_group(page: Page) -> CommandGroup {
+        match page {
+            Page::Units => CommandGroup::Units,
+            Page::Logs => CommandGroup::Settings,
+        }
+    }
+
+    fn listed_binding(command: &'static str, name: &'static str) -> PageBinding {
+        PageBinding {
+            command,
+            chord: String::new(),
+            palette: Palette::Listed {
+                name,
+                description: plain,
+                arguments: &[],
+                aliases: &[],
+            },
+            not_yet_built: false,
+        }
+    }
+
+    fn listed_name(listing: &Listing<PaletteEffect<Page, ClientCommand<Page>>>) -> &'static str {
+        match listing.palette {
+            Palette::Listed { name, .. } => name,
+            Palette::Hidden => "",
+        }
+    }
+
+    #[test]
+    fn a_page_lists_a_repeated_name_once_by_its_first_binding_and_no_hidden_one() {
+        let hidden = PageBinding {
+            palette: Palette::Hidden,
+            ..listed_binding("move_down", "")
+        };
+        let bindings = [
+            listed_binding("new", "units new"),
+            hidden,
+            listed_binding("tab_new", "units new"),
+            listed_binding("edit", "units edit"),
+        ];
+        let listings = page_listings(ActiveView::Settings(Page::Units), &bindings, page_group);
+        let listed: Vec<_> = listings
+            .iter()
+            .map(|listing| (listed_name(listing), listing.command))
+            .collect();
+        assert_eq!(listed, [("units new", "new"), ("units edit", "edit")]);
+    }
+
+    #[test]
+    fn a_listing_keeps_its_bindings_mark() {
+        let bindings = [
+            PageBinding {
+                not_yet_built: true,
+                ..listed_binding("clear", "logs clear")
+            },
+            listed_binding("copy", "logs copy"),
+        ];
+        let marks: Vec<_> = page_listings(ActiveView::Settings(Page::Logs), &bindings, page_group)
+            .iter()
+            .map(|listing| listing.not_yet_built)
+            .collect();
+        assert_eq!(marks, [true, false]);
+    }
+
+    #[test]
+    fn a_pages_listings_sit_under_its_views_group() {
+        let bindings = [listed_binding("new", "x new")];
+        let group = |page| page_listings(page, &bindings, page_group)[0].group;
+        assert_eq!(
+            group(ActiveView::Settings(Page::Units)),
+            CommandGroup::Units
+        );
+        assert_eq!(
+            group(ActiveView::Settings(Page::Logs)),
+            CommandGroup::Settings
+        );
+        assert_eq!(group(ActiveView::Import), CommandGroup::Transactions);
+        assert_eq!(
+            group(ActiveView::Placeholder(Noun::BalanceChecks)),
+            CommandGroup::BalanceChecks
+        );
+    }
+
+    #[test]
+    fn each_listing_runs_its_command_on_the_page_at_the_pages_destination() {
+        let bindings = [listed_binding("new", "budgets new")];
+        let effects: Vec<_> = [ActiveView::Budgets, ActiveView::Settings(Page::Units)]
+            .into_iter()
+            .map(|page| page_listings(page, &bindings, page_group)[0].effect)
+            .collect();
+        assert_eq!(
+            effects,
+            [
+                PaletteEffect::Client {
+                    destination: Some(Destination::Noun(Noun::Budgets)),
+                    effect: ClientCommand::Module {
+                        page: ActiveView::Budgets,
+                        command: "new",
+                    },
+                },
+                PaletteEffect::Client {
+                    destination: Some(Destination::Settings(Page::Units)),
+                    effect: ClientCommand::Module {
+                        page: ActiveView::Settings(Page::Units),
+                        command: "new",
+                    },
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_commands_noun_is_its_jumps_or_its_module_pages() {
+        type Effect = PaletteEffect<Page, ClientCommand<Page>>;
+        let jump: Effect = PaletteEffect::Shell(ShellCommand::Jump(Noun::Bills));
+        assert_eq!(jump.noun(), Some(Noun::Bills));
+        let module = ClientCommand::<Page>::Module {
+            page: ActiveView::Budgets,
+            command: "new",
+        }
+        .palette_effect();
+        assert_eq!(module.noun(), Some(Noun::Budgets));
+        let settings = ClientCommand::Module {
+            page: ActiveView::Settings(Page::Logs),
+            command: "clear",
+        }
+        .palette_effect();
+        assert_eq!(settings.noun(), None);
+        assert_eq!(
+            ClientCommand::OpenSettingsPage(Page::Units)
+                .palette_effect()
+                .noun(),
+            None
+        );
+        let help: Effect = PaletteEffect::Shell(ShellCommand::Help);
+        assert_eq!(help.noun(), None);
     }
 }

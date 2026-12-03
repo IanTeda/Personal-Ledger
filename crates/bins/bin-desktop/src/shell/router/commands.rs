@@ -4,12 +4,12 @@
 //! `run_effect` (`root_router.rs`).
 
 use gpui::Context;
-use lib_shell::{NavInput, PaletteRun, ShellCommand};
+use lib_shell::{NavInput, PaletteEffect, PaletteRun, ShellCommand};
 
 use super::Root;
 use crate::shell::view::no_ledger::NoLedgerCommand;
 use crate::{
-    navigation::{command::CommandEffect, nav::InputMode},
+    navigation::nav::InputMode,
     shell::view::{page_clicks::PresenterPage, window_size::WindowSize},
 };
 
@@ -32,7 +32,7 @@ impl PresenterPage<NoLedgerCommand> for Root {
             presenter.run_palette(
                 PaletteRun {
                     name: event.name(),
-                    effect: CommandEffect::Shell(command).palette_effect(),
+                    effect: PaletteEffect::Shell(command),
                     arguments: Vec::new(),
                     unavailable: None,
                 },

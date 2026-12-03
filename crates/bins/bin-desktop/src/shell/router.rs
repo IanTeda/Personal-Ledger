@@ -82,8 +82,11 @@ use crate::persistence::PersistedState;
 
 /// The Shell's Presenter over the Desktop's Settings pages, its History reversing the Desktop's
 /// recorded changes.
-type ShellPresenter =
-    lib_shell::ShellPresenter<SettingsPage, command::CommandEffect, crate::reversal::Reversal>;
+type ShellPresenter = lib_shell::ShellPresenter<
+    SettingsPage,
+    lib_shell::ClientCommand<SettingsPage>,
+    crate::reversal::Reversal,
+>;
 
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, ScrollHandle, Subscription, Task,
@@ -542,10 +545,8 @@ impl Root {
     /// The palette's Commands under the `[keybindings]` in effect, every page's whether hosted or
     /// not, and which are Unavailable: on start-up, after a rebind and as a Ledger opens or closes.
     pub(crate) fn refresh_palette_entries(&mut self) {
-        self.presenter.set_palette_entries(command::palette_entries(
-            &self.keybindings,
-            self.open.is_some(),
-        ));
+        self.presenter
+            .set_palette_entries(command::entries(&self.keybindings, self.open.is_some()));
         self.presenter
             .set_palette_records(self.open.as_ref().map(|open| open.ports.palette_records()));
     }

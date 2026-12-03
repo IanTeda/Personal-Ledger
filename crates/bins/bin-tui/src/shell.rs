@@ -16,9 +16,9 @@ use lib_config::{ConfigValue, ConfigWriter};
 use lib_core::configuration::KeyBindingConfig;
 use lib_database::{Domain, Stores, WriteFailure, Writer};
 use lib_locale::format::upper;
-use lib_shell::WindowSize;
 use lib_shell::palette::{PaletteCommand, palette_keymap};
 use lib_shell::window_size::{MIN_COLUMNS, MIN_ROWS};
+use lib_shell::{ClientCommand, WindowSize};
 use lib_shell::{
     DialogCommand, NotYetBuiltEvent, NotYetBuiltPresenter, Noun, PaletteEffect, PaletteEntry,
     PaletteOutcome, PaletteRun, ShellCommand, Unavailable,
@@ -42,7 +42,6 @@ use crate::link::{Outside, System};
 use crate::{
     colours::Colours,
     event::{Event, EventHandler},
-    palette::TuiCommand,
     payee::AliasSource,
     popup::{
         Dim,
@@ -870,10 +869,7 @@ impl Shell {
     fn not_yet_built_module_key(&mut self, key: KeyEvent) -> Option<Action> {
         let command = self.view.module_command(key)?;
         let page = lib_shell::ActiveView::Settings(lib_settings::SettingsPage::Units);
-        let effect = PaletteEffect::Client {
-            destination: Some(page.destination()),
-            effect: TuiCommand::Module { page, command },
-        };
+        let effect = ClientCommand::Module { page, command }.palette_effect();
         let name = self.palette.not_yet_built(&effect)?;
         self.run_effect(name, effect, &[], true)
     }
@@ -997,7 +993,7 @@ impl Shell {
         };
         match unavailable {
             Some(Unavailable::NotYetBuilt) => {
-                let screen = crate::palette::placeholder(&effect).and_then(placeholder_view);
+                let screen = effect.noun().and_then(placeholder_view);
                 if screen.is_none() {
                     self.not_yet_built = Some(NotYetBuiltPresenter::open(name));
                 }
@@ -1022,13 +1018,13 @@ impl Shell {
                 _ => None,
             },
             PaletteEffect::Client { effect, .. } => match effect {
-                TuiCommand::OpenSettingsPage(page) => {
+                ClientCommand::OpenSettingsPage(page) => {
                     Some(Action::OpenSettingsPage(SettingsPage::from(page)))
                 }
-                TuiCommand::Module { page, command } => {
+                ClientCommand::Module { page, command } => {
                     module_action(page, command, arguments, &self.keybindings)
                 }
-                TuiCommand::Colour(_) => None,
+                ClientCommand::Colour { .. } => None,
             },
         }
     }

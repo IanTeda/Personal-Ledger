@@ -6,12 +6,15 @@
 //! since both Clients read them from the same keymaps.
 //!
 //! The entries are read with a Ledger open, under the default keys. A disagreement is fixed in the
-//! owning keymap or in [`super::needs_ledger`]; if the reference itself is wrong, raise it rather
-//! than editing the reference to fit.
+//! owning keymap or in `lib-shell`'s `ShellCommand::needs_ledger` or `ClientCommand::needs_ledger`;
+//! if the reference itself is wrong, raise it rather than editing the reference to fit.
 
 use lib_core::configuration::KeyBindingConfig;
 
-use super::{entries, needs_ledger};
+use lib_settings::SettingsPage;
+use lib_shell::PaletteEffect;
+
+use super::entries;
 
 /// One Command row: its signature, its key (empty with none) and whether it needs a Ledger.
 type Row = (String, String, bool);
@@ -54,7 +57,12 @@ fn listed() -> Vec<Row> {
             (
                 lib_shell::signature(entry.name, entry.arguments),
                 entry.key.unwrap_or_default(),
-                needs_ledger(&entry.effect),
+                match entry.effect {
+                    PaletteEffect::Shell(command) => command.needs_ledger(),
+                    PaletteEffect::Client { effect, .. } => {
+                        effect.needs_ledger(SettingsPage::needs_ledger)
+                    }
+                },
             )
         })
         .collect()

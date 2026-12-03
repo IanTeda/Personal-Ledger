@@ -4,7 +4,9 @@
 use std::time::Duration;
 
 use gpui::{App, ClipboardItem, Context, KeyDownEvent, Keystroke};
-use lib_shell::{DialogCommand, ExplorerOutcome, ShellCommand, ShellInput, ShellKey, Unavailable};
+use lib_shell::{
+    ClientCommand, DialogCommand, ExplorerOutcome, ShellCommand, ShellInput, ShellKey, Unavailable,
+};
 use lib_toast::ToastKind;
 use lib_viper::keymap::Palette;
 use lib_viper::text_field::TextEdit;
@@ -14,7 +16,7 @@ use super::Root;
 use crate::input::{self, KeyRoute, Offered};
 use crate::navigation::active_view::ActiveView;
 use crate::navigation::chord::{chord, dialog_chord};
-use crate::navigation::command::CommandEffect;
+use crate::navigation::command;
 use crate::shell::view::dialog_entity::DialogHandle;
 use crate::shell::view::page_handle::{PageHandle, PageKey};
 use crate::{
@@ -115,7 +117,7 @@ impl Root {
 
     /// The title of the "not yet built" Dialog `chord` opens on the active page, `None` while the
     /// page's binding for it runs a Command the Desktop has built (or it has none): its binding's
-    /// mark, else the same `CommandEffect::unavailable` as the palette's entries.
+    /// mark, else the same `command::unavailable` as the palette's entries.
     /// A listed binding reads the palette's entry for its effect (`ShellPresenter::listed_not_yet_built`). The Dialog is titled with the
     /// Command's palette name, or the key itself for a binding the palette doesn't list. It reads
     /// only the active page's keys, since it runs on every module key; on Settings that is the open
@@ -131,19 +133,19 @@ impl Root {
             .keys(cx)
             .into_iter()
             .find(|binding| binding.chord == chord)?;
-        let effect = CommandEffect::Module {
+        let effect = ClientCommand::Module {
             page: view,
             command: binding.command,
-        };
+        }
+        .palette_effect();
         // The palette's entry is the one answer; a binding it doesn't list reads its own mark,
         // else the structural answer.
-        let listed = self
-            .presenter
-            .listed_not_yet_built(&effect.palette_effect());
+        let listed = self.presenter.listed_not_yet_built(&effect);
         let not_yet_built = listed.is_some()
             || (matches!(binding.palette, Palette::Hidden)
                 && (binding.not_yet_built
-                    || effect.unavailable(self.ledger_open()) == Some(Unavailable::NotYetBuilt)));
+                    || command::unavailable(&effect, self.ledger_open())
+                        == Some(Unavailable::NotYetBuilt)));
         not_yet_built.then(|| match binding.palette {
             Palette::Listed { name, .. } => listed.unwrap_or(name).to_string(),
             Palette::Hidden => binding.chord,

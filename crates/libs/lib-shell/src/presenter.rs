@@ -1142,14 +1142,7 @@ fn failure_message(error: &crate::Error) -> String {
 /// Command shown there, which the Client marks by its destination. `None` for one that belongs to
 /// a built View, which opens the "not yet built" Dialog over it.
 fn placeholder<P, E>(effect: &PaletteEffect<P, E>) -> Option<Noun> {
-    match effect {
-        PaletteEffect::Shell(ShellCommand::Jump(noun))
-        | PaletteEffect::Client {
-            destination: Some(Destination::Noun(noun)),
-            ..
-        } if noun.is_placeholder() => Some(*noun),
-        PaletteEffect::Shell(_) | PaletteEffect::Client { .. } => None,
-    }
+    effect.noun().filter(|noun| noun.is_placeholder())
 }
 
 /// The file explorer's mode for `:open` or `:new`.

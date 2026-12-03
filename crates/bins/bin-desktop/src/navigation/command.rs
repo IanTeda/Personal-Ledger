@@ -1,6 +1,6 @@
 //! The Commands the Desktop lists in `lib-shell`'s palette Presenter (`lib_shell::palette`), and the
-//! effect each runs, [`CommandEffect`]: a closed enum, so every Command's effect is exhaustively
-//! matched rather than special-cased by name.
+//! effect each runs, [`Effect`]: `lib-shell`'s closed enums (`ShellCommand`, `ClientCommand`), so
+//! every Command's effect is exhaustively matched rather than special-cased by name.
 //!
 //! **The keymap is the table** (#846, ADR-0037's 2026-10-30 amendment): the global keymap and each
 //! module's keymap mark every binding `Listed` or `Hidden` (`lib_viper::keymap::Palette`), and
@@ -9,8 +9,8 @@
 //! is the whole Command set, always, and hosting decides only availability (ADR-0065), so with no
 //! Ledger open a This Ledger page's Commands are listed Unavailable. The global keymap's come from
 //! `lib_shell::global_listings`, which the TUI lists too. Running one goes back through its keymap
-//! by name ([`CommandEffect::Shell`],
-//! [`CommandEffect::Module`]), so the palette and the key can't drift. A binding that takes an
+//! by name (`PaletteEffect::Shell`,
+//! `ClientCommand::Module`), so the palette and the key can't drift. A binding that takes an
 //! Argument (`accounts delete Home Loan`) says so in its listing, and the palette runs it through
 //! the binding's own constructor of the event (ADR-0037's 2026-11-18 amendment). Every Command is a
 //! keymap's, so there is no table beside the keymaps (ADR-0065); `docs/commands.md` lists them and
@@ -22,101 +22,71 @@
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::{ColourChoice, DisplayEvent, SettingsFrameEvent};
+use lib_shell::palette::page_listings;
 use lib_shell::{
-    CommandGroup, Destination, Listing, PaletteEffect, PaletteEntry, ShellCommand, Unavailable,
+    ClientCommand, CommandGroup, Listing, PaletteEffect, PaletteEntry, ShellCommand, Unavailable,
     list_entries,
 };
-use lib_viper::keymap::{ArgumentValue, Palette};
-use std::collections::HashSet;
+use lib_viper::keymap::ArgumentValue;
 
 use crate::navigation::active_view::ActiveView;
 use crate::{navigation::nav::Noun, settings::SettingsPage};
 use lib_viper::keymap::PageBinding;
 
-/// What running a command does -- the palette's, and `Root::run_command`'s, one source of
-/// truth. Every variant is a real effect; a Command not yet built is listed [`Unavailable`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommandEffect {
-    /// `:settings <page>`: opens that Settings page with focus in it.
-    OpenSettingsPage(SettingsPage),
-    /// `:colour-theme` or `:colour-appearance`, by its keymap command: shows Settings › Display and
-    /// sets the `colour_theme` or `colour_appearance` Preference to what was typed, the same as
-    /// picking it in Settings' Colour Theme group. With no value, or one it doesn't know, it only
-    /// shows the page.
-    Colour(&'static str),
-    /// A Command the Shell's global keymap lists: runs as its key does.
-    Shell(ShellCommand),
-    /// A Command a module's keymap lists: opens `page`, whose module Router sends the event its
-    /// keymap binds `command` to, as the key would, on whatever row the page last had selected. A
-    /// binding that takes an Argument builds its event from the typed Argument instead.
-    Module {
-        page: ActiveView,
-        command: &'static str,
-    },
+/// What a palette Command does, as the Shell's Presenter runs it: the Shell's own (a global keymap's
+/// Command), or `lib-shell`'s [`ClientCommand`] over the Desktop's Settings pages, which the root
+/// Router runs once its destination shows (`RootRouter::run_effect`). A Command not yet built is
+/// listed [`Unavailable`].
+pub type Effect = PaletteEffect<SettingsPage, ClientCommand<SettingsPage>>;
+
+/// Why `effect` can't run now, `None` while it can: a jump to a screen not yet built, whether or
+/// not a Ledger is open, else one needing a Ledger with none open. A binding marked not yet built is
+/// Unavailable whatever its effect says, which its caller asks first. The palette's entries and a
+/// module's key ask it alike, so a key and Enter on its row agree: one not yet built shows where it
+/// will be (ADR-0065's 2026-12-02 amendment).
+pub fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavailable> {
+    if not_yet_built(effect) {
+        Some(Unavailable::NotYetBuilt)
+    } else if needs_ledger(effect) && !ledger_open {
+        Some(Unavailable::NoOpenLedger)
+    } else {
+        None
+    }
 }
 
-impl CommandEffect {
-    /// Why the effect can't run now, `None` while it can: a jump to a screen not yet built,
-    /// whether or not a Ledger is open, else one needing a Ledger with none open. A binding marked
-    /// not yet built is Unavailable whatever its effect says, which its caller asks first. The palette's
-    /// entries and a module's key ask it alike, so a key and Enter on its row agree: one not yet
-    /// built shows where it will be (ADR-0065's 2026-12-02 amendment).
-    pub fn unavailable(&self, ledger_open: bool) -> Option<Unavailable> {
-        if self.not_yet_built() {
-            Some(Unavailable::NotYetBuilt)
-        } else if self.needs_ledger() && !ledger_open {
-            Some(Unavailable::NoOpenLedger)
-        } else {
-            None
-        }
-    }
-
-    /// Whether the Desktop has no run for the effect, by what it draws: a jump to a screen it
-    /// hasn't drawn or any Command on one (Balance checks'), and a Settings page it hasn't built. A
-    /// module Command whose shared Presenter has no run says so on its binding instead
-    /// (`Binding::not_yet_built`), which the listing and the key read beside this (ADR-0065's
-    /// 2026-12-03 amendment).
-    fn not_yet_built(&self) -> bool {
-        match self {
-            Self::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
-            Self::Module {
-                page: ActiveView::Placeholder(_),
-                ..
-            } => true,
-            Self::OpenSettingsPage(page) => !SettingsPage::ALL.contains(page),
-            _ => false,
-        }
-    }
-
-    /// Whether the effect needs a Ledger open, so it is Unavailable with none (#977): one that
-    /// opens a This Ledger page, a noun that needs one or a module's page but a This device
-    /// Settings page, `:dashboard`, `:close` and `:transactions import`, as `docs/commands.md`'s Ledger column
-    /// says. `:open`, `:new`, Help, the This device Settings pages and the Shell's and
-    /// Preferences' own commands run with no Ledger open. `g d` still shows the Dashboard's no
-    /// Ledger open content: only the palette's row wants one.
-    pub fn needs_ledger(&self) -> bool {
-        match self {
-            Self::OpenSettingsPage(section) => section.needs_ledger(),
-            Self::Shell(command) => command.needs_ledger(),
-            Self::Module { page, .. } => page.needs_ledger(SettingsPage::needs_ledger),
-            Self::Colour(_) => false,
-        }
-    }
-
-    /// The effect as the Shell's Presenter runs it: the Shell's own (a global keymap's Command)
-    /// it runs itself, and the rest it hands back to the root Router once their destination shows,
-    /// as their key would.
-    pub fn palette_effect(self) -> PaletteEffect<SettingsPage, Self> {
-        let destination = match self {
-            Self::Shell(command) => return PaletteEffect::Shell(command),
-            Self::OpenSettingsPage(section) => Some(Destination::Settings(section)),
-            Self::Module { page, .. } => Some(page.destination()),
-            Self::Colour(_) => Some(Destination::Settings(SettingsPage::Display)),
-        };
+/// Whether the Desktop has no run for `effect`, by what it draws: a jump to a screen it hasn't
+/// drawn or any Command on one (Balance checks'), and a Settings page it hasn't built. A module
+/// Command whose shared Presenter has no run says so on its binding instead
+/// (`Binding::not_yet_built`), which the listing and the key read beside this (ADR-0065's
+/// 2026-12-03 amendment).
+fn not_yet_built(effect: &Effect) -> bool {
+    match effect {
+        PaletteEffect::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
         PaletteEffect::Client {
-            destination,
-            effect: self,
-        }
+            effect:
+                ClientCommand::Module {
+                    page: ActiveView::Placeholder(_),
+                    ..
+                },
+            ..
+        } => true,
+        PaletteEffect::Client {
+            effect: ClientCommand::OpenSettingsPage(page),
+            ..
+        } => !SettingsPage::ALL.contains(page),
+        _ => false,
+    }
+}
+
+/// Whether `effect` needs a Ledger open, so it is Unavailable with none (#977), as
+/// `docs/commands.md`'s Ledger column says: the Shell's Command by
+/// [`ShellCommand::needs_ledger`], the Desktop's by [`ClientCommand::needs_ledger`] over
+/// [`SettingsPage::needs_ledger`]. `g d` still shows the Dashboard's no Ledger open content: only
+/// the palette's row wants one.
+fn needs_ledger(effect: &Effect) -> bool {
+    match effect {
+        PaletteEffect::Shell(command) => command.needs_ledger(),
+        PaletteEffect::Client { effect, .. } => effect.needs_ledger(SettingsPage::needs_ledger),
     }
 }
 
@@ -149,7 +119,7 @@ pub mod reference {
             .map(|entry| ListedCommand {
                 signature: lib_shell::signature(entry.name, entry.arguments),
                 key: entry.key.unwrap_or_default(),
-                needs_ledger: entry.effect.needs_ledger(),
+                needs_ledger: super::needs_ledger(&entry.effect),
             })
             .collect()
     }
@@ -203,37 +173,27 @@ pub mod reference {
 /// page's ([`module_pages`]), in `docs/commands.md`'s group order and otherwise in that order --
 /// the palette's resting-state (empty query) order, and the order ties fall back to once ranked.
 /// Each is Unavailable as `ledger_open` and what the Desktop has built say.
-pub fn entries(config: &KeyBindingConfig, ledger_open: bool) -> Vec<PaletteEntry<CommandEffect>> {
-    list_entries(&listings(config), |effect: &CommandEffect| {
-        effect.unavailable(ledger_open)
+pub fn entries(config: &KeyBindingConfig, ledger_open: bool) -> Vec<PaletteEntry<Effect>> {
+    list_entries(&listings(config), |effect: &Effect| {
+        unavailable(effect, ledger_open)
     })
 }
 
 /// [`entries`] before they are built: the global keymap's, Settings' and every page's.
-fn listings(config: &KeyBindingConfig) -> Vec<Listing<CommandEffect>> {
-    let mut listings: Vec<Listing<CommandEffect>> = lib_shell::global_listings(config)
+fn listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
+    let mut listings: Vec<Listing<Effect>> = lib_shell::global_listings(config)
         .into_iter()
-        .map(|listing| listing.map_effect(CommandEffect::Shell))
+        .map(|listing| listing.map_effect(PaletteEffect::Shell))
         .collect();
     listings.extend(settings_listings(config));
     listings.extend(module_listings(module_pages(config)));
     listings
 }
 
-/// [`entries`] as the palette's Presenter lists them, each effect as the Shell runs it.
-pub fn palette_entries(
-    config: &KeyBindingConfig,
-    ledger_open: bool,
-) -> Vec<PaletteEntry<PaletteEffect<SettingsPage, CommandEffect>>> {
-    entries(config, ledger_open)
-        .into_iter()
-        .map(|entry| entry.map_effect(CommandEffect::palette_effect))
-        .collect()
-}
-
 /// The Commands `lib-settings`' keymaps list: `settings <page>` for each Settings page, and the
-/// Colour Commands. Every one is listed whether or not its page is hosted.
-fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<CommandEffect>> {
+/// Colour Commands, shown on Settings › Display. Every one is listed whether or not its page is
+/// hosted.
+fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
     let pages = lib_settings::keymap::settings_page_keymap(config);
     let colour = lib_settings::keymap::colour_keymap(config);
     let page_listings = pages.bindings().filter_map(|bound| {
@@ -243,14 +203,18 @@ fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<CommandEffect>> {
         Some(Listing::of(
             bound,
             CommandGroup::Settings,
-            CommandEffect::OpenSettingsPage(page),
+            ClientCommand::OpenSettingsPage(page).palette_effect(),
         ))
     });
     let colour_listings = colour.bindings().map(|bound| {
         Listing::of(
             bound,
             CommandGroup::Colour,
-            CommandEffect::Colour(bound.command),
+            ClientCommand::Colour {
+                page: SettingsPage::Display,
+                command: bound.command,
+            }
+            .palette_effect(),
         )
     });
     page_listings.chain(colour_listings).collect()
@@ -367,48 +331,32 @@ pub(crate) fn module_pages(config: &KeyBindingConfig) -> Vec<(ActiveView, Vec<Pa
     ]
 }
 
-/// The Commands each of `pages` lists, by its keys under `[keybindings]`, each running on its page
-/// and grouped by its view ([`CommandGroup::of_view`]). A Command a page holds in more than one
-/// keymap (a tab's and the page's) is listed once, by the first.
+/// The Commands each of `pages` lists, by its keys under `[keybindings]`, as `lib-shell` lists a
+/// page ([`page_listings`]): each running on its page, grouped by its view and listed once.
 fn module_listings(
     pages: impl IntoIterator<Item = (ActiveView, Vec<PageBinding>)>,
-) -> Vec<Listing<CommandEffect>> {
-    let mut listings = Vec::new();
-    for (page, keys) in pages {
-        let mut listed: HashSet<&'static str> = HashSet::new();
-        for binding in keys {
-            let Palette::Listed { name, .. } = binding.palette else {
-                continue;
-            };
-            if !listed.insert(name) {
-                continue;
-            }
-            listings.push(Listing::of(
-                binding.as_bound(),
-                CommandGroup::of_view(page, settings_group),
-                CommandEffect::Module {
-                    page,
-                    command: binding.command,
-                },
-            ));
-        }
-    }
-    listings
+) -> Vec<Listing<Effect>> {
+    pages
+        .into_iter()
+        .flat_map(|(page, keys)| page_listings(page, &keys, settings_group))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
+    use lib_viper::keymap::Palette;
+
     use super::*;
     use crate::settings::SettingsPage as Page;
 
-    type Entry = PaletteEntry<CommandEffect>;
+    type Entry = PaletteEntry<Effect>;
 
     fn entries_under(config: &KeyBindingConfig) -> Vec<Entry> {
         entries(config, true)
     }
 
     /// The listed name, which every listing has.
-    fn name_of(listing: &Listing<CommandEffect>) -> &'static str {
+    fn name_of(listing: &Listing<Effect>) -> &'static str {
         match listing.palette {
             Palette::Listed { name, .. } => name,
             Palette::Hidden => "",
@@ -419,7 +367,7 @@ mod tests {
         entries_under(&KeyBindingConfig::default())
     }
 
-    fn effect(name: &str) -> Option<CommandEffect> {
+    fn effect(name: &str) -> Option<Effect> {
         defaults()
             .into_iter()
             .find(|entry| entry.name == name)
@@ -508,7 +456,7 @@ mod tests {
         let entries = defaults();
         let rows: Vec<_> = entries
             .iter()
-            .filter(|entry| matches!(entry.effect, CommandEffect::Shell(_)))
+            .filter(|entry| matches!(entry.effect, PaletteEffect::Shell(_)))
             .map(|entry| {
                 (
                     entry.group,
@@ -619,32 +567,41 @@ mod tests {
     fn a_module_command_runs_on_its_page_and_a_global_one_as_its_key() {
         assert_eq!(
             effect("units set-base"),
-            Some(CommandEffect::Module {
-                page: ActiveView::Settings(SettingsPage::Units),
-                command: lib_units::keymap::SET_BASE,
-            })
+            Some(
+                ClientCommand::Module {
+                    page: ActiveView::Settings(SettingsPage::Units),
+                    command: lib_units::keymap::SET_BASE,
+                }
+                .palette_effect()
+            )
         );
         assert_eq!(
             effect("bills pay"),
-            Some(CommandEffect::Module {
-                page: ActiveView::Bills,
-                command: lib_bills::keymap::PAY,
-            })
+            Some(
+                ClientCommand::Module {
+                    page: ActiveView::Bills,
+                    command: lib_bills::keymap::PAY,
+                }
+                .palette_effect()
+            )
         );
         assert_eq!(
             effect("tags merge"),
-            Some(CommandEffect::Module {
-                page: ActiveView::Settings(SettingsPage::Tags),
-                command: lib_tags::keymap::MERGE,
-            })
+            Some(
+                ClientCommand::Module {
+                    page: ActiveView::Settings(SettingsPage::Tags),
+                    command: lib_tags::keymap::MERGE,
+                }
+                .palette_effect()
+            )
         );
         assert_eq!(
             effect("help"),
-            Some(CommandEffect::Shell(ShellCommand::Help))
+            Some(PaletteEffect::Shell(ShellCommand::Help))
         );
         assert_eq!(
             effect("sidebar toggle"),
-            Some(CommandEffect::Shell(ShellCommand::ToggleRail))
+            Some(PaletteEffect::Shell(ShellCommand::ToggleRail))
         );
     }
 
@@ -666,7 +623,11 @@ mod tests {
         ];
         let config = KeyBindingConfig::default();
         for listing in module_listings(module_pages(&config)) {
-            let CommandEffect::Module { command, .. } = listing.effect else {
+            let PaletteEffect::Client {
+                effect: ClientCommand::Module { command, .. },
+                ..
+            } = listing.effect
+            else {
                 panic!(
                     "{} is a module's but runs no module Command",
                     name_of(&listing)
@@ -697,10 +658,11 @@ mod tests {
         assert_eq!(set_base[0].group, CommandGroup::Units);
         assert_eq!(
             set_base[0].effect,
-            CommandEffect::Module {
+            ClientCommand::Module {
                 page: ActiveView::Settings(Page::Units),
                 command: lib_units::keymap::SET_BASE,
             }
+            .palette_effect()
         );
     }
 
@@ -751,7 +713,7 @@ mod tests {
                     .find(|entry| entry.name == name)
                     .unwrap_or_else(|| panic!("{name} is listed with no Ledger open"));
                 let expected =
-                    if matches!(page, ActiveView::Placeholder(_)) || entry.effect.not_yet_built() {
+                    if matches!(page, ActiveView::Placeholder(_)) || not_yet_built(&entry.effect) {
                         Some(Unavailable::NotYetBuilt)
                     } else if matches!(page, ActiveView::Settings(page) if !page.needs_ledger()) {
                         None
@@ -765,13 +727,18 @@ mod tests {
 
     #[test]
     fn a_this_device_page_command_runs_without_a_ledger_and_a_module_one_needs_one() {
-        let on = |page| CommandEffect::Module {
-            page,
-            command: lib_viper::keymap::EDIT,
+        let on = |page| {
+            needs_ledger(
+                &ClientCommand::Module {
+                    page,
+                    command: lib_viper::keymap::EDIT,
+                }
+                .palette_effect(),
+            )
         };
-        assert!(!on(ActiveView::Settings(Page::Display)).needs_ledger());
-        assert!(on(ActiveView::Settings(Page::Units)).needs_ledger());
-        assert!(on(ActiveView::Bills).needs_ledger());
+        assert!(!on(ActiveView::Settings(Page::Display)));
+        assert!(on(ActiveView::Settings(Page::Units)));
+        assert!(on(ActiveView::Bills));
     }
 
     #[test]
@@ -783,7 +750,7 @@ mod tests {
             let name = format!("settings {}", section.id());
             assert_eq!(
                 effect(&name),
-                Some(CommandEffect::OpenSettingsPage(section)),
+                Some(ClientCommand::OpenSettingsPage(section).palette_effect()),
                 "{name}"
             );
         }
@@ -801,8 +768,8 @@ mod tests {
             ("toasts test", ShellCommand::ToastsTest, false),
         ] {
             let effect = effect(name).unwrap_or_else(|| panic!("{name} is listed"));
-            assert_eq!(effect, CommandEffect::Shell(command), "{name}");
-            assert_eq!(effect.needs_ledger(), needs_ledger, "{name}");
+            assert_eq!(effect, PaletteEffect::Shell(command), "{name}");
+            assert_eq!(super::needs_ledger(&effect), needs_ledger, "{name}");
         }
     }
 
@@ -821,10 +788,13 @@ mod tests {
         ] {
             assert_eq!(
                 effect(name),
-                Some(CommandEffect::Module {
-                    page: ActiveView::Budgets,
-                    command,
-                }),
+                Some(
+                    ClientCommand::Module {
+                        page: ActiveView::Budgets,
+                        command,
+                    }
+                    .palette_effect()
+                ),
                 "{name}"
             );
         }
@@ -855,8 +825,12 @@ mod tests {
         // must be listed before `<noun> new`, or Enter on `:units` opens a Dialog, not the page.
         let entries = defaults();
         for (index, entry) in entries.iter().enumerate() {
-            let CommandEffect::Module {
-                page: ActiveView::Settings(page),
+            let PaletteEffect::Client {
+                effect:
+                    ClientCommand::Module {
+                        page: ActiveView::Settings(page),
+                        ..
+                    },
                 ..
             } = entry.effect
             else {
@@ -896,7 +870,7 @@ mod tests {
             assert!(
                 defaults().iter().any(|entry| matches!(
                     entry.effect,
-                    CommandEffect::Shell(ShellCommand::Jump(jump)) if jump == noun
+                    PaletteEffect::Shell(ShellCommand::Jump(jump)) if jump == noun
                 )),
                 "no command shows {noun:?}"
             );
@@ -963,7 +937,7 @@ mod tests {
         let config = KeyBindingConfig::default();
         for ledger_open in [true, false] {
             for entry in entries(&config, ledger_open) {
-                let CommandEffect::Shell(ShellCommand::Jump(noun)) = entry.effect else {
+                let PaletteEffect::Shell(ShellCommand::Jump(noun)) = entry.effect else {
                     continue;
                 };
                 if noun.is_placeholder() {
@@ -1005,7 +979,7 @@ mod tests {
                     .unwrap_or_else(|| panic!("{name} is listed"));
                 assert_eq!(
                     entry.effect,
-                    CommandEffect::Shell(ShellCommand::Jump(noun)),
+                    PaletteEffect::Shell(ShellCommand::Jump(noun)),
                     "{name}"
                 );
                 assert_eq!(entry.group, group, "{name}");
@@ -1031,21 +1005,19 @@ mod tests {
                     .unwrap_or_else(|| panic!("{name} is listed"));
                 assert_eq!(
                     entry.effect,
-                    CommandEffect::Module {
+                    ClientCommand::Module {
                         page: ActiveView::Placeholder(Noun::BalanceChecks),
                         command,
-                    },
+                    }
+                    .palette_effect(),
                     "{name}"
                 );
                 assert_eq!(entry.group, CommandGroup::BalanceChecks, "{name}");
                 assert_eq!(entry.key.as_deref(), Some(key), "{name}");
                 assert_eq!(entry.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
                 assert_eq!(
-                    entry.effect.palette_effect(),
-                    PaletteEffect::Client {
-                        destination: Some(Destination::Noun(Noun::BalanceChecks)),
-                        effect: entry.effect,
-                    },
+                    entry.effect.noun(),
+                    Some(Noun::BalanceChecks),
                     "{name} goes to the placeholder"
                 );
             }
@@ -1055,7 +1027,7 @@ mod tests {
                 .expect("balance-checks is listed");
             assert_eq!(
                 jump.effect,
-                CommandEffect::Shell(ShellCommand::Jump(Noun::BalanceChecks))
+                PaletteEffect::Shell(ShellCommand::Jump(Noun::BalanceChecks))
             );
             assert_eq!(jump.key.as_deref(), Some("g k"));
             assert_eq!(jump.unavailable, Some(Unavailable::NotYetBuilt));
@@ -1079,10 +1051,11 @@ mod tests {
             let row = entry(name);
             assert_eq!(
                 row.effect,
-                CommandEffect::Module {
+                ClientCommand::Module {
                     page: ActiveView::Settings(SettingsPage::Accounts),
                     command,
-                },
+                }
+                .palette_effect(),
                 "{name}"
             );
             assert!(!row.arguments.is_empty(), "{name}");

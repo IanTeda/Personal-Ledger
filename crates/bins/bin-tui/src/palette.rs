@@ -6,20 +6,18 @@
 //! The listing is the whole Command set, as the Desktop's is: the global keymap's, `lib-settings`'
 //! page and Colour Commands, then every module keymap's, each under its `docs/commands.md` group.
 //! What the TUI hasn't built is listed [`Unavailable::NotYetBuilt`], and running one shows where it
-//! will be ([`placeholder`]), so the listing never depends on which Views the TUI hosts.
-
-use std::collections::HashSet;
+//! will be (`PaletteEffect::noun`), so the listing never depends on which Views the TUI hosts.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::SettingsPage as Page;
 use lib_settings::{SettingsFrameEvent, keymap as settings_keymap};
-use lib_shell::palette::{PaletteCommand, PalettePresenter};
+use lib_shell::palette::{PaletteCommand, PalettePresenter, page_listings};
 use lib_shell::{
-    CommandGroup, Destination, DialogCommand, Listing, NotYetBuiltViewModel, Noun, PaletteEffect,
+    ClientCommand, CommandGroup, DialogCommand, Listing, NotYetBuiltViewModel, Noun, PaletteEffect,
     PaletteEntry, PaletteEntryRow, PaletteRow, PaletteViewModel, ShellCommand, Unavailable,
     fit_name_column, list_entries,
 };
-use lib_viper::keymap::{Keymap, PageBinding, Palette};
+use lib_viper::keymap::{Keymap, PageBinding};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -35,22 +33,8 @@ use crate::popup::REFERENCE_TERMINAL_WIDTH;
 /// screen no Client has built yet.
 pub(crate) type ModulePage = lib_shell::ActiveView<Page>;
 
-/// What a palette Command the global keymap doesn't hold runs in the TUI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TuiCommand {
-    /// `:settings <page>`.
-    OpenSettingsPage(Page),
-    /// `:colour-theme` or `:colour-appearance`, by its keymap command.
-    Colour(&'static str),
-    /// A module keymap's Command, by its keymap command, on `page`.
-    Module {
-        page: ModulePage,
-        command: &'static str,
-    },
-}
-
 /// The effect each palette entry carries.
-pub(crate) type Effect = PaletteEffect<Page, TuiCommand>;
+pub(crate) type Effect = PaletteEffect<Page, ClientCommand<Page>>;
 
 /// The palette's Presenter as the Shell holds it.
 pub(crate) type Presenter = PalettePresenter<Effect>;
@@ -74,7 +58,12 @@ pub(crate) fn entries(config: &KeyBindingConfig, ledger_open: bool) -> Vec<Palet
 pub(crate) fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavailable> {
     if !built(effect) {
         Some(Unavailable::NotYetBuilt)
-    } else if needs_ledger(effect) && !ledger_open {
+    } else if !ledger_open
+        && match effect {
+            PaletteEffect::Shell(command) => command.needs_ledger(),
+            PaletteEffect::Client { effect, .. } => effect.needs_ledger(Page::needs_ledger),
+        }
+    {
         Some(Unavailable::NoOpenLedger)
     } else {
         None
@@ -93,17 +82,17 @@ fn built(effect: &Effect) -> bool {
         PaletteEffect::Shell(ShellCommand::ToggleRail) => false,
         PaletteEffect::Shell(_) => true,
         PaletteEffect::Client { effect, .. } => match effect {
-            TuiCommand::OpenSettingsPage(_) => true,
-            TuiCommand::Colour(_) => false,
-            TuiCommand::Module {
+            ClientCommand::OpenSettingsPage(_) => true,
+            ClientCommand::Colour { .. } => false,
+            ClientCommand::Module {
                 page: lib_shell::ActiveView::Settings(Page::Units),
                 ..
             } => true,
-            TuiCommand::Module {
+            ClientCommand::Module {
                 page: lib_shell::ActiveView::Settings(page),
                 command,
             } => legacy_run(*page, command).unwrap_or(false),
-            TuiCommand::Module { .. } => false,
+            ClientCommand::Module { .. } => false,
         },
     }
 }
@@ -120,35 +109,6 @@ fn legacy_run(page: Page, command: &str) -> Option<bool> {
     }
 }
 
-/// Whether `effect` needs an Open Ledger, as `docs/commands.md`'s Ledger column says.
-fn needs_ledger(effect: &Effect) -> bool {
-    match effect {
-        PaletteEffect::Shell(command) => command.needs_ledger(),
-        PaletteEffect::Client { effect, .. } => match effect {
-            TuiCommand::OpenSettingsPage(page) => page.needs_ledger(),
-            TuiCommand::Module { page, .. } => page.needs_ledger(Page::needs_ledger),
-            TuiCommand::Colour(_) => false,
-        },
-    }
-}
-
-/// The screen a Command not yet built belongs to, when it belongs to one: its jump's Noun, or the
-/// screen its module keymap acts on. `None` for one on a Settings page or the Shell's own, which
-/// the "not yet built" Dialog shows over the View instead.
-pub(crate) fn placeholder(effect: &Effect) -> Option<Noun> {
-    match effect {
-        PaletteEffect::Shell(ShellCommand::Jump(noun)) => Some(*noun),
-        PaletteEffect::Client {
-            effect: TuiCommand::Module { page, .. },
-            ..
-        } => match page {
-            lib_shell::ActiveView::Settings(_) => None,
-            page => Some(page.noun()),
-        },
-        _ => None,
-    }
-}
-
 /// `:settings <page>` for each Settings page, and the Colour Commands.
 fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
     let pages = settings_keymap::settings_page_keymap(config);
@@ -160,20 +120,18 @@ fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
         Some(Listing::of(
             bound,
             CommandGroup::Settings,
-            PaletteEffect::Client {
-                destination: Some(Destination::Settings(page)),
-                effect: TuiCommand::OpenSettingsPage(page),
-            },
+            ClientCommand::OpenSettingsPage(page).palette_effect(),
         ))
     });
     let colour_listings = colour.bindings().map(|bound| {
         Listing::of(
             bound,
             CommandGroup::Colour,
-            PaletteEffect::Client {
-                destination: Some(Destination::Settings(Page::Display)),
-                effect: TuiCommand::Colour(bound.command),
-            },
+            ClientCommand::Colour {
+                page: Page::Display,
+                command: bound.command,
+            }
+            .palette_effect(),
         )
     });
     page_listings.chain(colour_listings).collect()
@@ -252,35 +210,23 @@ fn module_pages(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBinding>)
     ]
 }
 
-/// Each module page's listed Commands, once each, grouped by its view
-/// ([`CommandGroup::of_view`]), each carrying its binding's not-yet-built mark but on a legacy
-/// Settings page, where [`legacy_run`] answers instead.
+/// Each module page's listed Commands, as `lib-shell` lists a page ([`page_listings`]). On a legacy
+/// Settings page the TUI draws its own form, not the shared Presenter the bindings' marks describe,
+/// so their marks are cleared first and [`legacy_run`] answers instead (until #805).
 fn module_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
-    let mut listings = Vec::new();
-    for (page, keys) in module_pages(config) {
-        let mut listed: HashSet<&'static str> = HashSet::new();
-        for binding in keys {
-            let command = binding.command;
-            let Palette::Listed { name, .. } = binding.palette else {
-                continue;
-            };
-            if !listed.insert(name) {
-                continue;
+    module_pages(config)
+        .into_iter()
+        .flat_map(|(page, mut bindings)| {
+            if let lib_shell::ActiveView::Settings(settings_page) = page {
+                for binding in &mut bindings {
+                    if legacy_run(settings_page, binding.command).is_some() {
+                        binding.not_yet_built = false;
+                    }
+                }
             }
-            let legacy = matches!(page, lib_shell::ActiveView::Settings(page) if legacy_run(page, command).is_some());
-            let mut bound = binding.as_bound();
-            bound.not_yet_built &= !legacy;
-            listings.push(Listing::of(
-                bound,
-                CommandGroup::of_view(page, settings_group),
-                PaletteEffect::Client {
-                    destination: Some(page.destination()),
-                    effect: TuiCommand::Module { page, command },
-                },
-            ));
-        }
-    }
-    listings
+            page_listings(page, &bindings, settings_group)
+        })
+        .collect()
 }
 
 /// The group a Settings page's Commands sit under: its module's for a page that is a module's
@@ -659,6 +605,8 @@ pub(crate) mod reference_tests;
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     fn named(name: &str, ledger_open: bool) -> Option<PaletteEntry<Effect>> {
@@ -753,9 +701,9 @@ mod tests {
     #[test]
     fn a_screens_commands_show_its_placeholder_and_a_settings_pages_do_not() {
         let effect = |name| named(name, true).expect("listed").effect;
-        assert_eq!(placeholder(&effect("budgets new")), Some(Noun::Budgets));
-        assert_eq!(placeholder(&effect("bills")), Some(Noun::Bills));
-        assert_eq!(placeholder(&effect("logs clear")), None);
-        assert_eq!(placeholder(&effect("accounts new")), None);
+        assert_eq!(effect("budgets new").noun(), Some(Noun::Budgets));
+        assert_eq!(effect("bills").noun(), Some(Noun::Bills));
+        assert_eq!(effect("logs clear").noun(), None);
+        assert_eq!(effect("accounts new").noun(), None);
     }
 }

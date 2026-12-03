@@ -16,7 +16,8 @@ use lib_core::Clock;
 use lib_database::{Storage, WriteFailure};
 use lib_ledger_creation::presenter::SharedLedgerCreation;
 use lib_shell::{
-    HelpGroup, LedgerFolders, Movement, PaletteRun, ShellDialog, ShellInput, ShellKey, ShellRouter,
+    ClientCommand, HelpGroup, LedgerFolders, Movement, PaletteRun, ShellDialog, ShellInput,
+    ShellKey, ShellRouter,
 };
 use lib_toast::{Notice, Notify, ToastKind};
 use lib_viper::keymap::ArgumentValue;
@@ -24,7 +25,7 @@ use lib_viper::keymap::ArgumentValue;
 use super::{LedgerFile, OpenLedger, Root, ShellPresenter, explorer::file_name};
 use crate::documents::{DocumentsMode, LibraryScope, LibrarySort};
 use crate::navigation::active_view::ActiveView;
-use crate::navigation::command::{CommandEffect, colour_choice};
+use crate::navigation::command::colour_choice;
 use crate::navigation::nav::Noun;
 use crate::settings::state::SettingsView;
 use crate::shell::state::ShellState;
@@ -78,7 +79,7 @@ impl Notify for RootRouter<'_, '_> {
 
 impl ShellRouter for RootRouter<'_, '_> {
     type Failure = WriteFailure;
-    type Effect = CommandEffect;
+    type Effect = ClientCommand<crate::settings::SettingsPage>;
     type Reversal = Reversal;
 
     /// Generates the new month's Bill Schedule, committed as the day poll's one write. The Dashboard
@@ -240,33 +241,32 @@ impl ShellRouter for RootRouter<'_, '_> {
     }
 
     /// Runs `run`'s effect on its destination, which the Shell has shown: one exhaustive match over
-    /// [`CommandEffect`], the one source of truth for what a Command does. The Shell runs its own
-    /// effects ([`CommandEffect::palette_effect`]), so they never reach here.
-    fn run_effect(&mut self, run: PaletteRun<CommandEffect>) {
+    /// `lib-shell`'s [`ClientCommand`], the one source of truth for what a Command does. The Shell
+    /// runs its own effects (`PaletteEffect::Shell`), so they never reach here.
+    fn run_effect(&mut self, run: PaletteRun<ClientCommand<crate::settings::SettingsPage>>) {
         let cx = &mut *self.cx;
         match run.effect {
-            CommandEffect::OpenSettingsPage(section) => {
+            ClientCommand::OpenSettingsPage(section) => {
                 self.settings
                     .update(cx, |view, cx| view.open_page(section, cx));
             }
-            // The Shell has shown Settings › Display; a value typed is then set.
-            CommandEffect::Colour(command) => {
-                self.settings.update(cx, |view, cx| {
-                    view.open_page(crate::settings::SettingsPage::Display, cx)
-                });
+            // The Shell has shown the Colour Commands' page, Settings › Display; a value typed is
+            // then set.
+            ClientCommand::Colour { page, command } => {
+                self.settings
+                    .update(cx, |view, cx| view.open_page(page, cx));
                 if let Some(colour) = colour_choice(command, &run.arguments) {
                     self.settings
                         .update(cx, |view, cx| view.choose_colour(colour, cx));
                 }
             }
-            CommandEffect::Module { page, command } => {
+            ClientCommand::Module { page, command } => {
                 if !self.run_module_command(page, command, &run.arguments) {
                     self.notify(Notice::Status(crate::msg::desktop_status_command_refused(
                         run.name,
                     )));
                 }
             }
-            CommandEffect::Shell(_) => {}
         }
     }
 

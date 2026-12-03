@@ -25,6 +25,7 @@
 //! the "not yet built" Dialog over the View ([`not_yet_built`]). No module depends on it; only the
 //! bins and the adapter answering that port do.
 
+mod client_command;
 pub mod dialog;
 mod error;
 pub mod explorer;
@@ -42,6 +43,7 @@ pub mod rail;
 pub mod toast_history;
 pub mod window_size;
 
+pub use client_command::ClientCommand;
 pub use dialog::{DialogCommand, dialog_keymap};
 pub use error::{Error, Result};
 pub use explorer::{
@@ -57,7 +59,7 @@ pub use not_yet_built::{NotYetBuiltEvent, NotYetBuiltPresenter, NotYetBuiltViewM
 pub use palette::{
     CommandGroup, Destination, Listing, PaletteEffect, PaletteEntry, PaletteEntryRow, PaletteKeys,
     PaletteOutcome, PaletteRow, PaletteRun, PaletteViewModel, Thumb, Unavailable, build_entries,
-    fit_name_column, global_listings, list_entries, signature,
+    fit_name_column, global_listings, list_entries, page_listings, signature,
 };
 pub use presenter::{
     DialogInput, NavInput, ShellInput, ShellKey, ShellPresenter, ShellViewModel, ToastInput,
