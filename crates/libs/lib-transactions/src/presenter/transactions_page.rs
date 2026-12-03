@@ -1509,18 +1509,13 @@ mod tests {
     #[test]
     fn every_binding_marked_not_yet_built_leaves_the_page_and_the_ledger_as_they_were() {
         let mut page = Page::new();
-        let marked: Vec<_> = crate::keymap::TRANSACTIONS_PAGE_BINDINGS
-            .iter()
-            .filter(|binding| binding.not_yet_built)
-            .collect();
-        assert_eq!(marked.len(), 1, "the marked bindings");
-        for binding in marked {
+        lib_viper::keymap::each_marked(crate::keymap::TRANSACTIONS_PAGE_BINDINGS, 1, |binding| {
             let view = page.view();
             let rows = page.ports.borrow().clone();
             page.send(binding.event.clone());
             assert!(page.notices.is_empty(), "{} notified", binding.command);
             assert_eq!(page.view(), view, "{} changed the page", binding.command);
             assert_eq!(*page.ports.borrow(), rows, "{} wrote", binding.command);
-        }
+        });
     }
 }

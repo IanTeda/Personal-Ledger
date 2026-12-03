@@ -492,17 +492,12 @@ mod tests {
     fn every_binding_marked_not_yet_built_leaves_the_page_and_the_ledger_as_they_were() {
         let (ports, shared) = sample();
         let mut page = Page::new(shared);
-        let marked: Vec<_> = crate::keymap::PAYEES_PAGE_BINDINGS
-            .iter()
-            .filter(|binding| binding.not_yet_built)
-            .collect();
-        assert_eq!(marked.len(), 1, "the marked bindings");
-        for binding in marked {
+        lib_viper::keymap::each_marked(crate::keymap::PAYEES_PAGE_BINDINGS, 1, |binding| {
             let view = page.view();
             let rows = ports.borrow().clone();
             assert_eq!(page.send(binding.event.clone()), [], "{}", binding.command);
             assert_eq!(page.view(), view, "{} changed the page", binding.command);
             assert_eq!(*ports.borrow(), rows, "{} wrote", binding.command);
-        }
+        });
     }
 }

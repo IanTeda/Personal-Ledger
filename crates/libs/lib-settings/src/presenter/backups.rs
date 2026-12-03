@@ -270,12 +270,7 @@ mod tests {
             BackupsSetup { keys: keys.clone() },
             &KeyBindingConfig::default(),
         );
-        let marked: Vec<_> = crate::keymap::BACKUPS_BINDINGS
-            .iter()
-            .filter(|binding| binding.not_yet_built)
-            .collect();
-        assert_eq!(marked.len(), 1, "the marked bindings");
-        for binding in marked {
+        lib_viper::keymap::each_marked(crate::keymap::BACKUPS_BINDINGS, 1, |binding| {
             let view = presenter.view_model();
             let mut router = Recording::default();
             presenter.handle(binding.event, &mut router);
@@ -288,6 +283,6 @@ mod tests {
                 binding.command
             );
             assert_eq!(keys.saved(), 2, "{} removed the keys", binding.command);
-        }
+        });
     }
 }

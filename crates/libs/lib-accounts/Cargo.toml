@@ -32,6 +32,8 @@ contract-tests = []
 lib_locale_build = { path = "../lib-locale-build" }
 
 [dev-dependencies]
+# `each_marked`, the drift tests over the keymap's marked bindings (#1634).
+lib_viper = { path = "../lib-viper", features = ["test-support"] }
 # `KeyBindingConfig::overriding`, for the keymap tests' rebinds.
 lib_core = { path = "../lib-core", features = ["test-support"] }
 

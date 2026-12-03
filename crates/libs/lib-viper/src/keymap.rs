@@ -612,6 +612,26 @@ pub(crate) fn join_chords<'a>(chords: impl IntoIterator<Item = &'a str>) -> Stri
     chords.into_iter().collect::<Vec<_>>().join("/")
 }
 
+/// Calls `check` on each binding the keymap marks not yet built, after asserting there are
+/// `expected` of them, so a drift test (#1630) names its count and its check alone. A module's
+/// test passes its own check; the count fails once a mark is added or removed, not only once a
+/// marked event is given a run.
+#[cfg(feature = "test-support")]
+pub fn each_marked<E>(
+    bindings: &[Binding<E>],
+    expected: usize,
+    mut check: impl FnMut(&Binding<E>),
+) {
+    let marked: Vec<_> = bindings
+        .iter()
+        .filter(|binding| binding.not_yet_built)
+        .collect();
+    assert_eq!(marked.len(), expected, "the marked bindings");
+    for binding in marked {
+        check(binding);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1055,6 +1075,29 @@ mod tests {
                 bound.command
             );
         }
+    }
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn each_marked_calls_check_on_the_marked_bindings_only() {
+        const MIXED: &[Binding<Event>] = &[
+            Binding::hidden(NEW, "n", Event::New).not_yet_built(),
+            Binding::hidden(DELETE, "x", Event::Delete),
+        ];
+        let mut seen = Vec::new();
+        each_marked(MIXED, 1, |binding| seen.push(binding.event));
+        assert_eq!(seen, [Event::New]);
+    }
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    #[should_panic(expected = "the marked bindings")]
+    fn each_marked_panics_on_a_wrong_count() {
+        const MIXED: &[Binding<Event>] = &[
+            Binding::hidden(NEW, "n", Event::New).not_yet_built(),
+            Binding::hidden(DELETE, "x", Event::Delete),
+        ];
+        each_marked(MIXED, 2, |_| {});
     }
 
     #[test]
