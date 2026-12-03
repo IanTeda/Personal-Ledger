@@ -19,7 +19,7 @@
 //! View tells the page through `UnitsPageEvent::SetDocked` when the Window Size crosses into or
 //! out of X-Large, so its outcomes land in the pane's ACTIVITY instead of raising a Toast.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 use lib_list_cursor::Step;
 use lib_locale::format::upper;
 use lib_shell::{DialogCommand, WindowSize};
@@ -42,6 +42,7 @@ use ratatui::{
 };
 
 use crate::colours::Colours;
+use crate::keys::chord;
 use crate::msg;
 use crate::units::UnitsSetup;
 use crate::units::router::Router;
@@ -216,30 +217,6 @@ impl UnitsView {
             _ => return None,
         })
     }
-}
-
-/// `key` as `[keybindings]` writes a chord (`ctrl+d`, `G`, `tab`, `esc`), or `None` for one the
-/// keymap can't name. crossterm already reports a shifted letter as its capital.
-pub(crate) fn chord(key: KeyEvent) -> Option<String> {
-    let base = match key.code {
-        KeyCode::Char(ch) => ch.to_string(),
-        KeyCode::Tab => "tab".to_string(),
-        KeyCode::BackTab => "shift+tab".to_string(),
-        KeyCode::Enter => "enter".to_string(),
-        KeyCode::Esc => "esc".to_string(),
-        KeyCode::Down => "down".to_string(),
-        KeyCode::Up => "up".to_string(),
-        _ => return None,
-    };
-    let mut chord = String::new();
-    if key.modifiers.contains(KeyModifiers::CONTROL) {
-        chord.push_str("ctrl+");
-    }
-    if key.modifiers.contains(KeyModifiers::ALT) {
-        chord.push_str("alt+");
-    }
-    chord.push_str(&base);
-    Some(chord)
 }
 
 impl View for UnitsView {
@@ -988,6 +965,7 @@ fn render_keybind_hints(frame: &mut Frame<'_>, area: Rect, view: &UnitsPageViewM
 
 #[cfg(test)]
 mod tests {
+    use crossterm::event::KeyModifiers;
     use lib_core::configuration::KeyBindingConfig;
     use lib_units::UnitId;
     use ratatui::{Terminal, backend::TestBackend};
@@ -1106,17 +1084,6 @@ mod tests {
         let mut view = rebound(lib_viper::keymap::NEXT_FIELD, "ctrl+n");
         view.handle_key(key(KeyCode::Char('n')));
         assert!(dialog_footer(&view).contains("ctrl+n next field"));
-    }
-
-    #[test]
-    fn a_key_becomes_the_chord_keybindings_writes() {
-        assert_eq!(chord(key(KeyCode::Char('d'))).as_deref(), Some("d"));
-        let shifted = KeyEvent::new(KeyCode::Char('G'), KeyModifiers::SHIFT);
-        assert_eq!(chord(shifted).as_deref(), Some("G"));
-        let ctrl = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
-        assert_eq!(chord(ctrl).as_deref(), Some("ctrl+d"));
-        assert_eq!(chord(key(KeyCode::Tab)).as_deref(), Some("tab"));
-        assert_eq!(chord(key(KeyCode::F(1))), None);
     }
 
     #[test]

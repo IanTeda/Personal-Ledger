@@ -883,7 +883,7 @@ impl Shell {
     /// the Desktop reads them: a jump, or `g g`'s move to the first row. A key that completes no
     /// chord does nothing.
     fn leader_chord(&mut self, key: KeyEvent) -> Option<Action> {
-        let chord = format!("{LEADER} {}", crate::units::view::units::chord(key)?);
+        let chord = format!("{LEADER} {}", crate::keys::chord(key)?);
         let keymap = &self.global_keymap;
         match keymap.event(&chord)? {
             ShellCommand::Move(lib_list_cursor::Step::First) => self
@@ -926,7 +926,7 @@ impl Shell {
             Action::Quit
         } else if is_graceful_quit(key) {
             Action::GracefulQuit
-        } else if crate::units::view::units::chord(key).as_deref() == Some(LEADER)
+        } else if crate::keys::chord(key).as_deref() == Some(LEADER)
             && self.global_keymap.is_prefix(LEADER)
         {
             return Some(GlobalKey::ArmLeader);
@@ -939,15 +939,13 @@ impl Shell {
     /// Offers `key` to the open palette: its chord through the palette's and the Dialog keymap,
     /// else typed into its input. A Command chosen runs ([`Shell::palette_action`]).
     fn palette_key(&mut self, key: KeyEvent) -> Option<Action> {
-        let outcome = crate::units::view::units::chord(key)
+        let outcome = crate::keys::chord(key)
             .map(|chord| {
                 self.palette
                     .key(&chord, &self.palette_keymap, &self.dialog_keymap)
             })
             .filter(|outcome| !matches!(outcome, PaletteOutcome::Ignored))
-            .or_else(|| {
-                crate::units::view::dialog::edited(key).map(|edit| self.palette.edit(edit))
-            })?;
+            .or_else(|| crate::keys::edited(key).map(|edit| self.palette.edit(edit)))?;
         match outcome {
             PaletteOutcome::Run(run) => self.palette_action(run),
             PaletteOutcome::Changed | PaletteOutcome::Closed => Some(Action::NoOp),
@@ -2933,7 +2931,7 @@ fn not_yet_built_key(
     key: KeyEvent,
     keymap: &Keymap<DialogCommand>,
 ) -> bool {
-    let event = match crate::units::view::units::chord(key).and_then(|chord| keymap.event(&chord)) {
+    let event = match crate::keys::chord(key).and_then(|chord| keymap.event(&chord)) {
         Some(DialogCommand::Select) => NotYetBuiltEvent::Input(DialogInput::Select),
         Some(DialogCommand::Back) => NotYetBuiltEvent::Cancel,
         _ => return false,

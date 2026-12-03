@@ -9,7 +9,7 @@
 //! step the focused select (or a Dialog's only select, where its Presenter keeps no focus). The
 //! footer names the keys the Presenter says its Dialog takes, each chord read from that keymap.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 use lib_shell::DialogCommand;
 use lib_units::presenter::{
     DeletePriceSourceEvent, DeletePriceSourcePresenter, DeleteUnitEvent, DeleteUnitPresenter,
@@ -32,8 +32,8 @@ use ratatui::{
 };
 
 use crate::colours::Colours;
+use crate::keys::{chord, edited};
 use crate::popup::REFERENCE_TERMINAL_WIDTH;
-use crate::units::view::units::chord;
 
 /// The window's width: the ~88% of the reference terminal the unit forms have always taken
 /// (`docs/ux/tui-mockups/07-units/README.md` "The forms").
@@ -562,22 +562,6 @@ fn arrow(key: KeyEvent) -> Option<isize> {
     }
 }
 
-/// The edit `key` makes to a text field: a printable character typed, or `Backspace`. The TUI
-/// sends no other edit, so the caret stays at the end and typing appends.
-pub(crate) fn edited(key: KeyEvent) -> Option<TextEdit> {
-    match key.code {
-        KeyCode::Char(ch)
-            if !key
-                .modifiers
-                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-        {
-            Some(TextEdit::Insert(ch))
-        }
-        KeyCode::Backspace => Some(TextEdit::Backspace),
-        _ => None,
-    }
-}
-
 /// `text` after `key`, for a wireframe popup that holds its draft as a `String` rather than in a
 /// Presenter's text field: a character appended, or the last one removed by `Backspace`; `None`
 /// when nothing changes.
@@ -762,23 +746,13 @@ fn popup_rect(area: Rect, content_rows: u16) -> Rect {
 
 #[cfg(test)]
 mod tests {
+    use crossterm::event::KeyModifiers;
     use lib_viper::view::Choice;
 
     use super::*;
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
-    }
-
-    #[test]
-    fn a_printable_key_types_and_backspace_deletes_back() {
-        assert_eq!(edited(key(KeyCode::Char('c'))), Some(TextEdit::Insert('c')));
-        assert_eq!(edited(key(KeyCode::Backspace)), Some(TextEdit::Backspace));
-        assert_eq!(edited(key(KeyCode::Left)), None);
-        let ctrl = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL);
-        assert_eq!(edited(ctrl), None);
-        let alt = KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT);
-        assert_eq!(edited(alt), None);
     }
 
     #[test]

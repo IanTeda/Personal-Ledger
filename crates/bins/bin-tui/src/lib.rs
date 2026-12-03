@@ -9,6 +9,7 @@ mod error;
 pub mod event;
 mod fixture;
 mod format;
+mod keys;
 pub mod link;
 pub mod locale;
 mod palette;
