@@ -11,11 +11,10 @@
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::SettingsPage as Page;
-use lib_settings::keymap as settings_keymap;
 use lib_shell::palette::{PaletteCommand, PalettePresenter};
 use lib_shell::{
     ClientCommand, DialogCommand, NotYetBuiltViewModel, PaletteEffect, PaletteEntryRow,
-    PaletteHint, PaletteRow, PaletteViewModel, ShellCommand, fit_name_column,
+    PaletteHint, PaletteRow, PaletteViewModel, fit_name_column,
 };
 use lib_viper::keymap::{Keymap, PageBinding};
 use ratatui::{
@@ -29,6 +28,7 @@ use ratatui::{
 use crate::colours::Colours;
 use crate::format::clip;
 use crate::popup::REFERENCE_TERMINAL_WIDTH;
+use crate::shell::TuiRun;
 
 /// Where a module Command acts: a Settings page, a screen, or a screen no Client has built yet.
 pub(crate) type ModulePage = lib_commands::ModulePage;
@@ -60,56 +60,46 @@ pub(crate) fn palette(config: &KeyBindingConfig, ledger_open: bool) -> Presenter
     palette
 }
 
-/// Whether the TUI has no run for `effect`, by what it draws: it runs the Ledger, Help and Toasts
-/// Commands, the jumps to the screens it draws, every Settings page, the Units Commands and, on its
-/// legacy Settings pages, what [`legacy_run`] says. Everything else waits for the TUI's redesign
-/// (#805). A Command whose shared Presenter has no run is marked on its binding instead
-/// (`Binding::not_yet_built`), which its listing carries ([`pages_as_drawn`]).
+/// Whether the TUI has no run for `effect`: what its run table, `crate::shell::run_table`, answers
+/// with no Arguments under the default keys. The table finds a module Command by its command name,
+/// not its chord, so the default keys answer for every config. A Command whose shared Presenter has
+/// no run is marked on its binding instead (`Binding::not_yet_built`), which its listing carries
+/// ([`pages_as_drawn`]).
 pub(crate) fn not_yet_built(effect: &Effect) -> bool {
-    match effect {
-        PaletteEffect::Shell(ShellCommand::Jump(noun)) => crate::shell::built_view(*noun).is_none(),
-        // The TUI has no sidebar.
-        PaletteEffect::Shell(ShellCommand::ToggleRail) => true,
-        PaletteEffect::Shell(_) => false,
-        PaletteEffect::Client { effect, .. } => match effect {
-            ClientCommand::OpenSettingsPage(_) => false,
-            ClientCommand::Colour { .. } => true,
-            ClientCommand::Module {
-                page: lib_shell::ActiveView::Settings(Page::Units),
-                ..
-            } => false,
-            ClientCommand::Module {
-                page: lib_shell::ActiveView::Settings(page),
-                command,
-            } => !legacy_run(*page, command).unwrap_or(false),
-            ClientCommand::Module { .. } => true,
-        },
-    }
+    crate::shell::run_table(effect, &[], &KeyBindingConfig::default()) == TuiRun::NotBuilt
 }
 
-/// Whether the TUI's own form runs `command` on `page`, `None` for a page that isn't one of its
-/// legacy Settings pages: those draw the TUI's own forms rather than the shared Presenter, so this
-/// run list answers for them, not the binding's mark (#898's Sync server edit and Git backup
-/// edit, until #805).
-fn legacy_run(page: Page, command: &str) -> Option<bool> {
-    match page {
-        Page::SyncServer => Some(command == settings_keymap::EDIT_SYNC_SERVER),
-        Page::Backups => Some(command == settings_keymap::EDIT_GIT),
-        _ => None,
-    }
+/// Whether `page` draws the TUI's own form rather than the shared Presenter its bindings' marks
+/// describe: its legacy Settings pages, Sync server and Backups (#898, until #805).
+fn draws_its_own_form(page: Page) -> bool {
+    matches!(page, Page::SyncServer | Page::Backups)
 }
 
-/// `lib_commands::module_pages`, with the marks cleared on the legacy Settings pages: there the TUI
-/// draws its own form, not the shared Presenter the bindings' marks describe, so [`legacy_run`]
-/// answers instead (until #805).
+/// `lib_commands::module_pages`, with a binding's mark cleared on a legacy Settings page wherever
+/// the run table runs its Command: there the TUI draws its own form, so the table, not the shared
+/// Presenter's mark, says what runs (until #805).
 fn pages_as_drawn(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBinding>)> {
     let mut pages = lib_commands::module_pages(config);
     for (page, bindings) in &mut pages {
-        if let lib_shell::ActiveView::Settings(settings_page) = *page {
-            for binding in bindings.iter_mut() {
-                if legacy_run(settings_page, binding.command).is_some() {
-                    binding.not_yet_built = false;
-                }
+        let lib_shell::ActiveView::Settings(settings_page) = *page else {
+            continue;
+        };
+        if !draws_its_own_form(settings_page) {
+            continue;
+        }
+        for binding in bindings.iter_mut() {
+            let effect = PaletteEffect::Client {
+                effect: ClientCommand::Module {
+                    page: *page,
+                    command: binding.command,
+                },
+                destination: None,
+            };
+            if matches!(
+                crate::shell::run_table(&effect, &[], config),
+                TuiRun::Action(_)
+            ) {
+                binding.not_yet_built = false;
             }
         }
     }
@@ -543,6 +533,32 @@ mod tests {
                 assert_eq!(entry.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
             }
         }
+    }
+
+    #[test]
+    fn a_listed_command_is_not_yet_built_exactly_when_the_run_table_or_its_kept_mark_says_so() {
+        let config = KeyBindingConfig::default();
+        let palette = palette(&config, true);
+        let mut checked = 0;
+        for listing in listings(&config) {
+            let lib_viper::keymap::Palette::Listed { name, .. } = listing.binding.palette else {
+                continue;
+            };
+            let entry = palette
+                .entries()
+                .iter()
+                .find(|entry| entry.name == name)
+                .expect("every listed binding has an entry");
+            let not_built =
+                crate::shell::run_table(&listing.effect, &[], &config) == TuiRun::NotBuilt;
+            assert_eq!(
+                entry.unavailable == Some(Unavailable::NotYetBuilt),
+                not_built || listing.binding.not_yet_built,
+                "{name}"
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, palette.entries().len());
     }
 
     #[test]

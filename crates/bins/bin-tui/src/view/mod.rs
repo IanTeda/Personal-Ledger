@@ -54,6 +54,9 @@ pub enum Action {
     /// `toasts on` / `toasts off`, or `enter` or `space` on the Settings `toasts` row — sets the
     /// Client-scoped Toasts Preference (ADR-0027).
     SetToasts(bool),
+    /// `toasts toggle` -- turns the Toasts Preference to the other of on and off, against the
+    /// Toasts as the Shell holds them when it applies this.
+    ToggleToasts,
     /// `toasts test`, or `t` on the Settings Toasts row — raises one Toast of each Kind a second
     /// apart.
     TestToasts,

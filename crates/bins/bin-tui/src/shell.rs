@@ -993,42 +993,9 @@ impl Shell {
             Some(Unavailable::NoOpenLedger) => return Some(Action::NoLedgerOpen),
             None => {}
         }
-        match effect {
-            PaletteEffect::Shell(command) => match command {
-                ShellCommand::Open => Some(Action::OpenLedger(None)),
-                ShellCommand::New => Some(Action::NewLedger(None)),
-                ShellCommand::Close => Some(Action::CloseLedger),
-                ShellCommand::Exit => Some(Action::GracefulQuit),
-                ShellCommand::Help => Some(Action::OpenHelp),
-                ShellCommand::ToastHistory => Some(Action::OpenToastHistory),
-                ShellCommand::ToastsToggle => {
-                    Some(Action::SetToasts(!self.toasts.display().toasts_on))
-                }
-                ShellCommand::ToastsTest => Some(Action::TestToasts),
-                ShellCommand::Jump(noun) => built_view(noun),
-                // Kept keys and the sidebar the palette never runs here: written out so a new
-                // Shell Command can't fall through unrun.
-                ShellCommand::Command
-                | ShellCommand::ToggleRail
-                | ShellCommand::FocusPrevious
-                | ShellCommand::FocusNext
-                | ShellCommand::Back
-                | ShellCommand::Undo
-                | ShellCommand::Redo
-                | ShellCommand::ChangeDataFolder
-                | ShellCommand::Insert
-                | ShellCommand::Move(_)
-                | ShellCommand::Select => None,
-            },
-            PaletteEffect::Client { effect, .. } => match effect {
-                ClientCommand::OpenSettingsPage(page) => {
-                    Some(Action::OpenSettingsPage(SettingsPage::from(page)))
-                }
-                ClientCommand::Module { page, command } => {
-                    module_action(page, command, arguments, &self.keybindings)
-                }
-                ClientCommand::Colour { .. } => None,
-            },
+        match run_table(&effect, arguments, &self.keybindings) {
+            TuiRun::Action(action) => Some(action),
+            TuiRun::NotBuilt | TuiRun::Kept => None,
         }
     }
 
@@ -1537,6 +1504,9 @@ impl Shell {
             }
             Action::SetToasts(on) => {
                 self.set_toasts(on);
+            }
+            Action::ToggleToasts => {
+                self.set_toasts(!self.toasts.display().toasts_on);
             }
             Action::TestToasts => {
                 self.toasts.raise_test(lib_toast::test_text, Local::now());
@@ -2850,8 +2820,68 @@ fn colour_theme_id(id: &str) -> Option<&'static str> {
         .find(|known| known.eq_ignore_ascii_case(id))
 }
 
+/// What the TUI does with a palette effect once its gate lets it through: [`run_table`]'s answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TuiRun {
+    /// It runs this Action.
+    Action(Action),
+    /// The TUI has no run for it yet (#805).
+    NotBuilt,
+    /// A key the TUI keeps that the palette never runs: it moves focus, enters a mode or acts on
+    /// the input.
+    Kept,
+}
+
+/// What `effect` runs, with the palette's `arguments` and under `config`: the one table both the
+/// palette's run ([`Shell::run_effect`], after its gate) and its "not yet built" answer
+/// (`crate::palette::not_yet_built`) read, so what the palette lists can't drift from what runs.
+/// A module Command is found by its command name, never its chord, so `config` changes only the
+/// Units keymap's Arguments, not the answer's kind.
+pub(crate) fn run_table(
+    effect: &crate::palette::Effect,
+    arguments: &[ArgumentValue],
+    config: &KeyBindingConfig,
+) -> TuiRun {
+    let run = |action: Option<Action>| action.map_or(TuiRun::NotBuilt, TuiRun::Action);
+    match effect {
+        PaletteEffect::Shell(command) => match command {
+            ShellCommand::Open => TuiRun::Action(Action::OpenLedger(None)),
+            ShellCommand::New => TuiRun::Action(Action::NewLedger(None)),
+            ShellCommand::Close => TuiRun::Action(Action::CloseLedger),
+            ShellCommand::Exit => TuiRun::Action(Action::GracefulQuit),
+            ShellCommand::Help => TuiRun::Action(Action::OpenHelp),
+            ShellCommand::ToastHistory => TuiRun::Action(Action::OpenToastHistory),
+            ShellCommand::ToastsToggle => TuiRun::Action(Action::ToggleToasts),
+            ShellCommand::ToastsTest => TuiRun::Action(Action::TestToasts),
+            ShellCommand::Jump(noun) => run(built_view(*noun)),
+            // The TUI has no sidebar.
+            ShellCommand::ToggleRail => TuiRun::NotBuilt,
+            // Written out so a new Shell Command can't fall through unrun.
+            ShellCommand::Command
+            | ShellCommand::FocusPrevious
+            | ShellCommand::FocusNext
+            | ShellCommand::Back
+            | ShellCommand::Undo
+            | ShellCommand::Redo
+            | ShellCommand::ChangeDataFolder
+            | ShellCommand::Insert
+            | ShellCommand::Move(_)
+            | ShellCommand::Select => TuiRun::Kept,
+        },
+        PaletteEffect::Client { effect, .. } => match effect {
+            ClientCommand::OpenSettingsPage(page) => {
+                TuiRun::Action(Action::OpenSettingsPage(SettingsPage::from(*page)))
+            }
+            ClientCommand::Module { page, command } => {
+                run(module_action(*page, command, arguments, config))
+            }
+            ClientCommand::Colour { .. } => TuiRun::NotBuilt,
+        },
+    }
+}
+
 /// The View a jump to `noun` opens, for the screens the TUI draws.
-pub(crate) fn built_view(noun: Noun) -> Option<Action> {
+fn built_view(noun: Noun) -> Option<Action> {
     match noun {
         Noun::Dashboard => Some(Action::OpenDashboard),
         Noun::Settings => Some(Action::OpenSettings),
@@ -2901,16 +2931,18 @@ fn module_action(
         }
         lib_settings::SettingsPage::SyncServer => PageCommand::Sync(
             match settings_keymap::sync_server_keymap(config).event_for(command)? {
-                SyncServerEvent::SyncNow => SyncCommand::Now,
+                // Sync now has no run yet: its page's own key says so.
+                SyncServerEvent::SyncNow => return None,
                 SyncServerEvent::Edit => SyncCommand::Edit,
             },
         ),
         lib_settings::SettingsPage::Backups => PageCommand::Backup(
             match settings_keymap::backups_keymap(config).event_for(command)? {
-                BackupsEvent::BackupNow => BackupCommand::Now,
-                BackupsEvent::ExportLedger => BackupCommand::Export,
                 BackupsEvent::EditGit => BackupCommand::Git,
-                BackupsEvent::RemoveKeys => return None,
+                // No run yet: their page's own keys say so.
+                BackupsEvent::BackupNow | BackupsEvent::ExportLedger | BackupsEvent::RemoveKeys => {
+                    return None;
+                }
             },
         ),
         _ => return None,
@@ -3318,7 +3350,7 @@ mod tests {
             ("help", Action::OpenHelp),
             ("toasts", Action::OpenToastHistory),
             ("toasts test", Action::TestToasts),
-            ("toasts toggle", Action::SetToasts(false)),
+            ("toasts toggle", Action::ToggleToasts),
             ("close", Action::CloseLedger),
             (
                 "settings history",
@@ -3661,7 +3693,7 @@ mod tests {
         crate::locale::init_for_tests();
         let mut shell = opened();
         let action = ran(&mut shell, "toasts toggle");
-        assert_eq!(action, Some(Action::SetToasts(false)));
+        assert_eq!(action, Some(Action::ToggleToasts));
         show_toasts(&mut shell, false);
 
         shell.raise_toast(ToastKind::Success, "Deleted tag Food");
