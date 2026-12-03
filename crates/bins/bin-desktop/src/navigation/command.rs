@@ -12,15 +12,15 @@
 //! 2026-11-18 amendment). `docs/commands.md` lists them and `lib-commands`' reference test holds it
 //! to them.
 //!
-//! The Shell's Presenter is built with `lib_commands::availability` over [`not_yet_built`], the
-//! Desktop's only answer, and the palette builds its entries from them, in `docs/commands.md`'s
+//! The Shell's Presenter is built with `lib_commands::availability` over the Desktop's answers,
+//! [`not_yet_built`] and [`placeholder`], and the palette builds its entries from them, in `docs/commands.md`'s
 //! group order. A Command that can't run now is listed `Unavailable` rather than refused when it
 //! runs: a jump to a screen not yet built, whatever the Ledger, and one wanting a Ledger with none
 //! open.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::{ColourChoice, DisplayEvent};
-use lib_shell::{ClientCommand, PaletteEffect, ShellCommand};
+use lib_shell::{ClientCommand, Noun, PaletteEffect, ShellCommand};
 use lib_viper::keymap::ArgumentValue;
 
 use crate::navigation::active_view::ActiveView;
@@ -32,15 +32,37 @@ use crate::settings::SettingsPage;
 /// listed [`lib_shell::Unavailable`].
 pub type Effect = lib_commands::Effect;
 
-/// Whether the Desktop has no run for `effect`, by what it draws: a jump to a screen it hasn't
-/// drawn or any Command on one (Balance checks'), and a Settings page it hasn't built. A module
+/// Whether the Desktop draws `noun` as a "not yet built" placeholder (#420): its jump is live, but
+/// the surface itself is a later map's work, Inventory and Reports among them. Accounts,
+/// Categories, Tags, Payees and Balance checks are also off the rail until built. A Command not yet
+/// built that shows one of these shows its placeholder (`lib_shell::Verdict::Placeholder`).
+pub fn placeholder(noun: Noun) -> bool {
+    matches!(
+        noun,
+        Noun::Notifications
+            | Noun::Cash
+            | Noun::Inventory
+            | Noun::Loans
+            | Noun::CreditCards
+            | Noun::Investments
+            | Noun::Reports
+            | Noun::Accounts
+            | Noun::Categories
+            | Noun::Tags
+            | Noun::Payees
+            | Noun::BalanceChecks
+    )
+}
+
+/// Whether the Desktop has no run for `effect`, by what it draws: a jump to a screen it draws as a
+/// [`placeholder`] or any Command on one (Balance checks'), and a Settings page it hasn't built. A module
 /// Command whose shared Presenter has no run says so on its binding instead
 /// (`Binding::not_yet_built`), which the listing and the key read beside this (ADR-0065's
 /// 2026-12-03 amendment). The Shell's Presenter is built with it through
 /// `lib_commands::availability`, beside the one Ledger rule.
 pub fn not_yet_built(effect: &Effect) -> bool {
     match effect {
-        PaletteEffect::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
+        PaletteEffect::Shell(ShellCommand::Jump(noun)) => placeholder(*noun),
         PaletteEffect::Client {
             effect:
                 ClientCommand::Module {
@@ -65,8 +87,10 @@ pub(crate) fn palette(
     config: &KeyBindingConfig,
     ledger_open: bool,
 ) -> lib_shell::palette::PalettePresenter<Effect> {
-    let mut palette =
-        lib_shell::palette::PalettePresenter::new(lib_commands::availability(not_yet_built));
+    let mut palette = lib_shell::palette::PalettePresenter::new(lib_commands::availability(
+        not_yet_built,
+        placeholder,
+    ));
     palette.set_listings(&lib_commands::listings(config), ledger_open);
     palette
 }
@@ -576,7 +600,7 @@ mod tests {
                 let PaletteEffect::Shell(ShellCommand::Jump(noun)) = entry.effect else {
                     continue;
                 };
-                if noun.is_placeholder() {
+                if placeholder(noun) {
                     assert_eq!(
                         entry.unavailable,
                         Some(Unavailable::NotYetBuilt),

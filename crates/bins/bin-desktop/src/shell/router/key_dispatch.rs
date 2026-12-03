@@ -4,9 +4,7 @@
 use std::time::Duration;
 
 use gpui::{App, ClipboardItem, Context, KeyDownEvent, Keystroke};
-use lib_shell::{
-    Blocked, ClientCommand, DialogCommand, ExplorerOutcome, ShellCommand, ShellInput, ShellKey,
-};
+use lib_shell::{DialogCommand, ExplorerOutcome, ShellCommand, ShellInput, ShellKey, Verdict};
 use lib_toast::ToastKind;
 use lib_viper::text_field::TextEdit;
 use lib_viper::view::{SecretView, TextFieldView};
@@ -15,7 +13,6 @@ use super::Root;
 use crate::input::{self, KeyRoute, Offered};
 use crate::navigation::active_view::ActiveView;
 use crate::navigation::chord::{chord, dialog_chord};
-use crate::navigation::command;
 use crate::shell::view::dialog_entity::DialogHandle;
 use crate::shell::view::page_handle::{PageHandle, PageKey};
 use crate::{
@@ -114,13 +111,12 @@ impl Root {
         }));
     }
 
-    /// The Command `chord` runs on the active page with why it can't run now, `None` while it can
-    /// or the page has no binding for it. The answer is `ShellPresenter::availability` with the page's
-    /// binding: the palette's entry for the effect, else the binding's mark, else the Desktop's
-    /// rule the palette was built with. It reads only the active page's keys, since it runs on
-    /// every module key; on Settings that is the open page's, as the Settings View's own keys hold
-    /// every page's.
-    fn module_key_availability(&self, chord: &str, cx: &App) -> Option<(command::Effect, Blocked)> {
+    /// What the module key `chord` does on the active page now, `None` where the page has no
+    /// binding for it: `ShellPresenter::module_key_verdict` with the page's binding, the palette's
+    /// entry for its Command, else the binding's mark, else the Desktop's answers the palette was
+    /// built with. It reads only the active page's keys, since it runs on every module key; on
+    /// Settings that is the open page's, as the Settings View's own keys hold every page's.
+    fn module_key_verdict(&self, chord: &str, cx: &App) -> Option<Verdict> {
         let view = self.active_view(cx);
         let settings = self.settings.read(cx);
         let page: &dyn PageHandle = match view {
@@ -128,13 +124,7 @@ impl Root {
             _ => self.active_page(cx)?,
         };
         let binding = page.binding(chord, cx)?;
-        let effect = ClientCommand::Module {
-            page: view,
-            command: binding.command,
-        }
-        .palette_effect();
-        let blocked = self.presenter.availability(&effect, Some(&binding))?;
-        Some((effect, blocked))
+        Some(self.presenter.module_key_verdict(view, &binding))
     }
 
     /// Whether the View zone has keyboard focus in `Normal` mode, so the focused View reads keys.
@@ -530,11 +520,12 @@ impl KeyRoute for Keys<'_, '_> {
         input::offer(self.cx, |cx| {
             // A key whose Command can't run now sends nothing and passes the Shell's one gate,
             // as Enter on its palette row does.
-            if let Some((effect, Blocked { title, reason })) =
-                shell.module_key_availability(chord, cx)
+            if let Some(verdict) = shell
+                .module_key_verdict(chord, cx)
+                .filter(|verdict| *verdict != Verdict::Run)
             {
                 shell.with_router(window_size, cx, |presenter, router| {
-                    presenter.gate(&title, &effect, Some(reason), router);
+                    presenter.gate(&verdict, router);
                 });
                 return (true, true);
             }

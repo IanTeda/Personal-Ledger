@@ -25,6 +25,7 @@ use lib_viper::view::{Hint, TextFieldView};
 
 use std::path::{Path, PathBuf};
 
+use crate::client_command::ClientCommand;
 use crate::dialog::{DialogCommand, dialog_keymap};
 use crate::explorer::{
     ExplorerFilter, ExplorerFilters, ExplorerMode, ExplorerOutcome, ExplorerPresenter,
@@ -34,11 +35,11 @@ use crate::help::HelpPresenter;
 use crate::history::{Entry, History, HistoryViewModel, Step as HistoryStep};
 use crate::keymap::{HELP, OPEN_COMMAND_POPUP, ShellCommand, TOGGLE_RAIL, global_keymap};
 use crate::nav::{ContextSelection, FocusZone, InputMode, NavState};
-use crate::navigation::{Movement, Noun};
+use crate::navigation::{ActiveView, Movement, Noun};
 use crate::not_yet_built::NotYetBuiltPresenter;
 use crate::palette::{
-    Availability, Blocked, Destination, Listing, PaletteCommand, PaletteEffect, PaletteOutcome,
-    PalettePresenter, PaletteRun, PaletteViewModel, Unavailable, palette_keymap,
+    Availability, Destination, Listing, PaletteCommand, PaletteEffect, PaletteOutcome,
+    PalettePresenter, PaletteRun, PaletteViewModel, Verdict, palette_keymap,
 };
 use crate::protocols::{PaletteRecords, RailCounts, ShellDialog, ShellRailCounts, ShellRouter};
 use crate::rail::{RailMode, RailOverride};
@@ -207,8 +208,8 @@ pub struct ShellPresenter<P, E = (), H = ()> {
 impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
     /// The Shell on the month `clock` reads now, which the Client generated the Schedule for as
     /// it started, and at `nav`, where the launch restored the person to. `availability` is the
-    /// Client's not-yet-built answer and the Ledger rule, which the palette holds for every entry
-    /// and every key ([`Self::availability`]).
+    /// Client's not-yet-built answer, the Ledger rule and its placeholders, which the palette
+    /// holds for every entry and every key ([`PalettePresenter::verdict`]).
     pub fn new(
         clock: Clock,
         nav: NavState<P>,
@@ -249,17 +250,6 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         self.keymap = global_keymap(config);
         self.dialog_keymap = dialog_keymap(config);
         self.palette_keymap = palette_keymap(config);
-    }
-
-    /// Why the Command running `effect` can't run now, `None` while it can: the palette's answer
-    /// ([`PalettePresenter::availability`]), which a module key reads with its `binding` before
-    /// [`Self::gate`].
-    pub fn availability(
-        &self,
-        effect: &PaletteEffect<P, E>,
-        binding: Option<&PageBinding>,
-    ) -> Option<Blocked> {
-        self.palette.availability(effect, binding)
     }
 
     /// The Commands the palette lists, one per listed binding, under the `[keybindings]` in effect
@@ -378,7 +368,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         run: PaletteRun<PaletteEffect<P, E>>,
         router: &mut R,
     ) {
-        if self.gate(run.name, &run.effect, run.unavailable, router) {
+        if self.gate(&run.verdict, router) {
             return;
         }
         if let PaletteEffect::Shell(command @ (ShellCommand::Open | ShellCommand::New)) = run.effect
@@ -415,42 +405,43 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
                     name: run.name,
                     effect,
                     arguments: run.arguments,
-                    unavailable: run.unavailable,
+                    verdict: run.verdict,
                 });
             }
         }
     }
 
     /// The one gate every way a Command runs passes first (Enter on its palette row, a global
-    /// key, a module's key), given `unavailable`, its [`Self::availability`]: whether it handled the
-    /// Command, which then runs no further. One not yet built leaves Command mode and shows where
-    /// it will be: the screen not yet built it belongs to, else the "not yet built" Dialog titled
-    /// `name` over the View showing. One needing a Ledger with none open is refused. One that can
-    /// run is not handled.
-    pub fn gate<R: ShellRouter + ?Sized>(
-        &mut self,
-        name: &str,
-        effect: &PaletteEffect<P, E>,
-        unavailable: Option<Unavailable>,
-        router: &mut R,
-    ) -> bool {
-        match unavailable {
-            None => false,
-            Some(Unavailable::NotYetBuilt) => {
-                // Only Command mode: a key can arrive in a mode a View entered, which it keeps.
-                if self.nav.mode() == InputMode::Command {
-                    self.navigate(NavInput::ExitMode);
-                }
-                match placeholder(effect) {
-                    Some(noun) => self.jump(noun, false, router),
-                    None => self.open_not_yet_built(name, router),
-                }
+    /// key, a module's key), given its `verdict` (the run's, [`PalettePresenter::verdict`] or
+    /// [`Self::module_key_verdict`]): whether it handled the Command, which then runs no further.
+    /// A placeholder leaves Command mode and shows that screen; one not yet built leaves it and
+    /// opens the "not yet built" Dialog over the View showing. One refused for want of a Ledger is
+    /// refused. One that runs is not handled.
+    pub fn gate<R: ShellRouter + ?Sized>(&mut self, verdict: &Verdict, router: &mut R) -> bool {
+        match verdict {
+            Verdict::Run => false,
+            Verdict::Placeholder(noun) => {
+                self.leave_command_mode();
+                self.jump(*noun, false, router);
                 true
             }
-            Some(Unavailable::NoOpenLedger) => {
+            Verdict::NotYetBuilt { title } => {
+                self.leave_command_mode();
+                self.open_not_yet_built(title, router);
+                true
+            }
+            Verdict::Refuse => {
                 router.refused_without_ledger();
                 true
             }
+        }
+    }
+
+    /// Leaves Command mode, and only that: a key can arrive in a mode a View entered, which it
+    /// keeps.
+    fn leave_command_mode(&mut self) {
+        if self.nav.mode() == InputMode::Command {
+            self.navigate(NavInput::ExitMode);
         }
     }
 
@@ -935,12 +926,8 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
     ) -> ShellKey {
         match self.keymap.event(&chord) {
             Some(command) if !command.falls_back() => {
-                let effect = PaletteEffect::Shell(command);
-                let (name, unavailable) = match self.palette.availability(&effect, None) {
-                    Some(Blocked { title, reason }) => (title, Some(reason)),
-                    None => (String::new(), None),
-                };
-                if !self.gate(&name, &effect, unavailable, router) {
+                let verdict = self.palette.verdict(&PaletteEffect::Shell(command), None);
+                if !self.gate(&verdict, router) {
                     self.command(command, router);
                 }
                 ShellKey::Taken
@@ -1184,11 +1171,13 @@ fn failure_message(error: &crate::Error) -> String {
     }
 }
 
-/// The screen not yet built a Command not yet built belongs to: a jump to one, or a Client's
-/// Command shown there, which the Client marks by its destination. `None` for one that belongs to
-/// a built View, which opens the "not yet built" Dialog over it.
-fn placeholder<P, E>(effect: &PaletteEffect<P, E>) -> Option<Noun> {
-    effect.noun().filter(|noun| noun.is_placeholder())
+impl<P: Copy + Eq + Default, H> ShellPresenter<P, ClientCommand<P>, H> {
+    /// What a module key on `page`, bound by `binding`, does now: the palette's
+    /// [`PalettePresenter::module_key_verdict`], which the Client passes to [`Self::gate`]. On
+    /// [`Verdict::Run`] it hands the key to its View.
+    pub fn module_key_verdict(&self, page: ActiveView<P>, binding: &PageBinding) -> Verdict {
+        self.palette.module_key_verdict(page, binding)
+    }
 }
 
 /// The file explorer's mode for `:open` or `:new`.
@@ -1224,12 +1213,19 @@ mod tests {
         ShellPresenter::new(clock, NavState::new(), shell_rule())
     }
 
-    /// The Client's answers every test Shell is built with but two: nothing it hasn't built, and
-    /// the Shell's own Commands need a Ledger as [`ShellCommand::needs_ledger`] says.
+    /// The Client's answers every test Shell is built with but two: nothing it hasn't built, the
+    /// Shell's own Commands need a Ledger as [`ShellCommand::needs_ledger`] says, and it draws a
+    /// placeholder for every screen [`ActiveView::derive`] calls one.
     fn shell_rule() -> Availability<PaletteEffect<(), &'static str>> {
         Availability {
             not_yet_built: |_| false,
             needs_ledger: |effect| matches!(effect, PaletteEffect::Shell(command) if command.needs_ledger()),
+            placeholder: |noun| {
+                matches!(
+                    ActiveView::<()>::derive(noun, (), false),
+                    ActiveView::Placeholder(_)
+                )
+            },
         }
     }
 
@@ -2156,6 +2152,7 @@ mod tests {
             Availability {
                 not_yet_built: |_| false,
                 needs_ledger: |effect| matches!(effect, PaletteEffect::Shell(ShellCommand::Close)),
+                placeholder: |_| false,
             },
         )
     }
@@ -2247,7 +2244,7 @@ mod tests {
                     name: "run",
                     effect: "units set-base",
                     arguments: Vec::new(),
-                    unavailable: None,
+                    verdict: Verdict::Run,
                 }),
             ]
         );
@@ -2461,15 +2458,7 @@ mod tests {
         shell.open_palette();
         let mut router = RecordingRouter::default();
 
-        let handled = shell.gate(
-            "tags merge",
-            &PaletteEffect::Client {
-                destination: Some(Destination::Noun(Noun::Tags)),
-                effect: "tags merge",
-            },
-            Some(Unavailable::NotYetBuilt),
-            &mut router,
-        );
+        let handled = shell.gate(&Verdict::Placeholder(Noun::Tags), &mut router);
 
         assert!(handled);
         assert_eq!(shell.nav().noun(), Noun::Tags);
@@ -2485,12 +2474,7 @@ mod tests {
             ..RecordingRouter::default()
         };
 
-        let handled = shell.gate(
-            "balance-checks",
-            &PaletteEffect::Shell(ShellCommand::Jump(Noun::BalanceChecks)),
-            Some(Unavailable::NotYetBuilt),
-            &mut router,
-        );
+        let handled = shell.gate(&Verdict::Placeholder(Noun::BalanceChecks), &mut router);
 
         assert!(handled);
         assert_eq!(shell.nav().noun(), Noun::BalanceChecks);
@@ -2508,12 +2492,9 @@ mod tests {
         let mut router = RecordingRouter::default();
 
         let handled = shell.gate(
-            "bills deactivate",
-            &PaletteEffect::Client {
-                destination: Some(Destination::Noun(Noun::Bills)),
-                effect: "bills deactivate",
+            &Verdict::NotYetBuilt {
+                title: "bills deactivate".to_string(),
             },
-            Some(Unavailable::NotYetBuilt),
             &mut router,
         );
 
@@ -2536,12 +2517,7 @@ mod tests {
             ..RecordingRouter::default()
         };
 
-        let handled = shell.gate(
-            "close",
-            &PaletteEffect::Shell(ShellCommand::Close),
-            Some(Unavailable::NoOpenLedger),
-            &mut router,
-        );
+        let handled = shell.gate(&Verdict::Refuse, &mut router);
 
         assert!(handled);
         assert_eq!(router.routed, [Routed::RefusedWithoutLedger]);
@@ -2554,12 +2530,7 @@ mod tests {
         shell.open_palette();
         let mut router = RecordingRouter::default();
 
-        let handled = shell.gate(
-            "help",
-            &PaletteEffect::Shell(ShellCommand::Help),
-            None,
-            &mut router,
-        );
+        let handled = shell.gate(&Verdict::Run, &mut router);
 
         assert!(!handled);
         assert!(router.routed.is_empty());
@@ -2568,7 +2539,7 @@ mod tests {
 
     #[test]
     fn a_module_key_reads_the_rule_the_shell_was_built_with_for_an_unlisted_binding() {
-        let mut shell: Shell = ShellPresenter::new(
+        let mut shell: ShellPresenter<(), ClientCommand<()>, &'static str> = ShellPresenter::new(
             Clock::fixed(date(2026, 12, 3)),
             NavState::new(),
             Availability {
@@ -2577,11 +2548,12 @@ mod tests {
                     matches!(
                         effect,
                         PaletteEffect::Client {
-                            effect: "units new",
+                            effect: ClientCommand::Module { command: "new", .. },
                             ..
                         }
                     )
                 },
+                placeholder: |_| false,
             },
         );
         shell.set_palette_listings(&[], false);
@@ -2591,20 +2563,16 @@ mod tests {
             palette: lib_viper::keymap::Palette::Hidden,
             not_yet_built: false,
         };
-        let effect = PaletteEffect::Client {
-            destination: None,
-            effect: "units new",
-        };
 
         assert_eq!(
-            shell.availability(&effect, Some(&binding)),
-            Some(Blocked {
-                title: "n".to_string(),
-                reason: Unavailable::NoOpenLedger,
-            })
+            shell.module_key_verdict(ActiveView::Bills, &binding),
+            Verdict::Refuse
         );
         shell.set_palette_listings(&[], true);
-        assert_eq!(shell.availability(&effect, Some(&binding)), None);
+        assert_eq!(
+            shell.module_key_verdict(ActiveView::Bills, &binding),
+            Verdict::Run
+        );
     }
 
     #[test]

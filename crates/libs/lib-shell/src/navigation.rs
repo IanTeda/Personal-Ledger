@@ -163,27 +163,6 @@ impl Noun {
     pub fn needs_ledger(self) -> bool {
         !matches!(self, Noun::Dashboard | Noun::Settings)
     }
-
-    /// Whether this noun is a "not yet built" placeholder view (#420): its jump is live, but the
-    /// surface itself is a later map's work, Inventory and Reports among them. Accounts, Categories, Tags, Payees and Balance
-    /// checks are also off the rail until built.
-    pub fn is_placeholder(self) -> bool {
-        matches!(
-            self,
-            Noun::Notifications
-                | Noun::Cash
-                | Noun::Inventory
-                | Noun::Loans
-                | Noun::CreditCards
-                | Noun::Investments
-                | Noun::Reports
-                | Noun::Accounts
-                | Noun::Categories
-                | Noun::Tags
-                | Noun::Payees
-                | Noun::BalanceChecks
-        )
-    }
 }
 
 /// The View that owns the keyboard, the page status and the main pane. Derived from the [`Noun`],
@@ -376,7 +355,6 @@ mod tests {
     #[test]
     fn the_screens_off_the_rail_are_placeholders_the_rail_leaves_out() {
         for noun in [Noun::Accounts, Noun::Categories, Noun::Tags, Noun::Payees] {
-            assert!(noun.is_placeholder(), "{noun:?}");
             assert!(!Noun::ALL.contains(&noun), "{noun:?} is on the rail");
             assert_eq!(
                 ActiveView::derive(noun, Page::General, false),
@@ -387,7 +365,6 @@ mod tests {
 
     #[test]
     fn balance_checks_is_a_placeholder_the_rail_leaves_out() {
-        assert!(Noun::BalanceChecks.is_placeholder());
         assert!(Noun::BalanceChecks.needs_ledger());
         assert!(!Noun::ALL.contains(&Noun::BalanceChecks));
         assert_eq!(

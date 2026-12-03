@@ -25,17 +25,20 @@
 //! step's letter included, before it offers the palette the key.
 //!
 //! The Client hands the palette its [`Availability`] once, as it builds it
-//! ([`PalettePresenter::new`]): its own not-yet-built answer and the Ledger rule. Then it hands its
+//! ([`PalettePresenter::new`]): its own not-yet-built answer, the Ledger rule and the screens it
+//! draws a placeholder for. Then it hands its
 //! [`Listing`]s (ADR-0065): each keymap's listed bindings under their [`CommandGroup`], the global
 //! keymap's from [`global_listings`] alike in both Clients, with whether a Ledger is open, again on
 //! change (a Ledger opening or closing, a rebind). The palette builds its entries from them in one
 //! order: a binding marked not yet built, then a Command the Client hasn't built, is
 //! [`Unavailable::NotYetBuilt`] whatever the Ledger; then one needing a Ledger with none open is
-//! [`Unavailable::NoOpenLedger`]. Every key
-//! and run reads one answer, [`PalettePresenter::availability`], so they agree. An Unavailable row is
-//! listed and selectable, its reason first on the status line. Select on one needing a Ledger does
-//! nothing; on one not yet built it runs, for the Shell to show where it will be. A Command's
-//! aliases match and run it but are never rows of their own.
+//! [`Unavailable::NoOpenLedger`]. Every key and run acts on one answer, its [`Verdict`]
+//! ([`PalettePresenter::verdict`], [`PalettePresenter::module_key_verdict`], and the
+//! [`PaletteRun`] select returns carries its own), so they agree: run it, refuse it with no Ledger
+//! open, show the placeholder of a screen the Client draws one for, or open the "not yet built"
+//! Dialog. An Unavailable row is listed and selectable, its reason first on the status line. Select
+//! on one needing a Ledger does nothing; on one not yet built it runs, for the Shell to show where
+//! it will be. A Command's aliases match and run it but are never rows of their own.
 //!
 //! The Client says how many rows it can show ([`PalettePresenter::set_capacity`]), and the view
 //! model holds the window onto them that follows the selection: the rows in view, the only ones it
@@ -302,15 +305,18 @@ pub fn page_listings<P: Copy>(
 }
 
 /// What a palette is built with ([`PalettePresenter::new`]) to answer why a Command can't run:
-/// `not_yet_built`, the Client's answer for what it has no run for, and `needs_ledger`, the
-/// Ledger rule (`lib_commands::needs_ledger` for both Clients). Plain `fn`s, so the palette holds
-/// no Client state and the order they are asked in is the palette's alone ([`unavailable_of`]).
+/// `not_yet_built`, the Client's answer for what it has no run for, `needs_ledger`, the Ledger
+/// rule (`lib_commands::needs_ledger` for both Clients), and `placeholder`, whether the Client
+/// draws a placeholder for a screen, where a Command not yet built that shows that screen goes
+/// ([`Verdict::Placeholder`]). Plain `fn`s, so the palette holds no Client state and the order
+/// they are asked in is the palette's alone ([`unavailable_of`]).
 pub struct Availability<E> {
     pub not_yet_built: fn(&E) -> bool,
     pub needs_ledger: fn(&E) -> bool,
+    pub placeholder: fn(Noun) -> bool,
 }
 
-/// Hand-written because a derive would ask `E: Clone`, which a pair of `fn` pointers doesn't need.
+/// Hand-written because a derive would ask `E: Clone`, which `fn` pointers don't need.
 impl<E> Clone for Availability<E> {
     fn clone(&self) -> Self {
         *self
@@ -387,12 +393,21 @@ fn list_entries<E: Clone>(
     entries
 }
 
-/// A Command that can't run now, as [`PalettePresenter::availability`] answers for it: the title
-/// the "not yet built" Dialog shows (the Command's palette name, else its key) and why.
+/// What running a Command does now, the one answer every key and every run acts on
+/// ([`PalettePresenter::verdict`]), so a key and Enter on its row agree.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Blocked {
-    pub title: String,
-    pub reason: Unavailable,
+pub enum Verdict {
+    Run,
+    /// It needs an Open Ledger and none is open.
+    Refuse,
+    /// The Client hasn't built it and it shows this screen, which the Client draws a placeholder
+    /// for: show that.
+    Placeholder(Noun),
+    /// The Client hasn't built it and has no placeholder for where it shows: open the "not yet
+    /// built" Dialog titled `title`, the Command's palette name, else its key.
+    NotYetBuilt {
+        title: String,
+    },
 }
 
 /// One Command the palette lists, as the Client hands it over.
@@ -637,10 +652,9 @@ pub struct PaletteRun<E> {
     /// Argument naming one, else the text typed. Empty when none was typed, or for a Command
     /// taking none.
     pub arguments: Vec<ArgumentValue>,
-    /// Why the chosen entry can't run now, as the Client listed it. The run carries it so the
-    /// Presenter needn't look the entry up again. Only [`Unavailable::NotYetBuilt`] reaches a run;
-    /// select on one needing a Ledger with none open does nothing.
-    pub unavailable: Option<Unavailable>,
+    /// What running it does, worked out at select, so a run never asks again. Never
+    /// [`Verdict::Refuse`] from select, which does nothing on one needing a Ledger with none open.
+    pub verdict: Verdict,
 }
 
 /// What a key did to the palette.
@@ -727,9 +741,11 @@ impl Indexed {
 
 /// The palette's Presenter.
 pub struct PalettePresenter<E> {
-    /// The Client's not-yet-built answer and the Ledger rule, given once as the palette is built,
-    /// which every entry and every unlisted key is answered by.
+    /// The Client's not-yet-built answer, the Ledger rule and its placeholders, given once as the
+    /// palette is built, which every entry and every unlisted key is answered by.
     availability: Availability<E>,
+    /// The screen an effect shows ([`PaletteEffect::noun`]), which a [`Verdict::Placeholder`] reads.
+    noun: fn(&E) -> Option<Noun>,
     /// Whether a Ledger was open at the last [`Self::set_listings`], which an unlisted key's
     /// answer reads too.
     ledger_open: bool,
@@ -746,12 +762,20 @@ pub struct PalettePresenter<E> {
     records: Option<Rc<dyn PaletteRecords>>,
 }
 
-impl<E> PalettePresenter<E> {
+impl<P, C> PalettePresenter<PaletteEffect<P, C>> {
     /// A palette with no entries yet, answering why an effect can't run now by `availability`,
     /// in [`unavailable_of`]'s order.
-    pub fn new(availability: Availability<E>) -> Self {
+    pub fn new(availability: Availability<PaletteEffect<P, C>>) -> Self {
+        Self::with_nouns(availability, PaletteEffect::noun)
+    }
+}
+
+impl<E> PalettePresenter<E> {
+    /// [`PalettePresenter::new`] over any effect, reading the screen it shows by `noun`.
+    fn with_nouns(availability: Availability<E>, noun: fn(&E) -> Option<Noun>) -> Self {
         Self {
             availability,
+            noun,
             ledger_open: false,
             entries: Vec::new(),
             indexed: Vec::new(),
@@ -788,7 +812,7 @@ impl<E: fmt::Debug> fmt::Debug for PalettePresenter<E> {
 impl<E: Clone> PalettePresenter<E> {
     /// Lists `listings` from now on, as `[keybindings]` binds them, each Unavailable as the
     /// binding's mark and the Client's rule say with a Ledger open or not (`ledger_open`, kept for
-    /// [`Self::availability`]). The Client calls it at start, as a Ledger opens or closes and on a
+    /// [`Self::verdict`]). The Client calls it at start, as a Ledger opens or closes and on a
     /// rebind. Each entry's description and group are resolved here, once, so a Locale change
     /// shows at the next call.
     pub fn set_listings(&mut self, listings: &[Listing<E>], ledger_open: bool) {
@@ -846,20 +870,23 @@ impl<E: Clone> PalettePresenter<E> {
         self.entries.iter().find(|entry| entry.effect == *effect)
     }
 
-    /// Why the Command running `effect` can't run now, `None` while it can: the one answer every
-    /// key and every run reads, so a key and Enter on its row agree. An entry listed with `effect`
-    /// answers with its name and its reason. With no such entry the key's `binding` answers, by
-    /// its mark, else the Client's rule under the Ledger as the last listing saw it, titled with
-    /// its palette name, else its chord. With neither, `None`.
-    pub fn availability(&self, effect: &E, binding: Option<&PageBinding>) -> Option<Blocked>
+    /// Why the Command running `effect` can't run now, with its title, `None` while it can: the
+    /// step under [`Self::verdict`]. An entry listed with `effect` answers with its name and its
+    /// reason. With no such entry the key's `binding` answers, by its mark, else the Client's rule
+    /// under the Ledger as the last listing saw it, titled with its palette name, else its chord.
+    /// With neither, `None`.
+    pub(crate) fn availability(
+        &self,
+        effect: &E,
+        binding: Option<&PageBinding>,
+    ) -> Option<(String, Unavailable)>
     where
         E: PartialEq,
     {
         if let Some(entry) = self.entry(effect) {
-            return entry.unavailable.map(|reason| Blocked {
-                title: entry.name.to_string(),
-                reason,
-            });
+            return entry
+                .unavailable
+                .map(|reason| (entry.name.to_string(), reason));
         }
         let binding = binding?;
         let reason = unavailable_of(binding, effect, self.availability, self.ledger_open)?;
@@ -867,7 +894,34 @@ impl<E: Clone> PalettePresenter<E> {
             Palette::Listed { name, .. } => name.to_string(),
             Palette::Hidden => binding.chord.clone(),
         };
-        Some(Blocked { title, reason })
+        Some((title, reason))
+    }
+
+    /// What running the Command `effect` does now, by its key's `binding` where it has one: the
+    /// one answer every key and every run acts on, so a key and Enter on its row agree. One not
+    /// yet built shows the placeholder of the screen it shows where the Client draws one, else
+    /// opens the "not yet built" Dialog.
+    pub fn verdict(&self, effect: &E, binding: Option<&PageBinding>) -> Verdict
+    where
+        E: PartialEq,
+    {
+        match self.availability(effect, binding) {
+            None => Verdict::Run,
+            Some((title, reason)) => self.verdict_of(effect, title, reason),
+        }
+    }
+
+    /// The [`Verdict`] for `effect`, titled `title`, which can't run for `reason`.
+    fn verdict_of(&self, effect: &E, title: String, reason: Unavailable) -> Verdict {
+        match reason {
+            Unavailable::NoOpenLedger => Verdict::Refuse,
+            Unavailable::NotYetBuilt => {
+                match (self.noun)(effect).filter(|noun| (self.availability.placeholder)(*noun)) {
+                    Some(noun) => Verdict::Placeholder(noun),
+                    None => Verdict::NotYetBuilt { title },
+                }
+            }
+        }
     }
 
     /// The input typed so far, `None` while closed.
@@ -1388,18 +1442,17 @@ impl<E: Clone> PalettePresenter<E> {
                 let Some(arguments) = self.argument_values(entry) else {
                     return PaletteOutcome::Ignored;
                 };
-                Some((
-                    entry.name,
-                    entry.effect.clone(),
-                    arguments,
-                    entry.unavailable,
-                ))
+                let verdict = match entry.unavailable {
+                    None => Verdict::Run,
+                    Some(reason) => self.verdict_of(&entry.effect, entry.name.to_string(), reason),
+                };
+                Some((entry.name, entry.effect.clone(), arguments, verdict))
             }
             None => None,
         };
         let argument = self.argument();
         self.close();
-        let Some((name, effect, arguments, unavailable)) = chosen else {
+        let Some((name, effect, arguments, verdict)) = chosen else {
             return PaletteOutcome::Closed;
         };
         let typed = if argument.is_empty() {
@@ -1413,8 +1466,21 @@ impl<E: Clone> PalettePresenter<E> {
             name,
             effect,
             arguments,
-            unavailable,
+            verdict,
         })
+    }
+}
+
+impl<P: Copy + PartialEq> PalettePresenter<PaletteEffect<P, ClientCommand<P>>> {
+    /// [`Self::verdict`] for a module key on `page` bound by `binding`, running its Command
+    /// there. On [`Verdict::Run`] the Client hands the key to its View.
+    pub fn module_key_verdict(&self, page: ActiveView<P>, binding: &PageBinding) -> Verdict {
+        let effect = ClientCommand::Module {
+            page,
+            command: binding.command,
+        }
+        .palette_effect();
+        self.verdict(&effect, Some(binding))
     }
 }
 
@@ -1606,6 +1672,15 @@ mod tests {
     /// A palette whose every Command's effect is its name.
     type TestPalette = PalettePresenter<&'static str>;
 
+    /// A palette built with `availability`, whose `cash` shows Cash and `reports` Reports.
+    fn test_palette(availability: Availability<&'static str>) -> TestPalette {
+        TestPalette::with_nouns(availability, |effect| match *effect {
+            "cash" => Some(Noun::Cash),
+            "reports" => Some(Noun::Reports),
+            _ => None,
+        })
+    }
+
     /// The listing of a Command `name` under `group`, unbound, running `name`.
     fn listing(
         name: &'static str,
@@ -1736,7 +1811,7 @@ mod tests {
 
     /// A palette listing `listings` under the test rule, with a Ledger open or not.
     fn listing_under(listings: &[Listing<&'static str>], ledger_open: bool) -> TestPalette {
-        let mut palette = PalettePresenter::new(test_rule());
+        let mut palette = test_palette(test_rule());
         palette.set_listings(listings, ledger_open);
         palette
     }
@@ -2069,7 +2144,7 @@ mod tests {
                 name: "budgets",
                 effect: "budgets",
                 arguments: Vec::new(),
-                unavailable: None,
+                verdict: Verdict::Run,
             })
         );
     }
@@ -2190,7 +2265,7 @@ mod tests {
                 name: "accounts delete",
                 effect: "accounts delete",
                 arguments: vec![ArgumentValue::Text("Home Loan".to_string())],
-                unavailable: None,
+                verdict: Verdict::Run,
             })
         );
     }
@@ -2211,7 +2286,7 @@ mod tests {
                 name: "budgets",
                 effect: "budgets",
                 arguments: Vec::new(),
-                unavailable: None,
+                verdict: Verdict::Run,
             })
         );
         assert!(!palette.is_open());
@@ -2396,7 +2471,7 @@ mod tests {
             listing("accounts", CommandGroup::Screens, counted, &[]),
             listing("theme", CommandGroup::Settings, counted, &[]),
         ];
-        let mut palette = PalettePresenter::new(test_rule());
+        let mut palette = test_palette(test_rule());
 
         palette.set_listings(&listed, true);
         assert_eq!(CALLS.load(std::sync::atomic::Ordering::SeqCst), 3);
@@ -2586,6 +2661,7 @@ mod tests {
         let availability = Availability {
             not_yet_built: |_: &&str| false,
             needs_ledger: |_: &&str| true,
+            placeholder: |_| false,
         };
         for ledger_open in [true, false] {
             let built = list_entries(&listings, availability, ledger_open);
@@ -2602,6 +2678,7 @@ mod tests {
         Availability {
             not_yet_built: |_| false,
             needs_ledger: |_| false,
+            placeholder: |_| false,
         }
     }
 
@@ -2611,6 +2688,7 @@ mod tests {
         Availability {
             not_yet_built: |effect| *effect == "cash",
             needs_ledger: |effect| matches!(*effect, "edit" | "other" | "close"),
+            placeholder: |noun| noun == Noun::Cash,
         }
     }
 
@@ -2619,17 +2697,18 @@ mod tests {
         Availability {
             not_yet_built: |effect| *effect == "unbuilt",
             needs_ledger: |effect| matches!(*effect, "needs" | "unbuilt"),
+            placeholder: |_| false,
         }
     }
 
     /// Why `effect` can't run, as a hidden key whose binding is `marked` or not, under
     /// [`ordering_rule`] with a Ledger open or not.
     fn ordered(effect: &'static str, marked: bool, ledger_open: bool) -> Option<Unavailable> {
-        let mut palette = PalettePresenter::new(ordering_rule());
+        let mut palette = test_palette(ordering_rule());
         palette.set_listings(&[], ledger_open);
         palette
             .availability(&effect, Some(&hidden_binding("x", marked)))
-            .map(|blocked| blocked.reason)
+            .map(|(_, reason)| reason)
     }
 
     #[test]
@@ -2687,7 +2766,7 @@ mod tests {
             Listing::of(listed("accounts new", "n"), CommandGroup::Accounts, "new"),
             Listing::of(listed("accounts edit", "e"), CommandGroup::Accounts, "edit"),
         ];
-        let mut palette = PalettePresenter::new(test_rule());
+        let mut palette = test_palette(test_rule());
         palette.set_listings(&listings, ledger_open);
         palette
     }
@@ -2708,7 +2787,7 @@ mod tests {
             Listing::of(marked, CommandGroup::Accounts, "deactivate"),
             Listing::of(listed("open", "o"), CommandGroup::Ledger, "open"),
         ];
-        let mut palette = PalettePresenter::new(test_rule());
+        let mut palette = test_palette(test_rule());
         palette.set_listings(&listings, false);
 
         let listed_entries: Vec<_> = palette
@@ -2735,76 +2814,92 @@ mod tests {
         );
     }
 
-    fn blocked(title: &str, reason: Unavailable) -> Option<Blocked> {
-        Some(Blocked {
+    fn not_yet_built_titled(title: &str) -> Verdict {
+        Verdict::NotYetBuilt {
             title: title.to_string(),
-            reason,
-        })
+        }
     }
 
     #[test]
-    fn availability_answers_a_listed_entry_by_its_name_and_reason_whatever_the_binding_says() {
+    fn verdict_runs_a_command_that_can_run_whatever_the_binding_says() {
         let palette = availability_palette(false);
         assert_eq!(
-            palette.availability(&"deactivate", None),
-            blocked("accounts deactivate", Unavailable::NotYetBuilt)
+            palette.verdict(&"new", Some(&hidden_binding("n", true))),
+            Verdict::Run,
+            "a listed effect that can run runs whatever the binding says"
         );
         assert_eq!(
-            palette.availability(&"edit", Some(&hidden_binding("e", false))),
-            blocked("accounts edit", Unavailable::NoOpenLedger)
-        );
-        assert_eq!(
-            palette.availability(&"new", Some(&hidden_binding("n", true))),
-            None,
-            "a listed effect that can run answers None whatever the binding says"
-        );
-        assert_eq!(
-            availability_palette(true).availability(&"edit", None),
-            None,
+            availability_palette(true).verdict(&"edit", None),
+            Verdict::Run,
             "with a Ledger open"
         );
+        assert_eq!(
+            availability_palette(true).verdict(&"other", Some(&hidden_binding("x", false))),
+            Verdict::Run
+        );
     }
 
     #[test]
-    fn availability_answers_an_unlisted_binding_by_its_mark_titled_by_its_chord() {
+    fn verdict_refuses_one_needing_a_ledger_with_none_open_listed_or_not() {
+        let palette = availability_palette(false);
+        assert_eq!(
+            palette.verdict(&"edit", Some(&hidden_binding("e", false))),
+            Verdict::Refuse
+        );
+        assert_eq!(
+            palette.verdict(&"other", Some(&hidden_binding("x", false))),
+            Verdict::Refuse
+        );
+    }
+
+    #[test]
+    fn verdict_shows_the_placeholder_of_a_screen_the_client_draws_one_for() {
+        for ledger_open in [true, false] {
+            assert_eq!(
+                availability_palette(ledger_open)
+                    .verdict(&"cash", Some(&hidden_binding("c", false))),
+                Verdict::Placeholder(Noun::Cash),
+                "ledger open {ledger_open}"
+            );
+        }
+    }
+
+    #[test]
+    fn verdict_opens_not_yet_built_titled_by_its_name_else_its_chord_where_no_placeholder_is_drawn()
+    {
         let palette = availability_palette(true);
         assert_eq!(
-            palette.availability(&"other", Some(&hidden_binding("x", true))),
-            blocked("x", Unavailable::NotYetBuilt)
+            palette.verdict(&"deactivate", None),
+            not_yet_built_titled("accounts deactivate"),
+            "a listed entry is titled by its name"
+        );
+        assert_eq!(
+            palette.verdict(&"other", Some(&hidden_binding("x", true))),
+            not_yet_built_titled("x"),
+            "an unlisted key is titled by its chord"
+        );
+        assert_eq!(
+            palette.verdict(&"reports", Some(&hidden_binding("r", true))),
+            not_yet_built_titled("r"),
+            "Reports shows, but the Client draws no placeholder for it"
         );
     }
 
     #[test]
-    fn availability_answers_an_unmarked_unlisted_binding_by_the_rule_under_the_kept_ledger() {
+    fn verdict_runs_with_neither_an_entry_nor_a_binding() {
         assert_eq!(
-            availability_palette(true).availability(&"cash", Some(&hidden_binding("c", false))),
-            blocked("c", Unavailable::NotYetBuilt)
+            availability_palette(false).verdict(&"other", None),
+            Verdict::Run
         );
         assert_eq!(
-            availability_palette(false).availability(&"other", Some(&hidden_binding("x", false))),
-            blocked("x", Unavailable::NoOpenLedger)
-        );
-        assert_eq!(
-            availability_palette(true).availability(&"other", Some(&hidden_binding("x", false))),
-            None
+            availability_palette(false).verdict(&"cash", None),
+            Verdict::Run
         );
     }
 
     #[test]
-    fn availability_answers_none_with_neither_an_entry_nor_a_binding() {
-        assert_eq!(
-            availability_palette(false).availability(&"other", None),
-            None
-        );
-        assert_eq!(
-            availability_palette(false).availability(&"cash", None),
-            None
-        );
-    }
-
-    #[test]
-    fn availability_on_a_repeated_names_later_listed_binding_answers_its_own_name() {
-        let mut palette = PalettePresenter::new(no_rule());
+    fn verdict_on_a_repeated_names_later_listed_binding_is_titled_by_its_own_name() {
+        let mut palette = test_palette(no_rule());
         palette.set_listings(
             &[Listing::of(
                 listed("accounts new", "n"),
@@ -2825,8 +2920,90 @@ mod tests {
             not_yet_built: true,
         };
         assert_eq!(
-            palette.availability(&"new_again", Some(&later)),
-            blocked("accounts new", Unavailable::NotYetBuilt)
+            palette.verdict(&"new_again", Some(&later)),
+            not_yet_built_titled("accounts new")
+        );
+    }
+
+    #[test]
+    fn select_carries_the_verdict_of_a_command_not_yet_built() {
+        let marked = KeyBound {
+            not_yet_built: true,
+            ..listed("accounts deactivate", "a")
+        };
+        let mut palette = test_palette(test_rule());
+        palette.set_listings(
+            &[
+                Listing::of(listed("cash", "g c"), CommandGroup::Screens, "cash"),
+                Listing::of(marked, CommandGroup::Accounts, "deactivate"),
+            ],
+            true,
+        );
+        for (typed, verdict) in [
+            ("cash", Verdict::Placeholder(Noun::Cash)),
+            (
+                "accounts deactivate",
+                not_yet_built_titled("accounts deactivate"),
+            ),
+        ] {
+            palette.open();
+            edit(&mut palette, TextEdit::Paste(typed.to_string()));
+            let PaletteOutcome::Run(run) = press(&mut palette, "enter") else {
+                panic!("{typed} runs");
+            };
+            assert_eq!(run.verdict, verdict, "{typed}");
+        }
+    }
+
+    /// A Client's Settings page, as far as the module key tests need one.
+    type ModuleEffect = PaletteEffect<(), ClientCommand<()>>;
+
+    /// A palette over Client Commands with a Ledger open or not: Balance checks' are not yet built
+    /// and drawn as its placeholder, and Bills' need a Ledger.
+    fn module_palette(ledger_open: bool) -> PalettePresenter<ModuleEffect> {
+        let mut palette = PalettePresenter::new(Availability {
+            not_yet_built: |effect: &ModuleEffect| {
+                matches!(
+                    effect,
+                    PaletteEffect::Client {
+                        effect: ClientCommand::Module {
+                            page: ActiveView::Placeholder(_),
+                            ..
+                        },
+                        ..
+                    }
+                )
+            },
+            needs_ledger: |_| true,
+            placeholder: |noun| noun == Noun::BalanceChecks,
+        });
+        palette.set_listings(&[], ledger_open);
+        palette
+    }
+
+    #[test]
+    fn module_key_verdict_answers_each_verdict_for_the_key_on_its_page() {
+        let open = module_palette(true);
+        assert_eq!(
+            open.module_key_verdict(ActiveView::Bills, &hidden_binding("n", false)),
+            Verdict::Run
+        );
+        assert_eq!(
+            module_palette(false)
+                .module_key_verdict(ActiveView::Bills, &hidden_binding("n", false)),
+            Verdict::Refuse
+        );
+        assert_eq!(
+            open.module_key_verdict(
+                ActiveView::Placeholder(Noun::BalanceChecks),
+                &hidden_binding("n", false)
+            ),
+            Verdict::Placeholder(Noun::BalanceChecks)
+        );
+        assert_eq!(
+            open.module_key_verdict(ActiveView::Bills, &hidden_binding("d", true)),
+            not_yet_built_titled("d"),
+            "Bills shows, but the Client draws no placeholder for it"
         );
     }
 
@@ -2866,6 +3043,7 @@ mod tests {
             Availability {
                 not_yet_built: |_| false,
                 needs_ledger: |effect| *effect == "close",
+                placeholder: |_| false,
             },
             false,
         );
@@ -3012,7 +3190,7 @@ mod tests {
                 name: "settings tags",
                 effect: "settings tags",
                 arguments: Vec::new(),
-                unavailable: None,
+                verdict: Verdict::Run,
             })
         );
 
@@ -3046,7 +3224,7 @@ mod tests {
                 name: "accounts delete",
                 effect: "accounts delete",
                 arguments: vec![ArgumentValue::Text("Home Loan".to_string())],
-                unavailable: None,
+                verdict: Verdict::Run,
             })
         );
     }
@@ -3097,7 +3275,7 @@ mod tests {
                 name: "cash",
                 effect: "cash",
                 arguments: Vec::new(),
-                unavailable: Some(Unavailable::NotYetBuilt),
+                verdict: Verdict::Placeholder(Noun::Cash),
             })
         );
         assert!(!palette.is_open());
@@ -3484,7 +3662,7 @@ mod tests {
             name,
             effect: name,
             arguments,
-            unavailable: None,
+            verdict: Verdict::Run,
         })
     }
 

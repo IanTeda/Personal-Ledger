@@ -329,7 +329,7 @@ impl Root {
                 let mut presenter = ShellPresenter::new(
                     clock,
                     nav,
-                    lib_commands::availability(command::not_yet_built),
+                    lib_commands::availability(command::not_yet_built, command::placeholder),
                 );
                 presenter.set_keymap(keybindings);
                 presenter.set_palette_capacity(crate::shell::view::palette::VISIBLE_ROWS);

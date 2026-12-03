@@ -45,10 +45,14 @@ pub(crate) fn listings(config: &KeyBindingConfig) -> Vec<lib_shell::Listing<Effe
     lib_commands::listings_over(config, pages_as_drawn(config))
 }
 
-/// The palette's Presenter on the TUI's not-yet-built answer, [`not_yet_built`], beside the one
-/// Ledger rule (`lib_commands::availability`), with no entries yet.
+/// The palette's Presenter on the TUI's answers, [`not_yet_built`] and the screens it draws a
+/// placeholder for (`crate::shell::placeholder`), beside the one Ledger rule
+/// (`lib_commands::availability`), with no entries yet.
 pub(crate) fn presenter() -> Presenter {
-    Presenter::new(lib_commands::availability(not_yet_built))
+    Presenter::new(lib_commands::availability(
+        not_yet_built,
+        crate::shell::placeholder,
+    ))
 }
 
 /// The palette under `config` with a Ledger open or not, as the TUI builds it ([`presenter`]) over

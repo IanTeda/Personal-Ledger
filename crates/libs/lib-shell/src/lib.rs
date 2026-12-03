@@ -21,8 +21,9 @@
 //! yet a module and a failed write pass through it to the Router. It holds the rail's badge counts, read through [`ShellRailCounts`]
 //! after each input while a Ledger is open. It holds the [`History`] the global `undo` and `redo` step
 //! through, reaching the Client through [`ShellRouter::step`] with a [`Step`]. A Command the Client
-//! hasn't built ([`Unavailable::NotYetBuilt`]) shows where it will be: its screen's placeholder, or
-//! the "not yet built" Dialog over the View ([`not_yet_built`]). No module depends on it; only the
+//! hasn't built ([`Unavailable::NotYetBuilt`]) shows where it will be ([`Verdict`]): its screen's
+//! placeholder where the Client draws one, or the "not yet built" Dialog over the View
+//! ([`not_yet_built`]). No module depends on it; only the
 //! bins and the adapter answering that port do.
 
 mod client_command;
@@ -57,10 +58,9 @@ pub use nav::{ContextSelection, FocusZone, InputMode, NavState};
 pub use navigation::{ActiveView, Movement, Noun};
 pub use not_yet_built::{NotYetBuiltEvent, NotYetBuiltPresenter, NotYetBuiltViewModel};
 pub use palette::{
-    Availability, Blocked, CommandGroup, Destination, Listing, PaletteEffect, PaletteEntry,
-    PaletteEntryRow, PaletteHint, PaletteKeys, PaletteOutcome, PaletteRow, PaletteRun,
-    PaletteViewModel, Thumb, Unavailable, fit_name_column, global_listings, page_listings,
-    signature,
+    Availability, CommandGroup, Destination, Listing, PaletteEffect, PaletteEntry, PaletteEntryRow,
+    PaletteHint, PaletteKeys, PaletteOutcome, PaletteRow, PaletteRun, PaletteViewModel, Thumb,
+    Unavailable, Verdict, fit_name_column, global_listings, page_listings, signature,
 };
 pub use presenter::{
     DialogInput, NavInput, ShellInput, ShellKey, ShellPresenter, ShellViewModel, ToastInput,

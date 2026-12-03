@@ -11,8 +11,8 @@
 //! live key. A module's come from every built page's keymaps under `[keybindings]`
 //! ([`module_pages`]), whether or not a Client hosts the page: the listing is the whole Command
 //! set, always, and each Client decides only what it hasn't built. It stops at [`Listing`]s: each
-//! Client builds its palette once with [`availability`] over its own not-yet-built answer, which
-//! pairs it with the one Ledger rule, [`needs_ledger`], and hands the listings on change
+//! Client builds its palette once with [`availability`] over its own not-yet-built answer and its
+//! placeholder screens, which pairs them with the one Ledger rule, [`needs_ledger`], and hands the listings on change
 //! (`PalettePresenter::set_listings`); the palette builds the entries.
 
 mod error;
@@ -54,12 +54,17 @@ pub fn needs_ledger(effect: &Effect) -> bool {
     }
 }
 
-/// What a Client builds its palette with: its own `not_yet_built` answer beside the one Ledger
-/// rule, [`needs_ledger`]. `lib-shell` asks them in its one order.
-pub fn availability(not_yet_built: fn(&Effect) -> bool) -> Availability<Effect> {
+/// What a Client builds its palette with: its own `not_yet_built` answer and the screens it draws
+/// a `placeholder` for, beside the one Ledger rule, [`needs_ledger`]. `lib-shell` asks them in its
+/// one order.
+pub fn availability(
+    not_yet_built: fn(&Effect) -> bool,
+    placeholder: fn(Noun) -> bool,
+) -> Availability<Effect> {
     Availability {
         not_yet_built,
         needs_ledger,
+        placeholder,
     }
 }
 
@@ -448,12 +453,14 @@ mod tests {
     }
 
     #[test]
-    fn availability_pairs_the_clients_answer_with_the_ledger_rule() {
-        let built = availability(|_| false);
+    fn availability_pairs_the_clients_answers_with_the_ledger_rule() {
+        let built = availability(|_| false, |_| false);
         assert!(!(built.not_yet_built)(&module(ModulePage::Bills)));
         assert!((built.needs_ledger)(&module(ModulePage::Bills)));
-        let nothing = availability(|_| true);
+        assert!(!(built.placeholder)(Noun::BalanceChecks));
+        let nothing = availability(|_| true, |noun| noun == Noun::BalanceChecks);
         assert!((nothing.not_yet_built)(&module(ModulePage::Bills)));
+        assert!((nothing.placeholder)(Noun::BalanceChecks));
     }
 
     #[test]

@@ -21,7 +21,7 @@ use lib_shell::window_size::{MIN_COLUMNS, MIN_ROWS};
 use lib_shell::{ClientCommand, WindowSize};
 use lib_shell::{
     DialogCommand, NotYetBuiltEvent, NotYetBuiltPresenter, Noun, PaletteEffect, PaletteOutcome,
-    PaletteRun, ShellCommand, Unavailable,
+    PaletteRun, ShellCommand, Verdict,
 };
 use lib_toast::{Display, Notice, ToastKind, Toasts};
 use lib_tracing::{LOG_CAPACITY, LogBuffer};
@@ -864,17 +864,20 @@ impl Shell {
     }
 
     /// The Action for a module key on the active View whose Command can't run now, by the
-    /// palette's answer for it with the key's binding: what [`Self::run_effect`] makes of it, so
-    /// the key and Enter on its row agree. `None` for any other key.
+    /// palette's verdict for it with the key's binding: what [`Self::run_effect`] makes of it, so
+    /// the key and Enter on its row agree. `None` for any other key, which the View handles.
     fn blocked_module_key(&mut self, key: KeyEvent) -> Option<Action> {
         let (page, binding) = self.view.module_binding(key)?;
+        let verdict = self.palette.module_key_verdict(page, &binding);
+        if verdict == Verdict::Run {
+            return None;
+        }
         let effect = ClientCommand::Module {
             page,
             command: binding.command,
         }
         .palette_effect();
-        let blocked = self.palette.availability(&effect, Some(&binding))?;
-        self.run_effect(&blocked.title, effect, &[], Some(blocked.reason))
+        self.run_effect(effect, &[], verdict)
     }
 
     /// What `key` after the `g` leader runs, through `lib_shell::global_keymap`'s `g` chords, as
@@ -889,12 +892,8 @@ impl Shell {
                 .handle_key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE)),
             command => {
                 let effect = PaletteEffect::Shell(command);
-                match self.palette.availability(&effect, None) {
-                    Some(blocked) => {
-                        self.run_effect(&blocked.title, effect, &[], Some(blocked.reason))
-                    }
-                    None => self.run_effect("", effect, &[], None),
-                }
+                let verdict = self.palette.verdict(&effect, None);
+                self.run_effect(effect, &[], verdict)
             }
         }
     }
@@ -966,32 +965,28 @@ impl Shell {
     /// What running the palette's chosen Command does: what its key does, and a module Command's
     /// Arguments handed to its keymap.
     fn palette_action(&mut self, run: PaletteRun<crate::palette::Effect>) -> Option<Action> {
-        self.run_effect(run.name, run.effect, &run.arguments, run.unavailable)
+        self.run_effect(run.effect, &run.arguments, run.verdict)
     }
 
-    /// What a Command does, by its key or the palette, named `name`: the global keymap's event, or
-    /// a module keymap's event on its page. `unavailable` is the palette's answer for the effect
-    /// (its entry's, or the run's), the one rule for keys and runs: a run reads only the answer it
-    /// is given. One the TUI hasn't built sends nothing and shows where it will be, its screen's
-    /// View or the "not yet built" Dialog over this one; one needing a Ledger with none open says
-    /// so.
+    /// What a Command does, by its key or the palette: the global keymap's event, or a module
+    /// keymap's event on its page. `verdict` is the palette's for the effect (its key's, or the
+    /// run's), the one answer for keys and runs: a run acts only on the verdict it is given. One the
+    /// TUI hasn't built sends nothing and shows where it will be, its screen's placeholder View or
+    /// the "not yet built" Dialog over this one; one needing a Ledger with none open says so.
     fn run_effect(
         &mut self,
-        name: &str,
         effect: crate::palette::Effect,
         arguments: &[ArgumentValue],
-        unavailable: Option<Unavailable>,
+        verdict: Verdict,
     ) -> Option<Action> {
-        match unavailable {
-            Some(Unavailable::NotYetBuilt) => {
-                let screen = effect.noun().and_then(placeholder_view);
-                if screen.is_none() {
-                    self.not_yet_built = Some(NotYetBuiltPresenter::open(name));
-                }
-                return screen.or(Some(Action::NoOp));
+        match verdict {
+            Verdict::Refuse => return Some(Action::NoLedgerOpen),
+            Verdict::Placeholder(noun) => return placeholder_view(noun).or(Some(Action::NoOp)),
+            Verdict::NotYetBuilt { title } => {
+                self.not_yet_built = Some(NotYetBuiltPresenter::open(&title));
+                return Some(Action::NoOp);
             }
-            Some(Unavailable::NoOpenLedger) => return Some(Action::NoLedgerOpen),
-            None => {}
+            Verdict::Run => {}
         }
         match run_table(&effect, arguments, &self.keybindings) {
             TuiRun::Action(action) => Some(action),
@@ -2891,6 +2886,12 @@ fn built_view(noun: Noun) -> Option<Action> {
     }
 }
 
+/// Whether the TUI draws `noun` as a placeholder ([`placeholder_view`]), which a Command not yet
+/// built that shows it shows (`lib_shell::Verdict::Placeholder`): the palette is built with it.
+pub(crate) fn placeholder(noun: Noun) -> bool {
+    placeholder_view(noun).is_some()
+}
+
 /// The View standing in for a screen the TUI hasn't built, for the ones it has a View for: a
 /// placeholder box, or the wireframe Tags and Payees Views. `None` for the rest, which show the
 /// "not yet built" Dialog instead.
@@ -3224,7 +3225,7 @@ mod tests {
             .iter()
             .filter(|row| {
                 matches!(row, lib_shell::PaletteRow::Entry(entry)
-                    if entry.unavailable == Some(Unavailable::NoOpenLedger))
+                    if entry.unavailable == Some(lib_shell::Unavailable::NoOpenLedger))
             })
             .count()
     }
