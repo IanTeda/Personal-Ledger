@@ -1077,6 +1077,36 @@ fn balance_checks_shows_its_placeholder_off_the_rail(app: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+fn with_no_ledger_open_balance_checks_and_its_key_show_the_placeholder(app: &mut TestAppContext) {
+    let mut ui = Harness::without_ledger(app);
+    open_palette(&mut ui);
+    type_text(&mut ui, "balance-checks");
+    assert_eq!(
+        palette(&mut ui).expect("open").selected,
+        Some("balance-checks")
+    );
+
+    ui.press("enter");
+
+    assert_eq!(palette(&mut ui), None, "the palette closes");
+    assert_eq!(ui.noun(), Noun::BalanceChecks);
+    assert!(ui.is_drawn("placeholder-view"));
+    assert_eq!(ui.dialog(), None, "no Dialog opens");
+    assert!(ui.toast_texts().is_empty(), "no Toast flashes");
+    assert!(!ui.refused_without_ledger());
+
+    ui.press("g d");
+    assert_eq!(ui.noun(), Noun::Dashboard);
+    ui.press("g k");
+
+    assert_eq!(ui.noun(), Noun::BalanceChecks, "the key shows it too");
+    assert!(ui.is_drawn("placeholder-view"));
+    assert_eq!(ui.dialog(), None, "no Dialog opens");
+    assert!(ui.toast_texts().is_empty(), "no Toast flashes");
+    assert!(!ui.refused_without_ledger());
+}
+
 /// Asserts the Balance checks rows are listed as `docs/commands.md` gives them, each not yet built.
 fn assert_balance_checks_shown_not_yet_built(ui: &mut Harness<'_>) {
     let at_rest = open_palette(ui);

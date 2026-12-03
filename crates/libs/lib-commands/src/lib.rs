@@ -10,9 +10,10 @@
 //! `Listed` or `Hidden` (`lib_viper::keymap::Palette`), and each `Listed` one is listed with its
 //! live key. A module's come from every built page's keymaps under `[keybindings]`
 //! ([`module_pages`]), whether or not a Client hosts the page: the listing is the whole Command
-//! set, always, and each Client decides only availability. It stops at [`Listing`]s: each Client
-//! hands its palette its own availability rule once and the listings on change
-//! (`PalettePresenter::set_listings`), and the palette builds the entries.
+//! set, always, and each Client decides only what it hasn't built. It stops at [`Listing`]s: each
+//! Client builds its palette once with [`availability`] over its own not-yet-built answer, which
+//! pairs it with the one Ledger rule, [`needs_ledger`], and hands the listings on change
+//! (`PalettePresenter::set_listings`); the palette builds the entries.
 
 mod error;
 #[cfg(feature = "test-support")]
@@ -23,7 +24,7 @@ pub use error::{Error, Result};
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::{SettingsFrameEvent, SettingsPage};
 use lib_shell::palette::page_listings;
-use lib_shell::{ClientCommand, CommandGroup, Listing, Noun, PaletteEffect};
+use lib_shell::{Availability, ClientCommand, CommandGroup, Listing, Noun, PaletteEffect};
 use lib_viper::keymap::PageBinding;
 
 /// Where a module Command acts: a Settings page, a screen, or a screen no Client has built yet.
@@ -32,6 +33,35 @@ pub type ModulePage = lib_shell::ActiveView<SettingsPage>;
 /// What a palette Command does: the Shell's own (a global keymap's Command), or `lib-shell`'s
 /// [`ClientCommand`] over the Settings pages, which the Client runs once its destination shows.
 pub type Effect = PaletteEffect<SettingsPage, ClientCommand<SettingsPage>>;
+
+/// Whether `effect` needs an Open Ledger, as `docs/commands.md`'s Ledger column says, whether or not
+/// a Client has built it: a Shell Command by [`lib_shell::ShellCommand::needs_ledger`], a Settings
+/// page by [`SettingsPage::needs_ledger`], a module Command by its page (a Settings page by the
+/// same, a screen or a placeholder by its [`Noun`]), and a Colour Command never, since it sets a
+/// Preference.
+pub fn needs_ledger(effect: &Effect) -> bool {
+    match effect {
+        PaletteEffect::Shell(command) => command.needs_ledger(),
+        PaletteEffect::Client { effect, .. } => match effect {
+            ClientCommand::OpenSettingsPage(page) => page.needs_ledger(),
+            ClientCommand::Module {
+                page: ModulePage::Settings(page),
+                ..
+            } => page.needs_ledger(),
+            ClientCommand::Module { page, .. } => page.noun().needs_ledger(),
+            ClientCommand::Colour { .. } => false,
+        },
+    }
+}
+
+/// What a Client builds its palette with: its own `not_yet_built` answer beside the one Ledger
+/// rule, [`needs_ledger`]. `lib-shell` asks them in its one order.
+pub fn availability(not_yet_built: fn(&Effect) -> bool) -> Availability<Effect> {
+    Availability {
+        not_yet_built,
+        needs_ledger,
+    }
+}
 
 /// Every Command listed under `config`: [`listings_over`] every page [`module_pages`] lists.
 pub fn listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
@@ -364,6 +394,66 @@ mod tests {
                 "{page:?} lists a Command"
             );
         }
+    }
+
+    fn module(page: ModulePage) -> Effect {
+        ClientCommand::Module {
+            page,
+            command: lib_viper::keymap::EDIT,
+        }
+        .palette_effect()
+    }
+
+    #[test]
+    fn a_shell_command_needs_a_ledger_as_the_shell_says() {
+        assert!(needs_ledger(&PaletteEffect::Shell(ShellCommand::Close)));
+        assert!(needs_ledger(&PaletteEffect::Shell(ShellCommand::Jump(
+            Noun::Bills
+        ))));
+        assert!(!needs_ledger(&PaletteEffect::Shell(ShellCommand::Help)));
+        assert!(!needs_ledger(&PaletteEffect::Shell(ShellCommand::Jump(
+            Noun::Dashboard
+        ))));
+    }
+
+    #[test]
+    fn a_settings_page_needs_a_ledger_only_on_this_ledger() {
+        let open = |page| ClientCommand::OpenSettingsPage(page).palette_effect();
+        assert!(needs_ledger(&open(SettingsPage::Units)));
+        assert!(!needs_ledger(&open(SettingsPage::Display)));
+    }
+
+    #[test]
+    fn a_module_command_needs_a_ledger_by_its_page() {
+        assert!(needs_ledger(&module(ModulePage::Settings(
+            SettingsPage::Units
+        ))));
+        assert!(!needs_ledger(&module(ModulePage::Settings(
+            SettingsPage::Logs
+        ))));
+        assert!(needs_ledger(&module(ModulePage::Bills)));
+        assert!(needs_ledger(&module(ModulePage::Placeholder(
+            Noun::BalanceChecks
+        ))));
+    }
+
+    #[test]
+    fn a_colour_command_never_needs_a_ledger() {
+        let colour = ClientCommand::Colour {
+            page: SettingsPage::Ledger,
+            command: "colour_theme",
+        }
+        .palette_effect();
+        assert!(!needs_ledger(&colour));
+    }
+
+    #[test]
+    fn availability_pairs_the_clients_answer_with_the_ledger_rule() {
+        let built = availability(|_| false);
+        assert!(!(built.not_yet_built)(&module(ModulePage::Bills)));
+        assert!((built.needs_ledger)(&module(ModulePage::Bills)));
+        let nothing = availability(|_| true);
+        assert!((nothing.not_yet_built)(&module(ModulePage::Bills)));
     }
 
     #[test]

@@ -12,14 +12,15 @@
 //! 2026-11-18 amendment). `docs/commands.md` lists them and `lib-commands`' reference test holds it
 //! to them.
 //!
-//! The Shell's Presenter is built with [`unavailable`] as the palette's availability rule, and the
-//! palette builds its entries from them, in `docs/commands.md`'s group order. A Command that can't
-//! run now is listed [`Unavailable`] rather than refused when it runs: one wanting a Ledger with
-//! none open, and a jump to a screen not yet built.
+//! The Shell's Presenter is built with `lib_commands::availability` over [`not_yet_built`], the
+//! Desktop's only answer, and the palette builds its entries from them, in `docs/commands.md`'s
+//! group order. A Command that can't run now is listed `Unavailable` rather than refused when it
+//! runs: a jump to a screen not yet built, whatever the Ledger, and one wanting a Ledger with none
+//! open.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::{ColourChoice, DisplayEvent};
-use lib_shell::{ClientCommand, PaletteEffect, ShellCommand, Unavailable};
+use lib_shell::{ClientCommand, PaletteEffect, ShellCommand};
 use lib_viper::keymap::ArgumentValue;
 
 use crate::navigation::active_view::ActiveView;
@@ -28,29 +29,16 @@ use crate::settings::SettingsPage;
 /// What a palette Command does, as the Shell's Presenter runs it: the Shell's own (a global keymap's
 /// Command), or `lib-shell`'s [`ClientCommand`] over the Desktop's Settings pages, which the root
 /// Router runs once its destination shows (`RootRouter::run_effect`). A Command not yet built is
-/// listed [`Unavailable`].
+/// listed [`lib_shell::Unavailable`].
 pub type Effect = lib_commands::Effect;
-
-/// Why `effect` can't run now, `None` while it can: a jump to a screen not yet built, whether or
-/// not a Ledger is open, else one needing a Ledger with none open ([`PaletteEffect::unavailable`]).
-/// A binding marked not yet built is Unavailable whatever its effect says, which the palette asks
-/// first. It is the palette's rule, given once as the Shell's Presenter is built: its entries and
-/// every key ask it through the palette's one answer, so a key and Enter on its row agree: one not
-/// yet built shows where it will be (ADR-0065's 2026-12-02 amendment).
-pub fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavailable> {
-    effect.unavailable(
-        not_yet_built(effect),
-        SettingsPage::needs_ledger,
-        ledger_open,
-    )
-}
 
 /// Whether the Desktop has no run for `effect`, by what it draws: a jump to a screen it hasn't
 /// drawn or any Command on one (Balance checks'), and a Settings page it hasn't built. A module
 /// Command whose shared Presenter has no run says so on its binding instead
 /// (`Binding::not_yet_built`), which the listing and the key read beside this (ADR-0065's
-/// 2026-12-03 amendment).
-fn not_yet_built(effect: &Effect) -> bool {
+/// 2026-12-03 amendment). The Shell's Presenter is built with it through
+/// `lib_commands::availability`, beside the one Ledger rule.
+pub fn not_yet_built(effect: &Effect) -> bool {
     match effect {
         PaletteEffect::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
         PaletteEffect::Client {
@@ -69,15 +57,16 @@ fn not_yet_built(effect: &Effect) -> bool {
     }
 }
 
-/// The palette under `config` with a Ledger open or not, on the Desktop's availability rule
-/// ([`unavailable`]) over `lib_commands::listings`: for the tests that read what is listed, through
+/// The palette under `config` with a Ledger open or not, built as the Shell's is
+/// ([`not_yet_built`]) over `lib_commands::listings`: for the tests that read what is listed, through
 /// its [`lib_shell::palette::PalettePresenter::entries`].
 #[cfg(test)]
 pub(crate) fn palette(
     config: &KeyBindingConfig,
     ledger_open: bool,
 ) -> lib_shell::palette::PalettePresenter<Effect> {
-    let mut palette = lib_shell::palette::PalettePresenter::new(unavailable);
+    let mut palette =
+        lib_shell::palette::PalettePresenter::new(lib_commands::availability(not_yet_built));
     palette.set_listings(&lib_commands::listings(config), ledger_open);
     palette
 }
@@ -94,7 +83,7 @@ pub fn colour_choice(command: &str, arguments: &[ArgumentValue]) -> Option<Colou
 
 #[cfg(test)]
 mod tests {
-    use lib_shell::{CommandGroup, Listing};
+    use lib_shell::{CommandGroup, Listing, Unavailable};
     use lib_viper::keymap::Palette;
 
     use super::*;
@@ -375,12 +364,13 @@ mod tests {
     #[test]
     fn a_this_device_page_command_runs_without_a_ledger_and_a_module_one_needs_one() {
         let on = |page| {
-            ClientCommand::Module {
-                page,
-                command: lib_viper::keymap::EDIT,
-            }
-            .palette_effect()
-            .needs_ledger(SettingsPage::needs_ledger)
+            lib_commands::needs_ledger(
+                &ClientCommand::Module {
+                    page,
+                    command: lib_viper::keymap::EDIT,
+                }
+                .palette_effect(),
+            )
         };
         assert!(!on(ActiveView::Settings(Page::Display)));
         assert!(on(ActiveView::Settings(Page::Units)));
@@ -415,11 +405,7 @@ mod tests {
         ] {
             let effect = effect(name).unwrap_or_else(|| panic!("{name} is listed"));
             assert_eq!(effect, PaletteEffect::Shell(command), "{name}");
-            assert_eq!(
-                effect.needs_ledger(SettingsPage::needs_ledger),
-                needs_ledger,
-                "{name}"
-            );
+            assert_eq!(lib_commands::needs_ledger(&effect), needs_ledger, "{name}");
         }
     }
 

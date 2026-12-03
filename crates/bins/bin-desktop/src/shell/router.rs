@@ -326,7 +326,11 @@ impl Root {
             settings,
             _settings_subscriptions,
             presenter: {
-                let mut presenter = ShellPresenter::new(clock, nav, command::unavailable);
+                let mut presenter = ShellPresenter::new(
+                    clock,
+                    nav,
+                    lib_commands::availability(command::not_yet_built),
+                );
                 presenter.set_keymap(keybindings);
                 presenter.set_palette_capacity(crate::shell::view::palette::VISIBLE_ROWS);
                 presenter.set_noun_label(NounLabel::label);

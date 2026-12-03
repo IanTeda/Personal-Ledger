@@ -3,8 +3,8 @@
 //! View fails to compile here and nowhere else. `Root` calls the trait, not a forwarding method per
 //! View, and keeps each View's typed Entity in [`ViewEntities`] for the hand-offs between Views.
 //!
-//! A View `Root` still draws itself has no handle: a placeholder Noun, or with no Ledger open the
-//! no Ledger open content ([`ShellView`]).
+//! A View `Root` still draws itself has no handle: a placeholder Noun, whatever the Ledger, or with
+//! no Ledger open the no Ledger open content ([`ShellView`]).
 
 use gpui::Entity;
 
@@ -29,11 +29,13 @@ pub enum ShellView {
 }
 
 impl ShellView {
-    /// What `Root` draws for `view`, which has no handle: with no Ledger open, every View but
-    /// Settings is the no Ledger open content.
-    pub fn of(view: ActiveView, ledger_open: bool) -> Self {
+    /// What `Root` draws for `view`, which has no handle: a placeholder Noun's placeholder whatever
+    /// the Ledger, since running a Command not yet built shows it with none open too (ADR-0065's
+    /// 2026-12-04 amendment); any other View has a handle unless no Ledger is open, when it is the
+    /// no Ledger open content.
+    pub fn of(view: ActiveView) -> Self {
         match view {
-            ActiveView::Placeholder(noun) if ledger_open => Self::Placeholder(noun),
+            ActiveView::Placeholder(noun) => Self::Placeholder(noun),
             _ => Self::NoLedger,
         }
     }

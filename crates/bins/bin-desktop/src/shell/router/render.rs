@@ -261,7 +261,7 @@ impl Render for Root {
                             )
                             .child(match active_element {
                                 None => render_view(
-                                    ShellView::of(active_view, self.ledger_open()),
+                                    ShellView::of(active_view),
                                     focus == FocusZone::View,
                                     &clicks,
                                     cx,

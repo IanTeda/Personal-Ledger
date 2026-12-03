@@ -57,9 +57,10 @@ pub use nav::{ContextSelection, FocusZone, InputMode, NavState};
 pub use navigation::{ActiveView, Movement, Noun};
 pub use not_yet_built::{NotYetBuiltEvent, NotYetBuiltPresenter, NotYetBuiltViewModel};
 pub use palette::{
-    Blocked, CommandGroup, Destination, Listing, PaletteEffect, PaletteEntry, PaletteEntryRow,
-    PaletteHint, PaletteKeys, PaletteOutcome, PaletteRow, PaletteRun, PaletteViewModel, Thumb,
-    Unavailable, fit_name_column, global_listings, page_listings, signature,
+    Availability, Blocked, CommandGroup, Destination, Listing, PaletteEffect, PaletteEntry,
+    PaletteEntryRow, PaletteHint, PaletteKeys, PaletteOutcome, PaletteRow, PaletteRun,
+    PaletteViewModel, Thumb, Unavailable, fit_name_column, global_listings, page_listings,
+    signature,
 };
 pub use presenter::{
     DialogInput, NavInput, ShellInput, ShellKey, ShellPresenter, ShellViewModel, ToastInput,

@@ -37,7 +37,7 @@ use crate::nav::{ContextSelection, FocusZone, InputMode, NavState};
 use crate::navigation::{Movement, Noun};
 use crate::not_yet_built::NotYetBuiltPresenter;
 use crate::palette::{
-    AvailabilityRule, Blocked, Destination, Listing, PaletteCommand, PaletteEffect, PaletteOutcome,
+    Availability, Blocked, Destination, Listing, PaletteCommand, PaletteEffect, PaletteOutcome,
     PalettePresenter, PaletteRun, PaletteViewModel, Unavailable, palette_keymap,
 };
 use crate::protocols::{PaletteRecords, RailCounts, ShellDialog, ShellRailCounts, ShellRouter};
@@ -206,13 +206,13 @@ pub struct ShellPresenter<P, E = (), H = ()> {
 
 impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
     /// The Shell on the month `clock` reads now, which the Client generated the Schedule for as
-    /// it started, and at `nav`, where the launch restored the person to. `rule` is the Client's
-    /// answer for why one of its effects can't run now, with a Ledger open or not, which the
-    /// palette holds for every entry and every key ([`Self::availability`]).
+    /// it started, and at `nav`, where the launch restored the person to. `availability` is the
+    /// Client's not-yet-built answer and the Ledger rule, which the palette holds for every entry
+    /// and every key ([`Self::availability`]).
     pub fn new(
         clock: Clock,
         nav: NavState<P>,
-        rule: AvailabilityRule<PaletteEffect<P, E>>,
+        availability: Availability<PaletteEffect<P, E>>,
     ) -> Self {
         let month = Period::of(clock.today());
         Self {
@@ -222,7 +222,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
             keymap: global_keymap(&KeyBindingConfig::default()),
             dialog_keymap: dialog_keymap(&KeyBindingConfig::default()),
             palette_keymap: palette_keymap(&KeyBindingConfig::default()),
-            palette: PalettePresenter::new(rule),
+            palette: PalettePresenter::new(availability),
             noun_label: |noun| format!("{noun:?}"),
             explorer: ExplorerPresenter::default(),
             rail_override: None,
@@ -474,14 +474,12 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         }
     }
 
-    /// A `g` jump onto `noun`, refused with no Ledger open for a noun that needs one. A jump key
-    /// always resets the View's scroll; the palette's only when it lands on another noun, or on
-    /// Settings, which every way in lands on its index (its resting view) even from a page.
+    /// A `g` jump onto `noun`. Every way here has passed [`Self::gate`] first, which refuses a
+    /// noun needing a Ledger with none open, so a not yet built screen's placeholder shows whatever
+    /// the Ledger. A jump key always resets the View's scroll; the palette's only when it lands on
+    /// another noun, or on Settings, which every way in lands on its index (its resting view) even
+    /// from a page.
     fn jump<R: ShellRouter + ?Sized>(&mut self, noun: Noun, always_reset: bool, router: &mut R) {
-        if noun.needs_ledger() && !router.ledger_open() {
-            router.refused_without_ledger();
-            return;
-        }
         if always_reset || noun == Noun::Settings {
             self.nav.set_noun(noun);
             router.reset_view_scroll(noun);
@@ -1223,7 +1221,24 @@ mod tests {
     type Shell = ShellPresenter<(), &'static str, &'static str>;
 
     fn presenter(clock: Clock) -> Shell {
-        ShellPresenter::new(clock, NavState::new(), |_, _| None)
+        ShellPresenter::new(clock, NavState::new(), shell_rule())
+    }
+
+    /// The Client's answers every test Shell is built with but two: nothing it hasn't built, and
+    /// the Shell's own Commands need a Ledger as [`ShellCommand::needs_ledger`] says.
+    fn shell_rule() -> Availability<PaletteEffect<(), &'static str>> {
+        Availability {
+            not_yet_built: |_| false,
+            needs_ledger: |effect| matches!(effect, PaletteEffect::Shell(command) if command.needs_ledger()),
+        }
+    }
+
+    /// The global keymap's listings, as both Clients hand the palette them.
+    fn global_listings_as_effects() -> Vec<Listing<PaletteEffect<(), &'static str>>> {
+        crate::global_listings(&KeyBindingConfig::default())
+            .into_iter()
+            .map(|listing| listing.map_effect(PaletteEffect::Shell))
+            .collect()
     }
 
     #[test]
@@ -2001,6 +2016,7 @@ mod tests {
     #[test]
     fn a_jump_needing_a_ledger_is_refused_with_none_open() {
         let mut shell = shell();
+        shell.set_palette_listings(&global_listings_as_effects(), false);
         let mut router = RecordingRouter {
             ledger_open: false,
             ..RecordingRouter::default()
@@ -2137,9 +2153,9 @@ mod tests {
         ShellPresenter::new(
             Clock::fixed(date(2026, 9, 19)),
             NavState::new(),
-            |effect, ledger_open| {
-                (matches!(effect, PaletteEffect::Shell(ShellCommand::Close)) && !ledger_open)
-                    .then_some(Unavailable::NoOpenLedger)
+            Availability {
+                not_yet_built: |_| false,
+                needs_ledger: |effect| matches!(effect, PaletteEffect::Shell(ShellCommand::Close)),
             },
         )
     }
@@ -2462,6 +2478,30 @@ mod tests {
     }
 
     #[test]
+    fn the_gates_placeholder_jump_ignores_the_ledger() {
+        let mut shell = shell();
+        let mut router = RecordingRouter {
+            ledger_open: false,
+            ..RecordingRouter::default()
+        };
+
+        let handled = shell.gate(
+            "balance-checks",
+            &PaletteEffect::Shell(ShellCommand::Jump(Noun::BalanceChecks)),
+            Some(Unavailable::NotYetBuilt),
+            &mut router,
+        );
+
+        assert!(handled);
+        assert_eq!(shell.nav().noun(), Noun::BalanceChecks);
+        assert_eq!(
+            router.routed,
+            [Routed::ViewScrollReset(Noun::BalanceChecks)],
+            "the placeholder shows, with no refusal"
+        );
+    }
+
+    #[test]
     fn the_gate_opens_the_dialog_for_a_command_not_yet_built_in_a_built_view() {
         let mut shell = shell();
         shell.navigate(NavInput::Show(Noun::Bills));
@@ -2531,12 +2571,17 @@ mod tests {
         let mut shell: Shell = ShellPresenter::new(
             Clock::fixed(date(2026, 12, 3)),
             NavState::new(),
-            |effect, ledger_open| match effect {
-                PaletteEffect::Client {
-                    effect: "units new",
-                    ..
-                } if !ledger_open => Some(Unavailable::NoOpenLedger),
-                _ => None,
+            Availability {
+                not_yet_built: |_| false,
+                needs_ledger: |effect| {
+                    matches!(
+                        effect,
+                        PaletteEffect::Client {
+                            effect: "units new",
+                            ..
+                        }
+                    )
+                },
             },
         );
         shell.set_palette_listings(&[], false);

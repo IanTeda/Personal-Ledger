@@ -9,7 +9,6 @@
 use std::collections::BTreeSet;
 
 use lib_core::configuration::KeyBindingConfig;
-use lib_settings::SettingsPage;
 use lib_viper::keymap::{PageBinding, Palette};
 
 use crate::{listings, module_pages};
@@ -88,7 +87,7 @@ pub fn listed(config: &KeyBindingConfig) -> Vec<Row> {
             Some((
                 lib_shell::signature(name, arguments),
                 listing.binding.chord,
-                listing.effect.needs_ledger(SettingsPage::needs_ledger),
+                crate::needs_ledger(&listing.effect),
             ))
         })
         .collect()

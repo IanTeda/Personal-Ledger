@@ -10,9 +10,8 @@
 //! and this test fails when the reference disagrees with the keymaps, so together they stop a
 //! reference edit from bringing a clash back: keep both.
 //!
-//! A disagreement is fixed in the owning keymap or in `lib-shell`'s `ShellCommand::needs_ledger`
-//! or `ClientCommand::needs_ledger`; if the reference itself is wrong, stop and raise it rather
-//! than editing the reference to fit.
+//! A disagreement is fixed in the owning keymap or in `lib_commands::needs_ledger`; if the
+//! reference itself is wrong, stop and raise it rather than editing the reference to fit.
 
 #![allow(
     clippy::unwrap_used,

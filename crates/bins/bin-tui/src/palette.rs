@@ -5,8 +5,9 @@
 //!
 //! The listing is the whole Command set, as the Desktop's is: the global keymap's, `lib-settings`'
 //! page and Colour Commands, then every module keymap's, each under its `docs/commands.md` group.
-//! What the TUI hasn't built is listed [`Unavailable::NotYetBuilt`], and running one shows where it
-//! will be (`PaletteEffect::noun`), so the listing never depends on which Views the TUI hosts.
+//! What the TUI hasn't built is listed [`lib_shell::Unavailable::NotYetBuilt`], and running one
+//! shows where it will be (`PaletteEffect::noun`), so the listing never depends on which Views the
+//! TUI hosts.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::SettingsPage as Page;
@@ -14,7 +15,7 @@ use lib_settings::keymap as settings_keymap;
 use lib_shell::palette::{PaletteCommand, PalettePresenter};
 use lib_shell::{
     ClientCommand, DialogCommand, NotYetBuiltViewModel, PaletteEffect, PaletteEntryRow,
-    PaletteHint, PaletteRow, PaletteViewModel, ShellCommand, Unavailable, fit_name_column,
+    PaletteHint, PaletteRow, PaletteViewModel, ShellCommand, fit_name_column,
 };
 use lib_viper::keymap::{Keymap, PageBinding};
 use ratatui::{
@@ -39,30 +40,24 @@ pub(crate) type Effect = lib_commands::Effect;
 pub(crate) type Presenter = PalettePresenter<Effect>;
 
 /// Every Command the palette lists under `config`, which the palette lists in `docs/commands.md`'s
-/// group order, each Unavailable as its binding's mark and [`unavailable`] say.
+/// group order, each Unavailable as its binding's mark, [`not_yet_built`] and the Ledger say.
 pub(crate) fn listings(config: &KeyBindingConfig) -> Vec<lib_shell::Listing<Effect>> {
     lib_commands::listings_over(config, pages_as_drawn(config))
 }
 
-/// The palette's Presenter on the TUI's availability rule, [`unavailable`], with no entries yet.
+/// The palette's Presenter on the TUI's not-yet-built answer, [`not_yet_built`], beside the one
+/// Ledger rule (`lib_commands::availability`), with no entries yet.
 pub(crate) fn presenter() -> Presenter {
-    Presenter::new(unavailable)
+    Presenter::new(lib_commands::availability(not_yet_built))
 }
 
-/// The palette under `config` with a Ledger open or not, on the TUI's availability rule
-/// ([`presenter`]) over [`listings`]: for the tests that read what is listed, through its
-/// `PalettePresenter::entries`.
+/// The palette under `config` with a Ledger open or not, as the TUI builds it ([`presenter`]) over
+/// [`listings`]: for the tests that read what is listed, through its `PalettePresenter::entries`.
 #[cfg(test)]
 pub(crate) fn palette(config: &KeyBindingConfig, ledger_open: bool) -> Presenter {
     let mut palette = presenter();
     palette.set_listings(&listings(config), ledger_open);
     palette
-}
-
-/// Why `effect` can't run in the TUI now: not yet built, whether or not a Ledger is open, else
-/// needing a Ledger with none open ([`PaletteEffect::unavailable`]).
-pub(crate) fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavailable> {
-    effect.unavailable(not_yet_built(effect), Page::needs_ledger, ledger_open)
 }
 
 /// Whether the TUI has no run for `effect`, by what it draws: it runs the Ledger, Help and Toasts
@@ -475,7 +470,7 @@ pub(crate) fn render_not_yet_built(
 mod tests {
     use std::collections::HashSet;
 
-    use lib_shell::Noun;
+    use lib_shell::{Noun, Unavailable};
 
     use super::*;
 
