@@ -213,19 +213,14 @@ impl CommandGroup {
     }
 }
 
-/// One Command a keymap lists, before [`list_entries`] builds its entry: its group, its binding's
-/// command, live chord (empty while unbound) and palette listing, whether its binding is marked
-/// not yet built, and the effect it runs. Both Clients list the global keymap's alike
-/// ([`global_listings`]) and their own pages' beside them.
+/// One Command a keymap lists, before [`list_entries`] builds its entry: its group, the page
+/// binding it lists (its command, live chord, palette listing and not-yet-built mark) and the
+/// effect it runs. Both Clients list the global keymap's alike ([`global_listings`]) and their own
+/// pages' beside them.
 #[derive(Debug, Clone)]
 pub struct Listing<E> {
     pub group: CommandGroup,
-    pub command: &'static str,
-    pub chord: String,
-    pub palette: Palette,
-    /// The binding's mark (`Binding::not_yet_built`): its module's Presenter has no run for it, so
-    /// [`list_entries`] lists it [`Unavailable::NotYetBuilt`] whatever the Client says.
-    pub not_yet_built: bool,
+    pub binding: PageBinding,
     pub effect: E,
 }
 
@@ -235,10 +230,7 @@ impl<E> Listing<E> {
     pub fn of(bound: KeyBound<'_>, group: CommandGroup, effect: E) -> Self {
         Self {
             group,
-            command: bound.command,
-            chord: bound.chord.to_string(),
-            palette: bound.palette,
-            not_yet_built: bound.not_yet_built,
+            binding: bound.into(),
             effect,
         }
     }
@@ -248,10 +240,7 @@ impl<E> Listing<E> {
     pub fn map_effect<F>(self, f: impl FnOnce(E) -> F) -> Listing<F> {
         Listing {
             group: self.group,
-            command: self.command,
-            chord: self.chord,
-            palette: self.palette,
-            not_yet_built: self.not_yet_built,
+            binding: self.binding,
             effect: f(self.effect),
         }
     }
@@ -324,7 +313,7 @@ pub fn list_entries<E: Clone>(
                 description,
                 arguments,
                 aliases,
-            } = listing.palette
+            } = listing.binding.palette
             else {
                 return None;
             };
@@ -332,10 +321,10 @@ pub fn list_entries<E: Clone>(
                 name,
                 description,
                 group: listing.group,
-                key: (!listing.chord.is_empty()).then(|| listing.chord.clone()),
+                key: (!listing.binding.chord.is_empty()).then(|| listing.binding.chord.clone()),
                 arguments,
                 aliases,
-                unavailable: if listing.not_yet_built {
+                unavailable: if listing.binding.not_yet_built {
                     Some(Unavailable::NotYetBuilt)
                 } else {
                     unavailable(&listing.effect)
@@ -911,7 +900,7 @@ impl<E: Clone> PalettePresenter<E> {
         every_row: bool,
     ) -> Option<PaletteViewModel> {
         let session = self.session.as_ref()?;
-        let (head, typed) = self.split(session.input.text());
+        let (head, _) = self.split(session.input.text());
         let matches = &session.matches;
         let selected = session.selected.min(matches.len().saturating_sub(1));
         let (len, _, _) = row_layout(&self.entries, matches, selected, head.is_empty());
@@ -923,7 +912,7 @@ impl<E: Clone> PalettePresenter<E> {
 
         let argument = matches
             .get(selected)
-            .and_then(|&index| self.resolved_argument(&self.entries[index], head, typed));
+            .and_then(|&index| self.resolved_argument(&self.entries[index], session.input.text()));
         let chord = |command| dialog_keymap.hint_chord(command).to_string();
         Some(PaletteViewModel {
             argument,
@@ -1113,20 +1102,29 @@ impl<E: Clone> PalettePresenter<E> {
         matches
     }
 
-    /// `entry`'s Arguments resolved against the input split into `head` and `typed`, when `head`
-    /// names it and it takes any: each typed value against its placeholder, a record's own name
-    /// for one naming a record or the refusal for a name matching none, else the placeholder's
-    /// preview.
-    fn resolved_argument(
-        &self,
-        entry: &PaletteEntry<E>,
-        head: &str,
-        typed: &str,
-    ) -> Option<String> {
+    /// The text after `input`'s Command name, untrimmed: the whole input when it names none, so
+    /// nothing follows it. The one place the split's tail is taken off the input.
+    fn after_name<'a>(&self, input: &'a str) -> &'a str {
+        let (head, _) = self.split(input);
+        &input[head.len()..]
+    }
+
+    /// The values typed for `entry`'s Arguments in `input`, one per Argument (see
+    /// [`argument_values`]), `None` when `input` doesn't name `entry` or it takes no Arguments.
+    /// The one reading of the split both the preview and the run resolve through.
+    fn typed_values(&self, entry: &PaletteEntry<E>, input: &str) -> Option<Vec<String>> {
+        let (head, typed) = self.split(input);
         if entry.arguments.is_empty() || !names(entry, head) {
             return None;
         }
-        let values = argument_values(entry.arguments.len(), typed);
+        Some(argument_values(entry.arguments.len(), typed))
+    }
+
+    /// `entry`'s Arguments resolved against `input`, when it names `entry` and `entry` takes any:
+    /// each typed value against its placeholder, a record's own name for one naming a record or
+    /// the refusal for a name matching none, else the placeholder's preview.
+    fn resolved_argument(&self, entry: &PaletteEntry<E>, input: &str) -> Option<String> {
+        let values = self.typed_values(entry, input)?;
         Some(
             entry
                 .arguments
@@ -1182,7 +1180,7 @@ impl<E: Clone> PalettePresenter<E> {
             .entries
             .iter()
             .find(|entry| !entry.arguments.is_empty() && names(entry, head))?;
-        let typed = input[head.len()..].trim_start();
+        let typed = self.after_name(input).trim_start();
         let values = argument_values(entry.arguments.len(), typed);
         let (last, before) = values.split_last()?;
         if last.is_empty() {
@@ -1213,7 +1211,7 @@ impl<E: Clone> PalettePresenter<E> {
     /// The argument typed after the input's Command, trimmed; empty while closed or for none.
     fn argument(&self) -> String {
         self.input()
-            .map(|input| self.split(input).1.to_string())
+            .map(|input| self.after_name(input).trim().to_string())
             .unwrap_or_default()
     }
 
@@ -1221,11 +1219,10 @@ impl<E: Clone> PalettePresenter<E> {
     /// a name matches no record of its kind, so the Command can't run.
     fn argument_values(&self, entry: &PaletteEntry<E>) -> Option<Vec<ArgumentValue>> {
         let input = self.input().unwrap_or_default();
-        let (head, typed) = self.split(input);
-        if entry.arguments.is_empty() || !names(entry, head) {
+        let Some(values) = self.typed_values(entry, input) else {
             return Some(Vec::new());
-        }
-        argument_values(entry.arguments.len(), typed)
+        };
+        values
             .into_iter()
             .zip(entry.arguments)
             .filter(|(value, _)| !value.is_empty())
@@ -1288,10 +1285,7 @@ impl<E: Clone> PalettePresenter<E> {
         // As typed after the name, so a space typed after a value stays for the next one.
         let argument = self
             .input()
-            .map(|input| {
-                let head = self.split(input).0;
-                input[head.len()..].trim_start().to_string()
-            })
+            .map(|input| self.after_name(input).trim_start().to_string())
             .unwrap_or_default();
         let mut input = name.to_string();
         if takes_argument {
@@ -2462,9 +2456,15 @@ mod tests {
             Listing::of(marked, CommandGroup::Accounts, "deactivate"),
             Listing::of(listed("accounts new", "n"), CommandGroup::Accounts, "new"),
         ];
-        assert!(listings[0].not_yet_built, "the listing carries the mark");
+        assert!(
+            listings[0].binding.not_yet_built,
+            "the listing carries the mark"
+        );
         let mapped = listings[0].clone().map_effect(|effect| effect.len());
-        assert!(mapped.not_yet_built, "mapping the effect keeps the mark");
+        assert!(
+            mapped.binding.not_yet_built,
+            "mapping the effect keeps the mark"
+        );
 
         for ledger_open in [true, false] {
             let built = list_entries(&listings, |_| {
@@ -2698,12 +2698,12 @@ mod tests {
             .iter()
             .find(|listing| listing.effect == ShellCommand::Jump(Noun::Dashboard))
             .expect("the Dashboard's jump is listed");
-        assert_eq!(dashboard.chord, "g h");
+        assert_eq!(dashboard.binding.chord, "g h");
         assert_eq!(dashboard.group, CommandGroup::Screens);
         assert!(
             listings
                 .iter()
-                .all(|listing| matches!(listing.palette, Palette::Listed { .. })),
+                .all(|listing| matches!(listing.binding.palette, Palette::Listed { .. })),
             "a hidden binding is listed"
         );
         assert!(
@@ -3402,7 +3402,7 @@ mod tests {
     }
 
     fn listed_name(listing: &Listing<PaletteEffect<Page, ClientCommand<Page>>>) -> &'static str {
-        match listing.palette {
+        match listing.binding.palette {
             Palette::Listed { name, .. } => name,
             Palette::Hidden => "",
         }
@@ -3423,7 +3423,7 @@ mod tests {
         let listings = page_listings(ActiveView::Settings(Page::Units), &bindings, page_group);
         let listed: Vec<_> = listings
             .iter()
-            .map(|listing| (listed_name(listing), listing.command))
+            .map(|listing| (listed_name(listing), listing.binding.command))
             .collect();
         assert_eq!(listed, [("units new", "new"), ("units edit", "edit")]);
     }
@@ -3439,7 +3439,7 @@ mod tests {
         ];
         let marks: Vec<_> = page_listings(ActiveView::Settings(Page::Logs), &bindings, page_group)
             .iter()
-            .map(|listing| listing.not_yet_built)
+            .map(|listing| listing.binding.not_yet_built)
             .collect();
         assert_eq!(marks, [true, false]);
     }

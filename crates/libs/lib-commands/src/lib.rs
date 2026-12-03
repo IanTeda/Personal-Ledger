@@ -204,7 +204,7 @@ mod tests {
 
     /// The listed name, which every listing has.
     fn name_of(listing: &Listing<Effect>) -> &'static str {
-        match listing.palette {
+        match listing.binding.palette {
             Palette::Listed { name, .. } => name,
             Palette::Hidden => "",
         }
@@ -230,7 +230,7 @@ mod tests {
             .into_iter()
             .find(|listing| name_of(listing) == "accounts new")
             .expect("the accounts new row");
-        assert_eq!(row.chord, "ctrl+shift+n");
+        assert_eq!(row.binding.chord, "ctrl+shift+n");
     }
 
     #[test]
@@ -282,7 +282,7 @@ mod tests {
             .filter(|listing| name_of(listing) == "units set-base")
             .collect();
         assert_eq!(set_base.len(), 1, "listed once");
-        assert_eq!(set_base[0].chord, "ctrl+b");
+        assert_eq!(set_base[0].binding.chord, "ctrl+b");
         assert_eq!(set_base[0].group, CommandGroup::Units);
         assert_eq!(
             set_base[0].effect,

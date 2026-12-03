@@ -107,7 +107,7 @@ mod tests {
 
     /// The listed name, which every listing has.
     fn name_of(listing: &Listing<Effect>) -> &'static str {
-        match listing.palette {
+        match listing.binding.palette {
             Palette::Listed { name, .. } => name,
             Palette::Hidden => "",
         }
