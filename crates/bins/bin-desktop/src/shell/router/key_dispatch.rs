@@ -115,7 +115,8 @@ impl Root {
 
     /// The title of the "not yet built" Dialog `chord` opens on the active page, `None` while the
     /// page's binding for it runs a Command the Desktop has built (or it has none): its binding's
-    /// mark, else the same `CommandEffect::unavailable` as the palette's entries. The Dialog is titled with the
+    /// mark, else the same `CommandEffect::unavailable` as the palette's entries.
+    /// A listed binding reads the palette's entry for its effect (`ShellPresenter::listed_not_yet_built`). The Dialog is titled with the
     /// Command's palette name, or the key itself for a binding the palette doesn't list. It reads
     /// only the active page's keys, since it runs on every module key; on Settings that is the open
     /// page's, as the Settings View's own keys hold every page's.
@@ -134,10 +135,17 @@ impl Root {
             page: view,
             command: binding.command,
         };
-        let not_yet_built = binding.not_yet_built
-            || effect.unavailable(self.ledger_open()) == Some(Unavailable::NotYetBuilt);
+        // The palette's entry is the one answer; a binding it doesn't list reads its own mark,
+        // else the structural answer.
+        let listed = self
+            .presenter
+            .listed_not_yet_built(&effect.palette_effect());
+        let not_yet_built = listed.is_some()
+            || (matches!(binding.palette, Palette::Hidden)
+                && (binding.not_yet_built
+                    || effect.unavailable(self.ledger_open()) == Some(Unavailable::NotYetBuilt)));
         not_yet_built.then(|| match binding.palette {
-            Palette::Listed { name, .. } => name.to_string(),
+            Palette::Listed { name, .. } => listed.unwrap_or(name).to_string(),
             Palette::Hidden => binding.chord,
         })
     }

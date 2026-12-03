@@ -747,20 +747,23 @@ mod tests {
                 let Palette::Listed { name, .. } = binding.palette else {
                     continue;
                 };
+                // A marked binding's listing is `lib-shell`'s to cover
+                // (`a_listing_marked_not_yet_built_is_unavailable_not_yet_built_...`).
+                if binding.not_yet_built {
+                    continue;
+                }
                 let entry = closed
                     .iter()
                     .find(|entry| entry.name == name)
                     .unwrap_or_else(|| panic!("{name} is listed with no Ledger open"));
-                let expected = if matches!(page, ActiveView::Placeholder(_))
-                    || binding.not_yet_built
-                    || entry.effect.not_yet_built()
-                {
-                    Some(Unavailable::NotYetBuilt)
-                } else if matches!(page, ActiveView::Settings(page) if !page.needs_ledger()) {
-                    None
-                } else {
-                    Some(Unavailable::NoOpenLedger)
-                };
+                let expected =
+                    if matches!(page, ActiveView::Placeholder(_)) || entry.effect.not_yet_built() {
+                        Some(Unavailable::NotYetBuilt)
+                    } else if matches!(page, ActiveView::Settings(page) if !page.needs_ledger()) {
+                        None
+                    } else {
+                        Some(Unavailable::NoOpenLedger)
+                    };
                 assert_eq!(entry.unavailable, expected, "{name}");
             }
         }

@@ -612,6 +612,12 @@ pub trait View {
     /// measuring `area` against Breakpoints of its own.
     fn view(&self, frame: &mut Frame<'_>, area: Rect, size: WindowSize, c: &Colours);
 
+    /// The module Command `key` runs on this view's page, `None` for a key that runs none (or a
+    /// view with no module page), so the Shell can check it against the palette's entries first.
+    fn module_command(&self, _key: KeyEvent) -> Option<&'static str> {
+        None
+    }
+
     /// This view's stable id, which `Shell` navigates on.
     fn id(&self) -> ViewId;
 

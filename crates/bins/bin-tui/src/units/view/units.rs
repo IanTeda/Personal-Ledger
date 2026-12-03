@@ -305,6 +305,18 @@ impl View for UnitsView {
         }
     }
 
+    fn module_command(&self, key: KeyEvent) -> Option<&'static str> {
+        if self.dialog.is_some() || self.prices_open() {
+            return None;
+        }
+        let chord = chord(key)?;
+        self.presenter
+            .keymap()
+            .bindings()
+            .find(|bound| bound.chord == chord)
+            .map(|bound| bound.command)
+    }
+
     fn id(&self) -> ViewId {
         ViewId::Units
     }

@@ -245,6 +245,13 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         self.palette_keymap = palette_keymap(config);
     }
 
+    /// The name of the Command the palette lists with `effect` that the Client hasn't built, for a
+    /// module key's check (the global keys read it themselves): the one answer for a key and Enter
+    /// on its row.
+    pub fn listed_not_yet_built(&self, effect: &PaletteEffect<P, E>) -> Option<&'static str> {
+        self.palette.not_yet_built(effect)
+    }
+
     /// The Commands the palette lists, one per Command, under the `[keybindings]` in effect.
     pub fn set_palette_entries(&mut self, entries: Vec<PaletteEntry<PaletteEffect<P, E>>>) {
         self.palette.set_entries(entries);

@@ -705,9 +705,9 @@ impl<E: Clone> PalettePresenter<E> {
     }
 
     /// The name of the Command listed with `effect` that the Client hasn't built, `None` when
-    /// none is: a key's command is checked against the palette's answer for it, so the key and
-    /// Enter on its row agree.
-    pub(crate) fn not_yet_built(&self, effect: &E) -> Option<&'static str>
+    /// none is: a key's command, global or a module's, is checked against the palette's answer for
+    /// it, so the key and Enter on its row agree.
+    pub fn not_yet_built(&self, effect: &E) -> Option<&'static str>
     where
         E: PartialEq,
     {
@@ -2286,6 +2286,25 @@ mod tests {
                 (!ledger_open).then_some(Unavailable::NoOpenLedger)
             );
         }
+    }
+
+    #[test]
+    fn not_yet_built_answers_the_name_for_a_marked_module_effect_and_none_for_an_unmarked_one() {
+        let marked = KeyBound {
+            not_yet_built: true,
+            ..listed("accounts deactivate", "a")
+        };
+        let listings = [
+            Listing::of(marked, CommandGroup::Accounts, "deactivate"),
+            Listing::of(listed("accounts new", "n"), CommandGroup::Accounts, "new"),
+        ];
+        let mut palette = PalettePresenter::default();
+        palette.set_entries(list_entries(&listings, |_| None));
+        assert_eq!(
+            palette.not_yet_built(&"deactivate"),
+            Some("accounts deactivate")
+        );
+        assert_eq!(palette.not_yet_built(&"new"), None);
     }
 
     #[test]

@@ -854,11 +854,27 @@ impl Shell {
                         self.pending_leader = true;
                         None
                     }
-                    None => self.view.handle_key(key),
+                    None => self
+                        .not_yet_built_module_key(key)
+                        .or_else(|| self.view.handle_key(key)),
                 }
             }
             Event::Resize => None,
         }
+    }
+
+    /// The Action for a module key on the active View whose Command the palette's entries list
+    /// not yet built: the "not yet built" Dialog over the View, so the key and Enter on its row
+    /// agree. `None` for any other key.
+    fn not_yet_built_module_key(&mut self, key: KeyEvent) -> Option<Action> {
+        let command = self.view.module_command(key)?;
+        let page = lib_shell::ActiveView::Settings(lib_settings::SettingsPage::Units);
+        let effect = PaletteEffect::Client {
+            destination: Some(page.destination()),
+            effect: TuiCommand::Module { page, command },
+        };
+        let name = self.palette.not_yet_built(&effect)?;
+        self.run_effect(name, effect, &[], true)
     }
 
     /// What `key` after the `g` leader runs, through `lib_shell::global_keymap`'s `g` chords, as
@@ -876,7 +892,9 @@ impl Shell {
                     .listed()
                     .find(|listed| listed.chord == chord)
                     .map_or_default(|listed| listed.name);
-                self.run_effect(name, PaletteEffect::Shell(command), &[])
+                let effect = PaletteEffect::Shell(command);
+                let not_yet_built = self.palette.not_yet_built(&effect).is_some();
+                self.run_effect(name, effect, &[], not_yet_built)
             }
         }
     }
@@ -959,11 +977,13 @@ impl Shell {
     /// What running the palette's chosen Command does: what its key does, and a module Command's
     /// Arguments handed to its keymap.
     fn palette_action(&mut self, run: PaletteRun<crate::palette::Effect>) -> Option<Action> {
-        self.run_effect(run.name, run.effect, &run.arguments)
+        let not_yet_built = run.unavailable == Some(Unavailable::NotYetBuilt);
+        self.run_effect(run.name, run.effect, &run.arguments, not_yet_built)
     }
 
     /// What a Command does, by its key or the palette, named `name`: the global keymap's event, or
-    /// a module keymap's event on its page. One the TUI hasn't built sends nothing and shows where
+    /// a module keymap's event on its page. `not_yet_built` is the palette's answer for the effect
+    /// (its entry, or the run's), the one rule for keys and runs. One the TUI hasn't built sends nothing and shows where
     /// it will be, its screen's View or the "not yet built" Dialog over this one; one needing a
     /// Ledger with none open says so.
     fn run_effect(
@@ -971,8 +991,14 @@ impl Shell {
         name: &str,
         effect: crate::palette::Effect,
         arguments: &[ArgumentValue],
+        not_yet_built: bool,
     ) -> Option<Action> {
-        match crate::palette::unavailable(&effect, self.ledger.is_some()) {
+        let unavailable = if not_yet_built {
+            Some(Unavailable::NotYetBuilt)
+        } else {
+            crate::palette::unavailable(&effect, self.ledger.is_some())
+        };
+        match unavailable {
             Some(Unavailable::NotYetBuilt) => {
                 let screen = crate::palette::placeholder(&effect).and_then(placeholder_view);
                 if screen.is_none() {
@@ -4779,6 +4805,53 @@ mod tests {
 
         assert!(shell.view.dialog_open());
         assert!(shell.popup_open(), "an open Dialog counts as a popup");
+    }
+
+    /// An open Ledger on the Units View whose palette lists `units new` marked not yet built.
+    fn units_with_new_marked() -> Shell {
+        crate::locale::init_for_tests();
+        let mut shell = opened();
+        let mut entries = shell.palette_entries();
+        let entry = entries
+            .iter_mut()
+            .find(|entry| entry.name == "units new")
+            .expect("units new is listed");
+        entry.unavailable = Some(Unavailable::NotYetBuilt);
+        shell.palette.set_entries(entries);
+        shell.update(Action::OpenUnits);
+        shell
+    }
+
+    #[test]
+    fn enter_on_a_marked_units_command_opens_the_not_yet_built_dialog_and_sends_no_event() {
+        let mut shell = units_with_new_marked();
+        assert_eq!(ran(&mut shell, "units new"), Some(Action::NoOp));
+        assert_eq!(
+            shell
+                .not_yet_built
+                .as_ref()
+                .map(|dialog| dialog.view_model().title),
+            Some("units new".to_string())
+        );
+        assert!(!shell.view.dialog_open());
+    }
+
+    #[test]
+    fn a_marked_units_key_opens_the_not_yet_built_dialog_and_sends_no_event() {
+        let mut shell = units_with_new_marked();
+        let action = shell.map_event(Event::Key(KeyEvent::new(
+            KeyCode::Char('n'),
+            KeyModifiers::NONE,
+        )));
+        assert_eq!(action, Some(Action::NoOp));
+        assert_eq!(
+            shell
+                .not_yet_built
+                .as_ref()
+                .map(|dialog| dialog.view_model().title),
+            Some("units new".to_string())
+        );
+        assert!(!shell.view.dialog_open());
     }
 
     #[test]
