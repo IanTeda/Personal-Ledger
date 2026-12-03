@@ -19,7 +19,7 @@ use lib_core::{Clock, Period};
 use lib_list_cursor::{HALF_PAGE, Step};
 use lib_locale::msg;
 use lib_toast::{Display, Notice, Toast, ToastKind, Toasts};
-use lib_viper::keymap::Keymap;
+use lib_viper::keymap::{Keymap, PageBinding};
 use lib_viper::text_field::TextEdit;
 use lib_viper::view::{Hint, TextFieldView};
 
@@ -250,6 +250,17 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
     /// key and Enter on its row. It forwards to `PalettePresenter::not_yet_built`.
     pub fn not_yet_built(&self, effect: &PaletteEffect<P, E>) -> Option<&'static str> {
         self.palette.not_yet_built(effect)
+    }
+
+    /// The title of the "not yet built" Dialog a module key opens, `None` for a built Command: the
+    /// one rule both Clients' key routes call. It forwards to `PalettePresenter::key_not_yet_built`.
+    pub fn key_not_yet_built(
+        &self,
+        effect: &PaletteEffect<P, E>,
+        binding: &PageBinding,
+        structural: impl FnOnce(&PaletteEffect<P, E>) -> bool,
+    ) -> Option<String> {
+        self.palette.key_not_yet_built(effect, binding, structural)
     }
 
     /// The Commands the palette lists, one per Command, under the `[keybindings]` in effect.

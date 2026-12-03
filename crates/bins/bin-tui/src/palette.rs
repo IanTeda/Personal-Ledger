@@ -70,7 +70,7 @@ pub(crate) fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavaila
 /// Settings pages, what [`legacy_run`] says. Everything else waits for the TUI's redesign (#805).
 /// A Command whose shared Presenter has no run is marked on its binding instead
 /// (`Binding::not_yet_built`), which its listing carries ([`module_listings`]).
-fn built(effect: &Effect) -> bool {
+pub(crate) fn built(effect: &Effect) -> bool {
     match effect {
         PaletteEffect::Shell(ShellCommand::Jump(noun)) => crate::shell::built_view(*noun).is_some(),
         // The TUI has no sidebar.

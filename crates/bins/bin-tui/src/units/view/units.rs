@@ -305,7 +305,13 @@ impl View for UnitsView {
         }
     }
 
-    fn module_command(&self, key: KeyEvent) -> Option<&'static str> {
+    fn module_binding(
+        &self,
+        key: KeyEvent,
+    ) -> Option<(
+        lib_shell::ActiveView<lib_settings::SettingsPage>,
+        lib_viper::keymap::PageBinding,
+    )> {
         if self.dialog.is_some() || self.prices_open() {
             return None;
         }
@@ -314,7 +320,12 @@ impl View for UnitsView {
             .keymap()
             .bindings()
             .find(|bound| bound.chord == chord)
-            .map(|bound| bound.command)
+            .map(|bound| {
+                (
+                    lib_shell::ActiveView::Settings(lib_settings::SettingsPage::Units),
+                    bound.into(),
+                )
+            })
     }
 
     fn id(&self) -> ViewId {

@@ -867,11 +867,16 @@ impl Shell {
     /// not yet built: the "not yet built" Dialog over the View, so the key and Enter on its row
     /// agree. `None` for any other key.
     fn not_yet_built_module_key(&mut self, key: KeyEvent) -> Option<Action> {
-        let command = self.view.module_command(key)?;
-        let page = lib_shell::ActiveView::Settings(lib_settings::SettingsPage::Units);
-        let effect = ClientCommand::Module { page, command }.palette_effect();
-        let name = self.palette.not_yet_built(&effect)?;
-        self.run_effect(name, effect, &[], true)
+        let (page, binding) = self.view.module_binding(key)?;
+        let effect = ClientCommand::Module {
+            page,
+            command: binding.command,
+        }
+        .palette_effect();
+        let title = self
+            .palette
+            .key_not_yet_built(&effect, &binding, |effect| !crate::palette::built(effect))?;
+        self.run_effect(&title, effect, &[], Some(Unavailable::NotYetBuilt))
     }
 
     /// What `key` after the `g` leader runs, through `lib_shell::global_keymap`'s `g` chords, as
@@ -890,8 +895,12 @@ impl Shell {
                     .find(|listed| listed.chord == chord)
                     .map_or_default(|listed| listed.name);
                 let effect = PaletteEffect::Shell(command);
-                let not_yet_built = self.palette.not_yet_built(&effect).is_some();
-                self.run_effect(name, effect, &[], not_yet_built)
+                let unavailable = self
+                    .palette_entries()
+                    .into_iter()
+                    .find(|entry| entry.effect == effect)
+                    .and_then(|entry| entry.unavailable);
+                self.run_effect(name, effect, &[], unavailable)
             }
         }
     }
@@ -970,13 +979,12 @@ impl Shell {
     /// What running the palette's chosen Command does: what its key does, and a module Command's
     /// Arguments handed to its keymap.
     fn palette_action(&mut self, run: PaletteRun<crate::palette::Effect>) -> Option<Action> {
-        let not_yet_built = run.unavailable == Some(Unavailable::NotYetBuilt);
-        self.run_effect(run.name, run.effect, &run.arguments, not_yet_built)
+        self.run_effect(run.name, run.effect, &run.arguments, run.unavailable)
     }
 
     /// What a Command does, by its key or the palette, named `name`: the global keymap's event, or
-    /// a module keymap's event on its page. `not_yet_built` is the palette's answer for the effect
-    /// (its entry, or the run's), the one rule for keys and runs. One the TUI hasn't built sends
+    /// a module keymap's event on its page. `unavailable` is the palette's answer for the effect
+    /// (its entry's, or the run's), the one rule for keys and runs: a run reads only the answer it is given. One the TUI hasn't built sends
     /// nothing and shows where it will be, its screen's View or the "not yet built" Dialog over
     /// this one; one needing a Ledger with none open says so.
     fn run_effect(
@@ -984,13 +992,8 @@ impl Shell {
         name: &str,
         effect: crate::palette::Effect,
         arguments: &[ArgumentValue],
-        not_yet_built: bool,
+        unavailable: Option<Unavailable>,
     ) -> Option<Action> {
-        let unavailable = if not_yet_built {
-            Some(Unavailable::NotYetBuilt)
-        } else {
-            crate::palette::unavailable(&effect, self.ledger.is_some())
-        };
         match unavailable {
             Some(Unavailable::NotYetBuilt) => {
                 let screen = effect.noun().and_then(placeholder_view);

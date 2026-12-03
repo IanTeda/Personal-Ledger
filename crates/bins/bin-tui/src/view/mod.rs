@@ -612,9 +612,15 @@ pub trait View {
     /// measuring `area` against Breakpoints of its own.
     fn view(&self, frame: &mut Frame<'_>, area: Rect, size: WindowSize, c: &Colours);
 
-    /// The module Command `key` runs on this view's page, `None` for a key that runs none (or a
-    /// view with no module page), so the Shell can check it against the palette's entries first.
-    fn module_command(&self, _key: KeyEvent) -> Option<&'static str> {
+    /// The page and binding `key` runs on this view's module page, `None` for a key that runs
+    /// none (or a view with no module page), so the Shell can check it against the palette first.
+    fn module_binding(
+        &self,
+        _key: KeyEvent,
+    ) -> Option<(
+        lib_shell::ActiveView<lib_settings::SettingsPage>,
+        lib_viper::keymap::PageBinding,
+    )> {
         None
     }
 

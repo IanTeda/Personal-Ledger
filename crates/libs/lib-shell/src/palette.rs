@@ -769,6 +769,31 @@ impl<E: Clone> PalettePresenter<E> {
             .map(|entry| entry.name)
     }
 
+    /// The title of the "not yet built" Dialog a module key opens, `None` when the key runs a
+    /// Command the Client has built: the one rule both Clients' key routes read. An entry listed
+    /// with `effect` answers for itself (its name when not yet built, else `None`), so the key and
+    /// Enter on its row agree. With no such entry the key's `binding` answers: its mark, else
+    /// `structural` (the Client's own answer for the effect), titled with the binding's palette
+    /// name, else its chord.
+    pub fn key_not_yet_built(
+        &self,
+        effect: &E,
+        binding: &PageBinding,
+        structural: impl FnOnce(&E) -> bool,
+    ) -> Option<String>
+    where
+        E: PartialEq,
+    {
+        if let Some(entry) = self.entries.iter().find(|entry| entry.effect == *effect) {
+            return (entry.unavailable == Some(Unavailable::NotYetBuilt))
+                .then(|| entry.name.to_string());
+        }
+        (binding.not_yet_built || structural(effect)).then(|| match binding.palette {
+            Palette::Listed { name, .. } => name.to_string(),
+            Palette::Hidden => binding.chord.clone(),
+        })
+    }
+
     /// The input typed so far, `None` while closed.
     pub fn input(&self) -> Option<&str> {
         self.session.as_ref().map(|session| session.input.text())
@@ -2356,6 +2381,76 @@ mod tests {
             Some("accounts deactivate")
         );
         assert_eq!(palette.not_yet_built(&"new"), None);
+    }
+
+    #[test]
+    fn key_not_yet_built_reads_the_entry_for_a_listed_effect_and_the_binding_for_an_unlisted_one() {
+        let marked = KeyBound {
+            not_yet_built: true,
+            ..listed("accounts deactivate", "a")
+        };
+        let listings = [
+            Listing::of(marked, CommandGroup::Accounts, "deactivate"),
+            Listing::of(listed("accounts new", "n"), CommandGroup::Accounts, "new"),
+        ];
+        let mut palette = PalettePresenter::default();
+        palette.set_entries(list_entries(&listings, |_| None));
+        let unmarked = |chord: &str, not_yet_built| PageBinding {
+            command: "x",
+            chord: chord.to_string(),
+            palette: Palette::Hidden,
+            not_yet_built,
+        };
+
+        assert_eq!(
+            palette.key_not_yet_built(&"deactivate", &unmarked("a", false), |_| false),
+            Some("accounts deactivate".to_string())
+        );
+        assert_eq!(
+            palette.key_not_yet_built(&"new", &unmarked("n", true), |_| true),
+            None,
+            "a listed effect that is built answers None whatever the binding says"
+        );
+        assert_eq!(
+            palette.key_not_yet_built(&"other", &unmarked("x", true), |_| false),
+            Some("x".to_string())
+        );
+        assert_eq!(
+            palette.key_not_yet_built(&"other", &unmarked("x", false), |_| true),
+            Some("x".to_string())
+        );
+        assert_eq!(
+            palette.key_not_yet_built(&"other", &unmarked("x", false), |_| false),
+            None
+        );
+    }
+
+    #[test]
+    fn key_not_yet_built_on_a_repeated_names_later_listed_binding_answers_its_own_name() {
+        let mut palette = PalettePresenter::default();
+        palette.set_entries(list_entries(
+            &[Listing::of(
+                listed("accounts new", "n"),
+                CommandGroup::Accounts,
+                "new",
+            )],
+            |_| None,
+        ));
+        let later = PageBinding {
+            command: "new_again",
+            chord: "m".to_string(),
+            palette: Palette::Listed {
+                name: "accounts new",
+                description: plain,
+                arguments: &[],
+                aliases: &[],
+            },
+            not_yet_built: true,
+        };
+        assert_eq!(
+            palette.key_not_yet_built(&"new_again", &later, |_| false),
+            Some("accounts new".to_string())
+        );
     }
 
     #[test]
