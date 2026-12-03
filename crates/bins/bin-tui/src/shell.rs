@@ -20,8 +20,8 @@ use lib_shell::palette::{PaletteCommand, palette_keymap};
 use lib_shell::window_size::{MIN_COLUMNS, MIN_ROWS};
 use lib_shell::{ClientCommand, WindowSize};
 use lib_shell::{
-    DialogCommand, NotYetBuiltEvent, NotYetBuiltPresenter, Noun, PaletteEffect, PaletteEntry,
-    PaletteOutcome, PaletteRun, ShellCommand, Unavailable,
+    DialogCommand, NotYetBuiltEvent, NotYetBuiltPresenter, Noun, PaletteEffect, PaletteOutcome,
+    PaletteRun, ShellCommand, Unavailable,
 };
 use lib_toast::{Display, Notice, ToastKind, Toasts};
 use lib_tracing::{LOG_CAPACITY, LogBuffer};
@@ -270,7 +270,7 @@ impl Shell {
             should_quit: false,
             action_rx,
             action_tx,
-            palette: crate::palette::Presenter::default(),
+            palette: crate::palette::presenter(),
             palette_keymap: palette_keymap(&keybindings),
             dialog_keymap: lib_shell::dialog_keymap(&keybindings),
             global_keymap: lib_shell::global_keymap(&keybindings),
@@ -855,7 +855,7 @@ impl Shell {
                         None
                     }
                     None => self
-                        .not_yet_built_module_key(key)
+                        .blocked_module_key(key)
                         .or_else(|| self.view.handle_key(key)),
                 }
             }
@@ -863,20 +863,18 @@ impl Shell {
         }
     }
 
-    /// The Action for a module key on the active View whose Command the palette's entries list
-    /// not yet built: the "not yet built" Dialog over the View, so the key and Enter on its row
-    /// agree. `None` for any other key.
-    fn not_yet_built_module_key(&mut self, key: KeyEvent) -> Option<Action> {
+    /// The Action for a module key on the active View whose Command can't run now, by the
+    /// palette's answer for it with the key's binding: what [`Self::run_effect`] makes of it, so
+    /// the key and Enter on its row agree. `None` for any other key.
+    fn blocked_module_key(&mut self, key: KeyEvent) -> Option<Action> {
         let (page, binding) = self.view.module_binding(key)?;
         let effect = ClientCommand::Module {
             page,
             command: binding.command,
         }
         .palette_effect();
-        let title =
-            self.palette
-                .key_not_yet_built(&effect, &binding, crate::palette::not_yet_built)?;
-        self.run_effect(&title, effect, &[], Some(Unavailable::NotYetBuilt))
+        let blocked = self.palette.availability(&effect, Some(&binding))?;
+        self.run_effect(&blocked.title, effect, &[], Some(blocked.reason))
     }
 
     /// What `key` after the `g` leader runs, through `lib_shell::global_keymap`'s `g` chords, as
@@ -890,13 +888,13 @@ impl Shell {
                 .view
                 .handle_key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE)),
             command => {
-                let name = keymap
-                    .listed()
-                    .find(|listed| listed.chord == chord)
-                    .map_or_default(|listed| listed.name);
                 let effect = PaletteEffect::Shell(command);
-                let unavailable = self.palette.unavailable(&effect);
-                self.run_effect(name, effect, &[], unavailable)
+                match self.palette.availability(&effect, None) {
+                    Some(blocked) => {
+                        self.run_effect(&blocked.title, effect, &[], Some(blocked.reason))
+                    }
+                    None => self.run_effect("", effect, &[], None),
+                }
             }
         }
     }
@@ -953,16 +951,11 @@ impl Shell {
         }
     }
 
-    /// The palette's entries as the Shell is now: the Ledger open or not, under its key bindings.
-    fn palette_entries(&self) -> Vec<PaletteEntry<crate::palette::Effect>> {
-        crate::palette::entries(&self.keybindings, self.ledger.is_some())
-    }
-
-    /// Sets the palette's entries and its records as the Ledger is now: as the Shell starts and as
-    /// a Ledger opens or closes, so opening the palette sets nothing.
+    /// Sets the palette's listings and its records as the Ledger is now: as the Shell starts and
+    /// as a Ledger opens or closes, so opening the palette sets nothing.
     fn refresh_palette_entries(&mut self) {
-        let entries = self.palette_entries();
-        self.palette.set_entries(entries);
+        let listings = crate::palette::listings(&self.keybindings);
+        self.palette.set_listings(&listings, self.ledger.is_some());
         self.palette.set_records(
             self.ledger
                 .as_ref()
@@ -4826,13 +4819,21 @@ mod tests {
     fn units_with_new_marked() -> Shell {
         crate::locale::init_for_tests();
         let mut shell = opened();
-        let mut entries = shell.palette_entries();
-        let entry = entries
+        let mut listings = crate::palette::listings(&shell.keybindings);
+        let listing = listings
             .iter_mut()
-            .find(|entry| entry.name == "units new")
+            .find(|listing| {
+                matches!(
+                    listing.binding.palette,
+                    lib_viper::keymap::Palette::Listed {
+                        name: "units new",
+                        ..
+                    }
+                )
+            })
             .expect("units new is listed");
-        entry.unavailable = Some(Unavailable::NotYetBuilt);
-        shell.palette.set_entries(entries);
+        listing.binding.not_yet_built = true;
+        shell.palette.set_listings(&listings, true);
         shell.update(Action::OpenUnits);
         shell
     }

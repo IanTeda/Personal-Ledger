@@ -326,7 +326,7 @@ impl Root {
             settings,
             _settings_subscriptions,
             presenter: {
-                let mut presenter = ShellPresenter::new(clock, nav);
+                let mut presenter = ShellPresenter::new(clock, nav, command::unavailable);
                 presenter.set_keymap(keybindings);
                 presenter.set_palette_capacity(crate::shell::view::palette::VISIBLE_ROWS);
                 presenter.set_noun_label(NounLabel::label);
@@ -545,8 +545,10 @@ impl Root {
     /// The palette's Commands under the `[keybindings]` in effect, every page's whether hosted or
     /// not, and which are Unavailable: on start-up, after a rebind and as a Ledger opens or closes.
     pub(crate) fn refresh_palette_entries(&mut self) {
-        self.presenter
-            .set_palette_entries(command::entries(&self.keybindings, self.open.is_some()));
+        self.presenter.set_palette_listings(
+            &lib_commands::listings(&self.keybindings),
+            self.open.is_some(),
+        );
         self.presenter
             .set_palette_records(self.open.as_ref().map(|open| open.ports.palette_records()));
     }

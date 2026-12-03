@@ -12,7 +12,7 @@ use lib_core::configuration::KeyBindingConfig;
 use lib_settings::SettingsPage;
 use lib_viper::keymap::{PageBinding, Palette};
 
-use crate::{Effect, listings, module_pages};
+use crate::{listings, module_pages};
 
 /// One Command row: its signature (the name then each Argument's placeholder, as typed), its key
 /// (empty with none) and whether it needs an Open Ledger.
@@ -73,14 +73,23 @@ pub fn reference() -> Reference {
 /// Every Command [`listings`] lists under `config`, as reference rows in list order. Whether one
 /// needs a Ledger is its effect's, whether or not a Client has built it.
 pub fn listed(config: &KeyBindingConfig) -> Vec<Row> {
-    lib_shell::list_entries(&listings(config), |_: &Effect| None)
+    let mut listings = listings(config);
+    // The palette's own order: by group, otherwise as listed (a stable sort).
+    listings.sort_by_key(|listing| listing.group);
+    listings
         .into_iter()
-        .map(|entry| {
-            (
-                lib_shell::signature(entry.name, entry.arguments),
-                entry.key.unwrap_or_default(),
-                entry.effect.needs_ledger(SettingsPage::needs_ledger),
-            )
+        .filter_map(|listing| {
+            let Palette::Listed {
+                name, arguments, ..
+            } = listing.binding.palette
+            else {
+                return None;
+            };
+            Some((
+                lib_shell::signature(name, arguments),
+                listing.binding.chord,
+                listing.effect.needs_ledger(SettingsPage::needs_ledger),
+            ))
         })
         .collect()
 }

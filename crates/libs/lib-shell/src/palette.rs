@@ -24,10 +24,13 @@
 //! the caret and word keys and the mouse as [`TextEdit`]s ([`PalettePresenter::edit`]), a list
 //! step's letter included, before it offers the palette the key.
 //!
-//! The Client builds the entries with [`list_entries`] (ADR-0065): each
-//! keymap's listed bindings under their [`CommandGroup`], the global keymap's from
-//! [`global_listings`] alike in both Clients, and whether each is [`Unavailable`] now, which it
-//! decides and rebuilds on change (a Ledger opening or closing, a rebind). An Unavailable row is
+//! The Client hands the palette its availability rule once, as it builds it
+//! ([`PalettePresenter::new`]), then its [`Listing`]s (ADR-0065): each keymap's listed bindings
+//! under their [`CommandGroup`], the global keymap's from [`global_listings`] alike in both
+//! Clients, with whether a Ledger is open, again on change (a Ledger opening or closing, a
+//! rebind). The palette builds its entries from them: a binding marked not yet built is
+//! [`Unavailable::NotYetBuilt`], else the rule says whether it is [`Unavailable`] now. Every key
+//! and run reads one answer, [`PalettePresenter::availability`], so they agree. An Unavailable row is
 //! listed and selectable, its reason first on the status line. Select on one needing a Ledger does
 //! nothing; on one not yet built it runs, for the Shell to show where it will be. A Command's
 //! aliases match and run it but are never rows of their own.
@@ -213,7 +216,7 @@ impl CommandGroup {
     }
 }
 
-/// One Command a keymap lists, before [`list_entries`] builds its entry: its group, the page
+/// One Command a keymap lists, before the palette builds its entry: its group, the page
 /// binding it lists (its command, live chord, palette listing and not-yet-built mark) and the
 /// effect it runs. Both Clients list the global keymap's alike ([`global_listings`]) and their own
 /// pages' beside them.
@@ -296,14 +299,35 @@ pub fn page_listings<P: Copy>(
         .collect()
 }
 
+/// The rule a Client hands the palette as it builds it ([`PalettePresenter::new`]): why `effect`
+/// can't run now with a Ledger open or not, `None` while it can. A plain `fn`, so a Client can
+/// give only one.
+pub(crate) type AvailabilityRule<E> = fn(&E, bool) -> Option<Unavailable>;
+
+/// Why the Command `binding` lists, running `effect`, can't run now: the one formula every entry
+/// and every unlisted key is answered by. A binding marked not yet built is
+/// [`Unavailable::NotYetBuilt`] whatever its effect says; else the Client's `rule` answers.
+fn unavailable_of<E>(
+    binding: &PageBinding,
+    effect: &E,
+    rule: AvailabilityRule<E>,
+    ledger_open: bool,
+) -> Option<Unavailable> {
+    if binding.not_yet_built {
+        Some(Unavailable::NotYetBuilt)
+    } else {
+        rule(effect, ledger_open)
+    }
+}
+
 /// The palette's entries from `listings`, in group order and otherwise in the order given: the
 /// resting list's order, and the order ties fall back to once ranked. A hidden binding is left
-/// out; a listed one keeps its live chord as its key, its Arguments and its aliases. A binding
-/// marked not yet built is [`Unavailable::NotYetBuilt`]; `unavailable` says whether each other
-/// effect can run now.
-pub fn list_entries<E: Clone>(
+/// out; a listed one keeps its live chord as its key, its Arguments and its aliases, and is
+/// Unavailable as [`unavailable_of`] answers under `rule` and `ledger_open`.
+fn list_entries<E: Clone>(
     listings: &[Listing<E>],
-    unavailable: impl Fn(&E) -> Option<Unavailable>,
+    rule: AvailabilityRule<E>,
+    ledger_open: bool,
 ) -> Vec<PaletteEntry<E>> {
     let mut entries: Vec<PaletteEntry<E>> = listings
         .iter()
@@ -324,11 +348,7 @@ pub fn list_entries<E: Clone>(
                 key: (!listing.binding.chord.is_empty()).then(|| listing.binding.chord.clone()),
                 arguments,
                 aliases,
-                unavailable: if listing.binding.not_yet_built {
-                    Some(Unavailable::NotYetBuilt)
-                } else {
-                    unavailable(&listing.effect)
-                },
+                unavailable: unavailable_of(&listing.binding, &listing.effect, rule, ledger_open),
                 effect: listing.effect.clone(),
             })
         })
@@ -337,15 +357,23 @@ pub fn list_entries<E: Clone>(
     entries
 }
 
+/// A Command that can't run now, as [`PalettePresenter::availability`] answers for it: the title
+/// the "not yet built" Dialog shows (the Command's palette name, else its key) and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocked {
+    pub title: String,
+    pub reason: Unavailable,
+}
+
 /// One Command the palette lists, as the Client hands it over.
 #[derive(Debug, Clone)]
 pub struct PaletteEntry<E> {
     /// The Command as typed: a stable English id, never translated.
     pub name: &'static str,
-    /// The description Message, resolved in the Locale then in effect when `set_entries` takes the entries (at start, as a Ledger opens or closes, and on a rebind).
+    /// The description Message, resolved in the Locale then in effect when `set_listings` takes the listings (at start, as a Ledger opens or closes, and on a rebind).
     pub description: fn() -> String,
     /// The resting list's group the Command sits under, its header resolved in the Locale then in
-    /// effect when `set_entries` takes the entries. The Client hands the entries over grouped, in the
+    /// effect when `set_listings` takes the listings. The Client hands the entries over grouped, in the
     /// order the resting list shows them.
     pub group: CommandGroup,
     /// The key it is bound to now, `None` while unbound.
@@ -669,6 +697,12 @@ impl Indexed {
 
 /// The palette's Presenter.
 pub struct PalettePresenter<E> {
+    /// The Client's availability rule, given once as the palette is built, which every entry and
+    /// every unlisted key is answered by.
+    rule: AvailabilityRule<E>,
+    /// Whether a Ledger was open at the last [`Self::set_listings`], which an unlisted key's
+    /// answer reads too.
+    ledger_open: bool,
     entries: Vec<PaletteEntry<E>>,
     /// One per entry, in step with `entries`, rebuilt by [`Self::set_entries`].
     indexed: Vec<Indexed>,
@@ -682,9 +716,13 @@ pub struct PalettePresenter<E> {
     records: Option<Rc<dyn PaletteRecords>>,
 }
 
-impl<E> Default for PalettePresenter<E> {
-    fn default() -> Self {
+impl<E> PalettePresenter<E> {
+    /// A palette with no entries yet, answering availability by the Client's `rule`: why an
+    /// effect can't run now, with a Ledger open or not.
+    pub fn new(rule: AvailabilityRule<E>) -> Self {
         Self {
+            rule,
+            ledger_open: false,
             entries: Vec::new(),
             indexed: Vec::new(),
             history: Vec::new(),
@@ -700,6 +738,7 @@ impl<E> Default for PalettePresenter<E> {
 impl<E: fmt::Debug> fmt::Debug for PalettePresenter<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PalettePresenter")
+            .field("ledger_open", &self.ledger_open)
             .field("entries", &self.entries)
             .field("history", &self.history)
             .field("session", &self.session)
@@ -710,9 +749,20 @@ impl<E: fmt::Debug> fmt::Debug for PalettePresenter<E> {
 }
 
 impl<E: Clone> PalettePresenter<E> {
-    /// Lists `entries` from now on, as `[keybindings]` binds them. Each entry's description and
-    /// group are resolved here, once, so a Locale change shows at the next call.
-    pub fn set_entries(&mut self, entries: Vec<PaletteEntry<E>>) {
+    /// Lists `listings` from now on, as `[keybindings]` binds them, each Unavailable as the
+    /// binding's mark and the Client's rule say with a Ledger open or not (`ledger_open`, kept for
+    /// [`Self::availability`]). The Client calls it at start, as a Ledger opens or closes and on a
+    /// rebind.
+    pub fn set_listings(&mut self, listings: &[Listing<E>], ledger_open: bool) {
+        self.ledger_open = ledger_open;
+        let entries = list_entries(listings, self.rule, ledger_open);
+        self.set_entries(entries);
+    }
+
+    /// Lists `entries` from now on. Each entry's description and group are resolved here, once,
+    /// so a Locale change shows at the next call. Crate-private: a Client hands over listings, so
+    /// its rule is the only one ([`Self::set_listings`]).
+    pub(crate) fn set_entries(&mut self, entries: Vec<PaletteEntry<E>>) {
         self.indexed = entries.iter().map(Indexed::of).collect();
         self.entries = entries;
         if let Some(session) = self.session.as_mut() {
@@ -765,50 +815,28 @@ impl<E: Clone> PalettePresenter<E> {
         self.entries.iter().find(|entry| entry.effect == *effect)
     }
 
-    /// Why the Command listed with `effect` can't run, from the held entry. `None` covers both
-    /// "listed and available" and "unlisted"; a key route that must tell those apart uses
-    /// `key_not_yet_built`.
-    pub fn unavailable(&self, effect: &E) -> Option<Unavailable>
+    /// Why the Command running `effect` can't run now, `None` while it can: the one answer every
+    /// key and every run reads, so a key and Enter on its row agree. An entry listed with `effect`
+    /// answers with its name and its reason. With no such entry the key's `binding` answers, by
+    /// its mark, else the Client's rule under the Ledger as the last listing saw it, titled with
+    /// its palette name, else its chord. With neither, `None`.
+    pub fn availability(&self, effect: &E, binding: Option<&PageBinding>) -> Option<Blocked>
     where
         E: PartialEq,
     {
-        self.entry(effect).and_then(|entry| entry.unavailable)
-    }
-
-    /// The name of the Command listed with `effect` that the Client hasn't built, `None` when
-    /// none is: a key's command, global or a module's, is checked against the palette's answer for
-    /// it, so the key and Enter on its row agree.
-    pub fn not_yet_built(&self, effect: &E) -> Option<&'static str>
-    where
-        E: PartialEq,
-    {
-        self.entry(effect)
-            .filter(|entry| entry.unavailable == Some(Unavailable::NotYetBuilt))
-            .map(|entry| entry.name)
-    }
-
-    /// The title of the "not yet built" Dialog a module key opens, `None` when the key runs a
-    /// Command the Client has built: the one rule both Clients' key routes read. An entry listed
-    /// with `effect` answers for itself (its name when not yet built, else `None`), so the key and
-    /// Enter on its row agree. With no such entry the key's `binding` answers: its mark, else
-    /// `structural` (the Client's own answer for the effect), titled with the binding's palette
-    /// name, else its chord.
-    pub fn key_not_yet_built(
-        &self,
-        effect: &E,
-        binding: &PageBinding,
-        structural: impl FnOnce(&E) -> bool,
-    ) -> Option<String>
-    where
-        E: PartialEq,
-    {
-        if self.entry(effect).is_some() {
-            return self.not_yet_built(effect).map(str::to_string);
+        if let Some(entry) = self.entry(effect) {
+            return entry.unavailable.map(|reason| Blocked {
+                title: entry.name.to_string(),
+                reason,
+            });
         }
-        (binding.not_yet_built || structural(effect)).then(|| match binding.palette {
+        let binding = binding?;
+        let reason = unavailable_of(binding, effect, self.rule, self.ledger_open)?;
+        let title = match binding.palette {
             Palette::Listed { name, .. } => name.to_string(),
             Palette::Hidden => binding.chord.clone(),
-        })
+        };
+        Some(Blocked { title, reason })
     }
 
     /// The input typed so far, `None` while closed.
@@ -1662,7 +1690,7 @@ mod tests {
 
     fn shell_under(config: &KeyBindingConfig) -> Shell {
         let date = NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date");
-        let mut shell = ShellPresenter::new(Clock::fixed(date), NavState::new());
+        let mut shell = ShellPresenter::new(Clock::fixed(date), NavState::new(), |_, _| None);
         shell.set_keymap(config);
         shell.set_palette_entries(entries());
         shell
@@ -2466,10 +2494,10 @@ mod tests {
             "mapping the effect keeps the mark"
         );
 
+        let rule =
+            |_: &&str, ledger_open: bool| (!ledger_open).then_some(Unavailable::NoOpenLedger);
         for ledger_open in [true, false] {
-            let built = list_entries(&listings, |_| {
-                (!ledger_open).then_some(Unavailable::NoOpenLedger)
-            });
+            let built = list_entries(&listings, rule, ledger_open);
             assert_eq!(built[0].unavailable, Some(Unavailable::NotYetBuilt));
             assert_eq!(
                 built[1].unavailable,
@@ -2478,8 +2506,32 @@ mod tests {
         }
     }
 
-    #[test]
-    fn unavailable_answers_the_held_entrys_reason_and_none_for_available_or_unlisted() {
+    /// A Client whose every Command can run.
+    fn no_rule<E>(_: &E, _: bool) -> Option<Unavailable> {
+        None
+    }
+
+    /// The Client's rule in the availability tests: `edit` needs a Ledger, `cash` isn't built.
+    fn test_rule(effect: &&'static str, ledger_open: bool) -> Option<Unavailable> {
+        match *effect {
+            "cash" => Some(Unavailable::NotYetBuilt),
+            "edit" | "other" if !ledger_open => Some(Unavailable::NoOpenLedger),
+            _ => None,
+        }
+    }
+
+    fn hidden_binding(chord: &str, not_yet_built: bool) -> PageBinding {
+        PageBinding {
+            command: "x",
+            chord: chord.to_string(),
+            palette: Palette::Hidden,
+            not_yet_built,
+        }
+    }
+
+    /// A palette listing a marked `deactivate`, `new`, and `edit`, which needs a Ledger, with
+    /// `ledger_open` as given.
+    fn availability_palette(ledger_open: bool) -> PalettePresenter<&'static str> {
         let marked = KeyBound {
             not_yet_built: true,
             ..listed("accounts deactivate", "a")
@@ -2489,94 +2541,89 @@ mod tests {
             Listing::of(listed("accounts new", "n"), CommandGroup::Accounts, "new"),
             Listing::of(listed("accounts edit", "e"), CommandGroup::Accounts, "edit"),
         ];
-        let mut palette = PalettePresenter::default();
-        palette.set_entries(list_entries(&listings, |effect| {
-            (*effect == "edit").then_some(Unavailable::NoOpenLedger)
-        }));
-        assert_eq!(
-            palette.unavailable(&"deactivate"),
-            Some(Unavailable::NotYetBuilt)
-        );
-        assert_eq!(
-            palette.unavailable(&"edit"),
-            Some(Unavailable::NoOpenLedger)
-        );
-        assert_eq!(palette.unavailable(&"new"), None);
-        assert_eq!(palette.unavailable(&"missing"), None);
+        let mut palette = PalettePresenter::new(test_rule);
+        palette.set_listings(&listings, ledger_open);
+        palette
+    }
+
+    fn blocked(title: &str, reason: Unavailable) -> Option<Blocked> {
+        Some(Blocked {
+            title: title.to_string(),
+            reason,
+        })
     }
 
     #[test]
-    fn not_yet_built_answers_the_name_for_a_marked_module_effect_and_none_for_an_unmarked_one() {
-        let marked = KeyBound {
-            not_yet_built: true,
-            ..listed("accounts deactivate", "a")
-        };
-        let listings = [
-            Listing::of(marked, CommandGroup::Accounts, "deactivate"),
-            Listing::of(listed("accounts new", "n"), CommandGroup::Accounts, "new"),
-        ];
-        let mut palette = PalettePresenter::default();
-        palette.set_entries(list_entries(&listings, |_| None));
+    fn availability_answers_a_listed_entry_by_its_name_and_reason_whatever_the_binding_says() {
+        let palette = availability_palette(false);
         assert_eq!(
-            palette.not_yet_built(&"deactivate"),
-            Some("accounts deactivate")
-        );
-        assert_eq!(palette.not_yet_built(&"new"), None);
-    }
-
-    #[test]
-    fn key_not_yet_built_reads_the_entry_for_a_listed_effect_and_the_binding_for_an_unlisted_one() {
-        let marked = KeyBound {
-            not_yet_built: true,
-            ..listed("accounts deactivate", "a")
-        };
-        let listings = [
-            Listing::of(marked, CommandGroup::Accounts, "deactivate"),
-            Listing::of(listed("accounts new", "n"), CommandGroup::Accounts, "new"),
-        ];
-        let mut palette = PalettePresenter::default();
-        palette.set_entries(list_entries(&listings, |_| None));
-        let unmarked = |chord: &str, not_yet_built| PageBinding {
-            command: "x",
-            chord: chord.to_string(),
-            palette: Palette::Hidden,
-            not_yet_built,
-        };
-
-        assert_eq!(
-            palette.key_not_yet_built(&"deactivate", &unmarked("a", false), |_| false),
-            Some("accounts deactivate".to_string())
+            palette.availability(&"deactivate", None),
+            blocked("accounts deactivate", Unavailable::NotYetBuilt)
         );
         assert_eq!(
-            palette.key_not_yet_built(&"new", &unmarked("n", true), |_| true),
+            palette.availability(&"edit", Some(&hidden_binding("e", false))),
+            blocked("accounts edit", Unavailable::NoOpenLedger)
+        );
+        assert_eq!(
+            palette.availability(&"new", Some(&hidden_binding("n", true))),
             None,
-            "a listed effect that is built answers None whatever the binding says"
+            "a listed effect that can run answers None whatever the binding says"
         );
         assert_eq!(
-            palette.key_not_yet_built(&"other", &unmarked("x", true), |_| false),
-            Some("x".to_string())
+            availability_palette(true).availability(&"edit", None),
+            None,
+            "with a Ledger open"
+        );
+    }
+
+    #[test]
+    fn availability_answers_an_unlisted_binding_by_its_mark_titled_by_its_chord() {
+        let palette = availability_palette(true);
+        assert_eq!(
+            palette.availability(&"other", Some(&hidden_binding("x", true))),
+            blocked("x", Unavailable::NotYetBuilt)
+        );
+    }
+
+    #[test]
+    fn availability_answers_an_unmarked_unlisted_binding_by_the_rule_under_the_kept_ledger() {
+        assert_eq!(
+            availability_palette(true).availability(&"cash", Some(&hidden_binding("c", false))),
+            blocked("c", Unavailable::NotYetBuilt)
         );
         assert_eq!(
-            palette.key_not_yet_built(&"other", &unmarked("x", false), |_| true),
-            Some("x".to_string())
+            availability_palette(false).availability(&"other", Some(&hidden_binding("x", false))),
+            blocked("x", Unavailable::NoOpenLedger)
         );
         assert_eq!(
-            palette.key_not_yet_built(&"other", &unmarked("x", false), |_| false),
+            availability_palette(true).availability(&"other", Some(&hidden_binding("x", false))),
             None
         );
     }
 
     #[test]
-    fn key_not_yet_built_on_a_repeated_names_later_listed_binding_answers_its_own_name() {
-        let mut palette = PalettePresenter::default();
-        palette.set_entries(list_entries(
+    fn availability_answers_none_with_neither_an_entry_nor_a_binding() {
+        assert_eq!(
+            availability_palette(false).availability(&"other", None),
+            None
+        );
+        assert_eq!(
+            availability_palette(false).availability(&"cash", None),
+            None
+        );
+    }
+
+    #[test]
+    fn availability_on_a_repeated_names_later_listed_binding_answers_its_own_name() {
+        let mut palette = PalettePresenter::new(no_rule);
+        palette.set_listings(
             &[Listing::of(
                 listed("accounts new", "n"),
                 CommandGroup::Accounts,
                 "new",
             )],
-            |_| None,
-        ));
+            true,
+        );
         let later = PageBinding {
             command: "new_again",
             chord: "m".to_string(),
@@ -2589,8 +2636,8 @@ mod tests {
             not_yet_built: true,
         };
         assert_eq!(
-            palette.key_not_yet_built(&"new_again", &later, |_| false),
-            Some("accounts new".to_string())
+            palette.availability(&"new_again", Some(&later)),
+            blocked("accounts new", Unavailable::NotYetBuilt)
         );
     }
 
@@ -2610,7 +2657,8 @@ mod tests {
                 Listing::of(listed("accounts", ""), CommandGroup::Accounts, "accounts"),
                 Listing::of(listed("close", ""), CommandGroup::Ledger, "close"),
             ],
-            |_| None,
+            no_rule,
+            true,
         );
 
         let names: Vec<_> = built.iter().map(|entry| entry.name).collect();
@@ -2626,7 +2674,8 @@ mod tests {
                 Listing::of(listed("help", "?"), CommandGroup::Navigation, "help"),
                 Listing::of(listed("close", ""), CommandGroup::Ledger, "close"),
             ],
-            |effect| (*effect == "close").then_some(Unavailable::NoOpenLedger),
+            |effect, _| (*effect == "close").then_some(Unavailable::NoOpenLedger),
+            true,
         );
 
         assert_eq!(built[0].group, CommandGroup::Ledger);
@@ -2819,7 +2868,7 @@ mod tests {
 
     #[test]
     fn select_on_an_unavailable_command_is_ignored_and_the_palette_stays_open() {
-        let mut presenter = PalettePresenter::default();
+        let mut presenter = PalettePresenter::new(no_rule);
         presenter.set_entries(with_close_unavailable());
         presenter.open();
         presenter.edit(TextEdit::Insert('c'));
@@ -2839,7 +2888,7 @@ mod tests {
     fn select_on_a_command_not_yet_built_runs_it_and_its_row_stays_muted() {
         let mut cash = entry("cash", CommandGroup::Screens, plain, &[]);
         cash.unavailable = Some(Unavailable::NotYetBuilt);
-        let mut presenter = PalettePresenter::default();
+        let mut presenter = PalettePresenter::new(no_rule);
         presenter.set_entries(vec![cash]);
         presenter.open();
         let keymap = palette_keymap(&KeyBindingConfig::default());
@@ -3089,7 +3138,7 @@ mod tests {
 
     #[test]
     fn the_input_is_matched_once_per_change_to_its_text_not_per_move_or_render() {
-        let mut presenter = PalettePresenter::default();
+        let mut presenter = PalettePresenter::new(no_rule);
         presenter.set_entries(twelve_rows());
         presenter.set_capacity(4);
         presenter.open();

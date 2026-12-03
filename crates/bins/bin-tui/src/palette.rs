@@ -13,9 +13,8 @@ use lib_settings::SettingsPage as Page;
 use lib_settings::keymap as settings_keymap;
 use lib_shell::palette::{PaletteCommand, PalettePresenter};
 use lib_shell::{
-    ClientCommand, DialogCommand, NotYetBuiltViewModel, PaletteEffect, PaletteEntry,
-    PaletteEntryRow, PaletteHint, PaletteRow, PaletteViewModel, ShellCommand, Unavailable,
-    fit_name_column, list_entries,
+    ClientCommand, DialogCommand, NotYetBuiltViewModel, PaletteEffect, PaletteEntryRow,
+    PaletteHint, PaletteRow, PaletteViewModel, ShellCommand, Unavailable, fit_name_column,
 };
 use lib_viper::keymap::{Keymap, PageBinding};
 use ratatui::{
@@ -39,13 +38,57 @@ pub(crate) type Effect = lib_commands::Effect;
 /// The palette's Presenter as the Shell holds it.
 pub(crate) type Presenter = PalettePresenter<Effect>;
 
-/// Every Command the palette lists under `config`, in `docs/commands.md`'s group order, each
-/// Unavailable as `ledger_open` and what the TUI has built say.
-pub(crate) fn entries(config: &KeyBindingConfig, ledger_open: bool) -> Vec<PaletteEntry<Effect>> {
-    let listings = lib_commands::listings_over(config, pages_as_drawn(config));
-    list_entries(&listings, |effect: &Effect| {
-        unavailable(effect, ledger_open)
-    })
+/// Every Command the palette lists under `config`, which the palette lists in `docs/commands.md`'s
+/// group order, each Unavailable as its binding's mark and [`unavailable`] say.
+pub(crate) fn listings(config: &KeyBindingConfig) -> Vec<lib_shell::Listing<Effect>> {
+    lib_commands::listings_over(config, pages_as_drawn(config))
+}
+
+/// The palette's Presenter on the TUI's availability rule, [`unavailable`], with no entries yet.
+pub(crate) fn presenter() -> Presenter {
+    Presenter::new(unavailable)
+}
+
+/// Every Command the palette lists under `config`, as the palette builds its entries from
+/// [`listings`] with a Ledger open or not: for the tests that read what is listed, each entry's
+/// availability the palette's own answer for it.
+#[cfg(test)]
+pub(crate) fn entries(
+    config: &KeyBindingConfig,
+    ledger_open: bool,
+) -> Vec<lib_shell::PaletteEntry<Effect>> {
+    use lib_viper::keymap::Palette;
+    let mut listings = listings(config);
+    // The palette's own order: by group, otherwise as listed (a stable sort).
+    listings.sort_by_key(|listing| listing.group);
+    let mut palette = presenter();
+    palette.set_listings(&listings, ledger_open);
+    listings
+        .into_iter()
+        .filter_map(|listing| {
+            let Palette::Listed {
+                name,
+                description,
+                arguments,
+                aliases,
+            } = listing.binding.palette
+            else {
+                return None;
+            };
+            Some(lib_shell::PaletteEntry {
+                name,
+                description,
+                group: listing.group,
+                key: (!listing.binding.chord.is_empty()).then(|| listing.binding.chord.clone()),
+                arguments,
+                aliases,
+                unavailable: palette
+                    .availability(&listing.effect, Some(&listing.binding))
+                    .map(|blocked| blocked.reason),
+                effect: listing.effect,
+            })
+        })
+        .collect()
 }
 
 /// Why `effect` can't run in the TUI now: not yet built, whether or not a Ledger is open, else
@@ -468,7 +511,7 @@ mod tests {
 
     use super::*;
 
-    fn named(name: &str, ledger_open: bool) -> Option<PaletteEntry<Effect>> {
+    fn named(name: &str, ledger_open: bool) -> Option<lib_shell::PaletteEntry<Effect>> {
         entries(&KeyBindingConfig::default(), ledger_open)
             .into_iter()
             .find(|entry| entry.name == name)

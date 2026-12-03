@@ -12,15 +12,14 @@
 //! 2026-11-18 amendment). `docs/commands.md` lists them and `lib-commands`' reference test holds it
 //! to them.
 //!
-//! `lib_shell::list_entries` builds the palette's entries from them, in `docs/commands.md`'s
-//! group order. A Command that can't run now is listed [`Unavailable`] rather than refused when it
-//! runs: one wanting a Ledger with none open, and a jump to a screen not yet built.
+//! The Shell's Presenter is built with [`unavailable`] as the palette's availability rule, and the
+//! palette builds its entries from them, in `docs/commands.md`'s group order. A Command that can't
+//! run now is listed [`Unavailable`] rather than refused when it runs: one wanting a Ledger with
+//! none open, and a jump to a screen not yet built.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::{ColourChoice, DisplayEvent};
-use lib_shell::{
-    ClientCommand, PaletteEffect, PaletteEntry, ShellCommand, Unavailable, list_entries,
-};
+use lib_shell::{ClientCommand, PaletteEffect, ShellCommand, Unavailable};
 use lib_viper::keymap::ArgumentValue;
 
 use crate::navigation::active_view::ActiveView;
@@ -34,10 +33,10 @@ pub type Effect = lib_commands::Effect;
 
 /// Why `effect` can't run now, `None` while it can: a jump to a screen not yet built, whether or
 /// not a Ledger is open, else one needing a Ledger with none open ([`PaletteEffect::unavailable`]).
-/// A binding marked not yet built is Unavailable whatever its effect says, which its caller asks
-/// first. The palette's entries ask it; a module's key asks [`not_yet_built`] and reads the
-/// palette's answer, so a key and Enter on its row agree: one not yet built shows where it will be
-/// (ADR-0065's 2026-12-02 amendment).
+/// A binding marked not yet built is Unavailable whatever its effect says, which the palette asks
+/// first. It is the palette's rule, given once as the Shell's Presenter is built: its entries and
+/// every key ask it through the palette's one answer, so a key and Enter on its row agree: one not
+/// yet built shows where it will be (ADR-0065's 2026-12-02 amendment).
 pub fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavailable> {
     effect.unavailable(
         not_yet_built(effect),
@@ -51,7 +50,7 @@ pub fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavailable> {
 /// Command whose shared Presenter has no run says so on its binding instead
 /// (`Binding::not_yet_built`), which the listing and the key read beside this (ADR-0065's
 /// 2026-12-03 amendment).
-pub(crate) fn not_yet_built(effect: &Effect) -> bool {
+fn not_yet_built(effect: &Effect) -> bool {
     match effect {
         PaletteEffect::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
         PaletteEffect::Client {
@@ -70,14 +69,46 @@ pub(crate) fn not_yet_built(effect: &Effect) -> bool {
     }
 }
 
-/// Every Command the palette lists under `config`: the global keymap's, Settings', then every
-/// page's (`lib_commands::listings`), in `docs/commands.md`'s group order and otherwise in that order --
-/// the palette's resting-state (empty query) order, and the order ties fall back to once ranked.
-/// Each is Unavailable as `ledger_open` and what the Desktop has built say.
-pub fn entries(config: &KeyBindingConfig, ledger_open: bool) -> Vec<PaletteEntry<Effect>> {
-    list_entries(&lib_commands::listings(config), |effect: &Effect| {
-        unavailable(effect, ledger_open)
-    })
+/// Every Command the palette lists under `config`, as the palette builds its entries from
+/// `lib_commands::listings` under [`unavailable`] with a Ledger open or not: for the tests that
+/// read what is listed, each entry's availability the palette's own answer for it.
+#[cfg(test)]
+pub(crate) fn entries(
+    config: &KeyBindingConfig,
+    ledger_open: bool,
+) -> Vec<lib_shell::PaletteEntry<Effect>> {
+    use lib_viper::keymap::Palette;
+    let mut listings = lib_commands::listings(config);
+    // The palette's own order: by group, otherwise as listed (a stable sort).
+    listings.sort_by_key(|listing| listing.group);
+    let mut palette = lib_shell::palette::PalettePresenter::new(unavailable);
+    palette.set_listings(&listings, ledger_open);
+    listings
+        .into_iter()
+        .filter_map(|listing| {
+            let Palette::Listed {
+                name,
+                description,
+                arguments,
+                aliases,
+            } = listing.binding.palette
+            else {
+                return None;
+            };
+            Some(lib_shell::PaletteEntry {
+                name,
+                description,
+                group: listing.group,
+                key: (!listing.binding.chord.is_empty()).then(|| listing.binding.chord.clone()),
+                arguments,
+                aliases,
+                unavailable: palette
+                    .availability(&listing.effect, Some(&listing.binding))
+                    .map(|blocked| blocked.reason),
+                effect: listing.effect,
+            })
+        })
+        .collect()
 }
 
 /// The choice the Colour Command `command` makes for the value typed after it, `None` when it
@@ -99,7 +130,7 @@ mod tests {
     use crate::navigation::nav::Noun;
     use crate::settings::SettingsPage as Page;
 
-    type Entry = PaletteEntry<Effect>;
+    type Entry = lib_shell::PaletteEntry<Effect>;
 
     fn entries_under(config: &KeyBindingConfig) -> Vec<Entry> {
         entries(config, true)

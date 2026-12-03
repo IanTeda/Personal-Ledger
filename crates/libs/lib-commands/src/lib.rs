@@ -11,7 +11,8 @@
 //! live key. A module's come from every built page's keymaps under `[keybindings]`
 //! ([`module_pages`]), whether or not a Client hosts the page: the listing is the whole Command
 //! set, always, and each Client decides only availability. It stops at [`Listing`]s: each Client
-//! keeps its own not-yet-built rule and builds its entries with `lib_shell::list_entries`.
+//! hands its palette its own availability rule once and the listings on change
+//! (`PalettePresenter::set_listings`), and the palette builds the entries.
 
 mod error;
 #[cfg(feature = "test-support")]
@@ -38,7 +39,7 @@ pub fn listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
 }
 
 /// The global keymap's Commands, then Settings' and Colour's, then each of `pages`', in
-/// `docs/commands.md`'s group order once `lib_shell::list_entries` groups them. A Client that
+/// `docs/commands.md`'s group order once the palette groups them. A Client that
 /// lists a page's keys differently (the TUI's legacy Settings forms) passes its own `pages`.
 pub fn listings_over(
     config: &KeyBindingConfig,

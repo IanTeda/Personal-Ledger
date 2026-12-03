@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gpui::{App, ClipboardItem, Context, KeyDownEvent, Keystroke};
 use lib_shell::{
-    ClientCommand, DialogCommand, ExplorerOutcome, ShellCommand, ShellInput, ShellKey,
+    Blocked, ClientCommand, DialogCommand, ExplorerOutcome, ShellCommand, ShellInput, ShellKey,
 };
 use lib_toast::ToastKind;
 use lib_viper::text_field::TextEdit;
@@ -114,13 +114,13 @@ impl Root {
         }));
     }
 
-    /// The title of the "not yet built" Dialog `chord` opens on the active page, `None` while the
-    /// page's binding for it runs a Command the Desktop has built (or it has none). The rule is
-    /// `PalettePresenter::key_not_yet_built`: the palette's entry for the effect, else the
-    /// binding's mark, else the Desktop's `command::not_yet_built`, which answers "not built"
-    /// only, never the Ledger. It reads only the active page's keys, since it runs on every module
-    /// key; on Settings that is the open page's, as the Settings View's own keys hold every page's.
-    fn module_key_not_yet_built(&self, chord: &str, cx: &App) -> Option<String> {
+    /// The Command `chord` runs on the active page with why it can't run now, `None` while it can
+    /// or the page has no binding for it. The answer is `ShellPresenter::availability` with the page's
+    /// binding: the palette's entry for the effect, else the binding's mark, else the Desktop's
+    /// rule the palette was built with. It reads only the active page's keys, since it runs on
+    /// every module key; on Settings that is the open page's, as the Settings View's own keys hold
+    /// every page's.
+    fn module_key_availability(&self, chord: &str, cx: &App) -> Option<(command::Effect, Blocked)> {
         let view = self.active_view(cx);
         let settings = self.settings.read(cx);
         let page: &dyn PageHandle = match view {
@@ -133,8 +133,8 @@ impl Root {
             command: binding.command,
         }
         .palette_effect();
-        self.presenter
-            .key_not_yet_built(&effect, &binding, command::not_yet_built)
+        let blocked = self.presenter.availability(&effect, Some(&binding))?;
+        Some((effect, blocked))
     }
 
     /// Whether the View zone has keyboard focus in `Normal` mode, so the focused View reads keys.
@@ -528,11 +528,13 @@ impl KeyRoute for Keys<'_, '_> {
         let window_size = self.window_size;
         let fallback = self.fallback;
         input::offer(self.cx, |cx| {
-            // A key whose Command the Desktop hasn't built sends nothing and opens the "not yet
-            // built" Dialog over the page, as Enter on its palette row does.
-            if let Some(title) = shell.module_key_not_yet_built(chord, cx) {
+            // A key whose Command can't run now sends nothing and passes the Shell's one gate,
+            // as Enter on its palette row does.
+            if let Some((effect, Blocked { title, reason })) =
+                shell.module_key_availability(chord, cx)
+            {
                 shell.with_router(window_size, cx, |presenter, router| {
-                    presenter.open_not_yet_built(&title, router);
+                    presenter.gate(&title, &effect, Some(reason), router);
                 });
                 return (true, true);
             }
