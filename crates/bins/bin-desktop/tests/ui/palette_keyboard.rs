@@ -1068,7 +1068,7 @@ fn balance_checks_shows_its_placeholder_off_the_rail(app: &mut TestAppContext) {
 }
 
 /// Asserts the Balance checks rows are listed as `docs/commands.md` gives them, each not yet built.
-fn assert_balance_checks_listed_not_yet_built(ui: &mut Harness<'_>) {
+fn assert_balance_checks_shown_not_yet_built(ui: &mut Harness<'_>) {
     let at_rest = open_palette(ui);
     for (name, signature, key) in [
         ("balance-checks", "balance-checks", "g k"),
@@ -1098,15 +1098,15 @@ fn assert_balance_checks_listed_not_yet_built(ui: &mut Harness<'_>) {
 }
 
 #[gpui::test]
-fn balance_checks_actions_are_listed_not_yet_built_with_no_page_hosted(app: &mut TestAppContext) {
+fn balance_checks_actions_are_shown_not_yet_built_with_no_page_hosted(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    assert_balance_checks_listed_not_yet_built(&mut ui);
+    assert_balance_checks_shown_not_yet_built(&mut ui);
 }
 
 #[gpui::test]
-fn balance_checks_actions_are_listed_not_yet_built_with_no_ledger_open(app: &mut TestAppContext) {
+fn balance_checks_actions_are_shown_not_yet_built_with_no_ledger_open(app: &mut TestAppContext) {
     let mut ui = Harness::without_ledger(app);
-    assert_balance_checks_listed_not_yet_built(&mut ui);
+    assert_balance_checks_shown_not_yet_built(&mut ui);
 }
 
 #[gpui::test]

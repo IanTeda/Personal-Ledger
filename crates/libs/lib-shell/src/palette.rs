@@ -2987,6 +2987,7 @@ mod tests {
             "nothing typed for the next Argument yet"
         );
     }
+
     /// A Client's Settings pages: a module's View and a This device page.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Page {

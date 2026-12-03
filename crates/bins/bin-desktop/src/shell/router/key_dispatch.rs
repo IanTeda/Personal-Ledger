@@ -118,9 +118,9 @@ impl Root {
     /// The title of the "not yet built" Dialog `chord` opens on the active page, `None` while the
     /// page's binding for it runs a Command the Desktop has built (or it has none): its binding's
     /// mark, else the same `command::unavailable` as the palette's entries.
-    /// A listed binding reads the palette's entry for its effect (`ShellPresenter::listed_not_yet_built`). The Dialog is titled with the
-    /// Command's palette name, or the key itself for a binding the palette doesn't list. It reads
-    /// only the active page's keys, since it runs on every module key; on Settings that is the open
+    /// A listed binding reads the palette's entry for its effect (`ShellPresenter::not_yet_built`).
+    /// The Dialog is titled with the Command's palette name, or the key itself for a binding the
+    /// palette doesn't list. It reads only the active page's keys, since it runs on every module key; on Settings that is the open
     /// page's, as the Settings View's own keys hold every page's.
     fn module_key_not_yet_built(&self, chord: &str, cx: &App) -> Option<String> {
         let view = self.active_view(cx);
@@ -140,7 +140,7 @@ impl Root {
         .palette_effect();
         // The palette's entry is the one answer; a binding it doesn't list reads its own mark,
         // else the structural answer.
-        let listed = self.presenter.listed_not_yet_built(&effect);
+        let listed = self.presenter.not_yet_built(&effect);
         let not_yet_built = listed.is_some()
             || (matches!(binding.palette, Palette::Hidden)
                 && (binding.not_yet_built
@@ -547,7 +547,7 @@ impl KeyRoute for Keys<'_, '_> {
             // built" Dialog over the page, as Enter on its palette row does.
             if let Some(title) = shell.module_key_not_yet_built(chord, cx) {
                 shell.with_router(window_size, cx, |presenter, router| {
-                    presenter.not_yet_built(&title, router);
+                    presenter.open_not_yet_built(&title, router);
                 });
                 return (true, true);
             }

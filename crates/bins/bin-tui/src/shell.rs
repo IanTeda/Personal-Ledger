@@ -976,9 +976,9 @@ impl Shell {
 
     /// What a Command does, by its key or the palette, named `name`: the global keymap's event, or
     /// a module keymap's event on its page. `not_yet_built` is the palette's answer for the effect
-    /// (its entry, or the run's), the one rule for keys and runs. One the TUI hasn't built sends nothing and shows where
-    /// it will be, its screen's View or the "not yet built" Dialog over this one; one needing a
-    /// Ledger with none open says so.
+    /// (its entry, or the run's), the one rule for keys and runs. One the TUI hasn't built sends
+    /// nothing and shows where it will be, its screen's View or the "not yet built" Dialog over
+    /// this one; one needing a Ledger with none open says so.
     fn run_effect(
         &mut self,
         name: &str,

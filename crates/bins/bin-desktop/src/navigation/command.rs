@@ -702,14 +702,20 @@ mod tests {
                     .iter()
                     .find(|entry| entry.name == name)
                     .unwrap_or_else(|| panic!("{name} is listed with no Ledger open"));
-                let expected =
-                    if matches!(page, ActiveView::Placeholder(_)) || not_yet_built(&entry.effect) {
-                        Some(Unavailable::NotYetBuilt)
-                    } else if matches!(page, ActiveView::Settings(page) if !page.needs_ledger()) {
-                        None
-                    } else {
-                        Some(Unavailable::NoOpenLedger)
-                    };
+                // The Desktop's structural cases only: a screen it draws as a placeholder, or a
+                // Settings page it hasn't built.
+                let unbuilt = match page {
+                    ActiveView::Placeholder(_) => true,
+                    ActiveView::Settings(page) => !SettingsPage::ALL.contains(&page),
+                    _ => false,
+                };
+                let expected = if unbuilt {
+                    Some(Unavailable::NotYetBuilt)
+                } else if matches!(page, ActiveView::Settings(page) if !page.needs_ledger()) {
+                    None
+                } else {
+                    Some(Unavailable::NoOpenLedger)
+                };
                 assert_eq!(entry.unavailable, expected, "{name}");
             }
         }
@@ -983,7 +989,7 @@ mod tests {
     }
 
     #[test]
-    fn a_placeholder_screens_commands_are_listed_not_yet_built_with_no_page_hosted() {
+    fn a_placeholder_screens_commands_are_shown_not_yet_built_with_no_page_hosted() {
         let config = KeyBindingConfig::default();
         for ledger_open in [true, false] {
             let entries = entries(&config, ledger_open);

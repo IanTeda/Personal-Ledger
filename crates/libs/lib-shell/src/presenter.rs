@@ -245,10 +245,10 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         self.palette_keymap = palette_keymap(config);
     }
 
-    /// The name of the Command the palette lists with `effect` that the Client hasn't built, for a
-    /// module key's check (the global keys read it themselves): the one answer for a key and Enter
-    /// on its row.
-    pub fn listed_not_yet_built(&self, effect: &PaletteEffect<P, E>) -> Option<&'static str> {
+    /// The palette's answer for `effect`: the name of the Command it lists that the Client hasn't
+    /// built, for a module key's check (the global keys read it themselves), the one answer for a
+    /// key and Enter on its row. It forwards to `PalettePresenter::not_yet_built`.
+    pub fn not_yet_built(&self, effect: &PaletteEffect<P, E>) -> Option<&'static str> {
         self.palette.not_yet_built(effect)
     }
 
@@ -359,7 +359,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
             self.navigate(NavInput::ExitMode);
             match placeholder(&run.effect) {
                 Some(noun) => self.jump(noun, false, router),
-                None => self.not_yet_built(run.name, router),
+                None => self.open_not_yet_built(run.name, router),
             }
             return;
         }
@@ -407,7 +407,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
     /// as the palette lists it, or the key's description for a key with no Command. What running a
     /// Command the Client hasn't built does when it belongs to no screen not yet built, from the
     /// palette, a global key or a module's key (ADR-0065's 2026-12-02 amendment).
-    pub fn not_yet_built<R: ShellRouter + ?Sized>(&mut self, title: &str, router: &mut R) {
+    pub fn open_not_yet_built<R: ShellRouter + ?Sized>(&mut self, title: &str, router: &mut R) {
         self.host(
             ShellDialog::NotYetBuilt(NotYetBuiltPresenter::open(title)),
             router,
@@ -891,7 +891,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
                 let effect = PaletteEffect::Shell(command);
                 match self.palette.not_yet_built(&effect) {
                     Some(name) if placeholder(&effect).is_none() => {
-                        self.not_yet_built(name, router);
+                        self.open_not_yet_built(name, router);
                     }
                     _ => {
                         self.command(command, router);
