@@ -12,7 +12,6 @@
 use lib_core::configuration::KeyBindingConfig;
 
 use lib_settings::SettingsPage;
-use lib_shell::PaletteEffect;
 
 use super::entries;
 
@@ -57,12 +56,7 @@ fn listed() -> Vec<Row> {
             (
                 lib_shell::signature(entry.name, entry.arguments),
                 entry.key.unwrap_or_default(),
-                match entry.effect {
-                    PaletteEffect::Shell(command) => command.needs_ledger(),
-                    PaletteEffect::Client { effect, .. } => {
-                        effect.needs_ledger(SettingsPage::needs_ledger)
-                    }
-                },
+                entry.effect.needs_ledger(SettingsPage::needs_ledger),
             )
         })
         .collect()

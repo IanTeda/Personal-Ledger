@@ -58,12 +58,7 @@ pub(crate) fn entries(config: &KeyBindingConfig, ledger_open: bool) -> Vec<Palet
 pub(crate) fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavailable> {
     if !built(effect) {
         Some(Unavailable::NotYetBuilt)
-    } else if !ledger_open
-        && match effect {
-            PaletteEffect::Shell(command) => command.needs_ledger(),
-            PaletteEffect::Client { effect, .. } => effect.needs_ledger(Page::needs_ledger),
-        }
-    {
+    } else if !ledger_open && effect.needs_ledger(Page::needs_ledger) {
         Some(Unavailable::NoOpenLedger)
     } else {
         None

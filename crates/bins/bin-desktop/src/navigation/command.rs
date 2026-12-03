@@ -47,7 +47,7 @@ pub type Effect = PaletteEffect<SettingsPage, ClientCommand<SettingsPage>>;
 pub fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavailable> {
     if not_yet_built(effect) {
         Some(Unavailable::NotYetBuilt)
-    } else if needs_ledger(effect) && !ledger_open {
+    } else if effect.needs_ledger(SettingsPage::needs_ledger) && !ledger_open {
         Some(Unavailable::NoOpenLedger)
     } else {
         None
@@ -75,18 +75,6 @@ fn not_yet_built(effect: &Effect) -> bool {
             ..
         } => !SettingsPage::ALL.contains(page),
         _ => false,
-    }
-}
-
-/// Whether `effect` needs a Ledger open, so it is Unavailable with none (#977), as
-/// `docs/commands.md`'s Ledger column says: the Shell's Command by
-/// [`ShellCommand::needs_ledger`], the Desktop's by [`ClientCommand::needs_ledger`] over
-/// [`SettingsPage::needs_ledger`]. `g d` still shows the Dashboard's no Ledger open content: only
-/// the palette's row wants one.
-fn needs_ledger(effect: &Effect) -> bool {
-    match effect {
-        PaletteEffect::Shell(command) => command.needs_ledger(),
-        PaletteEffect::Client { effect, .. } => effect.needs_ledger(SettingsPage::needs_ledger),
     }
 }
 
@@ -119,7 +107,9 @@ pub mod reference {
             .map(|entry| ListedCommand {
                 signature: lib_shell::signature(entry.name, entry.arguments),
                 key: entry.key.unwrap_or_default(),
-                needs_ledger: super::needs_ledger(&entry.effect),
+                needs_ledger: entry
+                    .effect
+                    .needs_ledger(crate::settings::SettingsPage::needs_ledger),
             })
             .collect()
     }
@@ -728,13 +718,12 @@ mod tests {
     #[test]
     fn a_this_device_page_command_runs_without_a_ledger_and_a_module_one_needs_one() {
         let on = |page| {
-            needs_ledger(
-                &ClientCommand::Module {
-                    page,
-                    command: lib_viper::keymap::EDIT,
-                }
-                .palette_effect(),
-            )
+            ClientCommand::Module {
+                page,
+                command: lib_viper::keymap::EDIT,
+            }
+            .palette_effect()
+            .needs_ledger(SettingsPage::needs_ledger)
         };
         assert!(!on(ActiveView::Settings(Page::Display)));
         assert!(on(ActiveView::Settings(Page::Units)));
@@ -769,7 +758,11 @@ mod tests {
         ] {
             let effect = effect(name).unwrap_or_else(|| panic!("{name} is listed"));
             assert_eq!(effect, PaletteEffect::Shell(command), "{name}");
-            assert_eq!(super::needs_ledger(&effect), needs_ledger, "{name}");
+            assert_eq!(
+                effect.needs_ledger(SettingsPage::needs_ledger),
+                needs_ledger,
+                "{name}"
+            );
         }
     }
 

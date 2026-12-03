@@ -2,7 +2,8 @@
 //! Settings page, a Colour Command and a module keymap's Command on its page. Both Clients' effect
 //! is `PaletteEffect<P, ClientCommand<P>>` over their Settings page `P`, so the Ledger rule, the
 //! destination and the page listing ([`crate::palette::page_listings`]) are written once here. What
-//! each Client has built stays the Client's, a free function over this effect.
+//! each Client has built stays the Client's, a free function over this effect. The whole Ledger
+//! rule over an effect, Shell or Client, is [`PaletteEffect::needs_ledger`], written here once.
 
 use crate::navigation::ActiveView;
 use crate::palette::{Destination, PaletteEffect};
@@ -59,6 +60,18 @@ impl<P: Copy> ClientCommand<P> {
     }
 }
 
+impl<P: Copy> PaletteEffect<P, ClientCommand<P>> {
+    /// Whether the effect needs an Open Ledger, the whole rule `docs/commands.md`'s Ledger column
+    /// says: the Shell's Command by [`crate::ShellCommand::needs_ledger`], the Client's by
+    /// [`ClientCommand::needs_ledger`] over `settings_page`.
+    pub fn needs_ledger(&self, settings_page: impl Fn(P) -> bool) -> bool {
+        match self {
+            Self::Shell(command) => command.needs_ledger(),
+            Self::Client { effect, .. } => effect.needs_ledger(settings_page),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,6 +104,16 @@ mod tests {
         assert!(on(ActiveView::Placeholder(Noun::BalanceChecks)).needs_ledger(page_needs_ledger));
         assert!(on(ActiveView::Settings(Page::Ledger)).needs_ledger(page_needs_ledger));
         assert!(!on(ActiveView::Settings(Page::Device)).needs_ledger(page_needs_ledger));
+    }
+
+    #[test]
+    fn an_effect_needs_a_ledger_by_its_shell_or_client_command() {
+        let shell = |command| PaletteEffect::<Page, ClientCommand<Page>>::Shell(command);
+        assert!(shell(crate::ShellCommand::Close).needs_ledger(page_needs_ledger));
+        assert!(!shell(crate::ShellCommand::Help).needs_ledger(page_needs_ledger));
+        let client = |page| ClientCommand::OpenSettingsPage(page).palette_effect();
+        assert!(client(Page::Ledger).needs_ledger(page_needs_ledger));
+        assert!(!client(Page::Device).needs_ledger(page_needs_ledger));
     }
 
     #[test]
