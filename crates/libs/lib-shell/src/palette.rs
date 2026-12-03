@@ -211,14 +211,18 @@ impl CommandGroup {
 }
 
 /// One Command a keymap lists, before [`list_entries`] builds its entry: its group, its binding's
-/// command, live chord (empty while unbound) and palette listing, and the effect it runs. Both
-/// Clients list the global keymap's alike ([`global_listings`]) and their own pages' beside them.
+/// command, live chord (empty while unbound) and palette listing, whether its binding is marked
+/// not yet built, and the effect it runs. Both Clients list the global keymap's alike
+/// ([`global_listings`]) and their own pages' beside them.
 #[derive(Debug, Clone)]
 pub struct Listing<E> {
     pub group: CommandGroup,
     pub command: &'static str,
     pub chord: String,
     pub palette: Palette,
+    /// The binding's mark (`Binding::not_yet_built`): its module's Presenter has no run for it, so
+    /// [`list_entries`] lists it [`Unavailable::NotYetBuilt`] whatever the Client says.
+    pub not_yet_built: bool,
     pub effect: E,
 }
 
@@ -231,6 +235,7 @@ impl<E> Listing<E> {
             command: bound.command,
             chord: bound.chord.to_string(),
             palette: bound.palette,
+            not_yet_built: bound.not_yet_built,
             effect,
         }
     }
@@ -243,6 +248,7 @@ impl<E> Listing<E> {
             command: self.command,
             chord: self.chord,
             palette: self.palette,
+            not_yet_built: self.not_yet_built,
             effect: f(self.effect),
         }
     }
@@ -280,6 +286,7 @@ pub fn list_entries<E: Clone>(
                         command: listing.command,
                         chord: &listing.chord,
                         palette: listing.palette,
+                        not_yet_built: listing.not_yet_built,
                     },
                     listing.effect.clone(),
                 )],
@@ -292,7 +299,8 @@ pub fn list_entries<E: Clone>(
 /// The palette's entries from each group's bindings, each with the effect it runs, in group order
 /// and otherwise in the order given: the resting list's order, and the order ties fall back to
 /// once ranked. A hidden binding is left out; a listed one keeps its live chord as its key, its
-/// Arguments and its aliases. `unavailable` says whether each effect can run now.
+/// Arguments and its aliases. A binding marked not yet built is [`Unavailable::NotYetBuilt`];
+/// `unavailable` says whether each other effect can run now.
 pub fn build_entries<'a, E, I>(
     groups: impl IntoIterator<Item = (CommandGroup, I)>,
     unavailable: impl Fn(&E) -> Option<Unavailable>,
@@ -321,7 +329,11 @@ where
                     key: (!binding.chord.is_empty()).then(|| binding.chord.to_string()),
                     arguments,
                     aliases,
-                    unavailable: unavailable(&effect),
+                    unavailable: if binding.not_yet_built {
+                        Some(Unavailable::NotYetBuilt)
+                    } else {
+                        unavailable(&effect)
+                    },
                     effect,
                 },
             ));
@@ -2246,6 +2258,33 @@ mod tests {
                 arguments: &[],
                 aliases: &[],
             },
+            not_yet_built: false,
+        }
+    }
+
+    #[test]
+    fn a_listing_marked_not_yet_built_is_unavailable_not_yet_built_whatever_its_effect_says() {
+        let marked = KeyBound {
+            not_yet_built: true,
+            ..listed("accounts deactivate", "a")
+        };
+        let listings = [
+            Listing::of(marked, CommandGroup::Accounts, "deactivate"),
+            Listing::of(listed("accounts new", "n"), CommandGroup::Accounts, "new"),
+        ];
+        assert!(listings[0].not_yet_built, "the listing carries the mark");
+        let mapped = listings[0].clone().map_effect(|effect| effect.len());
+        assert!(mapped.not_yet_built, "mapping the effect keeps the mark");
+
+        for ledger_open in [true, false] {
+            let built = list_entries(&listings, |_| {
+                (!ledger_open).then_some(Unavailable::NoOpenLedger)
+            });
+            assert_eq!(built[0].unavailable, Some(Unavailable::NotYetBuilt));
+            assert_eq!(
+                built[1].unavailable,
+                (!ledger_open).then_some(Unavailable::NoOpenLedger)
+            );
         }
     }
 
@@ -2255,6 +2294,7 @@ mod tests {
             command: "move_down",
             chord: "j",
             palette: Palette::Hidden,
+            not_yet_built: false,
         };
         let built = build_entries(
             [

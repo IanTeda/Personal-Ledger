@@ -90,7 +90,8 @@ pub const TAGS_PAGE_BINDINGS: &[Binding<TagsPageEvent>] = &[
         "tags deactivate",
         msg::tags_command_deactivate,
     )
-    .with_arguments(TAG),
+    .with_arguments(TAG)
+    .not_yet_built(),
     Binding::listed(
         REACTIVATE,
         "r",
@@ -98,7 +99,8 @@ pub const TAGS_PAGE_BINDINGS: &[Binding<TagsPageEvent>] = &[
         "tags reactivate",
         msg::tags_command_reactivate,
     )
-    .with_arguments(TAG),
+    .with_arguments(TAG)
+    .not_yet_built(),
 ];
 
 /// `tags new`'s: the new Tag's name. The palette can't hand it to the Add Dialog yet, so a

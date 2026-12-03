@@ -636,4 +636,25 @@ mod tests {
         assert_eq!(page.send(CategoriesPageEvent::NewChild), status);
         assert_eq!(page.view().open_dialog, None);
     }
+
+    /// The drift test (#1630): every binding the keymap marks not yet built has no run here, so
+    /// its event leaves the page as drawn and the Ledger as it was, and asks the router for
+    /// nothing. It fails once a marked event is given a run, until its mark goes.
+    #[test]
+    fn every_binding_marked_not_yet_built_leaves_the_page_and_the_ledger_as_they_were() {
+        let (ports, shared) = sample();
+        let mut page = Page::new(shared);
+        let marked: Vec<_> = crate::keymap::CATEGORIES_PAGE_BINDINGS
+            .iter()
+            .filter(|binding| binding.not_yet_built)
+            .collect();
+        assert_eq!(marked.len(), 3, "the marked bindings");
+        for binding in marked {
+            let view = page.view();
+            let rows = ports.borrow().clone();
+            assert_eq!(page.send(binding.event.clone()), [], "{}", binding.command);
+            assert_eq!(page.view(), view, "{} changed the page", binding.command);
+            assert_eq!(*ports.borrow(), rows, "{} wrote", binding.command);
+        }
+    }
 }

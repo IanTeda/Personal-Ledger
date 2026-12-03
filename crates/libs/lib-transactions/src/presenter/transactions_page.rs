@@ -1502,4 +1502,25 @@ mod tests {
         assert_eq!(filter.from.text, "2026-01-01");
         assert_eq!(view.rows[0].date, "2026-09-18");
     }
+
+    /// The drift test (#1630): every binding the keymap marks not yet built has no run here, so
+    /// its event leaves the page as drawn and the Ledger as it was, and notifies nothing. It fails
+    /// once a marked event is given a run, until its mark goes.
+    #[test]
+    fn every_binding_marked_not_yet_built_leaves_the_page_and_the_ledger_as_they_were() {
+        let mut page = Page::new();
+        let marked: Vec<_> = crate::keymap::TRANSACTIONS_PAGE_BINDINGS
+            .iter()
+            .filter(|binding| binding.not_yet_built)
+            .collect();
+        assert_eq!(marked.len(), 1, "the marked bindings");
+        for binding in marked {
+            let view = page.view();
+            let rows = page.ports.borrow().clone();
+            page.send(binding.event.clone());
+            assert!(page.notices.is_empty(), "{} notified", binding.command);
+            assert_eq!(page.view(), view, "{} changed the page", binding.command);
+            assert_eq!(*page.ports.borrow(), rows, "{} wrote", binding.command);
+        }
+    }
 }

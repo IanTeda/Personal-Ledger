@@ -75,7 +75,8 @@ pub const PAYEES_PAGE_BINDINGS: &[Binding<PayeesPageEvent>] = &[
         "payees reactivate",
         msg::payees_command_reactivate,
     )
-    .with_arguments(PAYEE),
+    .with_arguments(PAYEE)
+    .not_yet_built(),
 ];
 
 /// `payees new`'s: the new Payee's name. The palette can't hand it to the Add Dialog yet, so a

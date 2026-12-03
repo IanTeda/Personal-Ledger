@@ -114,8 +114,8 @@ impl Root {
     }
 
     /// The title of the "not yet built" Dialog `chord` opens on the active page, `None` while the
-    /// page's binding for it runs a Command the Desktop has built (or it has none): asked of the
-    /// same `CommandEffect::unavailable` as the palette's entries. The Dialog is titled with the
+    /// page's binding for it runs a Command the Desktop has built (or it has none): its binding's
+    /// mark, else the same `CommandEffect::unavailable` as the palette's entries. The Dialog is titled with the
     /// Command's palette name, or the key itself for a binding the palette doesn't list. It reads
     /// only the active page's keys, since it runs on every module key; on Settings that is the open
     /// page's, as the Settings View's own keys hold every page's.
@@ -134,11 +134,11 @@ impl Root {
             page: view,
             command: binding.command,
         };
-        (effect.unavailable(self.ledger_open()) == Some(Unavailable::NotYetBuilt)).then(|| {
-            match binding.palette {
-                Palette::Listed { name, .. } => name.to_string(),
-                Palette::Hidden => binding.chord,
-            }
+        let not_yet_built = binding.not_yet_built
+            || effect.unavailable(self.ledger_open()) == Some(Unavailable::NotYetBuilt);
+        not_yet_built.then(|| match binding.palette {
+            Palette::Listed { name, .. } => name.to_string(),
+            Palette::Hidden => binding.chord,
         })
     }
 

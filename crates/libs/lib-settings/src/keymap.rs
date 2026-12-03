@@ -472,7 +472,8 @@ pub const SYNC_SERVER_BINDINGS: &[Binding<SyncServerEvent>] = &[
         SyncServerEvent::Edit,
         "sync-server edit",
         msg::settings_command_sync_edit,
-    ),
+    )
+    .not_yet_built(),
 ];
 
 /// Settings › Sync server's keymap under `config`'s overrides.
@@ -514,7 +515,8 @@ pub const BACKUPS_BINDINGS: &[Binding<BackupsEvent>] = &[
         BackupsEvent::EditGit,
         "backups edit-git",
         msg::settings_command_backups_edit_git,
-    ),
+    )
+    .not_yet_built(),
     Binding::listed(
         REMOVE_API_KEYS,
         "x",

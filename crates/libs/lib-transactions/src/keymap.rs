@@ -74,7 +74,8 @@ pub const TRANSACTIONS_PAGE_BINDINGS: &[Binding<TransactionsPageEvent>] = &[
         TransactionsPageEvent::Delete,
         "transactions delete",
         msg::transactions_command_delete,
-    ),
+    )
+    .not_yet_built(),
     Binding::listed(
         FILTER,
         "f",

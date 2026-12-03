@@ -33,6 +33,10 @@ pub struct Binding<E> {
     /// set this and `Palette::Listed::arguments` together: ADR-0037's "can't disagree".
     pub(crate) argument_event: Option<fn(&'static str, &[ArgumentValue]) -> E>,
     pub palette: Palette,
+    /// Whether the module's Presenter has no run for `event` yet ([`Self::not_yet_built`]): its
+    /// Command is listed Unavailable as not yet built and its key opens the "not yet built"
+    /// Dialog, in every Client that draws the page (ADR-0065's 2026-12-03 amendment).
+    pub not_yet_built: bool,
 }
 
 impl<E> Binding<E> {
@@ -44,6 +48,7 @@ impl<E> Binding<E> {
             event,
             argument_event: None,
             palette: Palette::Hidden,
+            not_yet_built: false,
         }
     }
 
@@ -66,6 +71,7 @@ impl<E> Binding<E> {
                 arguments: &[],
                 aliases: &[],
             },
+            not_yet_built: false,
         }
     }
 
@@ -99,11 +105,22 @@ impl<E> Binding<E> {
                 arguments,
                 aliases: &[],
             },
+            not_yet_built: false,
         }
     }
 }
 
 impl<E> Binding<E> {
+    /// This binding marked as having no run yet: its module's Presenter handles its event with an
+    /// empty arm, so both Clients list its Command, or answer its key, as not yet built. Chained
+    /// after any constructor, hidden or listed, and cleared by deleting the call once the run
+    /// exists; the module's drift test fails while a marked event does anything.
+    #[must_use]
+    pub const fn not_yet_built(mut self) -> Self {
+        self.not_yet_built = true;
+        self
+    }
+
     /// This listed binding with its Command aliases (`GLOSSARY.md`): other names the palette
     /// matches and runs it by, chained after [`Self::listed`] (`:units settings` for `settings
     /// units`). A `const fn` so a keymap's `const` bindings can carry them.
@@ -287,6 +304,8 @@ pub struct KeyBound<'a> {
     pub command: &'static str,
     pub chord: &'a str,
     pub palette: Palette,
+    /// The binding's [`Binding::not_yet_built`] mark.
+    pub not_yet_built: bool,
 }
 
 /// A module's bindings with any overrides applied, looked up by chord.
@@ -307,6 +326,7 @@ struct Bound<E> {
     event: E,
     argument_event: Option<ArgumentEvent<E>>,
     palette: Palette,
+    not_yet_built: bool,
 }
 
 /// Hand-written because the Argument constructor is a `dyn Fn`, which has no `Debug`: it shows as
@@ -320,6 +340,7 @@ impl<E: fmt::Debug> fmt::Debug for Bound<E> {
             .field("event", &self.event)
             .field("has_argument_event", &self.argument_event.is_some())
             .field("palette", &self.palette)
+            .field("not_yet_built", &self.not_yet_built)
             .finish()
     }
 }
@@ -342,6 +363,7 @@ impl<E: Clone> Keymap<E> {
                         .argument_event
                         .map(|build| Arc::new(build) as ArgumentEvent<E>),
                     palette: binding.palette,
+                    not_yet_built: binding.not_yet_built,
                 }
             })
             .collect();
@@ -379,6 +401,7 @@ impl<E: Clone> Keymap<E> {
                         }) as ArgumentEvent<F>
                     }),
                     palette: bound.palette,
+                    not_yet_built: bound.not_yet_built,
                 })
                 .collect(),
         }
@@ -486,6 +509,7 @@ impl<E: Clone> Keymap<E> {
             command: bound.command,
             chord: &bound.chord,
             palette: bound.palette,
+            not_yet_built: bound.not_yet_built,
         })
     }
 
@@ -641,6 +665,42 @@ mod tests {
                     Some(("rows delete", "delete the selected row".to_string()))
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn a_binding_is_built_by_default_and_not_yet_built_marks_hidden_and_listed_alike() {
+        const MARKED: &[Binding<Event>] = &[
+            Binding::hidden(NEW, "n", Event::New).not_yet_built(),
+            Binding::listed(
+                DELETE,
+                "d",
+                Event::Delete,
+                "rows delete",
+                delete_description,
+            )
+            .not_yet_built(),
+        ];
+        assert!(BINDINGS.iter().all(|binding| !binding.not_yet_built));
+        assert!(MARKED.iter().all(|binding| binding.not_yet_built));
+
+        let config = KeyBindingConfig::default();
+        let marks = |keymap: &Keymap<Event>| {
+            keymap
+                .bindings()
+                .map(|bound| (bound.command, bound.not_yet_built))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            marks(&Keymap::new(BINDINGS, &config)),
+            [(NEW, false), (DELETE, false)]
+        );
+        let marked = Keymap::new(MARKED, &config);
+        assert_eq!(marks(&marked), [(NEW, true), (DELETE, true)]);
+        assert_eq!(
+            marks(&marked.map(|event| event).scoped(|_| false)),
+            [(NEW, true), (DELETE, true)],
+            "a mapped and scoped keymap keeps the mark"
         );
     }
 

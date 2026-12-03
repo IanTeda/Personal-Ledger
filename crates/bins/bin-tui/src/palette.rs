@@ -81,9 +81,11 @@ pub(crate) fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavaila
     }
 }
 
-/// Whether the TUI runs `effect`: the Ledger, Help and Toasts Commands, the jumps to the screens it
-/// draws, every Settings page, the Units Commands and the Sync server and Git backup edit forms
-/// (#898). Everything else waits for the TUI's redesign (#805).
+/// Whether the TUI runs `effect`, by what it draws: the Ledger, Help and Toasts Commands, the
+/// jumps to the screens it draws, every Settings page, the Units Commands and, on its legacy
+/// Settings pages, what [`legacy_run`] says. Everything else waits for the TUI's redesign (#805).
+/// A Command whose shared Presenter has no run is marked on its binding instead
+/// (`Binding::not_yet_built`), which its listing carries ([`module_listings`]).
 fn built(effect: &Effect) -> bool {
     match effect {
         PaletteEffect::Shell(ShellCommand::Jump(noun)) => crate::shell::built_view(*noun).is_some(),
@@ -98,15 +100,23 @@ fn built(effect: &Effect) -> bool {
                 ..
             } => true,
             TuiCommand::Module {
-                page: lib_shell::ActiveView::Settings(Page::SyncServer),
+                page: lib_shell::ActiveView::Settings(page),
                 command,
-            } => *command == settings_keymap::EDIT_SYNC_SERVER,
-            TuiCommand::Module {
-                page: lib_shell::ActiveView::Settings(Page::Backups),
-                command,
-            } => *command == settings_keymap::EDIT_GIT,
+            } => legacy_run(*page, command).unwrap_or(false),
             TuiCommand::Module { .. } => false,
         },
+    }
+}
+
+/// Whether the TUI's own form runs `command` on `page`, `None` for a page that isn't one of its
+/// legacy Settings pages: those draw the TUI's own forms rather than the shared Presenter, so this
+/// run list answers for them, not the binding's mark (#898's Sync server edit and Git backup
+/// edit, until #805).
+fn legacy_run(page: Page, command: &str) -> Option<bool> {
+    match page {
+        Page::SyncServer => Some(command == settings_keymap::EDIT_SYNC_SERVER),
+        Page::Backups => Some(command == settings_keymap::EDIT_GIT),
+        _ => None,
     }
 }
 
@@ -169,15 +179,22 @@ fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
     page_listings.chain(colour_listings).collect()
 }
 
-/// A keymap binding's command name, chord and palette entry, owned so keymaps of different
-/// events list alike.
-type Binding = (&'static str, String, Palette);
+/// A keymap binding's command name, chord, palette entry and not-yet-built mark, owned so keymaps
+/// of different events list alike.
+type Binding = (&'static str, String, Palette, bool);
 
 /// A keymap's bindings, owned, so keymaps of different events list alike.
 fn bindings_of<E: Clone>(keymap: &Keymap<E>) -> Vec<Binding> {
     keymap
         .bindings()
-        .map(|bound| (bound.command, bound.chord.to_string(), bound.palette))
+        .map(|bound| {
+            (
+                bound.command,
+                bound.chord.to_string(),
+                bound.palette,
+                bound.not_yet_built,
+            )
+        })
         .collect()
 }
 
@@ -255,22 +272,25 @@ fn module_pages(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<Binding>)> {
 }
 
 /// Each module page's listed Commands, once each, grouped by its view
-/// ([`CommandGroup::of_view`]).
+/// ([`CommandGroup::of_view`]), each carrying its binding's not-yet-built mark but on a legacy
+/// Settings page, where [`legacy_run`] answers instead.
 fn module_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
     let mut listings = Vec::new();
     for (page, keys) in module_pages(config) {
         let mut listed: HashSet<&'static str> = HashSet::new();
-        for (command, chord, palette) in keys {
+        for (command, chord, palette, marked) in keys {
             let Palette::Listed { name, .. } = palette else {
                 continue;
             };
             if !listed.insert(name) {
                 continue;
             }
+            let legacy = matches!(page, lib_shell::ActiveView::Settings(page) if legacy_run(page, command).is_some());
             let bound = KeyBound {
                 command,
                 chord: &chord,
                 palette,
+                not_yet_built: marked && !legacy,
             };
             listings.push(Listing::of(
                 bound,

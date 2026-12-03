@@ -96,7 +96,8 @@ pub const CATEGORIES_PAGE_BINDINGS: &[Binding<CategoriesPageEvent>] = &[
         "categories merge",
         msg::categories_command_merge,
     )
-    .with_arguments(MERGE_ARGUMENTS),
+    .with_arguments(MERGE_ARGUMENTS)
+    .not_yet_built(),
     Binding::listed(
         DEACTIVATE,
         "a",
@@ -104,7 +105,8 @@ pub const CATEGORIES_PAGE_BINDINGS: &[Binding<CategoriesPageEvent>] = &[
         "categories deactivate",
         msg::categories_command_deactivate,
     )
-    .with_arguments(CATEGORY),
+    .with_arguments(CATEGORY)
+    .not_yet_built(),
     Binding::listed(
         REACTIVATE,
         "r",
@@ -112,7 +114,8 @@ pub const CATEGORIES_PAGE_BINDINGS: &[Binding<CategoriesPageEvent>] = &[
         "categories reactivate",
         msg::categories_command_reactivate,
     )
-    .with_arguments(CATEGORY),
+    .with_arguments(CATEGORY)
+    .not_yet_built(),
     Binding::hidden(EXPAND, "right", CategoriesPageEvent::Expand),
     Binding::hidden(COLLAPSE, "left", CategoriesPageEvent::Collapse),
 ];

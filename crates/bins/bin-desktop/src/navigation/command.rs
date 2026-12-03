@@ -57,7 +57,8 @@ pub enum CommandEffect {
 
 impl CommandEffect {
     /// Why the effect can't run now, `None` while it can: a jump to a screen not yet built,
-    /// whether or not a Ledger is open, else one needing a Ledger with none open. The palette's
+    /// whether or not a Ledger is open, else one needing a Ledger with none open. A binding marked
+    /// not yet built is Unavailable whatever its effect says, which its caller asks first. The palette's
     /// entries and a module's key ask it alike, so a key and Enter on its row agree: one not yet
     /// built shows where it will be (ADR-0065's 2026-12-02 amendment).
     pub fn unavailable(&self, ledger_open: bool) -> Option<Unavailable> {
@@ -70,11 +71,11 @@ impl CommandEffect {
         }
     }
 
-    /// Whether the Desktop has no run for the effect: a jump to a screen it hasn't drawn or any
-    /// Command on one (Balance checks'), a Settings page it hasn't built, and the Commands whose events the Presenters leave to do
-    /// nothing (Sync server's edit, Backups' Git backup, Accounts' deactivate and reactivate, its
-    /// inactive toggle, filter and Balance Check, Categories' merge, deactivate and reactivate, Tags'
-    /// deactivate and reactivate, Payees' reactivate, Transactions' delete).
+    /// Whether the Desktop has no run for the effect, by what it draws: a jump to a screen it
+    /// hasn't drawn or any Command on one (Balance checks'), and a Settings page it hasn't built. A
+    /// module Command whose shared Presenter has no run says so on its binding instead
+    /// (`Binding::not_yet_built`), which the listing and the key read beside this (ADR-0065's
+    /// 2026-12-03 amendment).
     fn not_yet_built(&self) -> bool {
         match self {
             Self::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
@@ -83,46 +84,6 @@ impl CommandEffect {
                 ..
             } => true,
             Self::OpenSettingsPage(page) => !SettingsPage::ALL.contains(page),
-            Self::Module {
-                page: ActiveView::Settings(SettingsPage::SyncServer),
-                command,
-            } => *command == lib_settings::keymap::EDIT_SYNC_SERVER,
-            Self::Module {
-                page: ActiveView::Settings(SettingsPage::Backups),
-                command,
-            } => *command == lib_settings::keymap::EDIT_GIT,
-            Self::Module {
-                page: ActiveView::Settings(SettingsPage::Accounts),
-                command,
-            } => [
-                lib_viper::keymap::DEACTIVATE,
-                lib_viper::keymap::REACTIVATE,
-                lib_accounts::keymap::TOGGLE_INACTIVE,
-                lib_viper::keymap::SEARCH,
-                lib_accounts::keymap::BALANCE_CHECK,
-            ]
-            .contains(command),
-            Self::Module {
-                page: ActiveView::Settings(SettingsPage::Categories),
-                command,
-            } => [
-                lib_categories::keymap::MERGE,
-                lib_viper::keymap::DEACTIVATE,
-                lib_viper::keymap::REACTIVATE,
-            ]
-            .contains(command),
-            Self::Module {
-                page: ActiveView::Settings(SettingsPage::Tags),
-                command,
-            } => [lib_viper::keymap::DEACTIVATE, lib_viper::keymap::REACTIVATE].contains(command),
-            Self::Module {
-                page: ActiveView::Settings(SettingsPage::Payees),
-                command,
-            } => *command == lib_viper::keymap::REACTIVATE,
-            Self::Module {
-                page: ActiveView::Transactions,
-                command,
-            } => *command == lib_viper::keymap::DELETE,
             _ => false,
         }
     }
@@ -426,6 +387,7 @@ fn module_listings(
                 command: binding.command,
                 chord: &binding.chord,
                 palette: binding.palette,
+                not_yet_built: binding.not_yet_built,
             };
             listings.push(Listing::of(
                 bound,
@@ -483,6 +445,7 @@ mod tests {
                     arguments: &[],
                     aliases: &[],
                 },
+                not_yet_built: false,
             }],
         )];
         let row = module_listings(pages)
@@ -758,6 +721,7 @@ mod tests {
                 arguments: &[],
                 aliases: &[],
             },
+            not_yet_built: false,
         };
 
         let listed = module_listings([
@@ -787,14 +751,16 @@ mod tests {
                     .iter()
                     .find(|entry| entry.name == name)
                     .unwrap_or_else(|| panic!("{name} is listed with no Ledger open"));
-                let expected =
-                    if matches!(page, ActiveView::Placeholder(_)) || entry.effect.not_yet_built() {
-                        Some(Unavailable::NotYetBuilt)
-                    } else if matches!(page, ActiveView::Settings(page) if !page.needs_ledger()) {
-                        None
-                    } else {
-                        Some(Unavailable::NoOpenLedger)
-                    };
+                let expected = if matches!(page, ActiveView::Placeholder(_))
+                    || binding.not_yet_built
+                    || entry.effect.not_yet_built()
+                {
+                    Some(Unavailable::NotYetBuilt)
+                } else if matches!(page, ActiveView::Settings(page) if !page.needs_ledger()) {
+                    None
+                } else {
+                    Some(Unavailable::NoOpenLedger)
+                };
                 assert_eq!(entry.unavailable, expected, "{name}");
             }
         }

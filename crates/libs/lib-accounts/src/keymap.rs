@@ -5,8 +5,8 @@
 //! the palette sends the Account it names, resolved by the Shell (or the typed name for `new`),
 //! the key the plain verb. `deactivate` and `reactivate` take
 //! the same Argument, and with `accounts.toggle_inactive`, `search` and `accounts.balance_check` are
-//! not built yet: their events do nothing until the Accounts page grows them, and the Desktop lists
-//! them Unavailable as not yet built.
+//! not built yet: their events do nothing until the Accounts page grows them, so their bindings are
+//! marked `not_yet_built` and both Clients list them Unavailable as not yet built.
 
 use lib_core::AccountId;
 use lib_core::configuration::KeyBindingConfig;
@@ -86,7 +86,8 @@ pub const ACCOUNTS_PAGE_BINDINGS: &[Binding<AccountsPageEvent>] = &[
         "accounts deactivate",
         msg::accounts_command_deactivate,
     )
-    .with_arguments(ACCOUNT),
+    .with_arguments(ACCOUNT)
+    .not_yet_built(),
     Binding::listed(
         REACTIVATE,
         "r",
@@ -94,10 +95,11 @@ pub const ACCOUNTS_PAGE_BINDINGS: &[Binding<AccountsPageEvent>] = &[
         "accounts reactivate",
         msg::accounts_command_reactivate,
     )
-    .with_arguments(ACCOUNT),
-    Binding::hidden(TOGGLE_INACTIVE, "z a", AccountsPageEvent::ToggleInactive),
-    Binding::hidden(SEARCH, "/", AccountsPageEvent::Filter),
-    Binding::hidden(BALANCE_CHECK, "c", AccountsPageEvent::RecordBalanceCheck),
+    .with_arguments(ACCOUNT)
+    .not_yet_built(),
+    Binding::hidden(TOGGLE_INACTIVE, "z a", AccountsPageEvent::ToggleInactive).not_yet_built(),
+    Binding::hidden(SEARCH, "/", AccountsPageEvent::Filter).not_yet_built(),
+    Binding::hidden(BALANCE_CHECK, "c", AccountsPageEvent::RecordBalanceCheck).not_yet_built(),
 ];
 
 /// `accounts new`'s: the new Account's name, which the Add account Dialog opens with.

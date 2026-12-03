@@ -142,4 +142,29 @@ mod tests {
         assert_eq!(model.sync_now, "Sync now");
         assert_eq!(model.connected, "connected");
     }
+
+    /// The drift test (#1630): every binding the keymap marks not yet built has no run here, so
+    /// its event leaves the page as drawn and notifies nothing. It fails once a marked event is
+    /// given a run, until its mark goes.
+    #[test]
+    fn every_binding_marked_not_yet_built_leaves_the_page_as_it_was() {
+        let mut presenter = SyncServerPresenter::new(&KeyBindingConfig::default());
+        let marked: Vec<_> = crate::keymap::SYNC_SERVER_BINDINGS
+            .iter()
+            .filter(|binding| binding.not_yet_built)
+            .collect();
+        assert_eq!(marked.len(), 1, "the marked bindings");
+        for binding in marked {
+            let view = presenter.view_model();
+            let mut notices: Vec<Notice> = Vec::new();
+            presenter.handle(binding.event, &mut notices);
+            assert!(notices.is_empty(), "{} notified", binding.command);
+            assert_eq!(
+                presenter.view_model(),
+                view,
+                "{} changed the page",
+                binding.command
+            );
+        }
+    }
 }

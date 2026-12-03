@@ -63,3 +63,17 @@ A record Argument (`accounts delete Home Loan`) ran as if left out: the palette 
 - **Each Client handing `PalettePresenter` a completion source per Argument kind.** Rejected: both Clients would build the same sources, and the TUI before it hosts the pages.
 - **Each module's Presenter answering for its own Arguments.** Rejected: a name would complete only while its page is hosted, and each module would resolve and refuse a name its own way, as Accounts did with its own status messages.
 - **The module resolving the typed name** rather than the Shell. Rejected: the refusal would come after the page was shown, and every module would repeat the matching.
+
+## Amendment: "not yet built" is marked on the binding, and the Client answers only for the pages it draws
+
+Each Client kept its own hand-written list of the Commands whose shared Presenter has no run, and the lists could drift from the Presenters with no test failing. Decided in [Whether a binding carries "not yet built" itself](https://github.com/IanTeda/Personal-Ledger/issues/1629), on 2026-12-03, and built in [#1630](https://github.com/IanTeda/Personal-Ledger/issues/1630). The decisions above stand, except that the first amendment's "a `lib-viper` binding can't say what's built" now holds only for a page a Client doesn't draw.
+
+- **Two facts, two homes.** "Not yet built" comes from the binding's mark for a module Command whose shared Presenter has no run, and from the Client for a page it doesn't draw.
+- **The mark.** `lib_viper::keymap::Binding` has `not_yet_built: bool`, false by default, set by the chained `const fn not_yet_built(self)` on a hidden or listed binding. `KeyBound`, `lib-shell`'s `Listing` and the Desktop's `PageBinding` carry it, and `list_entries` lists a marked binding `NotYetBuilt` whatever the Client's availability function says. The Desktop's key route reads the same mark before it asks `CommandEffect::unavailable`.
+- **The drift test.** Each feature crate with a marked binding sends every marked binding's event to its Presenter over the fakes and asserts the view model is unchanged and nothing was written or routed, so giving a marked event a run fails until its mark goes. The other direction, an unmarked event that does nothing, stays a code-review matter, visible by the Presenter's empty arm and its "not built yet" comment.
+- **What the Client still answers.** The Desktop: a jump to a placeholder `Noun`, any Command on a placeholder page (Balance checks, whose bindings stay unmarked) and a Settings page not in `SettingsPage::ALL`. The TUI: the pages it draws (a jump through `built_view`, Units on the shared Presenter, its legacy Settings pages), and on a legacy Settings page, which draws the TUI's own form rather than the shared Presenter, its own run list (Sync server edit and Git backup edit, until #805); `:colour-theme` and `:colour-appearance` stay unbuilt.
+
+### Considered Options
+
+- **Keep a list per Client.** Rejected: the Desktop's list repeated what the Presenters' empty arms already said, and nothing failed when they disagreed.
+- **One flag per Client on the binding.** Rejected: a feature crate can't name the Clients, and what a Client draws is its own fact.

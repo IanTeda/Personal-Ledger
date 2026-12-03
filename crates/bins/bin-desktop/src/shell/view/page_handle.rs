@@ -48,6 +48,8 @@ pub struct PageBinding {
     pub command: &'static str,
     pub chord: String,
     pub palette: Palette,
+    /// The binding's mark (`Binding::not_yet_built`): its module's Presenter has no run for it.
+    pub not_yet_built: bool,
 }
 
 impl PageBinding {
@@ -63,6 +65,7 @@ impl From<KeyBound<'_>> for PageBinding {
             command: bound.command,
             chord: bound.chord.to_string(),
             palette: bound.palette,
+            not_yet_built: bound.not_yet_built,
         }
     }
 }

@@ -259,4 +259,35 @@ mod tests {
         assert_eq!(keys.saved(), 2);
         assert!(router.notices.is_empty());
     }
+
+    /// The drift test (#1630): every binding the keymap marks not yet built has no run here, so
+    /// its event leaves the page as drawn and the API keys as they were, and opens and notifies
+    /// nothing. It fails once a marked event is given a run, until its mark goes.
+    #[test]
+    fn every_binding_marked_not_yet_built_leaves_the_page_and_the_keys_as_they_were() {
+        let keys = Rc::new(InMemoryApiKeys::new(Some("SHA256:abc"), 2));
+        let mut presenter = BackupsPresenter::new(
+            BackupsSetup { keys: keys.clone() },
+            &KeyBindingConfig::default(),
+        );
+        let marked: Vec<_> = crate::keymap::BACKUPS_BINDINGS
+            .iter()
+            .filter(|binding| binding.not_yet_built)
+            .collect();
+        assert_eq!(marked.len(), 1, "the marked bindings");
+        for binding in marked {
+            let view = presenter.view_model();
+            let mut router = Recording::default();
+            presenter.handle(binding.event, &mut router);
+            assert!(router.notices.is_empty(), "{} notified", binding.command);
+            assert_eq!(router.dialogs, 0, "{} opened a Dialog", binding.command);
+            assert_eq!(
+                presenter.view_model(),
+                view,
+                "{} changed the page",
+                binding.command
+            );
+            assert_eq!(keys.saved(), 2, "{} removed the keys", binding.command);
+        }
+    }
 }
