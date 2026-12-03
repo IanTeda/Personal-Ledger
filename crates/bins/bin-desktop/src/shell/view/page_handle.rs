@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, AnyView, App, Context, Entity, EventEmitter, Keystroke, Subscription};
 use lib_viper::display::PageDisplay;
-use lib_viper::keymap::{ArgumentValue, KeyBindingConfig, KeyBound, Keymap, Palette};
+use lib_viper::keymap::{ArgumentValue, KeyBindingConfig, PageBinding};
 use lib_viper::text_field::TextEdit;
 use lib_viper::view::TextFieldView;
 
@@ -39,35 +39,6 @@ pub enum PageKey {
     /// The page took it and hands it on to the Shell's fallback, inside the same input
     /// ([`PageView::passes_on`]).
     PassedOn,
-}
-
-/// One key a page holds, as [`PageHandle::keys`] reports it or a page keymap gives it: its command,
-/// its live chord (empty while unbound) and whether the palette lists it.
-#[derive(Debug, Clone)]
-pub struct PageBinding {
-    pub command: &'static str,
-    pub chord: String,
-    pub palette: Palette,
-    /// The binding's mark (`Binding::not_yet_built`): its module's Presenter has no run for it.
-    pub not_yet_built: bool,
-}
-
-impl PageBinding {
-    /// Every binding of `keymap`, in binding order.
-    pub fn all_of<E: Clone>(keymap: &Keymap<E>) -> Vec<Self> {
-        keymap.bindings().map(Self::from).collect()
-    }
-}
-
-impl From<KeyBound<'_>> for PageBinding {
-    fn from(bound: KeyBound<'_>) -> Self {
-        Self {
-            command: bound.command,
-            chord: bound.chord.to_string(),
-            palette: bound.palette,
-            not_yet_built: bound.not_yet_built,
-        }
-    }
 }
 
 /// What a host does with one of its page's [`ViewEvent`]s.

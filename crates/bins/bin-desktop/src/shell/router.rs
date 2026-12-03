@@ -93,8 +93,6 @@ use lib_documents::presenter::DocumentsPageEvent;
 use lib_ledger_creation::presenter::SharedLedgerCreation;
 use lib_shell::{LedgerFolders, NavInput, ToastInput};
 
-#[cfg(test)]
-use crate::shell::view::page_handle::PageBinding;
 use crate::shell::view::page_handle::PageHandle;
 use crate::view::active;
 use crate::{
@@ -106,6 +104,8 @@ use crate::{
     shell::view::window_size::WindowSize,
 };
 use lib_settings::{DevicePorts, DisplayOutput};
+#[cfg(test)]
+use lib_viper::keymap::PageBinding;
 use std::rc::Rc;
 
 /// The collapsed rail's own hover-reveal delay (`docs/ux/desktop-mockups/01-shell/README.md`'s

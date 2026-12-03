@@ -26,12 +26,12 @@ use lib_shell::{
     CommandGroup, Destination, Listing, PaletteEffect, PaletteEntry, ShellCommand, Unavailable,
     list_entries,
 };
-use lib_viper::keymap::{ArgumentValue, KeyBound, Palette};
+use lib_viper::keymap::{ArgumentValue, Palette};
 use std::collections::HashSet;
 
 use crate::navigation::active_view::ActiveView;
-use crate::shell::view::page_handle::PageBinding;
 use crate::{navigation::nav::Noun, settings::SettingsPage};
+use lib_viper::keymap::PageBinding;
 
 /// What running a command does -- the palette's, and `Root::run_command`'s, one source of
 /// truth. Every variant is a real effect; a Command not yet built is listed [`Unavailable`].
@@ -128,7 +128,7 @@ pub mod reference {
     use lib_viper::keymap::Palette;
 
     use super::{entries, module_pages};
-    use crate::shell::view::page_handle::PageBinding;
+    use lib_viper::keymap::PageBinding;
 
     /// One listed Command as the reference's table gives it.
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -383,14 +383,8 @@ fn module_listings(
             if !listed.insert(name) {
                 continue;
             }
-            let bound = KeyBound {
-                command: binding.command,
-                chord: &binding.chord,
-                palette: binding.palette,
-                not_yet_built: binding.not_yet_built,
-            };
             listings.push(Listing::of(
-                bound,
+                binding.as_bound(),
                 CommandGroup::of_view(page, settings_group),
                 CommandEffect::Module {
                     page,

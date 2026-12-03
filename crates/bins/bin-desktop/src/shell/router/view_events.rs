@@ -108,7 +108,7 @@ mod tests {
     use super::*;
     use crate::navigation::command::module_pages;
     use crate::navigation::nav::{NavState, Noun};
-    use crate::shell::view::page_handle::PageBinding;
+    use lib_viper::keymap::PageBinding;
     use lib_viper::keymap::Palette;
 
     /// The palette-listed Command names of `keys`, sorted, so two lists compare by content.

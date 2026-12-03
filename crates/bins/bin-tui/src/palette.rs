@@ -19,7 +19,7 @@ use lib_shell::{
     PaletteEntry, PaletteEntryRow, PaletteRow, PaletteViewModel, ShellCommand, Unavailable,
     fit_name_column, list_entries,
 };
-use lib_viper::keymap::{KeyBound, Keymap, Palette};
+use lib_viper::keymap::{Keymap, PageBinding, Palette};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -179,94 +179,75 @@ fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
     page_listings.chain(colour_listings).collect()
 }
 
-/// A keymap binding's command name, chord, palette entry and not-yet-built mark, owned so keymaps
-/// of different events list alike.
-type Binding = (&'static str, String, Palette, bool);
-
-/// A keymap's bindings, owned, so keymaps of different events list alike.
-fn bindings_of<E: Clone>(keymap: &Keymap<E>) -> Vec<Binding> {
-    keymap
-        .bindings()
-        .map(|bound| {
-            (
-                bound.command,
-                bound.chord.to_string(),
-                bound.palette,
-                bound.not_yet_built,
-            )
-        })
-        .collect()
-}
-
 /// Every module page with its keys, as the Desktop lists them (`docs/commands.md`).
-fn module_pages(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<Binding>)> {
+fn module_pages(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBinding>)> {
     use lib_shell::ActiveView as View;
     vec![
         (
             View::Placeholder(Noun::BalanceChecks),
-            bindings_of(&lib_balance_checks::keymap::balance_checks_page_keymap(
+            PageBinding::all_of(&lib_balance_checks::keymap::balance_checks_page_keymap(
                 config,
             )),
         ),
         (
             View::Settings(Page::Accounts),
-            bindings_of(&lib_accounts::keymap::accounts_page_keymap(config)),
+            PageBinding::all_of(&lib_accounts::keymap::accounts_page_keymap(config)),
         ),
         (
             View::Bills,
-            bindings_of(&lib_bills::keymap::bills_page_keymap(config)),
+            PageBinding::all_of(&lib_bills::keymap::bills_page_keymap(config)),
         ),
         (
             View::Budgets,
-            bindings_of(&lib_budgets::keymap::budgets_page_keymap(config)),
+            PageBinding::all_of(&lib_budgets::keymap::budgets_page_keymap(config)),
         ),
         (
             View::Settings(Page::Categories),
-            bindings_of(&lib_categories::keymap::categories_page_keymap(config)),
+            PageBinding::all_of(&lib_categories::keymap::categories_page_keymap(config)),
         ),
         (
             View::Documents,
-            bindings_of(&lib_documents::keymap::documents_page_keymap(config)),
+            PageBinding::all_of(&lib_documents::keymap::documents_page_keymap(config)),
         ),
         (
             View::Settings(Page::Documents),
-            bindings_of(&lib_documents::keymap::document_types_page_keymap(config)),
+            PageBinding::all_of(&lib_documents::keymap::document_types_page_keymap(config)),
         ),
         (
             View::Settings(Page::Institutions),
-            bindings_of(&lib_institutions::keymap::institutions_page_keymap(config)),
+            PageBinding::all_of(&lib_institutions::keymap::institutions_page_keymap(config)),
         ),
         (
             View::Settings(Page::Inventory),
-            bindings_of(&lib_inventory::keymap::inventory_page_keymap(config)),
+            PageBinding::all_of(&lib_inventory::keymap::inventory_page_keymap(config)),
         ),
         (
             View::Settings(Page::Payees),
-            bindings_of(&lib_payees::keymap::payees_page_keymap(config)),
+            PageBinding::all_of(&lib_payees::keymap::payees_page_keymap(config)),
         ),
         (
             View::Settings(Page::Tags),
-            bindings_of(&lib_tags::keymap::tags_page_keymap(config)),
+            PageBinding::all_of(&lib_tags::keymap::tags_page_keymap(config)),
         ),
         (
             View::Settings(Page::Logs),
-            bindings_of(&settings_keymap::logs_keymap(config)),
+            PageBinding::all_of(&settings_keymap::logs_keymap(config)),
         ),
         (
             View::Settings(Page::SyncServer),
-            bindings_of(&settings_keymap::sync_server_keymap(config)),
+            PageBinding::all_of(&settings_keymap::sync_server_keymap(config)),
         ),
         (
             View::Settings(Page::Backups),
-            bindings_of(&settings_keymap::backups_keymap(config)),
+            PageBinding::all_of(&settings_keymap::backups_keymap(config)),
         ),
         (
             View::Transactions,
-            bindings_of(&lib_transactions::keymap::transactions_page_keymap(config)),
+            PageBinding::all_of(&lib_transactions::keymap::transactions_page_keymap(config)),
         ),
         (
             View::Settings(Page::Units),
-            bindings_of(&lib_units::keymap::units_page_keymap(config)),
+            PageBinding::all_of(&lib_units::keymap::units_page_keymap(config)),
         ),
     ]
 }
@@ -278,20 +259,17 @@ fn module_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
     let mut listings = Vec::new();
     for (page, keys) in module_pages(config) {
         let mut listed: HashSet<&'static str> = HashSet::new();
-        for (command, chord, palette, marked) in keys {
-            let Palette::Listed { name, .. } = palette else {
+        for binding in keys {
+            let command = binding.command;
+            let Palette::Listed { name, .. } = binding.palette else {
                 continue;
             };
             if !listed.insert(name) {
                 continue;
             }
             let legacy = matches!(page, lib_shell::ActiveView::Settings(page) if legacy_run(page, command).is_some());
-            let bound = KeyBound {
-                command,
-                chord: &chord,
-                palette,
-                not_yet_built: marked && !legacy,
-            };
+            let mut bound = binding.as_bound();
+            bound.not_yet_built &= !legacy;
             listings.push(Listing::of(
                 bound,
                 CommandGroup::of_view(page, settings_group),

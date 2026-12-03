@@ -22,7 +22,7 @@ use crate::{
     shell::view::{
         module_page::{ModulePage, PageCue, PageLayout, SettingsPageView},
         page_clicks::PresenterPage,
-        page_handle::{PageBinding, PageHandle, PageKey, PageSignals, SettingsPageHandle},
+        page_handle::{PageHandle, PageKey, PageSignals, SettingsPageHandle},
         statusline::{PageStatus, StatusRight},
         window_size::WindowSize,
     },
@@ -38,6 +38,7 @@ use lib_settings::{
     SettingsFrameViewModel, SummarySources, TracingLog, summarise,
 };
 use lib_viper::display::PageDisplay;
+use lib_viper::keymap::PageBinding;
 use lib_viper::keymap::{ArgumentValue, KeyBindingConfig};
 use lib_viper::presenter::Presenter;
 use lib_viper::text_field::TextEdit;

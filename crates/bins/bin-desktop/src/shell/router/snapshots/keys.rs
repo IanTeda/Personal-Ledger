@@ -3,10 +3,11 @@
 
 use lib_bills::presenter::PlanFormPresenter;
 use lib_budgets::presenter::SwitcherPresenter;
+use lib_viper::keymap::PageBinding;
 
 use crate::shell::router::Root;
 use crate::shell::view::dialog_entity::ModuleDialog;
-use crate::shell::view::page_handle::{PageBinding, PageHandle};
+use crate::shell::view::page_handle::PageHandle;
 
 /// One hosted page's keys, as `PageHandle::keys` reports them.
 #[doc(hidden)]

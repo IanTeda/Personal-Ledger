@@ -308,6 +308,45 @@ pub struct KeyBound<'a> {
     pub not_yet_built: bool,
 }
 
+/// One key a page holds, owned, so keymaps of different events list alike: its command, its live
+/// chord (empty while unbound) and whether the palette lists it.
+#[derive(Debug, Clone)]
+pub struct PageBinding {
+    pub command: &'static str,
+    pub chord: String,
+    pub palette: Palette,
+    /// The binding's mark (`Binding::not_yet_built`): its module's Presenter has no run for it.
+    pub not_yet_built: bool,
+}
+
+impl PageBinding {
+    /// Every binding of `keymap`, in binding order.
+    pub fn all_of<E: Clone>(keymap: &Keymap<E>) -> Vec<Self> {
+        keymap.bindings().map(Self::from).collect()
+    }
+
+    /// This binding as a keymap reports it, borrowing the chord.
+    pub fn as_bound(&self) -> KeyBound<'_> {
+        KeyBound {
+            command: self.command,
+            chord: &self.chord,
+            palette: self.palette,
+            not_yet_built: self.not_yet_built,
+        }
+    }
+}
+
+impl From<KeyBound<'_>> for PageBinding {
+    fn from(bound: KeyBound<'_>) -> Self {
+        Self {
+            command: bound.command,
+            chord: bound.chord.to_string(),
+            palette: bound.palette,
+            not_yet_built: bound.not_yet_built,
+        }
+    }
+}
+
 /// A module's bindings with any overrides applied, looked up by chord.
 #[derive(Debug, Clone)]
 pub struct Keymap<E> {
@@ -686,6 +725,50 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn page_bindings_keep_command_chord_palette_and_mark_and_give_them_back() {
+        const MARKED: &[Binding<Event>] = &[
+            Binding::hidden(NEW, "n", Event::New).not_yet_built(),
+            Binding::listed(
+                DELETE,
+                "d",
+                Event::Delete,
+                "rows delete",
+                delete_description,
+            ),
+        ];
+        let config = KeyBindingConfig::overriding(DELETE, "x");
+        let keymap = Keymap::new(MARKED, &config);
+
+        let owned = PageBinding::all_of(&keymap);
+
+        assert_eq!(owned.len(), 2);
+        assert_eq!(owned[0].command, NEW);
+        assert_eq!(owned[0].chord, "n");
+        assert!(matches!(owned[0].palette, Palette::Hidden));
+        assert!(owned[0].not_yet_built);
+        assert_eq!(owned[1].command, DELETE);
+        assert_eq!(owned[1].chord, "x");
+        assert!(matches!(
+            owned[1].palette,
+            Palette::Listed {
+                name: "rows delete",
+                ..
+            }
+        ));
+        assert!(!owned[1].not_yet_built);
+        for (owned, held) in owned.iter().zip(keymap.bindings()) {
+            let back = owned.as_bound();
+            assert_eq!(back.command, held.command);
+            assert_eq!(back.chord, held.chord);
+            assert_eq!(back.not_yet_built, held.not_yet_built);
+            assert_eq!(
+                matches!(back.palette, Palette::Listed { .. }),
+                matches!(held.palette, Palette::Listed { .. })
+            );
+        }
     }
 
     #[test]
