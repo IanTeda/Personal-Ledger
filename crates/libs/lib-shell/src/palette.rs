@@ -397,6 +397,41 @@ pub struct PaletteEntryRow {
     pub unavailable: Option<Unavailable>,
 }
 
+impl PaletteEntryRow {
+    /// The row as the Command is typed: `:` then [`Self::signature`].
+    pub fn typed(&self) -> String {
+        format!(":{}", self.signature)
+    }
+
+    /// [`Self::matched`] as a byte range of [`Self::typed`]; `None` at rest and while the row is
+    /// Unavailable, which picks nothing out.
+    pub fn typed_matched(&self) -> Option<Range<usize>> {
+        if self.unavailable.is_some() {
+            return None;
+        }
+        self.matched
+            .clone()
+            .map(|range| range.start + 1..range.end + 1)
+    }
+
+    /// The byte end of `:name` in [`Self::typed`], where the muted placeholders begin.
+    pub fn typed_name_end(&self) -> usize {
+        1 + self.name.len()
+    }
+}
+
+/// A key the status line hints, which each Client draws with its Message and its key from
+/// [`PaletteKeys`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaletteHint {
+    /// Select previous and next.
+    Select,
+    Complete,
+    Run,
+    History,
+    Close,
+}
+
 /// The footer's keys, each as bound now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaletteKeys {
@@ -476,6 +511,19 @@ impl PaletteViewModel {
             return None;
         }
         self.selected_entry().map(|entry| entry.signature.clone())
+    }
+
+    /// The keys the status line hints beside [`Self::status`]: every key with no status, else
+    /// only those still meaningful beside it. An Unavailable row neither completes nor runs.
+    pub fn hints(&self, selected_cut: bool) -> &'static [PaletteHint] {
+        use PaletteHint::{Close, Complete, History, Run, Select};
+        if self.selected_unavailable().is_some() {
+            &[Select, History, Close]
+        } else if self.status(selected_cut).is_some() {
+            &[Complete, Run, Close]
+        } else {
+            &[Select, Complete, Run, History, Close]
+        }
     }
 }
 
@@ -2845,6 +2893,90 @@ mod tests {
             Unavailable::NotYetBuilt.reason(),
             "not yet built".to_string()
         );
+    }
+
+    #[test]
+    fn the_footer_hints_every_key_at_rest_then_only_those_still_meaningful_beside_a_status() {
+        use PaletteHint::{Close, Complete, History, Run, Select};
+
+        let resting = model(&with_arguments("budgets bud"));
+        assert_eq!(
+            resting.hints(false),
+            &[Select, Complete, Run, History, Close],
+            "no status: every key"
+        );
+        assert_eq!(
+            resting.hints(true),
+            &[Complete, Run, Close],
+            "a cut signature on the status line"
+        );
+
+        let mut shell = palette_of(with_close_unavailable(), "");
+        press(&mut shell, "down");
+        assert_eq!(selected(&shell), Some("close"));
+        assert_eq!(
+            model(&shell).hints(false),
+            &[Select, History, Close],
+            "an Unavailable row neither completes nor runs"
+        );
+    }
+
+    fn typed_row(
+        name: &'static str,
+        signature: &str,
+        matched: Option<Range<usize>>,
+        unavailable: Option<Unavailable>,
+    ) -> PaletteEntryRow {
+        PaletteEntryRow {
+            name,
+            signature: signature.to_string(),
+            matched,
+            key: "\u{2014}".to_string(),
+            description: String::new(),
+            selected: false,
+            unavailable,
+        }
+    }
+
+    #[test]
+    fn a_row_is_typed_after_its_colon_with_the_match_shifted_past_it() {
+        let row = typed_row(
+            "budgets budget-category",
+            "budgets budget-category <category> [amount]",
+            Some(8..14),
+            None,
+        );
+        assert_eq!(row.typed(), ":budgets budget-category <category> [amount]");
+        assert_eq!(row.typed_matched(), Some(9..15));
+        assert_eq!(&row.typed()[9..15], "budget");
+        assert_eq!(row.typed_name_end(), 24);
+        assert_eq!(&row.typed()[24..], " <category> [amount]");
+    }
+
+    #[test]
+    fn an_unavailable_row_picks_nothing_out_and_a_row_at_rest_has_no_match() {
+        let unavailable = typed_row(
+            "close",
+            "close",
+            Some(0..2),
+            Some(Unavailable::NoOpenLedger),
+        );
+        assert_eq!(unavailable.typed_matched(), None);
+        assert_eq!(unavailable.typed(), ":close");
+        assert_eq!(unavailable.typed_name_end(), 6);
+
+        assert_eq!(
+            typed_row("close", "close", None, None).typed_matched(),
+            None
+        );
+    }
+
+    #[test]
+    fn the_typed_name_ends_in_bytes_after_a_name_wider_than_its_characters() {
+        let row = typed_row("caf\u{e9}", "caf\u{e9} [amount]", Some(2..5), None);
+        assert_eq!(row.typed_name_end(), 6, "`:` and five bytes of name");
+        assert_eq!(&row.typed()[..row.typed_name_end()], ":caf\u{e9}");
+        assert_eq!(row.typed_matched(), Some(3..6));
     }
 
     /// Ten Commands under two groups, a header each: twelve rows.

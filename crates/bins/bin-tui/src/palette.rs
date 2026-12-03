@@ -14,8 +14,8 @@ use lib_settings::{SettingsFrameEvent, keymap as settings_keymap};
 use lib_shell::palette::{PaletteCommand, PalettePresenter, page_listings};
 use lib_shell::{
     ClientCommand, CommandGroup, DialogCommand, Listing, NotYetBuiltViewModel, Noun, PaletteEffect,
-    PaletteEntry, PaletteEntryRow, PaletteRow, PaletteViewModel, ShellCommand, Unavailable,
-    fit_name_column, list_entries,
+    PaletteEntry, PaletteEntryRow, PaletteHint, PaletteRow, PaletteViewModel, ShellCommand,
+    Unavailable, fit_name_column, list_entries,
 };
 use lib_viper::keymap::{Keymap, PageBinding};
 use ratatui::{
@@ -434,25 +434,31 @@ fn entry_line(
     };
     let placeholder_style = base.patch(c.muted());
 
-    let full = format!(":{}", entry.signature);
+    let full = entry.typed();
     let cut = full.chars().count() > name_column;
     let shown = clip(&full, name_column);
-    // The name is the signature up to its first placeholder; the rest is drawn muted.
-    let name_cells = 1 + entry.name.chars().count();
+    // The name is the signature up to its first placeholder; the rest is drawn muted. A cut that
+    // ends inside the name leaves it all name.
+    let name_end = entry.typed_name_end();
+    let name_part = shown.get(..name_end).unwrap_or(&shown).to_string();
+    let rest = shown.get(name_end..).unwrap_or_default().to_string();
     let mut spans = Vec::new();
-    let name_part: String = shown.chars().take(name_cells).collect();
-    let rest: String = shown.chars().skip(name_cells).collect();
-    match entry.matched.clone().filter(|_| !unavailable) {
-        Some(range) if range.end < name_part.len() => {
-            let (start, end) = (range.start + 1, range.end + 1);
-            spans.push(Span::styled(name_part[..start].to_string(), text_style));
+    match entry
+        .typed_matched()
+        .filter(|range| name_part.get(range.clone()).is_some())
+    {
+        Some(range) => {
             spans.push(Span::styled(
-                name_part[start..end].to_string(),
+                name_part[..range.start].to_string(),
+                text_style,
+            ));
+            spans.push(Span::styled(
+                name_part[range.clone()].to_string(),
                 base.patch(c.accent()).add_modifier(Modifier::BOLD),
             ));
-            spans.push(Span::styled(name_part[end..].to_string(), text_style));
+            spans.push(Span::styled(name_part[range.end..].to_string(), text_style));
         }
-        _ => spans.push(Span::styled(name_part, text_style)),
+        None => spans.push(Span::styled(name_part, text_style)),
     }
     spans.push(Span::styled(rest, placeholder_style));
     let drawn = shown_width(&spans);
@@ -527,30 +533,26 @@ fn render_scrollbar(frame: &mut Frame<'_>, body: Rect, model: &PaletteViewModel,
 /// beside it, else every key.
 fn status_line(model: &PaletteViewModel, selected_cut: bool, c: &Colours) -> Line<'static> {
     let keys = &model.keys;
-    let select = (
-        format!("{}/{}", keys.step_previous, keys.step_next),
-        crate::msg::tui_palette_hint_select(),
-    );
-    let complete = (
-        keys.complete.clone(),
-        crate::msg::tui_palette_hint_complete(),
-    );
-    let run = (keys.run.clone(), crate::msg::tui_palette_hint_run());
-    let history = (keys.history.clone(), crate::msg::tui_palette_hint_history());
-    let close = (keys.close.clone(), crate::msg::tui_palette_hint_close());
     let status = model.status(selected_cut);
-    let hints = match &status {
-        // An Unavailable row neither completes nor runs.
-        Some(_) if model.selected_unavailable().is_some() => vec![select, history, close],
-        Some(_) => vec![complete, run, close],
-        None => vec![select, complete, run, history, close],
-    };
+    let hints = model.hints(selected_cut).iter().map(|hint| match hint {
+        PaletteHint::Select => (
+            format!("{}/{}", keys.step_previous, keys.step_next),
+            crate::msg::tui_palette_hint_select(),
+        ),
+        PaletteHint::Complete => (
+            keys.complete.clone(),
+            crate::msg::tui_palette_hint_complete(),
+        ),
+        PaletteHint::Run => (keys.run.clone(), crate::msg::tui_palette_hint_run()),
+        PaletteHint::History => (keys.history.clone(), crate::msg::tui_palette_hint_history()),
+        PaletteHint::Close => (keys.close.clone(), crate::msg::tui_palette_hint_close()),
+    });
     let mut spans = Vec::new();
     if let Some(status) = status {
         spans.push(Span::raw(status));
         spans.push(Span::raw("  "));
     }
-    for (index, (key, label)) in hints.into_iter().enumerate() {
+    for (index, (key, label)) in hints.enumerate() {
         if index > 0 {
             spans.push(Span::raw("  "));
         }

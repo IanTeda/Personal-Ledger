@@ -6,7 +6,7 @@
 
 use gpui::{App, BoxShadow, Pixels, Rgba, Window, div, point, prelude::*, px};
 use lib_shell::{
-    PaletteEntryRow, PaletteKeys, PaletteRow, PaletteViewModel, Thumb, fit_name_column,
+    PaletteEntryRow, PaletteHint, PaletteRow, PaletteViewModel, Thumb, fit_name_column,
 };
 use lib_viper::view::TextFieldView;
 
@@ -88,7 +88,7 @@ pub fn render(
             PaletteRow::Header(domain) => domain_header(domain, cx).into_any_element(),
             PaletteRow::Entry(entry) => {
                 let drawn = drawn.clone().unwrap_or_else(|| DrawnSignature {
-                    text: format!(":{}", entry.signature),
+                    text: entry.typed(),
                     cut: false,
                 });
                 result_row(entry, &drawn, layout.name_column, cx).into_any_element()
@@ -183,7 +183,7 @@ pub fn layout(model: &PaletteViewModel, viewport_width: Pixels, window: &Window)
         .iter()
         .map(|row| match row {
             PaletteRow::Entry(entry) => {
-                let text = format!(":{}", entry.signature);
+                let text = entry.typed();
                 let width = measure(&text);
                 Some((text, width))
             }
@@ -243,20 +243,19 @@ pub fn footer(model: &PaletteViewModel, layout: &PaletteLayout) -> PaletteFooter
         .is_some_and(|drawn| drawn.cut);
     let status = model.status(selected_cut);
     let keys = &model.keys;
-    let hints: Vec<String> = match status {
-        // An Unavailable row neither completes nor runs.
-        Some(_) if model.selected_unavailable().is_some() => vec![
-            crate::msg::desktop_palette_hint_select(&keys.step_previous, &keys.step_next),
-            crate::msg::desktop_palette_hint_history(&keys.history),
-            crate::msg::desktop_palette_hint_close(&keys.close),
-        ],
-        Some(_) => vec![
-            crate::msg::desktop_palette_hint_complete(&keys.complete),
-            crate::msg::desktop_palette_hint_run(&keys.run),
-            crate::msg::desktop_palette_hint_close(&keys.close),
-        ],
-        None => hint_keys(keys),
-    };
+    let hints: Vec<String> = model
+        .hints(selected_cut)
+        .iter()
+        .map(|hint| match hint {
+            PaletteHint::Select => {
+                crate::msg::desktop_palette_hint_select(&keys.step_previous, &keys.step_next)
+            }
+            PaletteHint::Complete => crate::msg::desktop_palette_hint_complete(&keys.complete),
+            PaletteHint::Run => crate::msg::desktop_palette_hint_run(&keys.run),
+            PaletteHint::History => crate::msg::desktop_palette_hint_history(&keys.history),
+            PaletteHint::Close => crate::msg::desktop_palette_hint_close(&keys.close),
+        })
+        .collect();
     PaletteFooter {
         status,
         hints: hints.join(" \u{b7} "),
@@ -361,7 +360,7 @@ fn result_row(
     // rather than its name.
     let placeholder_color = description_color;
 
-    let name_end = 1 + entry.name.len();
+    let name_end = entry.typed_name_end();
     div()
         .when_some(bg, |this, bg| this.bg(bg))
         .h(ROW_HEIGHT)
@@ -429,17 +428,6 @@ fn footer_row(footer: PaletteFooter, cx: &App) -> impl IntoElement {
         .child(div().flex_none().child(footer.hints))
 }
 
-/// Every key the palette answers to, as bound now, in the handoff's own order and wording.
-fn hint_keys(keys: &PaletteKeys) -> Vec<String> {
-    vec![
-        crate::msg::desktop_palette_hint_select(&keys.step_previous, &keys.step_next),
-        crate::msg::desktop_palette_hint_complete(&keys.complete),
-        crate::msg::desktop_palette_hint_run(&keys.run),
-        crate::msg::desktop_palette_hint_history(&keys.history),
-        crate::msg::desktop_palette_hint_close(&keys.close),
-    ]
-}
-
 /// The `:` and name, as far as `drawn` shows them, with the part the query matched in
 /// `matched_color` at extra-bold weight and the rest in `default_color`; at rest, and on an
 /// Unavailable row, nothing is picked out.
@@ -449,12 +437,9 @@ fn highlighted_name(
     matched_color: Rgba,
     default_color: Rgba,
 ) -> gpui::AnyElement {
-    let name = drawn.get(..1 + entry.name.len()).unwrap_or(drawn);
+    let name = drawn.get(..entry.typed_name_end()).unwrap_or(drawn);
     let Some(range) = entry
-        .matched
-        .clone()
-        .filter(|_| entry.unavailable.is_none())
-        .map(|range| range.start + 1..range.end + 1)
+        .typed_matched()
         .filter(|range| name.get(range.clone()).is_some())
     else {
         return div()
