@@ -178,7 +178,7 @@ pub struct ShellPresenter<P, E = (), H = ()> {
     dialog_keymap: Keymap<DialogCommand>,
     /// The palette's own key beside the Dialog keymap's, under `[keybindings]`.
     palette_keymap: Keymap<PaletteCommand>,
-    /// The command palette, whose history outlives each time it opens.
+    /// The command palette, whose history outlives every opening of it.
     palette: PalettePresenter<PaletteEffect<P, E>>,
     /// The Client's name for a Noun, a Message the Shell doesn't own, which the Help Dialog lists
     /// the jumps under.

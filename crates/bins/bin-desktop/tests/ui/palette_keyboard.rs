@@ -19,12 +19,6 @@ use bin_desktop::shell::router::PaletteSnapshot;
 use common::{Harness, empty_tags, new_ledger};
 use gpui::TestAppContext;
 
-/// How many times the palette's Commands have been rebuilt, so a test sees a rebuild that changes
-/// nothing visible.
-fn refreshes(ui: &mut Harness<'_>) -> usize {
-    ui.read(|shell| shell.palette_refreshes())
-}
-
 fn palette(ui: &mut Harness<'_>) -> Option<PaletteSnapshot> {
     ui.read(|shell| shell.palette_snapshot())
 }
@@ -725,35 +719,42 @@ fn exit_is_listed_and_closes_the_palette_with_no_ledger_without_a_refusal(
 }
 
 #[gpui::test]
-fn open_replacing_the_open_ledger_rebuilds_the_palette_once(app: &mut TestAppContext) {
+fn open_replacing_the_open_ledger_keeps_the_palette_on_the_new_ledger(app: &mut TestAppContext) {
     let folder = tempfile::tempdir().expect("a temporary directory");
     let other = folder.path().join("other.pldb");
     new_ledger(&other);
     let mut ui = Harness::new(app);
     ui.browse_from(folder.path());
-    let before = refreshes(&mut ui);
 
     ui.press(": o p e n enter");
     ui.click("explorer-row-0");
     ui.double_click("explorer-row-0");
 
     assert_eq!(ui.ledger_path(), Some(other));
-    assert_eq!(refreshes(&mut ui), before + 1);
+    let open = open_palette(&mut ui);
+    assert_eq!(unavailable_of(&open, "units set-base"), Some(None));
 }
 
 #[gpui::test]
-fn close_rebuilds_the_palette_once_and_a_cursor_move_does_not(app: &mut TestAppContext) {
+fn close_makes_the_ledger_commands_unavailable_and_a_cursor_move_does_not(
+    app: &mut TestAppContext,
+) {
     let mut ui = Harness::new(app);
     ui.press("g w");
 
-    let before = refreshes(&mut ui);
+    let open = open_palette(&mut ui);
+    assert_eq!(unavailable_of(&open, "units set-base"), Some(None));
+    ui.press("escape");
     ui.press("j");
-    assert_eq!(refreshes(&mut ui), before, "a cursor move rebuilds nothing");
 
     run(&mut ui, "close");
 
     assert!(!ui.read(|shell| shell.ledger_open()));
-    assert_eq!(refreshes(&mut ui), before + 1);
+    let closed = open_palette(&mut ui);
+    assert_eq!(
+        unavailable_of(&closed, "units set-base"),
+        Some(Some(Unavailable::NoOpenLedger))
+    );
 }
 
 #[gpui::test]

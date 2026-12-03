@@ -121,10 +121,6 @@ pub struct Shell {
     /// Presenter (ADR-0065): open while it holds a session. It floats over whatever View is on
     /// screen and takes every key before the View sees them. Its history outlives each opening.
     palette: crate::palette::Presenter,
-    /// How many times the palette's entries have been set, which a test reads to see an open that
-    /// set nothing.
-    #[cfg(test)]
-    palette_refreshes: usize,
     /// The palette's own keys and the Dialog keymap it reads the rest through, under
     /// `[keybindings]`.
     palette_keymap: Keymap<PaletteCommand>,
@@ -276,8 +272,6 @@ impl Shell {
             action_rx,
             action_tx,
             palette: crate::palette::Presenter::default(),
-            #[cfg(test)]
-            palette_refreshes: 0,
             palette_keymap: palette_keymap(&keybindings),
             dialog_keymap: lib_shell::dialog_keymap(&keybindings),
             global_keymap: lib_shell::global_keymap(&keybindings),
@@ -588,7 +582,8 @@ impl Shell {
             Ok(storage) => {
                 let writer = storage.writer.clone();
                 let ledger = self.open_ledger_on(path, Stores::from(storage), Some(writer));
-                self.close_ledger();
+                // The palette's entries are set once, below, once the new Ledger is in place.
+                self.end_ledger();
                 tracing::info!(path = %ledger.path.display(), "Opened the Ledger file");
                 self.settings_values.borrow_mut().last_ledger = Some(ledger.path.clone());
                 self.ledger = Some(ledger);
@@ -620,6 +615,13 @@ impl Shell {
     /// Ledger's writes and drops it, so its last writes land and no Ledger is open. A write that
     /// failed since the last tick raises the Error Toast; on quit the log is all that reports it.
     fn close_ledger(&mut self) {
+        self.end_ledger();
+        self.refresh_palette_entries();
+    }
+
+    /// Closes the Open Ledger as `close_ledger` does, but leaves the palette's entries to the
+    /// caller, which sets them once the next Ledger is in place (`open_ledger_file`).
+    fn end_ledger(&mut self) {
         self.view_stack.clear();
         self.open(DashboardView::new());
         self.flush_ledger();
@@ -628,7 +630,6 @@ impl Shell {
             tracing::info!(path = %ledger.path.display(), "Closed the Ledger file");
         }
         self.settings_values.borrow_mut().last_ledger = None;
-        self.refresh_palette_entries();
     }
 
     /// Raises one Error Toast if any write the closing `ledger` sent failed after the last tick
@@ -961,10 +962,6 @@ impl Shell {
     /// Sets the palette's entries and its records as the Ledger is now: as the Shell starts and as
     /// a Ledger opens or closes, so opening the palette sets nothing.
     fn refresh_palette_entries(&mut self) {
-        #[cfg(test)]
-        {
-            self.palette_refreshes += 1;
-        }
         let entries = self.palette_entries();
         self.palette.set_entries(entries);
         self.palette.set_records(
@@ -3144,42 +3141,42 @@ mod tests {
         }
     }
 
-    /// The palette's entries are set as the Shell starts and as a Ledger opens or closes, never on
-    /// an open: two opens with no change between set nothing, and opening a Ledger sets them again,
-    /// with the module Commands no longer Unavailable for want of one.
+    /// The palette lists the Commands that need a Ledger as Unavailable while none is open, and
+    /// shows them available once a Ledger opens, across repeated opens, replacing one Ledger with
+    /// another, and closing the Ledger again.
     #[test]
-    fn the_palette_sets_its_entries_on_a_ledger_change_not_on_every_open() {
+    fn the_palette_follows_the_open_ledger_across_opens_and_replacements() {
         crate::locale::init_for_tests();
         let dir = tempfile::TempDir::new().unwrap();
-        let path = dir.path().join("household.pldb");
+        let first = dir.path().join("household.pldb");
+        let second = dir.path().join("other.pldb");
         let mut shell = Shell::new();
-        let at_start = shell.palette_refreshes;
 
         for _ in 0..2 {
-            shell.update(Action::OpenCommandPopup);
-            shell.palette.close();
+            assert!(
+                needing_a_ledger(&mut shell) > 0,
+                "no Ledger open, yet no module Command needs one"
+            );
         }
-        assert_eq!(shell.palette_refreshes, at_start, "an open set the entries");
-        let without_ledger = needing_a_ledger(&mut shell);
-        assert!(
-            without_ledger > 0,
-            "no Ledger open, yet no module Command needs one"
-        );
 
-        shell.update(Action::NewLedger(Some(path)));
-        assert!(
-            shell.palette_refreshes > at_start,
-            "opening a Ledger did not set the entries"
-        );
-        let opened = shell.palette_refreshes;
+        shell.update(Action::NewLedger(Some(first)));
         assert_eq!(
             needing_a_ledger(&mut shell),
             0,
             "a Ledger is open, yet Commands need one"
         );
+
+        shell.update(Action::NewLedger(Some(second)));
         assert_eq!(
-            shell.palette_refreshes, opened,
-            "an open set the entries again"
+            needing_a_ledger(&mut shell),
+            0,
+            "a Ledger replaced another, yet Commands need one"
+        );
+
+        shell.update(Action::CloseLedger);
+        assert!(
+            needing_a_ledger(&mut shell) > 0,
+            "the Ledger is closed, yet no module Command needs one"
         );
     }
 

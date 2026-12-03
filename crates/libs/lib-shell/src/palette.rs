@@ -348,7 +348,7 @@ where
 pub struct PaletteEntry<E> {
     /// The Command as typed: a stable English id, never translated.
     pub name: &'static str,
-    /// The description Message, resolved in the Locale then in effect when `set_entries` takes the entries (each time the palette opens).
+    /// The description Message, resolved in the Locale then in effect when `set_entries` takes the entries (at start, as a Ledger opens or closes, and on a rebind).
     pub description: fn() -> String,
     /// The resting list's group the Command sits under, its header resolved in the Locale then in
     /// effect when `set_entries` takes the entries. The Client hands the entries over grouped, in the

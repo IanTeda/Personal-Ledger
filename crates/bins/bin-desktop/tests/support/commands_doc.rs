@@ -18,7 +18,12 @@ pub struct Reference {
 }
 
 /// Reads `docs/commands.md`.
-#[cfg(test)]
+#[expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test support: a missing or malformed reference should fail the test loudly"
+)]
 pub fn reference() -> Reference {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/commands.md");
     let text = std::fs::read_to_string(path).expect("docs/commands.md is readable");
