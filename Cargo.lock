@@ -735,6 +735,7 @@ dependencies = [
  "lib_categories",
  "lib_category_deletion",
  "lib_colour_theme",
+ "lib_commands",
  "lib_config",
  "lib_core",
  "lib_dashboard",
@@ -809,18 +810,13 @@ dependencies = [
  "crossterm",
  "dirs 6.0.0",
  "futures-util",
- "lib_accounts",
- "lib_balance_checks",
  "lib_bills",
  "lib_budgets",
- "lib_categories",
  "lib_colour_theme",
+ "lib_commands",
  "lib_config",
  "lib_core",
  "lib_database",
- "lib_documents",
- "lib_institutions",
- "lib_inventory",
  "lib_ledger_creation",
  "lib_list_cursor",
  "lib_locale",
@@ -829,10 +825,8 @@ dependencies = [
  "lib_price_feed",
  "lib_settings",
  "lib_shell",
- "lib_tags",
  "lib_toast",
  "lib_tracing",
- "lib_transactions",
  "lib_units",
  "lib_viper",
  "ratatui",
@@ -4851,6 +4845,30 @@ name = "lib_colour_theme"
 version = "0.1.0"
 dependencies = [
  "lib_core",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "lib_commands"
+version = "0.1.0"
+dependencies = [
+ "lib_accounts",
+ "lib_balance_checks",
+ "lib_bills",
+ "lib_budgets",
+ "lib_categories",
+ "lib_core",
+ "lib_documents",
+ "lib_institutions",
+ "lib_inventory",
+ "lib_payees",
+ "lib_settings",
+ "lib_shell",
+ "lib_tags",
+ "lib_transaction_import",
+ "lib_transactions",
+ "lib_units",
+ "lib_viper",
  "thiserror 2.0.20",
 ]
 

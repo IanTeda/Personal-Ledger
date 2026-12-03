@@ -10,7 +10,3 @@ pub(crate) mod command;
 pub(crate) mod explorer;
 pub mod movement;
 pub mod nav;
-
-/// `tests/commands_reference.rs`' way to read the palette's entries and keymaps.
-#[cfg(feature = "test-support")]
-pub use command::reference;

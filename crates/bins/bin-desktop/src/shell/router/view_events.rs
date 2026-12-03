@@ -106,8 +106,8 @@ mod tests {
     use lib_toast::ToastKind;
 
     use super::*;
-    use crate::navigation::command::module_pages;
     use crate::navigation::nav::{NavState, Noun};
+    use lib_commands::module_pages;
     use lib_viper::keymap::PageBinding;
     use lib_viper::keymap::Palette;
 
@@ -139,14 +139,14 @@ mod tests {
             let Some((_, fixture_keys)) = fixture.iter().find(|(fixture, _)| *fixture == view)
             else {
                 panic!(
-                    "{view:?} lists palette Commands {names:?}, but command::module_pages \
+                    "{view:?} lists palette Commands {names:?}, but lib_commands::module_pages \
                      does not list it, so the palette would not either"
                 );
             };
             assert_eq!(
                 listed_names(fixture_keys),
                 names,
-                "command::module_pages lists different palette Commands for {view:?}"
+                "lib_commands::module_pages lists different palette Commands for {view:?}"
             );
         }
     }

@@ -1,0 +1,51 @@
+[package]
+name = "lib_commands"
+version = "0.1.0"
+edition = "2024"
+# Never published to crates.io; also lets cargo-deny skip licence checks on workspace crates.
+publish = false
+license.workspace = true
+
+[lib]
+# Usage is specified by unit tests, not doctests (see CLAUDE.md Conventions).
+doctest = false
+
+[features]
+# `reference`: the `docs/commands.md` parser and the listing as its rows, for the reference test
+# here and the Desktop's palette UI test.
+test-support = []
+
+[dependencies]
+## -- Internal Dependencies --
+lib_core = { path = "../lib-core" }
+lib_viper = { path = "../lib-viper" }
+lib_shell = { path = "../lib-shell" }
+lib_settings = { path = "../lib-settings" }
+lib_accounts = { path = "../lib-accounts" }
+lib_balance_checks = { path = "../lib-balance-checks" }
+lib_bills = { path = "../lib-bills" }
+lib_budgets = { path = "../lib-budgets" }
+lib_categories = { path = "../lib-categories" }
+lib_documents = { path = "../lib-documents" }
+lib_institutions = { path = "../lib-institutions" }
+lib_inventory = { path = "../lib-inventory" }
+lib_payees = { path = "../lib-payees" }
+lib_tags = { path = "../lib-tags" }
+lib_transactions = { path = "../lib-transactions" }
+lib_transaction_import = { path = "../lib-transaction-import" }
+lib_units = { path = "../lib-units" }
+
+## -- Workspace Dependencies --
+thiserror = { workspace = true }
+
+# The one reference test reads `reference`, so it builds only with `--features test-support`.
+[[test]]
+name = "commands_reference"
+required-features = ["test-support"]
+
+[dev-dependencies]
+# `KeyBindingConfig::overriding`, for the listing tests' rebinds.
+lib_core = { path = "../lib-core", features = ["test-support"] }
+
+[lints]
+workspace = true

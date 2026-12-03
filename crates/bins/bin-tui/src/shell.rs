@@ -3122,7 +3122,7 @@ mod tests {
 
     /// How many Commands `docs/commands.md` lists: its table rows with a Command, not a key alone.
     fn reference_command_total() -> usize {
-        crate::palette::reference_tests::reference().len()
+        lib_commands::reference::reference().commands.len()
     }
 
     #[test]

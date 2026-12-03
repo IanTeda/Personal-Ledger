@@ -37,6 +37,7 @@ lib_bill_payments = { path = "../../libs/lib-bill-payments" }
 lib_account_deletion = { path = "../../libs/lib-account-deletion" }
 lib_budgets = { path = "../../libs/lib-budgets" }
 lib_categories = { path = "../../libs/lib-categories" }
+lib_commands = { path = "../../libs/lib-commands" }
 lib_category_deletion = { path = "../../libs/lib-category-deletion" }
 lib_dashboard = { path = "../../libs/lib-dashboard" }
 lib_settings = { path = "../../libs/lib-settings" }
@@ -85,6 +86,8 @@ lib_locale_build = { path = "../../libs/lib-locale-build" }
 # The contract suite `settings::device` runs its `DeviceFile` against.
 lib_settings = { path = "../../libs/lib-settings", features = ["contract-tests"] }
 bin_desktop = { path = ".", features = ["test-support"] }
+# `reference`, the `docs/commands.md` rows the palette UI test counts.
+lib_commands = { path = "../../libs/lib-commands", features = ["test-support"] }
 # `KeyBindingConfig::overriding`, for the UI tests' rebinds.
 lib_core = { path = "../../libs/lib-core", features = ["test-support"] }
 tempfile = { workspace = true }

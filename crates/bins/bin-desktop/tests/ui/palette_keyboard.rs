@@ -45,7 +45,7 @@ fn colon_opens_an_empty_palette_and_escape_closes_it(app: &mut TestAppContext) {
 
 /// How many Commands `docs/commands.md` lists: its table rows with a Command, not a key alone.
 fn reference_command_total() -> usize {
-    crate::commands_doc::reference().commands.len()
+    lib_commands::reference::reference().commands.len()
 }
 
 /// The Commands the palette lists at rest, every row whether in view or not.

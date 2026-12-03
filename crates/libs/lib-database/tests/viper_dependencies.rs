@@ -2,7 +2,8 @@
 //! another feature crate, a UI toolkit, `lib_config`, `lib_tracing` or `lib_database`, and a
 //! cross-domain module depends on the feature crates it writes and nothing else does on it, and
 //! no crate but the bins and `lib_database` depends on `lib_shell`, which hosts the modules, and
-//! no feature or shared crate depends on an adapter crate
+//! no feature or shared crate depends on an adapter crate, and only the two Clients depend on
+//! `lib_commands`, which composes the modules' keymaps
 //! (docs/development/viper-architecture.md, Rules > Dependencies; ADR-0062).
 //!
 //! `deny.toml` already bans the toolkits and `lib_database` outside the bins, and each
@@ -28,7 +29,7 @@ const SHELL: &str = "lib_shell";
 /// The only crates that may depend on the Shell: the two Clients and `lib_database`, whose
 /// `StoredShellReads` answers its rail-count port over the stores (#1026), as `deny.toml`'s
 /// `lib_shell` wrappers list.
-const SHELL_DEPENDANTS: &[&str] = &["bin_desktop", "bin_tui", "lib_database"];
+const SHELL_DEPENDANTS: &[&str] = &["bin_desktop", "bin_tui", "lib_commands", "lib_database"];
 
 /// The Settings module, which only the two Clients and `lib_database`, whose `StoredSettingsReads`
 /// and `LedgerPreferencesAdapter` answer its Ledger ports, may depend on (as in `deny.toml`). The
@@ -36,7 +37,16 @@ const SHELL_DEPENDANTS: &[&str] = &["bin_desktop", "bin_tui", "lib_database"];
 const SETTINGS: &str = "lib_settings";
 
 /// The only crates that may depend on [`SETTINGS`], as `deny.toml`'s `lib_settings` wrappers list.
-const SETTINGS_DEPENDANTS: &[&str] = &["bin_desktop", "bin_tui", "lib_database"];
+const SETTINGS_DEPENDANTS: &[&str] = &["bin_desktop", "bin_tui", "lib_commands", "lib_database"];
+
+/// The composition crates, which read several modules together for the Clients and so may depend
+/// on the feature crates, the Shell and Settings, but on no adapter crate, toolkit, `lib_config`
+/// or `lib_tracing`: `lib_commands` lists the one Command set both palettes read (#1656).
+const COMPOSITION_CRATES: &[&str] = &["lib_commands"];
+
+/// The only crates that may depend on a [`COMPOSITION_CRATES`] crate, as `deny.toml`'s
+/// `lib_commands` wrappers list: no module reaches another through one.
+const COMPOSITION_DEPENDANTS: &[&str] = &["bin_desktop", "bin_tui"];
 
 /// The adapter crates, which do a feature crate's I/O behind its ports (ADR-0062): no feature
 /// crate, shared crate or cross-domain module may depend on one.
@@ -62,12 +72,19 @@ const FORBIDDEN: &[&str] = &[
 ];
 
 /// Whether `dependency` is one `name` may not have: a feature crate (unless `name` is a
-/// cross-domain module that writes it), a toolkit, `lib_config`, `lib_tracing`, an adapter crate,
-/// a cross-domain module, or the Shell (for any crate but [`SHELL_DEPENDANTS`]). The price feed
-/// may depend on no feature crate but `lib_units`.
+/// cross-domain module that writes it, or a composition crate), a toolkit, `lib_config`,
+/// `lib_tracing`, an adapter crate, a cross-domain module, the Shell (for any crate but
+/// [`SHELL_DEPENDANTS`]), or a composition crate (for any crate but [`COMPOSITION_DEPENDANTS`]).
+/// The price feed may depend on no feature crate but `lib_units`.
 fn forbidden(name: &str, dependency: &str) -> bool {
     if dependency == name {
         return false;
+    }
+    if COMPOSITION_CRATES.contains(&dependency) {
+        return !COMPOSITION_DEPENDANTS.contains(&name);
+    }
+    if COMPOSITION_CRATES.contains(&name) && FORBIDDEN.contains(&dependency) {
+        return true;
     }
     if name == PRICE_FEED && FEATURE_CRATES.contains(&dependency) {
         return !PRICE_FEED_FEATURES.contains(&dependency);
@@ -75,6 +92,7 @@ fn forbidden(name: &str, dependency: &str) -> bool {
     if ADAPTER_CRATES.contains(&dependency) {
         return FEATURE_CRATES.contains(&name)
             || SHARED_CRATES.contains(&name)
+            || COMPOSITION_CRATES.contains(&name)
             || CROSS_DOMAIN.iter().any(|(module, _)| *module == name);
     }
     if dependency == SHELL {
@@ -136,6 +154,7 @@ fn feature_crates_depend_on_no_feature_crate_toolkit_or_database() {
         .chain(SHELL_DEPENDANTS)
         .chain(SETTINGS_DEPENDANTS)
         .chain(ADAPTER_CRATES)
+        .chain(COMPOSITION_CRATES)
     {
         assert!(
             names.contains(crate_name),
@@ -150,7 +169,8 @@ fn feature_crates_depend_on_no_feature_crate_toolkit_or_database() {
          a UI toolkit (gpui, gpui-component, ratatui, crossterm), an adapter crate (lib_database, \
          lib_price_feed) or a cross-domain module, lib_price_feed depends on no feature crate but \
          lib_units, a cross-domain module depends only on the feature crates it writes, and only the \
-         bins and lib_database depend on lib_shell or lib_settings. See \
+         bins and lib_database depend on lib_shell or lib_settings, and only the two Clients on \
+         lib_commands, which may reach no adapter crate or toolkit. See \
          docs/development/viper-architecture.md, Rules > Dependencies. Move shared value types to \
          lib_core, declare a read port in protocols.rs, or put a multi-domain write in a \
          cross-domain module.\nOffending dependencies:\n  {}",
@@ -331,6 +351,44 @@ fn violations_flags_every_crate_but_the_bins_and_lib_database_depending_on_lib_s
             "lib_config -> lib_settings",
             "bin_sync_server -> lib_settings",
             "lib_ledger_creation -> lib_settings"
+        ]
+    );
+}
+
+#[test]
+fn violations_lets_only_the_clients_reach_lib_commands_and_it_reach_modules_but_no_adapter() {
+    let metadata = serde_json::json!({
+        "packages": [
+            {
+                "name": "lib_commands",
+                "dependencies": [
+                    { "name": "lib_shell" },
+                    { "name": "lib_settings" },
+                    { "name": "lib_units" },
+                    { "name": "lib_balance_checks" },
+                    { "name": "lib_transaction_import" },
+                    { "name": "lib_database" },
+                    { "name": "gpui" },
+                    { "name": "lib_config" },
+                ]
+            },
+            { "name": "lib_units", "dependencies": [{ "name": "lib_commands" }] },
+            { "name": "lib_shell", "dependencies": [{ "name": "lib_commands" }] },
+            { "name": "lib_database", "dependencies": [{ "name": "lib_commands" }] },
+            { "name": "bin_desktop", "dependencies": [{ "name": "lib_commands" }] },
+            { "name": "bin_tui", "dependencies": [{ "name": "lib_commands" }] }
+        ]
+    });
+
+    assert_eq!(
+        violations(&metadata),
+        vec![
+            "lib_commands -> lib_database",
+            "lib_commands -> gpui",
+            "lib_commands -> lib_config",
+            "lib_units -> lib_commands",
+            "lib_shell -> lib_commands",
+            "lib_database -> lib_commands"
         ]
     );
 }

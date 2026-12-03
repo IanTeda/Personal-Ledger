@@ -77,3 +77,7 @@ Each Client kept its own hand-written list of the Commands whose shared Presente
 
 - **Keep a list per Client.** Rejected: the Desktop's list repeated what the Presenters' empty arms already said, and nothing failed when they disagreed.
 - **One flag per Client on the binding.** Rejected: a feature crate can't name the Clients, and what a Client draws is its own fact.
+
+## Amendment: the Command set is listed once, in `lib-commands`
+
+On 2026-12-03, decided in [#1650](https://github.com/IanTeda/Personal-Ledger/issues/1650) and built in [#1656](https://github.com/IanTeda/Personal-Ledger/issues/1656): both Clients' Command listing (the page list, the Settings and Colour Commands, each Settings page's group) lives in one composition crate, `lib-commands`, which only the two Clients depend on, and one reference test there holds `docs/commands.md` to it. Not `lib-shell`: the Shell reaches no module, and its palette is generic over the Settings page so it never names one; listing every module's keymap there would reverse that rule and rebuild the Shell on every keymap change. `lib-commands` stops at `Listing`s, so each Client keeps its own not-yet-built rule and its `list_entries` call; the TUI clears the marks on its legacy Settings pages over `module_pages`' result before `listings_over` (until #805).

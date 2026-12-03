@@ -10,12 +10,12 @@
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::SettingsPage as Page;
-use lib_settings::{SettingsFrameEvent, keymap as settings_keymap};
-use lib_shell::palette::{PaletteCommand, PalettePresenter, page_listings};
+use lib_settings::keymap as settings_keymap;
+use lib_shell::palette::{PaletteCommand, PalettePresenter};
 use lib_shell::{
-    ClientCommand, CommandGroup, DialogCommand, Listing, NotYetBuiltViewModel, Noun, PaletteEffect,
-    PaletteEntry, PaletteEntryRow, PaletteHint, PaletteRow, PaletteViewModel, ShellCommand,
-    Unavailable, fit_name_column, list_entries,
+    ClientCommand, DialogCommand, NotYetBuiltViewModel, PaletteEffect, PaletteEntry,
+    PaletteEntryRow, PaletteHint, PaletteRow, PaletteViewModel, ShellCommand, Unavailable,
+    fit_name_column, list_entries,
 };
 use lib_viper::keymap::{Keymap, PageBinding};
 use ratatui::{
@@ -30,12 +30,11 @@ use crate::colours::Colours;
 use crate::format::clip;
 use crate::popup::REFERENCE_TERMINAL_WIDTH;
 
-/// Where a module Command acts, as the Desktop names its pages: a Settings page, a screen, or a
-/// screen no Client has built yet.
-pub(crate) type ModulePage = lib_shell::ActiveView<Page>;
+/// Where a module Command acts: a Settings page, a screen, or a screen no Client has built yet.
+pub(crate) type ModulePage = lib_commands::ModulePage;
 
 /// The effect each palette entry carries.
-pub(crate) type Effect = PaletteEffect<Page, ClientCommand<Page>>;
+pub(crate) type Effect = lib_commands::Effect;
 
 /// The palette's Presenter as the Shell holds it.
 pub(crate) type Presenter = PalettePresenter<Effect>;
@@ -43,12 +42,7 @@ pub(crate) type Presenter = PalettePresenter<Effect>;
 /// Every Command the palette lists under `config`, in `docs/commands.md`'s group order, each
 /// Unavailable as `ledger_open` and what the TUI has built say.
 pub(crate) fn entries(config: &KeyBindingConfig, ledger_open: bool) -> Vec<PaletteEntry<Effect>> {
-    let mut listings: Vec<Listing<Effect>> = lib_shell::global_listings(config)
-        .into_iter()
-        .map(|listing| listing.map_effect(PaletteEffect::Shell))
-        .collect();
-    listings.extend(settings_listings(config));
-    listings.extend(module_listings(config));
+    let listings = lib_commands::listings_over(config, pages_as_drawn(config));
     list_entries(&listings, |effect: &Effect| {
         unavailable(effect, ledger_open)
     })
@@ -64,7 +58,7 @@ pub(crate) fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavaila
 /// Commands, the jumps to the screens it draws, every Settings page, the Units Commands and, on its
 /// legacy Settings pages, what [`legacy_run`] says. Everything else waits for the TUI's redesign
 /// (#805). A Command whose shared Presenter has no run is marked on its binding instead
-/// (`Binding::not_yet_built`), which its listing carries ([`module_listings`]).
+/// (`Binding::not_yet_built`), which its listing carries ([`pages_as_drawn`]).
 pub(crate) fn not_yet_built(effect: &Effect) -> bool {
     match effect {
         PaletteEffect::Shell(ShellCommand::Jump(noun)) => crate::shell::built_view(*noun).is_none(),
@@ -99,148 +93,21 @@ fn legacy_run(page: Page, command: &str) -> Option<bool> {
     }
 }
 
-/// `:settings <page>` for each Settings page, and the Colour Commands.
-fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
-    let pages = settings_keymap::settings_page_keymap(config);
-    let colour = settings_keymap::colour_keymap(config);
-    let page_listings = pages.bindings().filter_map(|bound| {
-        let SettingsFrameEvent::OpenPage(page) = pages.event_for(bound.command)? else {
-            return None;
-        };
-        Some(Listing::of(
-            bound,
-            CommandGroup::Settings,
-            ClientCommand::OpenSettingsPage(page).palette_effect(),
-        ))
-    });
-    let colour_listings = colour.bindings().map(|bound| {
-        Listing::of(
-            bound,
-            CommandGroup::Colour,
-            ClientCommand::Colour {
-                page: Page::Display,
-                command: bound.command,
-            }
-            .palette_effect(),
-        )
-    });
-    page_listings.chain(colour_listings).collect()
-}
-
-/// Every module page with its keys, as the Desktop lists them (`docs/commands.md`).
-fn module_pages(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBinding>)> {
-    use lib_shell::ActiveView as View;
-    vec![
-        (
-            View::Placeholder(Noun::BalanceChecks),
-            PageBinding::all_of(&lib_balance_checks::keymap::balance_checks_page_keymap(
-                config,
-            )),
-        ),
-        (
-            View::Settings(Page::Accounts),
-            PageBinding::all_of(&lib_accounts::keymap::accounts_page_keymap(config)),
-        ),
-        (
-            View::Bills,
-            PageBinding::all_of(&lib_bills::keymap::bills_page_keymap(config)),
-        ),
-        (
-            View::Budgets,
-            PageBinding::all_of(&lib_budgets::keymap::budgets_page_keymap(config)),
-        ),
-        (
-            View::Settings(Page::Categories),
-            PageBinding::all_of(&lib_categories::keymap::categories_page_keymap(config)),
-        ),
-        (
-            View::Documents,
-            PageBinding::all_of(&lib_documents::keymap::documents_page_keymap(config)),
-        ),
-        (
-            View::Settings(Page::Documents),
-            PageBinding::all_of(&lib_documents::keymap::document_types_page_keymap(config)),
-        ),
-        (
-            View::Settings(Page::Institutions),
-            PageBinding::all_of(&lib_institutions::keymap::institutions_page_keymap(config)),
-        ),
-        (
-            View::Settings(Page::Inventory),
-            PageBinding::all_of(&lib_inventory::keymap::inventory_page_keymap(config)),
-        ),
-        (
-            View::Settings(Page::Payees),
-            PageBinding::all_of(&lib_payees::keymap::payees_page_keymap(config)),
-        ),
-        (
-            View::Settings(Page::Tags),
-            PageBinding::all_of(&lib_tags::keymap::tags_page_keymap(config)),
-        ),
-        (
-            View::Settings(Page::Logs),
-            PageBinding::all_of(&settings_keymap::logs_keymap(config)),
-        ),
-        (
-            View::Settings(Page::SyncServer),
-            PageBinding::all_of(&settings_keymap::sync_server_keymap(config)),
-        ),
-        (
-            View::Settings(Page::Backups),
-            PageBinding::all_of(&settings_keymap::backups_keymap(config)),
-        ),
-        (
-            View::Transactions,
-            PageBinding::all_of(&lib_transactions::keymap::transactions_page_keymap(config)),
-        ),
-        (
-            View::Settings(Page::Units),
-            PageBinding::all_of(&lib_units::keymap::units_page_keymap(config)),
-        ),
-    ]
-}
-
-/// Each module page's listed Commands, as `lib-shell` lists a page ([`page_listings`]). On a legacy
-/// Settings page the TUI draws its own form, not the shared Presenter the bindings' marks describe,
-/// so their marks are cleared first and [`legacy_run`] answers instead (until #805).
-fn module_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
-    module_pages(config)
-        .into_iter()
-        .flat_map(|(page, mut bindings)| {
-            if let lib_shell::ActiveView::Settings(settings_page) = page {
-                for binding in &mut bindings {
-                    if legacy_run(settings_page, binding.command).is_some() {
-                        binding.not_yet_built = false;
-                    }
+/// `lib_commands::module_pages`, with the marks cleared on the legacy Settings pages: there the TUI
+/// draws its own form, not the shared Presenter the bindings' marks describe, so [`legacy_run`]
+/// answers instead (until #805).
+fn pages_as_drawn(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBinding>)> {
+    let mut pages = lib_commands::module_pages(config);
+    for (page, bindings) in &mut pages {
+        if let lib_shell::ActiveView::Settings(settings_page) = *page {
+            for binding in bindings.iter_mut() {
+                if legacy_run(settings_page, binding.command).is_some() {
+                    binding.not_yet_built = false;
                 }
             }
-            page_listings(page, &bindings, settings_group)
-        })
-        .collect()
-}
-
-/// The group a Settings page's Commands sit under: its module's for a page that is a module's
-/// View, else Settings.
-fn settings_group(page: Page) -> CommandGroup {
-    match page {
-        Page::Units => CommandGroup::Units,
-        Page::Institutions => CommandGroup::Institutions,
-        Page::Accounts => CommandGroup::Accounts,
-        Page::Categories => CommandGroup::Categories,
-        Page::Tags => CommandGroup::Tags,
-        Page::Payees => CommandGroup::Payees,
-        Page::General
-        | Page::Display
-        | Page::Ledger
-        | Page::Documents
-        | Page::Inventory
-        | Page::SyncServer
-        | Page::Backups
-        | Page::Logs
-        | Page::About
-        | Page::AiConnections
-        | Page::History => CommandGroup::Settings,
+        }
     }
+    pages
 }
 
 /// Fraction of [`REFERENCE_TERMINAL_WIDTH`] the palette takes, as the command popup did (§3a).
@@ -594,11 +461,10 @@ pub(crate) fn render_not_yet_built(
 }
 
 #[cfg(test)]
-pub(crate) mod reference_tests;
-
-#[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+
+    use lib_shell::Noun;
 
     use super::*;
 
