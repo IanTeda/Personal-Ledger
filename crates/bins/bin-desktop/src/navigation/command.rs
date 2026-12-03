@@ -40,18 +40,17 @@ use lib_viper::keymap::PageBinding;
 pub type Effect = PaletteEffect<SettingsPage, ClientCommand<SettingsPage>>;
 
 /// Why `effect` can't run now, `None` while it can: a jump to a screen not yet built, whether or
-/// not a Ledger is open, else one needing a Ledger with none open. A binding marked not yet built is
-/// Unavailable whatever its effect says, which its caller asks first. The palette's entries and a
-/// module's key ask it alike, so a key and Enter on its row agree: one not yet built shows where it
-/// will be (ADR-0065's 2026-12-02 amendment).
+/// not a Ledger is open, else one needing a Ledger with none open ([`PaletteEffect::unavailable`]).
+/// A binding marked not yet built is Unavailable whatever its effect says, which its caller asks
+/// first. The palette's entries ask it; a module's key asks [`not_yet_built`] and reads the
+/// palette's answer, so a key and Enter on its row agree: one not yet built shows where it will be
+/// (ADR-0065's 2026-12-02 amendment).
 pub fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavailable> {
-    if not_yet_built(effect) {
-        Some(Unavailable::NotYetBuilt)
-    } else if effect.needs_ledger(SettingsPage::needs_ledger) && !ledger_open {
-        Some(Unavailable::NoOpenLedger)
-    } else {
-        None
-    }
+    effect.unavailable(
+        not_yet_built(effect),
+        SettingsPage::needs_ledger,
+        ledger_open,
+    )
 }
 
 /// Whether the Desktop has no run for `effect`, by what it draws: a jump to a screen it hasn't

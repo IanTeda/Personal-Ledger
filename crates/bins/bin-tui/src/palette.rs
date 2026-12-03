@@ -54,40 +54,34 @@ pub(crate) fn entries(config: &KeyBindingConfig, ledger_open: bool) -> Vec<Palet
 }
 
 /// Why `effect` can't run in the TUI now: not yet built, whether or not a Ledger is open, else
-/// needing a Ledger with none open.
+/// needing a Ledger with none open ([`PaletteEffect::unavailable`]).
 pub(crate) fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavailable> {
-    if !built(effect) {
-        Some(Unavailable::NotYetBuilt)
-    } else if !ledger_open && effect.needs_ledger(Page::needs_ledger) {
-        Some(Unavailable::NoOpenLedger)
-    } else {
-        None
-    }
+    effect.unavailable(not_yet_built(effect), Page::needs_ledger, ledger_open)
 }
 
-/// Whether the TUI runs `effect`, by what it draws: the Ledger, Help and Toasts Commands, the
-/// jumps to the screens it draws, every Settings page, the Units Commands and, on its legacy
-/// Settings pages, what [`legacy_run`] says. Everything else waits for the TUI's redesign (#805).
-/// A Command whose shared Presenter has no run is marked on its binding instead
+/// Whether the TUI has no run for `effect`, by what it draws: it runs the Ledger, Help and Toasts
+/// Commands, the jumps to the screens it draws, every Settings page, the Units Commands and, on its
+/// legacy Settings pages, what [`legacy_run`] says. Everything else waits for the TUI's redesign
+/// (#805). A Command whose shared Presenter has no run is marked on its binding instead
 /// (`Binding::not_yet_built`), which its listing carries ([`module_listings`]).
-pub(crate) fn built(effect: &Effect) -> bool {
+pub(crate) fn not_yet_built(effect: &Effect) -> bool {
     match effect {
-        PaletteEffect::Shell(ShellCommand::Jump(noun)) => crate::shell::built_view(*noun).is_some(),
+        PaletteEffect::Shell(ShellCommand::Jump(noun)) => crate::shell::built_view(*noun).is_none(),
         // The TUI has no sidebar.
-        PaletteEffect::Shell(ShellCommand::ToggleRail) => false,
-        PaletteEffect::Shell(_) => true,
+        PaletteEffect::Shell(ShellCommand::ToggleRail) => true,
+        PaletteEffect::Shell(_) => false,
         PaletteEffect::Client { effect, .. } => match effect {
-            ClientCommand::OpenSettingsPage(_) => true,
-            ClientCommand::Colour { .. } => false,
+            ClientCommand::OpenSettingsPage(_) => false,
+            ClientCommand::Colour { .. } => true,
             ClientCommand::Module {
                 page: lib_shell::ActiveView::Settings(Page::Units),
                 ..
-            } => true,
+            } => false,
             ClientCommand::Module {
                 page: lib_shell::ActiveView::Settings(page),
                 command,
-            } => legacy_run(*page, command).unwrap_or(false),
-            ClientCommand::Module { .. } => false,
+            } => !legacy_run(*page, command).unwrap_or(false),
+            ClientCommand::Module { .. } => true,
         },
     }
 }

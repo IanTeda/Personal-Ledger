@@ -873,9 +873,9 @@ impl Shell {
             command: binding.command,
         }
         .palette_effect();
-        let title = self
-            .palette
-            .key_not_yet_built(&effect, &binding, |effect| !crate::palette::built(effect))?;
+        let title =
+            self.palette
+                .key_not_yet_built(&effect, &binding, crate::palette::not_yet_built)?;
         self.run_effect(&title, effect, &[], Some(Unavailable::NotYetBuilt))
     }
 

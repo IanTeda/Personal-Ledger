@@ -800,9 +800,8 @@ impl<E: Clone> PalettePresenter<E> {
     where
         E: PartialEq,
     {
-        if let Some(entry) = self.entry(effect) {
-            return (entry.unavailable == Some(Unavailable::NotYetBuilt))
-                .then(|| entry.name.to_string());
+        if self.entry(effect).is_some() {
+            return self.not_yet_built(effect).map(str::to_string);
         }
         (binding.not_yet_built || structural(effect)).then(|| match binding.palette {
             Palette::Listed { name, .. } => name.to_string(),
