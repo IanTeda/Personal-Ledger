@@ -661,7 +661,7 @@ impl Default for Session {
     }
 }
 
-/// What [`PalettePresenter::set_entries`] works out once per entry, so a keystroke and a render
+/// What [`PalettePresenter::set_listings`] works out once per entry, so a keystroke and a render
 /// don't redo it: the description resolved in the Locale in effect then, the group's header, and
 /// the lowercased texts the matching compares against.
 #[derive(Debug, Clone)]
@@ -704,7 +704,7 @@ pub struct PalettePresenter<E> {
     /// answer reads too.
     ledger_open: bool,
     entries: Vec<PaletteEntry<E>>,
-    /// One per entry, in step with `entries`, rebuilt by [`Self::set_entries`].
+    /// One per entry, in step with `entries`, rebuilt by [`Self::set_listings`].
     indexed: Vec<Indexed>,
     /// The Commands run, as typed, newest first, each once.
     history: Vec<String>,
@@ -759,17 +759,11 @@ impl<E: Clone> PalettePresenter<E> {
     /// Lists `listings` from now on, as `[keybindings]` binds them, each Unavailable as the
     /// binding's mark and the Client's rule say with a Ledger open or not (`ledger_open`, kept for
     /// [`Self::availability`]). The Client calls it at start, as a Ledger opens or closes and on a
-    /// rebind.
+    /// rebind. Each entry's description and group are resolved here, once, so a Locale change
+    /// shows at the next call.
     pub fn set_listings(&mut self, listings: &[Listing<E>], ledger_open: bool) {
         self.ledger_open = ledger_open;
         let entries = list_entries(listings, self.rule, ledger_open);
-        self.set_entries(entries);
-    }
-
-    /// Lists `entries` from now on. Each entry's description and group are resolved here, once,
-    /// so a Locale change shows at the next call. Crate-private: a Client hands over listings, so
-    /// its rule is the only one ([`Self::set_listings`]).
-    pub(crate) fn set_entries(&mut self, entries: Vec<PaletteEntry<E>>) {
         self.indexed = entries.iter().map(Indexed::of).collect();
         self.entries = entries;
         if let Some(session) = self.session.as_mut() {
@@ -1577,36 +1571,54 @@ fn matched(name: &str, needle: &str) -> Option<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
-    use lib_core::Clock;
-
     use super::*;
-    use crate::fake::{RecordingRouter, Routed};
-    use crate::nav::{InputMode, NavState};
-    use crate::presenter::ShellPresenter;
 
-    /// What a test Command does: its name.
-    type Shell = ShellPresenter<(), &'static str, &'static str>;
+    /// A palette whose every Command's effect is its name.
+    type TestPalette = PalettePresenter<&'static str>;
 
-    fn entry(
+    /// The listing of a Command `name` under `group`, unbound, running `name`.
+    fn listing(
         name: &'static str,
         group: CommandGroup,
         description: fn() -> String,
         arguments: &'static [Argument],
-    ) -> PaletteEntry<PaletteEffect<(), &'static str>> {
-        PaletteEntry {
-            name,
-            description,
+    ) -> Listing<&'static str> {
+        Listing {
             group,
-            key: None,
-            arguments,
-            aliases: &[],
-            unavailable: None,
-            effect: PaletteEffect::Client {
-                destination: None,
-                effect: name,
+            binding: PageBinding {
+                command: name,
+                chord: String::new(),
+                palette: Palette::Listed {
+                    name,
+                    description,
+                    arguments,
+                    aliases: &[],
+                },
+                not_yet_built: false,
             },
+            effect: name,
         }
+    }
+
+    /// `listing` with its Command aliases.
+    fn aliasing(
+        mut listing: Listing<&'static str>,
+        aliases: &'static [&'static str],
+    ) -> Listing<&'static str> {
+        if let Palette::Listed {
+            aliases: ref mut held,
+            ..
+        } = listing.binding.palette
+        {
+            *held = aliases;
+        }
+        listing
+    }
+
+    /// `listing` marked not yet built.
+    fn not_yet_built(mut listing: Listing<&'static str>) -> Listing<&'static str> {
+        listing.binding.not_yet_built = true;
+        listing
     }
 
     fn plain() -> String {
@@ -1666,48 +1678,53 @@ mod tests {
         "the ledger preferences".to_string()
     }
 
-    /// A registry in the Client's shape: grouped under headers, a noun before its verbs.
-    fn entries() -> Vec<PaletteEntry<PaletteEffect<(), &'static str>>> {
-        let mut dashboard = entry("dashboard", CommandGroup::Screens, plain, &[]);
-        dashboard.key = Some("g d".to_string());
+    /// A registry in the Client's shape: grouped under headers in group order, a noun before its
+    /// verbs.
+    fn listings() -> Vec<Listing<&'static str>> {
+        let mut dashboard = listing("dashboard", CommandGroup::Screens, plain, &[]);
+        dashboard.binding.chord = "g d".to_string();
         vec![
+            listing("open", CommandGroup::Ledger, plain, &[]),
+            listing("close", CommandGroup::Ledger, plain, &[]),
             dashboard,
-            entry("accounts", CommandGroup::Accounts, plain, &[]),
-            entry("accounts new", CommandGroup::Accounts, plain, ACCOUNT),
-            entry("accounts edit", CommandGroup::Accounts, plain, ACCOUNT),
-            entry("accounts delete", CommandGroup::Accounts, plain, ACCOUNT),
-            entry("budgets", CommandGroup::Budgets, plain, &[]),
-            entry("budgets new", CommandGroup::Budgets, plain, &[]),
-            entry("open", CommandGroup::Ledger, plain, &[]),
-            entry("close", CommandGroup::Ledger, plain, &[]),
-            entry("reports", CommandGroup::Reports, plain, &[]),
-            entry("settings", CommandGroup::Settings, preferences, &[]),
-            entry(
+            listing("settings", CommandGroup::Settings, preferences, &[]),
+            listing("accounts", CommandGroup::Accounts, plain, &[]),
+            listing("accounts new", CommandGroup::Accounts, plain, ACCOUNT),
+            listing("accounts edit", CommandGroup::Accounts, plain, ACCOUNT),
+            listing("accounts delete", CommandGroup::Accounts, plain, ACCOUNT),
+            listing(
                 "transactions reports",
                 CommandGroup::Transactions,
                 plain,
                 &[],
             ),
+            listing("budgets", CommandGroup::Budgets, plain, &[]),
+            listing("budgets new", CommandGroup::Budgets, plain, &[]),
+            listing("reports", CommandGroup::Reports, plain, &[]),
         ]
     }
 
-    fn shell() -> Shell {
-        shell_under(&KeyBindingConfig::default())
+    /// A palette listing `listings` under the test rule, with a Ledger open or not.
+    fn listing_under(listings: &[Listing<&'static str>], ledger_open: bool) -> TestPalette {
+        let mut palette = PalettePresenter::new(test_rule);
+        palette.set_listings(listings, ledger_open);
+        palette
     }
 
-    fn shell_under(config: &KeyBindingConfig) -> Shell {
-        let date = NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date");
-        let mut shell = ShellPresenter::new(Clock::fixed(date), NavState::new(), |_, _| None);
-        shell.set_keymap(config);
-        shell.set_palette_entries(entries());
-        shell
+    fn palette() -> TestPalette {
+        listing_under(&listings(), true)
     }
 
-    /// Presses each space-separated chord as a Client routes it: a caret key is the input's
-    /// edit, any other is offered to the palette, and one it doesn't take that types a character
-    /// types it. Returns what the last did to the palette, read back from what the Shell ran: a
-    /// Command it ran through the Router, or else whether the palette changed and is still open.
-    fn press(shell: &mut Shell, chords: &str) -> PaletteOutcome<&'static str> {
+    /// Presses each space-separated chord as a Client routes it, under the keymaps `config` binds:
+    /// a caret key is the input's edit, any other is offered to the palette, and one it doesn't
+    /// take that types a character types it. Returns what the last did to the palette.
+    fn press_under(
+        palette: &mut TestPalette,
+        config: &KeyBindingConfig,
+        chords: &str,
+    ) -> PaletteOutcome<&'static str> {
+        let keymap = palette_keymap(config);
+        let dialog = crate::dialog::dialog_keymap(config);
         let mut outcome = PaletteOutcome::Ignored;
         for chord in chords.split(' ') {
             let typed = match chord {
@@ -1721,54 +1738,65 @@ mod tests {
                 "right" => Some(TextEdit::Right { extend: false }),
                 _ => None,
             };
-            let mut router = RecordingRouter::default();
-            let changed = match caret {
-                Some(edit) => shell.text_edit(edit, &mut router),
-                None => {
-                    shell.palette_key(chord, &mut router)
-                        || typed
-                            .is_some_and(|ch| shell.text_edit(TextEdit::Insert(ch), &mut router))
-                }
-            };
-            outcome = match router.routed.pop() {
-                Some(Routed::RanEffect(run)) => PaletteOutcome::Run(run),
-                _ if !changed => PaletteOutcome::Ignored,
-                _ if !shell.palette_open() => PaletteOutcome::Closed,
-                _ => PaletteOutcome::Changed,
+            outcome = match caret {
+                Some(edit) => palette.edit(edit),
+                None => match palette.key(chord, &keymap, &dialog) {
+                    PaletteOutcome::Ignored => typed.map_or(PaletteOutcome::Ignored, |ch| {
+                        palette.edit(TextEdit::Insert(ch))
+                    }),
+                    taken => taken,
+                },
             };
         }
         outcome
     }
 
+    /// [`press_under`] the default keymaps.
+    fn press(palette: &mut TestPalette, chords: &str) -> PaletteOutcome<&'static str> {
+        press_under(palette, &KeyBindingConfig::default(), chords)
+    }
+
     /// Types `text` a character at a time.
-    fn type_text(shell: &mut Shell, text: &str) {
+    fn type_text(palette: &mut TestPalette, text: &str) {
         for ch in text.chars() {
-            shell.text_edit(TextEdit::Insert(ch), &mut RecordingRouter::default());
+            palette.edit(TextEdit::Insert(ch));
         }
     }
 
-    fn opened() -> Shell {
-        let mut shell = shell();
-        shell.open_palette();
-        shell
+    fn opened() -> TestPalette {
+        let mut palette = palette();
+        palette.open();
+        palette
     }
 
-    fn typed(text: &str) -> Shell {
-        let mut shell = opened();
-        type_text(&mut shell, text);
-        shell
+    fn typed(text: &str) -> TestPalette {
+        let mut palette = opened();
+        type_text(&mut palette, text);
+        palette
     }
 
-    fn model(shell: &Shell) -> PaletteViewModel {
-        shell.palette().expect("the palette is open")
+    /// What the palette draws under `config`'s keymaps, `None` while closed.
+    fn view_under(palette: &TestPalette, config: &KeyBindingConfig) -> Option<PaletteViewModel> {
+        palette.view_model(
+            &palette_keymap(config),
+            &crate::dialog::dialog_keymap(config),
+        )
     }
 
-    fn input(shell: &Shell) -> String {
-        model(shell).input.text
+    fn view(palette: &TestPalette) -> Option<PaletteViewModel> {
+        view_under(palette, &KeyBindingConfig::default())
     }
 
-    fn names(shell: &Shell) -> Vec<&'static str> {
-        model(shell)
+    fn model(palette: &TestPalette) -> PaletteViewModel {
+        view(palette).expect("the palette is open")
+    }
+
+    fn input(palette: &TestPalette) -> String {
+        model(palette).input.text
+    }
+
+    fn names(palette: &TestPalette) -> Vec<&'static str> {
+        model(palette)
             .rows
             .into_iter()
             .filter_map(|row| match row {
@@ -1778,15 +1806,15 @@ mod tests {
             .collect()
     }
 
-    fn selected(shell: &Shell) -> Option<&'static str> {
-        model(shell).rows.into_iter().find_map(|row| match row {
+    fn selected(palette: &TestPalette) -> Option<&'static str> {
+        model(palette).rows.into_iter().find_map(|row| match row {
             PaletteRow::Entry(entry) if entry.selected => Some(entry.name),
             _ => None,
         })
     }
 
-    fn headers(shell: &Shell) -> Vec<String> {
-        model(shell)
+    fn headers(palette: &TestPalette) -> Vec<String> {
+        model(palette)
             .rows
             .into_iter()
             .filter_map(|row| match row {
@@ -1796,76 +1824,91 @@ mod tests {
             .collect()
     }
 
+    /// The listed row called `name`.
+    fn row_named(palette: &TestPalette, name: &str) -> PaletteEntryRow {
+        model(palette)
+            .rows
+            .into_iter()
+            .find_map(|row| match row {
+                PaletteRow::Entry(entry) if entry.name == name => Some(entry),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{name} is listed"))
+    }
+
     /// Runs `text` from a freshly opened palette.
-    fn run(shell: &mut Shell, text: &str) -> PaletteOutcome<&'static str> {
-        shell.open_palette();
-        type_text(shell, text);
-        press(shell, "enter")
+    fn run(palette: &mut TestPalette, text: &str) -> PaletteOutcome<&'static str> {
+        palette.open();
+        type_text(palette, text);
+        press(palette, "enter")
     }
 
     #[test]
-    fn opening_enters_command_mode_on_an_empty_input_listing_every_command() {
-        let shell = opened();
+    fn opening_lists_every_command_on_an_empty_input_the_first_selected() {
+        let palette = opened();
 
-        assert_eq!(shell.nav().mode(), InputMode::Command);
-        assert_eq!(input(&shell), "");
-        assert_eq!(names(&shell).len(), entries().len());
-        assert_eq!(model(&shell).match_count, entries().len());
-        assert_eq!(model(&shell).total, entries().len());
-        assert_eq!(selected(&shell), Some("dashboard"));
+        assert_eq!(input(&palette), "");
+        assert_eq!(names(&palette).len(), listings().len());
+        assert_eq!(model(&palette).match_count, listings().len());
+        assert_eq!(model(&palette).total, listings().len());
+        assert_eq!(selected(&palette), Some("open"));
     }
 
     #[test]
     fn a_closed_palette_draws_nothing_and_takes_no_key() {
-        let mut shell = shell();
+        let mut palette = palette();
 
-        assert_eq!(shell.palette(), None);
-        assert_eq!(press(&mut shell, "a"), PaletteOutcome::Ignored);
+        assert_eq!(view(&palette), None);
+        assert_eq!(press(&mut palette, "a"), PaletteOutcome::Ignored);
     }
 
     #[test]
     fn typing_appends_to_the_input_and_backspace_deletes() {
-        let mut shell = typed("bud");
-        assert_eq!(input(&shell), "bud");
+        let mut palette = typed("bud");
+        assert_eq!(input(&palette), "bud");
 
-        assert_eq!(press(&mut shell, "backspace"), PaletteOutcome::Changed);
-        assert_eq!(input(&shell), "bu");
+        assert_eq!(press(&mut palette, "backspace"), PaletteOutcome::Changed);
+        assert_eq!(input(&palette), "bu");
 
-        press(&mut shell, "backspace backspace backspace");
-        assert_eq!(input(&shell), "", "backspace on nothing does nothing");
+        press(&mut palette, "backspace backspace backspace");
+        assert_eq!(input(&palette), "", "backspace on nothing does nothing");
     }
 
     #[test]
     fn a_list_step_letter_is_typed() {
-        let shell = typed("jk");
+        let palette = typed("jk");
 
-        assert_eq!(input(&shell), "jk");
+        assert_eq!(input(&palette), "jk");
     }
 
     #[test]
     fn a_key_typing_nothing_and_a_dialog_command_the_palette_has_no_use_for_do_nothing() {
-        let mut shell = typed("a");
+        let mut palette = typed("a");
 
         for chord in ["ctrl+x", "ctrl+enter", "shift+tab"] {
-            assert_eq!(press(&mut shell, chord), PaletteOutcome::Ignored, "{chord}");
+            assert_eq!(
+                press(&mut palette, chord),
+                PaletteOutcome::Ignored,
+                "{chord}"
+            );
         }
-        assert_eq!(input(&shell), "a");
-        assert!(shell.palette_open());
+        assert_eq!(input(&palette), "a");
+        assert!(palette.is_open());
     }
 
     #[test]
     fn the_resting_list_heads_each_group_once_and_a_filtered_list_has_no_headers() {
-        let shell = opened();
+        let palette = opened();
         assert_eq!(
-            headers(&shell),
+            headers(&palette),
             [
-                CommandGroup::Screens,
-                CommandGroup::Accounts,
-                CommandGroup::Budgets,
                 CommandGroup::Ledger,
-                CommandGroup::Reports,
+                CommandGroup::Screens,
                 CommandGroup::Settings,
+                CommandGroup::Accounts,
                 CommandGroup::Transactions,
+                CommandGroup::Budgets,
+                CommandGroup::Reports,
             ]
             .map(CommandGroup::header)
         );
@@ -1875,9 +1918,9 @@ mod tests {
 
     #[test]
     fn typing_filters_to_the_commands_matching_by_name_description_or_group() {
-        let shell = typed("budg");
-        assert_eq!(names(&shell), ["budgets", "budgets new"]);
-        assert_eq!(model(&shell).match_count, 2);
+        let palette = typed("budg");
+        assert_eq!(names(&palette), ["budgets", "budgets new"]);
+        assert_eq!(model(&palette).match_count, 2);
 
         let by_group = typed("ledger");
         assert!(names(&by_group).contains(&"open"), "the Ledger group");
@@ -1905,92 +1948,93 @@ mod tests {
 
     #[test]
     fn the_matched_part_of_each_name_is_picked_out() {
-        let shell = typed("ports");
-        let PaletteRow::Entry(row) = &model(&shell).rows[0] else {
-            panic!("a filtered list has no headers");
-        };
+        let palette = typed("ports");
 
-        assert_eq!(row.name, "reports");
-        assert_eq!(row.matched, Some(2..7));
+        assert_eq!(row_named(&palette, "reports").matched, Some(2..7));
+        assert_eq!(
+            row_named(&palette, "transactions reports").matched,
+            Some(15..20)
+        );
     }
 
     #[test]
     fn each_row_shows_its_key_or_a_dash_while_unbound() {
-        let shell = opened();
-        let keys: Vec<_> = model(&shell)
-            .rows
-            .into_iter()
-            .filter_map(|row| match row {
-                PaletteRow::Entry(entry) => Some(entry.key),
-                PaletteRow::Header(_) => None,
-            })
-            .take(2)
-            .collect();
+        let palette = opened();
 
-        assert_eq!(keys, ["g d", "\u{2014}"]);
+        assert_eq!(row_named(&palette, "dashboard").key, "g d");
+        assert_eq!(row_named(&palette, "open").key, "\u{2014}");
     }
 
     #[test]
     fn select_next_and_previous_move_the_selection_clamped_at_the_ends() {
-        let mut shell = typed("acc");
-        assert_eq!(selected(&shell), Some("accounts"));
+        let mut palette = typed("acc");
+        assert_eq!(selected(&palette), Some("accounts"));
 
-        press(&mut shell, "down");
-        assert_eq!(selected(&shell), Some("accounts new"));
-        press(&mut shell, "up up");
-        assert_eq!(selected(&shell), Some("accounts"), "clamps at the first");
+        press(&mut palette, "down");
+        assert_eq!(selected(&palette), Some("accounts new"));
+        press(&mut palette, "up up");
+        assert_eq!(selected(&palette), Some("accounts"), "clamps at the first");
 
-        press(&mut shell, "down down down down down");
+        press(&mut palette, "down down down down down");
         assert_eq!(
-            selected(&shell),
+            selected(&palette),
             Some("accounts delete"),
             "clamps at the last"
         );
-        press(&mut shell, "ctrl+p");
-        assert_eq!(selected(&shell), Some("accounts edit"), "ctrl+p steps too");
+        press(&mut palette, "ctrl+p");
+        assert_eq!(
+            selected(&palette),
+            Some("accounts edit"),
+            "ctrl+p steps too"
+        );
     }
 
     #[test]
     fn the_selected_row_counts_the_headers_above_it() {
-        let mut shell = opened();
+        let mut palette = opened();
         assert_eq!(
-            model(&shell).selected_row,
+            model(&palette).selected_row,
             Some(1),
-            "below the Dashboard header"
+            "below the Ledger header"
         );
 
-        press(&mut shell, "down");
+        press(&mut palette, "down down");
+        assert_eq!(selected(&palette), Some("dashboard"));
         assert_eq!(
-            model(&shell).selected_row,
-            Some(3),
-            "below the Accounts header"
+            model(&palette).selected_row,
+            Some(4),
+            "below the Screens header"
         );
     }
 
     #[test]
     fn typing_puts_the_selection_back_on_the_first_match() {
-        let mut shell = typed("acc");
-        press(&mut shell, "down down");
+        let mut palette = typed("acc");
+        press(&mut palette, "down down");
 
-        type_text(&mut shell, "o");
+        type_text(&mut palette, "o");
 
-        assert_eq!(selected(&shell), Some("accounts"));
+        assert_eq!(selected(&palette), Some("accounts"));
     }
 
-    fn edit(shell: &mut Shell, edit: TextEdit) {
-        shell.text_edit(edit, &mut RecordingRouter::default());
+    fn edit(palette: &mut TestPalette, edit: TextEdit) {
+        palette.edit(edit);
     }
 
     #[test]
     fn a_pasted_command_runs_on_enter_as_a_typed_one_does() {
-        let mut shell = opened();
+        let mut palette = opened();
 
-        edit(&mut shell, TextEdit::Paste("  budgets\n".to_string()));
-        assert_eq!(input(&shell), "budgets", "cleaned as any single-line paste");
-        assert_eq!(selected(&shell), Some("budgets"));
+        edit(&mut palette, TextEdit::Paste("  budgets\n".to_string()));
+        assert_eq!(
+            input(&palette),
+            "budgets",
+            "cleaned as any single-line paste"
+        );
+        assert_eq!(selected(&palette), Some("budgets"));
 
         assert_eq!(
-            press(&mut shell, "enter"),
+            press(&mut palette, "enter"),
             PaletteOutcome::Run(PaletteRun {
                 name: "budgets",
                 effect: "budgets",
@@ -2002,75 +2046,75 @@ mod tests {
 
     #[test]
     fn a_paste_puts_the_selection_on_the_first_match_and_ends_a_history_walk() {
-        let mut shell = shell();
-        run(&mut shell, "reports");
-        run(&mut shell, "budgets");
-        shell.open_palette();
-        press(&mut shell, "ctrl+r ctrl+r");
-        assert_eq!(input(&shell), "reports");
+        let mut palette = palette();
+        run(&mut palette, "reports");
+        run(&mut palette, "budgets");
+        palette.open();
+        press(&mut palette, "ctrl+r ctrl+r");
+        assert_eq!(input(&palette), "reports");
 
-        edit(&mut shell, TextEdit::SelectAll);
-        edit(&mut shell, TextEdit::Paste("acc".to_string()));
-        press(&mut shell, "down down");
-        edit(&mut shell, TextEdit::Paste("o".to_string()));
-        assert_eq!(input(&shell), "acco");
-        assert_eq!(selected(&shell), Some("accounts"));
+        edit(&mut palette, TextEdit::SelectAll);
+        edit(&mut palette, TextEdit::Paste("acc".to_string()));
+        press(&mut palette, "down down");
+        edit(&mut palette, TextEdit::Paste("o".to_string()));
+        assert_eq!(input(&palette), "acco");
+        assert_eq!(selected(&palette), Some("accounts"));
 
-        edit(&mut shell, TextEdit::SelectAll);
-        edit(&mut shell, TextEdit::Paste("x".to_string()));
-        press(&mut shell, "ctrl+r");
-        assert_eq!(input(&shell), "budgets", "the walk starts again");
+        edit(&mut palette, TextEdit::SelectAll);
+        edit(&mut palette, TextEdit::Paste("x".to_string()));
+        press(&mut palette, "ctrl+r");
+        assert_eq!(input(&palette), "budgets", "the walk starts again");
     }
 
     #[test]
     fn a_paste_replaces_the_selected_text() {
-        let mut shell = typed("budgets");
-        edit(&mut shell, TextEdit::WordLeft { extend: true });
+        let mut palette = typed("budgets");
+        edit(&mut palette, TextEdit::WordLeft { extend: true });
 
-        edit(&mut shell, TextEdit::Paste("reports".to_string()));
+        edit(&mut palette, TextEdit::Paste("reports".to_string()));
 
-        assert_eq!(input(&shell), "reports");
-        let field = model(&shell).input;
+        assert_eq!(input(&palette), "reports");
+        let field = model(&palette).input;
         assert_eq!(field.caret, "reports".len());
         assert_eq!(field.selection(), None);
     }
 
     #[test]
     fn left_and_right_move_the_caret_without_moving_the_selected_command() {
-        let mut shell = typed("acc");
-        press(&mut shell, "down");
-        assert_eq!(selected(&shell), Some("accounts new"));
+        let mut palette = typed("acc");
+        press(&mut palette, "down");
+        assert_eq!(selected(&palette), Some("accounts new"));
 
-        press(&mut shell, "left left");
-        assert_eq!(model(&shell).input.caret, 1);
-        assert_eq!(selected(&shell), Some("accounts new"));
-        edit(&mut shell, TextEdit::SelectAll);
-        assert_eq!(selected(&shell), Some("accounts new"), "a selection too");
-        press(&mut shell, "right");
-        assert_eq!(selected(&shell), Some("accounts new"));
+        press(&mut palette, "left left");
+        assert_eq!(model(&palette).input.caret, 1);
+        assert_eq!(selected(&palette), Some("accounts new"));
+        edit(&mut palette, TextEdit::SelectAll);
+        assert_eq!(selected(&palette), Some("accounts new"), "a selection too");
+        press(&mut palette, "right");
+        assert_eq!(selected(&palette), Some("accounts new"));
 
-        press(&mut shell, "left z");
-        assert_eq!(input(&shell), "aczc", "typing goes in at the caret");
-        assert_eq!(selected(&shell), None, "and refilters");
+        press(&mut palette, "left z");
+        assert_eq!(input(&palette), "aczc", "typing goes in at the caret");
+        assert_eq!(selected(&palette), None, "and refilters");
     }
 
     #[test]
     fn tab_and_history_back_leave_the_caret_at_the_end_with_nothing_selected() {
-        let mut shell = typed("bud");
-        press(&mut shell, "left left");
+        let mut palette = typed("bud");
+        press(&mut palette, "left left");
 
-        press(&mut shell, "tab");
-        let field = model(&shell).input;
+        press(&mut palette, "tab");
+        let field = model(&palette).input;
         assert_eq!(field.text, "budgets");
         assert_eq!(field.caret, "budgets".len());
         assert_eq!(field.selection(), None);
 
-        run(&mut shell, "reports");
-        shell.open_palette();
-        type_text(&mut shell, "xy");
-        edit(&mut shell, TextEdit::SelectAll);
-        press(&mut shell, "ctrl+r");
-        let field = model(&shell).input;
+        run(&mut palette, "reports");
+        palette.open();
+        type_text(&mut palette, "xy");
+        edit(&mut palette, TextEdit::SelectAll);
+        press(&mut palette, "ctrl+r");
+        let field = model(&palette).input;
         assert_eq!(field.text, "reports");
         assert_eq!(field.caret, "reports".len());
         assert_eq!(field.selection(), None);
@@ -2078,40 +2122,40 @@ mod tests {
 
     #[test]
     fn next_field_completes_the_selected_name() {
-        let mut shell = typed("bud");
-        press(&mut shell, "down");
+        let mut palette = typed("bud");
+        press(&mut palette, "down");
 
-        assert_eq!(press(&mut shell, "tab"), PaletteOutcome::Changed);
+        assert_eq!(press(&mut palette, "tab"), PaletteOutcome::Changed);
 
-        assert_eq!(input(&shell), "budgets new");
+        assert_eq!(input(&palette), "budgets new");
     }
 
     #[test]
     fn completing_a_command_taking_an_argument_leaves_room_for_it_and_keeps_one_typed() {
-        let mut shell = typed("accounts del");
-        press(&mut shell, "tab");
-        assert_eq!(input(&shell), "accounts delete ");
+        let mut palette = typed("accounts del");
+        press(&mut palette, "tab");
+        assert_eq!(input(&palette), "accounts delete ");
 
-        let mut shell = typed("accounts delete Home");
-        press(&mut shell, "tab");
-        assert_eq!(input(&shell), "accounts delete Home");
+        let mut palette = typed("accounts delete Home");
+        press(&mut palette, "tab");
+        assert_eq!(input(&palette), "accounts delete Home");
     }
 
     #[test]
     fn completing_with_nothing_matching_does_nothing() {
-        let mut shell = typed("zzzq");
+        let mut palette = typed("zzzq");
 
-        assert_eq!(press(&mut shell, "tab"), PaletteOutcome::Ignored);
-        assert_eq!(input(&shell), "zzzq");
+        assert_eq!(press(&mut palette, "tab"), PaletteOutcome::Ignored);
+        assert_eq!(input(&palette), "zzzq");
     }
 
     #[test]
     fn a_typed_argument_keeps_its_command_selected_and_runs_with_it_trimmed() {
-        let mut shell = typed("Accounts Delete  Home Loan ");
-        assert_eq!(names(&shell), ["accounts delete"]);
+        let mut palette = typed("Accounts Delete  Home Loan ");
+        assert_eq!(names(&palette), ["accounts delete"]);
 
         assert_eq!(
-            press(&mut shell, "enter"),
+            press(&mut palette, "enter"),
             PaletteOutcome::Run(PaletteRun {
                 name: "accounts delete",
                 effect: "accounts delete",
@@ -2128,11 +2172,11 @@ mod tests {
     }
 
     #[test]
-    fn select_closes_the_palette_and_runs_a_client_effect_out_of_command_mode() {
-        let mut shell = typed("budg");
+    fn select_closes_the_palette_and_runs_the_selected_command() {
+        let mut palette = typed("budg");
 
         assert_eq!(
-            press(&mut shell, "enter"),
+            press(&mut palette, "enter"),
             PaletteOutcome::Run(PaletteRun {
                 name: "budgets",
                 effect: "budgets",
@@ -2140,90 +2184,83 @@ mod tests {
                 unavailable: None,
             })
         );
-        assert!(!shell.palette_open());
-        assert_eq!(shell.nav().mode(), InputMode::Normal);
+        assert!(!palette.is_open());
     }
 
     #[test]
-    fn select_with_nothing_matching_closes_and_leaves_command_mode() {
-        let mut shell = typed("zzzq");
+    fn select_with_nothing_matching_closes_and_runs_nothing() {
+        let mut palette = typed("zzzq");
 
-        assert_eq!(press(&mut shell, "enter"), PaletteOutcome::Closed);
+        assert_eq!(press(&mut palette, "enter"), PaletteOutcome::Closed);
 
-        assert!(!shell.palette_open());
-        assert_eq!(shell.nav().mode(), InputMode::Normal);
-        assert!(shell.palette_history().is_empty());
+        assert!(!palette.is_open());
+        assert!(palette.history().is_empty());
     }
 
     #[test]
-    fn back_closes_and_leaves_command_mode() {
-        let mut shell = typed("bud");
+    fn back_closes_the_palette() {
+        let mut palette = typed("bud");
 
-        assert_eq!(press(&mut shell, "esc"), PaletteOutcome::Closed);
+        assert_eq!(press(&mut palette, "esc"), PaletteOutcome::Closed);
 
-        assert_eq!(shell.palette(), None);
-        assert_eq!(shell.nav().mode(), InputMode::Normal);
+        assert_eq!(view(&palette), None);
     }
 
     #[test]
     fn the_history_keeps_each_command_once_as_typed_newest_first() {
-        let mut shell = shell();
-        run(&mut shell, "budgets");
-        run(&mut shell, "accounts delete Home Loan");
-        run(&mut shell, "budgets");
+        let mut palette = palette();
+        run(&mut palette, "budgets");
+        run(&mut palette, "accounts delete Home Loan");
+        run(&mut palette, "budgets");
 
-        assert_eq!(
-            shell.palette_history(),
-            ["budgets", "accounts delete Home Loan"]
-        );
+        assert_eq!(palette.history(), ["budgets", "accounts delete Home Loan"]);
     }
 
     #[test]
     fn history_back_walks_older_and_clamps_at_the_oldest() {
-        let mut shell = shell();
-        run(&mut shell, "reports");
-        run(&mut shell, "budgets");
-        shell.open_palette();
+        let mut palette = palette();
+        run(&mut palette, "reports");
+        run(&mut palette, "budgets");
+        palette.open();
 
-        press(&mut shell, "ctrl+r");
-        assert_eq!(input(&shell), "budgets");
-        press(&mut shell, "ctrl+r");
-        assert_eq!(input(&shell), "reports");
-        press(&mut shell, "ctrl+r");
-        assert_eq!(input(&shell), "reports", "clamps at the oldest");
+        press(&mut palette, "ctrl+r");
+        assert_eq!(input(&palette), "budgets");
+        press(&mut palette, "ctrl+r");
+        assert_eq!(input(&palette), "reports");
+        press(&mut palette, "ctrl+r");
+        assert_eq!(input(&palette), "reports", "clamps at the oldest");
     }
 
     #[test]
     fn history_back_with_no_history_does_nothing() {
-        let mut shell = typed("x");
+        let mut palette = typed("x");
 
-        assert_eq!(press(&mut shell, "ctrl+r"), PaletteOutcome::Ignored);
-        assert_eq!(input(&shell), "x");
+        assert_eq!(press(&mut palette, "ctrl+r"), PaletteOutcome::Ignored);
+        assert_eq!(input(&palette), "x");
     }
 
     #[test]
     fn an_edit_after_a_recall_starts_the_walk_again() {
-        let mut shell = shell();
-        run(&mut shell, "reports");
-        run(&mut shell, "budgets");
-        shell.open_palette();
-        press(&mut shell, "ctrl+r ctrl+r");
+        let mut palette = palette();
+        run(&mut palette, "reports");
+        run(&mut palette, "budgets");
+        palette.open();
+        press(&mut palette, "ctrl+r ctrl+r");
 
-        press(&mut shell, "backspace ctrl+r");
+        press(&mut palette, "backspace ctrl+r");
 
-        assert_eq!(input(&shell), "budgets");
+        assert_eq!(input(&palette), "budgets");
     }
 
     #[test]
     fn the_history_outlives_each_session_and_a_new_one_opens_empty() {
-        let mut shell = shell();
-        run(&mut shell, "budgets");
-        shell.navigate(crate::presenter::NavInput::ExitMode);
+        let mut palette = palette();
+        run(&mut palette, "budgets");
 
-        shell.open_palette();
+        palette.open();
 
-        assert_eq!(input(&shell), "");
-        assert_eq!(shell.palette_history(), ["budgets"]);
+        assert_eq!(input(&palette), "");
+        assert_eq!(palette.history(), ["budgets"]);
     }
 
     #[test]
@@ -2232,39 +2269,48 @@ mod tests {
             .and(SELECT, "ctrl+y")
             .and(NEXT_FIELD, "ctrl+t")
             .and(SELECT_NEXT, "ctrl+j");
-        let mut shell = shell_under(&config);
-        shell.open_palette();
-        type_text(&mut shell, "acc");
+        let mut palette = opened();
+        type_text(&mut palette, "acc");
 
-        press(&mut shell, "ctrl+j");
-        assert_eq!(selected(&shell), Some("accounts new"));
-        press(&mut shell, "down");
+        press_under(&mut palette, &config, "ctrl+j");
+        assert_eq!(selected(&palette), Some("accounts new"));
+        press_under(&mut palette, &config, "down");
         assert_eq!(
-            selected(&shell),
+            selected(&palette),
             Some("accounts new"),
             "down no longer steps"
         );
-        press(&mut shell, "ctrl+t");
-        assert_eq!(input(&shell), "accounts new ");
-        assert_eq!(press(&mut shell, "esc"), PaletteOutcome::Ignored);
+        press_under(&mut palette, &config, "ctrl+t");
+        assert_eq!(input(&palette), "accounts new ");
+        assert_eq!(
+            press_under(&mut palette, &config, "esc"),
+            PaletteOutcome::Ignored
+        );
         assert!(matches!(
-            press(&mut shell, "ctrl+y"),
+            press_under(&mut palette, &config, "ctrl+y"),
             PaletteOutcome::Run(_)
         ));
 
-        shell.open_palette();
-        assert_eq!(press(&mut shell, "ctrl+h"), PaletteOutcome::Closed);
+        palette.open();
+        assert_eq!(
+            press_under(&mut palette, &config, "ctrl+h"),
+            PaletteOutcome::Closed
+        );
     }
 
     #[test]
     fn history_back_follows_keybindings_and_frees_ctrl_r() {
-        let mut shell = shell_under(&KeyBindingConfig::overriding(HISTORY_BACK, "ctrl+b"));
-        run(&mut shell, "budgets");
-        shell.open_palette();
+        let config = KeyBindingConfig::overriding(HISTORY_BACK, "ctrl+b");
+        let mut palette = palette();
+        run(&mut palette, "budgets");
+        palette.open();
 
-        assert_eq!(press(&mut shell, "ctrl+r"), PaletteOutcome::Ignored);
-        press(&mut shell, "ctrl+b");
-        assert_eq!(input(&shell), "budgets");
+        assert_eq!(
+            press_under(&mut palette, &config, "ctrl+r"),
+            PaletteOutcome::Ignored
+        );
+        press_under(&mut palette, &config, "ctrl+b");
+        assert_eq!(input(&palette), "budgets");
     }
 
     #[test]
@@ -2282,70 +2328,76 @@ mod tests {
             }
         );
 
-        let mut shell = shell_under(&KeyBindingConfig::overriding(HISTORY_BACK, "ctrl+b"));
-        shell.open_palette();
-        assert_eq!(model(&shell).keys.history, "ctrl+b");
+        let rebound = view_under(
+            &opened(),
+            &KeyBindingConfig::overriding(HISTORY_BACK, "ctrl+b"),
+        )
+        .expect("the palette is open");
+        assert_eq!(rebound.keys.history, "ctrl+b");
     }
 
     #[test]
-    fn new_entries_relist_an_open_palette() {
-        let mut shell = typed("dash");
-        let mut rebound = entries();
-        rebound[0].key = Some("g h".to_string());
+    fn new_listings_relist_an_open_palette() {
+        let mut palette = typed("dash");
+        let mut rebound = listings();
+        for listing in &mut rebound {
+            if listing.effect == "dashboard" {
+                listing.binding.chord = "g h".to_string();
+            }
+        }
 
-        shell.set_palette_entries(rebound);
+        palette.set_listings(&rebound, true);
 
-        let PaletteRow::Entry(row) = &model(&shell).rows[0] else {
+        let PaletteRow::Entry(row) = &model(&palette).rows[0] else {
             panic!("a filtered list has no headers");
         };
         assert_eq!(row.key, "g h");
     }
 
     #[test]
-    fn each_description_is_resolved_once_per_set_entries_not_per_keystroke() {
+    fn each_description_is_resolved_once_per_set_listings_not_per_keystroke() {
         static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         fn counted() -> String {
             CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             "goes somewhere".to_string()
         }
         let listed = vec![
-            entry("dashboard", CommandGroup::Screens, counted, &[]),
-            entry("accounts", CommandGroup::Screens, counted, &[]),
-            entry("theme", CommandGroup::Settings, counted, &[]),
+            listing("dashboard", CommandGroup::Screens, counted, &[]),
+            listing("accounts", CommandGroup::Screens, counted, &[]),
+            listing("theme", CommandGroup::Settings, counted, &[]),
         ];
-        let mut shell = shell();
+        let mut palette = PalettePresenter::new(test_rule);
 
-        shell.set_palette_entries(listed);
+        palette.set_listings(&listed, true);
         assert_eq!(CALLS.load(std::sync::atomic::Ordering::SeqCst), 3);
 
-        shell.open_palette();
-        type_text(&mut shell, "acc");
-        assert_eq!(names(&shell), vec!["accounts"]);
+        palette.open();
+        type_text(&mut palette, "acc");
+        assert_eq!(names(&palette), vec!["accounts"]);
         assert_eq!(CALLS.load(std::sync::atomic::Ordering::SeqCst), 3);
     }
 
     /// A palette listing `accounts delete [account]`, `budgets budget-category <category>
     /// [amount]` and `theme <theme>`, whose `values` Tab completes to.
-    fn with_arguments(text: &str) -> Shell {
-        let mut shell = shell();
-        shell.set_palette_entries(vec![
-            entry("accounts", CommandGroup::Accounts, plain, &[]),
-            entry("accounts delete", CommandGroup::Accounts, plain, ACCOUNT),
-            entry(
-                "budgets budget-category",
-                CommandGroup::Budgets,
-                plain,
-                CATEGORY_AMOUNT,
-            ),
-            entry("theme", CommandGroup::Settings, plain, THEME),
-        ]);
-        shell.open_palette();
-        type_text(&mut shell, text);
-        shell
+    fn with_arguments(text: &str) -> TestPalette {
+        palette_of(
+            &[
+                listing("theme", CommandGroup::Settings, plain, THEME),
+                listing("accounts", CommandGroup::Accounts, plain, &[]),
+                listing("accounts delete", CommandGroup::Accounts, plain, ACCOUNT),
+                listing(
+                    "budgets budget-category",
+                    CommandGroup::Budgets,
+                    plain,
+                    CATEGORY_AMOUNT,
+                ),
+            ],
+            text,
+        )
     }
 
-    fn signatures(shell: &Shell) -> Vec<String> {
-        model(shell)
+    fn signatures(palette: &TestPalette) -> Vec<String> {
+        model(palette)
             .rows
             .into_iter()
             .filter_map(|row| match row {
@@ -2357,15 +2409,15 @@ mod tests {
 
     #[test]
     fn each_row_signs_its_name_then_each_placeholder_bracketed_by_whether_it_is_optional() {
-        let shell = with_arguments("");
+        let palette = with_arguments("");
 
         assert_eq!(
-            signatures(&shell),
+            signatures(&palette),
             [
+                "theme <theme>",
                 "accounts",
                 "accounts delete [account]",
                 "budgets budget-category <category> [amount]",
-                "theme <theme>",
             ]
         );
     }
@@ -2439,32 +2491,32 @@ mod tests {
 
     #[test]
     fn tab_completes_a_typed_argument_to_the_first_value_it_begins_ignoring_case() {
-        let mut shell = with_arguments("theme GRU");
-        press(&mut shell, "tab");
-        assert_eq!(input(&shell), "theme Gruvbox");
+        let mut palette = with_arguments("theme GRU");
+        press(&mut palette, "tab");
+        assert_eq!(input(&palette), "theme Gruvbox");
 
-        let mut shell = with_arguments("theme n");
-        press(&mut shell, "tab");
-        assert_eq!(input(&shell), "theme nord");
+        let mut palette = with_arguments("theme n");
+        press(&mut palette, "tab");
+        assert_eq!(input(&palette), "theme nord");
     }
 
     #[test]
     fn tab_with_no_value_to_complete_to_fills_the_name_as_before() {
-        let mut shell = with_arguments("theme x");
-        press(&mut shell, "tab");
-        assert_eq!(input(&shell), "theme x", "no value begins `x`");
+        let mut palette = with_arguments("theme x");
+        press(&mut palette, "tab");
+        assert_eq!(input(&palette), "theme x", "no value begins `x`");
 
-        let mut shell = with_arguments("accounts delete Ho");
-        press(&mut shell, "tab");
+        let mut palette = with_arguments("accounts delete Ho");
+        press(&mut palette, "tab");
         assert_eq!(
-            input(&shell),
+            input(&palette),
             "accounts delete Ho",
             "a record Argument has no values"
         );
 
-        let mut shell = with_arguments("theme ");
-        press(&mut shell, "tab");
-        assert_eq!(input(&shell), "theme ", "nothing typed to complete");
+        let mut palette = with_arguments("theme ");
+        press(&mut palette, "tab");
+        assert_eq!(input(&palette), "theme ", "nothing typed to complete");
     }
 
     fn listed(name: &'static str, chord: &'static str) -> KeyBound<'static> {
@@ -2518,11 +2570,12 @@ mod tests {
         None
     }
 
-    /// The Client's rule in the availability tests: `edit` needs a Ledger, `cash` isn't built.
+    /// The Client's rule every test palette is built with: `edit`, `other` and `close` need a
+    /// Ledger, `cash` isn't built.
     fn test_rule(effect: &&'static str, ledger_open: bool) -> Option<Unavailable> {
         match *effect {
             "cash" => Some(Unavailable::NotYetBuilt),
-            "edit" | "other" if !ledger_open => Some(Unavailable::NoOpenLedger),
+            "edit" | "other" | "close" if !ledger_open => Some(Unavailable::NoOpenLedger),
             _ => None,
         }
     }
@@ -2840,35 +2893,32 @@ mod tests {
         }
     }
 
-    /// The palette over `entries`, opened, with `text` typed.
-    fn palette_of(
-        entries: Vec<PaletteEntry<PaletteEffect<(), &'static str>>>,
-        text: &str,
-    ) -> Shell {
-        let mut shell = shell();
-        shell.set_palette_entries(entries);
-        shell.open_palette();
-        type_text(&mut shell, text);
-        shell
+    /// The palette over `listings` with a Ledger open, opened, with `text` typed.
+    fn palette_of(listings: &[Listing<&'static str>], text: &str) -> TestPalette {
+        let mut palette = listing_under(listings, true);
+        palette.open();
+        type_text(&mut palette, text);
+        palette
     }
 
-    fn aliased() -> Vec<PaletteEntry<PaletteEffect<(), &'static str>>> {
-        let mut tags = entry("settings tags", CommandGroup::Settings, plain, &[]);
-        tags.aliases = &["tags settings"];
+    fn aliased() -> Vec<Listing<&'static str>> {
         vec![
-            entry("settings general", CommandGroup::Settings, plain, &[]),
-            tags,
-            entry("tags", CommandGroup::Tags, plain, &[]),
+            listing("settings general", CommandGroup::Settings, plain, &[]),
+            aliasing(
+                listing("settings tags", CommandGroup::Settings, plain, &[]),
+                &["tags settings"],
+            ),
+            listing("tags", CommandGroup::Tags, plain, &[]),
         ]
     }
 
     #[test]
     fn an_alias_matches_and_runs_its_command_and_is_never_a_row() {
-        let mut shell = palette_of(aliased(), "tags sett");
-        assert_eq!(names(&shell), ["settings tags"]);
+        let mut palette = palette_of(&aliased(), "tags sett");
+        assert_eq!(names(&palette), ["settings tags"]);
 
         assert_eq!(
-            press(&mut shell, "enter"),
+            press(&mut palette, "enter"),
             PaletteOutcome::Run(PaletteRun {
                 name: "settings tags",
                 effect: "settings tags",
@@ -2877,30 +2927,32 @@ mod tests {
             })
         );
 
-        let resting = palette_of(aliased(), "");
+        let resting = palette_of(&aliased(), "");
         assert!(!names(&resting).contains(&"tags settings"));
         assert_eq!(model(&resting).total, 3);
     }
 
     #[test]
     fn a_name_typed_whole_outranks_an_alias_that_starts_with_it() {
-        let shell = palette_of(aliased(), "tags");
+        let palette = palette_of(&aliased(), "tags");
 
-        assert_eq!(names(&shell)[..2], ["tags", "settings tags"]);
+        assert_eq!(names(&palette)[..2], ["tags", "settings tags"]);
     }
 
     #[test]
     fn an_alias_takes_its_commands_arguments() {
-        let mut delete = entry("accounts delete", CommandGroup::Accounts, plain, ACCOUNT);
-        delete.aliases = &["accounts remove"];
-        let mut shell = palette_of(vec![delete], "accounts remove Home Loan");
+        let delete = aliasing(
+            listing("accounts delete", CommandGroup::Accounts, plain, ACCOUNT),
+            &["accounts remove"],
+        );
+        let mut palette = palette_of(&[delete], "accounts remove Home Loan");
 
         assert_eq!(
-            model(&shell).argument,
+            model(&palette).argument,
             Some("[account] Home Loan".to_string())
         );
         assert_eq!(
-            press(&mut shell, "enter"),
+            press(&mut palette, "enter"),
             PaletteOutcome::Run(PaletteRun {
                 name: "accounts delete",
                 effect: "accounts delete",
@@ -2910,66 +2962,62 @@ mod tests {
         );
     }
 
-    fn with_close_unavailable() -> Vec<PaletteEntry<PaletteEffect<(), &'static str>>> {
-        let mut close = entry("close", CommandGroup::Ledger, plain, &[]);
-        close.unavailable = Some(Unavailable::NoOpenLedger);
-        vec![entry("open", CommandGroup::Ledger, plain, &[]), close]
+    /// `open` and `close` with no Ledger open, so the rule makes `close` Unavailable, opened with
+    /// `text` typed.
+    fn with_close_unavailable(text: &str) -> TestPalette {
+        let mut palette = listing_under(
+            &[
+                listing("open", CommandGroup::Ledger, plain, &[]),
+                listing("close", CommandGroup::Ledger, plain, &[]),
+            ],
+            false,
+        );
+        palette.open();
+        type_text(&mut palette, text);
+        palette
     }
 
     #[test]
     fn select_on_an_unavailable_command_is_ignored_and_the_palette_stays_open() {
-        let mut presenter = PalettePresenter::new(no_rule);
-        presenter.set_entries(with_close_unavailable());
-        presenter.open();
-        presenter.edit(TextEdit::Insert('c'));
-        presenter.edit(TextEdit::Insert('l'));
-        let keymap = palette_keymap(&KeyBindingConfig::default());
-        let dialog = crate::dialog::dialog_keymap(&KeyBindingConfig::default());
+        let mut palette = with_close_unavailable("cl");
 
-        assert_eq!(
-            presenter.key("enter", &keymap, &dialog),
-            PaletteOutcome::Ignored
-        );
-        assert!(presenter.is_open());
-        assert!(presenter.history().is_empty());
+        assert_eq!(press(&mut palette, "enter"), PaletteOutcome::Ignored);
+        assert!(palette.is_open());
+        assert!(palette.history().is_empty());
     }
 
     #[test]
     fn select_on_a_command_not_yet_built_runs_it_and_its_row_stays_muted() {
-        let mut cash = entry("cash", CommandGroup::Screens, plain, &[]);
-        cash.unavailable = Some(Unavailable::NotYetBuilt);
-        let mut presenter = PalettePresenter::new(no_rule);
-        presenter.set_entries(vec![cash]);
-        presenter.open();
-        let keymap = palette_keymap(&KeyBindingConfig::default());
-        let dialog = crate::dialog::dialog_keymap(&KeyBindingConfig::default());
-        let model = presenter
-            .view_model(&keymap, &dialog)
-            .expect("the palette is open");
+        let mut palette = palette_of(
+            &[not_yet_built(listing(
+                "cash",
+                CommandGroup::Screens,
+                plain,
+                &[],
+            ))],
+            "",
+        );
         assert_eq!(
-            model.status(false),
+            model(&palette).status(false),
             Some("unavailable \u{2014} not yet built".to_string())
         );
 
         assert_eq!(
-            presenter.key("enter", &keymap, &dialog),
+            press(&mut palette, "enter"),
             PaletteOutcome::Run(PaletteRun {
                 name: "cash",
-                effect: PaletteEffect::Client {
-                    destination: None,
-                    effect: "cash",
-                },
+                effect: "cash",
                 arguments: Vec::new(),
                 unavailable: Some(Unavailable::NotYetBuilt),
             })
         );
-        assert!(!presenter.is_open());
+        assert!(!palette.is_open());
     }
 
     #[test]
     fn an_unavailable_row_is_listed_selectable_and_its_reason_leads_the_status_line() {
-        let mut shell = palette_of(with_close_unavailable(), "");
-        let close = model(&shell)
+        let mut palette = with_close_unavailable("");
+        let close = model(&palette)
             .rows
             .into_iter()
             .find_map(|row| match row {
@@ -2978,13 +3026,13 @@ mod tests {
             })
             .expect("close is listed");
         assert_eq!(close.unavailable, Some(Unavailable::NoOpenLedger));
-        assert_eq!(model(&shell).status(false), None, "`open` is selected");
+        assert_eq!(model(&palette).status(false), None, "`open` is selected");
 
-        press(&mut shell, "down");
+        press(&mut palette, "down");
 
-        assert_eq!(selected(&shell), Some("close"));
+        assert_eq!(selected(&palette), Some("close"));
         assert_eq!(
-            model(&shell).status(true),
+            model(&palette).status(true),
             Some("unavailable \u{2014} No Ledger open".to_string()),
             "before a cut signature"
         );
@@ -3010,11 +3058,11 @@ mod tests {
             "a cut signature on the status line"
         );
 
-        let mut shell = palette_of(with_close_unavailable(), "");
-        press(&mut shell, "down");
-        assert_eq!(selected(&shell), Some("close"));
+        let mut palette = with_close_unavailable("");
+        press(&mut palette, "down");
+        assert_eq!(selected(&palette), Some("close"));
         assert_eq!(
-            model(&shell).hints(false),
+            model(&palette).hints(false),
             &[Select, History, Close],
             "an Unavailable row neither completes nor runs"
         );
@@ -3079,12 +3127,12 @@ mod tests {
     }
 
     /// Ten Commands under two groups, a header each: twelve rows.
-    fn twelve_rows() -> Vec<PaletteEntry<PaletteEffect<(), &'static str>>> {
+    fn twelve_rows() -> Vec<Listing<&'static str>> {
         const NAMES: [&str; 10] = ["a1", "a2", "a3", "a4", "a5", "b1", "b2", "b3", "b4", "b5"];
         NAMES
             .iter()
             .map(|name| {
-                entry(
+                listing(
                     name,
                     if name.starts_with('a') {
                         CommandGroup::Accounts
@@ -3100,20 +3148,26 @@ mod tests {
 
     /// The view model with every row built, `window` the ones in view, for a test of where the
     /// window sits.
-    fn every_row(shell: &Shell) -> PaletteViewModel {
-        shell.palette_every_row().expect("the palette is open")
+    fn every_row(palette: &TestPalette) -> PaletteViewModel {
+        let config = KeyBindingConfig::default();
+        palette
+            .view_model_every_row(
+                &palette_keymap(&config),
+                &crate::dialog::dialog_keymap(&config),
+            )
+            .expect("the palette is open")
     }
 
-    fn windowed(capacity: usize) -> Shell {
-        let mut shell = palette_of(twelve_rows(), "");
-        shell.set_palette_capacity(capacity);
-        shell
+    fn windowed(capacity: usize) -> TestPalette {
+        let mut palette = palette_of(&twelve_rows(), "");
+        palette.set_capacity(capacity);
+        palette
     }
 
     #[test]
     fn a_list_that_fits_shows_every_row_with_no_thumb_and_nothing_below() {
-        let shell = windowed(12);
-        let model = model(&shell);
+        let palette = windowed(12);
+        let model = model(&palette);
 
         assert_eq!(model.window, 0..12);
         assert_eq!(model.visible_rows().len(), 12);
@@ -3124,8 +3178,8 @@ mod tests {
     #[test]
     fn an_overflowing_list_shows_the_capacitys_rows_counts_the_commands_below_and_sizes_the_thumb()
     {
-        let shell = windowed(4);
-        let model = model(&shell);
+        let palette = windowed(4);
+        let model = model(&palette);
 
         assert_eq!(model.window, 0..4);
         assert_eq!(
@@ -3144,32 +3198,36 @@ mod tests {
 
     #[test]
     fn the_window_follows_the_selection_down_and_shows_a_groups_header_on_the_way_up() {
-        let mut shell = windowed(4);
+        let mut palette = windowed(4);
 
-        press(&mut shell, "down down down down");
-        assert_eq!(selected(&shell), Some("a5"));
-        assert_eq!(every_row(&shell).window, 2..6, "a5 is the last row in view");
-
-        press(&mut shell, "down");
-        assert_eq!(selected(&shell), Some("b1"));
-        assert_eq!(every_row(&shell).window, 4..8, "b1 below its header");
-        assert_eq!(every_row(&shell).more_below, 4);
+        press(&mut palette, "down down down down");
+        assert_eq!(selected(&palette), Some("a5"));
         assert_eq!(
-            every_row(&shell).thumb,
+            every_row(&palette).window,
+            2..6,
+            "a5 is the last row in view"
+        );
+
+        press(&mut palette, "down");
+        assert_eq!(selected(&palette), Some("b1"));
+        assert_eq!(every_row(&palette).window, 4..8, "b1 below its header");
+        assert_eq!(every_row(&palette).more_below, 4);
+        assert_eq!(
+            every_row(&palette).thumb,
             Some(Thumb {
                 offset: 4.0 / 12.0,
                 length: 4.0 / 12.0,
             })
         );
 
-        press(&mut shell, "down down down down");
-        assert_eq!(every_row(&shell).window, 8..12);
-        assert_eq!(every_row(&shell).more_below, 0);
+        press(&mut palette, "down down down down");
+        assert_eq!(every_row(&palette).window, 8..12);
+        assert_eq!(every_row(&palette).more_below, 0);
 
-        press(&mut shell, "up up up up");
-        assert_eq!(selected(&shell), Some("b1"));
+        press(&mut palette, "up up up up");
+        assert_eq!(selected(&palette), Some("b1"));
         assert_eq!(
-            every_row(&shell).window,
+            every_row(&palette).window,
             6..10,
             "its header comes into view"
         );
@@ -3177,19 +3235,18 @@ mod tests {
 
     #[test]
     fn typing_brings_the_window_back_to_the_first_match() {
-        let mut shell = windowed(4);
-        press(&mut shell, "down down down down down down");
+        let mut palette = windowed(4);
+        press(&mut palette, "down down down down down down");
 
-        type_text(&mut shell, "b");
+        type_text(&mut palette, "b");
 
-        assert_eq!(every_row(&shell).window, 0..4);
-        assert_eq!(selected(&shell), Some("b1"));
+        assert_eq!(every_row(&palette).window, 0..4);
+        assert_eq!(selected(&palette), Some("b1"));
     }
 
     #[test]
     fn the_input_is_matched_once_per_change_to_its_text_not_per_move_or_render() {
-        let mut presenter = PalettePresenter::new(no_rule);
-        presenter.set_entries(twelve_rows());
+        let mut presenter = listing_under(&twelve_rows(), true);
         presenter.set_capacity(4);
         presenter.open();
         let keymap = palette_keymap(&KeyBindingConfig::default());
@@ -3232,10 +3289,10 @@ mod tests {
 
     #[test]
     fn only_the_rows_in_view_are_built_and_the_counts_below_and_the_thumb_hold() {
-        let mut shell = windowed(4);
-        press(&mut shell, "down down down down down");
-        let model = model(&shell);
-        let every = every_row(&shell);
+        let mut palette = windowed(4);
+        press(&mut palette, "down down down down down");
+        let model = model(&palette);
+        let every = every_row(&palette);
 
         assert!(model.rows.len() <= 4, "the capacity, headers counted");
         assert_eq!(model.window, 0..model.rows.len());
@@ -3244,7 +3301,7 @@ mod tests {
         assert_eq!(model.more_below, every.more_below);
         assert_eq!(model.thumb, every.thumb);
         assert_eq!(model.match_count, 10);
-        assert_eq!(selected(&shell), Some("b1"));
+        assert_eq!(selected(&palette), Some("b1"));
         assert_eq!(
             model.selected_row.and_then(|row| model.rows.get(row)),
             every.selected_row.and_then(|row| every.rows.get(row)),
@@ -3314,21 +3371,23 @@ mod tests {
         }
     }
 
-    fn with_records(text: &str) -> Shell {
-        let mut shell = shell();
-        shell.set_palette_entries(vec![
-            entry(
-                "accounts delete",
-                CommandGroup::Accounts,
-                plain,
-                ACCOUNT_RECORD,
-            ),
-            entry("tags merge", CommandGroup::Tags, plain, TAG_INTO),
-        ]);
-        shell.set_palette_records(Some(Rc::new(Records)));
-        shell.open_palette();
-        type_text(&mut shell, text);
-        shell
+    fn with_records(text: &str) -> TestPalette {
+        let mut palette = listing_under(
+            &[
+                listing(
+                    "accounts delete",
+                    CommandGroup::Accounts,
+                    plain,
+                    ACCOUNT_RECORD,
+                ),
+                listing("tags merge", CommandGroup::Tags, plain, TAG_INTO),
+            ],
+            true,
+        );
+        palette.set_records(Some(Rc::new(Records)));
+        palette.open();
+        type_text(&mut palette, text);
+        palette
     }
 
     fn ran(name: &'static str, arguments: Vec<ArgumentValue>) -> PaletteOutcome<&'static str> {
@@ -3342,36 +3401,36 @@ mod tests {
 
     #[test]
     fn tab_completes_a_record_argument_to_the_first_name_in_name_order_it_begins() {
-        let mut shell = with_records("accounts delete ho");
-        press(&mut shell, "tab");
+        let mut palette = with_records("accounts delete ho");
+        press(&mut palette, "tab");
         assert_eq!(
-            input(&shell),
+            input(&palette),
             "accounts delete Holiday Fund",
             "Holiday Fund sorts before Home Loan"
         );
 
-        let mut shell = with_records("accounts delete HOME");
-        press(&mut shell, "tab");
-        assert_eq!(input(&shell), "accounts delete Home Loan");
+        let mut palette = with_records("accounts delete HOME");
+        press(&mut palette, "tab");
+        assert_eq!(input(&palette), "accounts delete Home Loan");
 
-        let mut shell = with_records("accounts delete zz");
-        press(&mut shell, "tab");
-        assert_eq!(input(&shell), "accounts delete zz", "no name begins `zz`");
+        let mut palette = with_records("accounts delete zz");
+        press(&mut palette, "tab");
+        assert_eq!(input(&palette), "accounts delete zz", "no name begins `zz`");
     }
 
     #[test]
     fn enter_runs_with_the_id_of_the_record_named_exactly_ignoring_case() {
-        let mut shell = with_records("accounts delete home loan");
+        let mut palette = with_records("accounts delete home loan");
 
         assert_eq!(
-            press(&mut shell, "enter"),
+            press(&mut palette, "enter"),
             ran(
                 "accounts delete",
                 vec![ArgumentValue::Record(row(HOME_LOAN))]
             )
         );
         assert_eq!(
-            shell.palette_history().first().map(String::as_str),
+            palette.history().first().map(String::as_str),
             Some("accounts delete home loan"),
             "the history keeps it as typed"
         );
@@ -3379,38 +3438,38 @@ mod tests {
 
     #[test]
     fn a_record_argument_left_out_runs_with_no_value() {
-        let mut shell = with_records("accounts delete");
+        let mut palette = with_records("accounts delete");
 
-        assert_eq!(press(&mut shell, "enter"), ran("accounts delete", vec![]));
+        assert_eq!(press(&mut palette, "enter"), ran("accounts delete", vec![]));
     }
 
     #[test]
     fn a_name_matching_no_record_is_refused_on_the_status_line_and_nothing_runs() {
         for typed in ["accounts delete Home", "accounts delete Rainy Day"] {
-            let mut shell = with_records(typed);
+            let mut palette = with_records(typed);
             let name = typed.trim_start_matches("accounts delete ");
 
             assert_eq!(
-                model(&shell).status(false),
+                model(&palette).status(false),
                 Some(format!("[account] no account named \"{name}\"")),
                 "a prefix is not a name: {typed}"
             );
-            assert_eq!(press(&mut shell, "enter"), PaletteOutcome::Ignored);
-            assert!(shell.palette_open(), "the palette stays open on {typed}");
-            assert!(shell.palette_history().is_empty(), "nothing ran");
+            assert_eq!(press(&mut palette, "enter"), PaletteOutcome::Ignored);
+            assert!(palette.is_open(), "the palette stays open on {typed}");
+            assert!(palette.history().is_empty(), "nothing ran");
         }
     }
 
     #[test]
     fn with_no_records_to_read_every_name_is_refused() {
-        let mut shell = with_records("accounts delete Home Loan");
-        shell.set_palette_records(None);
+        let mut palette = with_records("accounts delete Home Loan");
+        palette.set_records(None);
 
         assert_eq!(
-            model(&shell).argument,
+            model(&palette).argument,
             Some("[account] no account named \"Home Loan\"".to_string())
         );
-        assert_eq!(press(&mut shell, "enter"), PaletteOutcome::Ignored);
+        assert_eq!(press(&mut palette, "enter"), PaletteOutcome::Ignored);
     }
 
     #[test]
@@ -3429,24 +3488,24 @@ mod tests {
 
     #[test]
     fn a_multi_word_name_before_another_argument_completes_quoted_and_the_quoted_value_resolves() {
-        let mut shell = with_records("tags merge wo");
-        press(&mut shell, "tab");
-        assert_eq!(input(&shell), "tags merge \"Work trip\"");
+        let mut palette = with_records("tags merge wo");
+        press(&mut palette, "tab");
+        assert_eq!(input(&palette), "tags merge \"Work trip\"");
 
-        type_text(&mut shell, " tr");
-        press(&mut shell, "tab");
+        type_text(&mut palette, " tr");
+        press(&mut palette, "tab");
         assert_eq!(
-            input(&shell),
+            input(&palette),
             "tags merge \"Work trip\" Travel",
             "the last Argument is not quoted"
         );
         assert_eq!(
-            model(&shell).argument,
+            model(&palette).argument,
             Some("<tag> Work trip \u{b7} <into> Travel".to_string())
         );
 
         assert_eq!(
-            press(&mut shell, "enter"),
+            press(&mut palette, "enter"),
             ran(
                 "tags merge",
                 vec![
@@ -3459,14 +3518,14 @@ mod tests {
 
     #[test]
     fn a_quote_still_open_is_the_value_being_typed() {
-        let mut shell = with_records("tags merge \"work t");
-        press(&mut shell, "tab");
-        assert_eq!(input(&shell), "tags merge \"Work trip\"");
+        let mut palette = with_records("tags merge \"work t");
+        press(&mut palette, "tab");
+        assert_eq!(input(&palette), "tags merge \"Work trip\"");
 
-        let mut shell = with_records("tags merge \"Work trip\" ");
-        press(&mut shell, "tab");
+        let mut palette = with_records("tags merge \"Work trip\" ");
+        press(&mut palette, "tab");
         assert_eq!(
-            input(&shell),
+            input(&palette),
             "tags merge \"Work trip\" ",
             "nothing typed for the next Argument yet"
         );

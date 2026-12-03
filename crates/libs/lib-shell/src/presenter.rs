@@ -36,8 +36,6 @@ use crate::keymap::{HELP, OPEN_COMMAND_POPUP, ShellCommand, TOGGLE_RAIL, global_
 use crate::nav::{ContextSelection, FocusZone, InputMode, NavState};
 use crate::navigation::{Movement, Noun};
 use crate::not_yet_built::NotYetBuiltPresenter;
-#[cfg(test)]
-use crate::palette::PaletteEntry;
 use crate::palette::{
     AvailabilityRule, Blocked, Destination, Listing, PaletteCommand, PaletteEffect, PaletteOutcome,
     PalettePresenter, PaletteRun, PaletteViewModel, Unavailable, palette_keymap,
@@ -246,7 +244,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
 
     /// Puts the global keymap, the Dialog keymap and the palette's key under `config`'s overrides.
     /// The palette's entries carry their keys too, so the Client rebuilds them with it
-    /// ([`Self::set_palette_entries`]).
+    /// ([`Self::set_palette_listings`]).
     pub fn set_keymap(&mut self, config: &KeyBindingConfig) {
         self.keymap = global_keymap(config);
         self.dialog_keymap = dialog_keymap(config);
@@ -272,13 +270,6 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         ledger_open: bool,
     ) {
         self.palette.set_listings(listings, ledger_open);
-    }
-
-    /// Lists `entries` as given, each with the availability it carries, for a test that sets one
-    /// up by hand.
-    #[cfg(test)]
-    pub(crate) fn set_palette_entries(&mut self, entries: Vec<PaletteEntry<PaletteEffect<P, E>>>) {
-        self.palette.set_entries(entries);
     }
 
     /// The open Ledger's records, which the palette's record Arguments name, or `None` with no
@@ -2108,19 +2099,58 @@ mod tests {
         assert!(router.routed.is_empty());
     }
 
+    /// The listing of a Command `name` under `group`, bound to `chord` (empty while unbound),
+    /// running `effect`.
+    fn listing(
+        name: &'static str,
+        group: crate::CommandGroup,
+        chord: &str,
+        effect: PaletteEffect<(), &'static str>,
+    ) -> Listing<PaletteEffect<(), &'static str>> {
+        Listing {
+            group,
+            binding: PageBinding {
+                command: name,
+                chord: chord.to_string(),
+                palette: lib_viper::keymap::Palette::Listed {
+                    name,
+                    description: String::new,
+                    arguments: &[],
+                    aliases: &[],
+                },
+                not_yet_built: false,
+            },
+            effect,
+        }
+    }
+
+    /// `listing` marked not yet built.
+    fn marked(
+        mut listing: Listing<PaletteEffect<(), &'static str>>,
+    ) -> Listing<PaletteEffect<(), &'static str>> {
+        listing.binding.not_yet_built = true;
+        listing
+    }
+
+    /// A Shell built with a rule that refuses `close` with no Ledger open.
+    fn shell_refusing_close() -> Shell {
+        ShellPresenter::new(
+            Clock::fixed(date(2026, 9, 19)),
+            NavState::new(),
+            |effect, ledger_open| {
+                (matches!(effect, PaletteEffect::Shell(ShellCommand::Close)) && !ledger_open)
+                    .then_some(Unavailable::NoOpenLedger)
+            },
+        )
+    }
+
     /// The Shell with the palette open on `effect`, a Command called `run`.
     fn palette_on(effect: PaletteEffect<(), &'static str>) -> Shell {
         let mut shell = shell();
-        shell.set_palette_entries(vec![PaletteEntry {
-            name: "run",
-            description: String::new,
-            group: crate::CommandGroup::Navigation,
-            key: None,
-            arguments: &[],
-            aliases: &[],
-            unavailable: None,
-            effect,
-        }]);
+        shell.set_palette_listings(
+            &[listing("run", crate::CommandGroup::Navigation, "", effect)],
+            true,
+        );
         shell.command(ShellCommand::Command, &mut RecordingRouter::default());
         shell
     }
@@ -2129,6 +2159,58 @@ mod tests {
     fn run_on(shell: &mut Shell, router: &mut RecordingRouter) {
         assert!(shell.palette_key("enter", router));
         assert!(!shell.palette_open());
+    }
+
+    #[test]
+    fn back_closes_the_palette_and_leaves_command_mode() {
+        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Help));
+        assert_eq!(shell.nav().mode(), InputMode::Command);
+        let mut router = RecordingRouter::default();
+
+        assert!(shell.palette_key("esc", &mut router));
+
+        assert_eq!(shell.palette(), None);
+        assert_eq!(shell.nav().mode(), InputMode::Normal);
+        assert!(router.routed.is_empty());
+    }
+
+    #[test]
+    fn select_with_nothing_matching_closes_the_palette_and_leaves_command_mode() {
+        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Help));
+        let mut router = RecordingRouter::default();
+        for ch in "zzzq".chars() {
+            assert!(shell.text_edit(TextEdit::Insert(ch), &mut router));
+        }
+
+        assert!(shell.palette_key("enter", &mut router));
+
+        assert!(!shell.palette_open());
+        assert_eq!(shell.nav().mode(), InputMode::Normal);
+        assert!(router.routed.is_empty(), "nothing runs");
+        assert!(shell.palette_history().is_empty());
+    }
+
+    #[test]
+    fn the_palette_reads_the_keymaps_the_shell_holds() {
+        let mut shell = shell();
+        shell.set_keymap(
+            &KeyBindingConfig::overriding(lib_viper::keymap::BACK, "ctrl+h")
+                .and(crate::palette::HISTORY_BACK, "ctrl+b"),
+        );
+        shell.open_palette();
+        let mut router = RecordingRouter::default();
+
+        let keys = shell.palette().expect("the palette is open").keys;
+        assert_eq!(keys.close, "ctrl+h");
+        assert_eq!(keys.history, "ctrl+b");
+        assert!(
+            !shell.palette_key("esc", &mut router),
+            "esc is no longer back"
+        );
+        assert!(shell.palette_open());
+        assert!(shell.palette_key("ctrl+h", &mut router));
+        assert!(!shell.palette_open());
+        assert_eq!(shell.nav().mode(), InputMode::Normal);
     }
 
     #[test]
@@ -2159,18 +2241,17 @@ mod tests {
 
     #[test]
     fn enter_on_an_unavailable_command_runs_nothing_and_leaves_the_palette_open() {
-        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Close));
-        let mut entries = vec![PaletteEntry {
-            name: "close",
-            description: String::new,
-            group: crate::CommandGroup::Ledger,
-            key: None,
-            arguments: &[],
-            aliases: &[],
-            unavailable: Some(Unavailable::NoOpenLedger),
-            effect: PaletteEffect::Shell(ShellCommand::Close),
-        }];
-        shell.set_palette_entries(std::mem::take(&mut entries));
+        let mut shell = shell_refusing_close();
+        shell.set_palette_listings(
+            &[listing(
+                "close",
+                crate::CommandGroup::Ledger,
+                "",
+                PaletteEffect::Shell(ShellCommand::Close),
+            )],
+            false,
+        );
+        shell.command(ShellCommand::Command, &mut RecordingRouter::default());
         let mut router = RecordingRouter {
             ledger_open: false,
             ..RecordingRouter::default()
@@ -2187,16 +2268,15 @@ mod tests {
     /// built.
     fn palette_not_yet_built(effect: PaletteEffect<(), &'static str>) -> Shell {
         let mut shell = shell();
-        shell.set_palette_entries(vec![PaletteEntry {
-            name: "run",
-            description: String::new,
-            group: crate::CommandGroup::Navigation,
-            key: None,
-            arguments: &[],
-            aliases: &[],
-            unavailable: Some(Unavailable::NotYetBuilt),
-            effect,
-        }]);
+        shell.set_palette_listings(
+            &[marked(listing(
+                "run",
+                crate::CommandGroup::Navigation,
+                "",
+                effect,
+            ))],
+            true,
+        );
         shell.command(ShellCommand::Command, &mut RecordingRouter::default());
         shell
     }
@@ -2253,32 +2333,20 @@ mod tests {
     #[test]
     fn enter_on_a_built_command_sharing_its_name_with_one_not_yet_built_runs_it() {
         let mut shell = shell();
-        let entry = |unavailable, effect| PaletteEntry {
-            name: "edit",
-            description: String::new,
-            group: crate::CommandGroup::Navigation,
-            key: None,
-            arguments: &[],
-            aliases: &[],
-            unavailable,
-            effect,
-        };
-        shell.set_palette_entries(vec![
-            entry(
-                Some(Unavailable::NotYetBuilt),
-                PaletteEffect::Client {
+        let edit = |effect| listing("edit", crate::CommandGroup::Navigation, "", effect);
+        shell.set_palette_listings(
+            &[
+                marked(edit(PaletteEffect::Client {
                     destination: Some(Destination::Settings(())),
                     effect: "sync-server edit",
-                },
-            ),
-            entry(
-                None,
-                PaletteEffect::Client {
+                })),
+                edit(PaletteEffect::Client {
                     destination: Some(Destination::Noun(Noun::Bills)),
                     effect: "bills edit",
-                },
-            ),
-        ]);
+                }),
+            ],
+            true,
+        );
         let mut router = RecordingRouter::default();
         shell.command(ShellCommand::Command, &mut router);
         assert!(shell.palette_key("down", &mut router));
@@ -2299,16 +2367,15 @@ mod tests {
     #[test]
     fn a_kept_key_the_palette_lists_not_yet_built_opens_the_dialog_titled_with_its_command() {
         let mut shell = shell();
-        shell.set_palette_entries(vec![PaletteEntry {
-            name: "toasts",
-            description: String::new,
-            group: crate::CommandGroup::Toasts,
-            key: None,
-            arguments: &[],
-            aliases: &[],
-            unavailable: Some(Unavailable::NotYetBuilt),
-            effect: PaletteEffect::Shell(ShellCommand::Help),
-        }]);
+        shell.set_palette_listings(
+            &[marked(listing(
+                "toasts",
+                crate::CommandGroup::Toasts,
+                "",
+                PaletteEffect::Shell(ShellCommand::Help),
+            ))],
+            true,
+        );
 
         let (answer, routed) = press(&mut shell, &["?"]);
 
@@ -2325,16 +2392,15 @@ mod tests {
     #[test]
     fn a_jump_key_the_palette_lists_not_yet_built_shows_its_placeholder() {
         let mut shell = shell();
-        shell.set_palette_entries(vec![PaletteEntry {
-            name: "accounts",
-            description: String::new,
-            group: crate::CommandGroup::Accounts,
-            key: Some("g a".to_string()),
-            arguments: &[],
-            aliases: &[],
-            unavailable: Some(Unavailable::NotYetBuilt),
-            effect: PaletteEffect::Shell(ShellCommand::Jump(Noun::Accounts)),
-        }]);
+        shell.set_palette_listings(
+            &[marked(listing(
+                "accounts",
+                crate::CommandGroup::Accounts,
+                "g a",
+                PaletteEffect::Shell(ShellCommand::Jump(Noun::Accounts)),
+            ))],
+            true,
+        );
 
         let (answer, routed) = press(&mut shell, &["g", "a"]);
 
@@ -2346,17 +2412,16 @@ mod tests {
 
     #[test]
     fn a_close_key_with_no_ledger_open_is_refused_and_closes_nothing() {
-        let mut shell = shell();
-        shell.set_palette_entries(vec![PaletteEntry {
-            name: "close",
-            description: String::new,
-            group: crate::CommandGroup::Ledger,
-            key: Some("ctrl+w".to_string()),
-            arguments: &[],
-            aliases: &[],
-            unavailable: Some(Unavailable::NoOpenLedger),
-            effect: PaletteEffect::Shell(ShellCommand::Close),
-        }]);
+        let mut shell = shell_refusing_close();
+        shell.set_palette_listings(
+            &[listing(
+                "close",
+                crate::CommandGroup::Ledger,
+                "ctrl+w",
+                PaletteEffect::Shell(ShellCommand::Close),
+            )],
+            false,
+        );
         let mut config = KeyBindingConfig::default();
         config.bindings.insert(
             crate::keymap::CLOSE_LEDGER.to_string(),
