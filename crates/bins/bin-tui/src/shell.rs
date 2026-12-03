@@ -121,6 +121,10 @@ pub struct Shell {
     /// Presenter (ADR-0065): open while it holds a session. It floats over whatever View is on
     /// screen and takes every key before the View sees them. Its history outlives each opening.
     palette: crate::palette::Presenter,
+    /// How many times the palette's entries have been set, which a test reads to see an open that
+    /// set nothing.
+    #[cfg(test)]
+    palette_refreshes: usize,
     /// The palette's own keys and the Dialog keymap it reads the rest through, under
     /// `[keybindings]`.
     palette_keymap: Keymap<PaletteCommand>,
@@ -266,12 +270,14 @@ impl Shell {
         let mut view: Box<dyn View> = Box::new(DashboardView::new());
         view.init(action_tx.clone());
 
-        Self {
+        let mut shell = Self {
             view,
             should_quit: false,
             action_rx,
             action_tx,
             palette: crate::palette::Presenter::default(),
+            #[cfg(test)]
+            palette_refreshes: 0,
             palette_keymap: palette_keymap(&keybindings),
             dialog_keymap: lib_shell::dialog_keymap(&keybindings),
             global_keymap: lib_shell::global_keymap(&keybindings),
@@ -300,7 +306,9 @@ impl Shell {
             quit_ledger: None,
             quit_view: None,
             keybindings,
-        }
+        };
+        shell.refresh_palette_entries();
+        shell
     }
 
     /// Sets the configured `file`, which a bare `:open` opens.
@@ -315,6 +323,7 @@ impl Shell {
         let ledger = self.open_ledger_on(path.into(), stores, None);
         self.settings_values.borrow_mut().last_ledger = Some(ledger.path.clone());
         self.ledger = Some(ledger);
+        self.refresh_palette_entries();
         self
     }
 
@@ -583,6 +592,7 @@ impl Shell {
                 tracing::info!(path = %ledger.path.display(), "Opened the Ledger file");
                 self.settings_values.borrow_mut().last_ledger = Some(ledger.path.clone());
                 self.ledger = Some(ledger);
+                self.refresh_palette_entries();
                 Some(name)
             }
             Err(error) => {
@@ -618,6 +628,7 @@ impl Shell {
             tracing::info!(path = %ledger.path.display(), "Closed the Ledger file");
         }
         self.settings_values.borrow_mut().last_ledger = None;
+        self.refresh_palette_entries();
     }
 
     /// Raises one Error Toast if any write the closing `ledger` sent failed after the last tick
@@ -927,6 +938,22 @@ impl Shell {
     /// The palette's entries as the Shell is now: the Ledger open or not, under its key bindings.
     fn palette_entries(&self) -> Vec<PaletteEntry<crate::palette::Effect>> {
         crate::palette::entries(&self.keybindings, self.ledger.is_some())
+    }
+
+    /// Sets the palette's entries and its records as the Ledger is now: as the Shell starts and as
+    /// a Ledger opens or closes, so opening the palette sets nothing.
+    fn refresh_palette_entries(&mut self) {
+        #[cfg(test)]
+        {
+            self.palette_refreshes += 1;
+        }
+        let entries = self.palette_entries();
+        self.palette.set_entries(entries);
+        self.palette.set_records(
+            self.ledger
+                .as_ref()
+                .map(|ledger| ledger.units.records.clone()),
+        );
     }
 
     /// What running the palette's chosen Command does: what its key does, and a module Command's
@@ -1503,16 +1530,7 @@ impl Shell {
                     popup.scroll(down, len);
                 }
             }
-            Action::OpenCommandPopup => {
-                let entries = self.palette_entries();
-                self.palette.set_entries(entries);
-                self.palette.set_records(
-                    self.ledger
-                        .as_ref()
-                        .map(|ledger| ledger.units.records.clone()),
-                );
-                self.palette.open();
-            }
+            Action::OpenCommandPopup => self.palette.open(),
             Action::NotYetBuilt(command) => {
                 self.not_yet_built = Some(NotYetBuiltPresenter::open(command));
             }
@@ -3103,6 +3121,63 @@ mod tests {
                 .count();
             assert_eq!(listed, reference_command_total(), "{ledger}");
         }
+    }
+
+    /// The palette's entries are set as the Shell starts and as a Ledger opens or closes, never on
+    /// an open: two opens with no change between set nothing, and opening a Ledger sets them again,
+    /// with the module Commands no longer Unavailable for want of one.
+    #[test]
+    fn the_palette_sets_its_entries_on_a_ledger_change_not_on_every_open() {
+        crate::locale::init_for_tests();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("household.pldb");
+        let mut shell = Shell::new();
+        let at_start = shell.palette_refreshes;
+
+        for _ in 0..2 {
+            shell.update(Action::OpenCommandPopup);
+            shell.palette.close();
+        }
+        assert_eq!(shell.palette_refreshes, at_start, "an open set the entries");
+        let without_ledger = needing_a_ledger(&mut shell);
+        assert!(
+            without_ledger > 0,
+            "no Ledger open, yet no module Command needs one"
+        );
+
+        shell.update(Action::NewLedger(Some(path)));
+        assert!(
+            shell.palette_refreshes > at_start,
+            "opening a Ledger did not set the entries"
+        );
+        let opened = shell.palette_refreshes;
+        assert_eq!(
+            needing_a_ledger(&mut shell),
+            0,
+            "a Ledger is open, yet Commands need one"
+        );
+        assert_eq!(
+            shell.palette_refreshes, opened,
+            "an open set the entries again"
+        );
+    }
+
+    /// How many palette rows are Unavailable for want of an Open Ledger, as the palette opens now.
+    fn needing_a_ledger(shell: &mut Shell) -> usize {
+        shell.update(Action::OpenCommandPopup);
+        let model = shell
+            .palette
+            .view_model(&shell.palette_keymap, &shell.dialog_keymap)
+            .expect("`:` opens the palette");
+        shell.palette.close();
+        model
+            .rows
+            .iter()
+            .filter(|row| {
+                matches!(row, lib_shell::PaletteRow::Entry(entry)
+                    if entry.unavailable == Some(Unavailable::NoOpenLedger))
+            })
+            .count()
     }
 
     /// `:new` asks nothing, so the Ledger is named for its file, has no Owner and starts its
