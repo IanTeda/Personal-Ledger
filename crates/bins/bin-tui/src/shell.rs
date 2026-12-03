@@ -980,9 +980,10 @@ impl Shell {
 
     /// What a Command does, by its key or the palette, named `name`: the global keymap's event, or
     /// a module keymap's event on its page. `unavailable` is the palette's answer for the effect
-    /// (its entry's, or the run's), the one rule for keys and runs: a run reads only the answer it is given. One the TUI hasn't built sends
-    /// nothing and shows where it will be, its screen's View or the "not yet built" Dialog over
-    /// this one; one needing a Ledger with none open says so.
+    /// (its entry's, or the run's), the one rule for keys and runs: a run reads only the answer it
+    /// is given. One the TUI hasn't built sends nothing and shows where it will be, its screen's
+    /// View or the "not yet built" Dialog over this one; one needing a Ledger with none open says
+    /// so.
     fn run_effect(
         &mut self,
         name: &str,

@@ -59,7 +59,7 @@ pub fn unavailable(effect: &Effect, ledger_open: bool) -> Option<Unavailable> {
 /// Command whose shared Presenter has no run says so on its binding instead
 /// (`Binding::not_yet_built`), which the listing and the key read beside this (ADR-0065's
 /// 2026-12-03 amendment).
-fn not_yet_built(effect: &Effect) -> bool {
+pub(crate) fn not_yet_built(effect: &Effect) -> bool {
     match effect {
         PaletteEffect::Shell(ShellCommand::Jump(noun)) => noun.is_placeholder(),
         PaletteEffect::Client {
@@ -703,7 +703,8 @@ mod tests {
                     .find(|entry| entry.name == name)
                     .unwrap_or_else(|| panic!("{name} is listed with no Ledger open"));
                 // The Desktop's structural cases only: a screen it draws as a placeholder, or a
-                // Settings page it hasn't built.
+                // Settings page it hasn't built. `SettingsPage::ALL` lists only the pages the
+                // Desktop builds, so this `unbuilt` holds only while that does.
                 let unbuilt = match page {
                     ActiveView::Placeholder(_) => true,
                     ActiveView::Settings(page) => !SettingsPage::ALL.contains(&page),

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gpui::{App, ClipboardItem, Context, KeyDownEvent, Keystroke};
 use lib_shell::{
-    ClientCommand, DialogCommand, ExplorerOutcome, ShellCommand, ShellInput, ShellKey, Unavailable,
+    ClientCommand, DialogCommand, ExplorerOutcome, ShellCommand, ShellInput, ShellKey,
 };
 use lib_toast::ToastKind;
 use lib_viper::text_field::TextEdit;
@@ -115,10 +115,11 @@ impl Root {
     }
 
     /// The title of the "not yet built" Dialog `chord` opens on the active page, `None` while the
-    /// page's binding for it runs a Command the Desktop has built (or it has none): its binding's
-    /// mark, else the same `command::unavailable` as the palette's entries.
-    /// The rule is `PalettePresenter::key_not_yet_built`, shared with the TUI. It reads only the active page's keys, since it runs on every module key; on Settings that is the open
-    /// page's, as the Settings View's own keys hold every page's.
+    /// page's binding for it runs a Command the Desktop has built (or it has none). The rule is
+    /// `PalettePresenter::key_not_yet_built`: the palette's entry for the effect, else the
+    /// binding's mark, else the Desktop's `command::not_yet_built`, which answers "not built"
+    /// only, never the Ledger. It reads only the active page's keys, since it runs on every module
+    /// key; on Settings that is the open page's, as the Settings View's own keys hold every page's.
     fn module_key_not_yet_built(&self, chord: &str, cx: &App) -> Option<String> {
         let view = self.active_view(cx);
         let settings = self.settings.read(cx);
@@ -136,9 +137,7 @@ impl Root {
         }
         .palette_effect();
         self.presenter
-            .key_not_yet_built(&effect, &binding, |effect| {
-                command::unavailable(effect, self.ledger_open()) == Some(Unavailable::NotYetBuilt)
-            })
+            .key_not_yet_built(&effect, &binding, command::not_yet_built)
     }
 
     /// Whether the View zone has keyboard focus in `Normal` mode, so the focused View reads keys.

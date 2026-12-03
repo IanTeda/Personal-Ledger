@@ -245,13 +245,6 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         self.palette_keymap = palette_keymap(config);
     }
 
-    /// The palette's answer for `effect`: the name of the Command it lists that the Client hasn't
-    /// built, for a module key's check (the global keys read it themselves), the one answer for a
-    /// key and Enter on its row. It forwards to `PalettePresenter::not_yet_built`.
-    pub fn not_yet_built(&self, effect: &PaletteEffect<P, E>) -> Option<&'static str> {
-        self.palette.not_yet_built(effect)
-    }
-
     /// The title of the "not yet built" Dialog a module key opens, `None` for a built Command: the
     /// one rule both Clients' key routes call. It forwards to `PalettePresenter::key_not_yet_built`.
     pub fn key_not_yet_built(
