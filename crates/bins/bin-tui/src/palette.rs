@@ -113,17 +113,10 @@ fn built(effect: &Effect) -> bool {
 /// Whether `effect` needs an Open Ledger, as `docs/commands.md`'s Ledger column says.
 fn needs_ledger(effect: &Effect) -> bool {
     match effect {
-        // The Dashboard reads the Ledger, though its `g d` jump shows the empty Shell without one.
-        PaletteEffect::Shell(ShellCommand::Close | ShellCommand::Jump(Noun::Dashboard)) => true,
-        PaletteEffect::Shell(ShellCommand::Jump(noun)) => noun.needs_ledger(),
-        PaletteEffect::Shell(_) => false,
+        PaletteEffect::Shell(command) => command.needs_ledger(),
         PaletteEffect::Client { effect, .. } => match effect {
-            TuiCommand::OpenSettingsPage(page)
-            | TuiCommand::Module {
-                page: lib_shell::ActiveView::Settings(page),
-                ..
-            } => page.needs_ledger(),
-            TuiCommand::Module { .. } => true,
+            TuiCommand::OpenSettingsPage(page) => page.needs_ledger(),
+            TuiCommand::Module { page, .. } => page.needs_ledger(Page::needs_ledger),
             TuiCommand::Colour(_) => false,
         },
     }

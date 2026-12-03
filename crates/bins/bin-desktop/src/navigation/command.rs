@@ -135,15 +135,10 @@ impl CommandEffect {
     /// Ledger open content: only the palette's row wants one.
     pub fn needs_ledger(&self) -> bool {
         match self {
-            Self::OpenSettingsPage(section)
-            | Self::Module {
-                page: ActiveView::Settings(section),
-                ..
-            } => section.needs_ledger(),
-            Self::Shell(ShellCommand::Jump(Noun::Dashboard) | ShellCommand::Close) => true,
-            Self::Shell(ShellCommand::Jump(noun)) => crate::navigation::nav::needs_ledger(*noun),
-            Self::Module { .. } => true,
-            Self::Colour(_) | Self::Shell(_) => false,
+            Self::OpenSettingsPage(section) => section.needs_ledger(),
+            Self::Shell(command) => command.needs_ledger(),
+            Self::Module { page, .. } => page.needs_ledger(SettingsPage::needs_ledger),
+            Self::Colour(_) => false,
         }
     }
 

@@ -169,7 +169,7 @@ impl PrimaryRail {
     /// Whether `noun`'s row is drawn muted: no Ledger is open and the noun needs one. The Dashboard
     /// and Settings stand without one.
     fn muted(&self, noun: Noun) -> bool {
-        !self.ledger_open && crate::navigation::nav::needs_ledger(noun)
+        !self.ledger_open && noun.needs_ledger()
     }
 
     /// Sets the Bills row's Needs Attention badge; zero draws none.

@@ -2,13 +2,13 @@
 //! too. `lib_core::StartView` resolves `last` to the View remembered at the last quit; this names
 //! the Desktop's nouns and turns the result into the [`Noun`] the Shell starts on.
 //!
-//! Every noun but the Dashboard and Settings needs a Ledger ([`needs_ledger`]), so with none open
+//! Every noun but the Dashboard and Settings needs a Ledger ([`Noun::needs_ledger`]), so with none open
 //! the Desktop lands on the Dashboard, whose place shows the no Ledger open content. A noun the
 //! Desktop doesn't have, the TUI's `units` among them, lands on the Dashboard too.
 
 use lib_core::StartView;
 
-use crate::navigation::nav::{Noun, needs_ledger};
+use crate::navigation::nav::Noun;
 
 /// Every noun Start view can name, by the word the file spells, in the primary rail's order.
 const NOUNS: [(&str, Noun); 13] = [
@@ -73,7 +73,7 @@ pub fn landing(start_view: &StartView, remembered: Noun, ledger_open: bool) -> N
         .find(|(key, _)| *key == resolved.key())
         .map(|(_, noun)| *noun);
     match noun {
-        Some(noun) if ledger_open || !needs_ledger(noun) => noun,
+        Some(noun) if ledger_open || !noun.needs_ledger() => noun,
         Some(_) => Noun::Dashboard,
         None => {
             tracing::warn!(

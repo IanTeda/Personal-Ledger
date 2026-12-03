@@ -230,6 +230,15 @@ impl<P> ActiveView<P> {
         }
     }
 
+    /// Whether this View needs a Ledger open (#977): a Settings page by `settings_page`, which
+    /// is the Client's own answer, and every other View, placeholders included.
+    pub fn needs_ledger(self, settings_page: impl FnOnce(P) -> bool) -> bool {
+        match self {
+            Self::Settings(page) => settings_page(page),
+            _ => true,
+        }
+    }
+
     pub fn derive(noun: Noun, settings_page: P, import_open: bool) -> Self {
         match noun {
             Noun::Dashboard => Self::Dashboard,
@@ -264,6 +273,15 @@ mod tests {
     enum Page {
         General,
         Units,
+    }
+
+    #[test]
+    fn a_view_needs_a_ledger_unless_its_settings_page_says_otherwise() {
+        // The Settings page's answer is the Client's, passed in: `true` stands for a page needing one.
+        assert!(ActiveView::Settings(true).needs_ledger(|page| page));
+        assert!(!ActiveView::Settings(false).needs_ledger(|page| page));
+        assert!(ActiveView::<bool>::Bills.needs_ledger(|_| false));
+        assert!(ActiveView::<bool>::Placeholder(Noun::Accounts).needs_ledger(|_| false));
     }
 
     #[test]

@@ -111,6 +111,17 @@ impl ShellCommand {
             Self::Insert | Self::FocusNext | Self::Move(_) | Self::Select
         )
     }
+
+    /// Whether running this command needs a Ledger open (#977, `docs/commands.md`'s Ledger
+    /// column): `:close` and the Dashboard's jump, which read the Ledger, and a jump to any other
+    /// Noun by [`Noun::needs_ledger`]. The rest run with none open.
+    pub fn needs_ledger(self) -> bool {
+        match self {
+            Self::Close | Self::Jump(Noun::Dashboard) => true,
+            Self::Jump(noun) => noun.needs_ledger(),
+            _ => false,
+        }
+    }
 }
 
 /// The global keymap's commands with their default keys, in `docs/commands.md`'s order: the
@@ -350,6 +361,16 @@ pub fn keeps(keymap: &Keymap<ShellCommand>, chord: &str) -> bool {
 mod tests {
     use super::*;
     use lib_viper::keymap::Palette;
+
+    #[test]
+    fn needs_ledger_is_close_the_dashboard_and_the_nouns_own_rule() {
+        assert!(ShellCommand::Close.needs_ledger());
+        assert!(ShellCommand::Jump(Noun::Dashboard).needs_ledger());
+        assert!(ShellCommand::Jump(Noun::Accounts).needs_ledger());
+        assert!(!ShellCommand::Jump(Noun::Settings).needs_ledger());
+        assert!(!ShellCommand::Help.needs_ledger());
+        assert!(!ShellCommand::Open.needs_ledger());
+    }
 
     #[test]
     fn the_keybindings_defaults_agree_with_every_global_default() {
