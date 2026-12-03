@@ -298,6 +298,14 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
             .view_model(&self.palette_keymap, &self.dialog_keymap)
     }
 
+    /// [`Self::palette`] with every row the input lists built, in view or not, `window` the ones in
+    /// view: for a test that reads past the window.
+    #[doc(hidden)]
+    pub fn palette_every_row(&self) -> Option<PaletteViewModel> {
+        self.palette
+            .view_model_every_row(&self.palette_keymap, &self.dialog_keymap)
+    }
+
     /// The Commands run from the palette, as typed, newest first.
     pub fn palette_history(&self) -> &[String] {
         self.palette.history()

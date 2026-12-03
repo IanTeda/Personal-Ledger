@@ -33,8 +33,9 @@
 //! aliases match and run it but are never rows of their own.
 //!
 //! The Client says how many rows it can show ([`PalettePresenter::set_capacity`]), and the view
-//! model holds the window onto them that follows the selection: the rows in view, how many
-//! Commands are below it and the scroll bar's [`Thumb`].
+//! model holds the window onto them that follows the selection: the rows in view, the only ones it
+//! builds, how many Commands are below it and the scroll bar's [`Thumb`]. The input is matched
+//! once per change to its text, not per keystroke or render.
 //!
 //! An Argument that names a record (`accounts delete Home Loan`, [`Argument::record`]) reads its
 //! kind's names through the [`PaletteRecords`] port the Client hands over
@@ -421,15 +422,16 @@ pub struct Thumb {
 pub struct PaletteViewModel {
     /// The input, with its caret and selection.
     pub input: TextFieldView,
-    /// Every row the input lists, in view or not; [`Self::visible_rows`] are the ones drawn.
+    /// The rows in view, the only ones built: each one the input lists while they fit the
+    /// Client's capacity. [`Self::visible_rows`] are the ones drawn.
     pub rows: Vec<PaletteRow>,
-    /// The rows in view, as a range of `rows`: all of them while they fit the Client's capacity.
+    /// The rows in view, as a range of `rows`: all of them, since only those are built.
     pub window: Range<usize>,
     /// How many Commands are listed below the window, for the "N more below" line.
     pub more_below: usize,
     /// The scroll bar's thumb, `None` when the list fits.
     pub thumb: Option<Thumb>,
-    /// The selected entry's index in `rows`, for the Client to keep it scrolled into view.
+    /// The selected entry's index in `rows`, `None` with nothing selected.
     pub selected_row: Option<usize>,
     /// How many Commands the input matches, of `total`.
     pub match_count: usize,
@@ -571,6 +573,13 @@ struct Session {
     history_cursor: Option<usize>,
     /// The first row in view, which follows the selection.
     top: usize,
+    /// The entries the input matches, as indices into them in ranked order. Matched afresh only
+    /// when the input's text or the entries change ([`PalettePresenter::rematch`]), so moving the
+    /// selection and rendering read them rather than matching again.
+    matches: Vec<usize>,
+    /// How many times `matches` has been matched afresh, for a test to hold that nothing else does.
+    #[cfg(test)]
+    rematched: usize,
 }
 
 impl Default for Session {
@@ -580,6 +589,9 @@ impl Default for Session {
             selected: 0,
             history_cursor: None,
             top: 0,
+            matches: Vec::new(),
+            #[cfg(test)]
+            rematched: 0,
         }
     }
 }
@@ -617,10 +629,6 @@ impl Indexed {
         }
     }
 }
-
-/// A listed entry that matches the input, with its [`Indexed`] texts; the two are in step, the
-/// `i`th [`Indexed`] being the `i`th entry's.
-type Matched<'a, E> = (&'a PaletteEntry<E>, &'a Indexed);
 
 /// The palette's Presenter.
 pub struct PalettePresenter<E> {
@@ -673,6 +681,7 @@ impl<E: Clone> PalettePresenter<E> {
         if let Some(session) = self.session.as_mut() {
             session.selected = 0;
         }
+        self.rematch();
         self.follow_selection();
     }
 
@@ -695,6 +704,7 @@ impl<E: Clone> PalettePresenter<E> {
     /// Opens a fresh session: an empty input, the first Command selected.
     pub fn open(&mut self) {
         self.session = Some(Session::default());
+        self.rematch();
     }
 
     pub fn close(&mut self) {
@@ -789,6 +799,7 @@ impl<E: Clone> PalettePresenter<E> {
         if session.input.text() != before {
             session.selected = 0;
             session.history_cursor = None;
+            self.rematch();
         }
         self.follow_selection();
         PaletteOutcome::Changed
@@ -823,27 +834,48 @@ impl<E: Clone> PalettePresenter<E> {
     }
 
     /// What the palette draws, `None` while closed. `keymap` and `dialog_keymap` word the footer.
+    /// Only the rows in view are built, so `rows` is the window and the window all of it.
     pub fn view_model(
         &self,
         keymap: &Keymap<PaletteCommand>,
         dialog_keymap: &Keymap<DialogCommand>,
     ) -> Option<PaletteViewModel> {
+        self.model(keymap, dialog_keymap, false)
+    }
+
+    /// [`Self::view_model`] with every row the input lists built, in view or not, and `window` the
+    /// range of them in view: for a test that reads past the window.
+    #[doc(hidden)]
+    pub fn view_model_every_row(
+        &self,
+        keymap: &Keymap<PaletteCommand>,
+        dialog_keymap: &Keymap<DialogCommand>,
+    ) -> Option<PaletteViewModel> {
+        self.model(keymap, dialog_keymap, true)
+    }
+
+    /// The view model, with only the rows in view built unless `every_row`. The window, the
+    /// selected row and the thumb come first from [`row_layout`], which builds no row.
+    fn model(
+        &self,
+        keymap: &Keymap<PaletteCommand>,
+        dialog_keymap: &Keymap<DialogCommand>,
+        every_row: bool,
+    ) -> Option<PaletteViewModel> {
         let session = self.session.as_ref()?;
-        let input = session.input.text();
-        let matches = self.matches(input);
+        let (head, typed) = self.split(session.input.text());
+        let matches = &session.matches;
         let selected = session.selected.min(matches.len().saturating_sub(1));
-        let (rows, selected_row) = self.rows(&matches, selected, input);
-        let (window, thumb) = self.window(session.top, rows.len());
-        let more_below = rows
-            .get(window.end..)
-            .unwrap_or_default()
-            .iter()
-            .filter(|row| matches!(row, PaletteRow::Entry(_)))
-            .count();
+        let (len, _, _) = row_layout(&self.entries, matches, selected, head.is_empty());
+        let (window, thumb) = self.window(session.top, len);
+        let built = if every_row { 0..len } else { window.clone() };
+        let (rows, selected_row, more_below) =
+            self.rows(matches, selected, head, built, window.end);
+        let window = if every_row { window } else { 0..rows.len() };
 
         let argument = matches
             .get(selected)
-            .and_then(|(entry, _)| self.resolved_argument(entry, input));
+            .and_then(|&index| self.resolved_argument(&self.entries[index], head, typed));
         let chord = |command| dialog_keymap.hint_chord(command).to_string();
         Some(PaletteViewModel {
             argument,
@@ -866,35 +898,58 @@ impl<E: Clone> PalettePresenter<E> {
         })
     }
 
-    /// `matches` as rows, each group headed at rest, with the `selected` match's row.
+    /// The rows in `built` of `matches` as listed under the query `head`, each group headed at
+    /// rest (an empty `head`, which only an empty input splits into); the `selected` match's row,
+    /// counted from `built`'s start; and how many Commands are listed from row `below` on.
     fn rows(
         &self,
-        matches: &[Matched<'_, E>],
+        matches: &[usize],
         selected: usize,
-        input: &str,
-    ) -> (Vec<PaletteRow>, Option<usize>) {
-        let query = self.split(input).0.to_lowercase();
-        let mut rows = Vec::with_capacity(matches.len() * 2);
+        head: &str,
+        built: Range<usize>,
+        below: usize,
+    ) -> (Vec<PaletteRow>, Option<usize>, usize) {
+        let query = head.to_lowercase();
+        let mut rows = Vec::with_capacity(built.len());
         let mut selected_row = None;
-        walk_rows(matches, input.is_empty(), |index, headed| {
-            let (entry, text) = matches[index];
-            if headed {
-                rows.push(PaletteRow::Header(text.group_header.clone()));
-            }
-            if index == selected {
-                selected_row = Some(rows.len());
-            }
-            rows.push(PaletteRow::Entry(PaletteEntryRow {
-                name: entry.name,
-                signature: text.signature.clone(),
-                matched: matched(entry.name, &query),
-                key: entry.key.clone().unwrap_or_else(|| "\u{2014}".to_string()),
-                description: text.description.clone(),
-                selected: index == selected,
-                unavailable: entry.unavailable,
-            }));
-        });
-        (rows, selected_row)
+        let mut more_below = 0;
+        let mut row = 0;
+        walk_rows(
+            &self.entries,
+            matches,
+            head.is_empty(),
+            |position, headed| {
+                if headed {
+                    if built.contains(&row) {
+                        rows.push(PaletteRow::Header(
+                            self.indexed[matches[position]].group_header.clone(),
+                        ));
+                    }
+                    row += 1;
+                }
+                if row >= below {
+                    more_below += 1;
+                }
+                if built.contains(&row) {
+                    let index = matches[position];
+                    let (entry, text) = (&self.entries[index], &self.indexed[index]);
+                    if position == selected {
+                        selected_row = Some(rows.len());
+                    }
+                    rows.push(PaletteRow::Entry(PaletteEntryRow {
+                        name: entry.name,
+                        signature: text.signature.clone(),
+                        matched: matched(entry.name, &query),
+                        key: entry.key.clone().unwrap_or_else(|| "\u{2014}".to_string()),
+                        description: text.description.clone(),
+                        selected: position == selected,
+                        unavailable: entry.unavailable,
+                    }));
+                }
+                row += 1;
+            },
+        );
+        (rows, selected_row, more_below)
     }
 
     /// The rows in view from `top` of `len`, kept inside the list, and the thumb while they
@@ -924,10 +979,14 @@ impl<E: Clone> PalettePresenter<E> {
         let Some(session) = self.session.as_ref() else {
             return;
         };
-        let input = session.input.text();
-        let matches = self.matches(input);
+        let matches = &session.matches;
         let selected = session.selected.min(matches.len().saturating_sub(1));
-        let (len, selected_row, headed) = row_layout(&matches, selected, input.is_empty());
+        let (len, selected_row, headed) = row_layout(
+            &self.entries,
+            matches,
+            selected,
+            session.input.text().is_empty(),
+        );
         let mut top = session.top;
         if let Some(row) = selected_row {
             let wanted = if headed { row - 1 } else { row };
@@ -969,14 +1028,30 @@ impl<E: Clone> PalettePresenter<E> {
         }
     }
 
-    /// Every entry matching `input`'s query case-insensitively, against its name, an alias, its
-    /// description or group, ranked by [`rank`]; ties keep the entries' order.
-    fn matches(&self, input: &str) -> Vec<Matched<'_, E>> {
+    /// Matches the open session's input afresh: the one caller of [`Self::matches`], run as the
+    /// input's text or the entries change and on opening.
+    fn rematch(&mut self) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let matches = self.matches(session.input.text());
+        if let Some(session) = self.session.as_mut() {
+            session.matches = matches;
+            #[cfg(test)]
+            {
+                session.rematched += 1;
+            }
+        }
+    }
+
+    /// The index of every entry matching `input`'s query case-insensitively, against its name, an
+    /// alias, its description or group, ranked by [`rank`]; ties keep the entries' order.
+    fn matches(&self, input: &str) -> Vec<usize> {
         let needle = self.split(input).0.to_lowercase();
-        let mut matches: Vec<_> = self
-            .entries
+        let mut matches: Vec<usize> = self
+            .indexed
             .iter()
-            .zip(&self.indexed)
+            .enumerate()
             .filter(|(_, text)| {
                 needle.is_empty()
                     || text.name.contains(&needle)
@@ -984,16 +1059,22 @@ impl<E: Clone> PalettePresenter<E> {
                     || text.description_lower.contains(&needle)
                     || text.group_header_lower.contains(&needle)
             })
+            .map(|(index, _)| index)
             .collect();
-        matches.sort_by_cached_key(|(_, text)| rank(text, &needle));
+        matches.sort_by_cached_key(|&index| rank(&self.indexed[index], &needle));
         matches
     }
 
-    /// `entry`'s Arguments resolved against `input`, when `input` names it and it takes any: each
-    /// typed value against its placeholder, a record's own name for one naming a record or the
-    /// refusal for a name matching none, else the placeholder's preview.
-    fn resolved_argument(&self, entry: &PaletteEntry<E>, input: &str) -> Option<String> {
-        let (head, typed) = self.split(input);
+    /// `entry`'s Arguments resolved against the input split into `head` and `typed`, when `head`
+    /// names it and it takes any: each typed value against its placeholder, a record's own name
+    /// for one naming a record or the refusal for a name matching none, else the placeholder's
+    /// preview.
+    fn resolved_argument(
+        &self,
+        entry: &PaletteEntry<E>,
+        head: &str,
+        typed: &str,
+    ) -> Option<String> {
         if entry.arguments.is_empty() || !names(entry, head) {
             return None;
         }
@@ -1028,7 +1109,7 @@ impl<E: Clone> PalettePresenter<E> {
             .as_ref()
             .map(|records| records.palette_records(kind))
             .unwrap_or_default();
-        records.sort_by_cached_key(|(name, _)| name.to_lowercase());
+        records.sort_by(|(a, _), (b, _)| lowercased(a).cmp(lowercased(b)));
         records
     }
 
@@ -1036,12 +1117,11 @@ impl<E: Clone> PalettePresenter<E> {
     /// record it could be shares one lowercased name, so name order among them is the port's
     /// order and no sort is needed.
     fn record_named(&self, kind: RecordKind, name: &str) -> Option<(String, RowID)> {
-        let name = name.to_lowercase();
         self.records
             .as_ref()?
             .palette_records(kind)
             .into_iter()
-            .find(|(record, _)| record.to_lowercase() == name)
+            .find(|(record, _)| lowercased(record).eq(lowercased(name)))
     }
 
     /// The input with the Argument being typed, the last, completed to the first of its `values`,
@@ -1061,17 +1141,16 @@ impl<E: Clone> PalettePresenter<E> {
             return None;
         }
         let argument = entry.arguments.get(before.len())?;
-        let last = last.to_lowercase();
         let value = match argument.record {
             Some(kind) => self
                 .records_in_name_order(kind)
                 .into_iter()
                 .map(|(name, _)| name)
-                .find(|name| name.to_lowercase().starts_with(&last))?,
+                .find(|name| begins_ignoring_case(name, last))?,
             None => argument
                 .values
                 .iter()
-                .find(|value| value.to_lowercase().starts_with(&last))?
+                .find(|value| begins_ignoring_case(value, last))?
                 .to_string(),
         };
         let followed = entry.arguments.len() - 1;
@@ -1113,9 +1192,8 @@ impl<E: Clone> PalettePresenter<E> {
 
     fn selected(&self) -> Option<&PaletteEntry<E>> {
         let session = self.session.as_ref()?;
-        self.matches(session.input.text())
-            .get(session.selected)
-            .map(|(entry, _)| *entry)
+        let index = *session.matches.get(session.selected)?;
+        self.entries.get(index)
     }
 
     /// Replaces the input, the caret at its end and nothing selected, putting the selection back
@@ -1127,6 +1205,7 @@ impl<E: Clone> PalettePresenter<E> {
         session.input.set_text(text);
         session.selected = 0;
         session.history_cursor = None;
+        self.rematch();
         self.follow_selection();
         PaletteOutcome::Changed
     }
@@ -1134,14 +1213,10 @@ impl<E: Clone> PalettePresenter<E> {
     /// Moves the selection by `step` (one row or a half page, through `lib_list_cursor::step`),
     /// clamped to the matches.
     fn move_selection(&mut self, step: Step) -> PaletteOutcome<E> {
-        let count = self
-            .session
-            .as_ref()
-            .map_or(0, |session| self.matches(session.input.text()).len());
         let Some(session) = self.session.as_mut() else {
             return PaletteOutcome::Ignored;
         };
-        session.selected = lib_list_cursor::step(session.selected, count, step);
+        session.selected = lib_list_cursor::step(session.selected, session.matches.len(), step);
         self.follow_selection();
         PaletteOutcome::Changed
     }
@@ -1192,6 +1267,7 @@ impl<E: Clone> PalettePresenter<E> {
         session.history_cursor = Some(next);
         session.input.set_text(self.history[next].clone());
         session.selected = 0;
+        self.rematch();
         self.follow_selection();
         PaletteOutcome::Changed
     }
@@ -1250,31 +1326,39 @@ fn names<E>(entry: &PaletteEntry<E>, head: &str) -> bool {
             .any(|alias| head.eq_ignore_ascii_case(alias))
 }
 
-/// Walks `matches` as the list draws them, calling `row` with each match's index and whether a
-/// group header sits right above it: at rest, the first of its group. Where a header sits is
-/// decided here alone, so [`PalettePresenter::rows`] and [`row_layout`] can't disagree.
-fn walk_rows<E>(matches: &[Matched<'_, E>], at_rest: bool, mut row: impl FnMut(usize, bool)) {
+/// Walks `matches`, indices into `entries`, as the list draws them, calling `row` with each
+/// match's position in `matches` and whether a group header sits right above it: at rest, the
+/// first of its group. Where a header sits is decided here alone, so [`PalettePresenter::rows`]
+/// and [`row_layout`] can't disagree.
+fn walk_rows<E>(
+    entries: &[PaletteEntry<E>],
+    matches: &[usize],
+    at_rest: bool,
+    mut row: impl FnMut(usize, bool),
+) {
     let mut last_group: Option<CommandGroup> = None;
-    for (index, (entry, _)) in matches.iter().enumerate() {
-        let headed = at_rest && last_group != Some(entry.group);
+    for (position, &index) in matches.iter().enumerate() {
+        let group = entries[index].group;
+        let headed = at_rest && last_group != Some(group);
         if headed {
-            last_group = Some(entry.group);
+            last_group = Some(group);
         }
-        row(index, headed);
+        row(position, headed);
     }
 }
 
-/// The row count [`PalettePresenter::rows`] gives `matches`, the `selected` match's row and
-/// whether a group header sits right above it, without building the rows' text.
+/// The row count every one of `matches` takes as listed, the `selected` match's row and whether a
+/// group header sits right above it, without building the rows' text.
 fn row_layout<E>(
-    matches: &[Matched<'_, E>],
+    entries: &[PaletteEntry<E>],
+    matches: &[usize],
     selected: usize,
     at_rest: bool,
 ) -> (usize, Option<usize>, bool) {
     let mut len = 0;
     let mut selected_row = None;
     let mut headed_selected = false;
-    walk_rows(matches, at_rest, |index, headed| {
+    walk_rows(entries, matches, at_rest, |index, headed| {
         if headed {
             len += 1;
         }
@@ -1391,6 +1475,18 @@ fn no_record_named(kind: RecordKind, name: &str) -> String {
         RecordKind::BillPlan => msg::palette_no_bill_plan_named(name),
         RecordKind::DocumentType => msg::palette_no_document_type_named(name),
     }
+}
+
+/// `text` lowercased a char at a time, so two names compare ignoring case without a lowercased
+/// copy of either.
+fn lowercased(text: &str) -> impl Iterator<Item = char> + '_ {
+    text.chars().flat_map(char::to_lowercase)
+}
+
+/// Whether `text` begins with `prefix`, ignoring case.
+fn begins_ignoring_case(text: &str, prefix: &str) -> bool {
+    let mut text = lowercased(text);
+    lowercased(prefix).all(|char| text.next() == Some(char))
 }
 
 /// The first case-insensitive occurrence of `needle` in `name`; `None` for an empty needle.
@@ -2771,6 +2867,12 @@ mod tests {
             .collect()
     }
 
+    /// The view model with every row built, `window` the ones in view, for a test of where the
+    /// window sits.
+    fn every_row(shell: &Shell) -> PaletteViewModel {
+        shell.palette_every_row().expect("the palette is open")
+    }
+
     fn windowed(capacity: usize) -> Shell {
         let mut shell = palette_of(twelve_rows(), "");
         shell.set_palette_capacity(capacity);
@@ -2815,14 +2917,14 @@ mod tests {
 
         press(&mut shell, "down down down down");
         assert_eq!(selected(&shell), Some("a5"));
-        assert_eq!(model(&shell).window, 2..6, "a5 is the last row in view");
+        assert_eq!(every_row(&shell).window, 2..6, "a5 is the last row in view");
 
         press(&mut shell, "down");
         assert_eq!(selected(&shell), Some("b1"));
-        assert_eq!(model(&shell).window, 4..8, "b1 below its header");
-        assert_eq!(model(&shell).more_below, 4);
+        assert_eq!(every_row(&shell).window, 4..8, "b1 below its header");
+        assert_eq!(every_row(&shell).more_below, 4);
         assert_eq!(
-            model(&shell).thumb,
+            every_row(&shell).thumb,
             Some(Thumb {
                 offset: 4.0 / 12.0,
                 length: 4.0 / 12.0,
@@ -2830,12 +2932,16 @@ mod tests {
         );
 
         press(&mut shell, "down down down down");
-        assert_eq!(model(&shell).window, 8..12);
-        assert_eq!(model(&shell).more_below, 0);
+        assert_eq!(every_row(&shell).window, 8..12);
+        assert_eq!(every_row(&shell).more_below, 0);
 
         press(&mut shell, "up up up up");
         assert_eq!(selected(&shell), Some("b1"));
-        assert_eq!(model(&shell).window, 6..10, "its header comes into view");
+        assert_eq!(
+            every_row(&shell).window,
+            6..10,
+            "its header comes into view"
+        );
     }
 
     #[test]
@@ -2845,8 +2951,74 @@ mod tests {
 
         type_text(&mut shell, "b");
 
-        assert_eq!(model(&shell).window, 0..4);
+        assert_eq!(every_row(&shell).window, 0..4);
         assert_eq!(selected(&shell), Some("b1"));
+    }
+
+    #[test]
+    fn the_input_is_matched_once_per_change_to_its_text_not_per_move_or_render() {
+        let mut presenter = PalettePresenter::default();
+        presenter.set_entries(twelve_rows());
+        presenter.set_capacity(4);
+        presenter.open();
+        let keymap = palette_keymap(&KeyBindingConfig::default());
+        let dialog = crate::dialog::dialog_keymap(&KeyBindingConfig::default());
+        let rematched = |presenter: &PalettePresenter<_>| {
+            presenter
+                .session
+                .as_ref()
+                .expect("the palette is open")
+                .rematched
+        };
+        assert_eq!(rematched(&presenter), 1, "on opening");
+
+        presenter.key("down", &keymap, &dialog);
+        presenter.key("down", &keymap, &dialog);
+        presenter.view_model(&keymap, &dialog);
+        presenter.view_model(&keymap, &dialog);
+        presenter.edit(TextEdit::Left { extend: false });
+        assert_eq!(
+            rematched(&presenter),
+            1,
+            "a move or a render matches nothing"
+        );
+
+        presenter.edit(TextEdit::Insert('b'));
+        assert_eq!(rematched(&presenter), 2, "the text changed");
+        assert_eq!(
+            presenter
+                .session
+                .as_ref()
+                .map(|session| session.matches.len()),
+            Some(5),
+            "b1 to b5"
+        );
+
+        presenter.key("down", &keymap, &dialog);
+        presenter.view_model(&keymap, &dialog);
+        assert_eq!(rematched(&presenter), 2);
+    }
+
+    #[test]
+    fn only_the_rows_in_view_are_built_and_the_counts_below_and_the_thumb_hold() {
+        let mut shell = windowed(4);
+        press(&mut shell, "down down down down down");
+        let model = model(&shell);
+        let every = every_row(&shell);
+
+        assert!(model.rows.len() <= 4, "the capacity, headers counted");
+        assert_eq!(model.window, 0..model.rows.len());
+        assert_eq!(model.visible_rows(), every.visible_rows());
+        assert_eq!(model.more_below, 4, "b2 to b5");
+        assert_eq!(model.more_below, every.more_below);
+        assert_eq!(model.thumb, every.thumb);
+        assert_eq!(model.match_count, 10);
+        assert_eq!(selected(&shell), Some("b1"));
+        assert_eq!(
+            model.selected_row.and_then(|row| model.rows.get(row)),
+            every.selected_row.and_then(|row| every.rows.get(row)),
+            "the selected row is counted from the first in view"
+        );
     }
 
     fn tag_preview() -> String {

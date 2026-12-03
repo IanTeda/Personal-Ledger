@@ -493,10 +493,26 @@ fn render_scrollbar(frame: &mut Frame<'_>, body: Rect, model: &PaletteViewModel,
         width: 1,
         ..body
     };
+    let Some(thumb) = model.thumb else {
+        return;
+    };
     let viewport = model.window.len();
+    // The view model builds only the rows in view, so the list's length and the window's top come
+    // back from the thumb's shares of it.
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a palette lists a few hundred rows at most, well inside f32's exact integers, and \
+                  the shares are positive"
+    )]
+    let (len, top) = {
+        let len = (viewport as f32 / thumb.length).round() as usize;
+        (len, (thumb.offset * len as f32).round() as usize)
+    };
     // A content length one past the last top makes ratatui's thumb the window's share of the rows.
-    let mut state = ScrollbarState::new(model.rows.len().saturating_sub(viewport) + 1)
-        .position(model.window.start)
+    let mut state = ScrollbarState::new(len.saturating_sub(viewport) + 1)
+        .position(top)
         .viewport_content_length(viewport);
     let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
         .thumb_symbol("\u{2590}")

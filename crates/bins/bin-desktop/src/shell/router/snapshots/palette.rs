@@ -45,7 +45,8 @@ impl Root {
     /// The command palette's state for a test: `None` while it is closed.
     #[doc(hidden)]
     pub fn palette_snapshot(&self) -> Option<PaletteSnapshot> {
-        let model = self.presenter.palette()?;
+        // Every match, in view or not, so a test can find a Command scrolled out of view.
+        let model = self.presenter.palette_every_row()?;
         let entries: Vec<_> = model
             .rows
             .into_iter()
