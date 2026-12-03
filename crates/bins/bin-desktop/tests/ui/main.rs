@@ -3,6 +3,13 @@
 
 mod common;
 
+#[expect(
+    dead_code,
+    reason = "the suite reads the reference's Command rows; commands_reference.rs reads its keys too"
+)]
+#[path = "../support/commands_doc.rs"]
+mod commands_doc;
+
 mod accounts_keyboard;
 mod accounts_mouse;
 mod bill_payments_pay_keyboard;

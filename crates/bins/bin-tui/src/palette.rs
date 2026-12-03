@@ -19,7 +19,7 @@ use lib_shell::{
     PaletteEntry, PaletteEntryRow, PaletteRow, PaletteViewModel, ShellCommand, Unavailable,
     fit_name_column, list_entries,
 };
-use lib_viper::keymap::{Keymap, Palette};
+use lib_viper::keymap::{KeyBound, Keymap, Palette};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -147,26 +147,24 @@ fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
         let SettingsFrameEvent::OpenPage(page) = pages.event_for(bound.command)? else {
             return None;
         };
-        Some(Listing {
-            group: CommandGroup::Settings,
-            command: bound.command,
-            chord: bound.chord.to_string(),
-            palette: bound.palette,
-            effect: PaletteEffect::Client {
+        Some(Listing::of(
+            bound,
+            CommandGroup::Settings,
+            PaletteEffect::Client {
                 destination: Some(Destination::Settings(page)),
                 effect: TuiCommand::OpenSettingsPage(page),
             },
-        })
+        ))
     });
-    let colour_listings = colour.bindings().map(|bound| Listing {
-        group: CommandGroup::Colour,
-        command: bound.command,
-        chord: bound.chord.to_string(),
-        palette: bound.palette,
-        effect: PaletteEffect::Client {
-            destination: Some(Destination::Settings(Page::Display)),
-            effect: TuiCommand::Colour(bound.command),
-        },
+    let colour_listings = colour.bindings().map(|bound| {
+        Listing::of(
+            bound,
+            CommandGroup::Colour,
+            PaletteEffect::Client {
+                destination: Some(Destination::Settings(Page::Display)),
+                effect: TuiCommand::Colour(bound.command),
+            },
+        )
     });
     page_listings.chain(colour_listings).collect()
 }
@@ -269,16 +267,19 @@ fn module_listings(config: &KeyBindingConfig) -> Vec<Listing<Effect>> {
             if !listed.insert(name) {
                 continue;
             }
-            listings.push(Listing {
-                group: CommandGroup::of_view(page, settings_group),
+            let bound = KeyBound {
                 command,
-                chord,
+                chord: &chord,
                 palette,
-                effect: PaletteEffect::Client {
+            };
+            listings.push(Listing::of(
+                bound,
+                CommandGroup::of_view(page, settings_group),
+                PaletteEffect::Client {
                     destination: Some(page.destination()),
                     effect: TuiCommand::Module { page, command },
                 },
-            });
+            ));
         }
     }
     listings
@@ -656,7 +657,7 @@ pub(crate) fn render_not_yet_built(
 }
 
 #[cfg(test)]
-mod reference_tests;
+pub(crate) mod reference_tests;
 
 #[cfg(test)]
 mod tests {

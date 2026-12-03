@@ -18,51 +18,10 @@ use std::collections::BTreeSet;
 
 use bin_desktop::navigation::reference::{ListedCommand, hidden_keys, listed};
 
-/// One Command row of the reference.
-type Row = (String, String, bool);
+#[path = "support/commands_doc.rs"]
+mod commands_doc;
 
-/// The reference's Command rows and its key-only rows' keys.
-#[cfg(test)]
-fn reference() -> (Vec<Row>, BTreeSet<String>) {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/commands.md");
-    let text = std::fs::read_to_string(path).expect("docs/commands.md is readable");
-    let mut commands = Vec::new();
-    let mut keys = BTreeSet::new();
-    for line in text.lines().filter(|line| line.starts_with("| ")) {
-        let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
-        let [command, key, _description, ledger] = cells[..] else {
-            continue;
-        };
-        if command == "Command" || command.starts_with("---") {
-            continue;
-        }
-        let bare = |cell: &str| cell.trim_matches('`').to_string();
-        if command == "—" {
-            // The backticked keys of the cell, a `1` to `5` range spelled out.
-            let ticked: Vec<&str> = key.split('`').skip(1).step_by(2).collect();
-            if key.contains(" to ") {
-                let [first, last] = ticked[..] else {
-                    panic!("a range of two keys: {key}");
-                };
-                keys.extend(
-                    (first.parse::<u8>().unwrap()..=last.parse::<u8>().unwrap())
-                        .map(|digit| digit.to_string()),
-                );
-            } else {
-                keys.extend(ticked.into_iter().map(str::to_string));
-            }
-        } else {
-            let signature = bare(command).trim_start_matches(':').to_string();
-            let key = if key == "—" {
-                String::new()
-            } else {
-                bare(key)
-            };
-            commands.push((signature, key, ledger == "yes"));
-        }
-    }
-    (commands, keys)
-}
+use commands_doc::{Row, reference};
 
 /// Hidden keys the reference leaves out on purpose: the Transactions filter's own field keys and
 /// the Import's pick-list keys, which are a Dialog's, and `docs/commands.md` lists no Dialog's.
@@ -77,7 +36,7 @@ fn rows(listed: Vec<ListedCommand>) -> Vec<Row> {
 
 #[test]
 fn the_reference_lists_the_commands_the_entries_build() {
-    let (reference, _) = reference();
+    let reference = reference().commands;
     let built = rows(listed());
     let mut problems = Vec::new();
     for row in &reference {
@@ -97,7 +56,7 @@ fn the_reference_lists_the_commands_the_entries_build() {
 
 #[test]
 fn the_reference_key_only_rows_are_the_hidden_bindings_keys() {
-    let (_, reference) = reference();
+    let reference = reference().keys;
     let hidden: BTreeSet<String> = hidden_keys()
         .into_iter()
         .filter(|key| !key.is_empty() && !UNLISTED.contains(&key.as_str()))

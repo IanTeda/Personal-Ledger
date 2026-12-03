@@ -223,6 +223,18 @@ pub struct Listing<E> {
 }
 
 impl<E> Listing<E> {
+    /// The listing of one keymap binding, under `group`, running `effect`: the one constructor
+    /// both Clients and the Shell build a listing through.
+    pub fn of(bound: KeyBound<'_>, group: CommandGroup, effect: E) -> Self {
+        Self {
+            group,
+            command: bound.command,
+            chord: bound.chord.to_string(),
+            palette: bound.palette,
+            effect,
+        }
+    }
+
     /// The same listing with its effect as `f` makes it, for a Client wrapping the Shell's
     /// Command in its own effect.
     pub fn map_effect<F>(self, f: impl FnOnce(E) -> F) -> Listing<F> {
@@ -245,13 +257,11 @@ pub fn global_listings(config: &KeyBindingConfig) -> Vec<Listing<ShellCommand>> 
         .filter(|bound| matches!(bound.palette, Palette::Listed { .. }))
         .filter_map(|bound| {
             let command = keymap.event_for(bound.command)?;
-            Some(Listing {
-                group: CommandGroup::of_command(command),
-                command: bound.command,
-                chord: bound.chord.to_string(),
-                palette: bound.palette,
-                effect: command,
-            })
+            Some(Listing::of(
+                bound,
+                CommandGroup::of_command(command),
+                command,
+            ))
         })
         .collect()
 }

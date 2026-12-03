@@ -26,7 +26,7 @@ use lib_shell::{
     CommandGroup, Destination, Listing, PaletteEffect, PaletteEntry, ShellCommand, Unavailable,
     list_entries,
 };
-use lib_viper::keymap::{ArgumentValue, Palette};
+use lib_viper::keymap::{ArgumentValue, KeyBound, Palette};
 use std::collections::HashSet;
 
 use crate::navigation::active_view::ActiveView;
@@ -279,20 +279,18 @@ fn settings_listings(config: &KeyBindingConfig) -> Vec<Listing<CommandEffect>> {
         let SettingsFrameEvent::OpenPage(page) = pages.event_for(bound.command)? else {
             return None;
         };
-        Some(Listing {
-            group: CommandGroup::Settings,
-            command: bound.command,
-            chord: bound.chord.to_string(),
-            palette: bound.palette,
-            effect: CommandEffect::OpenSettingsPage(page),
-        })
+        Some(Listing::of(
+            bound,
+            CommandGroup::Settings,
+            CommandEffect::OpenSettingsPage(page),
+        ))
     });
-    let colour_listings = colour.bindings().map(|bound| Listing {
-        group: CommandGroup::Colour,
-        command: bound.command,
-        chord: bound.chord.to_string(),
-        palette: bound.palette,
-        effect: CommandEffect::Colour(bound.command),
+    let colour_listings = colour.bindings().map(|bound| {
+        Listing::of(
+            bound,
+            CommandGroup::Colour,
+            CommandEffect::Colour(bound.command),
+        )
     });
     page_listings.chain(colour_listings).collect()
 }
@@ -424,16 +422,19 @@ fn module_listings(
             if !listed.insert(name) {
                 continue;
             }
-            listings.push(Listing {
-                group: CommandGroup::of_view(page, settings_group),
+            let bound = KeyBound {
                 command: binding.command,
-                chord: binding.chord,
+                chord: &binding.chord,
                 palette: binding.palette,
-                effect: CommandEffect::Module {
+            };
+            listings.push(Listing::of(
+                bound,
+                CommandGroup::of_view(page, settings_group),
+                CommandEffect::Module {
                     page,
                     command: binding.command,
                 },
-            });
+            ));
         }
     }
     listings

@@ -16,8 +16,9 @@ use super::{entries, needs_ledger};
 /// One Command row: its signature, its key (empty with none) and whether it needs a Ledger.
 type Row = (String, String, bool);
 
-/// The reference's Command rows, key-only rows left out.
-fn reference() -> Vec<Row> {
+/// The reference's Command rows, key-only rows left out. A Command row is a table row whose first
+/// cell starts with `` `: `` (the Desktop's parser reads the same rule).
+pub(crate) fn reference() -> Vec<Row> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/commands.md");
     let text = std::fs::read_to_string(path).expect("docs/commands.md is readable");
     text.lines()
@@ -27,7 +28,7 @@ fn reference() -> Vec<Row> {
             let [command, key, _description, ledger] = cells[..] else {
                 return None;
             };
-            if command == "Command" || command == "—" || command.starts_with("---") {
+            if !command.starts_with("`:") {
                 return None;
             }
             let bare = |cell: &str| cell.trim_matches('`').to_string();
