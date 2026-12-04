@@ -92,6 +92,12 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | TUI-086 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
 | TUI-087 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
 | TUI-088 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
+| TUI-089 | — | `tui-mockups/09-new-ledger/Ledger TUI New Ledger.dc.html` |
+| TUI-090 | — | `tui-mockups/09-new-ledger/Ledger TUI New Ledger.dc.html` |
+| TUI-091 | — | `tui-mockups/09-new-ledger/Ledger TUI New Ledger.dc.html` |
+| TUI-092 | — | `tui-mockups/09-new-ledger/Ledger TUI New Ledger.dc.html` |
+| TUI-093 | — | `tui-mockups/09-new-ledger/Ledger TUI New Ledger.dc.html` |
+| TUI-094 | — | `tui-mockups/09-new-ledger/Ledger TUI New Ledger.dc.html` |
 | DESKTOP-001 | 1a | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-002 | 1b | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-003 | 1c | `desktop-mockups/01-shell/Shell.dc.html` |
@@ -264,7 +270,7 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | DESKTOP-177 | — | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-178 | — | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-179 | — | `desktop-mockups/16-settings/Settings.dc.html` |
-| DESKTOP-180 | 1e·new | `desktop-mockups/01-shell/Shell.dc.html` |
+| DESKTOP-180 | 1e·new | `desktop-mockups/22-new-ledger/New Ledger.dc.html` |
 | DESKTOP-181 | — | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-182 | — | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-183 | — | `desktop-mockups/16-settings/Settings.dc.html` |
@@ -296,3 +302,8 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | DESKTOP-209 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
 | DESKTOP-210 | — | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-211 | — | `desktop-mockups/16-settings/Settings.dc.html` |
+| DESKTOP-212 | — | `desktop-mockups/22-new-ledger/New Ledger.dc.html` |
+| DESKTOP-213 | — | `desktop-mockups/22-new-ledger/New Ledger.dc.html` |
+| DESKTOP-214 | — | `desktop-mockups/22-new-ledger/New Ledger.dc.html` |
+| DESKTOP-215 | — | `desktop-mockups/22-new-ledger/New Ledger.dc.html` |
+| DESKTOP-216 | — | `desktop-mockups/22-new-ledger/New Ledger.dc.html` |

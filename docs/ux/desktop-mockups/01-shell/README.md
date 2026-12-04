@@ -83,16 +83,7 @@ Frames 1a–1f are drawn at **1280 × 800**, the Large reference frame. The Wind
   - Footer: helper text "only **.pldb** files can be opened" left, Cancel (secondary) + Open (primary, dark) right
 
 ### 1e·new — File explorer in New mode (`:new`, DESKTOP-180)
-**Purpose**: The same explorer behind `:new`, naming a Ledger file to create in the folder browsed to.
-
-**Layout** (1e's, except):
-- Header: "New ledger file"; the header's command affordance and the status line read `: new`
-- The listing shows what is already in the folder, so a name can be checked by eye. Nothing is selected: teda.pldb is an ordinary `.pldb` row. Clicking a folder still navigates; a file row is inert.
-- **File name** field under the listing (`padding:14px 20px 4px; border-top:1px solid #d7d3d3`), focused: the typed name, the caret, and `.pldb` in #9b9797 at the right edge, since Create adds the extension when the name doesn't end in it.
-- **Refused inline:** a name already in the folder gives the field a 2px `#ae1800` border and, under it, a square `#ae1800` marker with "**teda.pldb** is already in **ledgers**. Pick another name, or **:open** it." (11.5px `#ae1800`). Create stays disabled (`#bab6b6`) until the name is free.
-- Footer: the two checkboxes, Cancel, and **Create** (primary) in place of Open
-
-**Behaviour**: `enter` or Create makes the file in the current folder and opens it, landing on the Dashboard with `Created <name>.pldb`; with a Ledger already open it swaps only once the new file opens. `esc` or Cancel closes without creating anything. Until the new-file workflow (#912), Create writes the same starting data `:open`'s stand-in seed does.
+Moved to its own package, [`../22-new-ledger/`](../22-new-ledger/README.md), with the rest of the Create ledger flow (DESKTOP-180, 212–216).
 
 ### 1e·pick — File explorer in folder-picking mode (Data folder)
 **Purpose**: The same explorer choosing the Data folder, from Settings › General's **Change…**. Drawn in the Settings deck as [DESKTOP-187](../16-settings/Settings.dc.html#DESKTOP-187) (picker) and [DESKTOP-188](../16-settings/Settings.dc.html#DESKTOP-188) (after Use).
@@ -299,7 +290,7 @@ fileExplorer
 11. **Row eligibility is type-driven, not name-driven.** Gate selectability on the actual file extension read from the filesystem — the mockup's `old-ledger.pldb.bak` decoy exists to catch a naive substring-match bug (`.includes(".pldb")` would wrongly accept it).
 
 ## Files
-- `Shell.dc.html` — the prototype, section 1 only (1a–1f, incl. 1e·new `:new` and 1f Help & About), with the current rail (Events added). Other destinations link to the sibling package folders.
+- `Shell.dc.html` — the prototype, section 1 only (1a–1f, incl. 1f Help & About; 1e·new `:new` is in `../22-new-ledger/`), with the current rail (Events added). Other destinations link to the sibling package folders.
 - `styles.css`, `_ds_bundle.js`, `support.js` — Modernist tokens/components and the viewer runtime
 - `README.md` — this document
 
@@ -323,5 +314,5 @@ fileExplorer
 ## Changes (29 October 2026, #908)
 
 - **1a** says "open", not "load": "Run `:open` to open a Ledger file, or `:new` to start one." Its rail is drawn at 45% and refused with no Ledger open, its header shows `No ledger open` in place of the sync state, and the Notifications badge is gone (`GLOSSARY.md` **Open Ledger**).
-- **1e·new** (DESKTOP-180): `:new`'s explorer in New mode, with a File name field under the listing that adds `.pldb` and refuses an existing name inline.
+- **1e·new** (DESKTOP-180): moved to `../22-new-ledger/`. `:new`'s explorer in New mode, with a File name field under the listing that adds `.pldb` and refuses an existing name inline.
 - **Settings indexes** (1c, DESKTOP-106, DESKTOP-107, the DESKTOP-119 index page and DESKTOP-120's picker) group the pages under THIS DEVICE and THIS LEDGER, in `../16-settings/`'s v7 order, with no footer. Display reads `this device` ([ADR-0051](../../../adr/0051-colour-theme-appearance-and-date-style-are-client-scoped.md)).

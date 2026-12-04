@@ -22,5 +22,7 @@ Low-to-mid fidelity design references for the `bin-tui` Client, to be rebuilt in
 | `05-settings` | Settings: the index page, page picker and sixteen pages | `Ledger TUI Settings.dc.html` |
 | `06-tags` | Tags | `Ledger TUI Tags.dc.html` |
 | `07-units` | Units | `Ledger TUI Units.dc.html` |
+| `08-command-palette` | Command palette, a card per domain | `Ledger TUI Command Palette.dc.html` |
+| `09-new-ledger` | `:new`: File, Base unit and Ledger steps, the Dashboard it lands on | `Ledger TUI New Ledger.dc.html` |
 
 The Desktop equivalents live in `docs/ux/desktop-mockups/`.
