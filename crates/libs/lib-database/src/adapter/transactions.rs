@@ -227,7 +227,8 @@ pub(crate) fn budget_splits(
         .filter(|row| (from..=to).contains(&row.date))
         .flat_map(|row| {
             row.splits.iter().map(|split| lib_budgets::BudgetSplit {
-                date: row.date,
+                // Budgets is on the date seam, Transactions not yet (#1669): convert at the door.
+                date: row.date.into(),
                 account_id: row.account_id,
                 category_id: split.category_id,
                 amount: split.amount.clone(),

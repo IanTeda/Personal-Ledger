@@ -4,7 +4,8 @@
 
 pub(crate) use std::collections::BTreeMap;
 
-pub(crate) use chrono::NaiveDate;
+use crate::period::period_of;
+pub(crate) use lib_core::Date;
 pub(crate) use lib_core::{
     AccountId, BudgetId, CategoryId, CategoryRef, CategoryTypes, Money, Period, UnitId,
 };
@@ -12,16 +13,16 @@ pub(crate) use lib_core::{
 pub(crate) use crate::fake::InMemoryBudgetReads;
 pub(crate) use crate::*;
 
-pub(crate) fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).unwrap_or_default()
+pub(crate) fn date(y: i32, m: u8, d: u8) -> Date {
+    Date::ymd(y, m, d)
 }
 
-pub(crate) fn today() -> NaiveDate {
+pub(crate) fn today() -> Date {
     date(2026, 9, 21)
 }
 
 pub(crate) fn sep() -> Period {
-    Period::of(today())
+    period_of(today())
 }
 
 pub(crate) fn money(text: &str) -> Money {
@@ -63,7 +64,7 @@ impl World {
     }
 
     /// A single-Split Transaction; `amount` follows the ledger's sign (expenses negative).
-    pub(crate) fn post(&mut self, account: &str, category: &str, on: NaiveDate, amount: &str) {
+    pub(crate) fn post(&mut self, account: &str, category: &str, on: Date, amount: &str) {
         let split = BudgetSplit {
             date: on,
             account_id: self.account(account),
@@ -75,7 +76,7 @@ impl World {
     }
 
     /// A one-off Bill Plan, active, with its one open entry due `due`.
-    pub(crate) fn bill(&mut self, account: &str, category: &str, due: NaiveDate, amount: &str) {
+    pub(crate) fn bill(&mut self, account: &str, category: &str, due: Date, amount: &str) {
         let (account_id, category_id) = (self.account(account), self.category(category));
         self.reads.open_bills.push(BudgetBill {
             due,
@@ -212,7 +213,7 @@ pub(crate) fn electricity_budget(world: &World, rollover: Rollover) -> Budget {
     budget.limits.insert(
         world.category("Electricity"),
         vec![LimitRecord {
-            month: Period::of(date(2026, 7, 1)),
+            month: period_of(date(2026, 7, 1)),
             limit: Limit::Onward {
                 amount: money("90.00"),
                 rollover,
@@ -282,7 +283,7 @@ pub(crate) fn history_world() -> (World, Budget) {
     budget.limits.insert(
         world.category("Dining"),
         vec![LimitRecord {
-            month: Period::of(date(2026, 6, 1)),
+            month: period_of(date(2026, 6, 1)),
             limit: Limit::Onward {
                 amount: money("300.00"),
                 rollover: Rollover::None,
@@ -303,7 +304,7 @@ pub(crate) fn fill_world() -> (World, Budgets, BudgetId) {
     let (mut budgets, id) = world.budgets();
     let reads = world.reads.clone();
     let categories = &reads.categories;
-    let jun = Period::of(date(2026, 6, 1));
+    let jun = period_of(date(2026, 6, 1));
     let mut set = |name: &str, month: Period, span: Span, amount: &str| {
         budgets
             .set_amount(

@@ -7,7 +7,8 @@
 //! the Budgets Interactors, as a Client does, reloads as a restart would, and expects the same rows back.
 //! The other domains' rows the rules read are the sample's ([`InMemoryBudgetReads::sample`]).
 
-use chrono::NaiveDate;
+use crate::period::period_of;
+use lib_core::Date;
 use lib_core::{AccountId, BudgetId, CategoryId, Period, UnitId};
 
 use crate::fake::{InMemoryBudgetReads, InMemoryBudgets};
@@ -24,8 +25,8 @@ const RENT: CategoryId = CategoryId::seed(2);
 const ANZ_EVERYDAY: AccountId = AccountId::seed(2);
 
 /// The day every check runs on.
-pub fn today() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 9, 21).expect("a real date")
+pub fn today() -> Date {
+    Date::ymd(2026, 9, 21)
 }
 
 /// The sample Budgets as of [`today`], which every check starts from.
@@ -152,7 +153,7 @@ fn defaults(ports: &impl BudgetRepository) -> Vec<BudgetId> {
 }
 
 fn current() -> Period {
-    Period::of(today())
+    period_of(today())
 }
 
 /// Writes every kind of change through the rules, reloads, and gets the same rows: a new Budget

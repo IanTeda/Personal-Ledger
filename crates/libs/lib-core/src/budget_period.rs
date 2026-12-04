@@ -6,7 +6,7 @@
 //! calendar quarter, calendar year), never a rolling window anchored to the Budget's own
 //! creation date, so every Budget shares one predictable period grid.
 
-use chrono::{Datelike, NaiveDate};
+use crate::{Date, Weekday};
 
 /// How often a Budget's limit recurs.
 #[derive(Debug, Clone, Default, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
@@ -85,76 +85,42 @@ impl BudgetPeriod {
     }
 
     /// The inclusive `[start, end]` calendar bounds of the period containing `today`.
-    pub fn current_bounds(&self, today: NaiveDate) -> (NaiveDate, NaiveDate) {
+    pub fn current_bounds(&self, today: Date) -> (Date, Date) {
         match self {
             BudgetPeriod::Weekly => {
-                let days_since_monday = today.weekday().num_days_from_monday() as i64;
-                let start = today - chrono::Duration::days(days_since_monday);
-                let end = start + chrono::Duration::days(6);
-                (start, end)
+                let days_since_monday = match today.weekday() {
+                    Weekday::Monday => 0,
+                    Weekday::Tuesday => 1,
+                    Weekday::Wednesday => 2,
+                    Weekday::Thursday => 3,
+                    Weekday::Friday => 4,
+                    Weekday::Saturday => 5,
+                    Weekday::Sunday => 6,
+                };
+                let start = today.add_days(-days_since_monday);
+                (start, start.add_days(6))
             }
-            BudgetPeriod::Monthly => {
-                #[expect(
-                    clippy::expect_used,
-                    reason = "day 1 of any month is valid for any valid year"
-                )]
-                let start = NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
-                    .expect("day 1 of any month is always valid for any valid year");
-                let end = last_day_of_month(today.year(), today.month());
-                (start, end)
-            }
+            BudgetPeriod::Monthly => (today.first_of_month(), today.last_of_month()),
             BudgetPeriod::Quarterly => {
-                let quarter_start_month = ((today.month0() / 3) * 3) + 1;
-                #[expect(
-                    clippy::expect_used,
-                    reason = "day 1 of a quarter's first month is valid for any valid year"
-                )]
-                let start = NaiveDate::from_ymd_opt(today.year(), quarter_start_month, 1)
-                    .expect("day 1 of any month is always valid for any valid year");
-                let end = last_day_of_month(today.year(), quarter_start_month + 2);
-                (start, end)
+                let quarter_start_month = ((today.month() - 1) / 3) * 3 + 1;
+                let start = Date::ymd(today.year(), quarter_start_month, 1);
+                (start, start.add_months(2).last_of_month())
             }
-            BudgetPeriod::Yearly => {
-                #[expect(clippy::expect_used, reason = "1 January is valid for any valid year")]
-                let start = NaiveDate::from_ymd_opt(today.year(), 1, 1)
-                    .expect("Jan 1 is always valid for any valid year");
-                #[expect(
-                    clippy::expect_used,
-                    reason = "31 December is valid for any valid year"
-                )]
-                let end = NaiveDate::from_ymd_opt(today.year(), 12, 31)
-                    .expect("Dec 31 is always valid for any valid year");
-                (start, end)
-            }
+            BudgetPeriod::Yearly => (
+                Date::ymd(today.year(), 1, 1),
+                Date::ymd(today.year(), 12, 31),
+            ),
         }
     }
 
     /// How far through the current period `today` is, as a fraction from `0.0` (the first
     /// day) to `1.0` (the last day) — the "today" line's position on a progress bar.
-    pub fn progress_fraction(&self, today: NaiveDate) -> f64 {
+    pub fn progress_fraction(&self, today: Date) -> f64 {
         let (start, end) = self.current_bounds(today);
-        let total_days = (end - start).num_days().max(1) as f64;
-        let elapsed_days = (today - start).num_days().clamp(0, total_days as i64) as f64;
+        let total_days = f64::from(start.days_until(end).max(1));
+        let elapsed_days = f64::from(start.days_until(today)).clamp(0.0, total_days);
         elapsed_days / total_days
     }
-}
-
-/// The last calendar day of `year`/`month` (1-indexed month, rolling `month` past 12 into
-/// the next year as needed — used for quarter-end calculation).
-fn last_day_of_month(year: i32, month: u32) -> NaiveDate {
-    let (next_year, next_month) = if month >= 12 {
-        (year + 1, month - 11)
-    } else {
-        (year, month + 1)
-    };
-    #[expect(
-        clippy::expect_used,
-        reason = "the 1st of the following month is valid whenever the current month and year are"
-    )]
-    let result = NaiveDate::from_ymd_opt(next_year, next_month, 1).expect(
-        "constructing the 1st of next month is always valid when current month/year are valid",
-    ) - chrono::Duration::days(1);
-    result
 }
 
 #[cfg(feature = "sqlx")]
@@ -219,57 +185,57 @@ mod tests {
 
     #[test]
     fn monthly_bounds_cover_the_whole_calendar_month() {
-        let today = NaiveDate::from_ymd_opt(2026, 2, 15).unwrap();
+        let today = Date::ymd(2026, 2, 15);
         let (start, end) = BudgetPeriod::Monthly.current_bounds(today);
-        assert_eq!(start, NaiveDate::from_ymd_opt(2026, 2, 1).unwrap());
-        assert_eq!(end, NaiveDate::from_ymd_opt(2026, 2, 28).unwrap());
+        assert_eq!(start, Date::ymd(2026, 2, 1));
+        assert_eq!(end, Date::ymd(2026, 2, 28));
     }
 
     #[test]
     fn monthly_bounds_handle_a_leap_february() {
-        let today = NaiveDate::from_ymd_opt(2028, 2, 10).unwrap();
+        let today = Date::ymd(2028, 2, 10);
         let (_, end) = BudgetPeriod::Monthly.current_bounds(today);
-        assert_eq!(end, NaiveDate::from_ymd_opt(2028, 2, 29).unwrap());
+        assert_eq!(end, Date::ymd(2028, 2, 29));
     }
 
     #[test]
     fn weekly_bounds_start_on_monday() {
         // 2026-02-18 is a Wednesday.
-        let today = NaiveDate::from_ymd_opt(2026, 2, 18).unwrap();
+        let today = Date::ymd(2026, 2, 18);
         let (start, end) = BudgetPeriod::Weekly.current_bounds(today);
-        assert_eq!(start.weekday(), chrono::Weekday::Mon);
-        assert_eq!(start, NaiveDate::from_ymd_opt(2026, 2, 16).unwrap());
-        assert_eq!(end, NaiveDate::from_ymd_opt(2026, 2, 22).unwrap());
+        assert_eq!(start.weekday(), Weekday::Monday);
+        assert_eq!(start, Date::ymd(2026, 2, 16));
+        assert_eq!(end, Date::ymd(2026, 2, 22));
     }
 
     #[test]
     fn quarterly_bounds_cover_a_calendar_quarter() {
-        let today = NaiveDate::from_ymd_opt(2026, 5, 3).unwrap();
+        let today = Date::ymd(2026, 5, 3);
         let (start, end) = BudgetPeriod::Quarterly.current_bounds(today);
-        assert_eq!(start, NaiveDate::from_ymd_opt(2026, 4, 1).unwrap());
-        assert_eq!(end, NaiveDate::from_ymd_opt(2026, 6, 30).unwrap());
+        assert_eq!(start, Date::ymd(2026, 4, 1));
+        assert_eq!(end, Date::ymd(2026, 6, 30));
     }
 
     #[test]
     fn quarterly_bounds_handle_the_final_quarter_rolling_into_next_year() {
-        let today = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
+        let today = Date::ymd(2026, 11, 20);
         let (start, end) = BudgetPeriod::Quarterly.current_bounds(today);
-        assert_eq!(start, NaiveDate::from_ymd_opt(2026, 10, 1).unwrap());
-        assert_eq!(end, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap());
+        assert_eq!(start, Date::ymd(2026, 10, 1));
+        assert_eq!(end, Date::ymd(2026, 12, 31));
     }
 
     #[test]
     fn yearly_bounds_cover_the_whole_calendar_year() {
-        let today = NaiveDate::from_ymd_opt(2026, 7, 4).unwrap();
+        let today = Date::ymd(2026, 7, 4);
         let (start, end) = BudgetPeriod::Yearly.current_bounds(today);
-        assert_eq!(start, NaiveDate::from_ymd_opt(2026, 1, 1).unwrap());
-        assert_eq!(end, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap());
+        assert_eq!(start, Date::ymd(2026, 1, 1));
+        assert_eq!(end, Date::ymd(2026, 12, 31));
     }
 
     #[test]
     fn progress_fraction_is_zero_on_the_first_day_and_one_on_the_last() {
-        let first = NaiveDate::from_ymd_opt(2026, 3, 1).unwrap();
-        let last = NaiveDate::from_ymd_opt(2026, 3, 31).unwrap();
+        let first = Date::ymd(2026, 3, 1);
+        let last = Date::ymd(2026, 3, 31);
         assert_eq!(BudgetPeriod::Monthly.progress_fraction(first), 0.0);
         assert_eq!(BudgetPeriod::Monthly.progress_fraction(last), 1.0);
     }
@@ -277,7 +243,7 @@ mod tests {
     #[test]
     fn progress_fraction_is_roughly_halfway_mid_month() {
         // February 2026 has 28 days; day 15 (index 14) is roughly the midpoint.
-        let mid = NaiveDate::from_ymd_opt(2026, 2, 15).unwrap();
+        let mid = Date::ymd(2026, 2, 15);
         let fraction = BudgetPeriod::Monthly.progress_fraction(mid);
         assert!(fraction > 0.4 && fraction < 0.6, "fraction was {fraction}");
     }

@@ -80,7 +80,7 @@ impl BudgetsPage {
                     &budget,
                     reads,
                     presenter.period(),
-                    self.setup().clock.today().into(),
+                    self.setup().clock.today(),
                 );
                 let rows = figures
                     .rows

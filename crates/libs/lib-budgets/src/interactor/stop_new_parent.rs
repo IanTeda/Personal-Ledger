@@ -1,7 +1,7 @@
 //! Stop new parent: Stops a Category that gained a child, in every active Budget.
 
-use chrono::NaiveDate;
 use lib_core::CategoryId;
+use lib_core::Date;
 
 use crate::{BudgetRepository, Budgets};
 
@@ -12,7 +12,7 @@ use crate::{BudgetRepository, Budgets};
 #[derive(Debug, Clone, PartialEq)]
 pub struct StopNewParent {
     pub category_id: CategoryId,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl StopNewParent {

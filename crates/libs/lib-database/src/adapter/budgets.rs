@@ -13,9 +13,8 @@
 //! again skips the id the file no longer has, rather than failing on its foreign key, so the file
 //! stays as the cascade left it.
 
-use chrono::NaiveDate;
 use lib_budgets::{Budget, BudgetRepository, Limit, LimitRecord, Method, Rollover};
-use lib_core::{AccountId, BudgetId, CategoryId, Money, Period, UnitId};
+use lib_core::{AccountId, BudgetId, CategoryId, Date, Money, Period, UnitId};
 use sqlx::SqliteConnection;
 
 use crate::commit::PendingWrites;
@@ -250,7 +249,8 @@ async fn upsert(conn: &mut SqliteConnection, budget: &Budget) -> Result<()> {
     .await?;
     for (category, chain) in &budget.limits {
         for record in chain {
-            let month = record.month.first_day();
+            // `Period` is shared with domains not yet on the date seam (#1669): convert at its door.
+            let month: Date = record.month.first_day().into();
             let (kind, amount, rollover) = limit_columns(&record.limit);
             sqlx::query!(
                 "INSERT INTO budget_limit_records
@@ -279,7 +279,7 @@ async fn read(conn: &mut SqliteConnection) -> Result<Vec<Budget>> {
                method,
                unit_id     AS "unit_id!: UnitId",
                is_default,
-               archived_on AS "archived_on?: NaiveDate"
+               archived_on AS "archived_on?: lib_core::Date"
            FROM budgets
            ORDER BY rowid"#
     )
@@ -320,7 +320,7 @@ async fn read(conn: &mut SqliteConnection) -> Result<Vec<Budget>> {
         r#"SELECT
                budget_id   AS "budget_id!: BudgetId",
                category_id AS "category_id!: CategoryId",
-               month       AS "month!: NaiveDate",
+               month       AS "month!: lib_core::Date",
                kind,
                amount      AS "amount?: Money",
                rollover
@@ -336,7 +336,7 @@ async fn read(conn: &mut SqliteConnection) -> Result<Vec<Budget>> {
             .entry(record.category_id)
             .or_default()
             .push(LimitRecord {
-                month: Period::of(record.month),
+                month: Period::of(record.month.into()),
                 limit: limit_of(&record.kind, record.amount, &record.rollover)?,
             });
     }

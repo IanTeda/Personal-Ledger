@@ -2085,8 +2085,13 @@ impl BudgetAccounts for StoredBudgetReads {
 }
 
 impl BudgetSplits for StoredBudgetReads {
-    fn budget_splits(&self, from: NaiveDate, to: NaiveDate) -> Vec<BudgetSplit> {
-        transactions::budget_splits(&self.transactions.borrow().all_transactions(), from, to)
+    fn budget_splits(&self, from: lib_core::Date, to: lib_core::Date) -> Vec<BudgetSplit> {
+        // Transactions is not on the date seam yet (#1669): convert at its door.
+        transactions::budget_splits(
+            &self.transactions.borrow().all_transactions(),
+            from.into(),
+            to.into(),
+        )
     }
 }
 
@@ -2138,14 +2143,15 @@ fn bills_attention(bills: &SharedBillsStore, today: NaiveDate) -> BillsAttention
 fn default_budget_figures(
     budgets: &SharedBudgetsStore,
     reads: &StoredBudgetReads,
-    today: NaiveDate,
+    today: lib_core::Date,
 ) -> Option<lib_budgets::PeriodFigures> {
     let stored = Budgets::from_stored(budgets.borrow().budgets().budgets());
     let budget = stored.default_budget()?;
     Some(lib_budgets::period_figures(
         budget,
         reads,
-        lib_core::Period::of(today),
+        // `Period` is shared with domains not yet on the date seam (#1669): convert at its door.
+        lib_core::Period::of(today.into()),
         today,
     ))
 }
@@ -2201,7 +2207,7 @@ impl DashboardBills for StoredDashboardReads {
 impl DashboardBudgets for StoredDashboardReads {
     fn default_budget_month(&self, today: NaiveDate) -> Option<DashboardBudgetMonth> {
         let reads = &self.budget_reads;
-        let figures = default_budget_figures(&self.budgets, reads, today)?;
+        let figures = default_budget_figures(&self.budgets, reads, today.into())?;
         let categories = reads.categories.borrow().categories().categories();
         let bars = lib_budgets::dashboard_bars(&figures, reads)
             .into_iter()
@@ -2295,7 +2301,7 @@ fn named<T>(rows: Vec<T>, name: impl Fn(T) -> (String, RowID)) -> Vec<(String, R
 impl ShellRailCounts for StoredShellReads {
     fn rail_counts(&self, today: NaiveDate) -> RailCounts {
         let bills_attention = bills_attention(&self.budget_reads.bills, today).ids.len();
-        let budgets_over = default_budget_figures(&self.budgets, &self.budget_reads, today)
+        let budgets_over = default_budget_figures(&self.budgets, &self.budget_reads, today.into())
             .map_or(0, |figures| figures.over_count);
         let documents_inbox = self.documents.borrow().inbox_count();
         RailCounts {
@@ -3573,7 +3579,7 @@ mod tests {
         };
         let month = lib_core::Period::of(NaiveDate::from_ymd_opt(2026, 9, 21).expect("a date"));
 
-        let splits = reads.budget_splits(month.first_day(), month.last_day());
+        let splits = reads.budget_splits(month.first_day().into(), month.last_day().into());
         let expected: usize = sample
             .transactions
             .transactions
@@ -3583,7 +3589,7 @@ mod tests {
             .sum();
         assert!(expected > 0);
         assert_eq!(splits.len(), expected);
-        assert!(splits.iter().all(|split| month.contains(split.date)));
+        assert!(splits.iter().all(|split| month.contains(split.date.into())));
 
         let open = sample
             .bills
@@ -3893,9 +3899,13 @@ mod shell_reads_tests {
         let budget = budgets
             .default_budget()
             .expect("a sample Budget is the default");
-        let over =
-            lib_budgets::period_figures(budget, &reads.budget_reads, Period::of(today()), today())
-                .over_count;
+        let over = lib_budgets::period_figures(
+            budget,
+            &reads.budget_reads,
+            Period::of(today()),
+            today().into(),
+        )
+        .over_count;
         assert!(over > 0, "the sample's default Budget is over somewhere");
 
         assert_eq!(

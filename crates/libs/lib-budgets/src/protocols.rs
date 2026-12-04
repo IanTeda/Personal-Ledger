@@ -18,7 +18,7 @@ use lib_core::CategoryRef;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{AccountId, BudgetId, CategoryId, Money, PayeeId, Period, UnitId};
 use lib_toast::Notify;
 
@@ -44,7 +44,7 @@ pub trait BudgetRepository {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BudgetSplit {
     /// The Transaction's date.
-    pub date: NaiveDate,
+    pub date: Date,
     /// The Account the Transaction is posted against.
     pub account_id: AccountId,
     pub category_id: CategoryId,
@@ -57,7 +57,7 @@ pub struct BudgetSplit {
 /// estimated Amount.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BudgetBill {
-    pub due: NaiveDate,
+    pub due: Date,
     pub category_id: CategoryId,
     pub account_id: AccountId,
     /// The Plan's estimated Amount, positive.
@@ -97,7 +97,7 @@ pub trait BudgetAccounts {
 pub trait BudgetSplits {
     /// The Splits of the Transactions dated from `from` to `to`, both included, in the
     /// Transactions' order.
-    fn budget_splits(&self, from: NaiveDate, to: NaiveDate) -> Vec<BudgetSplit>;
+    fn budget_splits(&self, from: Date, to: Date) -> Vec<BudgetSplit>;
 }
 
 /// The Bills Known Costs are counted from.

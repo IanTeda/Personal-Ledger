@@ -11,7 +11,8 @@
 //! and catches up when the month turns: a month or range that sat on the old current month moves
 //! to the new one, so the page never strands itself in last month.
 
-use chrono::NaiveDate;
+use crate::period::period_of;
+use lib_core::Date;
 use lib_core::configuration::KeyBindingConfig;
 use lib_core::{BudgetId, Clock, DateStyle, Period};
 use lib_list_cursor::Step;
@@ -217,11 +218,11 @@ impl BudgetsPagePresenter {
             keys: Keys::new(budgets_page_keymap(config)),
             current,
             tab: BudgetsTab::default(),
-            month: Period::of(today.into()),
+            month: period_of(today),
             date_style: None,
-            progress: ProgressState::new(today.into()),
-            plan: PlanState::new(today.into()),
-            history: HistoryState::new(today.into()),
+            progress: ProgressState::new(today),
+            plan: PlanState::new(today),
+            history: HistoryState::new(today),
         }
     }
 
@@ -272,8 +273,8 @@ impl BudgetsPagePresenter {
         self.history.end
     }
 
-    pub(super) fn today(&self) -> NaiveDate {
-        self.clock.today().into()
+    pub(super) fn today(&self) -> Date {
+        self.clock.today()
     }
 
     /// The Budget on show, or `None` once it has gone.
@@ -301,7 +302,7 @@ impl BudgetsPagePresenter {
     /// Moves what sat on the month the page last saw onto today's, once the month has turned.
     fn catch_up(&mut self) {
         let today = self.today();
-        let now = Period::of(today);
+        let now = period_of(today);
         if now == self.month {
             return;
         }
@@ -687,7 +688,7 @@ mod tests {
 
     pub(crate) struct Page {
         pub ports: Rc<RefCell<InMemoryPorts>>,
-        pub day: Rc<Cell<lib_core::Date>>,
+        pub day: Rc<Cell<Date>>,
         pub presenter: BudgetsPagePresenter,
         pub router: RecordingRouter,
     }
@@ -945,15 +946,15 @@ mod tests {
         let mut page = Page::new();
         page.send(BudgetsPageEvent::ShowTab(BudgetsTab::Plan));
 
-        page.day.set(date(2026, 7, 1).into());
+        page.day.set(date(2026, 7, 1));
         page.send(BudgetsPageEvent::MonthTurned);
 
-        assert_eq!(page.presenter.progress.period, Period::of(date(2026, 7, 1)));
+        assert_eq!(page.presenter.progress.period, period_of(date(2026, 7, 1)));
         assert_eq!(
             page.presenter.plan.start,
             default_plan_start(date(2026, 7, 1))
         );
-        assert_eq!(page.presenter.history.end, Period::of(date(2026, 7, 1)));
+        assert_eq!(page.presenter.history.end, period_of(date(2026, 7, 1)));
     }
 
     #[test]
@@ -961,10 +962,10 @@ mod tests {
         let mut page = Page::new();
         page.send(BudgetsPageEvent::Progress(ProgressEvent::PreviousPeriod));
 
-        page.day.set(date(2026, 7, 1).into());
+        page.day.set(date(2026, 7, 1));
         page.send(BudgetsPageEvent::MonthTurned);
 
-        assert_eq!(page.presenter.progress.period, Period::of(date(2026, 5, 1)));
+        assert_eq!(page.presenter.progress.period, period_of(date(2026, 5, 1)));
     }
 
     #[test]
@@ -995,7 +996,7 @@ mod tests {
         assert_eq!(
             applied(
                 page.budget(PERSONAL_SPENDING_ID).chain(category),
-                Period::of(today())
+                period_of(today())
             )
             .map(|applied| applied.amount),
             Some(crate::cents_money(1200))
@@ -1037,7 +1038,7 @@ mod tests {
         assert_eq!(
             applied(
                 page.budget(PERSONAL_SPENDING_ID).chain(category),
-                Period::of(today())
+                period_of(today())
             )
             .map(|applied| applied.amount),
             Some(crate::cents_money(123_450))
@@ -1085,7 +1086,7 @@ mod tests {
         let category: CategoryId = page.presenter.plan_row_category(0).expect("a row");
         let before = crate::inherited_rollover(
             page.budget(PERSONAL_SPENDING_ID).chain(category),
-            Period::of(today()).next(),
+            period_of(today()).next(),
         );
         page.send(BudgetsPageEvent::Plan(PlanEvent::ClickCell(
             0,
@@ -1093,7 +1094,7 @@ mod tests {
         )));
         let after = crate::inherited_rollover(
             page.budget(PERSONAL_SPENDING_ID).chain(category),
-            Period::of(today()).next(),
+            period_of(today()).next(),
         );
         assert_eq!(after, before.next());
     }
@@ -1121,7 +1122,7 @@ mod tests {
 
         assert_eq!(
             page.router.routed,
-            [Routed::BillsPeriod(Period::of(today()).prev())]
+            [Routed::BillsPeriod(period_of(today()).prev())]
         );
     }
 
@@ -1129,7 +1130,7 @@ mod tests {
     fn a_named_category_is_selected_and_its_dialog_opens_with_the_amount_typed() {
         let mut page = Page::new();
         let budget = page.presenter.current();
-        let month = Period::of(today());
+        let month = period_of(today());
         let category = CategoryId::seed(7);
 
         page.send(BudgetsPageEvent::Progress(ProgressEvent::EditAmount(
@@ -1200,7 +1201,7 @@ mod tests {
         config
             .bindings
             .insert(SWITCH.to_string(), "ctrl+b".to_string());
-        let presenter = BudgetsPagePresenter::new(shared, Clock::fixed(today().into()), &config);
+        let presenter = BudgetsPagePresenter::new(shared, Clock::fixed(today()), &config);
 
         let hints = presenter.view_model().hints;
         assert!(hints.iter().any(|hint| hint.chord == "ctrl+b"));

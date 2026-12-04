@@ -6,8 +6,9 @@
 //! AVG nor OVER. **Export CSV** hands the Router the table shown as CSV ([`ExportHistory`]), which
 //! the Client saves where the person chooses.
 
+use crate::period::period_of;
 use bigdecimal::{BigDecimal, ToPrimitive, Zero};
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{Money, Period};
 use lib_list_cursor::Step;
 use lib_locale::format::format_month;
@@ -45,9 +46,9 @@ pub(super) struct HistoryState {
 }
 
 impl HistoryState {
-    pub fn new(today: NaiveDate) -> Self {
+    pub fn new(today: Date) -> Self {
         Self {
-            end: Period::of(today),
+            end: period_of(today),
             cursor: (0, 0),
         }
     }
@@ -302,7 +303,7 @@ fn history_of(
     budget: &Budget,
     reads: &dyn BudgetReads,
     end: Period,
-    today: NaiveDate,
+    today: Date,
 ) -> Option<History> {
     let (first, last) = history_range(budget, end, today)?;
     Some(history(budget, reads, first, last, today))

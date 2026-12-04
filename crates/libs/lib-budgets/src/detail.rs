@@ -1,10 +1,11 @@
 //! Category detail (9d): the Splits behind a Category's Spent in a month, and its track record.
 
+use crate::period::{PeriodDates, period_of};
 use lib_core::CategoryRef;
 use std::collections::BTreeMap;
 
 use bigdecimal::{BigDecimal, RoundingMode};
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{AccountId, CategoryId, Money, PayeeId, Period};
 
 use super::figures::{
@@ -20,7 +21,7 @@ const TRACK_MONTHS: usize = 6;
 /// One Split behind a Category's Spent in a month.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DetailLine {
-    pub date: NaiveDate,
+    pub date: Date,
     pub account_id: AccountId,
     pub payee_id: Option<PayeeId>,
     /// Signed like Spent: positive when money went out.
@@ -63,7 +64,7 @@ fn detail_leaves(
     categories: &[CategoryRef],
     category_id: CategoryId,
     month: Period,
-    today: NaiveDate,
+    today: Date,
 ) -> Vec<CategoryId> {
     let below: Vec<CategoryId> = tree::descendants_inclusive(categories, category_id)
         .into_iter()
@@ -84,7 +85,7 @@ pub fn category_detail(
     reads: &dyn BudgetReads,
     category_id: CategoryId,
     month: Period,
-    today: NaiveDate,
+    today: Date,
 ) -> Option<CategoryDetail> {
     let categories = reads.budget_categories();
     if !tree::is_expense(&categories, category_id) {
@@ -120,7 +121,9 @@ pub fn category_detail(
 
     let mut lines: Vec<DetailLine> = splits
         .iter()
-        .filter(|s| month.contains(s.date) && leaves.contains(&s.category_id))
+        .filter(|s| {
+            (month.first()..=month.last()).contains(&s.date) && leaves.contains(&s.category_id)
+        })
         .map(|s| DetailLine {
             date: s.date,
             account_id: s.account_id,
@@ -163,9 +166,9 @@ fn track_record(
     index: &SpentIndex,
     leaves: &[CategoryId],
     month: Period,
-    today: NaiveDate,
+    today: Date,
 ) -> Option<TrackRecord> {
-    let current = Period::of(today);
+    let current = period_of(today);
     let first = budget.first_amount_month()?;
     let mut walking = month;
     let mut months = 0_u32;
@@ -221,7 +224,7 @@ mod tests {
         budget.limits.insert(
             dining,
             vec![LimitRecord {
-                month: Period::of(date(2026, 6, 1)),
+                month: period_of(date(2026, 6, 1)),
                 limit: Limit::Onward {
                     amount: money("250.00"),
                     rollover: Rollover::None,

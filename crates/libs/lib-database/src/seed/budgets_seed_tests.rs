@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
 use lib_accounts::sample_accounts;
 use lib_budgets::fake::InMemoryBudgetReads;
 use lib_budgets::{
@@ -14,6 +13,7 @@ use lib_budgets::{
     PeriodFigures, applied, check_accounts, check_leaf, period_figures, sample_budgets, zero,
 };
 use lib_categories::{self as categories, sample_categories};
+use lib_core::Date;
 use lib_core::{BudgetId, CategoryId, Money, Period, UnitId};
 use lib_payees::sample_payees;
 use lib_tags::sample_tags;
@@ -26,16 +26,17 @@ use crate::adapter::accounts::account_refs;
 use crate::adapter::categories::category_refs;
 use crate::seed::sample_transaction_history;
 
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).unwrap_or_default()
+fn date(y: i32, m: u8, d: u8) -> Date {
+    Date::ymd(y, m, d)
 }
 
-fn today() -> NaiveDate {
+fn today() -> Date {
     date(2026, 9, 21)
 }
 
 fn sep() -> Period {
-    Period::of(today())
+    // `Period` is shared with domains not yet on the date seam (#1669): convert at its door.
+    Period::of(today().into())
 }
 
 fn money(text: &str) -> Money {
@@ -60,7 +61,8 @@ impl World {
                 .iter()
                 .flat_map(|transaction| {
                     transaction.splits.iter().map(|split| BudgetSplit {
-                        date: transaction.date,
+                        // Budgets is on the date seam, Transactions not yet (#1669): convert at the door.
+                        date: transaction.date.into(),
                         account_id: transaction.account_id,
                         category_id: split.category_id,
                         amount: split.amount.clone(),
@@ -105,7 +107,7 @@ fn seeded() -> (World, Budgets) {
         &categories,
         &sample_payees(),
         &sample_tags(),
-        today(),
+        today().into(),
     );
     let budgets = sample_budgets(
         &account_refs(&accounts),
@@ -192,7 +194,7 @@ fn dining_steps_up_next_month_in_the_seed() {
 /// holds.
 #[test]
 fn the_budgets_fake_sample_is_the_ledgers() {
-    let sample = crate::FakeStores::sample(today());
+    let sample = crate::FakeStores::sample(today().into());
     assert_eq!(
         account_refs(&sample.accounts.accounts.accounts),
         lib_budgets::fake::sample_accounts()

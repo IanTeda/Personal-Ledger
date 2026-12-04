@@ -5,6 +5,7 @@
 //! Budget that takes edits; otherwise there is nothing to stop and the Dialog doesn't open. A
 //! confirm raises its own Toast and closes; a refusal stays on the form.
 
+use crate::period::period_of;
 use lib_core::{BudgetId, CategoryId, Clock, Period};
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
@@ -79,7 +80,7 @@ impl StopPresenter {
         if found.is_archived() {
             return None;
         }
-        let current = Period::of(clock.today().into());
+        let current = period_of(clock.today());
         let chain = found.chain(category);
         if applied(chain, current).is_none() && applied(chain, month).is_none() {
             return None;
@@ -151,7 +152,7 @@ impl StopPresenter {
         self.from
             .chosen()
             .copied()
-            .unwrap_or_else(|| Period::of(self.clock.today().into()))
+            .unwrap_or_else(|| period_of(self.clock.today()))
     }
 
     /// Stops the Category through the Interactor, raises the Toast and closes the Dialog; a
@@ -165,7 +166,7 @@ impl StopPresenter {
                 id: self.budget,
                 category_id: self.category,
                 month: self.month(),
-                today: today.into(),
+                today,
             }
             .run(ports.reads, ports.budgets)
         };
@@ -286,14 +287,14 @@ mod tests {
     const FOOD: CategoryId = CategoryId::seed(6);
 
     fn current() -> Period {
-        Period::of(today())
+        period_of(today())
     }
 
     fn stop(category: CategoryId, month: Period) -> Option<StopPresenter> {
         let (_, shared) = sample();
         StopPresenter::new(
             &shared,
-            Clock::fixed(today().into()),
+            Clock::fixed(today()),
             PERSONAL_SPENDING_ID,
             category,
             month,
@@ -345,7 +346,7 @@ mod tests {
         assert!(
             StopPresenter::new(
                 &shared,
-                Clock::fixed(today().into()),
+                Clock::fixed(today()),
                 PERSONAL_SPENDING_ID,
                 GROCERIES,
                 current(),
@@ -360,7 +361,7 @@ mod tests {
         let (ports, shared) = sample();
         let mut presenter = StopPresenter::new(
             &shared,
-            Clock::fixed(today().into()),
+            Clock::fixed(today()),
             PERSONAL_SPENDING_ID,
             GROCERIES,
             current(),
@@ -398,7 +399,7 @@ mod tests {
         let before = ports.borrow().budgets.clone();
         let mut presenter = StopPresenter::new(
             &shared,
-            Clock::fixed(today().into()),
+            Clock::fixed(today()),
             PERSONAL_SPENDING_ID,
             GROCERIES,
             current(),

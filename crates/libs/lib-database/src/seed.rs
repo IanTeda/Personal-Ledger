@@ -299,7 +299,7 @@ pub fn sample_budgets(today: NaiveDate) -> Vec<lib_budgets::Budget> {
     let accounts = crate::adapter::accounts::account_refs(&sample_accounts());
     let categories = crate::adapter::categories::category_refs(&sample_categories());
     let personal = sample_new_ledger(today).budget;
-    lib_budgets::sample_budgets(&accounts, &categories, today)
+    lib_budgets::sample_budgets(&accounts, &categories, today.into())
         .all()
         .iter()
         .map(|budget| {

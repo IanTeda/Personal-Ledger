@@ -1,6 +1,6 @@
 //! Stop budgeting: writes a Stop on a Category from a month.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{BudgetId, CategoryId, Period};
 
 use super::support::{logged, write_budget};
@@ -12,7 +12,7 @@ pub struct StopBudgeting {
     pub id: BudgetId,
     pub category_id: CategoryId,
     pub month: Period,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl StopBudgeting {

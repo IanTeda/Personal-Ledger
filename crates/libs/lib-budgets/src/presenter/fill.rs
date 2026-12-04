@@ -130,7 +130,7 @@ impl FillPresenter {
                 id: self.budget,
                 target: self.month,
                 source: self.source,
-                today: today.into(),
+                today,
             }
             .run(ports.reads, ports.budgets)
         };
@@ -334,6 +334,7 @@ impl DialogPresenter for FillPresenter {
 
 #[cfg(test)]
 mod tests {
+    use crate::period::period_of;
     use lib_core::CategoryId;
 
     use super::*;
@@ -347,7 +348,7 @@ mod tests {
     const GROCERIES: CategoryId = CategoryId::seed(7);
 
     fn next() -> Period {
-        Period::of(today()).next()
+        period_of(today()).next()
     }
 
     fn fill() -> (
@@ -361,7 +362,7 @@ mod tests {
             SetAmount {
                 id: PERSONAL_SPENDING_ID,
                 category_id: GROCERIES,
-                month: Period::of(today()),
+                month: period_of(today()),
                 span: Span::MonthOnly,
                 amount: cents_money(99_900),
                 rollover: None,
@@ -372,7 +373,7 @@ mod tests {
         }
         let presenter = FillPresenter::new(
             &shared,
-            Clock::fixed(today().into()),
+            Clock::fixed(today()),
             PERSONAL_SPENDING_ID,
             next(),
             DialogKeys::default(),
@@ -471,7 +472,7 @@ mod tests {
         assert!(
             FillPresenter::new(
                 &shared,
-                Clock::fixed(today().into()),
+                Clock::fixed(today()),
                 PERSONAL_SPENDING_ID,
                 next(),
                 DialogKeys::default()
@@ -516,9 +517,9 @@ mod tests {
         let (_, shared) = sample();
         let mut empty = FillPresenter::new(
             &shared,
-            Clock::fixed(today().into()),
+            Clock::fixed(today()),
             PERSONAL_SPENDING_ID,
-            Period::of(today()).prev().prev().prev().prev(),
+            period_of(today()).prev().prev().prev().prev(),
             DialogKeys::default(),
         )
         .expect("the default takes edits");

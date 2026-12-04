@@ -250,7 +250,8 @@ pub mod world {
             payees: InMemoryPayees {
                 payees: lib_payees::sample_payees(),
             },
-            budgets: InMemoryBudgets::sample(today()),
+            // `lib-budgets` is on the date seam, this domain not yet (#1669): convert at the door.
+            budgets: InMemoryBudgets::sample(today().into()),
         }
     }
 }

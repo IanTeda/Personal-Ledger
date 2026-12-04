@@ -1,10 +1,11 @@
 //! The sample dataset: the seeded Budgets and their Category Limits.
 
+use crate::period::period_of;
 use lib_core::AccountRef;
 use lib_core::CategoryRef;
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 
 use lib_core::{AccountId, BudgetId, CategoryId, Period, UnitId};
 
@@ -55,8 +56,8 @@ const JOINT_HOUSEHOLD: [LimitSeed; 3] = [
     seed("Household", 35_000, Rollover::None, -4),
 ];
 
-fn month_from(today: NaiveDate, offset: i32) -> Period {
-    (0..offset.unsigned_abs()).fold(Period::of(today), |month, _| {
+fn month_from(today: Date, offset: i32) -> Period {
+    (0..offset.unsigned_abs()).fold(period_of(today), |month, _| {
         if offset < 0 {
             month.prev()
         } else {
@@ -68,7 +69,7 @@ fn month_from(today: NaiveDate, offset: i32) -> Period {
 fn seeded_limits(
     seeds: &[LimitSeed],
     categories: &[CategoryRef],
-    today: NaiveDate,
+    today: Date,
 ) -> BTreeMap<CategoryId, Vec<LimitRecord>> {
     let mut limits: BTreeMap<CategoryId, Vec<LimitRecord>> = BTreeMap::new();
     for seed in seeds {
@@ -127,11 +128,7 @@ pub fn personal_spending(unit: UnitId, accounts: &[AccountRef]) -> Budget {
 /// takes Transactions) and **Joint household**, a second Limits Budget over two of the same
 /// Accounts and some of the same Categories, so the two overlap. A Category or Account the samples
 /// lack is left out.
-pub fn sample_budgets(
-    accounts: &[AccountRef],
-    categories: &[CategoryRef],
-    today: NaiveDate,
-) -> Budgets {
+pub fn sample_budgets(accounts: &[AccountRef], categories: &[CategoryRef], today: Date) -> Budgets {
     let on_budget = |names: Option<&[&str]>| -> Vec<AccountId> {
         accounts
             .iter()

@@ -1,12 +1,13 @@
 //! The figures every Budgets surface reads for a month: Spent, carries, Known Costs, the
 //! Progress rows, the switcher's health line and the Dashboard's bars, all from [`period_figures`].
 
+use crate::period::{PeriodDates, period_of};
 use lib_core::AccountRef;
 use lib_core::CategoryRef;
 use std::collections::BTreeMap;
 
 use bigdecimal::{BigDecimal, RoundingMode, Signed, Zero};
-use chrono::{Datelike, NaiveDate};
+use lib_core::Date;
 use lib_core::{CategoryId, CategoryTypes, Money, Period};
 
 use super::protocols::{BudgetBill, BudgetCategories, BudgetReads, BudgetSplit};
@@ -25,7 +26,7 @@ pub(super) fn counted_splits(
         .first_record_month()
         .map_or(first, |earliest| earliest.min(first));
     reads
-        .budget_splits(first.first_day(), last.last_day())
+        .budget_splits(first.first(), last.last())
         .into_iter()
         .filter(|split| budget.counts(accounts, split.account_id))
         .collect()
@@ -41,7 +42,7 @@ impl SpentIndex {
         let mut spent: BTreeMap<(CategoryId, Period), BigDecimal> = BTreeMap::new();
         for split in splits {
             *spent
-                .entry((split.category_id, Period::of(split.date)))
+                .entry((split.category_id, period_of(split.date)))
                 .or_default() -= split.amount.0.clone();
         }
         Self(spent)
@@ -72,10 +73,10 @@ pub(super) fn carry_in(
     index: &SpentIndex,
     category_id: CategoryId,
     month: Period,
-    today: NaiveDate,
+    today: Date,
 ) -> BigDecimal {
     // Month `month - 1` must be closed for anything to carry into `month`.
-    if month > Period::of(today) {
+    if month > period_of(today) {
         return zero();
     }
     let Some(first) = chain.first().map(|record| record.month) else {
@@ -121,7 +122,7 @@ pub(super) fn effective(
     index: &SpentIndex,
     category_id: CategoryId,
     month: Period,
-    today: NaiveDate,
+    today: Date,
 ) -> Option<Effective> {
     let chain = budget.chain(category_id);
     let found = applied(chain, month)?;
@@ -139,7 +140,7 @@ pub fn effective_budget(
     reads: &dyn BudgetReads,
     category_id: CategoryId,
     month: Period,
-    today: NaiveDate,
+    today: Date,
 ) -> Option<Effective> {
     let accounts = reads.budget_accounts();
     let index = SpentIndex::load(budget, reads, &accounts, month, month);
@@ -154,9 +155,9 @@ pub(super) fn known_costs(
     bills: &[BudgetBill],
     category_id: CategoryId,
     month: Period,
-    today: NaiveDate,
+    today: Date,
 ) -> (BigDecimal, usize) {
-    let current = Period::of(today);
+    let current = period_of(today);
     if month < current {
         return (zero(), 0);
     }
@@ -166,7 +167,7 @@ pub(super) fn known_costs(
         if bill.category_id != category_id || !budget.counts(accounts, bill.account_id) {
             continue;
         }
-        let due = Period::of(bill.due);
+        let due = period_of(bill.due);
         // The current month also takes the Overdue entries carried in from past months.
         let counts = if month == current {
             due <= current
@@ -213,15 +214,18 @@ pub struct Elapsed {
     pub days_left: u32,
 }
 
-pub(super) fn elapsed(month: Period, today: NaiveDate) -> Elapsed {
-    let days_in_month = month.last_day().day();
-    let current = Period::of(today);
+pub(super) fn elapsed(month: Period, today: Date) -> Elapsed {
+    let days_in_month = u32::from(month.last().day());
+    let current = period_of(today);
     let (day, days_left) = if month < current {
         (days_in_month, 0)
     } else if month > current {
         (0, days_in_month)
     } else {
-        (today.day(), days_in_month - today.day() + 1)
+        (
+            u32::from(today.day()),
+            days_in_month - u32::from(today.day()) + 1,
+        )
     };
     Elapsed {
         day,
@@ -305,7 +309,7 @@ pub fn period_figures(
     budget: &Budget,
     reads: &dyn BudgetReads,
     month: Period,
-    today: NaiveDate,
+    today: Date,
 ) -> PeriodFigures {
     let categories = reads.budget_categories();
     let accounts = reads.budget_accounts();
@@ -456,8 +460,8 @@ pub struct Health {
     pub at_risk: usize,
 }
 
-pub fn health(budget: &Budget, reads: &dyn BudgetReads, today: NaiveDate) -> Health {
-    let figures = period_figures(budget, reads, Period::of(today), today);
+pub fn health(budget: &Budget, reads: &dyn BudgetReads, today: Date) -> Health {
+    let figures = period_figures(budget, reads, period_of(today), today);
     Health {
         over: figures.over_count,
         left: figures.left,
@@ -577,7 +581,7 @@ mod tests {
         let mut budget = electricity_budget(&world, Rollover::CarryUnspent);
         let electricity = world.category("Electricity");
         // July leaves 80; a Stop in August resets it, and September resumes from nothing.
-        let august = Period::of(date(2026, 8, 1));
+        let august = period_of(date(2026, 8, 1));
         if let Some(chain) = budget.limits.get_mut(&electricity) {
             put(chain, stop(august));
             put(
@@ -601,7 +605,7 @@ mod tests {
         world.post("ANZ Everyday", "Electricity", date(2026, 8, 10), "-40.00");
         let mut budget = electricity_budget(&world, Rollover::None);
         let electricity = world.category("Electricity");
-        let august = Period::of(date(2026, 8, 1));
+        let august = period_of(date(2026, 8, 1));
         if let Some(chain) = budget.limits.get_mut(&electricity) {
             put(
                 chain,

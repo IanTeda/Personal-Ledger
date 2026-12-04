@@ -1,6 +1,7 @@
 //! The fixtures the Interactors' tests share: the sample Budgets and reads, as of 21 September 2026.
 
-pub(crate) use chrono::NaiveDate;
+use crate::period::period_of;
+pub(crate) use lib_core::Date;
 pub(crate) use lib_core::{AccountId, BudgetId, CategoryId, Money, Period, UnitId};
 
 pub(crate) use crate::fake::{InMemoryBudgetReads, InMemoryBudgets};
@@ -12,12 +13,12 @@ pub(crate) const RENT: CategoryId = CategoryId::seed(2);
 pub(crate) const FOOD: CategoryId = CategoryId::seed(6);
 pub(crate) const ANZ_EVERYDAY: AccountId = AccountId::seed(2);
 
-pub(crate) fn today() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 9, 21).unwrap_or_default()
+pub(crate) fn today() -> Date {
+    Date::ymd(2026, 9, 21)
 }
 
 pub(crate) fn current() -> Period {
-    Period::of(today())
+    period_of(today())
 }
 
 pub(crate) fn repo() -> InMemoryBudgets {

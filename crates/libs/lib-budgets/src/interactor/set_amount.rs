@@ -1,6 +1,6 @@
 //! Set amount: writes a Category's Budget Amount (9e and the Plan grid).
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{BudgetId, CategoryId, Money, Period};
 
 use super::support::{logged, write_budget};
@@ -16,7 +16,7 @@ pub struct SetAmount {
     pub amount: Money,
     /// `None` keeps the Rollover the month already inherits.
     pub rollover: Option<Rollover>,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl SetAmount {

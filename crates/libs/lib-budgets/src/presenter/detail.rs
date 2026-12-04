@@ -124,7 +124,7 @@ impl DetailPresenter {
             ports.reads(),
             self.category,
             self.month,
-            self.clock.today().into(),
+            self.clock.today(),
         )
     }
 
@@ -277,7 +277,7 @@ impl Presenter for DetailPresenter {
             .iter()
             .take(LISTED)
             .map(|line| LineRow {
-                date: format_month_day(line.date.into()),
+                date: format_month_day(line.date),
                 payee: line
                     .payee_id
                     .and_then(|id| reads.budget_payee_name(id))
@@ -390,20 +390,21 @@ mod tests {
     use super::*;
     use crate::PERSONAL_SPENDING_ID;
     use crate::fake::{RecordingRouter, Routed};
+    use crate::period::period_of;
     use crate::presenter::test_support::{sample, today};
 
     const GROCERIES: CategoryId = CategoryId::seed(7);
     const FOOD: CategoryId = CategoryId::seed(6);
 
     fn current() -> Period {
-        Period::of(today())
+        period_of(today())
     }
 
     fn detail(category: CategoryId) -> Option<DetailPresenter> {
         let (_, shared) = sample();
         DetailPresenter::new(
             &shared,
-            Clock::fixed(today().into()),
+            Clock::fixed(today()),
             PERSONAL_SPENDING_ID,
             category,
             current(),

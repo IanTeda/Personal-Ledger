@@ -1,6 +1,6 @@
 //! Set monthly limit: Categories 5c's write.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{BudgetId, CategoryId, Money};
 
 use super::support::{logged, write_budget};
@@ -13,7 +13,7 @@ pub struct SetMonthlyLimit {
     pub id: BudgetId,
     pub category_id: CategoryId,
     pub amount: Option<Money>,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl SetMonthlyLimit {

@@ -189,8 +189,8 @@ pub(crate) mod test_support {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
-    use chrono::NaiveDate;
     use lib_core::Clock;
+    use lib_core::Date;
 
     use crate::fake::InMemoryPorts;
     use crate::protocols::SharedPorts;
@@ -201,18 +201,18 @@ pub(crate) mod test_support {
         lib_locale::init_with_layers("en-US", &[crate::msg::LAYER]);
     }
 
-    pub fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+    pub fn date(y: i32, m: u8, d: u8) -> Date {
+        Date::ymd(y, m, d)
     }
 
     /// The day the tests' sample is seeded on.
-    pub fn today() -> NaiveDate {
+    pub fn today() -> Date {
         date(2026, 6, 15)
     }
 
     /// A clock a test can move on, starting at [`today`].
-    pub fn clock() -> (Rc<Cell<lib_core::Date>>, Clock) {
-        let (clock, day) = Clock::settable(today().into());
+    pub fn clock() -> (Rc<Cell<Date>>, Clock) {
+        let (clock, day) = Clock::settable(today());
         (day, clock)
     }
 

@@ -1,7 +1,7 @@
 //! Create budget: adds a Budget (11c).
 
-use chrono::NaiveDate;
 use lib_core::BudgetId;
+use lib_core::Date;
 
 use super::support::{logged, write_set};
 use crate::{BudgetReads, BudgetRepository, NewBudget, Result};
@@ -10,7 +10,7 @@ use crate::{BudgetReads, BudgetRepository, NewBudget, Result};
 #[derive(Debug, Clone, PartialEq)]
 pub struct CreateBudget {
     pub new: NewBudget,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl CreateBudget {

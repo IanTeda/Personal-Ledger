@@ -191,7 +191,8 @@ pub(crate) fn budget_open_bills(
         .filter_map(|entry| {
             let plan = lib_bills::get(plans, entry.plan_id)?;
             Some(lib_budgets::BudgetBill {
-                due: entry.due,
+                // Budgets is on the date seam, Bills not yet (#1669): convert at the door.
+                due: entry.due.into(),
                 category_id: plan.category_id,
                 account_id: plan.account_id,
                 amount: plan.planned_amount.clone(),

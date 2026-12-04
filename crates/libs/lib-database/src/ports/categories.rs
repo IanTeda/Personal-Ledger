@@ -6,7 +6,6 @@
 //! call runs, so a Client left running past a month turn writes into the new month, never a
 //! closed one (#783).
 
-use chrono::{Datelike as _, NaiveDate};
 use lib_budgets::{Budgets, Error, PERSONAL_SPENDING_ID};
 use lib_categories::{
     Category, CategoryBudget, CategoryHandover, CategoryRepository, CategoryUsage, CategoryUse,
@@ -88,9 +87,7 @@ impl CategoryUsage for StoredCategoriesPorts {
     /// The active Budgets using the subtree this month or later, and every Bill Plan naming it.
     fn type_change_blockers(&self, subtree: &[CategoryId]) -> TypeChangeBlockers {
         TypeChangeBlockers {
-            budgets: self
-                .stored_budgets()
-                .using(subtree, self.clock.today().into()),
+            budgets: self.stored_budgets().using(subtree, self.clock.today()),
             bill_plans: self.rows.bill_plans_naming(subtree),
         }
     }
@@ -129,7 +126,7 @@ impl CategoryBudget for StoredCategoriesPorts {
                     PERSONAL_SPENDING_ID,
                     &category_refs(categories),
                     id,
-                    self.clock.today().into(),
+                    self.clock.today(),
                 )
             }),
             archived: budgets
@@ -153,7 +150,7 @@ impl CategoryBudget for StoredCategoriesPorts {
                 &category_refs(categories),
                 category,
                 amount.cloned(),
-                self.clock.today().into(),
+                self.clock.today(),
             )
             .map(|_| ())
             .map_err(budget_refusal)
@@ -167,7 +164,7 @@ impl CategoryBudget for StoredCategoriesPorts {
         amount: Option<Money>,
     ) -> lib_categories::Result<()> {
         let tree = self.tree();
-        let today = self.clock.today().into();
+        let today = self.clock.today();
         let mut budgets = self.budgets.borrow_mut();
         lib_budgets::SetMonthlyLimit {
             id: PERSONAL_SPENDING_ID,
@@ -181,11 +178,11 @@ impl CategoryBudget for StoredCategoriesPorts {
     }
 
     fn parent_stop(&self, category: CategoryId) -> Option<ParentStop> {
-        let today: NaiveDate = self.clock.today().into();
+        let today = self.clock.today();
         let budgets = self.stored_budgets().budgeting(category, today);
         (budgets > 0).then_some(ParentStop {
             budgets,
-            month: today.month(),
+            month: u32::from(today.month()),
         })
     }
 
@@ -194,7 +191,7 @@ impl CategoryBudget for StoredCategoriesPorts {
     fn stop_new_parent(&mut self, parent: CategoryId) {
         lib_budgets::StopNewParent {
             category_id: parent,
-            today: self.clock.today().into(),
+            today: self.clock.today(),
         }
         .run(self.budgets.borrow_mut().budgets_mut());
     }

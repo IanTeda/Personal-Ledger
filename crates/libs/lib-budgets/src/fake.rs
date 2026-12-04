@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{AccountId, BudgetId, CategoryId, CategoryTypes, PayeeId, Period, UnitId};
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogRouter;
@@ -30,7 +30,7 @@ pub struct InMemoryBudgets {
 
 impl InMemoryBudgets {
     /// The sample Budgets as of `today`, over the sample Accounts and Categories.
-    pub fn sample(today: NaiveDate) -> Self {
+    pub fn sample(today: Date) -> Self {
         Self {
             budgets: sample_budgets(&sample_accounts(), &sample_categories(), today)
                 .all()
@@ -95,7 +95,7 @@ impl BudgetAccounts for InMemoryBudgetReads {
 }
 
 impl BudgetSplits for InMemoryBudgetReads {
-    fn budget_splits(&self, from: NaiveDate, to: NaiveDate) -> Vec<BudgetSplit> {
+    fn budget_splits(&self, from: Date, to: Date) -> Vec<BudgetSplit> {
         self.splits
             .iter()
             .filter(|split| (from..=to).contains(&split.date))
@@ -135,7 +135,7 @@ pub struct InMemoryPorts {
 
 impl InMemoryPorts {
     /// The sample Budgets as of `today`, over the sample reads.
-    pub fn sample(today: NaiveDate) -> Self {
+    pub fn sample(today: Date) -> Self {
         Self {
             budgets: InMemoryBudgets::sample(today),
             reads: InMemoryBudgetReads::sample(),

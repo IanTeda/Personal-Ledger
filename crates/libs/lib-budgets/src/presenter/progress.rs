@@ -4,8 +4,9 @@
 //! A row's bar is Spent, then Known Costs, both as shares of its budget, with the period's elapsed
 //! share as a tick; an over-budget row's LEFT reads `68.40 over`.
 
+use crate::period::period_of;
 use bigdecimal::{BigDecimal, Signed, ToPrimitive, Zero};
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{CategoryId, Money, Period};
 use lib_list_cursor::Step;
 use lib_locale::Segment;
@@ -48,9 +49,9 @@ pub(super) struct ProgressState {
 }
 
 impl ProgressState {
-    pub fn new(today: NaiveDate) -> Self {
+    pub fn new(today: Date) -> Self {
         Self {
-            period: Period::of(today),
+            period: period_of(today),
             selected: 0,
         }
     }

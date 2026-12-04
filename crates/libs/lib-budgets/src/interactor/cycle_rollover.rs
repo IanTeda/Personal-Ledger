@@ -1,6 +1,6 @@
 //! Cycle rollover: the Plan grid's `r`.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{BudgetId, CategoryId};
 
 use super::support::{logged, write_budget};
@@ -11,7 +11,7 @@ use crate::{BudgetRepository, Result, Rollover};
 pub struct CycleRollover {
     pub id: BudgetId,
     pub category_id: CategoryId,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl CycleRollover {

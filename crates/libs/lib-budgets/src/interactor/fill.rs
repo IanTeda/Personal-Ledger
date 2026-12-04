@@ -1,6 +1,6 @@
 //! Fill: writes a month's Month-only amounts from a source (9f).
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{BudgetId, Period};
 
 use super::support::{logged, write_budget};
@@ -12,7 +12,7 @@ pub struct Fill {
     pub id: BudgetId,
     pub target: Period,
     pub source: FillSource,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl Fill {

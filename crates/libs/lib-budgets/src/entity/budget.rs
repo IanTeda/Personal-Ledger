@@ -5,7 +5,7 @@ use lib_core::AccountRef;
 use std::collections::BTreeMap;
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{AccountId, BudgetId, CategoryId, Money, Period, UnitId};
 
 /// How a Budget measures spending. Only Category limits is built; Envelope, Percentage split and
@@ -70,7 +70,7 @@ pub struct Budget {
     pub account_ids: Vec<AccountId>,
     pub is_default: bool,
     /// Archived is computed and viewable but read-only; `None` while active.
-    pub archived_at: Option<NaiveDate>,
+    pub archived_at: Option<Date>,
     /// One chain per leaf Expense Category id, sorted by month with one record per month.
     ///
     /// Public only so the Desktop's seeded-data tests can build a chain directly; everything else

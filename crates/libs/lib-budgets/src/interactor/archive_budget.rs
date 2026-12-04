@@ -1,7 +1,7 @@
 //! Archive budget: makes a Budget read-only.
 
-use chrono::NaiveDate;
 use lib_core::BudgetId;
+use lib_core::Date;
 
 use super::support::{logged, write_set};
 use crate::{BudgetRepository, Result};
@@ -10,7 +10,7 @@ use crate::{BudgetRepository, Result};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArchiveBudget {
     pub id: BudgetId,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl ArchiveBudget {

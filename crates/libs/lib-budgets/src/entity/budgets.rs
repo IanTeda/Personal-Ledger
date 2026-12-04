@@ -1,11 +1,12 @@
 //! The Budgets set: every Budget, and the rules that hold across them -- a unique name, one
 //! default that can't be archived, and creating, editing, duplicating and archiving a Budget.
 
+use crate::period::period_of;
 use lib_core::AccountRef;
 use std::collections::BTreeMap;
 
 use bigdecimal::{BigDecimal, Zero};
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{AccountId, BudgetId, CategoryId, Money, Period, UnitId};
 
 use crate::figures::expense_leaves;
@@ -107,7 +108,7 @@ impl Budgets {
         &mut self,
         new: &NewBudget,
         reads: &dyn BudgetReads,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<BudgetId> {
         let name = new.name.trim();
         if name.is_empty() {
@@ -121,7 +122,7 @@ impl Budgets {
             StartFrom::Copy(source) => Some(self.get(*source).ok_or(Error::NotFound)?.clone()),
             StartFrom::Empty | StartFrom::LastThreeMonths => None,
         };
-        let current = Period::of(today);
+        let current = period_of(today);
         let mut budget = Budget {
             id: BudgetId::new(),
             name: name.to_string(),
@@ -220,7 +221,7 @@ impl Budgets {
     }
 
     /// Archiving never deletes, and never the default.
-    pub fn archive(&mut self, id: BudgetId, today: NaiveDate) -> Result<()> {
+    pub fn archive(&mut self, id: BudgetId, today: Date) -> Result<()> {
         let budget = self.get_mut(id)?;
         if budget.is_default {
             return Err(Error::DefaultCannotBeArchived);
@@ -257,7 +258,7 @@ impl Budgets {
         span: Span,
         amount: Money,
         rollover: Option<Rollover>,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<()> {
         self.get_mut(id)?.set_amount(
             categories,
@@ -277,7 +278,7 @@ impl Budgets {
         categories: &dyn BudgetCategories,
         category_id: CategoryId,
         month: Period,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<()> {
         self.get_mut(id)?
             .stop(categories, category_id, month, today)
@@ -289,7 +290,7 @@ impl Budgets {
         id: BudgetId,
         category_id: CategoryId,
         month: Period,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<bool> {
         self.get_mut(id)?
             .clear_month_only(category_id, month, today)
@@ -300,7 +301,7 @@ impl Budgets {
         &mut self,
         id: BudgetId,
         category_id: CategoryId,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<Rollover> {
         self.get_mut(id)?.cycle_rollover(category_id, today)
     }
@@ -318,7 +319,7 @@ impl Budgets {
         month: Period,
         span: Span,
         text: &str,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<bool> {
         self.get_mut(id)?
             .save_cell(categories, category_id, month, span, text, today)
@@ -331,7 +332,7 @@ impl Budgets {
         reads: &dyn BudgetReads,
         target: Period,
         source: FillSource,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<usize> {
         self.get_mut(id)?.fill(reads, target, source, today)
     }
@@ -343,7 +344,7 @@ impl Budgets {
         categories: &dyn BudgetCategories,
         category_id: CategoryId,
         amount: Option<Money>,
-        today: NaiveDate,
+        today: Date,
     ) -> Result<bool> {
         self.get_mut(id)?
             .set_monthly_limit(categories, category_id, amount, today)
@@ -356,10 +357,10 @@ impl Budgets {
         id: BudgetId,
         categories: &dyn BudgetCategories,
         category_id: CategoryId,
-        today: NaiveDate,
+        today: Date,
     ) -> Option<Money> {
         let budget = self.get(id)?;
-        let current = Period::of(today);
+        let current = period_of(today);
         let categories = categories.budget_categories();
         let amounts: Vec<BigDecimal> = tree::descendants_inclusive(&categories, category_id)
             .into_iter()
@@ -388,7 +389,7 @@ impl Budgets {
     /// A budgeted leaf that gained a child gets an automatic Stop from the current month and loses
     /// any later record, in every active Budget; a parent only ever rolls up. Returns how many
     /// Budgets changed. The caller says which Category gained the child.
-    pub fn stop_new_parent(&mut self, category_id: CategoryId, today: NaiveDate) -> usize {
+    pub fn stop_new_parent(&mut self, category_id: CategoryId, today: Date) -> usize {
         self.list
             .iter_mut()
             .map(|budget| budget.stop_new_parent(category_id, today))
@@ -398,8 +399,8 @@ impl Budgets {
 
     /// How many active Budgets hold a Budget Amount for the Category this month: the Budgets a new
     /// child would Stop it in.
-    pub fn budgeting(&self, category_id: CategoryId, today: NaiveDate) -> usize {
-        let current = Period::of(today);
+    pub fn budgeting(&self, category_id: CategoryId, today: Date) -> usize {
+        let current = period_of(today);
         self.active()
             .filter(|budget| applied(budget.chain(category_id), current).is_some())
             .count()
@@ -409,8 +410,8 @@ impl Budgets {
     /// effect this month, or a record starting after it that isn't a Stop. A chain Stopped before
     /// this month, and an archived Budget, don't count. Those Budgets are what a type change to
     /// the Categories would leave budgeting the wrong kind.
-    pub fn using(&self, categories: &[CategoryId], today: NaiveDate) -> usize {
-        let current = Period::of(today);
+    pub fn using(&self, categories: &[CategoryId], today: Date) -> usize {
+        let current = period_of(today);
         self.active()
             .filter(|budget| {
                 categories.iter().any(|id| {
@@ -819,7 +820,7 @@ mod tests {
         let dining = world.category("Dining");
         let groceries = world.category("Groceries");
         let household = world.category("Household");
-        let october = Period::of(date(2026, 10, 1));
+        let october = period_of(date(2026, 10, 1));
 
         assert_eq!(budgets.using(&[dining, groceries], today()), 1);
         assert_eq!(budgets.using(&[household], today()), 0, "never budgeted");

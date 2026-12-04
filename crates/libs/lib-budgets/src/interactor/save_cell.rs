@@ -1,6 +1,6 @@
 //! Save cell: saves the text typed into a Plan cell.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{BudgetId, CategoryId, Period};
 
 use super::support::{logged, write_budget};
@@ -14,7 +14,7 @@ pub struct SaveCell {
     pub month: Period,
     pub span: Span,
     pub text: String,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl SaveCell {

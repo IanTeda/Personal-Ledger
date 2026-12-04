@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT\n               id          AS \"id!: BudgetId\",\n               name,\n               method,\n               unit_id     AS \"unit_id!: UnitId\",\n               is_default,\n               archived_on AS \"archived_on?: NaiveDate\"\n           FROM budgets\n           ORDER BY rowid",
+  "query": "SELECT\n               id          AS \"id!: BudgetId\",\n               name,\n               method,\n               unit_id     AS \"unit_id!: UnitId\",\n               is_default,\n               archived_on AS \"archived_on?: lib_core::Date\"\n           FROM budgets\n           ORDER BY rowid",
   "describe": {
     "columns": [
       {
@@ -29,7 +29,7 @@
         "type_info": "Bool"
       },
       {
-        "name": "archived_on?: NaiveDate",
+        "name": "archived_on?: lib_core::Date",
         "ordinal": 5,
         "type_info": "Text"
       }
@@ -46,5 +46,5 @@
       true
     ]
   },
-  "hash": "e8eb0b805293f6a766676730a10145c8fd2db41d7e185d818833f5fd442ced57"
+  "hash": "9a19ff85825cff42b49f1760661e0b2f45eefad661fe9efd1732ff669bafcd2d"
 }
