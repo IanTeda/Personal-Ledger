@@ -20,7 +20,7 @@ pub use transactions_page::{
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use chrono::NaiveDate;
+    use lib_core::Date;
     use lib_core::{
         AccountId, AccountRef, CategoryId, CategoryRef, CategoryTypes, PayeeId, TagId, UnitId,
     };
@@ -41,12 +41,12 @@ pub(crate) mod test_support {
         lib_locale::with_locale(lib_locale::Locale::EnAu, f)
     }
 
-    pub fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+    pub fn date(y: i32, m: u32, d: u32) -> Date {
+        Date::new(y, m as u8, d as u8).expect("a real date")
     }
 
     /// The day the tests run on.
-    pub fn today() -> NaiveDate {
+    pub fn today() -> Date {
         date(2026, 9, 19)
     }
 

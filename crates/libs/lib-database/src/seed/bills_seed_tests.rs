@@ -612,7 +612,7 @@ fn the_read_ports_answer_every_row_flagged_by_its_domains_rules() {
         .expect("its second Split is read");
     assert_eq!(
         (second.date, second.account_id, &second.description),
-        (split.date, split.account_id, &split.description)
+        (split.date.into(), split.account_id, &split.description)
     );
     assert_eq!(second.amount, split.splits[1].amount);
     assert_eq!(second.category_id, split.splits[1].category_id);
@@ -698,7 +698,7 @@ fn the_bills_fake_sample_is_the_ledgers() {
             tags: &sample.tags.tags.tags,
         },
         first,
-        today(),
+        today().into(),
     );
     transactions.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
     assert_eq!(fake.bills.plans, bills.seed.plans);

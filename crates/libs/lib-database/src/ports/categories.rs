@@ -531,11 +531,7 @@ mod tests {
         };
         let before = months();
 
-        day.set(
-            NaiveDate::from_ymd_opt(2026, 10, 2)
-                .expect("a real date")
-                .into(),
-        );
+        day.set(lib_core::Date::ymd(2026, 10, 2));
         ports
             .set_monthly_budget(groceries(), Some("612".parse().expect("an amount")))
             .expect("a leaf Expense");

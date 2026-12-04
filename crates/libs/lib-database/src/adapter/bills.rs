@@ -621,7 +621,8 @@ mod tests {
                 Some(t) if t.id == s.split.transaction_id => t.splits.push(split),
                 _ => transactions.push(Transaction {
                     id: s.split.transaction_id,
-                    date: s.date,
+                    // Bills is not yet on the date seam (#1669).
+                    date: s.date.into(),
                     account_id: s.account_id,
                     status: TransactionStatus::Open,
                     is_flagged: false,

@@ -10,8 +10,8 @@
 //! own domain would, and the check expects them answered the same, before and after a reload.
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
 use lib_core::AccountRef;
+use lib_core::Date;
 use lib_core::PayeeRef;
 use lib_core::{
     AccountId, CategoryId, HexColor, Money, PayeeId, TagId, TransactionId, TransactionStatus,
@@ -203,7 +203,7 @@ fn split(amount: i64, category: u32, payee: Option<u32>, tags: &[u32]) -> Split 
 fn transaction(id: u32, day: u32, splits: Vec<Split>) -> Transaction {
     Transaction {
         id: TransactionId::seed(id),
-        date: NaiveDate::from_ymd_opt(2026, 9, day).expect("a September day"),
+        date: Date::ymd(2026, 9, day as u8),
         account_id: AccountId::seed(1),
         status: TransactionStatus::Open,
         is_flagged: false,

@@ -76,7 +76,8 @@ impl PayBill {
         }
         let transaction = Transaction {
             id: transaction_id,
-            date: self.date,
+            // Bills are not yet on the date seam (#1669).
+            date: self.date.into(),
             account_id: plan.account_id,
             status: TransactionStatus::Open,
             is_flagged: false,

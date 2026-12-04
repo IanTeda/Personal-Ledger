@@ -407,7 +407,11 @@ fn counted_transactions(
         payees,
         tags,
     };
-    lib_transactions::fake::sample_transactions(&seed_accounts(accounts, count), &names, today)
+    lib_transactions::fake::sample_transactions(
+        &seed_accounts(accounts, count),
+        &names,
+        today.into(),
+    )
 }
 
 /// `lib_transactions::fake`'s booked sample as of `today` over the per-domain samples: the generated
@@ -427,7 +431,7 @@ pub fn sample_transactions(today: NaiveDate) -> Vec<Transaction> {
             lib_transactions::fake::sample_transaction_count,
         ),
         &names,
-        today,
+        today.into(),
     )
 }
 
@@ -577,8 +581,8 @@ pub fn fake_transactions(count: u32, today: NaiveDate) -> Vec<Transaction> {
             ];
             Some(Transaction {
                 id: TransactionId::seed(FAKE_FIRST_TRANSACTION + index),
-                date: today
-                    - Duration::days(rng.random_range(0..lib_transactions::fake::HISTORY_DAYS)),
+                date: lib_core::Date::from(today)
+                    .add_days(-(rng.random_range(0..lib_transactions::fake::HISTORY_DAYS) as i32)),
                 account_id: model.account_id,
                 status: statuses[rng.random_range(0..statuses.len())].clone(),
                 is_flagged: rng.random_ratio(1, 20),

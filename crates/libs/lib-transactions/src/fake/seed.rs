@@ -16,9 +16,9 @@
 //! Accounts and Settings samples the earlier maps reconciled to their mockups.
 
 use bigdecimal::BigDecimal;
-use chrono::{Duration, NaiveDate};
 use lib_core::{
-    AccountId, AccountType, CategoryId, Money, PayeeId, TagId, TransactionId, TransactionStatus,
+    AccountId, AccountType, CategoryId, Date, Money, PayeeId, TagId, TransactionId,
+    TransactionStatus,
 };
 
 use crate::{Split, Transaction, takes_transactions};
@@ -285,10 +285,10 @@ fn random_transaction(
     template: &Template,
     scale_percent: i64,
     account_id: AccountId,
-    today: NaiveDate,
+    today: Date,
 ) -> Option<Transaction> {
     let age = rng.range(0, HISTORY_DAYS - 1);
-    let date = today - Duration::days(age);
+    let date = today.add_days(-(age as i32));
     let magnitude = (rng.range(template.min, template.max) * scale_percent / 100).max(100);
     let sign = if template.income { 1 } else { -1 };
 
@@ -362,8 +362,8 @@ fn random_transaction(
 /// different Payees, a receipt where only one Split has a Tag, a salary (positive, income
 /// Category), one flagged transaction in each status, and the Tags page's hand-placed usage: three
 /// `one-off`s, the `Work Trip` likely duplicate and the inactive `Bali 2025`.
-fn specials(lookup: &Lookup<'_>, today: NaiveDate) -> Vec<(&'static str, Transaction)> {
-    let day = |days: i64| today - Duration::days(days);
+fn specials(lookup: &Lookup<'_>, today: Date) -> Vec<(&'static str, Transaction)> {
+    let day = |days: i64| today.add_days(-(days as i32));
     let make = |account: &'static str,
                 days: i64,
                 status: TransactionStatus,
@@ -539,7 +539,7 @@ fn specials(lookup: &Lookup<'_>, today: NaiveDate) -> Vec<(&'static str, Transac
 pub fn sample_transactions(
     accounts: &[SeedAccount],
     names: &dyn SeedNames,
-    today: NaiveDate,
+    today: Date,
 ) -> Vec<Transaction> {
     let lookup = Lookup { names };
     let specials = specials(&lookup, today);

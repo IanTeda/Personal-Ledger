@@ -157,7 +157,7 @@ fn seed() -> (InMemoryBills, Vec<Transaction>) {
     };
     let groceries = Transaction {
         id: TransactionId::seed(1),
-        date: date(10),
+        date: date(10).into(),
         account_id: AccountId::seed(2),
         status: TransactionStatus::Cleared,
         is_flagged: false,
@@ -204,7 +204,7 @@ pub fn a_payment_lands_the_transaction_its_split_and_the_paid_link<F: PaymentsFa
         .iter()
         .find(|transaction| transaction.id == paid)
         .expect("the Transaction is stored");
-    assert_eq!(transaction.date, date(21));
+    assert_eq!(transaction.date, lib_core::Date::from(date(21)));
     assert_eq!(transaction.status, TransactionStatus::Open);
     assert_eq!(
         transaction.splits,

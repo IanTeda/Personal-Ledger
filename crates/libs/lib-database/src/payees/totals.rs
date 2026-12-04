@@ -22,8 +22,8 @@ impl crate::Payees {
     #[tracing::instrument(name = "Compute Payee totals: ", level = "debug", skip(pool))]
     pub async fn totals(
         scope: crate::TransactionScope,
-        start: chrono::NaiveDate,
-        end: chrono::NaiveDate,
+        start: lib_core::Date,
+        end: lib_core::Date,
         pool: &sqlx::Pool<sqlx::Sqlite>,
     ) -> crate::Result<Vec<(lib_core::RowID, lib_core::Money)>> {
         let rows: Vec<(lib_core::RowID, lib_core::Money)> = match scope {
@@ -105,8 +105,8 @@ mod tests {
         payee.insert(pool).await.unwrap().id
     }
 
-    fn date(y: i32, m: u32, d: u32) -> chrono::NaiveDate {
-        chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    fn date(y: i32, m: u32, d: u32) -> lib_core::Date {
+        lib_core::Date::new(y, m as u8, d as u8).unwrap()
     }
 
     #[sqlx::test(migrations = "migrations/client")]

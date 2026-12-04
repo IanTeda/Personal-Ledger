@@ -76,7 +76,8 @@ impl BillPayments for PortsPayments {
                         transaction_id: transaction.id,
                         split_index,
                     },
-                    date: transaction.date,
+                    // Bills are not yet on the date seam (#1669).
+                    date: transaction.date.into(),
                     account_id: transaction.account_id,
                     description: transaction.description.clone(),
                     amount: split.amount,

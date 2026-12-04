@@ -29,8 +29,7 @@ pub use lib_core::Total;
 use std::collections::HashMap;
 
 use bigdecimal::BigDecimal;
-use chrono::{Datelike, NaiveDate};
-use lib_core::{AccountId, CategoryId, Money, PayeeId, TagId, TransactionStatus, UnitId};
+use lib_core::{AccountId, CategoryId, Date, Money, PayeeId, TagId, TransactionStatus, UnitId};
 
 use crate::{
     Split, Transaction, TransactionAccounts, TransactionCategories, TransactionPayees,
@@ -79,21 +78,21 @@ pub struct TransactionFilters {
     /// An exact Tag id: what "view transactions" on the Tags page hands over.
     pub tag_id: Option<TagId>,
     /// Inclusive lower bound; `None` is unbounded.
-    pub from: Option<NaiveDate>,
+    pub from: Option<Date>,
     /// Inclusive upper bound; `None` is unbounded.
-    pub to: Option<NaiveDate>,
+    pub to: Option<Date>,
     pub status: StatusFilter,
 }
 
 /// 1 January of `today`'s year through `today` -- the `this year` range.
-pub fn this_year(today: NaiveDate) -> (NaiveDate, NaiveDate) {
-    let start = NaiveDate::from_ymd_opt(today.year(), 1, 1).unwrap_or(today);
+pub fn this_year(today: Date) -> (Date, Date) {
+    let start = Date::new(today.year(), 1, 1).unwrap_or(today);
     (start, today)
 }
 
 impl TransactionFilters {
     /// The defaults: this year, everything else empty.
-    pub fn defaults(today: NaiveDate) -> Self {
+    pub fn defaults(today: Date) -> Self {
         let (from, to) = this_year(today);
         Self {
             account: None,
@@ -110,7 +109,7 @@ impl TransactionFilters {
     }
 
     /// The defaults narrowed to one account: what "open ledger" on the Accounts page hands over.
-    pub fn for_account(today: NaiveDate, account: AccountId) -> Self {
+    pub fn for_account(today: Date, account: AccountId) -> Self {
         Self {
             account: Some(account),
             ..Self::defaults(today)
@@ -118,7 +117,7 @@ impl TransactionFilters {
     }
 
     /// The defaults narrowed to one category: what "open transactions" on the Categories page hands over.
-    pub fn for_category(today: NaiveDate, category: CategoryId) -> Self {
+    pub fn for_category(today: Date, category: CategoryId) -> Self {
         Self {
             category: Some(category),
             ..Self::defaults(today)
@@ -135,14 +134,15 @@ impl TransactionFilters {
         Self {
             category: Some(category),
             account_ids: account_ids.to_vec(),
-            from: Some(month.first_day()),
-            to: Some(month.last_day()),
-            ..Self::defaults(month.first_day())
+            // `Period` is shared with domains not yet on the seam (#1669), so convert at this door.
+            from: Some(month.first_day().into()),
+            to: Some(month.last_day().into()),
+            ..Self::defaults(month.first_day().into())
         }
     }
 
     /// The defaults narrowed to one Payee by id: what "view transactions" on the Payees page hands over.
-    pub fn for_payee(today: NaiveDate, payee: PayeeId) -> Self {
+    pub fn for_payee(today: Date, payee: PayeeId) -> Self {
         Self {
             payee_id: Some(payee),
             ..Self::defaults(today)
@@ -150,7 +150,7 @@ impl TransactionFilters {
     }
 
     /// The defaults narrowed to one Tag by id: what "view transactions" on the Tags page hands over.
-    pub fn for_tag(today: NaiveDate, tag: TagId) -> Self {
+    pub fn for_tag(today: Date, tag: TagId) -> Self {
         Self {
             tag_id: Some(tag),
             ..Self::defaults(today)
@@ -158,7 +158,7 @@ impl TransactionFilters {
     }
 
     /// Whether these are exactly the defaults (so no chip is an "active" accent chip).
-    pub fn is_default(&self, today: NaiveDate) -> bool {
+    pub fn is_default(&self, today: Date) -> bool {
         *self == Self::defaults(today)
     }
 
@@ -449,15 +449,14 @@ where
 mod tests {
     use std::cell::RefCell;
 
-    use chrono::Duration;
     use lib_core::{AccountRef, AccountType};
 
     use super::*;
     use crate::fake::{InMemoryTransactionReads, SeedAccount, SeedNames, sample_transactions};
     use lib_core::{CategoryRef, CategoryTypes, UnitRef};
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).unwrap()
+    fn today() -> Date {
+        Date::ymd(2026, 9, 19)
     }
 
     /// Answers the seed's names with rows it makes as they are asked for, so the sample Transactions
@@ -628,7 +627,7 @@ mod tests {
     #[test]
     fn the_defaults_are_this_year_with_everything_else_empty() {
         let filters = TransactionFilters::defaults(today());
-        assert_eq!(filters.from, NaiveDate::from_ymd_opt(2026, 1, 1));
+        assert_eq!(filters.from, Some(Date::ymd(2026, 1, 1)));
         assert_eq!(filters.to, Some(today()));
         assert_eq!(filters.account, None);
         assert_eq!(filters.category, None);
@@ -640,11 +639,8 @@ mod tests {
 
     #[test]
     fn this_year_runs_from_the_first_of_january_to_today() {
-        assert_eq!(
-            this_year(today()),
-            (NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(), today())
-        );
-        let new_years_day = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        assert_eq!(this_year(today()), (Date::ymd(2026, 1, 1), today()));
+        let new_years_day = Date::ymd(2027, 1, 1);
         assert_eq!(this_year(new_years_day), (new_years_day, new_years_day));
     }
 
@@ -656,7 +652,7 @@ mod tests {
         let mut filters = TransactionFilters::defaults(today());
         filters.from = None;
         assert!(!filters.is_default(today()), "all dates is not the default");
-        assert!(!TransactionFilters::defaults(today()).is_default(today() + Duration::days(1)));
+        assert!(!TransactionFilters::defaults(today()).is_default(today().add_days(1)));
     }
 
     #[test]
@@ -666,7 +662,7 @@ mod tests {
         let expected = world
             .transactions
             .iter()
-            .filter(|t| t.date >= NaiveDate::from_ymd_opt(2026, 1, 1).unwrap())
+            .filter(|t| t.date >= Date::ymd(2026, 1, 1))
             .count();
         assert_eq!(visible.rows.len(), expected);
         assert!(visible.rows.len() < world.transactions.len());
@@ -685,7 +681,7 @@ mod tests {
     #[test]
     fn the_date_range_is_inclusive_and_an_empty_side_is_unbounded() {
         let world = World::seeded();
-        let day = today() - Duration::days(9);
+        let day = today().add_days(-9);
         let mut filters = world.open();
         filters.from = Some(day);
         filters.to = Some(day);
@@ -718,7 +714,7 @@ mod tests {
         let world = World::seeded();
         let mut filters = world.open();
         filters.from = Some(today());
-        filters.to = Some(today() - Duration::days(30));
+        filters.to = Some(today().add_days(-30));
         let visible = world.run(&filters, "");
         assert!(visible.rows.is_empty());
         assert_eq!(visible.total, Total::Empty);
@@ -1139,7 +1135,7 @@ mod tests {
         let filters = TransactionFilters::for_account(today(), AccountId::seed(42));
         assert_eq!(filters.account, Some(AccountId::seed(42)));
         assert_eq!(filters.category, None);
-        assert_eq!(filters.from, NaiveDate::from_ymd_opt(2026, 1, 1));
+        assert_eq!(filters.from, Some(Date::ymd(2026, 1, 1)));
         assert_eq!(filters.to, Some(today()));
         assert!(filters.payee.is_empty() && filters.tag.is_empty());
         assert_eq!(filters.status, StatusFilter::All);
@@ -1150,7 +1146,7 @@ mod tests {
         let filters = TransactionFilters::for_category(today(), CategoryId::seed(99));
         assert_eq!(filters.category, Some(CategoryId::seed(99)));
         assert_eq!(filters.account, None);
-        assert_eq!(filters.from, NaiveDate::from_ymd_opt(2026, 1, 1));
+        assert_eq!(filters.from, Some(Date::ymd(2026, 1, 1)));
         assert_eq!(filters.to, Some(today()));
         assert!(filters.payee.is_empty() && filters.tag.is_empty());
         assert_eq!(filters.status, StatusFilter::All);
@@ -1160,17 +1156,14 @@ mod tests {
         let world = World::seeded();
         let dining = world.category("Dining");
         let anz = world.account("ANZ Everyday");
-        let month = lib_core::Period::of(today());
+        let month = lib_core::Period::of(today().into());
         let filters = TransactionFilters::for_budget_category(dining, month, &[anz]);
         assert_eq!(filters.category, Some(dining));
-        assert_eq!(filters.from, Some(month.first_day()));
-        assert_eq!(filters.to, Some(month.last_day()));
+        assert_eq!(filters.from, Some(month.first_day().into()));
+        assert_eq!(filters.to, Some(month.last_day().into()));
         let visible = world.run(&filters, "");
-        assert!(
-            visible
-                .rows
-                .iter()
-                .all(|r| { r.transaction.account_id == anz && month.contains(r.transaction.date) })
-        );
+        assert!(visible.rows.iter().all(|r| {
+            r.transaction.account_id == anz && month.contains(r.transaction.date.into())
+        }));
     }
 }

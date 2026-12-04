@@ -28,7 +28,7 @@ use lib_core::CategoryRef;
 use lib_core::PayeeRef;
 use std::collections::HashSet;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::Total;
 use lib_core::{AccountId, Clock, DateStyle, HexColor, Money, PayeeId, TagId, TransactionId};
 use lib_list_cursor::Step;
@@ -217,7 +217,7 @@ pub struct TransactionsPagePresenter {
 impl TransactionsPagePresenter {
     /// The page on its first row, filtered to the defaults (this year), its keys under `config`.
     pub fn new(ports: SharedPorts, clock: Clock, config: &KeyBindingConfig) -> Self {
-        let filters = TransactionFilters::defaults(clock.today().into());
+        let filters = TransactionFilters::defaults(clock.today());
         let keymaps = Self::keymaps(config);
         Self {
             ports,
@@ -276,7 +276,7 @@ impl TransactionsPagePresenter {
 
     /// Transaction `id`, selected, on the default filters with the date range widened to reach
     /// it; nothing for a Transaction that has gone.
-    fn reveal(&mut self, id: TransactionId, today: NaiveDate) {
+    fn reveal(&mut self, id: TransactionId, today: Date) {
         let Some(date) = self
             .ports
             .borrow()
@@ -369,17 +369,17 @@ impl Presenter for TransactionsPagePresenter {
                     &*self.ports.borrow(),
                     &self.filters,
                     chip,
-                    today.into(),
+                    today,
                     self.date_style,
                 ));
             }
             TransactionsPageEvent::Filter(_) => {}
             TransactionsPageEvent::ClearChip(chip) => {
-                FilterPresenter::clear_chip(&mut self.filters, chip, today.into());
+                FilterPresenter::clear_chip(&mut self.filters, chip, today);
                 self.selected = 0;
             }
             TransactionsPageEvent::ClearFilters => {
-                FilterPresenter::clear_all(&mut self.filters, today.into());
+                FilterPresenter::clear_all(&mut self.filters, today);
                 self.selected = 0;
             }
             TransactionsPageEvent::StartSearch => self.searching = true,
@@ -392,9 +392,9 @@ impl Presenter for TransactionsPagePresenter {
                 self.searching = false;
                 self.selected = 0;
             }
-            TransactionsPageEvent::RevealTransaction(id) => self.reveal(id, today.into()),
+            TransactionsPageEvent::RevealTransaction(id) => self.reveal(id, today),
             TransactionsPageEvent::RevealAccount(id) => {
-                self.show_filtered(TransactionFilters::for_account(today.into(), id));
+                self.show_filtered(TransactionFilters::for_account(today, id));
             }
             TransactionsPageEvent::ShowFiltered(filters) => self.show_filtered(filters),
             TransactionsPageEvent::Entered => self.searching = false,
@@ -409,8 +409,8 @@ impl Presenter for TransactionsPagePresenter {
         let today = self.clock.today();
         TransactionsPageViewModel {
             count_line: count_line(&transactions),
-            chips: FilterPresenter::chips(&*ports, &self.filters, today.into(), self.date_style),
-            filters_changed: !self.filters.is_default(today.into()),
+            chips: FilterPresenter::chips(&*ports, &self.filters, today, self.date_style),
+            filters_changed: !self.filters.is_default(today),
             search: self.search_field(),
             searching: self.searching,
             selected: self.selected.min(rows.len().saturating_sub(1)),
@@ -623,7 +623,7 @@ fn rows(
                 flag_glyph: transaction
                     .is_flagged
                     .then(|| flag_glyph(glyphs).to_string()),
-                date: format_date(transaction.date.into(), date_style),
+                date: format_date(transaction.date, date_style),
                 account: accounts
                     .iter()
                     .find(|account| account.id == transaction.account_id)
@@ -774,7 +774,7 @@ mod tests {
 
     fn transaction(
         id: TransactionId,
-        date: NaiveDate,
+        date: Date,
         account: AccountId,
         status: TransactionStatus,
         description: &str,
@@ -866,8 +866,7 @@ mod tests {
         fn with_keys(config: &KeyBindingConfig) -> Self {
             locale();
             let (ports, shared) = sample().shared();
-            let presenter =
-                TransactionsPagePresenter::new(shared, Clock::fixed(today().into()), config);
+            let presenter = TransactionsPagePresenter::new(shared, Clock::fixed(today()), config);
             Self {
                 ports,
                 presenter,

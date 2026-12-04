@@ -463,7 +463,7 @@ mod tests {
         Transaction {
             id: TransactionId::new(),
             // Transactions are not on the date seam yet (#1669).
-            date: day().into(),
+            date: day(),
             account_id: account,
             status: TransactionStatus::Open,
             is_flagged: false,

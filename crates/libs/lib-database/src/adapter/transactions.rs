@@ -13,10 +13,9 @@
 
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
 use lib_bills::{BillSplit, SplitRef};
 use lib_core::{
-    AccountId, BillScheduleEntryId, CategoryId, Money, PayeeId, TagId, TransactionId,
+    AccountId, BillScheduleEntryId, CategoryId, Date, Money, PayeeId, TagId, TransactionId,
     TransactionStatus,
 };
 use lib_transactions::{Split, Transaction, TransactionRepository};
@@ -31,7 +30,7 @@ use crate::{Error, Result};
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaggedSplit {
     pub transaction: TransactionId,
-    pub date: NaiveDate,
+    pub date: Date,
     pub account: AccountId,
     pub amount: Money,
 }
@@ -205,12 +204,14 @@ pub(crate) fn category_splits(transactions: &[Transaction], id: CategoryId) -> u
 /// `BillTransactions::bill_splits_between` from.
 pub(crate) fn splits_between(
     transactions: &[Transaction],
-    from: NaiveDate,
-    to: NaiveDate,
+    from: chrono::NaiveDate,
+    to: chrono::NaiveDate,
 ) -> Vec<BillSplit> {
+    // Bills is not yet on the date seam (#1669): the window arrives as `chrono` days, which may sit
+    // past the seam's range (`NaiveDate::MAX`), so compare in `chrono` rather than convert it.
     transactions
         .iter()
-        .filter(|row| (from..=to).contains(&row.date))
+        .filter(|row| (from..=to).contains(&chrono::NaiveDate::from(row.date)))
         .flat_map(bill_splits)
         .collect()
 }
@@ -219,16 +220,15 @@ pub(crate) fn splits_between(
 /// with its Transaction's date and Account, in the Transactions' order.
 pub(crate) fn budget_splits(
     transactions: &[Transaction],
-    from: NaiveDate,
-    to: NaiveDate,
+    from: Date,
+    to: Date,
 ) -> Vec<lib_budgets::BudgetSplit> {
     transactions
         .iter()
         .filter(|row| (from..=to).contains(&row.date))
         .flat_map(|row| {
             row.splits.iter().map(|split| lib_budgets::BudgetSplit {
-                // Budgets is on the date seam, Transactions not yet (#1669): convert at the door.
-                date: row.date.into(),
+                date: row.date,
                 account_id: row.account_id,
                 category_id: split.category_id,
                 amount: split.amount.clone(),
@@ -247,7 +247,7 @@ pub(crate) fn document_transactions(
         .iter()
         .map(|transaction| lib_documents::DocumentTransaction {
             id: transaction.id,
-            date: transaction.date.into(), // Transactions are not on the date seam yet (#1669)
+            date: transaction.date, // Transactions are not on the date seam yet (#1669)
             amount: transaction.total(),
             account_id: transaction.account_id,
             payee_ids: transaction
@@ -279,7 +279,8 @@ pub(crate) fn bill_splits(transaction: &Transaction) -> impl Iterator<Item = Bil
                 transaction_id: transaction.id,
                 split_index,
             },
-            date: transaction.date,
+            // Bills is not yet on the date seam (#1669).
+            date: transaction.date.into(),
             account_id: transaction.account_id,
             description: transaction.description.clone(),
             amount: split.amount.clone(),
@@ -430,7 +431,7 @@ async fn read(conn: &mut SqliteConnection) -> Result<Vec<Transaction>> {
     let transactions: Vec<Transaction> = sqlx::query!(
         r#"SELECT
                id          AS "id!: TransactionId",
-               date        AS "date!: NaiveDate",
+               date        AS "date!: lib_core::Date",
                account_id  AS "account_id!: AccountId",
                description,
                status      AS "status!: TransactionStatus",
@@ -602,7 +603,7 @@ mod tests {
     }
 
     fn sample_transactions() -> Vec<Transaction> {
-        crate::seed::sample_transactions(NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date"))
+        crate::seed::sample_transactions(Date::ymd(2026, 9, 19).into())
     }
 
     /// Bills reads the stored Splits flattened as the in-memory store flattens its own, after a
@@ -620,7 +621,7 @@ mod tests {
         let adapter = factory.create(memory.clone());
         let adapter = factory.reload(adapter);
 
-        let (from, to) = (NaiveDate::MIN, NaiveDate::MAX);
+        let (from, to) = (chrono::NaiveDate::MIN, chrono::NaiveDate::MAX);
         let splits = splits_between(&adapter.rows, from, to);
         assert_eq!(splits, splits_between(&memory.transactions, from, to));
         assert_eq!(
@@ -632,8 +633,8 @@ mod tests {
             .iter()
             .find(|transaction| transaction.is_split())
             .expect("the sample has a split Transaction");
-        let window = splits_between(&adapter.rows, split.date, split.date);
-        assert!(window.iter().all(|read| read.date == split.date));
+        let window = splits_between(&adapter.rows, split.date.into(), split.date.into());
+        assert!(window.iter().all(|read| read.date == split.date.into()));
         assert!(
             window
                 .iter()
@@ -648,7 +649,7 @@ mod tests {
         assert_eq!(Some(paid.clone()), paid_split(&memory.transactions, second));
         assert_eq!(
             (paid.date, paid.account_id, &paid.description),
-            (split.date, split.account_id, &split.description)
+            (split.date.into(), split.account_id, &split.description)
         );
         assert_eq!(paid.amount, split.splits[1].amount);
         assert_eq!(paid.category_id, split.splits[1].category_id);

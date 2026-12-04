@@ -250,7 +250,6 @@ mod tests {
     use std::sync::mpsc;
 
     use bigdecimal::BigDecimal;
-    use chrono::NaiveDate;
     use lib_bills::{AmountKind, BillPlan, Recurrence};
     use lib_core::{AccountId, BillPlanId, Money, TransactionId, TransactionStatus, UnitId};
     use std::cell::RefCell;
@@ -357,8 +356,8 @@ mod tests {
         ));
     }
 
-    fn day() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    fn day() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     /// A Transaction with `splits` Splits, each naming `payee`.
@@ -392,11 +391,11 @@ mod tests {
             planned_amount: Money(BigDecimal::from(10)),
             amount_kind: AmountKind::Fixed,
             recurrence: Recurrence::Monthly,
-            first_due: day(),
+            first_due: day().into(),
             ends_on: None,
             attention_lead: None,
             is_active: true,
-            generate_from: day(),
+            generate_from: day().into(),
         }
     }
 

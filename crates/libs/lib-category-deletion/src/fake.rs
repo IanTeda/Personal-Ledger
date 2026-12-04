@@ -184,7 +184,7 @@ pub mod world {
     fn transaction(id: TransactionId, day: u32, splits: Vec<Split>) -> Transaction {
         Transaction {
             id,
-            date: date(day),
+            date: date(day).into(),
             account_id: EVERYDAY,
             status: TransactionStatus::Cleared,
             is_flagged: false,

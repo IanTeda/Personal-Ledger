@@ -161,7 +161,7 @@ pub(crate) struct OneSplit {
     pub(crate) category_id: lib_core::RowID,
     pub(crate) payee_id: Option<lib_core::RowID>,
     pub(crate) amount: &'static str,
-    pub(crate) date: chrono::NaiveDate,
+    pub(crate) date: lib_core::Date,
 }
 
 impl OneSplit {
@@ -169,7 +169,7 @@ impl OneSplit {
         account_id: lib_core::RowID,
         category_id: lib_core::RowID,
         amount: &'static str,
-        date: chrono::NaiveDate,
+        date: lib_core::Date,
     ) -> Self {
         Self {
             account_id,

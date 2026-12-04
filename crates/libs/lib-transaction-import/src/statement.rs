@@ -2,8 +2,8 @@
 //! CSV upload or parsing, the handoff's mock lines dated back from today. A real importer is a new
 //! source, not a change to the rules.
 
-use chrono::{Duration, NaiveDate};
 use lib_core::AccountId;
+use lib_core::Date;
 
 use crate::cents;
 use crate::entity::{Statement, StatementLine};
@@ -39,7 +39,7 @@ const STATEMENT: [(&str, i64, i64); 18] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SeededStatement {
     pub account_id: AccountId,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl SeededStatement {
@@ -47,7 +47,7 @@ impl SeededStatement {
     pub const STUB_ACCOUNT: AccountId = AccountId::seed(2);
 
     /// The seeded statement for the Sample Ledger's Account, dated back from `today`.
-    pub fn stub(today: NaiveDate) -> Self {
+    pub fn stub(today: Date) -> Self {
         Self {
             account_id: Self::STUB_ACCOUNT,
             today,
@@ -65,7 +65,7 @@ impl StatementSource for SeededStatement {
                 .map(|&(raw, amount, days)| StatementLine {
                     raw: raw.to_string(),
                     amount: cents(amount),
-                    date: self.today - Duration::days(days),
+                    date: self.today.add_days(-(days as i32)),
                 })
                 .collect(),
         }
@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn the_seeded_statement_is_dated_back_from_today_for_its_account() {
-        let today = NaiveDate::from_ymd_opt(2026, 9, 28).expect("a September day");
+        let today = Date::ymd(2026, 9, 28);
         let account_id = AccountId::seed(5);
         let statement = SeededStatement { account_id, today }.statement();
 
@@ -87,7 +87,7 @@ mod tests {
         assert_eq!(statement.lines.len(), 18);
         assert_eq!(statement.lines[0].raw, "WOOLWORTHS 2137 SYDNEY AU");
         assert_eq!(statement.lines[0].amount, cents(-8_640));
-        assert_eq!(statement.lines[0].date, today - Duration::days(1));
-        assert_eq!(statement.lines[17].date, today - Duration::days(14));
+        assert_eq!(statement.lines[0].date, today.add_days(-1));
+        assert_eq!(statement.lines[17].date, today.add_days(-14));
     }
 }

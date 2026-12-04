@@ -18,7 +18,7 @@
 //! open and its value while it is closed, leaving the field commits it, and `back` closes it before
 //! it cancels the popover. Only the list's scroll window is the View's.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{AccountId, CategoryId, DateStyle, PayeeId, TagId};
 use lib_locale::format::{
     DateInputError, format_date_input, optional_date_message, parse_optional_date,
@@ -142,7 +142,7 @@ struct Choices {
 }
 
 pub struct FilterPresenter {
-    today: NaiveDate,
+    today: Date,
     date_style: Option<DateStyle>,
     choices: Choices,
     account: Select<Option<AccountId>>,
@@ -171,7 +171,7 @@ impl FilterPresenter {
         reads: &R,
         applied: &TransactionFilters,
         chip: Option<ChipField>,
-        today: NaiveDate,
+        today: Date,
         date_style: Option<DateStyle>,
     ) -> Self
     where
@@ -249,7 +249,7 @@ impl FilterPresenter {
         self.from = TextField::single_line(
             filters
                 .from
-                .map(|date| format_date_input(date.into(), self.date_style))
+                .map(|date| format_date_input(date, self.date_style))
                 .unwrap_or_default(),
         );
         self.to = TextField::single_line(self.to_text(filters.to));
@@ -257,10 +257,10 @@ impl FilterPresenter {
     }
 
     /// To as the draft shows it: today as the word `today`.
-    fn to_text(&self, to: Option<NaiveDate>) -> String {
+    fn to_text(&self, to: Option<Date>) -> String {
         match to {
             Some(date) if date == self.today => lib_locale::msg::date_word_today(),
-            Some(date) => format_date_input(date.into(), self.date_style),
+            Some(date) => format_date_input(date, self.date_style),
             None => String::new(),
         }
     }
@@ -274,7 +274,7 @@ impl FilterPresenter {
         self.date_style = date_style;
         if let Ok(from) = from {
             self.from.set_text(
-                from.map(|date| format_date_input(date.into(), date_style))
+                from.map(|date| format_date_input(date, date_style))
                     .unwrap_or_default(),
             );
         }
@@ -440,14 +440,13 @@ impl FilterPresenter {
 
     /// A typed From or To: `None` for empty, the date otherwise. Day-and-month alone takes
     /// today's year.
-    fn parse(&self, text: &str) -> Result<Option<NaiveDate>, DateInputError> {
-        parse_optional_date(text, self.today.into(), self.date_style)
-            .map(|day| day.map(NaiveDate::from))
+    fn parse(&self, text: &str) -> Result<Option<Date>, DateInputError> {
+        parse_optional_date(text, self.today, self.date_style)
     }
 
     /// The Message for a date that doesn't parse.
     fn date_message(&self, error: &DateInputError) -> String {
-        optional_date_message(error, self.today.into(), self.date_style)
+        optional_date_message(error, self.today, self.date_style)
     }
 
     /// The filters the draft describes, or `None` while a date doesn't parse.
@@ -572,7 +571,7 @@ impl FilterPresenter {
     pub fn chips<R>(
         reads: &R,
         filters: &TransactionFilters,
-        today: NaiveDate,
+        today: Date,
         date_style: Option<DateStyle>,
     ) -> Vec<ChipView>
     where
@@ -675,7 +674,7 @@ impl FilterPresenter {
 
     /// The `✕` on an accent chip: resets just that filter. The date range returns to this year,
     /// the default, not to `all dates`.
-    pub fn clear_chip(filters: &mut TransactionFilters, chip: ChipField, today: NaiveDate) {
+    pub fn clear_chip(filters: &mut TransactionFilters, chip: ChipField, today: Date) {
         let defaults = TransactionFilters::defaults(today);
         match chip {
             ChipField::Account => {
@@ -700,24 +699,24 @@ impl FilterPresenter {
     }
 
     /// `clear filters`: every filter back to the defaults (this year, nothing else).
-    pub fn clear_all(filters: &mut TransactionFilters, today: NaiveDate) {
+    pub fn clear_all(filters: &mut TransactionFilters, today: Date) {
         *filters = TransactionFilters::defaults(today);
     }
 }
 
 /// The date chip's label for the range `from` to `to`; a range ending today reads `… – today`.
 fn date_label(
-    from: Option<NaiveDate>,
-    to: Option<NaiveDate>,
-    today: NaiveDate,
+    from: Option<Date>,
+    to: Option<Date>,
+    today: Date,
     date_style: Option<DateStyle>,
 ) -> String {
     let (default_from, default_to) = crate::query::this_year(today);
     if from == Some(default_from) && to == Some(default_to) {
         return msg::transactions_date_this_year();
     }
-    let show = |date: NaiveDate| lib_locale::format::format_date(date.into(), date_style);
-    let show_end = |date: NaiveDate| {
+    let show = |date: Date| lib_locale::format::format_date(date, date_style);
+    let show_end = |date: Date| {
         if date == today {
             lib_locale::msg::date_word_today()
         } else {
@@ -1443,7 +1442,7 @@ mod tests {
     fn a_budget_s_accounts_survive_apply_until_the_account_select_changes() {
         let budget = TransactionFilters::for_budget_category(
             FOOD,
-            lib_core::Period::of(today()),
+            lib_core::Period::of(today().into()),
             &[EVERYDAY, WALLET],
         );
         au(|| {
@@ -1466,7 +1465,7 @@ mod tests {
     fn a_budget_s_accounts_are_an_accent_account_chip_its_clear_drops() {
         let mut filters = TransactionFilters::for_budget_category(
             FOOD,
-            lib_core::Period::of(today()),
+            lib_core::Period::of(today().into()),
             &[EVERYDAY, WALLET],
         );
         au(|| {

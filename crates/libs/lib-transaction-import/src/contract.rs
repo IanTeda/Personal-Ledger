@@ -6,7 +6,7 @@
 //! Each check is a function generic over an [`ImportFactory`]: a consumer runs it from its own
 //! test, since an adapter's tests need their own set-up (a fresh database per test).
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{CategoryId, PayeeId, TransactionId, TransactionStatus};
 use lib_payees::Payee;
 use lib_payees::fake::InMemoryPayees;
@@ -70,8 +70,8 @@ impl ImportFactory for InMemoryFactory {
     }
 }
 
-fn today() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 9, 28).expect("a September day")
+fn today() -> Date {
+    Date::ymd(2026, 9, 28)
 }
 
 /// The Category every unresolved row is filed under: the sample's Household leaf.

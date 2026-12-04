@@ -5,7 +5,7 @@
 
 use bigdecimal::BigDecimal;
 use chrono::Duration;
-use lib_core::{Money, TransactionStatus};
+use lib_core::{Date, Money, TransactionStatus};
 use lib_transactions::Split;
 
 use lib_accounts::{Account, sample_accounts};
@@ -22,6 +22,11 @@ fn cents_money(cents: i64) -> Money {
 
 fn today() -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, 9, 19).unwrap()
+}
+
+/// [`today`] as the Transactions hold their dates.
+fn day() -> Date {
+    today().into()
 }
 
 /// `(accounts, categories, payees, tags, transactions)`, seeded as the app does.
@@ -104,7 +109,7 @@ fn a_different_today_shifts_the_dates_but_not_the_shape() {
     let later = today() + Duration::days(10);
     let second = sample_transaction_history(&accounts, &categories, &payees, &tags, later);
     assert_eq!(first.len(), second.len());
-    assert_eq!(first[0].date + Duration::days(10), second[0].date);
+    assert_eq!(first[0].date.add_days(10), second[0].date);
 }
 
 #[test]
@@ -124,9 +129,9 @@ fn transactions_are_newest_first_with_unique_ids_that_rise_with_the_date() {
 #[test]
 fn every_date_falls_within_the_history_window() {
     let (_, _, _, _, transactions) = seed();
-    let oldest = today() - Duration::days(HISTORY_DAYS);
+    let oldest = day().add_days(-(HISTORY_DAYS as i32));
     for transaction in &transactions {
-        assert!(transaction.date <= today());
+        assert!(transaction.date <= day());
         assert!(transaction.date >= oldest);
     }
 }
@@ -159,7 +164,7 @@ fn splits_are_leaf_categories_with_real_payees_and_tags_and_the_right_sign() {
 fn a_transactions_total_is_the_sum_of_its_splits() {
     let receipt = Transaction {
         id: TransactionId::seed(1),
-        date: today(),
+        date: day(),
         account_id: AccountId::seed(1),
         status: TransactionStatus::Open,
         is_flagged: false,
@@ -259,9 +264,7 @@ fn the_salary_is_positive_and_reconciled() {
     let pay = transactions
         .iter()
         .find(|t| {
-            t.account_id == id
-                && t.date == today() - Duration::days(9)
-                && t.splits[0].category_id == salary
+            t.account_id == id && t.date == day().add_days(-9) && t.splits[0].category_id == salary
         })
         .expect("the hand-authored salary");
     assert_eq!(pay.total(), cents_money(421_000));
@@ -449,7 +452,7 @@ fn a_new_account_has_no_transactions_until_one_is_booked_to_it() {
             },
             unit: UnitId::SEED_AUD,
             balance: "0".parse().expect("a decimal"),
-            opened_at: lib_core::Date::ymd(2026, 1, 1),
+            opened_at: Date::ymd(2026, 1, 1),
         },
     )
     .id;

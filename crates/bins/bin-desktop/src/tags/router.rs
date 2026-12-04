@@ -58,7 +58,7 @@ impl TagsRouter for PageRouter<'_, '_, TagsPagePresenter> {
     /// Shows the Tag's Transactions through the Transactions entry point: the page
     /// filtered to it, from its first row.
     fn open_transactions(&mut self, id: lib_core::TagId) {
-        let filters = TransactionFilters::for_tag(self.setup.clock.today().into(), id);
+        let filters = TransactionFilters::for_tag(self.setup.clock.today(), id);
         crate::transactions::router::show_filtered(self.cx, filters);
     }
 }

@@ -7,8 +7,7 @@
 //! crate can't reach: [`PAID_BILLS`] repeats what a payment reads of each Plan, and `lib-database`'s
 //! seed tests check the two agree.
 
-use chrono::{Datelike, Duration, Months, NaiveDate};
-use lib_core::{AccountId, Period, TransactionId, TransactionStatus};
+use lib_core::{AccountId, Date, TransactionId, TransactionStatus};
 
 use super::seed::Lookup;
 use super::{SeedAccount, SeedNames, sample_transactions};
@@ -54,7 +53,7 @@ pub fn sample_transaction_count(id: AccountId) -> u32 {
 pub fn booked_sample_transactions(
     accounts: &[SeedAccount],
     names: &dyn SeedNames,
-    today: NaiveDate,
+    today: Date,
 ) -> Vec<Transaction> {
     let mut all = sample_transactions(accounts, names, today);
     let bills = bill_transactions(accounts, names, FIRST_BOOKED, today);
@@ -202,10 +201,10 @@ const PAID_BILLS: &[PaidBill] = &[
 ];
 
 /// `day` of the month `offset` months from `today`'s, clamped to that month's last day.
-fn day_in(today: NaiveDate, offset: i32, day: u32) -> NaiveDate {
-    let period = Period::of(today).shift(offset);
-    let last = period.last_day().day();
-    NaiveDate::from_ymd_opt(period.year, period.month, day.min(last)).unwrap_or(today)
+fn day_in(today: Date, offset: i32, day: u32) -> Date {
+    let month = today.add_months(offset).first_of_month();
+    let last = month.last_of_month().day();
+    Date::new(month.year(), month.month(), day.min(u32::from(last)) as u8).unwrap_or(today)
 }
 
 /// A paid cycle's amount: an Estimated Plan varies from 85% to 114% of its estimate, and Telstra's
@@ -229,7 +228,7 @@ fn debit(
     lookup: &Lookup<'_>,
     accounts: &[SeedAccount],
     account: &str,
-    date: NaiveDate,
+    date: Date,
     status: TransactionStatus,
     cents: i64,
     category: &str,
@@ -266,23 +265,25 @@ pub fn bill_transactions(
     accounts: &[SeedAccount],
     names: &dyn SeedNames,
     first: TransactionId,
-    today: NaiveDate,
+    today: Date,
 ) -> Vec<Transaction> {
     let lookup = Lookup { names };
-    let this_month = Period::of(today);
+    let this_month = today.first_of_month();
     let mut booked = Vec::new();
     for bill in PAID_BILLS {
         let first_due = day_in(today, bill.first_due.0, bill.first_due.1);
         let ends_on = bill
             .ends_on
-            .map_or(NaiveDate::MAX, |(offset, day)| day_in(today, offset, day));
-        let dues: Vec<NaiveDate> = (0..)
-            .map_while(|n: u32| first_due.checked_add_months(Months::new(n * bill.months)))
-            .take_while(|due| *due <= ends_on && Period::of(*due) <= this_month)
+            .map_or(Date::ymd(9999, 12, 31), |(offset, day)| {
+                day_in(today, offset, day)
+            });
+        let dues: Vec<Date> = (0..)
+            .map(|n: u32| first_due.add_months((n * bill.months) as i32))
+            .take_while(|due| *due <= ends_on && due.first_of_month() <= this_month)
             .collect();
         let cycles = dues.len() as u32;
         for (index, due) in (0u32..).zip(dues) {
-            let paid = if Period::of(due) < this_month {
+            let paid = if due.first_of_month() < this_month {
                 !bill.skipped.contains(&index)
             } else {
                 bill.paid_this_month
@@ -290,8 +291,8 @@ pub fn bill_transactions(
             if !paid {
                 continue;
             }
-            let date = (due + Duration::days(i64::from(index % 3) - 1)).min(today);
-            let status = if Period::of(date) < this_month {
+            let date = due.add_days((index % 3) as i32 - 1).min(today);
+            let status = if date.first_of_month() < this_month {
                 TransactionStatus::Reconciled
             } else {
                 TransactionStatus::Cleared
@@ -313,7 +314,7 @@ pub fn bill_transactions(
         &lookup,
         accounts,
         "ANZ Everyday",
-        today - Duration::days(1),
+        today.add_days(-1),
         TransactionStatus::Cleared,
         7_999,
         "Household",
@@ -330,10 +331,10 @@ pub fn document_transactions(
     accounts: &[SeedAccount],
     names: &dyn SeedNames,
     first: TransactionId,
-    today: NaiveDate,
+    today: Date,
 ) -> Vec<Transaction> {
     let lookup = Lookup { names };
-    let day = |offset: i64| today + Duration::days(offset);
+    let day = |offset: i64| today.add_days(offset as i32);
     let purchase = |account, offset, cents, category, payee: Option<&str>, description| {
         let payee = payee.filter(|name| names.payee(name).is_some());
         debit(

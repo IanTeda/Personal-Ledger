@@ -1941,7 +1941,7 @@ impl TagUsage for StoredTagReads {
             };
             transactions.insert(split.transaction);
             // Transactions are not on the date seam yet (#1669): the Tags edge converts.
-            last_used = last_used.max(Some(split.date.into()));
+            last_used = last_used.max(Some(split.date));
             match &unit {
                 None => unit = Some((unit_id, code)),
                 Some((seen, _)) if *seen != unit_id => mixed = true,
@@ -2087,11 +2087,7 @@ impl BudgetAccounts for StoredBudgetReads {
 impl BudgetSplits for StoredBudgetReads {
     fn budget_splits(&self, from: lib_core::Date, to: lib_core::Date) -> Vec<BudgetSplit> {
         // Transactions is not on the date seam yet (#1669): convert at its door.
-        transactions::budget_splits(
-            &self.transactions.borrow().all_transactions(),
-            from.into(),
-            to.into(),
-        )
+        transactions::budget_splits(&self.transactions.borrow().all_transactions(), from, to)
     }
 }
 
@@ -3584,7 +3580,7 @@ mod tests {
             .transactions
             .transactions
             .iter()
-            .filter(|t| month.contains(t.date))
+            .filter(|t| month.contains(t.date.into()))
             .map(|t| t.splits.len())
             .sum();
         assert!(expected > 0);

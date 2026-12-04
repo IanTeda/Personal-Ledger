@@ -572,7 +572,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use chrono::NaiveDate;
+    use lib_core::Date;
     use lib_core::PayeeId;
     use lib_core::configuration::KeyBindingConfig;
     use lib_viper::view::{Hint, legend};
@@ -582,8 +582,8 @@ mod tests {
     use crate::keymap::{import_keymap, import_select_keymap};
     use crate::plan::ImportCommitted;
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 28).expect("a September day")
+    fn today() -> Date {
+        Date::ymd(2026, 9, 28)
     }
 
     struct Harness {

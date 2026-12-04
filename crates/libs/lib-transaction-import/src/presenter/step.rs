@@ -168,7 +168,7 @@ impl PagePresenter for ImportStepPresenter {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
+    use lib_core::Date;
     use lib_list_cursor::Step;
 
     use super::*;
@@ -177,7 +177,7 @@ mod tests {
 
     fn step() -> ImportStepPresenter {
         lib_locale::init_with_layers("en-US", &[crate::msg::LAYER]);
-        let today = NaiveDate::from_ymd_opt(2026, 9, 28).expect("a September day");
+        let today = Date::ymd(2026, 9, 28);
         ImportStepPresenter::new(move || stub_ports(today).0, &KeyBindingConfig::default())
     }
 

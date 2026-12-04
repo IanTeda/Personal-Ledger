@@ -67,16 +67,16 @@ impl CommitImport {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
     use lib_core::CategoryId;
+    use lib_core::Date;
 
     use super::*;
     use crate::fake::stub_ports;
     use crate::interactor::MatchStatement;
     use crate::statement::SeededStatement;
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 28).expect("a September day")
+    fn today() -> Date {
+        Date::ymd(2026, 9, 28)
     }
 
     /// The seeded rows with every unresolved Category given Household.

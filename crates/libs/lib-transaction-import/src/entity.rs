@@ -7,7 +7,7 @@
 //! match* (its Payee came from an alias), a *new payee* (it creates one) or *matched* (a Payee
 //! picked by hand, or named by the cleaned description).
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{AccountId, CategoryId, Money, PayeeId};
 use lib_payees::{self, Payee};
 
@@ -17,7 +17,7 @@ pub struct StatementLine {
     /// The bank's description, kept as the Transaction's memo.
     pub raw: String,
     pub amount: Money,
-    pub date: NaiveDate,
+    pub date: Date,
 }
 
 /// A statement: its lines and the Account they belong to. The Account is the statement's, not a
@@ -158,7 +158,7 @@ pub enum RowStatus {
 pub struct ImportRow {
     pub raw: String,
     pub amount: Money,
-    pub date: NaiveDate,
+    pub date: Date,
     pub payee: Option<RowPayee>,
     /// A leaf Category id.
     pub category: Option<CategoryId>,
@@ -302,8 +302,8 @@ mod tests {
     use crate::statement::SeededStatement;
     use crate::{StatementSource, cents};
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 28).expect("a September day")
+    fn today() -> Date {
+        Date::ymd(2026, 9, 28)
     }
 
     fn rows(payees: &[Payee]) -> Vec<ImportRow> {

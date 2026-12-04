@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT\n               id          AS \"id!: TransactionId\",\n               date        AS \"date!: NaiveDate\",\n               account_id  AS \"account_id!: AccountId\",\n               description,\n               status      AS \"status!: TransactionStatus\",\n               is_flagged\n           FROM transactions\n           ORDER BY rowid",
+  "query": "SELECT\n               id          AS \"id!: TransactionId\",\n               date        AS \"date!: lib_core::Date\",\n               account_id  AS \"account_id!: AccountId\",\n               description,\n               status      AS \"status!: TransactionStatus\",\n               is_flagged\n           FROM transactions\n           ORDER BY rowid",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Null"
       },
       {
-        "name": "date!: NaiveDate",
+        "name": "date!: lib_core::Date",
         "ordinal": 1,
         "type_info": "Text"
       },
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "27334c8a672bd3f6fd3b475913feed6381723bc0a333060a22b924f4912b1218"
+  "hash": "be8468e2546be51c9faaa131acd3dc69027e87237585b5e98b76f0fda361bd85"
 }

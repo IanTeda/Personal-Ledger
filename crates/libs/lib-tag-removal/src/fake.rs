@@ -90,7 +90,7 @@ impl TagRemovalReads for InMemoryTagRemoval {
 /// carries the other four, and the fifth Transaction carries no Tag.
 pub mod world {
     use bigdecimal::BigDecimal;
-    use chrono::NaiveDate;
+    use lib_core::Date;
     use lib_core::{AccountId, CategoryId, Money, TagId, TransactionId, TransactionStatus};
     use lib_tags::fake::InMemoryTags;
     use lib_transactions::fake::InMemoryTransactions;
@@ -123,8 +123,8 @@ pub mod world {
     const EVERYDAY: AccountId = AccountId::seed(2);
     const GROCERIES: CategoryId = CategoryId::seed(7);
 
-    fn date(day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, day).unwrap_or_default()
+    fn date(day: u32) -> Date {
+        Date::ymd(2026, 9, day as u8)
     }
 
     fn split(cents: i64, tag_ids: &[TagId]) -> Split {

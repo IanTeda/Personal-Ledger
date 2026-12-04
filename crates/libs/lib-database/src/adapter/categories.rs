@@ -245,7 +245,6 @@ mod tests {
     use std::sync::mpsc;
 
     use bigdecimal::BigDecimal;
-    use chrono::NaiveDate;
     use lib_categories::contract::{self, PortsFactory, StoredPorts};
     use lib_categories::sample_categories;
     use lib_core::{AccountId, Money, PayeeId, TransactionId, TransactionStatus};
@@ -443,8 +442,8 @@ mod tests {
         );
     }
 
-    fn day() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    fn day() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     /// A Transaction with one Split filed under `category`.
@@ -518,7 +517,7 @@ mod tests {
     ) {
         let factory = AdapterFactory::new(options);
         crate::test_support::store_sample_references(&factory.writer);
-        let mut plan = crate::seed::sample_bills(day()).plans[0].clone();
+        let mut plan = crate::seed::sample_bills(day().into()).plans[0].clone();
         plan.id = lib_core::BillPlanId::new();
         plan.payee_id = None;
         plan.category_id = CategoryId::new();

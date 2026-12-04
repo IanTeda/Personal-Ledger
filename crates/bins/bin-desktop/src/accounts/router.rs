@@ -58,7 +58,7 @@ impl AccountsRouter for PageRouter<'_, '_, AccountsPagePresenter> {
     /// filtered to it, from their first row. The selection is untouched, so returning to Accounts
     /// finds the same row selected.
     fn open_ledger(&mut self, id: AccountId) {
-        let filters = TransactionFilters::for_account(self.setup.clock.today().into(), id);
+        let filters = TransactionFilters::for_account(self.setup.clock.today(), id);
         crate::transactions::router::show_filtered(self.cx, filters);
     }
 }

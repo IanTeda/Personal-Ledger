@@ -176,7 +176,7 @@ pub mod world {
     fn transaction(id: TransactionId, account_id: AccountId, day: NaiveDate) -> Transaction {
         Transaction {
             id,
-            date: day,
+            date: day.into(),
             account_id,
             status: TransactionStatus::Cleared,
             is_flagged: false,

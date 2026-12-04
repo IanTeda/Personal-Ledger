@@ -33,7 +33,7 @@ pub use protocols::{
 };
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{
     AccountId, AccountType, CategoryId, Money, PayeeId, TagId, TransactionId, TransactionStatus,
 };
@@ -58,7 +58,7 @@ pub struct Split {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Transaction {
     pub id: TransactionId,
-    pub date: NaiveDate,
+    pub date: Date,
     /// The the Account id it is posted against.
     pub account_id: AccountId,
     pub status: TransactionStatus,

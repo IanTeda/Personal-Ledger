@@ -4,8 +4,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use chrono::NaiveDate;
 use lib_core::AccountId;
+use lib_core::Date;
 use lib_payees::fake::InMemoryPayees;
 use lib_payees::{Payee, PayeeCategory, PayeeRepository};
 use lib_toast::{Notice, Notify};
@@ -71,7 +71,7 @@ impl ImportCategories for InMemoryImportReads {
 /// The sample Import's ports over one in-memory store, with the seeded statement dated back from
 /// `today`, and that store, for a test to read what a commit wrote. The statement's Account is the
 /// sample's active "ANZ Everyday".
-pub fn stub_ports(today: NaiveDate) -> (ImportPorts, Rc<RefCell<InMemoryImport>>) {
+pub fn stub_ports(today: Date) -> (ImportPorts, Rc<RefCell<InMemoryImport>>) {
     let store = Rc::new(RefCell::new(InMemoryImport {
         payees: InMemoryPayees {
             payees: lib_payees::sample_payees(),

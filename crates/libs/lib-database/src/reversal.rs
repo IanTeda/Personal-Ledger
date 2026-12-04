@@ -1115,7 +1115,7 @@ mod tests {
 
         let import = ports
             .transaction_import(Rc::new(lib_transaction_import::SeededStatement::stub(
-                crate::ports::test_support::today(),
+                crate::ports::test_support::today().into(),
             )))
             .import;
         import

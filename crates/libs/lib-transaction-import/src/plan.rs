@@ -131,7 +131,7 @@ impl ImportPlan {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
+    use lib_core::Date;
     use lib_payees::sample_payees;
 
     use super::*;
@@ -139,8 +139,8 @@ mod tests {
     use crate::statement::SeededStatement;
     use crate::{StatementSource, cents};
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 28).expect("a September day")
+    fn today() -> Date {
+        Date::ymd(2026, 9, 28)
     }
 
     /// The seeded statement's rows, every one still needing a Category given Household.
