@@ -42,7 +42,7 @@ a:hover{color:#ae1800}
 <p class="dv-sub">Where every palette session starts: <code>:</code> pressed, nothing typed yet.</p>
 <div class="dv-opts">
 <div class="dv-opt" id="DESKTOP-205">
-<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-205">DESKTOP-205</a><b>Just opened.</b> <code>:</code> over the dimmed shell, nothing typed: every Listed Command at rest, a header per group in the order of <code>docs/commands.md</code> (each noun's jump under its own group), the first Command selected, 128 in all. Typing filters the list and drops the headers.</div>
+<div class="dv-olabel"><a class="dv-oid" href="#DESKTOP-205">DESKTOP-205</a><b>Just opened.</b> <code>:</code> over the dimmed shell, nothing typed: every Listed Command at rest, a header per group in the order of <code>docs/commands.md</code> (each noun's jump under its own group), 128 in all. Above the groups, <b>Recent</b>: the last three Commands run, from the history, newest first and as typed, Arguments filled in; the newest is selected, so enter runs it again. Typing filters the list and drops the headers, Recent with them.</div>
 <div class="dv-card" style="width:1280px;height:800px;position:relative;display:flex;flex-direction:column;font-size:13px;color:#201e1d">
   <div style="height:48px;flex:none;display:flex;align-items:center;gap:12px;padding:0 12px;background:#eae9e9;border-bottom:2px solid rgba(32,30,29,.38);opacity:.38">
     <div style="width:16px;height:14px;border:1.5px solid #201e1d"></div>
@@ -89,8 +89,12 @@ a:hover{color:#ae1800}
     </div>
     <div style="height:2px;background:#201e1d"></div>
     <div style="position:relative">
+    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">RECENT</div>
+    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span class="cmd" style="flex:1;font-weight:800">:budgets set-amount dining 300</span><span style="width:380px;color:#d7d3d3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">set a Category's Budget Amount for the month, the selected one by default</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">e</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:transactions import</span><span style="width:380px;color:#605d5d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">bring a bank statement's lines in as Transactions</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">i</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:settings display</span><span style="width:380px;color:#605d5d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">date format, row density, glyphs and colours</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">LEDGER</div>
-    <div style="display:flex;align-items:center;padding:8px 16px;background:#201e1d;color:#f3f2f2"><span class="cmd" style="flex:1;font-weight:800">:open <span class="ph">[path]</span></span><span style="width:380px;color:#d7d3d3">open a Ledger file</span><span style="width:72px;text-align:right;color:#bab6b6;font-size:11.5px">—</span></div>
+    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:open <span class="ph">[path]</span></span><span style="width:380px;color:#605d5d">open a Ledger file</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:new <span class="ph">[path]</span></span><span style="width:380px;color:#605d5d">create a Ledger file and open it</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:close</span><span style="width:380px;color:#605d5d">close the Open Ledger</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:exit</span><span style="width:380px;color:#605d5d">quit the app</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">ctrl+w</span></div>
@@ -100,13 +104,9 @@ a:hover{color:#ae1800}
     <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">TOASTS</div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:toasts</span><span style="width:380px;color:#605d5d">show this session's Toasts</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:toasts toggle</span><span style="width:380px;color:#605d5d">show Toasts, or send them to the status line (Errors still show)</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
-    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:toasts test</span><span style="width:380px;color:#605d5d">raise one Toast of each kind, a second apart</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
-    <div style="padding:9px 16px 5px;font:800 10px/1 'Archivo';letter-spacing:.11em;color:#9b9797">DASHBOARD</div>
-    <div style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:dashboard</span><span style="width:380px;color:#605d5d">net worth and budget health</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">g d</span></div>
-    <div class="na" style="display:flex;align-items:center;padding:8px 16px"><span class="cmd" style="flex:1;color:#201e1d">:cash</span><span style="width:380px;color:#605d5d">cash and bank balances</span><span style="width:72px;text-align:right;color:#9b9797;font-size:11.5px">—</span></div>
     <div class="sb-thumb-track" style="position:absolute;right:3px;top:4px;bottom:4px;width:3px;pointer-events:none"><div class="sb-thumb" style="position:absolute;left:0;right:0;top:calc((100% - max(16px, 10.2%)) * 0.0);height:max(16px, 10.2%)"></div></div>
     </div>
-    <div style="padding:6px 16px;color:#9b9797;font-size:12px">… 117 more below</div>
+    <div style="padding:6px 16px;color:#9b9797;font-size:12px">… 120 more below</div>
     <div style="height:1px;background:#d7d3d3"></div>
     <div style="padding:8px 16px;font-size:11.5px;color:#605d5d">↑↓ select · tab complete · enter run · ^r history · esc close</div>
   </div>

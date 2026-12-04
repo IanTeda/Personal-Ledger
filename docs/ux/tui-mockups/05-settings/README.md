@@ -2,18 +2,18 @@
 
 ## Overview
 
-The Settings destination for the `bin-tui` Client. It carries the **same seventeen pages, in the same order, with the same content** as Desktop Settings ([`../../desktop-mockups/16-settings/`](../../desktop-mockups/16-settings/README.md), DESKTOP-063–DESKTOP-083), re-hosted in the TUI's one-view shell and reinterpreted for a keyboard-only terminal.
+The Settings destination for the `bin-tui` Client. It carries the **same eighteen pages, in the same order, with the same content** as Desktop Settings ([`../../desktop-mockups/16-settings/`](../../desktop-mockups/16-settings/README.md), DESKTOP-063–DESKTOP-083), re-hosted in the TUI's one-view shell and reinterpreted for a keyboard-only terminal.
 
 **Navigation follows the Desktop's, per Window Size** (see [Window Sizes](#window-sizes)). At **Medium** it is the Desktop's Medium navigation ([`../../desktop-mockups/01-shell/README.md`](../../desktop-mockups/01-shell/README.md#medium-settings-navigation-turn-2), DESKTOP-119 and DESKTOP-120, decided in [#692](https://github.com/IanTeda/Personal-Ledger/issues/692)): `g s` lands on a full-page **Settings index**, `enter` opens a page in its place, and on a page `esc` goes back to the index, `p` opens the page picker and `[` / `]` step through the pages in index order. At **Large** and **X-Large** `g s` lands on the same index in the View, beside the docked index (DESKTOP-181, DESKTOP-182); once a page is open the index is docked beside it, and at X-Large the index view and a list page also dock a detail pane. The Settings index is Settings' resting view at every size.
 
 This package replaces the earlier "database-backed settings" draft (a generic key/value `settings` table with defaults in a code registry). That model contradicted [ADR-0014](../../../adr/0014-preferences-table-and-leaner-sync-server-config.md), which chose typed Preference tables over a key/value store, and the Desktop design, so it is retired. Settings groups its pages by scope, as the Desktop does (`GLOSSARY.md` **Preference**, [ADR-0051](../../../adr/0051-colour-theme-appearance-and-date-style-are-client-scoped.md)):
 
-- **This device:** General, Display, AI connections, Logs, About. What belongs to the device: Client-scoped Preferences and Configuration (`personal-ledger.conf`, the OS keychain, local files). These pages never sync and work with no Ledger open.
+- **This device:** General, Display, AI connections, Price sources, Logs, About. What belongs to the device: Client-scoped Preferences and Configuration (`personal-ledger.conf`, the OS keychain, local files). These pages never sync and work with no Ledger open.
 - **This Ledger:** Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server, Backups, History. What is stored in the Open Ledger and syncs as Change Sets, or acts on its file. With no Ledger open they are drawn dim and refused.
 
-The index page, the picker and the docked index draw the two groups under their headings, which replace the earlier `●` / `○` scope glyphs and legend. On the index page each heading also carries its page count and sync scope on the right (`5 pages`, `12 pages · synced with the Ledger`) and a dim line under it that explains the divide: this device *Stays on this computer, in its configuration file. Applies whichever Ledger is open, or none.*; this ledger *Saved in the Ledger and synced with it, so every device that opens it shares them.*
+The index page, the picker and the docked index draw the two groups under their headings, which replace the earlier `●` / `○` scope glyphs and legend. On the index page each heading also carries its page count and sync scope on the right (`6 pages`, `12 pages · synced with the Ledger`) and a dim line under it that explains the divide: this device *Stays on this computer, in its configuration file. Applies whichever Ledger is open, or none.*; this ledger *Saved in the Ledger and synced with it, so every device that opens it shares them.*
 
-Twenty-seven cards are drawn: the index page and the page picker, then one per page plus General after Test, General's Locale and Data folder states, the Settings-with-no-Ledger-open frame, the Ledger editing states and the Sync Server dialog:
+Twenty-nine cards are drawn: the index page and the page picker, then one per page plus General after Test, General's Locale and Data folder states, the Settings-with-no-Ledger-open frame, the Ledger editing states and the Sync Server dialog:
 
 | ID | Local | Page or state | Desktop equivalent |
 | --- | --- | --- | --- |
@@ -28,6 +28,7 @@ Twenty-seven cards are drawn: the index page and the page picker, then one per p
 | TUI-059 | — | Settings with no Ledger open | DESKTOP-179 |
 | TUI-032 | 4d | Display | DESKTOP-064 (16f) |
 | TUI-034 | 4f | AI Connections | DESKTOP-072 (16v) |
+| TUI-087 | — | Price sources | DESKTOP-211 |
 | TUI-038 | 4j | Logs | DESKTOP-075 (16m) |
 | TUI-039 | 4k | About | DESKTOP-077 (16n) |
 | TUI-019 | 4a | Ledger (was General) at rest | DESKTOP-063 (16a), DESKTOP-126 |
@@ -62,9 +63,9 @@ The index page and picker come first, then the pages in index order. The IDs are
 | Desktop | TUI interpretation |
 | --- | --- |
 | Settings is a destination with the primary rail kept open | Settings is one View in the shell. There is no primary rail. `g s` or `:settings` always opens the index, never a page; `:settings <page>` opens a page directly. |
-| Every size: `g s` opens the Settings index, Settings' resting view (DESKTOP-119, DESKTOP-181, DESKTOP-182) | The same. The index page lists the 17 pages under the headings **this device** and **this ledger**, each heading with its scope line and each page with a one-line description, and `enter` opens the selected page in its place (TUI-047). At Large and X-Large it fills the View beside the docked index. |
+| Every size: `g s` opens the Settings index, Settings' resting view (DESKTOP-119, DESKTOP-181, DESKTOP-182) | The same. The index page lists the 18 pages under the headings **this device** and **this ledger**, each heading with its scope line and each page with a one-line description, and `enter` opens the selected page in its place (TUI-047). At Large and X-Large it fills the View beside the docked index. |
 | Medium: the breadcrumb heading **Settings › <Page> ▾**; **Settings** goes back to the index | The page heading is the breadcrumb `Settings › <Page>`, without the caret, since the picker isn't anchored to it. `esc` is the way back to the index, with the page you left still selected. |
-| Medium: the caret (or `p`) drops the page picker under the page name (DESKTOP-120) | `p` opens the picker as a **centred popup** over the dimmed page, the command popup's treatment rather than a drop-down: the 17 pages in index order under the two headings, all of them in view at once, so there is no filter, `enter` to open, `esc` to close (TUI-048). A terminal has no pointer to anchor a drop-down to, and a centred popup is where the TUI's other popups already open. |
+| Medium: the caret (or `p`) drops the page picker under the page name (DESKTOP-120) | `p` opens the picker as a **centred popup** over the dimmed page, the command popup's treatment rather than a drop-down: the 18 pages in index order under the two headings, all of them in view at once, so there is no filter, `enter` to open, `esc` to close (TUI-048). A terminal has no pointer to anchor a drop-down to, and a centred popup is where the TUI's other popups already open. |
 | Medium: `[` / `]` step to the previous and next page | The same keys, running from this device into this ledger (`]` on About opens Ledger). `[` does nothing on General and `]` nothing on History. |
 | The index grouped THIS DEVICE / THIS LEDGER, and a scope note on each page header | The same: the index page, the picker and the docked index draw the two group headings, and the scope note stays on every page heading. |
 | No Ledger open: THIS LEDGER entries dimmed and refused (DESKTOP-179) | The same: this ledger rows are drawn dim, and opening one answers `No Ledger open: :open or :new first` on the status line (TUI-059). |
@@ -94,7 +95,7 @@ The TUI uses the Desktop's three Window Sizes and Breakpoints ([ADR-0042](../../
 - **Width alone picks the size**, from `frame.area().width` on every draw, as the Desktop reads `viewport_size()`. Height never picks one; a short terminal scrolls or clips the page. Nothing stores the size, so a resize across a Breakpoint redraws in the new layout with the same page, selection and focus.
 - **Below 96 columns or 24 rows** is below the floor ([ADR-0050](../../../adr/0050-the-tui-takes-the-desktops-window-sizes-in-columns.md)). A terminal can't be held to a minimum size, so the Shell draws a "terminal too small" message instead of the View; that screen belongs to the Shell package, not Settings.
 - **Content width:** a page caps its content at **112 columns** (840px) at every size, as on the Desktop. The rest of the View stays empty.
-- **Cards:** turn 5 of the deck draws TUI-049–057 and TUI-060 at each size's reference frame. A card is as wide as its Desktop counterpart in px.
+- **Cards:** turn 5 of the deck draws TUI-049–057, TUI-060 and TUI-088 at each size's reference frame. A card is as wide as its Desktop counterpart in px.
 
 | ID | Size | Card | Desktop equivalent |
 | --- | --- | --- | --- |
@@ -106,12 +107,13 @@ The TUI uses the Desktop's three Window Sizes and Breakpoints ([ADR-0042](../../
 | TUI-053 | Medium | Units at 128 × 69 | Units Medium card |
 | TUI-054 | Large | Units, index docked | Units Large card |
 | TUI-055 | X-Large | Units with the detail pane and ACTIVITY | DESKTOP-125 |
+| TUI-088 | X-Large | Price sources with the detail pane and ACTIVITY | DESKTOP-140 |
 | TUI-056 | X-Large | Accounts with the detail pane | DESKTOP-142 |
 | TUI-057 | X-Large | History with the detail pane, no ACTIVITY | DESKTOP-151 |
 
 ### Large and X-Large: the index page and the docked index
 
-The docked index is the index page's list in a 31-column column: the `Settings · 17 pages` heading, then the page names (no descriptions) under the two group headings. Settings has the same two places at every size, the **index page** and a **page** (`showing: Index | Page`); Large and X-Large only add the docked index beside them, and it never takes focus.
+The docked index is the index page's list in a 31-column column: the `Settings · 18 pages` heading, then the page names (no descriptions) under the two group headings. Settings has the same two places at every size, the **index page** and a **page** (`showing: Index | Page`); Large and X-Large only add the docked index beside them, and it never takes focus.
 
 - **The index page** (DESKTOP-181, DESKTOP-182): `g s` and `:settings` land here. The index page, with its scope lines and descriptions, fills the View at the 112-column cap; the docked index selects nothing and marks the page under the cursor with a dim `▸`, so the two lists read as one. At X-Large it docks the 53-column detail pane for the page under the cursor: **PAGE** (its name, scope note, what it is for and its current values, read-only) and **THIS DEVICE OR THIS LEDGER** (where each kind of setting is stored and whether it syncs).
 - **A page** (TUI-050): the page takes the View and the docked index marks it with the accent bar (`cur`).
@@ -136,11 +138,11 @@ rows 1..n-2  view          the index page, or one page, Min(0)
 row n-1      hint bar      the index page's keys, or the page's keys then [/] pages · p picker · esc settings;  right: Ledger file, or the configuration file
 ```
 
-- **The hint bar's right side** names the Open Ledger's file, or `No Ledger open`, on the index page and every this ledger page. On a **this device** page (General, Display, AI connections, Logs, About) it names instead the **configuration file** Settings writes, the user's `personal-ledger.conf`, `~`-shortened, with or without a Ledger open (DESKTOP-178, DESKTOP-179). It is fitted to the room the hints leave: the full path when it fits, otherwise as many trailing folders as fit behind `…/`, never shorter than `…/personal-ledger.conf`. It is drawn after the hints, as the Ledger name is, so where even that doesn't fit (General at the 96-column floor with Toasts selected) the hints' tail is clipped under it (TUI-061).
+- **The hint bar's right side** names the Open Ledger's file, or `No Ledger open`, on the index page and every this ledger page. On a **this device** page (General, Display, AI connections, Price sources, Logs, About) it names instead the **configuration file** Settings writes, the user's `personal-ledger.conf`, `~`-shortened, with or without a Ledger open (DESKTOP-178, DESKTOP-179). It is fitted to the room the hints leave: the full path when it fits, otherwise as many trailing folders as fit behind `…/`, never shorter than `…/personal-ledger.conf`. It is drawn after the hints, as the Ledger name is, so where even that doesn't fit (General at the 96-column floor with Toasts selected) the hints' tail is clipped under it (TUI-061).
 
-- **Index page (TUI-047):** heading row (`Settings` bold on the left, `17 pages` dim on the right) over a strong rule, then the `THIS DEVICE` group heading (dim caps over a rule) and its 5 rows, the `THIS LEDGER` heading and its 12 rows, then `Min(0)`. A row is the page name (16 cols), the one-line description, dim, and a dim `›` at the right edge. With no Ledger open the this ledger rows are drawn dim (TUI-059). The selected row is reversed. The descriptions are Messages; they clip with `…` rather than wrap.
+- **Index page (TUI-047):** heading row (`Settings` bold on the left, `18 pages` dim on the right) over a strong rule, then the `THIS DEVICE` group heading (dim caps over a rule) and its 6 rows, the `THIS LEDGER` heading and its 12 rows, then `Min(0)`. A row is the page name (16 cols), the one-line description, dim, and a dim `›` at the right edge. With no Ledger open the this ledger rows are drawn dim (TUI-059). The selected row is reversed. The descriptions are Messages; they clip with `…` rather than wrap.
 - **Page:** heading row (the breadcrumb `Settings › <Page>` on the left, `Settings ›` dim; the scope note dim on the right) over a strong rule, then the page body across the whole View. Bodies are `Length` blocks over a `Min(0)`. Pages that fill the height (Logs, History) give the `Min(0)` to their list.
-- **Page picker (TUI-048):** a popup centred in the View, 40 cols wide and 24 rows tall (`Clear` + bordered `Block`): a title row (`Go to Settings Page` bold, `17 pages` dim) over a strong rule, then all 17 pages in index order under the two group headings, with a `•` on the page you are on. The page beneath dims.
+- **Page picker (TUI-048):** a popup centred in the View, 40 cols wide and 24 rows tall (`Clear` + bordered `Block`): a title row (`Go to Settings Page` bold, `18 pages` dim) over a strong rule, then all 18 pages in index order under the two group headings, with a `•` on the page you are on. The page beneath dims.
 - **Below 96 columns** the Shell's "terminal too small" screen replaces the View (see [Window Sizes](#window-sizes)), so Settings has no narrower layout.
 
 ## Keyboard
@@ -155,12 +157,12 @@ Settings has two places: the **index page** and a **page**. With no Ledger open,
 | `[` / `]` | — | previous / next page in index order |
 | `p` | — | open the page picker |
 | `esc` | pop the view stack (leave Settings) | back to the index page, with this page selected; inside an editor, picker or dialog, close that first |
-| `tab` | — | next block on pages with two (Units, AI Connections, Backups) |
+| `tab` | — | next block on pages with two (AI Connections, Backups) |
 | `u` / `ctrl r` | undo / redo the last change, anywhere in the app (History) | same |
 
 In the Data folder picker (TUI-064): `j` / `k` (or `↑` / `↓`) move · `l` or `enter` into the folder under the cursor (`../` goes up; a file does nothing) · `h` or `backspace` up · `u` use the folder shown · `esc` close with nothing changed. It opens in the current Data folder and the mode stays `NORMAL`. `u` stands in for the Desktop's `ctrl-enter`, which many terminals send as `enter`.
 
-In the page picker: `j` / `k` (or `↑` / `↓`) move · `g` / `G` first / last · `enter` opens the selected page · `esc` closes the picker and stays on the page. It opens with the current page selected. There is no filter: all 17 pages are in view, and the mode stays `NORMAL`.
+In the page picker: `j` / `k` (or `↑` / `↓`) move · `g` / `G` first / last · `enter` opens the selected page · `esc` closes the picker and stays on the page. It opens with the current page selected. There is no filter: all 18 pages are in view, and the mode stays `NORMAL`.
 
 Inside an open field (mode `INSERT`): `←→` choose · `space` toggle · `enter` save · `esc` keep the old value · `tab` save and move to the next field.
 
@@ -168,7 +170,8 @@ Page keys (shown in the hint bar):
 
 | Page | Keys |
 | --- | --- |
-| Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory | `n` add · `e` edit · `d` delete (typed confirm) · `o` open the full view where one exists. Plus Desktop's per-page keys: Tags `x` remove, `m` merge · Documents and Inventory areas `J`/`K` reorder · Categories and Inventory `→`/`←` expand / collapse · Inventory `a` new area · Accounts `enter` open the account's ledger · Units `t` test a price source |
+| Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory | `n` add · `e` edit · `d` delete (typed confirm) · `o` open the full view where one exists. Plus Desktop's per-page keys: Tags `x` remove, `m` merge · Documents and Inventory areas `J`/`K` reorder · Categories and Inventory `→`/`←` expand / collapse · Inventory `a` new area · Accounts `enter` open the account's ledger · Units `t` test the unit's price source, `s` open it on Price sources |
+| Price sources | `n` add a Custom source · `e` edit · `d` delete, Custom sources only (typed confirm) · `t` test the selected source |
 | AI Connections | `n` add (provider or assistant, by focused block) · `e` edit · `t` test · `D` make default · `x` remove / revoke |
 | Sync Server | `s` sync now · `e` edit (dialog) |
 | Backups | `B` back up now · `X` export ledger (CSV) · `e` edit Git backup (dialog) · `P` push now |
@@ -193,7 +196,7 @@ data                           opens the Data folder picker, as General's [ chan
 undo | redo
 ```
 
-`:toasts test` works from any View, with or without a Ledger open: Success, Info, Warning, then Error, a second apart, each with its own test Message. `lib-toast` shows at most three, so the Error evicts the Success; the Toast History holds all four, and running it again merges each into its twin (`×2`). With Toasts Off the first three echo on the hint bar in turn and only the Error toasts (ADR-0027). It takes no path; the picker is the one way in, as on the Desktop. `<page>` completes on the 17 index labels. With no Ledger open, `:settings <this ledger page>` answers `No Ledger open: :open or :new first` and opens nothing. A page opened by name sits on the index as if it had been opened from there, so `esc` goes back to the index page with it selected. `<field>` completes on the field names of the form pages (`fy-start`, `base`, `date-style`, `glyphs` …). TUI-020 shows the command line echoing the equivalent `:set`, which is how users learn the typed form.
+`:toasts test` works from any View, with or without a Ledger open: Success, Info, Warning, then Error, a second apart, each with its own test Message. `lib-toast` shows at most three, so the Error evicts the Success; the Toast History holds all four, and running it again merges each into its twin (`×2`). With Toasts Off the first three echo on the hint bar in turn and only the Error toasts (ADR-0027). It takes no path; the picker is the one way in, as on the Desktop. `<page>` completes on the 18 index labels. With no Ledger open, `:settings <this ledger page>` answers `No Ledger open: :open or :new first` and opens nothing. A page opened by name sits on the index as if it had been opened from there, so `esc` goes back to the index page with it selected. `<field>` completes on the field names of the form pages (`fy-start`, `base`, `date-style`, `glyphs` …). TUI-020 shows the command line echoing the equivalent `:set`, which is how users learn the typed form.
 
 ---
 
@@ -206,10 +209,11 @@ The content of each page is the Desktop's (see its Pages table). Only TUI-specif
 | **General** (TUI-058, TUI-061–066) | this device | Fields: **on start** (reopen last ledger · start with no ledger open, a segmented row), **start view** (the View the TUI opens on, a choice opened in place), **toasts** (`[x]`, moved from Display, [ADR-0027](../../../adr/0027-toasts-off-is-a-client-scoped-preference-and-errors-always-toast.md), with a **`[ test ]`** chip beside the checkbox: `t` while Toasts is selected, no row of its own, raises one Toast of each kind, see TUI-061), **locale** ([ADR-0021](../../../adr/0021-locale-owns-formatting-and-replaces-number-and-date-preferences.md), [ADR-0057](../../../adr/0057-the-configuration-files-sections-mirror-the-settings-pages.md)), a segmented row of **system** (`now en-AU`, the Locale it resolves to), en-AU, en-GB and en-US, never the pseudo-Locale, opened in place; `enter` writes `[General] locale` at once (system removes the key) and a note says it applies at the next start (TUI-062). **Data folder** (was ledger folder, `data`), where Ledger files (`.pldb`) are looked for and Documents kept and where `:open` and `:new` start, with a **`[ change… ]`** chip: `enter` opens the Data folder picker, a popup over the page that picks the folder it shows (TUI-064), writes `[General] data` at once and returns with a Success Toast (TUI-065); the folder already set writes nothing. A Locale or Data folder overridden by a flag, an environment variable or a higher file stays editable, with a note naming the override and the value in effect (TUI-063). Below them a THIS DEVICE box: the last ledger, which on start reopens, and the config file in use. |
 | **Display** (TUI-032) | this device | Wholly this device ([ADR-0051](../../../adr/0051-colour-theme-appearance-and-date-style-are-client-scoped.md)): **Appearance** (light · dark · system), **Colour Theme** and **Date style** are Client-scoped Preferences ([ADR-0023](../../../adr/0023-colour-theme-preferences-and-theme-role-overrides.md)), the rest Configuration, so the rows carry no scope glyph. `enter` on Colour Theme opens the existing theme list popup. Desktop's Date format and Separator controls are replaced to follow [ADR-0021](../../../adr/0021-locale-owns-formatting-and-replaces-number-and-date-preferences.md): **Date style** (locale default · short · medium · long · iso) replaces date format, and there is no separator control. **Toasts** and the read-only **Locale** have moved to General. Status glyphs (unicode / ascii) carry over. TUI-only changes: **Row density** and **Hide sidebar** don't apply. **Terminal colours** (theme RGB / terminal palette, [ADR-0024](../../../adr/0024-tui-draws-colour-themes-in-rgb-with-opt-in-terminal-colours.md)) is added. Desktop's **Show keyboard navigation hints** becomes **hint bar**. The preview box redraws as you choose. |
 | **AI Connections** (TUI-034) | this device | Model providers and Assistant access (MCP server). Status is a glyph plus a word (`● connected`, `■ key rejected`), never colour alone. Per Client and never synced, and Assistants are read only: Read & write is drawn dim as "not yet offered" ([ADR-0034](../../../adr/0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md)). |
+| **Price sources** (TUI-087, TUI-088) | this device | After AI connections. A Price Source and its API key are the same whichever Ledger is open, so the page belongs to the device, works with no Ledger open and names the configuration file on the hint bar's right. One list, A–Z with nothing pinned: NAME · SOURCE · VALUES · LAST UPDATED, every built-in (CoinGecko, Frankfurter, Yahoo Finance), every Custom source and Manual entry. VALUES names the open Ledger's units priced from each source (empty with no Ledger open), so the link to Units reads both ways. `n` adds a Custom source, `e` edits (a built-in keeps only its name and Updates), `d` deletes a Custom source after you type its name (drawn dim on a built-in), `t` tests it and writes nothing. Manual entry takes no keys. A source never fetched reads `✗ not fetched yet` in dim, not the accent. Two dim notes under the list say what a built-in allows and that the sources belong to this device. At X-Large (TUI-088) the pane follows the selected source as DESKTOP-140's does: price source, values, activity. |
 | **Logs** (TUI-038) | this device · diagnostic | The level filter and `C clear logs` share one row. The log box takes the `Min(0)` and always draws the 1-col scrollbar. Lines are `[hh:mm:ss] <subsystem>: <message>`, newest first. |
 | **About** (TUI-039) | — | "Built with Rust + ratatui + SQLite". Links are rows (`j/k`, `enter` opens in the browser, `y` copies). The copyright is pinned to the bottom. |
 | **Ledger** (TUI-019/020, was General) | preferences · synced | Fields: ledger name, owner, financial year starts, base unit. Desktop's side-by-side THIS LEDGER summary sits below the fields as a 4-cell box. The editor (TUI-020) shows what the change does: for financial year, the resulting year range, the old value, and what it affects. Changing **base unit** goes through the guard (TUI-021). |
-| **Units** (TUI-033) | ledger data | UNITS and PRICE SOURCES blocks, switched with `tab`. The base and default flags are drawn as outlined chips. A note for the selected unit states its usage, as Desktop's Edit unit (16c) does. Add, edit and delete reuse the TUI unit forms (TUI-028–031). |
+| **Units** (TUI-033) | ledger data | One UNITS block; the price sources moved to their own this device page. SOURCE names each unit's price source, and `s` opens Price sources with it selected. The base and default flags are drawn as outlined chips. A note for the selected unit states its usage, as Desktop's Edit unit (16c) does. Add, edit and delete reuse the TUI unit forms (TUI-028–031). |
 | **Institutions** (TUI-040) | ledger data | INSTITUTION · ACCOUNT TYPES · UNIT · ACCOUNTS, A–Z, then a `selected` box naming the institution's accounts and the full account-type set (chosen types bright, the rest dim). Account types use **one enum** shared with the account form (savings · offset · credit card · loan · investment), fixing Desktop known inconsistency 3. Institution names are the stored names the Accounts page shows, fixing inconsistency 2. |
 | **Accounts** (TUI-041) | ledger data | Grouped tables by type (BANK, CREDIT CARD, LOAN, INVESTMENT), each with a dim `type · count` label. NAME · INSTITUTION · UNIT · BALANCE, negatives in the accent. Net worth sits in the heading note. `enter` opens the account's ledger, as on Desktop. Add and edit reuse the TUI account form (TUI-007/008). |
 | **Categories** (TUI-042) | ledger data | A tree per kind (EXPENSE, INCOME), with `▾`/`▸` on parents, `├`/`└` connectors and an `n subcategories` note. `→`/`←` expand and collapse. `n` adds a top-level category and `s` adds a subcategory under the selected row, replacing Desktop's `+ sub` row action. No spend or budget columns. Counts are derived (Desktop said "3 levels deep" with only 2 drawn). |
@@ -228,7 +232,7 @@ Desktop's Ledger page changes base unit with a plain select. The TUI keeps the e
 - Header: `base unit  aud → btc`, with `enter` on the right.
 - Prose: transactions keep their own units, and reported totals are converted again.
 - Facts, each a query: transactions (unchanged), accounts (how many are already in the new unit), how many months are converted again, and **missing prices** as a count *and* a range, in the accent. Then `syncs as one Change Set · u undoes it`.
-- The fix is offered as a choice, not an error: `p` opens Settings › Units › price sources.
+- The fix is offered as a choice, not an error: `p` opens Settings › Price sources.
 - **Type the unit code to confirm.** `enter` is dim until the text matches exactly.
 
 ## State
@@ -236,7 +240,7 @@ Desktop's Ledger page changes base unit with a plain select. The TUI keeps the e
 ```
 settings_view
   showing: Index | Page                                     // g s and :settings show Index
-  selected: General | Display | AiConnections | Logs | About                      // this device
+  selected: General | Display | AiConnections | PriceSources | Logs | About                      // this device
       | Ledger | Units | Institutions | Accounts | Categories | Tags | Payees
       | Documents | Inventory | SyncServer | Backups | History                     // this ledger
       // the index selection and the open page are one value: esc from a page lands on it,
@@ -272,12 +276,13 @@ Never rely on colour alone. Scope is the group a page sits under, failures use `
 2. **AI Connections and Git Backup** are decided in [ADR-0034](../../../adr/0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md) and [ADR-0033](../../../adr/0033-git-backup-pushes-a-text-dump-and-documents-to-a-private-repository.md). The Desktop mockup still shows Read & write as selectable and says Git backup "commits the store"; build to the ADRs.
 3. **`bin-tui` still draws the retired two-pane groups layout** (`src/view/settings.rs`). Stage 1 of `CLAUDE_CODE.md` replaces it with the index page and page host.
 4. **Window Sizes are decided in [ADR-0050](../../../adr/0050-the-tui-takes-the-desktops-window-sizes-in-columns.md)**, which also sets the 96 × 24 floor below which the Shell draws "terminal too small".
-5. **Only TUI-049–057 and TUI-060 are drawn per size.** The other list pages follow TUI-056's pattern with the groups in the Desktop's DESKTOP-141–148 rows; the other form pages follow TUI-052.
+5. **Only TUI-049–057, TUI-060 and TUI-088 are drawn per size.** The other list pages follow TUI-056's pattern with the groups in the Desktop's DESKTOP-141–148 rows; the other form pages follow TUI-052.
 6. **Only Ledger is drawn per size among the renamed pages.** TUI-049, TUI-050 and TUI-052 draw Ledger (was General); the new General page is drawn only at the floor (TUI-058, TUI-061–066) and follows TUI-052 at larger sizes, its hint bar's right side the full configuration file once the hints leave room.
 7. **The index page's scope lines are drawn on TUI-047, TUI-059, TUI-051 and TUI-060.** Every other card that draws the docked index shows only its group headings, as the docked index always does.
+8. **Open: a unit whose price source isn't on this device.** Price sources are this device's, but a unit's link to its source travels with the Ledger, so a Custom source added on one device is missing on the next. What Units and the fetch do then is not yet decided; see the Desktop README's Known inconsistencies 7.
 
 ## Files
 
-- `Ledger TUI Settings.dc.html` — turn 4: TUI-047 and TUI-048, then General (TUI-058), General after Test (TUI-061), its Locale and Data folder states (TUI-062–065) and Settings with no Ledger open (TUI-059) and the other pages in index order (this device, then this ledger), at the 96-column floor. Turn 5: the Window Size cards TUI-049–057 and TUI-060. Open through `mise run mockups`.
+- `Ledger TUI Settings.dc.html` — turn 4: TUI-047 and TUI-048, then General (TUI-058), General after Test (TUI-061), its Locale and Data folder states (TUI-062–065) and Settings with no Ledger open (TUI-059) and the other pages in index order (this device, then this ledger), at the 96-column floor. Price sources (TUI-087) follows AI Connections. Turn 5: the Window Size cards TUI-049–057, TUI-060 and TUI-088 (Price sources at X-Large, drawn after Units' X-Large card since it replaces Units' old price source pane). Open through `mise run mockups`.
 - `support.js` — runtime for the HTML file, not part of the deliverable.
 - `CLAUDE_CODE.md` — the staged work plan for building this design in `bin-tui`.

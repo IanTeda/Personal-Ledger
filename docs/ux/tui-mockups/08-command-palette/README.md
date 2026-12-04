@@ -4,7 +4,7 @@
 
 | ID | Domain | Drawn as |
 | --- | --- | --- |
-| TUI-082 | — | the empty state: just opened, nothing typed, every Command at rest under its group header, 128 in all |
+| TUI-082 | — | the empty state: just opened, nothing typed, the recent group (`:budgets set-amount dining 300` selected, `:transactions import`, `:settings display`), then every Command at rest under its group header, 128 in all |
 | TUI-005 | Budgets | the original design card: `:bud`, the argument preview in the status line |
 | TUI-067 | Ledger | at rest, no Ledger open: `open` selected, `new`, `close`, `exit` |
 | TUI-068 | Ledger | at rest, no Ledger open: `exit` (`ctrl+w`) selected, `close` muted |
@@ -31,6 +31,10 @@ Each domain card is the Command reference, `docs/commands.md`, as it stands: eve
 A Command that can't run right now (TUI-081, TUI-083–085) stays listed but muted: name, description and key fainter than a dimmed other-group match; a screen not yet built (`:notifications`, `:cash`, `:credit-cards`, `:investments`, `:loans`, `:inventory`) is muted whether or not a Ledger is open. The cursor still lands on it, and the palette's status line then reads `unavailable — <reason>` (`No Ledger open` or `not yet built`) in place of `tab complete` and `enter run`; enter does nothing.
 
 Read the geometry in terminal cells, not pixels, as in the Shell deck's README.
+
+## Recent
+
+At rest, above the first group, a Recent group lists the last three Commands run (TUI-082), newest first, read from the palette's history: each as it was typed, its Arguments filled in rather than placeholders, with its Command's description and key. A Command run twice shows once, at its newest place. The newest is selected, so `:` then enter runs the last Command again. Recent counts toward neither the `N of 128` total nor the "… N more below" line, as its rows repeat Commands listed below. Typing filters the list and drops the headers, Recent with them. With an empty history there is no Recent group and the first Command is selected. A recent Command that can't run right now is muted like any other.
 
 ## Argument placeholders
 

@@ -114,7 +114,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
 <p class="dv-sub">Where every palette session starts: <code>:</code> pressed, nothing typed yet.</p>
 <div class="dv-opts">
 <div class="dv-opt" id="TUI-082">
-<div class="dv-olabel"><a class="dv-oid" href="#TUI-082">TUI-082</a><span><b>Just opened.</b> <code>:</code> over the dimmed dashboard, nothing typed: every Command at rest, a header per group in the order of <code>docs/commands.md</code>, the first Command selected, 128 in all. Typing filters the list and drops the headers.</span></div>
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-082">TUI-082</a><span><b>Just opened.</b> <code>:</code> over the dimmed dashboard, nothing typed: every Command at rest, a header per group in the order of <code>docs/commands.md</code>, 128 in all. Above the groups, <b>recent</b>: the last three Commands run, from the history, newest first and as typed, Arguments filled in; the newest is selected, so enter runs it again. Typing filters the list and drops the headers, recent with them.</span></div>
 <div class="dv-card" style="width:700px">
 <div class="t" style="height:470px;position:relative">
   <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
@@ -132,8 +132,12 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
   <div class="ovl" style="position:absolute;left:7%;right:7%;top:6%;padding:0">
     <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">128 of 128</span></div>
     <div style="padding:4px 0;position:relative">
-      <div class="hd" style="margin:2px 9px 2px">ledger</div>
-      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:open <span class="ph">[path]</span></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">open a Ledger file</span><span class="n">—</span></div>
+      <div class="hd" style="margin:2px 9px 2px">recent</div>
+      <div class="row sel" style="grid-template-columns:1fr 210px 44px;margin:0;padding:1px 9px"><span>:budgets set-amount dining 300</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">set a Category's Budget Amount for the month, the selected one by default</span><span class="n">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:transactions import</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">bring a bank statement's lines in as Transactions</span><span class="n mut">i</span></div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:settings display</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">date format, row density, glyphs and colours</span><span class="n mut">—</span></div>
+      <div class="hd" style="margin:4px 9px 2px">ledger</div>
+      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:open <span class="ph">[path]</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">open a Ledger file</span><span class="n mut">—</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:new <span class="ph">[path]</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">create a Ledger file and open it</span><span class="n mut">—</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:close</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">close the Open Ledger</span><span class="n mut">—</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:exit</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">quit the app</span><span class="n mut">ctrl+w</span></div>
@@ -143,11 +147,7 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
       <div class="hd" style="margin:4px 9px 2px">toasts</div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show this session's Toasts</span><span class="n mut">—</span></div>
       <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts toggle</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show Toasts, or send them to the status line (Errors still show)</span><span class="n mut">—</span></div>
-      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:toasts test</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">raise one Toast of each kind, a second apart</span><span class="n mut">—</span></div>
-      <div class="hd" style="margin:4px 9px 2px">dashboard</div>
-      <div class="row" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:dashboard</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">net worth and budget health</span><span class="n mut">g d</span></div>
-      <div class="row na" style="grid-template-columns:1fr 210px 44px;padding:1px 9px"><span>:cash</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">cash and bank balances</span><span class="n mut">—</span></div>
-      <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut">… 117 more below</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut">… 120 more below</span></div>
       <div class="sb-thumb-track" style="position:absolute;right:3px;top:4px;bottom:23px;width:3.5px;pointer-events:none"><div class="sb-thumb" style="position:absolute;left:0;right:0;top:calc((100% - max(16px, 10.2%)) * 0.0);height:max(16px, 10.2%)"></div></div>
     </div>
     <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>

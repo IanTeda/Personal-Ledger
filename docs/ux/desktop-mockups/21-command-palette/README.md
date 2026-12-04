@@ -4,7 +4,7 @@
 
 | ID | Domain | Drawn as |
 | --- | --- | --- |
-| DESKTOP-205 | — | the empty state: just opened, nothing typed, every Command at rest under its group header, 128 in all |
+| DESKTOP-205 | — | the empty state: just opened, nothing typed, the Recent group (`:budgets set-amount dining 300` selected, `:transactions import`, `:settings display`), then every Command at rest under its group header, 128 in all |
 | DESKTOP-004 | Budgets | the original design card: `:bud`, the argument preview in the status line (`budgets set-amount [category] [amount]`) |
 | DESKTOP-190 | Ledger | at rest, no Ledger open: `open` selected, `new`, `close` muted, `exit` (`ctrl+w`) |
 | DESKTOP-191 | Navigation | at rest: `help`, `sidebar toggle`, then the Dashboard's `g d`; the screens not yet built Unavailable, with no jump |
@@ -29,6 +29,10 @@
 Each domain card is the Command reference, `docs/commands.md`, as it stands: every row that names a Command, with its name, Argument placeholder, key and description, in the reference's group order. A module's rows are listed only while its page is hosted, so with a Ledger open. A filtered list has no headers, so a typed noun shows its own rows first and any other match dimmed below; a group with no shared noun is drawn at rest, scrolled to its header. When a keymap lists a new binding, add its row to the card for its domain.
 
 A Command that can't run right now (DESKTOP-206–208) stays listed but muted: name, description and key fainter than a dimmed other-group match. With no Ledger open that is every Command the reference marks as needing one, listed rather than left out, and `:close`; a screen the Desktop hasn't built (`:notifications`, `:cash`, `:credit-cards`, `:investments`, `:loans`, `:inventory`, DESKTOP-191 and DESKTOP-203) is muted whether or not a Ledger is open. The cursor still lands on a muted row, and the palette's status line then reads `unavailable — <reason>` (`No Ledger open` or `not yet built`) in place of `tab complete` and `enter run`; enter does nothing.
+
+## Recent
+
+At rest, above the first group, a Recent group lists the last three Commands run (DESKTOP-205), newest first, read from the palette's history: each as it was typed, its Arguments filled in rather than placeholders, with its Command's description and key. A Command run twice shows once, at its newest place. The newest is selected, so `:` then enter runs the last Command again. Recent counts toward neither the `N of 128` total nor the "… N more below" line, as its rows repeat Commands listed below. Typing filters the list and drops the headers, Recent with them. With an empty history there is no Recent group and the first Command is selected. A recent Command that can't run right now is muted like any other.
 
 ## Argument placeholders
 
