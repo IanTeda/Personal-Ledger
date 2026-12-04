@@ -2,7 +2,7 @@
 //! the detail pane's Extracted Facts, Suggested Link card and other candidates. The Suggested Link
 //! is derived here on every build, never stored.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{DocumentId, TransactionId};
 use lib_locale::format::format_date;
 
@@ -75,8 +75,8 @@ pub struct InboxDetailView {
     pub secondary: String,
 }
 
-fn source_text(source: Source, date: NaiveDate, lookups: &Lookups<'_>) -> String {
-    let date = format_date(date.into(), lookups.date_style);
+fn source_text(source: Source, date: Date, lookups: &Lookups<'_>) -> String {
+    let date = format_date(date, lookups.date_style);
     match source {
         Source::Scanned => msg::documents_source_scanned(&date),
         Source::Emailed => msg::documents_source_emailed(&date),
@@ -257,9 +257,7 @@ pub fn detail(
             fact(msg::documents_fact_merchant(), facts.merchant.clone()),
             fact(
                 msg::documents_detail_date(),
-                facts
-                    .date
-                    .map(|date| format_date(date.into(), lookups.date_style)),
+                facts.date.map(|date| format_date(date, lookups.date_style)),
             ),
             fact(
                 msg::documents_fact_total(),

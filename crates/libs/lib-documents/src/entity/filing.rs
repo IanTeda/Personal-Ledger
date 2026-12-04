@@ -3,7 +3,7 @@
 use lib_core::PayeeRef;
 use std::collections::HashSet;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{DocumentId, TransactionId};
 
 use super::document::{Document, DocumentLink, DocumentType, ExtractedFacts, Filing, get, get_mut};
@@ -20,7 +20,7 @@ use crate::{Error, Result};
 pub struct FiledEntry {
     pub id: DocumentId,
     pub previous_type: DocumentType,
-    pub previous_date: NaiveDate,
+    pub previous_date: Date,
     pub added_links: Vec<DocumentLink>,
 }
 
@@ -28,7 +28,7 @@ fn file_one(
     documents: &mut [Document],
     id: DocumentId,
     doc_type: DocumentType,
-    date: NaiveDate,
+    date: Date,
     link: Option<DocumentLink>,
 ) -> Result<FiledEntry> {
     let document = get_mut(documents, id).ok_or(Error::NotFound)?;

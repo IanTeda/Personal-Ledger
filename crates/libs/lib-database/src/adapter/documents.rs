@@ -15,7 +15,6 @@
 //! rather than failing on its foreign key. A fact's Document Type is written the same way: null
 //! once its type has gone.
 
-use chrono::NaiveDate;
 use lib_core::{
     AccountId, BillPlanId, DocumentId, DocumentTypeId, ItemId, Money, PayeeId, RowID, TransactionId,
 };
@@ -593,16 +592,16 @@ async fn read_documents(conn: &mut SqliteConnection) -> Result<Vec<Document>> {
                bytes                 AS "bytes!: i64",
                title,
                document_type_id      AS "document_type_id!: DocumentTypeId",
-               date                  AS "date!: NaiveDate",
+               date                  AS "date!: lib_core::Date",
                key_date_kind,
-               key_date              AS "key_date?: NaiveDate",
+               key_date              AS "key_date?: lib_core::Date",
                key_date_reminder     AS "key_date_reminder?: bool",
                extracted_text,
                filing,
                source,
-               received_on           AS "received_on?: NaiveDate",
+               received_on           AS "received_on?: lib_core::Date",
                fact_merchant,
-               fact_date             AS "fact_date?: NaiveDate",
+               fact_date             AS "fact_date?: lib_core::Date",
                fact_total            AS "fact_total?: Money",
                fact_document_type_id AS "fact_document_type_id?: DocumentTypeId"
            FROM documents

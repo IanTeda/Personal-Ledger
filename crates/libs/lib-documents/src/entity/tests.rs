@@ -7,7 +7,7 @@ use super::*;
 use crate::types::{self, DocumentTypeRow, TracksDate};
 use crate::{DocumentTransaction, Error};
 use crate::{fake::InMemoryFiles, protocols::resolve_typed};
-use chrono::{Duration, NaiveDate};
+use lib_core::Date;
 use lib_core::{AccountId, DocumentId, DocumentTypeId, FinancialYearStart, PayeeId, TransactionId};
 
 /// The Australian year the tests' dates were written against.
@@ -17,11 +17,11 @@ fn types() -> Vec<DocumentTypeRow> {
     types::default_types()
 }
 
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+fn date(y: i32, m: u32, d: u32) -> Date {
+    Date::ymd(y, m as u8, d as u8)
 }
 
-fn today() -> NaiveDate {
+fn today() -> Date {
     date(2026, 10, 2)
 }
 
@@ -29,7 +29,7 @@ fn by_title<'a>(documents: &'a [Document], title: &str) -> &'a Document {
     documents.iter().find(|d| d.title == title).unwrap()
 }
 
-fn filed(id: u32, doc_type: DocumentType, on: NaiveDate) -> Document {
+fn filed(id: u32, doc_type: DocumentType, on: Date) -> Document {
     Draft::filed("file.pdf", &format!("Doc {id}"), doc_type, on).build(DocumentId::seed(id))
 }
 
@@ -37,7 +37,7 @@ fn unfiled(id: u32, facts: ExtractedFacts) -> Document {
     Draft::unfiled("IMG.jpg", Source::Scanned, today(), facts).build(DocumentId::seed(id))
 }
 
-fn txn(id: u32, on: NaiveDate, cents: i64, payee_id: Option<PayeeId>) -> DocumentTransaction {
+fn txn(id: u32, on: Date, cents: i64, payee_id: Option<PayeeId>) -> DocumentTransaction {
     DocumentTransaction {
         id: TransactionId::seed(id),
         date: on,
@@ -73,7 +73,7 @@ fn payees() -> Vec<PayeeRef> {
     ]
 }
 
-fn facts(merchant: Option<&str>, on: Option<NaiveDate>, cents: Option<i64>) -> ExtractedFacts {
+fn facts(merchant: Option<&str>, on: Option<Date>, cents: Option<i64>) -> ExtractedFacts {
     ExtractedFacts {
         merchant: merchant.map(str::to_string),
         date: on,
@@ -171,14 +171,10 @@ fn counts_cover_filed_documents_only() {
 // Key Dates
 
 fn keyed(id: u32, offset: i64) -> Document {
-    let mut document = filed(
-        id,
-        DocumentType::INSURANCE,
-        today() - Duration::days(id.into()),
-    );
+    let mut document = filed(id, DocumentType::INSURANCE, today().add_days(-(id as i32)));
     document.key_date = Some(KeyDate {
         kind: KeyDateKind::Renews,
-        date: today() + Duration::days(offset),
+        date: today().add_days((offset) as i32),
         reminder: false,
     });
     document
@@ -246,9 +242,9 @@ fn expiring_sorts_need_review_then_upcoming_then_stale_descending_then_none() {
 #[test]
 fn expiring_ties_go_to_the_newest_document_then_title() {
     let mut older = keyed(1, 10);
-    older.date = today() - Duration::days(50);
+    older.date = today().add_days(-50);
     let mut newer = keyed(2, 10);
-    newer.date = today() - Duration::days(5);
+    newer.date = today().add_days(-5);
     let documents = vec![older, newer];
     let rows = library_rows(
         &types(),
@@ -388,7 +384,7 @@ fn date_alone_never_makes_a_candidate() {
 
 #[test]
 fn the_window_is_seven_days_and_the_date_signal_three() {
-    let at = |offset: i64| txn(1, today() + Duration::days(offset), -500, None);
+    let at = |offset: i64| txn(1, today().add_days((offset) as i32), -500, None);
     let document = unfiled(1, facts(None, Some(today()), Some(500)));
     assert!(candidates(&document, &[], &[at(8)], &[]).is_empty());
     let edge = candidates(&document, &[], &[at(-7)], &[]);
@@ -401,9 +397,9 @@ fn the_window_is_seven_days_and_the_date_signal_three() {
 fn without_an_extracted_date_the_window_centres_on_received_and_date_never_agrees() {
     let mut document = unfiled(1, facts(None, None, Some(500)));
     if let Some(intake) = document.intake.as_mut() {
-        intake.received_at = today() - Duration::days(20);
+        intake.received_at = today().add_days(-20);
     }
-    let near_received = txn(1, today() - Duration::days(20), -500, None);
+    let near_received = txn(1, today().add_days(-20), -500, None);
     let found = candidates(
         &document,
         &[],
@@ -434,10 +430,10 @@ fn ranking_prefers_strength_then_amount_then_gap_then_unlinked_then_id() {
     let payees = payees();
     let transactions = vec![
         txn(1, today(), -999, Some(PayeeId::seed(1))), // payee + date
-        txn(2, today() - Duration::days(5), -500, Some(PayeeId::seed(1))), // amount + payee
-        txn(3, today() - Duration::days(2), -500, None), // amount + date
-        txn(4, today() - Duration::days(1), -500, None), // amount + date, nearer
-        txn(5, today() - Duration::days(1), -500, None), // as 4, but linked
+        txn(2, today().add_days(-5), -500, Some(PayeeId::seed(1))), // amount + payee
+        txn(3, today().add_days(-2), -500, None),      // amount + date
+        txn(4, today().add_days(-1), -500, None),      // amount + date, nearer
+        txn(5, today().add_days(-1), -500, None),      // as 4, but linked
     ];
     let mut linker = filed(9, DocumentType::RECEIPTS, today());
     linker
@@ -490,7 +486,7 @@ fn no_total_is_unreadable() {
 
 #[test]
 fn accept_files_with_the_link_extracted_type_and_date() {
-    let transactions = vec![txn(7, today() - Duration::days(2), -500, None)];
+    let transactions = vec![txn(7, today().add_days(-2), -500, None)];
     let mut documents = vec![unfiled(1, facts(None, Some(today()), Some(500)))];
     if let Some(intake) = documents[0].intake.as_mut() {
         intake.facts.doc_type = Some(DocumentType::BILLS);
@@ -515,7 +511,7 @@ fn accept_files_with_the_link_extracted_type_and_date() {
 
 #[test]
 fn accept_without_extracted_type_or_date_uses_the_default_type_and_the_transaction_date() {
-    let on = today() - Duration::days(2);
+    let on = today().add_days(-2);
     let transactions = vec![txn(7, on, -500, None)];
     let mut documents = vec![unfiled(1, facts(None, None, Some(500)))];
     accept(
@@ -853,7 +849,7 @@ fn the_key_date_kind_follows_the_type_and_goes_inert_when_it_tracks_nothing() {
     let mut document = filed(1, DocumentType::INSURANCE, today());
     document.key_date = Some(KeyDate {
         kind: KeyDateKind::Revalue,
-        date: today() + Duration::days(10),
+        date: today().add_days(10),
         reminder: false,
     });
     let key = document.effective_key_date(&types).expect("tracks a date");
@@ -992,7 +988,7 @@ fn a_year_scope_prefills_by_the_ledgers_start_month() {
 
 #[test]
 fn the_sample_tax_statement_is_titled_by_the_year_just_ended() {
-    let title = |today: NaiveDate, start: FinancialYearStart| {
+    let title = |today: Date, start: FinancialYearStart| {
         sample_documents(&crate::LinkRecords::empty(start), today, start)
             .documents
             .into_iter()

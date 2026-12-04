@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT\n               id                    AS \"id!: DocumentId\",\n               path,\n               kind,\n               pages                 AS \"pages!: i64\",\n               bytes                 AS \"bytes!: i64\",\n               title,\n               document_type_id      AS \"document_type_id!: DocumentTypeId\",\n               date                  AS \"date!: NaiveDate\",\n               key_date_kind,\n               key_date              AS \"key_date?: NaiveDate\",\n               key_date_reminder     AS \"key_date_reminder?: bool\",\n               extracted_text,\n               filing,\n               source,\n               received_on           AS \"received_on?: NaiveDate\",\n               fact_merchant,\n               fact_date             AS \"fact_date?: NaiveDate\",\n               fact_total            AS \"fact_total?: Money\",\n               fact_document_type_id AS \"fact_document_type_id?: DocumentTypeId\"\n           FROM documents\n           ORDER BY rowid",
+  "query": "SELECT\n               id                    AS \"id!: DocumentId\",\n               path,\n               kind,\n               pages                 AS \"pages!: i64\",\n               bytes                 AS \"bytes!: i64\",\n               title,\n               document_type_id      AS \"document_type_id!: DocumentTypeId\",\n               date                  AS \"date!: lib_core::Date\",\n               key_date_kind,\n               key_date              AS \"key_date?: lib_core::Date\",\n               key_date_reminder     AS \"key_date_reminder?: bool\",\n               extracted_text,\n               filing,\n               source,\n               received_on           AS \"received_on?: lib_core::Date\",\n               fact_merchant,\n               fact_date             AS \"fact_date?: lib_core::Date\",\n               fact_total            AS \"fact_total?: Money\",\n               fact_document_type_id AS \"fact_document_type_id?: DocumentTypeId\"\n           FROM documents\n           ORDER BY rowid",
   "describe": {
     "columns": [
       {
@@ -39,7 +39,7 @@
         "type_info": "Null"
       },
       {
-        "name": "date!: NaiveDate",
+        "name": "date!: lib_core::Date",
         "ordinal": 7,
         "type_info": "Text"
       },
@@ -49,7 +49,7 @@
         "type_info": "Text"
       },
       {
-        "name": "key_date?: NaiveDate",
+        "name": "key_date?: lib_core::Date",
         "ordinal": 9,
         "type_info": "Text"
       },
@@ -74,7 +74,7 @@
         "type_info": "Text"
       },
       {
-        "name": "received_on?: NaiveDate",
+        "name": "received_on?: lib_core::Date",
         "ordinal": 14,
         "type_info": "Text"
       },
@@ -84,7 +84,7 @@
         "type_info": "Text"
       },
       {
-        "name": "fact_date?: NaiveDate",
+        "name": "fact_date?: lib_core::Date",
         "ordinal": 16,
         "type_info": "Text"
       },
@@ -124,5 +124,5 @@
       true
     ]
   },
-  "hash": "98b811b5d3b75526654afdf1ba30c08b5cde229c0e10691830d2a8aa5e84bd7d"
+  "hash": "58c25ce76fa3ef419b4cb7ae26b362857e135782c422fc73e3f8c9d5f2fa7a1e"
 }

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use bigdecimal::BigDecimal;
-use chrono::{Datelike, Duration, NaiveDate};
+use lib_core::Date;
 use lib_core::{
     AccountId, BillPlanId, DocumentId, FinancialYearStart, ItemId, Money, PayeeId, TransactionId,
 };
@@ -59,7 +59,7 @@ pub(super) struct Draft {
     bytes: u64,
     title: String,
     doc_type: DocumentType,
-    date: NaiveDate,
+    date: Date,
     key_date: Option<KeyDate>,
     links: Vec<Option<DocumentLink>>,
     text: Option<&'static str>,
@@ -67,7 +67,7 @@ pub(super) struct Draft {
 }
 
 impl Draft {
-    pub(super) fn filed(file: &str, title: &str, doc_type: DocumentType, date: NaiveDate) -> Self {
+    pub(super) fn filed(file: &str, title: &str, doc_type: DocumentType, date: Date) -> Self {
         let kind = if file.ends_with(".jpg") {
             FileKind::Jpg
         } else if file.ends_with(".png") {
@@ -93,7 +93,7 @@ impl Draft {
     pub(super) fn unfiled(
         file: &str,
         source: Source,
-        received_at: NaiveDate,
+        received_at: Date,
         facts: ExtractedFacts,
     ) -> Self {
         let title = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
@@ -112,7 +112,7 @@ impl Draft {
         self
     }
 
-    fn key(mut self, kind: KeyDateKind, date: NaiveDate, reminder: bool) -> Self {
+    fn key(mut self, kind: KeyDateKind, date: Date, reminder: bool) -> Self {
         self.key_date = Some(KeyDate {
             kind,
             date,
@@ -174,12 +174,12 @@ impl Draft {
 /// `fy_start`.
 pub fn sample_documents(
     records: &LinkRecords,
-    today: NaiveDate,
+    today: Date,
     fy_start: FinancialYearStart,
 ) -> DocumentsSeed {
     let lookup = Lookup { records };
     let transactions = &records.transactions;
-    let day = |offset: i64| today + Duration::days(offset);
+    let day = |offset: i64| today.add_days((offset) as i32);
     let camera = transactions
         .iter()
         .find(|t| t.memo.as_deref() == Some("CAMERA HOUSE \u{2014} Sony A7 IV"))
@@ -190,10 +190,13 @@ pub fn sample_documents(
     let payee = |name: &str| lookup.payee(name).map(DocumentLink::Payee);
     let plan = |name: &str| lookup.plan(name).map(DocumentLink::BillPlan);
     let item = |name: &str| lookup.item(name).map(DocumentLink::InventoryItem);
-    let first_of_month = day(0).with_day(1).unwrap_or(today);
-    let statement_month = (first_of_month - Duration::days(1)).format("%b %Y");
+    let first_of_month = day(0).first_of_month();
+    let statement_month = {
+        let last = first_of_month.pred();
+        lib_locale::format::format_year_month(last.year(), u32::from(last.month()))
+    };
     // The tax statement is for the Financial Year before today's, titled by the year it ends in.
-    let fy = super::document::ends_in(fy_start.year_of(today) - 1, fy_start).rem_euclid(100);
+    let fy = super::document::ends_in(fy_start.year_of(today.into()) - 1, fy_start).rem_euclid(100);
     let money = |cents: i64| Some(cents_money(cents));
     use KeyDateKind::*;
 
@@ -409,30 +412,29 @@ const FILLER_STATEMENT_MONTHS: u32 = 18;
 
 /// Filler so the facets carry weight: a monthly statement for each banking Account, and a receipt
 /// for every fourth purchase of 100.00 or more older than the Inbox's window.
-fn filler(
-    lookup: &Lookup<'_>,
-    transactions: &[DocumentTransaction],
-    today: NaiveDate,
-) -> Vec<Draft> {
+fn filler(lookup: &Lookup<'_>, transactions: &[DocumentTransaction], today: Date) -> Vec<Draft> {
     let mut drafts = Vec::new();
-    let mut month = today.with_day(1).unwrap_or(today);
+    let mut month = today.first_of_month();
     for _ in 0..FILLER_STATEMENT_MONTHS {
         // The latest Amex statement is the hand-authored sample row.
         let issued = month;
-        month = (month - Duration::days(1)).with_day(1).unwrap_or(month);
-        let label = month.format("%b %Y");
+        month = month.pred().first_of_month();
+        let label = lib_locale::format::format_year_month(month.year(), u32::from(month.month()));
         for name in ["ANZ Everyday", "ANZ Offset", "Amex Platinum"] {
-            if issued == today.with_day(1).unwrap_or(today) && name == "Amex Platinum" {
+            if issued == today.first_of_month() && name == "Amex Platinum" {
                 continue;
             }
             let slug = name.to_lowercase().replace(' ', "-");
             drafts.push(
                 Draft::filed(
-                    &format!("{slug}-{}.pdf", month.format("%Y-%m")),
+                    &format!(
+                        "{slug}-{}.pdf",
+                        format_args!("{:04}-{:02}", month.year(), month.month())
+                    ),
                     &format!("{name} statement — {label}"),
                     DocumentType::STATEMENTS,
                     // The month's last day, so the hand-authored sample (issued the 1st) leads.
-                    issued - Duration::days(1),
+                    issued.add_days(-1),
                 )
                 .size(4, 350_000)
                 .link(lookup.account(name).map(DocumentLink::Account)),
@@ -440,7 +442,7 @@ fn filler(
         }
     }
 
-    let cutoff = today - Duration::days(30);
+    let cutoff = today.add_days(-30);
     let hundred = cents_money(-10_000).0;
     let purchases = transactions
         .iter()

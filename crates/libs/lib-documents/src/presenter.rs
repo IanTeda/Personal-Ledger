@@ -24,7 +24,7 @@ mod remove_type;
 mod type_form;
 mod types_page;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::DateStyle;
 
 use crate::msg;
@@ -69,7 +69,7 @@ pub struct DialogPorts {
     pub documents: SharedRepository,
     pub reads: SharedReads,
     pub files: SharedFiles,
-    pub today: NaiveDate,
+    pub today: Date,
     pub date_style: Option<DateStyle>,
 }
 
@@ -89,7 +89,7 @@ pub(crate) mod test_support {
     use std::rc::Rc;
 
     use bigdecimal::BigDecimal;
-    use chrono::NaiveDate;
+    use lib_core::Date;
     use lib_core::{AccountId, BillPlanId, ItemId, Money, PayeeId, PayeeRef, TransactionId};
 
     use lib_viper::dialog::{DialogKeys, dialog_keymap};
@@ -116,14 +116,14 @@ pub(crate) mod test_support {
     }
 
     /// The day the Documents page's tests are seeded on.
-    pub fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 10, 2).expect("a real date")
+    pub fn today() -> Date {
+        Date::ymd(2026, 10, 2)
     }
 
     /// The records the sample Documents name, as the other domains' samples hold them: enough of each
     /// for the seed's Links to land, and the Woolworths purchase the Inbox's strongest row matches.
-    pub fn records(today: NaiveDate) -> LinkRecords {
-        let day = |offset: i64| today + chrono::Duration::days(offset);
+    pub fn records(today: Date) -> LinkRecords {
+        let day = |offset: i64| today.add_days((offset) as i32);
         let money = |cents: i64| Money(BigDecimal::new(cents.into(), 2));
         let account = |id: u32, name: &str| DocumentAccount {
             id: AccountId::seed(id),
@@ -197,7 +197,7 @@ pub(crate) mod test_support {
         pub types: Vec<DocumentTypeRow>,
         pub records: LinkRecords,
         pub documents: Vec<Document>,
-        pub today: NaiveDate,
+        pub today: Date,
     }
 
     pub fn world() -> World {

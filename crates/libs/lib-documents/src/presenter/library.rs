@@ -3,7 +3,7 @@
 //! The wording rules (which flag is red, what a chip says) are here so they are tested without a
 //! window. The link picker, still the Desktop's (#968), words its rows with the same functions.
 
-use chrono::{Datelike, NaiveDate};
+use lib_core::Date;
 use lib_core::{DateStyle, DocumentId, FinancialYearStart, Money};
 use lib_locale::format::{AmountStyle, format_amount, format_date, format_year_month, upper};
 
@@ -19,7 +19,7 @@ use crate::{
 pub struct Lookups<'a> {
     pub types: &'a [DocumentTypeRow],
     pub records: &'a LinkRecords,
-    pub today: NaiveDate,
+    pub today: Date,
     pub date_style: Option<DateStyle>,
 }
 
@@ -142,7 +142,7 @@ fn scope_label(
 pub fn rail_rows(
     types: &[DocumentTypeRow],
     documents: &[Document],
-    today: NaiveDate,
+    today: Date,
     fy_start: FinancialYearStart,
 ) -> Vec<RailRow> {
     let mut previous: Option<RailEntry> = None;
@@ -185,9 +185,9 @@ pub fn rail_rows(
 /// only the month and year. A date that has passed switches to the past tense.
 pub fn flag_text(key_date: &KeyDate, lookups: &Lookups<'_>) -> String {
     let date = match band(key_date, lookups.today) {
-        KeyDateBand::NeedReview => format_date(key_date.date.into(), lookups.date_style),
+        KeyDateBand::NeedReview => format_date(key_date.date, lookups.date_style),
         KeyDateBand::Upcoming | KeyDateBand::Stale => {
-            format_year_month(key_date.date.year(), key_date.date.month())
+            format_year_month(key_date.date.year(), u32::from(key_date.date.month()))
         }
     };
     let past = key_date.is_past(lookups.today);
@@ -237,7 +237,7 @@ pub fn link_name(link: DocumentLink, lookups: &Lookups<'_>) -> Option<String> {
     match link {
         DocumentLink::Transaction(id) => {
             let transaction = records.transaction(id)?;
-            let date = format_date(transaction.date.into(), lookups.date_style);
+            let date = format_date(transaction.date, lookups.date_style);
             let what = transaction
                 .memo
                 .clone()
@@ -290,7 +290,7 @@ pub fn row(document: &Document, lookups: &Lookups<'_>) -> RowView {
             .iter()
             .filter_map(|link| chip(*link, lookups))
             .collect(),
-        date: format_date(document.date.into(), lookups.date_style),
+        date: format_date(document.date, lookups.date_style),
         tail,
     }
 }
@@ -335,12 +335,12 @@ pub fn detail(document: &Document, lookups: &Lookups<'_>) -> DetailView {
         },
         Fact {
             label: msg::documents_detail_date(),
-            value: format_date(document.date.into(), lookups.date_style),
+            value: format_date(document.date, lookups.date_style),
             red: false,
         },
     ];
     if let Some(key_date) = document.effective_key_date(lookups.types) {
-        let date = format_date(key_date.date.into(), lookups.date_style);
+        let date = format_date(key_date.date, lookups.date_style);
         facts.push(Fact {
             label: key_kind_label(key_date.kind),
             value: if key_date.reminder {
@@ -419,7 +419,7 @@ mod tests {
         };
         let key = |days: i64, kind| KeyDate {
             kind,
-            date: world.today + chrono::Duration::days(days),
+            date: world.today.add_days((days) as i32),
             reminder: false,
         };
         let near = flag_text(&key(10, KeyDateKind::Renews), &lookups);

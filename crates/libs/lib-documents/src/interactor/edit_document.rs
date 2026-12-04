@@ -1,6 +1,6 @@
 //! The Library's `e`: replaces a Filed Document's Title, Document Type, date and Key Date.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::DocumentId;
 
 use super::support::{logged_document, write_documents};
@@ -13,7 +13,7 @@ pub struct EditDocument {
     pub id: DocumentId,
     pub title: String,
     pub doc_type: DocumentType,
-    pub date: NaiveDate,
+    pub date: Date,
     pub key_date: Option<KeyDate>,
 }
 

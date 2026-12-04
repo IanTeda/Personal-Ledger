@@ -1,6 +1,6 @@
 //! The Library's index rail, scopes, sort and rows.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{DocumentId, FinancialYearStart};
 
 use super::document::{
@@ -38,8 +38,8 @@ impl YearFacet {
 }
 
 /// The rail's Financial Year facets, in order: this one, the last one, then everything earlier.
-pub fn year_facets(today: NaiveDate, fy_start: FinancialYearStart) -> [YearFacet; 3] {
-    let current = fy_start.year_of(today);
+pub fn year_facets(today: Date, fy_start: FinancialYearStart) -> [YearFacet; 3] {
+    let current = fy_start.year_of(today.into());
     [
         YearFacet::Year(current),
         YearFacet::Year(current - 1),
@@ -73,7 +73,7 @@ impl LibraryScope {
     pub fn from_id(
         id: &str,
         types: &[DocumentTypeRow],
-        today: NaiveDate,
+        today: Date,
         fy_start: FinancialYearStart,
     ) -> Self {
         let parsed = if id == "all" {
@@ -154,7 +154,7 @@ pub enum RailEntry {
 /// order, then the Financial Years. The section labels between them are not rows.
 pub fn rail_entries(
     types: &[DocumentTypeRow],
-    today: NaiveDate,
+    today: Date,
     fy_start: FinancialYearStart,
 ) -> Vec<RailEntry> {
     let mut entries = vec![RailEntry::Inbox, RailEntry::Scope(LibraryScope::All)];
@@ -223,7 +223,7 @@ pub fn library_rows<'a>(
     scope: LibraryScope,
     query: &str,
     sort: LibrarySort,
-    today: NaiveDate,
+    today: Date,
     fy_start: FinancialYearStart,
 ) -> Vec<&'a Document> {
     let mut rows: Vec<&Document> = documents
@@ -254,10 +254,10 @@ pub fn library_rows<'a>(
 
 /// Need Review ascending, Upcoming ascending, Stale descending (most recently lapsed first), then
 /// no Key Date.
-fn expiring_key(types: &[DocumentTypeRow], document: &Document, today: NaiveDate) -> (u8, i64) {
+fn expiring_key(types: &[DocumentTypeRow], document: &Document, today: Date) -> (u8, i64) {
     match document.effective_key_date(types) {
         Some(key_date) => {
-            let days = (key_date.date - today).num_days();
+            let days = i64::from(today.days_until(key_date.date));
             match band(&key_date, today) {
                 KeyDateBand::NeedReview => (0, days),
                 KeyDateBand::Upcoming => (1, days),
@@ -269,7 +269,7 @@ fn expiring_key(types: &[DocumentTypeRow], document: &Document, today: NaiveDate
 }
 
 /// The count line's "N NEED REVIEW": Need Review rows among those listed.
-pub fn need_review_count(types: &[DocumentTypeRow], rows: &[&Document], today: NaiveDate) -> usize {
+pub fn need_review_count(types: &[DocumentTypeRow], rows: &[&Document], today: Date) -> usize {
     rows.iter()
         .filter(|document| document.needs_review(types, today))
         .count()

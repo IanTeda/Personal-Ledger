@@ -246,7 +246,7 @@ pub(crate) fn document_transactions(
         .iter()
         .map(|transaction| lib_documents::DocumentTransaction {
             id: transaction.id,
-            date: transaction.date,
+            date: transaction.date.into(), // Transactions are not on the date seam yet (#1669)
             amount: transaction.total(),
             account_id: transaction.account_id,
             payee_ids: transaction

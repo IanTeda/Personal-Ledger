@@ -13,7 +13,7 @@
 //! read, so they can't drift from either. The records, the Document's Links and the Document Types
 //! are read when the picker opens, as it is modal and nothing changes them under it.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::DocumentId;
 use lib_locale::format::format_date;
 use lib_toast::{Notice, ToastKind};
@@ -190,7 +190,7 @@ pub struct LinkPickerPresenter {
     current: Vec<DocumentLink>,
     /// The date Transactions are ranked against: the document date in the Library, the extracted
     /// date in the Inbox.
-    anchor: NaiveDate,
+    anchor: Date,
     query: TextField,
     kind: KindFilter,
     selected: usize,
@@ -395,7 +395,7 @@ impl LinkPickerPresenter {
             .map(|transaction| {
                 (
                     transaction,
-                    (transaction.date - self.anchor).num_days().abs(),
+                    i64::from(self.anchor.days_until(transaction.date).abs()),
                 )
             })
             .filter(|(transaction, gap)| {
@@ -477,7 +477,7 @@ fn describe(
                 .or_else(|| transaction.memo.clone())
                 .unwrap_or_default();
             let amount = signed_amount(&transaction.amount);
-            let date = format_date(transaction.date.into(), lookups.date_style);
+            let date = format_date(transaction.date, lookups.date_style);
             let text = format!("{date} \u{b7} {what} \u{b7} {amount} \u{b7} {account}");
             let haystack = if searchable {
                 transaction_haystack(transaction, &account, records)
@@ -549,8 +549,13 @@ fn transaction_haystack(
     }
     parts.push(account_name.to_string());
     parts.push(amount_digits(transaction));
-    parts.push(transaction.date.format("%Y-%m-%d").to_string());
-    parts.push(transaction.date.format("%-d %b %Y").to_string());
+    parts.push(transaction.date.to_string());
+    parts.push(format!(
+        "{} {} {}",
+        transaction.date.day(),
+        lib_locale::format::format_month(u32::from(transaction.date.month())),
+        transaction.date.year()
+    ));
     parts.join("\n").to_lowercase()
 }
 

@@ -12,7 +12,7 @@ use lib_core::PayeeRef;
 use std::path::PathBuf;
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{AccountId, BillPlanId, DocumentId, DocumentTypeId, ItemId, Money, PayeeId};
 
 use crate::fake::InMemoryDocuments;
@@ -33,8 +33,8 @@ const BILLS: DocumentTypeId = DocumentTypeId::seed(8);
 const OTHER: DocumentTypeId = DocumentTypeId::seed(9);
 
 /// The day every check runs on.
-pub fn today() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 10, 2).expect("a real date")
+pub fn today() -> Date {
+    Date::ymd(2026, 10, 2)
 }
 
 /// Builds the repository a contract check runs on.
@@ -219,7 +219,7 @@ pub fn a_document_with_links_and_intake_reloads_the_same<F: PortsFactory>(factor
     let mut policy = filed(1, "insurance/home-2026.pdf", INSURANCE);
     policy.key_date = Some(KeyDate {
         kind: KeyDateKind::Renews,
-        date: today() + chrono::Duration::days(40),
+        date: today().add_days(40),
         reminder: true,
     });
     policy.extracted_text = Some("Home and contents, sum insured".into());
@@ -242,7 +242,7 @@ pub fn a_document_with_links_and_intake_reloads_the_same<F: PortsFactory>(factor
             received_at: today(),
             facts: ExtractedFacts {
                 merchant: Some("Woolworths".into()),
-                date: Some(today() - chrono::Duration::days(1)),
+                date: Some(today().add_days(-1)),
                 total: Some(cents(4_250)),
                 doc_type: Some(DocumentType(TAX)),
             },

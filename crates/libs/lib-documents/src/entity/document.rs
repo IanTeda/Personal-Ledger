@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use chrono::{Duration, NaiveDate};
+use lib_core::Date;
 use lib_core::{
     AccountId, BillPlanId, DocumentId, DocumentTypeId, FinancialYearStart, ItemId, Money, PayeeId,
     TransactionId,
@@ -87,14 +87,14 @@ pub enum KeyDateKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyDate {
     pub kind: KeyDateKind,
-    pub date: NaiveDate,
+    pub date: Date,
     /// Intent only: it adds "· reminder set" to the detail facts and changes nothing else.
     pub reminder: bool,
 }
 
 impl KeyDate {
     /// Whether the date has passed, which switches the flag to its past-tense label ("Expired …").
-    pub fn is_past(&self, today: NaiveDate) -> bool {
+    pub fn is_past(&self, today: Date) -> bool {
         self.date < today
     }
 }
@@ -110,11 +110,11 @@ pub enum KeyDateBand {
     Stale,
 }
 
-pub fn band(key_date: &KeyDate, today: NaiveDate) -> KeyDateBand {
-    let window = Duration::days(KEY_DATE_ATTENTION_DAYS);
-    if key_date.date > today + window {
+pub fn band(key_date: &KeyDate, today: Date) -> KeyDateBand {
+    let window = KEY_DATE_ATTENTION_DAYS as i32;
+    if key_date.date > today.add_days(window) {
         KeyDateBand::Upcoming
-    } else if key_date.date < today - window {
+    } else if key_date.date < today.add_days(-window) {
         KeyDateBand::Stale
     } else {
         KeyDateBand::NeedReview
@@ -156,7 +156,7 @@ pub enum Source {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExtractedFacts {
     pub merchant: Option<String>,
-    pub date: Option<NaiveDate>,
+    pub date: Option<Date>,
     /// The magnitude read from the file; its sign is ignored when compared.
     pub total: Option<Money>,
     pub doc_type: Option<DocumentType>,
@@ -167,7 +167,7 @@ pub struct ExtractedFacts {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Intake {
     pub source: Source,
-    pub received_at: NaiveDate,
+    pub received_at: Date,
     pub facts: ExtractedFacts,
 }
 
@@ -190,7 +190,7 @@ pub struct Document {
     pub title: String,
     pub doc_type: DocumentType,
     /// The document date. An Unfiled Document carries its received date until filed.
-    pub date: NaiveDate,
+    pub date: Date,
     pub key_date: Option<KeyDate>,
     pub links: Vec<DocumentLink>,
     /// The seeded stand-in for text read out of the file, which Search also matches.
@@ -204,7 +204,7 @@ impl Document {
     /// The calendar year its Financial Year starts in, derived from the document date on a
     /// Ledger whose Financial Year starts in `start`.
     pub fn financial_year(&self, start: FinancialYearStart) -> i32 {
-        start.year_of(self.date)
+        start.year_of(self.date.into())
     }
 
     pub fn is_filed(&self) -> bool {
@@ -242,12 +242,12 @@ impl Document {
         })
     }
 
-    pub fn band(&self, types: &[DocumentTypeRow], today: NaiveDate) -> Option<KeyDateBand> {
+    pub fn band(&self, types: &[DocumentTypeRow], today: Date) -> Option<KeyDateBand> {
         self.effective_key_date(types)
             .map(|key_date| band(&key_date, today))
     }
 
-    pub fn needs_review(&self, types: &[DocumentTypeRow], today: NaiveDate) -> bool {
+    pub fn needs_review(&self, types: &[DocumentTypeRow], today: Date) -> bool {
         self.is_filed() && self.band(types, today) == Some(KeyDateBand::NeedReview)
     }
 

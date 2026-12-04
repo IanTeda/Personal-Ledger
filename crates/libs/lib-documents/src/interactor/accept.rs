@@ -59,7 +59,7 @@ mod tests {
         let filed = ports.document(COLES_RECEIPT);
         assert_eq!(filed.filing, Filing::Filed);
         assert_eq!(filed.doc_type, RECEIPTS);
-        assert_eq!(filed.date, today() - chrono::Duration::days(1));
+        assert_eq!(filed.date, today().add_days(-1));
         assert_eq!(filed.links, [DocumentLink::Transaction(COLES_SHOP)]);
         assert_eq!(entry.added_links, filed.links);
         assert_eq!(entry.previous_type, OTHER);

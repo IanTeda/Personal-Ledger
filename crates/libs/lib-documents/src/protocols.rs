@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{
     AccountId, BillPlanId, DocumentId, DocumentTypeId, FinancialYearStart, ItemId, Money, PayeeId,
     TransactionId,
@@ -183,7 +183,7 @@ pub fn move_type_to(types: &mut Vec<DocumentTypeRow>, id: DocumentTypeId, to: us
 #[derive(Debug, Clone, PartialEq)]
 pub struct DocumentTransaction {
     pub id: TransactionId,
-    pub date: NaiveDate,
+    pub date: Date,
     /// The Transaction's whole total, in the Ledger's sign: expenses are negative.
     pub amount: Money,
     /// The Account the Transaction is posted against.

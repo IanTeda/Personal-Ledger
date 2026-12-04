@@ -142,12 +142,14 @@ pub fn candidates(
 
     let mut found: Vec<Candidate> = transactions
         .iter()
-        .filter(|transaction| (transaction.date - anchor).num_days().abs() <= CANDIDATE_WINDOW_DAYS)
+        .filter(|transaction| {
+            i64::from(anchor.days_until(transaction.date).abs()) <= CANDIDATE_WINDOW_DAYS
+        })
         .filter_map(|transaction| {
             let signals = Signals {
                 amount: transaction.amount.0.abs() == magnitude,
                 date: facts.date.is_some_and(|date| {
-                    (transaction.date - date).num_days().abs() <= DATE_SIGNAL_DAYS
+                    i64::from(date.days_until(transaction.date).abs()) <= DATE_SIGNAL_DAYS
                 }),
                 payee: payee_id.is_some_and(|id| transaction.names_payee(id)),
             };
@@ -155,7 +157,7 @@ pub fn candidates(
             (signals.amount || signals.payee).then(|| Candidate {
                 transaction_id: transaction.id,
                 signals,
-                gap_days: (transaction.date - anchor).num_days().abs(),
+                gap_days: i64::from(anchor.days_until(transaction.date).abs()),
                 already_linked: documents.iter().any(|other| {
                     other.id != document.id
                         && other

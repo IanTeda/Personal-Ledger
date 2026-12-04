@@ -2,7 +2,7 @@
 
 use std::convert::Infallible;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 
 use super::support::write_documents;
 use crate::protocols::{DocumentFiles, DocumentRepository};
@@ -13,7 +13,7 @@ use crate::{ImportOutcome, Source, import_batch, import_lines};
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportDocuments {
     pub typed: Vec<String>,
-    pub today: NaiveDate,
+    pub today: Date,
     pub source: Source,
 }
 

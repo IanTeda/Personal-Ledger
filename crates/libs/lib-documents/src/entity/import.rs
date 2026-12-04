@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{Duration, NaiveDate};
+use lib_core::Date;
 use lib_core::{DocumentId, FinancialYearStart};
 
 use super::document::{
@@ -81,7 +81,7 @@ pub struct NewDocument {
     pub bytes: u64,
     pub title: String,
     pub doc_type: DocumentType,
-    pub date: NaiveDate,
+    pub date: Date,
     pub key_date: Option<KeyDate>,
 }
 
@@ -125,19 +125,19 @@ fn type_named(types: &[DocumentTypeRow], name: &str) -> Option<DocumentType> {
 pub fn catalogue_facts(
     types: &[DocumentTypeRow],
     path: &Path,
-    today: NaiveDate,
+    today: Date,
 ) -> Option<ExtractedFacts> {
     let name = path.file_name()?.to_string_lossy().to_lowercase();
     match name.as_str() {
         "coles-receipt.jpg" => Some(ExtractedFacts {
             merchant: Some("Coles".to_string()),
-            date: Some(today - Duration::days(2)),
+            date: Some(today.add_days(-2)),
             total: Some(cents_money(8_635)),
             doc_type: type_named(types, "Receipts"),
         }),
         "origin-energy-bill.pdf" => Some(ExtractedFacts {
             merchant: Some("Origin Energy".to_string()),
-            date: Some(today - Duration::days(6)),
+            date: Some(today.add_days(-6)),
             total: Some(cents_money(24_110)),
             doc_type: type_named(types, "Bills"),
         }),
@@ -153,7 +153,7 @@ pub fn import_path(
     documents: &mut Vec<Document>,
     path: PathBuf,
     bytes: u64,
-    today: NaiveDate,
+    today: Date,
     source: Source,
 ) -> Result<DocumentId> {
     let kind = FileKind::from_path(&path).ok_or(Error::UnsupportedFile)?;
@@ -232,7 +232,7 @@ pub fn import_batch(
     types: &[DocumentTypeRow],
     documents: &mut Vec<Document>,
     lines: &[ImportLine],
-    today: NaiveDate,
+    today: Date,
     source: Source,
 ) -> Vec<ImportOutcome> {
     lines
@@ -298,7 +298,7 @@ pub fn edit_metadata(
     id: DocumentId,
     title: &str,
     doc_type: DocumentType,
-    date: NaiveDate,
+    date: Date,
     key_date: Option<KeyDate>,
 ) -> Result<()> {
     let title = title.trim();
@@ -315,11 +315,7 @@ pub fn edit_metadata(
 
 /// The Financial Year scope's pre-fill for a new Document: today when it falls inside the Year,
 /// otherwise the Year's last day.
-pub fn date_for_scope(
-    scope: LibraryScope,
-    today: NaiveDate,
-    fy_start: FinancialYearStart,
-) -> NaiveDate {
+pub fn date_for_scope(scope: LibraryScope, today: Date, fy_start: FinancialYearStart) -> Date {
     let LibraryScope::Year(facet) = scope else {
         return today;
     };
@@ -328,7 +324,7 @@ pub fn date_for_scope(
         YearFacet::Before(start) => start - 1,
     };
     match facet {
-        YearFacet::Year(_) if fy_start.year_of(today) == start => today,
-        _ => fy_start.bounds(start).1,
+        YearFacet::Year(_) if fy_start.year_of(today.into()) == start => today,
+        _ => fy_start.bounds(start).1.into(),
     }
 }

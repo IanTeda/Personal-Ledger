@@ -4,7 +4,7 @@ use lib_core::PayeeRef;
 use std::path::PathBuf;
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{AccountId, DocumentId, DocumentTypeId, Money, PayeeId, TransactionId};
 
 use crate::fake::InMemoryDocuments;
@@ -101,8 +101,8 @@ impl Recording {
     }
 }
 
-pub(super) fn today() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 10, 2).expect("a real date")
+pub(super) fn today() -> Date {
+    Date::ymd(2026, 10, 2)
 }
 
 pub(super) fn money(cents: i64) -> Money {
@@ -123,7 +123,7 @@ pub(super) fn document(
         bytes: 1_024,
         title: path.to_string(),
         doc_type,
-        date: today() - chrono::Duration::days(30),
+        date: today().add_days(-30),
         key_date: None,
         links: Vec::new(),
         extracted_text: None,
@@ -146,7 +146,7 @@ pub(super) fn receipt(
             received_at: today(),
             facts: ExtractedFacts {
                 merchant: merchant.map(str::to_string),
-                date: Some(today() - chrono::Duration::days(days_ago)),
+                date: Some(today().add_days(-((days_ago) as i32))),
                 total: Some(money(cents)),
                 doc_type: Some(RECEIPTS),
             },
@@ -186,7 +186,7 @@ pub(super) fn shop(
 ) -> DocumentTransaction {
     DocumentTransaction {
         id,
-        date: today() - chrono::Duration::days(days_ago),
+        date: today().add_days(-((days_ago) as i32)),
         amount: money(-cents),
         account_id: AccountId::seed(1),
         payee_ids: vec![Some(PayeeId::seed(payee))],

@@ -7,8 +7,7 @@
 use std::path::PathBuf;
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
-use lib_core::{DocumentId, FinancialYearStart, Money, TransactionId};
+use lib_core::{Date, DocumentId, FinancialYearStart, Money, TransactionId};
 
 /// The Sample Ledger's Financial year start.
 const JULY: FinancialYearStart = FinancialYearStart::JULY;
@@ -40,11 +39,11 @@ fn types() -> Vec<DocumentTypeRow> {
     types::default_types()
 }
 
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+fn date(y: i32, m: u32, d: u32) -> Date {
+    Date::ymd(y, m as u8, d as u8)
 }
 
-fn today() -> NaiveDate {
+fn today() -> Date {
     date(2026, 10, 2)
 }
 
@@ -60,7 +59,9 @@ fn world() -> World {
     world_on(today())
 }
 
-fn world_on(today: NaiveDate) -> World {
+fn world_on(today: Date) -> World {
+    // The seed's constructors are not on the date seam yet (#1669): convert at this edge.
+    let today = chrono::NaiveDate::from(today);
     let institutions = sample_institutions();
     World {
         records: sample_link_records(today, &institutions),
