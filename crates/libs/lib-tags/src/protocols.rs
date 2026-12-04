@@ -14,8 +14,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use chrono::NaiveDate;
-use lib_core::{TagId, Total};
+use lib_core::{Date, TagId, Total};
 use lib_toast::Notify;
 
 use crate::Tag;
@@ -42,7 +41,7 @@ pub struct TagUse {
     /// they don't, [`Total::Empty`] for an unused Tag.
     pub total: Total,
     /// The newest carrying Transaction's date, future-dated ones included.
-    pub last_used: Option<NaiveDate>,
+    pub last_used: Option<Date>,
 }
 
 impl Default for TagUse {

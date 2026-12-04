@@ -1928,7 +1928,7 @@ impl TagUsage for StoredTagReads {
             .collect();
 
         let mut transactions: std::collections::HashSet<TransactionId> = Default::default();
-        let mut last_used: Option<NaiveDate> = None;
+        let mut last_used: Option<lib_core::Date> = None;
         let mut unit: Option<(UnitId, String)> = None;
         let mut mixed = false;
         let mut sum = bigdecimal::BigDecimal::new(0.into(), 2);
@@ -1940,7 +1940,8 @@ impl TagUsage for StoredTagReads {
                 continue;
             };
             transactions.insert(split.transaction);
-            last_used = last_used.max(Some(split.date));
+            // Transactions are not on the date seam yet (#1669): the Tags edge converts.
+            last_used = last_used.max(Some(split.date.into()));
             match &unit {
                 None => unit = Some((unit_id, code)),
                 Some((seen, _)) if *seen != unit_id => mixed = true,

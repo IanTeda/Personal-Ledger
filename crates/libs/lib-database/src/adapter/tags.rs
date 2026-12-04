@@ -215,11 +215,11 @@ mod tests {
     use std::rc::Rc;
     use std::sync::mpsc;
 
-    use chrono::NaiveDate;
-
     use bigdecimal::BigDecimal;
     use lib_accounts::sample_accounts;
-    use lib_core::{AccountId, CategoryId, Money, Total, TransactionId, TransactionStatus, UnitId};
+    use lib_core::{
+        AccountId, CategoryId, Date, Money, Total, TransactionId, TransactionStatus, UnitId,
+    };
     use lib_tags::contract::{self, PortsFactory, StoredPorts};
     use lib_tags::sample_tags;
     use lib_tags::{TagUsage, TagUse};
@@ -326,8 +326,8 @@ mod tests {
         ));
     }
 
-    fn day() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    fn day() -> Date {
+        Date::ymd(2026, 9, 19)
     }
 
     /// An Account in the sample holding `unit`.
@@ -343,13 +343,14 @@ mod tests {
     /// `tags`.
     fn transaction_carrying(
         account_id: AccountId,
-        date: NaiveDate,
+        date: Date,
         amounts: &[&str],
         tags: &[TagId],
     ) -> Transaction {
         Transaction {
             id: TransactionId::new(),
-            date,
+            // Transactions are not on the date seam yet (#1669).
+            date: date.into(),
             account_id,
             status: TransactionStatus::Open,
             is_flagged: false,
@@ -411,7 +412,8 @@ mod tests {
                     let date = if n + 1 == uses.transactions {
                         last_used
                     } else {
-                        last_used - chrono::Days::new(1 + n as u64)
+                        last_used
+                            .add_days(-(1 + i32::try_from(n).expect("a handful of Transactions")))
                     };
                     transaction_carrying(accounts[n % accounts.len()], date, &amounts, &[id])
                 })

@@ -6,8 +6,7 @@
 //! the Tags Interactors, as a Client does, reloads as a restart would, and expects the same rows
 //! back, in the same order. Remove and merge are `lib-tag-removal`'s writes, not Tags Interactors.
 
-use chrono::NaiveDate;
-use lib_core::{HexColor, Money, TagId, Total};
+use lib_core::{Date, HexColor, Money, TagId, Total};
 
 use crate::fake::InMemoryPorts;
 use crate::interactor::{AddTag, DeactivateTag, EditTag, ReactivateTag};
@@ -293,12 +292,12 @@ pub fn usage_answers_the_figures_for_a_tag<F: PortsFactory>(factory: &mut F) {
             unit: "AUD".into(),
             amount: "-17.50".parse::<Money>().expect("a decimal"),
         },
-        last_used: NaiveDate::from_ymd_opt(2026, 9, 1),
+        last_used: Some(Date::ymd(2026, 9, 1)),
     };
     let mixed = TagUse {
         transactions: 2,
         total: Total::Mixed,
-        last_used: NaiveDate::from_ymd_opt(2026, 8, 20),
+        last_used: Some(Date::ymd(2026, 8, 20)),
     };
 
     factory.carry_tag(&mut ports, shared, used.clone());

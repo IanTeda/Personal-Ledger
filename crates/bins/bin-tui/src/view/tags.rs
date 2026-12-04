@@ -40,9 +40,8 @@
 //! just sets `pending_delete = true` — the exact same state bare `d` arms, still gated behind
 //! `y` on this view before anything is actually deleted.
 
-use chrono::NaiveDate;
 use crossterm::event::{KeyCode, KeyEvent};
-use lib_core::RowID;
+use lib_core::{Date, RowID};
 use lib_shell::WindowSize;
 use lib_toast::ToastKind;
 use ratatui::{
@@ -794,8 +793,9 @@ fn summary_field_line<'a>(label: &'a str, value: &'a str, c: &Colours) -> Paragr
     ]))
 }
 
-fn format_date_full_year(date: NaiveDate) -> String {
-    crate::format::date(date)
+// `crate::format` is shared with the Views not yet on the date seam (#1669): convert at its door.
+fn format_date_full_year(date: Date) -> String {
+    crate::format::date(date.into())
 }
 
 /// A section heading row shared by every right-pane widget: the label flush left (dim), a
@@ -817,27 +817,24 @@ fn render_section_heading(frame: &mut Frame<'_>, area: Rect, label: &str, tag: &
     );
 }
 
-fn format_date(date: NaiveDate) -> String {
-    crate::format::day_month(date)
+fn format_date(date: Date) -> String {
+    crate::format::day_month(date.into())
 }
 
 /// "Tagged spend"'s fixed end-of-window month — `crate::tag::FIXTURE_NOW`'s own month, mirroring
 /// `view::accounts::chart_end_month`'s convention.
-fn spend_chart_end_month() -> NaiveDate {
-    crate::fixture::month_start(crate::tag::FIXTURE_NOW, 0)
+fn spend_chart_end_month() -> Date {
+    crate::tag::FIXTURE_NOW.first_of_month()
 }
 
 /// The chart's x-axis month for `index` (`0` oldest, `SPEND_MONTHS - 1` newest) — mirrors
 /// `view::accounts::chart_month`.
-fn spend_chart_month(index: usize) -> NaiveDate {
-    crate::fixture::month_start(
-        spend_chart_end_month(),
-        index as i32 + 1 - SPEND_MONTHS as i32,
-    )
+fn spend_chart_month(index: usize) -> Date {
+    spend_chart_end_month().add_months(index as i32 + 1 - SPEND_MONTHS as i32)
 }
 
-fn format_month(date: NaiveDate) -> String {
-    crate::format::month_year(date)
+fn format_month(date: Date) -> String {
+    crate::format::month_year(date.into())
 }
 
 fn tagged_spend_window_tag() -> String {

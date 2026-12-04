@@ -34,8 +34,7 @@ mod fixture;
 
 pub use fixture::{FIXTURE_NOW, TagFixture};
 
-use chrono::NaiveDate;
-use lib_core::{HexColor, Money, RowID};
+use lib_core::{Date, HexColor, Money, RowID};
 
 use crate::Result;
 
@@ -49,8 +48,8 @@ pub struct Tag {
     /// Tag's default) draws no swatch.
     pub color: Option<HexColor>,
     pub is_active: bool,
-    pub created_on: NaiveDate,
-    pub updated_on: NaiveDate,
+    pub created_on: Date,
+    pub updated_on: Date,
     /// How many Transactions this Tag is attached to — fixture-simulated, see this module's
     /// own doc. Shown in the summary box and in the delete confirm line ("N transactions will
     /// lose this tag"); never gates deletion, per the map's own "delete is never refused"
@@ -69,7 +68,7 @@ pub struct Tag {
 /// own "generate, don't store" precedent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TagTransaction {
-    pub date: NaiveDate,
+    pub date: Date,
     pub payee: &'static str,
     /// A real leaf category path, copied as plain display text — see this module's own doc.
     pub category_path: String,
@@ -131,5 +130,5 @@ pub trait TagStore {
     /// Oldest month first, for "Tagged spend"'s sparkline. Every entry is `0` for a Tag with no
     /// transactions in that month (or none at all), rather than a gap — the flat run before a
     /// Tag's first use is the point, per the design doc this widget is drawn from.
-    fn monthly_spend(&self, id: RowID, months: usize, as_of: NaiveDate) -> Vec<Money>;
+    fn monthly_spend(&self, id: RowID, months: usize, as_of: Date) -> Vec<Money>;
 }
