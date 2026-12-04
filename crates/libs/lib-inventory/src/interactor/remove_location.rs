@@ -38,7 +38,7 @@ mod tests {
     use crate::fake::InMemoryInventory;
 
     fn sample() -> InMemoryInventory {
-        InMemoryInventory::sample(chrono::NaiveDate::from_ymd_opt(2026, 10, 15).expect("a date"))
+        InMemoryInventory::sample(lib_core::Date::ymd(2026, 10, 15))
     }
 
     #[test]

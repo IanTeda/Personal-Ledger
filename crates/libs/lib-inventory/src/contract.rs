@@ -7,7 +7,7 @@
 //! the Inventory Interactors, as a Client does, reloads as a restart would, and expects the same
 //! rows back, in the same order.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{ItemId, Money, UnitId};
 
 use crate::fake::InMemoryInventory;
@@ -96,8 +96,8 @@ impl PortsFactory for InMemoryFactory {
     }
 }
 
-fn today() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 10, 2).expect("a real date")
+fn today() -> Date {
+    Date::ymd(2026, 10, 2)
 }
 
 fn sample() -> Inventory {

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT\n               id                AS \"id!: LocationId\",\n               name,\n               address,\n               unit_id           AS \"unit_id!: UnitId\",\n               cover_insurer,\n               cover_policy_no,\n               cover_renews_on   AS \"cover_renews_on?: NaiveDate\",\n               cover_sum_insured AS \"cover_sum_insured?: Money\",\n               cover_item_limit  AS \"cover_item_limit?: Money\"\n           FROM locations\n           ORDER BY rowid",
+  "query": "SELECT\n               id                AS \"id!: LocationId\",\n               name,\n               address,\n               unit_id           AS \"unit_id!: UnitId\",\n               cover_insurer,\n               cover_policy_no,\n               cover_renews_on   AS \"cover_renews_on?: lib_core::Date\",\n               cover_sum_insured AS \"cover_sum_insured?: Money\",\n               cover_item_limit  AS \"cover_item_limit?: Money\"\n           FROM locations\n           ORDER BY rowid",
   "describe": {
     "columns": [
       {
@@ -34,7 +34,7 @@
         "type_info": "Text"
       },
       {
-        "name": "cover_renews_on?: NaiveDate",
+        "name": "cover_renews_on?: lib_core::Date",
         "ordinal": 6,
         "type_info": "Text"
       },
@@ -64,5 +64,5 @@
       true
     ]
   },
-  "hash": "0e3db0102087c7f1baa30304ca17667da2c6bd36751dd6fe62d4c49fb5b92597"
+  "hash": "c7a7a197ce2599231d05c9700e3fb33fecd2289e898d561c154c6ff58a2fe26c"
 }

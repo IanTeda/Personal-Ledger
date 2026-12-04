@@ -3,7 +3,7 @@
 //! Unit, at two decimal places like the Transaction samples.
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{AreaId, ItemId, LocationId, Money, UnitId};
 
 use crate::{Error, Result};
@@ -14,7 +14,7 @@ pub struct Cover {
     pub insurer: String,
     pub policy_no: Option<String>,
     /// Display only: a past date changes nothing.
-    pub renews_on: Option<NaiveDate>,
+    pub renews_on: Option<Date>,
     pub sum_insured: Money,
     pub item_limit: Option<Money>,
 }
@@ -158,7 +158,7 @@ pub enum CoverError {
 pub struct CoverDraft {
     pub insurer: String,
     pub policy_no: String,
-    pub renews_on: Option<NaiveDate>,
+    pub renews_on: Option<Date>,
     pub sum_insured: Option<Money>,
     pub item_limit: Option<Money>,
 }
@@ -717,10 +717,10 @@ fn seed_location(
 /// The three sample Locations (`16q`'s 12 Elm St contents, Storage unit and Hilux) with their 14
 /// Areas and 241 Items. 12 Elm St holds 214 Items worth 163,480; the Storage unit 18, worth 6,200,
 /// under its own copy of the NRMA policy number; the Hilux, a vehicle with no cover, 9 worth 6,850.
-pub fn sample_inventory(today: NaiveDate) -> Inventory {
+pub fn sample_inventory(today: Date) -> Inventory {
     let mut inventory = Inventory::default();
     let mut next_filler_id = FILLER_ID_START;
-    let renews = today + chrono::Duration::days(45);
+    let renews = today.add_days(45);
     seed_location(
         &mut inventory,
         &mut next_filler_id,
@@ -764,8 +764,8 @@ pub fn sample_inventory(today: NaiveDate) -> Inventory {
 mod tests {
     use super::*;
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 10, 2).unwrap()
+    fn today() -> Date {
+        Date::ymd(2026, 10, 2)
     }
 
     fn seed() -> Inventory {

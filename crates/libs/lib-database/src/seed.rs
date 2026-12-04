@@ -325,7 +325,7 @@ pub fn sample_tags() -> Vec<lib_tags::Tag> {
 /// Documents link.
 pub fn sample_inventory(today: NaiveDate) -> lib_inventory::Inventory {
     let lib_inventory::fake::InMemoryInventory { locations, items } =
-        lib_inventory::fake::InMemoryInventory::sample(today);
+        lib_inventory::fake::InMemoryInventory::sample(today.into());
     lib_inventory::Inventory { locations, items }
 }
 
@@ -803,7 +803,7 @@ mod tests {
         let today = now.with_timezone(&Local).date_naive();
         assert_eq!(
             stored.inventory().inventory(),
-            lib_inventory::sample_inventory(today)
+            lib_inventory::sample_inventory(today.into())
         );
     }
 

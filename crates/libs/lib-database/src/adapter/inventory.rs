@@ -12,7 +12,6 @@
 //! Areas: the keys refuse any other order. Each names the Documents as a cascade, so the Client
 //! reloads them after the commit (#964).
 
-use chrono::NaiveDate;
 use lib_core::{AreaId, ItemId, LocationId, Money, UnitId};
 use lib_inventory::{Area, Cover, Inventory, InventoryRepository, Item, Location};
 use sqlx::SqliteConnection;
@@ -300,7 +299,7 @@ async fn read(conn: &mut SqliteConnection) -> Result<Inventory> {
                unit_id           AS "unit_id!: UnitId",
                cover_insurer,
                cover_policy_no,
-               cover_renews_on   AS "cover_renews_on?: NaiveDate",
+               cover_renews_on   AS "cover_renews_on?: lib_core::Date",
                cover_sum_insured AS "cover_sum_insured?: Money",
                cover_item_limit  AS "cover_item_limit?: Money"
            FROM locations
@@ -571,7 +570,7 @@ mod tests {
             use std::rc::Rc;
 
             let template =
-                crate::seed::sample_documents(today(), &crate::seed::sample_institutions())
+                crate::seed::sample_documents(today().into(), &crate::seed::sample_institutions())
                     .into_iter()
                     .next()
                     .expect("the sample has a Document");
@@ -662,8 +661,8 @@ mod tests {
         );
     }
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 10, 2).expect("a real date")
+    fn today() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 10, 2)
     }
 
     #[sqlx::test(migrations = "migrations/client")]

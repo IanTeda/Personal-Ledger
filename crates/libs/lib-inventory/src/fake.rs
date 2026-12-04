@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{ItemId, LocationId, UnitId, UnitRef};
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogRouter;
@@ -25,7 +25,7 @@ pub struct InMemoryInventory {
 impl InMemoryInventory {
     /// The sample seed: the Sample Ledger's Inventory as of `today` (see [`sample_inventory`]). Ids
     /// match `lib-database`'s joined Sample Ledger, so its Document Links still resolve their Items.
-    pub fn sample(today: NaiveDate) -> Self {
+    pub fn sample(today: Date) -> Self {
         let Inventory { locations, items } = sample_inventory(today);
         Self { locations, items }
     }
@@ -169,8 +169,8 @@ impl Notify for RecordingRouter {
 mod tests {
     use super::*;
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 10, 2).expect("a real date")
+    fn today() -> Date {
+        Date::ymd(2026, 10, 2)
     }
 
     #[test]

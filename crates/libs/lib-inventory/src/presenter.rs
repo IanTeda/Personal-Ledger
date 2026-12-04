@@ -105,10 +105,7 @@ pub(crate) mod test_support {
     /// The sample seed, shared, with the handle the test reads it back through.
     pub fn sample() -> (Rc<RefCell<InMemoryInventory>>, SharedInventory) {
         locale();
-        InMemoryInventory::sample(
-            chrono::NaiveDate::from_ymd_opt(2026, 10, 2).expect("a real date"),
-        )
-        .shared()
+        InMemoryInventory::sample(lib_core::Date::ymd(2026, 10, 2)).shared()
     }
 
     /// The Dialog keys a Dialog's legend reads, bound as `lib-shell`'s defaults bind them.

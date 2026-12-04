@@ -3831,7 +3831,7 @@ mod shell_reads_tests {
             },
             institutions: Rc::new(RefCell::new(InMemoryInstitutions::sample())),
             tags: Rc::new(RefCell::new(lib_tags::fake::InMemoryPorts::sample())),
-            inventory: Rc::new(RefCell::new(InMemoryInventory::sample(today()))),
+            inventory: Rc::new(RefCell::new(InMemoryInventory::sample(today().into()))),
         }
     }
 

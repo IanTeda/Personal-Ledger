@@ -5062,7 +5062,6 @@ name = "lib_inventory"
 version = "0.1.0"
 dependencies = [
  "bigdecimal",
- "chrono",
  "lib_core",
  "lib_list_cursor",
  "lib_locale",

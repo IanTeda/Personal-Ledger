@@ -35,7 +35,7 @@ mod tests {
     use crate::{CoverDraft, CoverError};
 
     fn sample() -> InMemoryInventory {
-        InMemoryInventory::sample(chrono::NaiveDate::from_ymd_opt(2026, 10, 2).expect("a date"))
+        InMemoryInventory::sample(lib_core::Date::ymd(2026, 10, 2))
     }
 
     #[test]
