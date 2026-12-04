@@ -122,7 +122,7 @@ impl FactsFormPresenter {
             date: TextField::single_line(
                 facts
                     .date
-                    .map(|date| format_date_input(date, ports.date_style))
+                    .map(|date| format_date_input(date.into(), ports.date_style))
                     .unwrap_or_default(),
             ),
             total: TextField::single_line(
@@ -195,12 +195,17 @@ impl FactsFormPresenter {
     }
 
     fn parse_date(&self) -> Result<Option<NaiveDate>, DateInputError> {
-        parse_optional_date(self.date.text(), self.ports.today, self.ports.date_style)
+        parse_optional_date(
+            self.date.text(),
+            self.ports.today.into(),
+            self.ports.date_style,
+        )
+        .map(|day| day.map(NaiveDate::from))
     }
 
     /// The Message for a date that doesn't parse.
     fn date_message(&self, error: &DateInputError) -> String {
-        optional_date_message(error, self.ports.today, self.ports.date_style)
+        optional_date_message(error, self.ports.today.into(), self.ports.date_style)
     }
 
     fn total_unreadable(&self) -> bool {

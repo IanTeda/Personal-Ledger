@@ -155,10 +155,14 @@ fn a_unit_with_no_prices_shows_the_empty_state_and_p_sets_one(app: &mut TestAppC
 /// wait behind.
 #[expect(clippy::expect_used, reason = "the price is a literal decimal")]
 fn btc_priced_now(fakes: &mut lib_database::FakeStores) {
-    let opened = lib_core::Clock::fixed(common::today()).now();
+    let opened = lib_core::Clock::fixed(common::today().into()).now();
     for unit in &mut fakes.units.units.units {
         if unit.id == lib_core::UnitId::SEED_BTC {
-            unit.record_price("1".parse().expect("a decimal"), common::today(), opened);
+            unit.record_price(
+                "1".parse().expect("a decimal"),
+                common::today(),
+                opened.into(),
+            );
         }
     }
 }

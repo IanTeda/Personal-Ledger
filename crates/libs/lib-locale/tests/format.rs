@@ -10,8 +10,7 @@
 use std::str::FromStr;
 
 use bigdecimal::BigDecimal;
-use chrono::{NaiveDate, NaiveTime};
-use lib_core::{DateStyle, Money, UnitKind};
+use lib_core::{Date, DateStyle, Money, TimeOfDay, UnitKind};
 use lib_locale::format::{
     Amount, AmountStyle, Unit, format_amount, format_count, format_date, format_money,
     format_month, format_month_day, format_month_name, format_number, format_time,
@@ -23,8 +22,8 @@ fn money(text: &str) -> Money {
     Money::from_str(text).expect("test amount parses")
 }
 
-fn date(year: i32, month: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(year, month, day).expect("test date is valid")
+fn date(year: i32, month: u8, day: u8) -> Date {
+    Date::ymd(year, month, day)
 }
 
 fn fiat(amount: &str, code: &str, decimal_places: u32, locale: Locale) -> String {
@@ -339,7 +338,7 @@ fn a_month_and_day_follow_the_locale_order() {
 
 #[test]
 fn a_time_shows_seconds_in_the_locale_clock() {
-    let time = NaiveTime::from_hms_opt(15, 4, 5).expect("test time is valid");
+    let time = TimeOfDay::hms(15, 4, 5);
     with_locale(Locale::EnAu, || {
         assert_eq!(format_time(time), "3:04:05\u{202f}pm")
     });
@@ -351,7 +350,7 @@ fn a_time_shows_seconds_in_the_locale_clock() {
 
 #[test]
 fn a_time_in_minutes_drops_the_seconds_in_the_locale_clock() {
-    let time = NaiveTime::from_hms_opt(15, 4, 5).expect("test time is valid");
+    let time = TimeOfDay::hms(15, 4, 5);
     with_locale(Locale::EnAu, || {
         assert_eq!(format_time_minutes(time), "3:04\u{202f}pm")
     });

@@ -109,7 +109,7 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
             let moved = change(unit, price);
             HistoryRow {
                 week: price.week,
-                label: format_date(price.week, None),
+                label: format_date(price.week.into(), None),
                 open: optional(price.open.as_ref()),
                 high: optional(price.high.as_ref()),
                 low: optional(price.low.as_ref()),

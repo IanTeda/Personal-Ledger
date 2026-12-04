@@ -785,7 +785,7 @@ mod committed_tests {
             let tags = shared.stores.tags.borrow().tags().tags();
             let (ledger, _) = crate::LedgerPorts::over(
                 shared,
-                lib_core::Clock::fixed(today()),
+                lib_core::Clock::fixed(today().into()),
                 crate::ports::test_support::secret(),
             );
             let ports = ledger.tag_removal();

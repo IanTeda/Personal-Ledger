@@ -155,7 +155,7 @@ impl LimitFormPresenter {
         keys: DialogKeys,
     ) -> Option<Self> {
         let found = Self::editable(ports, budget)?;
-        let current = Period::of(clock.today());
+        let current = Period::of(clock.today().into());
         let mut form = Self::open(ports, clock, &found, keys);
         if applied(found.chain(category), current).is_some() {
             let is_leaf = ports
@@ -216,7 +216,7 @@ impl LimitFormPresenter {
 
     /// The picker's defaults: the current month, Onward and no Rollover.
     fn open(ports: &SharedPorts, clock: Clock, budget: &Budget, keys: DialogKeys) -> Self {
-        let current = Period::of(clock.today());
+        let current = Period::of(clock.today().into());
         let unbudgeted = unbudgeted_leaves(budget, ports.borrow().reads(), current);
         let categories: Vec<(CategoryId, String)> = ports
             .borrow()
@@ -313,7 +313,7 @@ impl LimitFormPresenter {
         self.starting
             .chosen()
             .copied()
-            .unwrap_or_else(|| Period::of(self.clock.today()))
+            .unwrap_or_else(|| Period::of(self.clock.today().into()))
     }
 
     /// The select `field` is, `None` for the amount.
@@ -432,7 +432,7 @@ impl LimitFormPresenter {
                 span: self.span,
                 amount: draft.amount.clone(),
                 rollover: Some(self.rollover),
-                today,
+                today: today.into(),
             }
             .run(ports.reads, ports.budgets)
         };
@@ -469,7 +469,7 @@ impl LimitFormPresenter {
         let reads = ports.reads();
         let categories: &dyn BudgetCategories = reads;
         let budget = ports.budgets().budget(self.budget)?;
-        let current = Period::of(self.clock.today());
+        let current = Period::of(self.clock.today().into());
         let amount_in = |budget: &Budget, month| {
             applied(budget.chain(draft.category), month).map(|found| found.amount)
         };
@@ -483,7 +483,7 @@ impl LimitFormPresenter {
                 self.span,
                 draft.amount.clone(),
                 Some(self.rollover),
-                self.clock.today(),
+                self.clock.today().into(),
             )
             .ok()?;
         let month = period_label(draft.month);
@@ -725,7 +725,7 @@ mod tests {
             Self {
                 presenter: LimitFormPresenter::edit(
                     &shared,
-                    Clock::fixed(today()),
+                    Clock::fixed(today().into()),
                     PERSONAL_SPENDING_ID,
                     GROCERIES,
                     current(),
@@ -754,7 +754,7 @@ mod tests {
             Self {
                 presenter: LimitFormPresenter::picker(
                     &shared,
-                    Clock::fixed(today()),
+                    Clock::fixed(today().into()),
                     PERSONAL_SPENDING_ID,
                     DialogKeys::default(),
                 )
@@ -1009,7 +1009,7 @@ mod tests {
         let open = |category| {
             LimitFormPresenter::edit(
                 &shared,
-                Clock::fixed(today()),
+                Clock::fixed(today().into()),
                 PERSONAL_SPENDING_ID,
                 category,
                 current(),
@@ -1031,7 +1031,7 @@ mod tests {
         assert!(
             LimitFormPresenter::picker(
                 &shared,
-                Clock::fixed(today()),
+                Clock::fixed(today().into()),
                 PERSONAL_SPENDING_ID,
                 DialogKeys::default()
             )

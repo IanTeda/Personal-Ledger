@@ -139,7 +139,7 @@ impl BillsPagePresenter {
             planner_keys,
             keymap,
             tab: BillsTab::default(),
-            generated: Period::of(today),
+            generated: Period::of(today.into()),
             date_style: None,
             glyphs: StatusGlyphs::default(),
         }
@@ -178,11 +178,14 @@ impl BillsPagePresenter {
     /// Generates the Schedule for a month the Client has crossed into since it last did.
     fn catch_up(&mut self) {
         let today = self.clock.today();
-        if Period::of(today) == self.generated {
+        if Period::of(today.into()) == self.generated {
             return;
         }
-        PopulateSchedule { today }.run(self.ports.borrow_mut().split_mut().bills);
-        self.generated = Period::of(today);
+        PopulateSchedule {
+            today: today.into(),
+        }
+        .run(self.ports.borrow_mut().split_mut().bills);
+        self.generated = Period::of(today.into());
     }
 
     /// Switches the tab, dropping the selection and any filter focus. A new tab starts at the top;
@@ -373,9 +376,8 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use chrono::NaiveDate;
-    use lib_core::TransactionId;
     use lib_core::configuration::KeyBindingConfig;
+    use lib_core::{TimeOfDay, Timestamp, TransactionId};
     use lib_viper::select::SelectEvent;
 
     use super::*;
@@ -386,7 +388,7 @@ mod tests {
 
     struct Page {
         ports: Rc<RefCell<InMemoryPorts>>,
-        day: Rc<std::cell::Cell<NaiveDate>>,
+        day: Rc<std::cell::Cell<lib_core::Date>>,
         presenter: BillsPagePresenter,
         router: RecordingRouter,
     }
@@ -476,7 +478,7 @@ mod tests {
         let gym = &view.rows[0];
         assert_eq!(gym.status_label, "OVERDUE");
         assert!(gym.needs_attention);
-        assert_eq!(gym.due, format_month_day(date(2026, 9, 15)));
+        assert_eq!(gym.due, format_month_day(date(2026, 9, 15).into()));
         assert_eq!(gym.paid, "—");
         assert!(
             matches!(&gym.actions, LineActions::PayOrSkip { pay, skip } if pay == "pay" && skip == "skip")
@@ -1086,12 +1088,9 @@ mod tests {
         let clock = Clock::new(
             move || {
                 counted.set(counted.get() + 1);
-                today()
-                    .and_hms_opt(12, 0, 0)
-                    .expect("a real time")
-                    .and_utc()
+                Timestamp::at(today().into(), TimeOfDay::hms(12, 0, 0))
             },
-            |at| at.naive_utc(),
+            |at| at.to_local_with_offset(0),
         );
         let mut schedule = SchedulePresenter::new(shared, clock);
         let mut router = RecordingRouter::default();
@@ -1141,7 +1140,7 @@ mod tests {
         page.send(BillsPageEvent::Entered);
         assert!(!stored(&page), "November is past September's horizon");
 
-        page.day.set(date(2026, 10, 1));
+        page.day.set(date(2026, 10, 1).into());
         page.send(BillsPageEvent::Entered);
 
         assert!(stored(&page));

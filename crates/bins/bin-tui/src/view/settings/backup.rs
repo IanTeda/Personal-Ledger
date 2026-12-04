@@ -165,7 +165,9 @@ impl BackupPage {
             Some(("e", msg::tui_settings_hint_edit())),
             c,
         );
-        let checked = CHECKED.map(format_time_minutes).unwrap_or_default();
+        let checked = CHECKED
+            .map(|time| format_time_minutes(time.into()))
+            .unwrap_or_default();
         let git: [(String, Line<'_>); 7] = [
             (msg::tui_settings_git_remote(), Line::from(REMOTE)),
             (msg::tui_settings_git_branch(), Line::from(BRANCH)),

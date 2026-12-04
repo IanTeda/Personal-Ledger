@@ -270,7 +270,7 @@ impl SchedulePresenter {
         let mut presenter = Self {
             ports,
             selected: 0,
-            period: Period::of(clock.today()),
+            period: Period::of(clock.today().into()),
             clock,
             all: false,
             statuses: BillFilters::default().statuses,
@@ -373,9 +373,9 @@ impl SchedulePresenter {
             return;
         };
         let today = self.clock.today();
-        self.show_period(schedule_period(&found, today));
+        self.show_period(schedule_period(&found, today.into()));
         self.selected = self
-            .rows(today)
+            .rows(today.into())
             .iter()
             .position(|row| row.id == id)
             .unwrap_or(0);
@@ -411,7 +411,7 @@ impl SchedulePresenter {
     }
 
     fn selected_row(&self) -> Option<ScheduleRow> {
-        let rows = self.rows(self.clock.today());
+        let rows = self.rows(self.clock.today().into());
         rows.get(self.clamped(rows.len())).copied()
     }
 
@@ -707,10 +707,10 @@ fn line(input: LineInput<'_>) -> ScheduleLine {
             planned
         },
         actual,
-        due: format_month_day(row.id.due),
+        due: format_month_day(row.id.due.into()),
         paid: stored
             .and_then(|found| paid_on(found, splits))
-            .map_or_else(msg::bills_none, format_month_day),
+            .map_or_else(msg::bills_none, |day| format_month_day(day.into())),
         status: row.status,
         status_label,
         needs_attention: row.needs_attention,
@@ -735,7 +735,7 @@ fn stats_view(ports: &dyn BillsPorts, plan: &BillPlan, stats: &PlanStats) -> Sta
             note: stats
                 .last_paid
                 .as_ref()
-                .map(|(_, date)| format_month_day(*date)),
+                .map(|(_, date)| format_month_day((*date).into())),
         },
         Stat {
             label: msg::bills_history_average(
@@ -791,7 +791,7 @@ impl Presenter for SchedulePresenter {
                 }
             }
             ScheduleEvent::Move(step) => {
-                let len = self.rows(self.clock.today()).len();
+                let len = self.rows(self.clock.today().into()).len();
                 self.selected = lib_list_cursor::step(self.clamped(len), len, step);
             }
             ScheduleEvent::Select(index) => self.selected = index,
@@ -870,7 +870,12 @@ impl Presenter for SchedulePresenter {
         let ports = self.ports.borrow();
         let ports = &*ports;
         let (plans, entries) = (ports.bills().bill_plans(), ports.bills().entries());
-        let unfiltered = schedule_rows(&plans, &entries, (!self.all).then_some(self.period), today);
+        let unfiltered = schedule_rows(
+            &plans,
+            &entries,
+            (!self.all).then_some(self.period),
+            today.into(),
+        );
         let filters = self.filters();
         let rows = filters.apply(&unfiltered, &plans);
         let splits = paid_splits(ports, &entries);
@@ -903,7 +908,7 @@ impl Presenter for SchedulePresenter {
                 &plans,
                 &entries,
                 &splits,
-                today,
+                today.into(),
                 ports.financial_year().bill_financial_year_start(),
             );
             stats_view(ports, plan, &stats)

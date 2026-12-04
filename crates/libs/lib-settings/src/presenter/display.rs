@@ -880,7 +880,7 @@ const PREVIEW_ROWS: &[PreviewRow] = &[
 /// can't disagree with them.
 pub fn format_preview_date(year: i32, month: u32, day: u32, style: Option<DateStyle>) -> String {
     NaiveDate::from_ymd_opt(year, month, day)
-        .map(|date| format_date(date, style))
+        .map(|date| format_date(date.into(), style))
         .unwrap_or_else(|| "???".to_string())
 }
 

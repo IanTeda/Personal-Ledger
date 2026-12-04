@@ -50,12 +50,12 @@ pub fn count(value: i64) -> String {
 
 /// A full date in the Locale's medium form, lower case (`12 sept 2026`).
 pub fn date(date: NaiveDate) -> String {
-    format_date(date, None).to_lowercase()
+    format_date(date.into(), None).to_lowercase()
 }
 
 /// A day and month for a narrow column, lower case (`12 sept`, `sep 12` in `en-US`).
 pub fn day_month(date: NaiveDate) -> String {
-    format_month_day(date).to_lowercase()
+    format_month_day(date.into()).to_lowercase()
 }
 
 /// A month and year for a chart axis, lower case (`sept 2026`).

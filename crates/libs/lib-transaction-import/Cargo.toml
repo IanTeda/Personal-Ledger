@@ -14,7 +14,7 @@ doctest = false
 ## -- Internal Dependencies --
 ## A cross-domain module depends on the feature crates it writes and nothing else
 ## (`docs/development/viper-architecture.md`, Rules > Dependencies).
-lib_core = { path = "../lib-core" }
+lib_core = { path = "../lib-core", features = ["chrono-compat"] }
 lib_list_cursor = { path = "../lib-list-cursor" }
 lib_locale = { path = "../lib-locale" }
 lib_payees = { path = "../lib-payees" }

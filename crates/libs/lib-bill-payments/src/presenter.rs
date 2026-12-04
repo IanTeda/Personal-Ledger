@@ -198,7 +198,7 @@ impl PayPresenter {
                     CandidateLine {
                         summary: msg::bill_payments_pay_candidate(
                             &payee,
-                            &format_month_day(split.date),
+                            &format_month_day(split.date.into()),
                             &format_amount(&split.amount, AmountStyle::own().with_plus()).text,
                         ),
                         account: account_name(split.account_id),
@@ -209,7 +209,10 @@ impl PayPresenter {
                 lib_bills::category_path(&ports.categories().bill_categories(), plan.category_id)
                     .unwrap_or_default();
             let opened = Opened {
-                title: msg::bill_payments_pay_title(&plan.name, &format_month_day(entry.due)),
+                title: msg::bill_payments_pay_title(
+                    &plan.name,
+                    &format_month_day(entry.due.into()),
+                ),
                 plan_name: plan.name.clone(),
                 candidates: lines,
                 match_notice: msg::bill_payments_pay_match_notice(&money(
@@ -401,6 +404,7 @@ impl PayPresenter {
     /// year.
     fn parse_date(&self) -> Result<Option<NaiveDate>, DateInputError> {
         parse_optional_date(self.date.text(), self.clock.today(), self.date_style)
+            .map(|day| day.map(NaiveDate::from))
     }
 
     /// The Message under the Date for a refused parse.
@@ -627,7 +631,7 @@ mod tests {
                 shared,
                 PortsPayments::shared(&ports),
                 request,
-                Clock::fixed(today()),
+                Clock::fixed(today().into()),
                 None,
                 DialogKeys::default(),
             )
@@ -726,7 +730,7 @@ mod tests {
         assert_eq!(view.amount.text, "89.00");
         assert!(view.amount.focused);
         assert_eq!(view.amount.label, "Amount");
-        assert_eq!(view.date.text, format_date_input(today(), None));
+        assert_eq!(view.date.text, format_date_input(today().into(), None));
         assert_eq!(view.date.label, "Date");
         assert_eq!(view.chips.len(), 3);
         assert!(view.chips[1].contains("Telstra"), "{:?}", view.chips);
@@ -949,7 +953,7 @@ mod tests {
                 shared,
                 PortsPayments::shared(&ports),
                 request,
-                Clock::fixed(today()),
+                Clock::fixed(today().into()),
                 None,
                 DialogKeys::default(),
             )
@@ -1114,7 +1118,10 @@ mod tests {
         dialog.send(PayEvent::Input(DialogInput::NextField));
         assert!(dialog.view().date.focused);
         dialog.send(PayEvent::Input(DialogInput::Text(TextEdit::Backspace)));
-        assert_ne!(dialog.view().date.text, format_date_input(today(), None));
+        assert_ne!(
+            dialog.view().date.text,
+            format_date_input(today().into(), None)
+        );
         assert_eq!(dialog.view().amount.text, "89.5");
         dialog.send(PayEvent::Input(DialogInput::PreviousField));
         assert!(dialog.view().amount.focused);

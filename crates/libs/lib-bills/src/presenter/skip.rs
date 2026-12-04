@@ -41,7 +41,7 @@ impl SkipPresenter {
     /// chords, which its hints show.
     pub fn new(ports: SharedPorts, entry: EntryId, keys: DialogKeys) -> Option<Self> {
         let plan = ports.borrow().bills().bill_plan(entry.plan_id)?;
-        let due = format_month_day(entry.due);
+        let due = format_month_day(entry.due.into());
         let body = if plan.recurrence == Recurrence::OneShot {
             msg::bills_skip_body_one_shot(&due, &plan.name)
         } else {

@@ -99,7 +99,7 @@ fn entry_line(entry: &HistoryEntry<DateTime<Local>>, c: &Colours) -> Line<'stati
     let mut spans = vec![
         Span::styled(kind.glyph().to_string(), c.toast_mark(kind)),
         Span::raw(" "),
-        Span::styled(format_time(entry.last_raised().time()), c.muted()),
+        Span::styled(format_time(entry.last_raised().time().into()), c.muted()),
         Span::raw("  "),
         Span::raw(entry.text().to_string()),
     ];

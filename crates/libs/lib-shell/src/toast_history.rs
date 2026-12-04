@@ -104,7 +104,7 @@ fn rows(history: &History<DateTime<Utc>>, clock: &Clock) -> Vec<ToastHistoryRow>
         .iter()
         .map(|entry| ToastHistoryRow {
             kind: entry.kind(),
-            time: format_time(clock.local_time(*entry.last_raised()).time()),
+            time: format_time(clock.local_time((*entry.last_raised()).into()).time()),
             text: entry.text().to_string(),
             badge: (entry.count() > 1).then(|| format!("×{}", entry.count())),
         })
@@ -113,7 +113,7 @@ fn rows(history: &History<DateTime<Utc>>, clock: &Clock) -> Vec<ToastHistoryRow>
 
 #[cfg(test)]
 mod tests {
-    use chrono::{FixedOffset, NaiveTime, TimeZone};
+    use chrono::{NaiveTime, TimeZone};
     use lib_toast::{Notice, Notify, Toasts};
 
     use super::*;
@@ -141,8 +141,10 @@ mod tests {
 
     /// A Clock reading local time `hours` east of UTC.
     fn east(hours: i32) -> Clock {
-        let zone = FixedOffset::east_opt(hours * 3600).expect("a valid offset");
-        Clock::new(|| at(0), move |at| at.with_timezone(&zone).naive_local())
+        Clock::new(
+            || at(0).into(),
+            move |at| at.to_local_with_offset(hours * 3600),
+        )
     }
 
     fn open(toasts: &Toasts<DateTime<Utc>>) -> ToastHistoryPresenter {
@@ -203,7 +205,7 @@ mod tests {
 
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].badge.as_deref(), Some("×2"));
-        assert_eq!(rows[0].time, format_time(at(2).time()));
+        assert_eq!(rows[0].time, format_time(at(2).time().into()));
     }
 
     #[test]
@@ -216,7 +218,11 @@ mod tests {
 
         assert_eq!(
             presenter.view_model().rows[0].time,
-            format_time(NaiveTime::from_hms_opt(1, 4, 1).expect("a real time"))
+            format_time(
+                NaiveTime::from_hms_opt(1, 4, 1)
+                    .expect("a real time")
+                    .into()
+            )
         );
     }
 

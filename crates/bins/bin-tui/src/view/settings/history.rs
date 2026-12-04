@@ -332,7 +332,10 @@ impl list::Page for HistoryPage {
 
         let (undone, applied) = self.visible();
         let row = |index: usize, change: &Change, undone: bool| {
-            let time = change.time.map(format_time_minutes).unwrap_or_default();
+            let time = change
+                .time
+                .map(|time| format_time_minutes(time.into()))
+                .unwrap_or_default();
             let device = change
                 .device
                 .map_or_else(msg::tui_settings_history_this_device, str::to_string);
@@ -417,7 +420,10 @@ impl list::Page for HistoryPage {
                 None => return Pane::default(),
             },
         };
-        let time = change.time.map(format_time_minutes).unwrap_or_default();
+        let time = change
+            .time
+            .map(|time| format_time_minutes(time.into()))
+            .unwrap_or_default();
         let device = change
             .device
             .map_or_else(msg::tui_settings_history_this_device, str::to_string);
@@ -434,7 +440,10 @@ impl list::Page for HistoryPage {
             .fact(msg::tui_settings_pane_area(), change.kind.label())
             .fact(msg::tui_settings_pane_device(), device);
         if let Some(synced) = change.synced {
-            about = about.fact(msg::tui_settings_pane_synced(), format_time_minutes(synced));
+            about = about.fact(
+                msg::tui_settings_pane_synced(),
+                format_time_minutes(synced.into()),
+            );
         }
         let mut restore = keys::named(KEYS, &[Command::Restore]);
         if is_undone {
@@ -473,7 +482,10 @@ impl list::Page for HistoryPage {
         };
         let mut effect = Group::new(heading);
         for change in &between {
-            let time = change.time.map(format_time_minutes).unwrap_or_default();
+            let time = change
+                .time
+                .map(|time| format_time_minutes(time.into()))
+                .unwrap_or_default();
             effect = effect.line(super::pane::Line::Text(Cell(vec![
                 (crate::view::detail_pane::time_column(&time), Tone::Muted),
                 (change.what.to_string(), Tone::Plain),

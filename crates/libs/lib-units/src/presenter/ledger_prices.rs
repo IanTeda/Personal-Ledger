@@ -115,8 +115,12 @@ impl LedgerPrices {
     /// response poll; nothing here waits or sleeps.
     pub fn pump(&mut self, router: &mut dyn Notify) {
         let now = self.clock.now();
-        self.fetching.borrow_mut().release(now);
-        let toast = wait_begun_toast(&*self.ports.borrow(), &mut self.fetching.borrow_mut(), now);
+        self.fetching.borrow_mut().release(now.into());
+        let toast = wait_begun_toast(
+            &*self.ports.borrow(),
+            &mut self.fetching.borrow_mut(),
+            now.into(),
+        );
         if let Some(toast) = toast {
             router.notify(toast);
         }
@@ -130,7 +134,7 @@ impl LedgerPrices {
         let today = self.clock.today();
         let ports = self.ports.borrow();
         let mut fetching = self.fetching.borrow_mut();
-        fetching.check(&*ports, today, now);
+        fetching.check(&*ports, today.into(), now.into());
     }
 
     /// The backfill on Ledger open (app start, `:open`, `:new`): asks every Unit's source for the
@@ -138,9 +142,11 @@ impl LedgerPrices {
     /// completes.
     pub fn backfill(&mut self) {
         let now = self.clock.now();
-        self.fetching
-            .borrow_mut()
-            .backfill(&*self.ports.borrow(), self.clock.today(), now);
+        self.fetching.borrow_mut().backfill(
+            &*self.ports.borrow(),
+            self.clock.today().into(),
+            now.into(),
+        );
     }
 
     /// Lands `response` through fetching and does what the [`Landing`] asks: writes a round's
@@ -152,15 +158,19 @@ impl LedgerPrices {
         let today = self.clock.today();
         let landing = {
             let ports = self.ports.borrow();
-            self.fetching
-                .borrow_mut()
-                .land(response, now, today, &self.clock, &*ports)
+            self.fetching.borrow_mut().land(
+                response,
+                now.into(),
+                today.into(),
+                &self.clock,
+                &*ports,
+            )
         };
         write_landing(
             &landing,
             self.ports.borrow_mut().split_mut().units,
-            today,
-            now,
+            today.into(),
+            now.into(),
         );
         match landing {
             Landing::Test(result) => {

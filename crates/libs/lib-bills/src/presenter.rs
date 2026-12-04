@@ -143,8 +143,8 @@ pub(crate) mod test_support {
     }
 
     /// A clock a test can move on, starting at [`today`].
-    pub fn clock() -> (Rc<Cell<NaiveDate>>, Clock) {
-        let (clock, day) = Clock::settable(today());
+    pub fn clock() -> (Rc<Cell<lib_core::Date>>, Clock) {
+        let (clock, day) = Clock::settable(today().into());
         (day, clock)
     }
 

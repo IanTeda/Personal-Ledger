@@ -21,7 +21,7 @@ pub const EMPTY_CELL: &str = lib_transactions::presenter::EMPTY_CELL;
 /// A date in the chosen style, or in the Locale's default form when there is none. `Iso` is
 /// always `2026-09-12`; the others follow the Locale (`12 Sept 2026` in `en-AU`).
 pub fn date(date: NaiveDate, style: Option<DateStyle>) -> String {
-    format_date(date, style)
+    format_date(date.into(), style)
 }
 
 /// An amount as `(is_negative, text)` at the amount's **own** fractional digits (a fund's `0.4120`

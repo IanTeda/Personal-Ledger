@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use gpui::Context;
-use lib_core::Clock;
+use lib_core::{Clock, LocalDateTime, Timestamp};
 use lib_shell::ShellInput;
 
 use super::Root;
@@ -19,10 +19,12 @@ pub const DATE_POLL: Duration = Duration::from_secs(60);
 
 /// The real time read in the device's zone on each call, so a Desktop left running crosses into a
 /// new month.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the bin's one door to the real time: every View and module reads now from this Clock (ADR-0066)"
+)]
 pub fn wall_clock() -> Clock {
-    Clock::new(chrono::Utc::now, |at| {
-        at.with_timezone(&chrono::Local).naive_local()
-    })
+    Clock::new(Timestamp::now, LocalDateTime::in_system_zone)
 }
 
 impl Root {

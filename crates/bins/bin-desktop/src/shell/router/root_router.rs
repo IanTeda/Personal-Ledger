@@ -280,7 +280,7 @@ impl ShellRouter for RootRouter<'_, '_> {
     /// open, and an Error Toast says why. Never creates a file.
     fn open_ledger(&mut self, path: &Path) -> bool {
         self.flush();
-        match crate::open_ledger_file(path, self.clock.today()) {
+        match crate::open_ledger_file(path, self.clock.today().into()) {
             Ok(storage) => {
                 self.swap_in_ledger(path, storage);
                 self.notify(Notice::Toast(
@@ -386,7 +386,7 @@ impl RootRouter<'_, '_> {
     /// the failed create leaves no file.
     pub(super) fn open_created(&mut self, path: &Path) -> bool {
         self.flush();
-        match crate::open_created_ledger_file(path, self.clock.today()) {
+        match crate::open_created_ledger_file(path, self.clock.today().into()) {
             Ok(storage) => {
                 self.swap_in_ledger(path, storage);
                 self.notify(Notice::Toast(

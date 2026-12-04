@@ -17,7 +17,6 @@ lib_core = { path = "../lib-core" }
 
 ## -- Workspace Shared Dependencies --
 bigdecimal = { workspace = true }
-chrono = { workspace = true }
 fluent-syntax = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

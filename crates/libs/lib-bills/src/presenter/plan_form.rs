@@ -266,10 +266,10 @@ impl PlanFormPresenter {
                 .accepting(decimal_amount),
             amount_kind: plan.amount_kind,
             recurrence: Select::new(recurrence_choices(), Some(plan.recurrence)),
-            first_due: TextField::single_line(format_date_input(plan.first_due, date_style)),
+            first_due: TextField::single_line(format_date_input(plan.first_due.into(), date_style)),
             ends_on: TextField::single_line(
                 plan.ends_on
-                    .map(|date| format_date_input(date, date_style))
+                    .map(|date| format_date_input(date.into(), date_style))
                     .unwrap_or_default(),
             ),
             lead: lead_field(
@@ -531,6 +531,7 @@ impl PlanFormPresenter {
 
     fn parse(&self, text: &str) -> Result<Option<NaiveDate>, DateInputError> {
         parse_optional_date(text, self.clock.today(), self.date_style)
+            .map(|day| day.map(NaiveDate::from))
     }
 
     /// The Message for a date that doesn't parse.
@@ -612,14 +613,14 @@ impl PlanFormPresenter {
             match self.editing {
                 None => AddBillPlan {
                     draft,
-                    today: self.clock.today(),
+                    today: self.clock.today().into(),
                 }
                 .run(ports.bills, ports.accounts, ports.categories),
                 Some((id, _)) => EditBillPlan {
                     id,
                     draft,
                     is_active: self.is_active,
-                    today: self.clock.today(),
+                    today: self.clock.today().into(),
                 }
                 .run(ports.bills, ports.accounts, ports.categories)
                 .map(|()| id),
@@ -931,7 +932,7 @@ mod tests {
                 ports,
                 presenter: PlanFormPresenter::add(
                     shared,
-                    Clock::fixed(today()),
+                    Clock::fixed(today().into()),
                     None,
                     DialogKeys::default(),
                 ),
@@ -954,7 +955,7 @@ mod tests {
                 presenter: PlanFormPresenter::edit(
                     shared,
                     id,
-                    Clock::fixed(today()),
+                    Clock::fixed(today().into()),
                     None,
                     DialogKeys::default(),
                 )

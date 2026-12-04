@@ -191,7 +191,7 @@ pub fn today() -> NaiveDate {
 
 /// Midday UTC on `day`, the moment the Shell's clock reads as now on that day.
 fn midday(day: NaiveDate) -> chrono::DateTime<chrono::Utc> {
-    lib_core::Clock::fixed(day).now()
+    lib_core::Clock::fixed(day.into()).now().into()
 }
 
 pub fn date(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -547,7 +547,7 @@ impl<'a> Harness<'a> {
         let now = Rc::new(Cell::new(midday(today())));
         let clock = {
             let now = now.clone();
-            lib_core::Clock::new(move || now.get(), |at| at.naive_utc())
+            lib_core::Clock::new(move || now.get().into(), |at| at.to_local_with_offset(0))
         };
         let (stores, shared) = ledger.unzip();
         let (shell, cx) = app.add_window_view(|window, cx| {

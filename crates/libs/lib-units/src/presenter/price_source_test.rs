@@ -125,7 +125,11 @@ impl PriceSourceTest {
         test.toast = false;
         // A form sends only a test its readiness found a key for, so no refusal is left.
         self.last = test
-            .run(&mut fetching, self.clock.today(), self.clock.now())
+            .run(
+                &mut fetching,
+                self.clock.today().into(),
+                self.clock.now().into(),
+            )
             .ok();
     }
 
@@ -242,7 +246,11 @@ impl PriceSourceTest {
             toast: true,
             unsaved: false,
         };
-        let refused = test.run(&mut fetching.borrow_mut(), clock.today(), clock.now());
+        let refused = test.run(
+            &mut fetching.borrow_mut(),
+            clock.today().into(),
+            clock.now().into(),
+        );
         matches!(refused, Err(Error::KeyMissing)).then(|| {
             test_failed_toast(
                 FetchFailure::KeyMissing,
@@ -298,7 +306,7 @@ fn test_lines(result: &TestResult, quote: Option<&UnitRow>, clock: &Clock) -> (S
             msg::units_price_source_test_found_detail(
                 &result.asked.symbol,
                 &amount(price, quote),
-                &format_time_minutes(clock.local_time(result.at).time()),
+                &format_time_minutes(clock.local_time(result.at.into()).time()),
             ),
         ),
         TestOutcome::Failed(reason) => failure_lines(*reason, result),
@@ -348,7 +356,7 @@ fn history_view(
             state: TestState::Found,
             text: msg::units_price_source_test_history_found(
                 count(*points),
-                &lib_locale::format::format_date(*newest, None),
+                &lib_locale::format::format_date((*newest).into(), None),
                 &amount(close, quote),
             ),
         },

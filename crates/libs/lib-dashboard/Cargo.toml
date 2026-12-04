@@ -13,7 +13,7 @@ doctest = false
 [dependencies]
 thiserror = { workspace = true }
 ## -- Internal Dependencies --
-lib_core = { path = "../lib-core" }
+lib_core = { path = "../lib-core", features = ["chrono-compat"] }
 lib_list_cursor = { path = "../lib-list-cursor" }
 lib_locale = { path = "../lib-locale" }
 lib_toast = { path = "../lib-toast" }

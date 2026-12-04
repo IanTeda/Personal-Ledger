@@ -103,7 +103,7 @@ pub fn sample_ledger(path: &std::path::Path, today: NaiveDate) -> Result<()> {
 /// day always gives the same Weekly Prices, in that day's week whatever the wall clock says.
 pub fn sample_priced_at(today: NaiveDate) -> DateTime<Utc> {
     // The moment a Clock set to `today` reads as now, so a test on that day sees fixed ages.
-    lib_core::Clock::fixed(today).now()
+    lib_core::Clock::fixed(today.into()).now().into()
 }
 
 /// `lib-units`' sample as of `today`: the sample Units, priced at [`sample_priced_at`], with aud

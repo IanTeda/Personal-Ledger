@@ -169,12 +169,12 @@ impl Presenter for DashboardPresenter {
     fn view_model(&self) -> DashboardViewModel {
         let today = self.clock.today();
         let kept = match &*self.kept.borrow() {
-            Some((day, kept)) if *day == today => Some(kept.clone()),
+            Some((day, kept)) if *day == today.into() => Some(kept.clone()),
             _ => None,
         };
         let mut view = kept.unwrap_or_else(|| {
-            let built = self.build(today);
-            *self.kept.borrow_mut() = Some((today, built.clone()));
+            let built = self.build(today.into());
+            *self.kept.borrow_mut() = Some((today.into(), built.clone()));
             built
         });
         view.searching = self.searching;
@@ -226,7 +226,7 @@ impl PagePresenter for DashboardPresenter {
 
 impl DashboardPresenter {
     fn attention_row(&self, bill: DashboardBill, base_unit: Option<&str>) -> AttentionRow {
-        let due = format_date(bill.id.due, self.date_style);
+        let due = format_date(bill.id.due.into(), self.date_style);
         let amount = with_unit(money(&bill.amount), &bill.unit_code, base_unit);
         let text = if bill.overdue {
             msg::dashboard_bill_overdue(&bill.plan, &due, &amount)
@@ -336,9 +336,9 @@ mod tests {
     }
 
     /// A Presenter over `reads` on a Clock the test can move, as of 21 September 2026.
-    fn presenter(reads: InMemoryDashboardReads) -> (Rc<Cell<NaiveDate>>, DashboardPresenter) {
+    fn presenter(reads: InMemoryDashboardReads) -> (Rc<Cell<lib_core::Date>>, DashboardPresenter) {
         locale();
-        let (clock, day) = Clock::settable(date(2026, 9, 21));
+        let (clock, day) = Clock::settable(date(2026, 9, 21).into());
         (
             day,
             DashboardPresenter::new(Rc::new(reads), clock, &KeyBindingConfig::default()),
@@ -476,7 +476,7 @@ mod tests {
         )]));
         assert!(!presenter.view_model().bills[0].overdue);
 
-        day.set(date(2026, 9, 22));
+        day.set(date(2026, 9, 22).into());
 
         assert!(presenter.view_model().bills[0].overdue);
     }
@@ -485,7 +485,7 @@ mod tests {
     fn a_month_turn_moves_the_budget_list_to_the_new_month() {
         let (day, presenter) = presenter(reads_with_bars(vec![bar("Dining", "0.00", "200.00")]));
 
-        day.set(date(2026, 10, 1));
+        day.set(date(2026, 10, 1).into());
 
         let budgets = presenter.view_model().budgets;
         assert_eq!(budgets.period, "Oct 2026 · day 1/31 · 3% elapsed");
@@ -526,7 +526,7 @@ mod tests {
             inner: reads_with_bills(vec![bill(1, "Rent", date(2026, 9, 24), "2400.00", "AUD")]),
             asked: Cell::new(0),
         });
-        let (clock, day) = Clock::settable(date(2026, 9, 21));
+        let (clock, day) = Clock::settable(date(2026, 9, 21).into());
         let mut presenter =
             DashboardPresenter::new(reads.clone(), clock, &KeyBindingConfig::default());
         let mut router = RecordingRouter::default();
@@ -545,7 +545,7 @@ mod tests {
         presenter.view_model();
         assert_eq!(reads.asked.get(), once * 3, "a Display change rebuilds");
 
-        day.set(date(2026, 9, 22));
+        day.set(date(2026, 9, 22).into());
         presenter.view_model();
         assert_eq!(reads.asked.get(), once * 4, "a new day reads again");
         presenter.view_model();

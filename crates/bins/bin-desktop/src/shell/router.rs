@@ -198,7 +198,7 @@ pub fn build(
         LibraryScope::from_id(
             persisted.documents_scope.as_deref().unwrap_or("all"),
             &crate::documents::types::default_types(),
-            today,
+            today.into(),
             fy_start,
         ),
         LibrarySort::from_id(persisted.documents_sort.as_deref()),

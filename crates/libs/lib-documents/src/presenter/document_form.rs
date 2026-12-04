@@ -160,7 +160,7 @@ impl DocumentFormPresenter {
         let date = if date == today {
             lib_locale::msg::date_word_today()
         } else {
-            format_date_input(date, ports.date_style)
+            format_date_input(date.into(), ports.date_style)
         };
         Self {
             keys,
@@ -189,10 +189,10 @@ impl DocumentFormPresenter {
         form.title = TextField::single_line(document.title.clone());
         form.title_typed = true;
         form.doc_type.set_chosen(Some(document.doc_type));
-        form.date = TextField::single_line(format_date_input(document.date, style));
+        form.date = TextField::single_line(format_date_input(document.date.into(), style));
         form.key_kind = Select::new(key_kind_choices(), Some(key.map(|key| key.kind)));
         form.key_date = TextField::single_line(
-            key.map(|key| format_date_input(key.date, style))
+            key.map(|key| format_date_input(key.date.into(), style))
                 .unwrap_or_default(),
         );
         form.reminder = key.is_some_and(|key| key.reminder);
@@ -352,12 +352,13 @@ impl DocumentFormPresenter {
     }
 
     fn parse(&self, text: &str) -> Result<Option<NaiveDate>, DateInputError> {
-        parse_optional_date(text, self.today(), self.ports.date_style)
+        parse_optional_date(text, self.today().into(), self.ports.date_style)
+            .map(|day| day.map(NaiveDate::from))
     }
 
     /// The Message for a date that doesn't parse.
     fn date_message(&self, error: &DateInputError) -> String {
-        optional_date_message(error, self.today(), self.ports.date_style)
+        optional_date_message(error, self.today().into(), self.ports.date_style)
     }
 
     /// Every field's problem: Add's typed path checked against the Library and the disk, and the
@@ -811,8 +812,8 @@ mod tests {
         let view = by_year.view_model();
         assert_eq!(view.doc_type.chosen, Some(DocumentType::OTHER));
         assert_eq!(
-            parse_optional_date(&view.date.text, ports.today, None),
-            Ok(NaiveDate::from_ymd_opt(2025, 6, 30))
+            parse_optional_date(&view.date.text, ports.today.into(), None),
+            Ok(Some(lib_core::Date::ymd(2025, 6, 30)))
         );
         assert_eq!(
             DocumentFormPresenter::add(ports, LibraryScope::All, DialogKeys::default())

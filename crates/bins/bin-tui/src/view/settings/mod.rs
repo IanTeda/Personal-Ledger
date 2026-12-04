@@ -1221,7 +1221,7 @@ fn moment(date: Option<chrono::NaiveDate>, hour: u32, minute: u32) -> String {
     format!(
         "{} · {}",
         crate::format::date(date),
-        lib_locale::format::format_time_minutes(time)
+        lib_locale::format::format_time_minutes(time.into())
     )
 }
 

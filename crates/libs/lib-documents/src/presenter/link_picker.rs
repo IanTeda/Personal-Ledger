@@ -477,7 +477,7 @@ fn describe(
                 .or_else(|| transaction.memo.clone())
                 .unwrap_or_default();
             let amount = signed_amount(&transaction.amount);
-            let date = format_date(transaction.date, lookups.date_style);
+            let date = format_date(transaction.date.into(), lookups.date_style);
             let text = format!("{date} \u{b7} {what} \u{b7} {amount} \u{b7} {account}");
             let haystack = if searchable {
                 transaction_haystack(transaction, &account, records)

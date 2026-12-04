@@ -621,7 +621,7 @@ pub(crate) mod test_support {
     pub fn fakes() -> LedgerPorts {
         LedgerPorts::new(
             Stores::fake(FakeStores::sample(today())).0,
-            Clock::fixed(today()),
+            Clock::fixed(today().into()),
             secret(),
         )
         .0
@@ -633,7 +633,7 @@ pub(crate) mod test_support {
         seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
         LedgerPorts::new(
             Stores::from(open_storage(&path).expect("the Ledger opens")),
-            Clock::fixed(today()),
+            Clock::fixed(today().into()),
             secret(),
         )
         .0

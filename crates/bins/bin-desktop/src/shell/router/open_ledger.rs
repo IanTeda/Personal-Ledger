@@ -245,7 +245,7 @@ impl OpenLedger {
         // The Transactions page and the Import step come from `lib-database`'s `LedgerPorts`.
         let transactions_ports = ports.transactions();
         let import_ports = ports.transaction_import(Rc::new(
-            lib_transaction_import::SeededStatement::stub(clock.today()),
+            lib_transaction_import::SeededStatement::stub(clock.today().into()),
         ));
         // The Dashboard reads through the reads `LedgerPorts` built.
         let dashboard_reads = ports.dashboard_reads();

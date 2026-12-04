@@ -516,7 +516,7 @@ impl BudgetFormPresenter {
                             _ => StartFrom::Empty,
                         },
                     },
-                    today,
+                    today: today.into(),
                 }
                 .run(ports.reads, ports.budgets)
                 .map(|id| {
@@ -770,7 +770,7 @@ mod tests {
             Self {
                 presenter: BudgetFormPresenter::new_budget(
                     &shared,
-                    Clock::fixed(today()),
+                    Clock::fixed(today().into()),
                     PERSONAL_SPENDING_ID,
                     DialogKeys::default(),
                 ),
@@ -784,7 +784,7 @@ mod tests {
             Self {
                 presenter: BudgetFormPresenter::edit(
                     &shared,
-                    Clock::fixed(today()),
+                    Clock::fixed(today().into()),
                     PERSONAL_SPENDING_ID,
                     DialogKeys::default(),
                 )

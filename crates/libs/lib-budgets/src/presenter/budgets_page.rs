@@ -217,11 +217,11 @@ impl BudgetsPagePresenter {
             keys: Keys::new(budgets_page_keymap(config)),
             current,
             tab: BudgetsTab::default(),
-            month: Period::of(today),
+            month: Period::of(today.into()),
             date_style: None,
-            progress: ProgressState::new(today),
-            plan: PlanState::new(today),
-            history: HistoryState::new(today),
+            progress: ProgressState::new(today.into()),
+            plan: PlanState::new(today.into()),
+            history: HistoryState::new(today.into()),
         }
     }
 
@@ -273,7 +273,7 @@ impl BudgetsPagePresenter {
     }
 
     pub(super) fn today(&self) -> NaiveDate {
-        self.clock.today()
+        self.clock.today().into()
     }
 
     /// The Budget on show, or `None` once it has gone.
@@ -687,7 +687,7 @@ mod tests {
 
     pub(crate) struct Page {
         pub ports: Rc<RefCell<InMemoryPorts>>,
-        pub day: Rc<Cell<NaiveDate>>,
+        pub day: Rc<Cell<lib_core::Date>>,
         pub presenter: BudgetsPagePresenter,
         pub router: RecordingRouter,
     }
@@ -945,7 +945,7 @@ mod tests {
         let mut page = Page::new();
         page.send(BudgetsPageEvent::ShowTab(BudgetsTab::Plan));
 
-        page.day.set(date(2026, 7, 1));
+        page.day.set(date(2026, 7, 1).into());
         page.send(BudgetsPageEvent::MonthTurned);
 
         assert_eq!(page.presenter.progress.period, Period::of(date(2026, 7, 1)));
@@ -961,7 +961,7 @@ mod tests {
         let mut page = Page::new();
         page.send(BudgetsPageEvent::Progress(ProgressEvent::PreviousPeriod));
 
-        page.day.set(date(2026, 7, 1));
+        page.day.set(date(2026, 7, 1).into());
         page.send(BudgetsPageEvent::MonthTurned);
 
         assert_eq!(page.presenter.progress.period, Period::of(date(2026, 5, 1)));
@@ -1200,7 +1200,7 @@ mod tests {
         config
             .bindings
             .insert(SWITCH.to_string(), "ctrl+b".to_string());
-        let presenter = BudgetsPagePresenter::new(shared, Clock::fixed(today()), &config);
+        let presenter = BudgetsPagePresenter::new(shared, Clock::fixed(today().into()), &config);
 
         let hints = presenter.view_model().hints;
         assert!(hints.iter().any(|hint| hint.chord == "ctrl+b"));

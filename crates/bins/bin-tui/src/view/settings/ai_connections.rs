@@ -508,7 +508,7 @@ fn relabel(keys: Vec<(String, String)>, remove: String) -> Vec<(String, String)>
 /// When an assistant was last seen, as its row says it.
 fn seen(seen: Seen) -> String {
     match seen {
-        Seen::Today(time) => msg::tui_settings_ai_seen_today(&format_time_minutes(time)),
+        Seen::Today(time) => msg::tui_settings_ai_seen_today(&format_time_minutes(time.into())),
         Seen::On(date) => crate::format::date(date),
     }
 }

@@ -249,7 +249,7 @@ impl FilterPresenter {
         self.from = TextField::single_line(
             filters
                 .from
-                .map(|date| format_date_input(date, self.date_style))
+                .map(|date| format_date_input(date.into(), self.date_style))
                 .unwrap_or_default(),
         );
         self.to = TextField::single_line(self.to_text(filters.to));
@@ -260,7 +260,7 @@ impl FilterPresenter {
     fn to_text(&self, to: Option<NaiveDate>) -> String {
         match to {
             Some(date) if date == self.today => lib_locale::msg::date_word_today(),
-            Some(date) => format_date_input(date, self.date_style),
+            Some(date) => format_date_input(date.into(), self.date_style),
             None => String::new(),
         }
     }
@@ -274,7 +274,7 @@ impl FilterPresenter {
         self.date_style = date_style;
         if let Ok(from) = from {
             self.from.set_text(
-                from.map(|date| format_date_input(date, date_style))
+                from.map(|date| format_date_input(date.into(), date_style))
                     .unwrap_or_default(),
             );
         }
@@ -441,12 +441,13 @@ impl FilterPresenter {
     /// A typed From or To: `None` for empty, the date otherwise. Day-and-month alone takes
     /// today's year.
     fn parse(&self, text: &str) -> Result<Option<NaiveDate>, DateInputError> {
-        parse_optional_date(text, self.today, self.date_style)
+        parse_optional_date(text, self.today.into(), self.date_style)
+            .map(|day| day.map(NaiveDate::from))
     }
 
     /// The Message for a date that doesn't parse.
     fn date_message(&self, error: &DateInputError) -> String {
-        optional_date_message(error, self.today, self.date_style)
+        optional_date_message(error, self.today.into(), self.date_style)
     }
 
     /// The filters the draft describes, or `None` while a date doesn't parse.
@@ -715,7 +716,7 @@ fn date_label(
     if from == Some(default_from) && to == Some(default_to) {
         return msg::transactions_date_this_year();
     }
-    let show = |date: NaiveDate| lib_locale::format::format_date(date, date_style);
+    let show = |date: NaiveDate| lib_locale::format::format_date(date.into(), date_style);
     let show_end = |date: NaiveDate| {
         if date == today {
             lib_locale::msg::date_word_today()

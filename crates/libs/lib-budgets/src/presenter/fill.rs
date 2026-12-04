@@ -130,7 +130,7 @@ impl FillPresenter {
                 id: self.budget,
                 target: self.month,
                 source: self.source,
-                today,
+                today: today.into(),
             }
             .run(ports.reads, ports.budgets)
         };
@@ -372,7 +372,7 @@ mod tests {
         }
         let presenter = FillPresenter::new(
             &shared,
-            Clock::fixed(today()),
+            Clock::fixed(today().into()),
             PERSONAL_SPENDING_ID,
             next(),
             DialogKeys::default(),
@@ -471,7 +471,7 @@ mod tests {
         assert!(
             FillPresenter::new(
                 &shared,
-                Clock::fixed(today()),
+                Clock::fixed(today().into()),
                 PERSONAL_SPENDING_ID,
                 next(),
                 DialogKeys::default()
@@ -516,7 +516,7 @@ mod tests {
         let (_, shared) = sample();
         let mut empty = FillPresenter::new(
             &shared,
-            Clock::fixed(today()),
+            Clock::fixed(today().into()),
             PERSONAL_SPENDING_ID,
             Period::of(today()).prev().prev().prev().prev(),
             DialogKeys::default(),

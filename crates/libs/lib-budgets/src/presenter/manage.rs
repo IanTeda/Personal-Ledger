@@ -203,7 +203,7 @@ impl ManagePresenter {
             ManageAction::Archive => self.with_repo(|repo| {
                 ArchiveBudget {
                     id,
-                    today: self.clock.today(),
+                    today: self.clock.today().into(),
                 }
                 .run(repo)
             }),
@@ -269,7 +269,7 @@ impl Presenter for ManagePresenter {
 
     fn view_model(&self) -> ManageViewModel {
         let budgets = self.budgets();
-        let current = Period::of(self.clock.today());
+        let current = Period::of(self.clock.today().into());
         let active = budgets
             .iter()
             .filter(|budget| !budget.is_archived())
@@ -385,7 +385,7 @@ mod tests {
             ManagePresenter::new(
                 shared,
                 PERSONAL_SPENDING_ID,
-                Clock::fixed(today()),
+                Clock::fixed(today().into()),
                 DialogKeys::default(),
             ),
             RecordingRouter::default(),

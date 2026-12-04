@@ -768,7 +768,7 @@ mod tests {
                     answer,
                     now(),
                     today(),
-                    &lib_core::Clock::fixed(today()),
+                    &lib_core::Clock::fixed(today().into()),
                     &check.ports,
                 );
                 let Landing::Prices { prices, .. } = landing else {

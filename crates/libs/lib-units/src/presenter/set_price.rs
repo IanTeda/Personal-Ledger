@@ -140,7 +140,9 @@ impl Presenter for SetPricePresenter {
 
     fn view_model(&self) -> SetPriceViewModel {
         let week_help = match self.day() {
-            Ok(day) => msg::units_set_price_week_of(&format_date(WeeklyPrice::week_of(day), None)),
+            Ok(day) => {
+                msg::units_set_price_week_of(&format_date(WeeklyPrice::week_of(day).into(), None))
+            }
             Err(error) => date_error_message(&error, self.clock.today(), &Self::date_options()),
         };
         let close_help = match &self.quote {
@@ -240,6 +242,7 @@ impl SetPricePresenter {
     /// The typed day, or why it can't be read; the view model turns the error into its Message.
     fn day(&self) -> Result<NaiveDate, DateInputError> {
         parse_date_with(self.week.text(), self.clock.today(), &Self::date_options())
+            .map(NaiveDate::from)
     }
 
     /// The typed close, padded to the quote Unit's Precision; never rounded, so places finer than
@@ -266,7 +269,11 @@ impl SetPricePresenter {
                 day,
                 close,
             }
-            .run(ports.split_mut().units, self.clock.today(), now)
+            .run(
+                ports.split_mut().units,
+                self.clock.today().into(),
+                now.into(),
+            )
         };
         let week = WeeklyPrice::week_of(day);
         match set {
@@ -283,7 +290,7 @@ impl SetPricePresenter {
 
     fn refusal_text(&self, refusal: Error, week: NaiveDate) -> String {
         match refusal {
-            Error::FutureWeek => msg::units_refusal_future_week(&format_date(week, None)),
+            Error::FutureWeek => msg::units_refusal_future_week(&format_date(week.into(), None)),
             Error::PricedBySource => msg::units_refusal_priced_by_source(&self.code),
             Error::UnitGone => msg::units_refusal_unit_gone(),
             refusal => {
@@ -371,18 +378,17 @@ mod tests {
             .single()
             .expect("a valid instant");
         // Brisbane reads 21 Oct 23:30 UTC as 22 Oct.
-        let brisbane = chrono::FixedOffset::east_opt(10 * 3600).expect("a real offset");
-        let clock = Clock::new(
-            move || late,
-            move |at| at.with_timezone(&brisbane).naive_local(),
-        );
+        let clock = Clock::new(move || late.into(), |at| at.to_local_with_offset(10 * 3600));
 
         let view = SetPricePresenter::new(shared, clock, UnitId::SEED_VAS, DialogKeys::default())
             .expect("VAS is on Manual entry")
             .view_model();
 
         assert_eq!(late.date_naive(), day(2026, 10, 21));
-        assert_eq!(view.week.text, format_date_input(day(2026, 10, 22), None));
+        assert_eq!(
+            view.week.text,
+            format_date_input(day(2026, 10, 22).into(), None)
+        );
     }
 
     #[test]

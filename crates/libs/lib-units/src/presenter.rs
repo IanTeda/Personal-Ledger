@@ -154,7 +154,7 @@ impl UnitsOutcome {
 
 /// A Weekly Price's week, as its Monday in the Locale's medium form.
 fn week_text(week: chrono::NaiveDate) -> String {
-    lib_locale::format::format_date(week, None)
+    lib_locale::format::format_date(week.into(), None)
 }
 
 /// The codes of the Units source `id` prices, in the Ledger's order.
@@ -342,7 +342,7 @@ pub(crate) mod test_support {
 
     /// The tests' clock, on [`today`] and [`now`].
     pub fn clock() -> Clock {
-        Clock::new(now, |at| at.naive_utc())
+        Clock::new(|| now().into(), |at| at.to_local_with_offset(0))
     }
 
     /// `frame`'s hints as `(commands, action)`, the commands joined by `/`, for asserting which

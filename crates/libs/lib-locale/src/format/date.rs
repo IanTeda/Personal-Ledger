@@ -1,10 +1,9 @@
 //! Locale-aware date formatting.
 
-use chrono::{Datelike, NaiveDate};
 use icu_calendar::Date;
 use icu_datetime::DateTimeFormatter;
 use icu_datetime::fieldsets::{M, MD, YM, YMD};
-use lib_core::DateStyle;
+use lib_core::{DateStyle, time};
 
 use std::rc::Rc;
 
@@ -42,14 +41,16 @@ fn formatter(locale: Locale, style: DateStyle) -> Result<Rc<DateTimeFormatter<YM
     })
 }
 
-fn try_format(date: NaiveDate, style: DateStyle) -> Result<String> {
-    let month = u8::try_from(date.month())
-        .map_err(|_| Error::Format(format!("month out of range: {}", date.month())))?;
-    let day = u8::try_from(date.day())
-        .map_err(|_| Error::Format(format!("day out of range: {}", date.day())))?;
-    let iso = Date::try_new_iso(date.year(), month, day)
-        .map_err(|error| Error::Format(format!("date {date} is not representable: {error}")))?;
-    Ok(formatter(crate::locale(), style)?.format(&iso).to_string())
+/// The ICU date for a seam day, built from its parts.
+fn icu_date(date: time::Date) -> Result<Date<icu_calendar::Iso>> {
+    Date::try_new_iso(date.year(), date.month(), date.day())
+        .map_err(|error| Error::Format(format!("date {date} is not representable: {error}")))
+}
+
+fn try_format(date: time::Date, style: DateStyle) -> Result<String> {
+    Ok(formatter(crate::locale(), style)?
+        .format(&icu_date(date)?)
+        .to_string())
 }
 
 /// The Locale's resolved short pattern (`d/M/yy` in `en-AU`), for the typed-input parser to
@@ -63,14 +64,14 @@ pub(super) fn short_pattern(locale: Locale) -> Result<String> {
 
 /// Formats a date in the given style, or in the Locale's default (medium, e.g. `3 Sept 2026` in
 /// `en-AU`) when `style` is `None`. `Iso` always renders `YYYY-MM-DD`, overriding the Locale.
-pub fn format_date(date: NaiveDate, style: Option<DateStyle>) -> String {
+pub fn format_date(date: time::Date, style: Option<DateStyle>) -> String {
     let style = style.unwrap_or(DateStyle::Medium);
     if style == DateStyle::Iso {
-        return date.format("%Y-%m-%d").to_string();
+        return date.to_string();
     }
     try_format(date, style).unwrap_or_else(|error| {
         tracing::warn!(%error, "date formatting failed; using ISO");
-        date.format("%Y-%m-%d").to_string()
+        date.to_string()
     })
 }
 
@@ -135,26 +136,20 @@ pub fn format_month(month: u32) -> String {
     })
 }
 
-fn try_month_day(date: NaiveDate) -> Result<String> {
+fn try_month_day(date: time::Date) -> Result<String> {
     let locale = crate::locale();
     let formatter = cached(&MONTH_DAY, locale, || {
         DateTimeFormatter::try_new(icu_locale(locale)?.into(), MD::medium())
             .map_err(|error| Error::Format(format!("month-day formatter for {locale}: {error}")))
     })?;
-    let month = u8::try_from(date.month())
-        .map_err(|_| Error::Format(format!("month out of range: {}", date.month())))?;
-    let day = u8::try_from(date.day())
-        .map_err(|_| Error::Format(format!("day out of range: {}", date.day())))?;
-    let iso = Date::try_new_iso(date.year(), month, day)
-        .map_err(|error| Error::Format(format!("date {date} is not representable: {error}")))?;
-    Ok(formatter.format(&iso).to_string())
+    Ok(formatter.format(&icu_date(date)?).to_string())
 }
 
 /// A day and month without the year, abbreviated by the Locale (`12 Sept` in `en-AU`, `Sep 12` in
 /// `en-US`), for a narrow column. Falls back to ISO if the date cannot be formatted.
-pub fn format_month_day(date: NaiveDate) -> String {
+pub fn format_month_day(date: time::Date) -> String {
     try_month_day(date).unwrap_or_else(|error| {
         tracing::warn!(%error, "month-day formatting failed; using ISO");
-        date.format("%Y-%m-%d").to_string()
+        date.to_string()
     })
 }

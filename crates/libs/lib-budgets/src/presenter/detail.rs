@@ -124,7 +124,7 @@ impl DetailPresenter {
             ports.reads(),
             self.category,
             self.month,
-            self.clock.today(),
+            self.clock.today().into(),
         )
     }
 
@@ -277,7 +277,7 @@ impl Presenter for DetailPresenter {
             .iter()
             .take(LISTED)
             .map(|line| LineRow {
-                date: format_month_day(line.date),
+                date: format_month_day(line.date.into()),
                 payee: line
                     .payee_id
                     .and_then(|id| reads.budget_payee_name(id))
@@ -403,7 +403,7 @@ mod tests {
         let (_, shared) = sample();
         DetailPresenter::new(
             &shared,
-            Clock::fixed(today()),
+            Clock::fixed(today().into()),
             PERSONAL_SPENDING_ID,
             category,
             current(),

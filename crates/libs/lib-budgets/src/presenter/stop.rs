@@ -79,7 +79,7 @@ impl StopPresenter {
         if found.is_archived() {
             return None;
         }
-        let current = Period::of(clock.today());
+        let current = Period::of(clock.today().into());
         let chain = found.chain(category);
         if applied(chain, current).is_none() && applied(chain, month).is_none() {
             return None;
@@ -151,7 +151,7 @@ impl StopPresenter {
         self.from
             .chosen()
             .copied()
-            .unwrap_or_else(|| Period::of(self.clock.today()))
+            .unwrap_or_else(|| Period::of(self.clock.today().into()))
     }
 
     /// Stops the Category through the Interactor, raises the Toast and closes the Dialog; a
@@ -165,7 +165,7 @@ impl StopPresenter {
                 id: self.budget,
                 category_id: self.category,
                 month: self.month(),
-                today,
+                today: today.into(),
             }
             .run(ports.reads, ports.budgets)
         };
@@ -293,7 +293,7 @@ mod tests {
         let (_, shared) = sample();
         StopPresenter::new(
             &shared,
-            Clock::fixed(today()),
+            Clock::fixed(today().into()),
             PERSONAL_SPENDING_ID,
             category,
             month,
@@ -345,7 +345,7 @@ mod tests {
         assert!(
             StopPresenter::new(
                 &shared,
-                Clock::fixed(today()),
+                Clock::fixed(today().into()),
                 PERSONAL_SPENDING_ID,
                 GROCERIES,
                 current(),
@@ -360,7 +360,7 @@ mod tests {
         let (ports, shared) = sample();
         let mut presenter = StopPresenter::new(
             &shared,
-            Clock::fixed(today()),
+            Clock::fixed(today().into()),
             PERSONAL_SPENDING_ID,
             GROCERIES,
             current(),
@@ -398,7 +398,7 @@ mod tests {
         let before = ports.borrow().budgets.clone();
         let mut presenter = StopPresenter::new(
             &shared,
-            Clock::fixed(today()),
+            Clock::fixed(today().into()),
             PERSONAL_SPENDING_ID,
             GROCERIES,
             current(),

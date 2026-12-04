@@ -76,7 +76,7 @@ pub struct InboxDetailView {
 }
 
 fn source_text(source: Source, date: NaiveDate, lookups: &Lookups<'_>) -> String {
-    let date = format_date(date, lookups.date_style);
+    let date = format_date(date.into(), lookups.date_style);
     match source {
         Source::Scanned => msg::documents_source_scanned(&date),
         Source::Emailed => msg::documents_source_emailed(&date),
@@ -257,7 +257,9 @@ pub fn detail(
             fact(msg::documents_fact_merchant(), facts.merchant.clone()),
             fact(
                 msg::documents_detail_date(),
-                facts.date.map(|date| format_date(date, lookups.date_style)),
+                facts
+                    .date
+                    .map(|date| format_date(date.into(), lookups.date_style)),
             ),
             fact(
                 msg::documents_fact_total(),

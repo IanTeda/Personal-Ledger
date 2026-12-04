@@ -604,7 +604,7 @@ impl UnitsPagePresenter {
         };
         let out_of_date = |unit: &UnitRow| {
             unit.link.source_id != MANUAL_ENTRY
-                && unit.is_out_of_date(source_of(unit).map(|source| source.updates), now)
+                && unit.is_out_of_date(source_of(unit).map(|source| source.updates), now.into())
         };
         let history = self.history_unit(&by_code, selection).map(|unit| {
             price_history(
@@ -613,12 +613,14 @@ impl UnitsPagePresenter {
                     sources: &sources,
                     base,
                     open_chord: self.keymap.hint_chord(OPEN),
-                    today: self.clock.today(),
+                    today: self.clock.today().into(),
                     out_of_date: out_of_date(unit),
                     fetch_failed: unit_failed(unit),
                     backfill: source_of(unit).and_then(|source| {
                         no_history_text(source, unit.id == base).or_else(|| {
-                            fetching.and_then(|fetching| backfill_text(fetching, unit, source, now))
+                            fetching.and_then(|fetching| {
+                                backfill_text(fetching, unit, source, now.into())
+                            })
                         })
                     }),
                 },
@@ -654,7 +656,7 @@ impl UnitsPagePresenter {
                     last_age: if fetching.is_some_and(|fetching| fetching.unit_asked_for(unit.id)) {
                         Some(msg::units_fetching())
                     } else {
-                        last.map(|price| ago(price.written_at, now))
+                        last.map(|price| ago(price.written_at, now.into()))
                     },
                     out_of_date: out_of_date(unit),
                     is_base: unit.id == base,
@@ -690,7 +692,7 @@ impl UnitsPagePresenter {
                         _ if !fetches => msg::units_none(),
                         _ if asked => msg::units_fetching(),
                         (_, Some(reason)) => failure_name(reason),
-                        (Some(at), None) => ago(at, now),
+                        (Some(at), None) => ago(at, now.into()),
                         (None, None) => msg::units_not_fetched_yet(),
                     },
                     not_fetched: fetches && !asked && fetched.is_none() && round_failure.is_none(),
@@ -767,7 +769,7 @@ impl UnitsPagePresenter {
                     base,
                     selection,
                     activity: &self.activity,
-                    now,
+                    now: now.into(),
                     history: history.as_ref(),
                     fetching,
                 })
@@ -1023,10 +1025,10 @@ impl UnitsPagePresenter {
         }
         // Any other refusal is logged by the Interactor; the checks above leave none but a race.
         let now = self.clock.now();
-        let sent = FetchNow { id }.run(&*ports, &mut fetching.borrow_mut(), now);
+        let sent = FetchNow { id }.run(&*ports, &mut fetching.borrow_mut(), now.into());
         if sent.is_ok() {
             // Held by its source's `Retry-After`, it says so once, as the wait begins.
-            if let Some(toast) = wait_begun_toast(&*ports, &mut fetching.borrow_mut(), now) {
+            if let Some(toast) = wait_begun_toast(&*ports, &mut fetching.borrow_mut(), now.into()) {
                 router.notify(toast);
             }
             return;
@@ -1053,7 +1055,8 @@ impl UnitsPagePresenter {
             return;
         };
         let ports = self.ports.borrow();
-        let outcome = FetchSource { id }.run(&*ports, &mut fetching.borrow_mut(), self.clock.now());
+        let outcome =
+            FetchSource { id }.run(&*ports, &mut fetching.borrow_mut(), self.clock.now().into());
         self.tell_started(&[(id, outcome)], true, router);
     }
 
@@ -1063,7 +1066,7 @@ impl UnitsPagePresenter {
             return;
         };
         let ports = self.ports.borrow();
-        let outcomes = FetchAll.run(&*ports, &mut fetching.borrow_mut(), self.clock.now());
+        let outcomes = FetchAll.run(&*ports, &mut fetching.borrow_mut(), self.clock.now().into());
         self.tell_started(&outcomes, false, router);
     }
 
@@ -3113,7 +3116,8 @@ mod tests {
             );
             for unit in &mut on.page.ports.borrow_mut().units.units {
                 for price in &mut unit.prices {
-                    price.written_at = clock().now() - chrono::Duration::minutes(31);
+                    price.written_at =
+                        (clock().now() - std::time::Duration::from_secs(31 * 60)).into();
                 }
             }
 

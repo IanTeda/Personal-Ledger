@@ -164,7 +164,7 @@ impl SwitcherPresenter {
         }
         let health = {
             let ports = self.ports.borrow();
-            health(budget, ports.reads(), self.clock.today())
+            health(budget, ports.reads(), self.clock.today().into())
         };
         let left = money(&health.left);
         if health.at_risk > 0 {
@@ -232,7 +232,7 @@ impl Presenter for SwitcherPresenter {
             .map(|budget| {
                 let archived_on = budget
                     .archived_at
-                    .map(|date| format_date(date, self.date_style));
+                    .map(|date| format_date(date.into(), self.date_style));
                 SwitcherRow {
                     id: budget.id,
                     name: budget.name.clone(),
@@ -320,7 +320,7 @@ mod tests {
             SwitcherPresenter::new(
                 shared,
                 PERSONAL_SPENDING_ID,
-                Clock::fixed(today()),
+                Clock::fixed(today().into()),
                 None,
                 DialogKeys::default(),
             ),
@@ -373,14 +373,14 @@ mod tests {
         let switcher = SwitcherPresenter::new(
             shared,
             archived_id,
-            Clock::fixed(today()),
+            Clock::fixed(today().into()),
             Some(DateStyle::Medium),
             DialogKeys::default(),
         );
 
         let rows = switcher.view_model().rows;
 
-        let expected = format_date(today(), Some(DateStyle::Medium));
+        let expected = format_date(today().into(), Some(DateStyle::Medium));
         let archived = rows
             .iter()
             .find(|row| row.archived_on.is_some())

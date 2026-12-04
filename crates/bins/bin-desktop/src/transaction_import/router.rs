@@ -36,7 +36,7 @@ pub fn import_page(
 ) -> Entity<ImportPage> {
     let presenter = ImportStepPresenter::new(
         move || ImportPorts {
-            statement: Rc::new(SeededStatement::stub(clock.today())),
+            statement: Rc::new(SeededStatement::stub(clock.today().into())),
             ..ports.clone()
         },
         config,

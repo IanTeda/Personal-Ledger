@@ -85,7 +85,7 @@ pub(super) fn fine_prices(
         .filter_map(|point| {
             let start = match grain {
                 Grain::Hour => {
-                    let local = clock.local_time(point.at?);
+                    let local = NaiveDateTime::from(clock.local_time(point.at?.into()));
                     local
                         .date()
                         .and_time(NaiveTime::from_hms_opt(local.hour(), 0, 0)?)
@@ -159,7 +159,8 @@ pub(super) fn fine_prices(
 
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, FixedOffset, Utc};
+    use chrono::{DateTime, Utc};
+    use lib_core::{Date, TimeOfDay, Timestamp};
 
     use super::*;
 
@@ -231,7 +232,7 @@ mod tests {
             points,
             Grain::Day,
             (day(2026, 10, 19), day(2026, 10, 21)),
-            &Clock::fixed(day(2026, 10, 21)),
+            &Clock::fixed(Date::ymd(2026, 10, 21)),
         );
         let days: Vec<_> = prices.iter().map(|price| price.start.date()).collect();
         assert_eq!(days, [day(2026, 10, 19), day(2026, 10, 21)]);
@@ -247,16 +248,10 @@ mod tests {
             close_only(day(2026, 10, 20), Some("2026-10-20T23:40:00Z"), "12"),
             close_only(day(2026, 10, 21), Some("2026-10-21T00:10:00Z"), "11"),
         ];
-        let sydney = FixedOffset::east_opt(11 * 3600).expect("a valid offset");
         // Now only fixes the day: 21 Oct 09:30 UTC is 20:30 the same day in Sydney.
         let clock = Clock::new(
-            || {
-                day(2026, 10, 21)
-                    .and_hms_opt(9, 30, 0)
-                    .expect("a real time")
-                    .and_utc()
-            },
-            move |at| at.with_timezone(&sydney).naive_local(),
+            || Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 30, 0)),
+            |at| at.to_local_with_offset(11 * 3600),
         );
         let prices = fine_prices(
             points,
@@ -282,7 +277,7 @@ mod tests {
             vec![close_only(day(2026, 10, 21), None, "1")],
             Grain::Hour,
             (day(2026, 10, 21), day(2026, 10, 21)),
-            &Clock::fixed(day(2026, 10, 21)),
+            &Clock::fixed(Date::ymd(2026, 10, 21)),
         );
         assert!(prices.is_empty());
     }

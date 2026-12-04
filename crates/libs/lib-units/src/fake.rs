@@ -471,8 +471,13 @@ impl LedgerPricesFixture {
         let clock = {
             let (at, zone) = (at.clone(), zone.clone());
             Clock::new(
-                move || at.get(),
-                move |at| at.with_timezone(&zone.get()).naive_local(),
+                move || at.get().into(),
+                move |at| {
+                    DateTime::<Utc>::from(at)
+                        .with_timezone(&zone.get())
+                        .naive_local()
+                        .into()
+                },
             )
         };
         let prices = LedgerPrices::unopened(
@@ -524,7 +529,7 @@ impl LedgerPricesFixture {
 
     /// The day the clock reads: the local date of now in its zone.
     pub fn today(&self) -> NaiveDate {
-        self.clock.today()
+        self.clock.today().into()
     }
 
     /// Moves the clock's moment on `by`, leaving its zone.

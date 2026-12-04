@@ -368,7 +368,10 @@ impl Presenter for UnitPricesPresenter {
                 Grain::Day => msg::units_prices_table_heading_day(),
                 Grain::Hour => msg::units_prices_table_heading_hour(),
             },
-            window: msg::units_prices_window(&format_date(first, None), &format_date(last, None)),
+            window: msg::units_prices_window(
+                &format_date(first.into(), None),
+                &format_date(last.into(), None),
+            ),
             can_go_later: match self.grain {
                 Grain::Week => self.months_back > 0,
                 Grain::Day | Grain::Hour => self.fine_back > 0,
@@ -425,11 +428,11 @@ impl UnitPricesPresenter {
     }
 
     fn now(&self) -> DateTime<Utc> {
-        self.clock.now()
+        self.clock.now().into()
     }
 
     fn today(&self) -> NaiveDate {
-        self.clock.today()
+        self.clock.today().into()
     }
 
     /// The grains the Unit's source offers, Week alone with no fetching.
@@ -597,20 +600,20 @@ impl UnitPricesPresenter {
     fn row_label(&self, at: NaiveDateTime) -> String {
         match self.grain {
             Grain::Hour => msg::units_prices_hour_label(
-                &format_date(at.date(), None),
-                &format_time_minutes(at.time()),
+                &format_date(at.date().into(), None),
+                &format_time_minutes(at.time().into()),
             ),
-            Grain::Week | Grain::Day => format_date(at.date(), None),
+            Grain::Week | Grain::Day => format_date(at.date().into(), None),
         }
     }
 
     fn axis_label(&self, at: NaiveDateTime) -> String {
         match self.grain {
             Grain::Hour => msg::units_prices_hour_label(
-                &format_month_day(at.date()),
-                &format_time_minutes(at.time()),
+                &format_month_day(at.date().into()),
+                &format_time_minutes(at.time().into()),
             ),
-            Grain::Week | Grain::Day => format_month_day(at.date()),
+            Grain::Week | Grain::Day => format_month_day(at.date().into()),
         }
     }
 }
@@ -863,8 +866,9 @@ mod tests {
                 chrono::TimeZone::with_ymd_and_hms(&Utc, 2027, 3, 31, 9, 30, 0)
                     .single()
                     .expect("a valid instant")
+                    .into()
             },
-            |at| at.naive_utc(),
+            |at| at.to_local_with_offset(0),
         );
         let mut presenter = UnitPricesPresenter::new(
             shared,
@@ -1287,15 +1291,19 @@ mod tests {
                 current,
                 format!(
                     "{} – {}",
-                    format_date(today - Duration::days(90), None),
-                    format_date(today, None)
+                    format_date((today - Duration::days(90)).into(), None),
+                    format_date(today.into(), None)
                 )
             );
             assert!(!btc.view().can_go_later);
 
             btc.press(UnitPricesEvent::Earlier);
             let earlier = today - Duration::days(7);
-            assert!(btc.view().window.ends_with(&format_date(earlier, None)));
+            assert!(
+                btc.view()
+                    .window
+                    .ends_with(&format_date(earlier.into(), None))
+            );
             assert!(btc.view().can_go_later);
             btc.press(UnitPricesEvent::Later);
             assert_eq!(btc.view().window, current);
@@ -1324,13 +1332,13 @@ mod tests {
             assert!(
                 btc.view()
                     .window
-                    .starts_with(&format_date(today - Duration::days(6), None))
+                    .starts_with(&format_date((today - Duration::days(6)).into(), None))
             );
             btc.press(UnitPricesEvent::Earlier);
             assert!(
                 btc.view()
                     .window
-                    .ends_with(&format_date(today - Duration::days(1), None))
+                    .ends_with(&format_date((today - Duration::days(1)).into(), None))
             );
             for _ in 0..364 {
                 btc.press(UnitPricesEvent::Earlier);
@@ -1344,7 +1352,7 @@ mod tests {
             assert!(
                 btc.view()
                     .window
-                    .starts_with(&format_date(today - Duration::days(364), None))
+                    .starts_with(&format_date((today - Duration::days(364)).into(), None))
             );
         }
 

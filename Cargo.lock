@@ -5103,7 +5103,6 @@ name = "lib_locale"
 version = "0.1.0"
 dependencies = [
  "bigdecimal",
- "chrono",
  "fixed_decimal",
  "fluent-bundle",
  "fluent-pseudo",

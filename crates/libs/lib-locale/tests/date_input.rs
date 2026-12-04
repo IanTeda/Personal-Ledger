@@ -7,25 +7,24 @@
     reason = "integration test crate: a failed setup should fail the test"
 )]
 
-use chrono::NaiveDate;
-use lib_core::DateStyle;
+use lib_core::{Date, DateStyle};
 use lib_locale::format::{
     DateField, DateInputError, DateInputOptions, date_error_message, format_date_input, parse_date,
     parse_date_with,
 };
 use lib_locale::{Locale, with_locale};
 
-fn day(year: i32, month: u32, date: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(year, month, date).expect("test date is valid")
+fn day(year: i32, month: u8, date: u8) -> Date {
+    Date::ymd(year, month, date)
 }
 
-const TODAY: (i32, u32, u32) = (2026, 9, 20);
+const TODAY: (i32, u8, u8) = (2026, 9, 20);
 
-fn today() -> NaiveDate {
+fn today() -> Date {
     day(TODAY.0, TODAY.1, TODAY.2)
 }
 
-fn parse(locale: Locale, text: &str) -> Result<NaiveDate, DateInputError> {
+fn parse(locale: Locale, text: &str) -> Result<Date, DateInputError> {
     with_locale(locale, || parse_date(text, today()))
 }
 

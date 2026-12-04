@@ -24,9 +24,11 @@ impl AccountsRouter for PageRouter<'_, '_, AccountsPagePresenter> {
         let (ports, keys) = (setup.ports.clone(), setup.dialog_keys.get());
         let today = setup.clock.today();
         let form = match dialog {
-            Which::AddAccount { name } => AccountFormPresenter::add(ports, &name, today, keys),
+            Which::AddAccount { name } => {
+                AccountFormPresenter::add(ports, &name, today.into(), keys)
+            }
             Which::EditAccount(id) => {
-                let Some(form) = AccountFormPresenter::edit(ports, id, today, keys) else {
+                let Some(form) = AccountFormPresenter::edit(ports, id, today.into(), keys) else {
                     return false;
                 };
                 form
@@ -58,7 +60,7 @@ impl AccountsRouter for PageRouter<'_, '_, AccountsPagePresenter> {
     /// filtered to it, from their first row. The selection is untouched, so returning to Accounts
     /// finds the same row selected.
     fn open_ledger(&mut self, id: AccountId) {
-        let filters = TransactionFilters::for_account(self.setup.clock.today(), id);
+        let filters = TransactionFilters::for_account(self.setup.clock.today().into(), id);
         crate::transactions::router::show_filtered(self.cx, filters);
     }
 }

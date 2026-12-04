@@ -83,7 +83,7 @@ impl UnitsSetup {
         let (stores, _) = Stores::fake(FakeStores::sample(today));
         Self::on(
             stores,
-            lib_core::Clock::fixed(today),
+            lib_core::Clock::fixed(today.into()),
             config,
             lib_database::ApiKeySecret::in_memory(None),
         )

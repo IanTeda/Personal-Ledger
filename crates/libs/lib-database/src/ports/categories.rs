@@ -6,7 +6,7 @@
 //! call runs, so a Client left running past a month turn writes into the new month, never a
 //! closed one (#783).
 
-use chrono::Datelike as _;
+use chrono::{Datelike as _, NaiveDate};
 use lib_budgets::{Budgets, Error, PERSONAL_SPENDING_ID};
 use lib_categories::{
     Category, CategoryBudget, CategoryHandover, CategoryRepository, CategoryUsage, CategoryUse,
@@ -88,7 +88,9 @@ impl CategoryUsage for StoredCategoriesPorts {
     /// The active Budgets using the subtree this month or later, and every Bill Plan naming it.
     fn type_change_blockers(&self, subtree: &[CategoryId]) -> TypeChangeBlockers {
         TypeChangeBlockers {
-            budgets: self.stored_budgets().using(subtree, self.clock.today()),
+            budgets: self
+                .stored_budgets()
+                .using(subtree, self.clock.today().into()),
             bill_plans: self.rows.bill_plans_naming(subtree),
         }
     }
@@ -127,7 +129,7 @@ impl CategoryBudget for StoredCategoriesPorts {
                     PERSONAL_SPENDING_ID,
                     &category_refs(categories),
                     id,
-                    self.clock.today(),
+                    self.clock.today().into(),
                 )
             }),
             archived: budgets
@@ -151,7 +153,7 @@ impl CategoryBudget for StoredCategoriesPorts {
                 &category_refs(categories),
                 category,
                 amount.cloned(),
-                self.clock.today(),
+                self.clock.today().into(),
             )
             .map(|_| ())
             .map_err(budget_refusal)
@@ -165,7 +167,7 @@ impl CategoryBudget for StoredCategoriesPorts {
         amount: Option<Money>,
     ) -> lib_categories::Result<()> {
         let tree = self.tree();
-        let today = self.clock.today();
+        let today = self.clock.today().into();
         let mut budgets = self.budgets.borrow_mut();
         lib_budgets::SetMonthlyLimit {
             id: PERSONAL_SPENDING_ID,
@@ -179,7 +181,7 @@ impl CategoryBudget for StoredCategoriesPorts {
     }
 
     fn parent_stop(&self, category: CategoryId) -> Option<ParentStop> {
-        let today = self.clock.today();
+        let today: NaiveDate = self.clock.today().into();
         let budgets = self.stored_budgets().budgeting(category, today);
         (budgets > 0).then_some(ParentStop {
             budgets,
@@ -192,7 +194,7 @@ impl CategoryBudget for StoredCategoriesPorts {
     fn stop_new_parent(&mut self, parent: CategoryId) {
         lib_budgets::StopNewParent {
             category_id: parent,
-            today: self.clock.today(),
+            today: self.clock.today().into(),
         }
         .run(self.budgets.borrow_mut().budgets_mut());
     }
@@ -266,7 +268,7 @@ mod tests {
             let storage = open_storage(&self.path).expect("the Ledger reopens");
             LedgerPorts::new(
                 Stores::from(storage),
-                Clock::fixed(today()),
+                Clock::fixed(today().into()),
                 crate::ports::test_support::secret(),
             )
             .0
@@ -282,7 +284,7 @@ mod tests {
             self.writer = Some(storage.writer.clone());
             let (ledger, _) = LedgerPorts::new(
                 Stores::from(storage),
-                Clock::fixed(today()),
+                Clock::fixed(today().into()),
                 crate::ports::test_support::secret(),
             );
             self.commit = Some(ledger.commit());
@@ -505,7 +507,7 @@ mod tests {
 
     #[test]
     fn a_save_after_the_month_turns_starts_in_the_new_month() {
-        let (clock, day) = Clock::settable(today());
+        let (clock, day) = Clock::settable(today().into());
         let (ledger, _) = LedgerPorts::new(
             Stores::fake(crate::FakeStores::sample(today())).0,
             clock,
@@ -532,7 +534,11 @@ mod tests {
         };
         let before = months();
 
-        day.set(NaiveDate::from_ymd_opt(2026, 10, 2).expect("a real date"));
+        day.set(
+            NaiveDate::from_ymd_opt(2026, 10, 2)
+                .expect("a real date")
+                .into(),
+        );
         ports
             .set_monthly_budget(groceries(), Some("612".parse().expect("an amount")))
             .expect("a leaf Expense");

@@ -668,7 +668,7 @@ fn a_key_another_devices_secret_saved_reads_unreadable_and_its_field_is_off(
     let writer = storage.writer.clone();
     let (elsewhere, _) = lib_database::LedgerPorts::new(
         lib_database::Stores::from(storage),
-        lib_core::Clock::fixed(common::today()),
+        lib_core::Clock::fixed(common::today().into()),
         lib_database::ApiKeySecret::in_memory(Some("another device's secret".into())),
     );
     elsewhere
@@ -1622,9 +1622,13 @@ fn u_restores_a_deleted_unit_to_its_place_by_code(app: &mut TestAppContext) {
 )]
 fn eur_on_frankfurter(fakes: &mut FakeStores) {
     eur_unpriced(fakes);
-    let opened = lib_core::Clock::fixed(common::today()).now();
+    let opened = lib_core::Clock::fixed(common::today().into()).now();
     let eur = fakes.units.units.units.last_mut().expect("eur was added");
-    eur.record_price("1.6".parse().expect("a decimal"), common::today(), opened);
+    eur.record_price(
+        "1.6".parse().expect("a decimal"),
+        common::today(),
+        opened.into(),
+    );
 }
 
 /// Adds EUR, quoted in aud, on Frankfurter, with no price, so it is due as the Ledger opens.
@@ -1712,7 +1716,7 @@ fn broker() -> lib_units::CustomSource {
 #[expect(clippy::expect_used, reason = "the prices are literal decimals")]
 fn one_unit_on_each_fetching_source(fakes: &mut FakeStores) {
     let broker = broker();
-    let opened = lib_core::Clock::fixed(common::today()).now();
+    let opened = lib_core::Clock::fixed(common::today().into()).now();
     for (code, kind, source_id, symbol) in [
         (
             "ETH",
@@ -1746,7 +1750,11 @@ fn one_unit_on_each_fetching_source(fakes: &mut FakeStores) {
         .records
         .push(lib_units::PriceSourceRecord::Custom(broker));
     for unit in &mut fakes.units.units.units {
-        unit.record_price("1".parse().expect("a decimal"), common::today(), opened);
+        unit.record_price(
+            "1".parse().expect("a decimal"),
+            common::today(),
+            opened.into(),
+        );
     }
 }
 

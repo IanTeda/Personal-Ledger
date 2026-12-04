@@ -38,7 +38,7 @@ impl PayeesRouter for PageRouter<'_, '_, PayeesPagePresenter> {
     /// Shows the Payee's Transactions through the Transactions entry point: the page
     /// filtered to it, from its first row.
     fn open_transactions(&mut self, id: lib_core::PayeeId) {
-        let filters = TransactionFilters::for_payee(self.setup.clock.today(), id);
+        let filters = TransactionFilters::for_payee(self.setup.clock.today().into(), id);
         crate::transactions::router::show_filtered(self.cx, filters);
     }
 }

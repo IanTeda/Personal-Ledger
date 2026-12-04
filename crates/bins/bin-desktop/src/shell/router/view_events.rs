@@ -158,7 +158,7 @@ mod tests {
             let mut shell = Root::with_clock(
                 NavState::new(),
                 cx.focus_handle(),
-                lib_core::Clock::fixed(today),
+                lib_core::Clock::fixed(today.into()),
                 lib_settings::DevicePorts::new(std::rc::Rc::new(
                     lib_settings::fake::InMemoryDeviceFile::default(),
                 )),

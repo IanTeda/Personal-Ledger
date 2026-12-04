@@ -985,7 +985,7 @@ mod tests {
         let mut setup = UnitsSetup::sample(&KeyBindingConfig::default());
         // A fixed Clock reads midday UTC on its day as now, which is the moment
         // `lib_database::seed::sample_priced_at` prices the sample at.
-        setup.clock = lib_core::Clock::fixed(today);
+        setup.clock = lib_core::Clock::fixed(today.into());
         UnitsView::new(&setup)
     }
 

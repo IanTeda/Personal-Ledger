@@ -359,7 +359,7 @@ impl DocumentsPagePresenter {
 
     /// The day the page is worked out on.
     pub fn today(&self) -> chrono::NaiveDate {
-        self.clock.today()
+        self.clock.today().into()
     }
 
     /// Whether the Search is open: the Client's Search mode.
@@ -456,7 +456,7 @@ impl DocumentsPagePresenter {
         Lookups {
             types,
             records,
-            today: self.clock.today(),
+            today: self.clock.today().into(),
             date_style: self.date_style,
         }
     }
@@ -472,7 +472,7 @@ impl DocumentsPagePresenter {
             self.scope(),
             self.query.text(),
             self.sort,
-            self.clock.today(),
+            self.clock.today().into(),
             self.fy_start(),
         )
     }
@@ -491,7 +491,7 @@ impl DocumentsPagePresenter {
         let fy_start = self.fy_start();
         let stale_year = matches!(
             self.scope,
-            LibraryScope::Year(facet) if !year_facets(self.clock.today(), fy_start).contains(&facet)
+            LibraryScope::Year(facet) if !year_facets(self.clock.today().into(), fy_start).contains(&facet)
         );
         if stale_year || self.scope() != self.scope {
             self.scope = LibraryScope::All;
@@ -517,7 +517,11 @@ impl DocumentsPagePresenter {
     }
 
     fn move_rail(&mut self, step: Step) {
-        let entries = rail_entries(&self.document_types(), self.clock.today(), self.fy_start());
+        let entries = rail_entries(
+            &self.document_types(),
+            self.clock.today().into(),
+            self.fy_start(),
+        );
         let current = match self.mode {
             DocumentsMode::Inbox => RailEntry::Inbox,
             DocumentsMode::Library => RailEntry::Scope(self.scope()),
@@ -849,7 +853,7 @@ impl DocumentsPagePresenter {
     fn drop_files(&mut self, typed: Vec<String>, router: &mut dyn DocumentsRouter) {
         let outcomes = ImportDocuments {
             typed,
-            today: self.clock.today(),
+            today: self.clock.today().into(),
             source: Source::Dropped,
         }
         .run(&*self.files, &mut *self.documents.borrow_mut());
@@ -902,7 +906,7 @@ impl DocumentsPagePresenter {
             documents: self.documents.clone(),
             reads: self.reads.clone(),
             files: self.files.clone(),
-            today: self.clock.today(),
+            today: self.clock.today().into(),
             date_style: self.date_style,
         }
     }
@@ -1137,7 +1141,7 @@ impl Presenter for DocumentsPagePresenter {
                 count_line: msg::documents_count_line(
                     &rows.len().to_string(),
                     &filed.to_string(),
-                    &need_review_count(&types, &rows, today).to_string(),
+                    &need_review_count(&types, &rows, today.into()).to_string(),
                 ),
                 detail: rows
                     .get(selected)
@@ -1189,7 +1193,7 @@ impl Presenter for DocumentsPagePresenter {
                     msg::documents_inbox_subline(count(inbox_count(&documents)))
                 }
             },
-            rail: library::rail_rows(&types, &documents, today, fy_start),
+            rail: library::rail_rows(&types, &documents, today.into(), fy_start),
             rail_selected: match self.mode {
                 DocumentsMode::Inbox => RailEntry::Inbox,
                 DocumentsMode::Library => RailEntry::Scope(self.scope()),
@@ -1352,7 +1356,7 @@ mod tests {
 
     struct Page {
         store: Rc<RefCell<InMemoryDocuments>>,
-        day: Rc<Cell<NaiveDate>>,
+        day: Rc<Cell<lib_core::Date>>,
         presenter: DocumentsPagePresenter,
         router: RecordingDocumentsRouter,
     }
@@ -1364,7 +1368,7 @@ mod tests {
             documents: sample_documents(&records, today(), FinancialYearStart::JULY).documents,
             types: default_types(),
         }));
-        let (clock, day) = Clock::settable(today());
+        let (clock, day) = Clock::settable(today().into());
         let shared: SharedRepository = store.clone();
         let presenter = DocumentsPagePresenter::new(
             shared,
@@ -1742,7 +1746,7 @@ mod tests {
             shared,
             Rc::new(records(today())),
             Rc::new(InMemoryFiles::default()),
-            Clock::fixed(today()),
+            Clock::fixed(today().into()),
             &KeyBindingConfig::default(),
             String::new(),
         );
@@ -2145,7 +2149,7 @@ mod tests {
             Some(library::RowTail::Flag { red: false, .. })
         ));
 
-        page.day.set(today() + Duration::days(10));
+        page.day.set((today() + Duration::days(10)).into());
         page.send(DocumentsPageEvent::MonthTurned);
 
         assert!(matches!(
@@ -2165,8 +2169,11 @@ mod tests {
         )));
 
         // The Financial Year turns on 1 July: 2025–26 is now last year's, and Before 2025 is gone.
-        page.day
-            .set(NaiveDate::from_ymd_opt(2027, 7, 1).expect("a real date"));
+        page.day.set(
+            NaiveDate::from_ymd_opt(2027, 7, 1)
+                .expect("a real date")
+                .into(),
+        );
         page.send(DocumentsPageEvent::MonthTurned);
         assert_eq!(page.presenter.scope(), LibraryScope::All);
 
@@ -2244,7 +2251,7 @@ mod tests {
             records,
             start: Cell::new(FinancialYearStart::JULY),
         });
-        let (clock, _day) = Clock::settable(today());
+        let (clock, _day) = Clock::settable(today().into());
         let mut presenter = DocumentsPagePresenter::new(
             store,
             reads.clone(),
