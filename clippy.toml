@@ -6,3 +6,10 @@ allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-dbg-in-tests = true
 allow-print-in-tests = true
+
+# The real time has one door (ADR-0066): every View and module reads now from `Clock`, or from its
+# caller, so no test reads the real time. Each bin's `wall_clock`, the Sync Server's auth and the
+# HLC's `tick` are the only exceptions, each an `#[expect]` with its reason.
+disallowed-methods = [
+  { path = "lib_core::time::Timestamp::now", reason = "read now from `Clock` (or the caller); only a bin's `wall_clock`, the Sync Server's auth and the HLC's `tick` read the real time" },
+]

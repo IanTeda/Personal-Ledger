@@ -29,5 +29,4 @@ tonic-prost-build = { version = "0.14.2" }
 
 [dev-dependencies]
 fake = { workspace = true }
-chrono = { workspace = true }
 rand = "0.8"

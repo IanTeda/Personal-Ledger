@@ -15,6 +15,11 @@ doctest = false
 # The sqlx `Type`/`Encode`/`Decode` impls for the value types and ids. Only `lib-database` enables
 # it, so the domain crates (and so both Clients) don't pull in sqlx (ADR-0040).
 sqlx = ["dep:sqlx"]
+# `fake::Dummy` for `Date` and `Timestamp`, over 2000-01-01..=2040-12-31.
+fake = []
+# Temporary `From` both ways between each `time` type and its `chrono` twin, so a crate not yet
+# moved onto the seam converts at its edges. The last slice of #1669 deletes it.
+chrono-compat = []
 # `KeyBindingConfig::overriding`, for a dependent crate's tests.
 test-support = []
 
@@ -31,8 +36,15 @@ thiserror = { workspace = true }
 uuid = { workspace = true }
 
 ## -- Library Dependencies --
+# Only `lib-core` names it: the `time` seam hides it from every other crate (ADR-0066).
+jiff = { version = "1.1" }
 fake = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+# Itself with every feature on, so `cargo test --package lib_core` runs the stored-text, `fake`
+# and `chrono-compat` tests too.
+lib_core = { path = ".", features = ["sqlx", "fake", "chrono-compat"] }
 
 [lints]
 workspace = true

@@ -287,30 +287,20 @@ impl RowID {
 
     /// Create a mock RowID with a random timestamp for testing.
     ///
-    /// This generates a RowID with a random creation time between the Unix epoch
-    /// and now, useful for testing scenarios where you need varied but valid identifiers.
+    /// This generates a RowID with a random creation time between 2000 and 2040, the range the
+    /// time seam's `fake::Dummy` draws from, useful for testing scenarios where you need varied
+    /// but valid identifiers.
     /// The generated RowID is always a valid UUID v7.
     ///
     /// **Note**: This function is only available in test builds.
     pub fn mock() -> Self {
-        use chrono::{DateTime, Utc};
-        use fake::Fake;
-        use fake::faker::chrono::en::DateTimeAfter;
-
-        // Generate random DateTime after UNIX time epoch (00:00:00 UTC on 1 January 1970)
-        let random_datetime: DateTime<Utc> = DateTimeAfter(DateTime::UNIX_EPOCH).fake();
-
-        // Convert datetime to a UUID timestamp
-        #[expect(
-            clippy::expect_used,
-            reason = "the faker generates dates within timestamp_nanos_opt's representable range"
-        )]
-        let nanos = random_datetime
-            .timestamp_nanos_opt()
-            .expect("faker-generated DateTime always has nanosecond component")
-            as u32;
-        let random_uuid_timestamp: uuid::Timestamp =
-            uuid::Timestamp::from_unix(uuid::NoContext, random_datetime.timestamp() as u64, nanos);
+        // A random instant from the time seam's generator, 2000-01-01..=2040-12-31.
+        let at = crate::time::random_timestamp(&mut fake::rand::rng());
+        let random_uuid_timestamp: uuid::Timestamp = uuid::Timestamp::from_unix(
+            uuid::NoContext,
+            at.unix_seconds().unsigned_abs(),
+            at.subsec_nanos().unsigned_abs(),
+        );
 
         // Generate Uuid V7
         let row_id = uuid::Uuid::new_v7(random_uuid_timestamp);

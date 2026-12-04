@@ -69,6 +69,7 @@ const VALUE_ERRORS: &[(&str, &str)] = &[
     ("lib_colour_theme", "ParseError"),
     ("lib_core", "ParseLevelError"),
     ("lib_core", "RowIDError"),
+    ("lib_core", "TimeParseError"),
     ("lib_core", "TransactionStatusError"),
     ("lib_core", "UnitKindError"),
     ("lib_core", "UrlSlugError"),
