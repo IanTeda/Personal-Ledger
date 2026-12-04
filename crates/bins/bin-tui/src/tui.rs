@@ -17,6 +17,7 @@ use crossterm::{
 use ratatui::{
     Terminal,
     backend::{Backend as _, ClearType, CrosstermBackend},
+    layout::{Position, Rect},
 };
 
 /// The terminal type this crate renders to: `crossterm` on `stdout`.
@@ -92,11 +93,20 @@ impl Tui {
         self.terminal.draw(render).map_err(Into::into)
     }
 
-    /// Clears the terminal. Call this on a resize — the newly-revealed rows may still hold
-    /// whatever the terminal emulator had there before, and ratatui's diffing has no way to
-    /// know that without being told explicitly.
-    pub fn clear(&mut self) -> crate::Result<()> {
-        self.terminal.clear().map_err(Into::into)
+    /// Fits the terminal to its new size and clears it. Call this on a resize — the
+    /// newly-revealed rows may still hold whatever the terminal emulator had there before, and
+    /// ratatui's diffing has no way to know that without being told explicitly.
+    ///
+    /// Uses `Terminal::resize`, not `Terminal::clear`: the latter snapshots the cursor position
+    /// through a blocking `ESC[6n` round-trip, and with the `EventStream` reading input on
+    /// another task the reply can arrive late, so a burst of resizes (a Hyprland tile opening
+    /// beside the TUI) ended the app with "the cursor position could not be read within a
+    /// normal duration". The size comes from an `ioctl`, so nothing here waits on the terminal.
+    pub fn resize(&mut self) -> crate::Result<()> {
+        let size = self.terminal.size()?;
+        self.terminal
+            .resize(Rect::from((Position::ORIGIN, size)))
+            .map_err(Into::into)
     }
 }
 

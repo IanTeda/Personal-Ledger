@@ -748,9 +748,10 @@ impl Shell {
             let action = tokio::select! {
                 event = events.next() => match event {
                     // A resize can reveal rows the terminal emulator never had ratatui-drawn
-                    // content in; clear before the next draw rather than risk stray artifacts.
+                    // content in; fit and clear, then redraw at once rather than wait a tick.
                     Some(Event::Resize) => {
-                        tui.clear()?;
+                        tui.resize()?;
+                        tui.draw(|frame| self.draw(frame))?;
                         continue;
                     }
                     Some(event) => match self.map_event(event) {
