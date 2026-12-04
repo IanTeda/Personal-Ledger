@@ -18,6 +18,7 @@ test-support = []
 [dependencies]
 ## -- Internal Dependencies --
 lib_core = { path = "../lib-core" }
+lib_locale = { path = "../lib-locale" }
 lib_viper = { path = "../lib-viper" }
 lib_shell = { path = "../lib-shell" }
 lib_settings = { path = "../lib-settings" }

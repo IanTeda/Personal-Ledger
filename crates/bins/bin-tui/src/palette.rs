@@ -484,6 +484,20 @@ mod tests {
         }
     }
 
+    /// A module layer the TUI left out shows its Commands' descriptions as `⟦id⟧` (a debug
+    /// build's mark for a Message missing from every Catalogue).
+    #[test]
+    fn every_description_is_a_message_the_tui_loads() {
+        crate::locale::init_for_tests();
+        let missing: Vec<String> = palette(&KeyBindingConfig::default(), true)
+            .entries()
+            .iter()
+            .map(|entry| (entry.description)())
+            .filter(|description| description.starts_with('⟦'))
+            .collect();
+        assert!(missing.is_empty(), "missing Messages: {missing:?}");
+    }
+
     #[test]
     fn what_the_tui_runs_is_available_with_a_ledger_open() {
         for name in [

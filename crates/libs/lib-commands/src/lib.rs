@@ -2,7 +2,7 @@
 //! page and Colour Commands, then every module page's, each under its `docs/commands.md` group.
 //!
 //! A composition crate, not a feature crate: no Presenter, ports or Messages, only the keymaps
-//! read together. It is not `lib-shell` because the Shell reaches no module, and its palette is
+//! read together, and the Message layers their descriptions are read from ([`LAYERS`]). It is not `lib-shell` because the Shell reaches no module, and its palette is
 //! generic over the Settings page so it never names one; the listing has to name every module's
 //! keymap, so it lives here, where only the two Clients reach it (#1650).
 //!
@@ -33,6 +33,26 @@ pub type ModulePage = lib_shell::ActiveView<SettingsPage>;
 /// What a palette Command does: the Shell's own (a global keymap's Command), or `lib-shell`'s
 /// [`ClientCommand`] over the Settings pages, which the Client runs once its destination shows.
 pub type Effect = PaletteEffect<SettingsPage, ClientCommand<SettingsPage>>;
+
+/// The Message layers every listing's description reads, one per crate whose keymap
+/// [`module_pages`] or [`listings_over`] lists. A Client loads them beside its own, or its palette
+/// shows `⟦id⟧` for each Command whose module layer it left out. `lib-shell`'s global
+/// keymap reads `lib-locale`'s shared Catalogue, which every Client already has.
+pub const LAYERS: &[lib_locale::runtime::Layer] = &[
+    lib_settings::msg::LAYER,
+    lib_accounts::msg::LAYER,
+    lib_balance_checks::msg::LAYER,
+    lib_bills::msg::LAYER,
+    lib_budgets::msg::LAYER,
+    lib_categories::msg::LAYER,
+    lib_documents::msg::LAYER,
+    lib_institutions::msg::LAYER,
+    lib_inventory::msg::LAYER,
+    lib_payees::msg::LAYER,
+    lib_tags::msg::LAYER,
+    lib_transactions::msg::LAYER,
+    lib_units::msg::LAYER,
+];
 
 /// Whether `effect` needs an Open Ledger, as `docs/commands.md`'s Ledger column says, whether or not
 /// a Client has built it: a Shell Command by [`lib_shell::ShellCommand::needs_ledger`], a Settings
