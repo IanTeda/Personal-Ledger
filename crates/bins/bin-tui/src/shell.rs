@@ -868,16 +868,7 @@ impl Shell {
     /// the key and Enter on its row agree. `None` for any other key, which the View handles.
     fn blocked_module_key(&mut self, key: KeyEvent) -> Option<Action> {
         let (page, binding) = self.view.module_binding(key)?;
-        let verdict = self.palette.module_key_verdict(page, &binding);
-        if verdict == Verdict::Run {
-            return None;
-        }
-        let effect = ClientCommand::Module {
-            page,
-            command: binding.command,
-        }
-        .palette_effect();
-        self.run_effect(effect, &[], verdict)
+        self.unavailable(self.palette.module_key_verdict(page, &binding))
     }
 
     /// What `key` after the `g` leader runs, through `lib_shell::global_keymap`'s `g` chords, as
@@ -979,18 +970,27 @@ impl Shell {
         arguments: &[ArgumentValue],
         verdict: Verdict,
     ) -> Option<Action> {
-        match verdict {
-            Verdict::Refuse => return Some(Action::NoLedgerOpen),
-            Verdict::Placeholder(noun) => return placeholder_view(noun).or(Some(Action::NoOp)),
-            Verdict::NotYetBuilt { title } => {
-                self.not_yet_built = Some(NotYetBuiltPresenter::open(&title));
-                return Some(Action::NoOp);
-            }
-            Verdict::Run => {}
+        if verdict != Verdict::Run {
+            return self.unavailable(verdict);
         }
         match run_table(&effect, arguments, &self.keybindings) {
             TuiRun::Action(action) => Some(action),
             TuiRun::NotBuilt | TuiRun::Kept => None,
+        }
+    }
+
+    /// What an Unavailable Command does, by its `verdict`: refused with no Ledger open, its
+    /// screen's placeholder, or the "not yet built" Dialog. `None` for [`Verdict::Run`], which the
+    /// caller runs.
+    fn unavailable(&mut self, verdict: Verdict) -> Option<Action> {
+        match verdict {
+            Verdict::Run => None,
+            Verdict::Refuse => Some(Action::NoLedgerOpen),
+            Verdict::Placeholder(noun) => placeholder_view(noun).or(Some(Action::NoOp)),
+            Verdict::NotYetBuilt { title } => {
+                self.not_yet_built = Some(NotYetBuiltPresenter::open(&title));
+                Some(Action::NoOp)
+            }
         }
     }
 

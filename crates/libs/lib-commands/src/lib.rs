@@ -12,8 +12,8 @@
 //! ([`module_pages`]), whether or not a Client hosts the page: the listing is the whole Command
 //! set, always, and each Client decides only what it hasn't built. It stops at [`Listing`]s: each
 //! Client builds its palette once with [`availability`] over its own not-yet-built answer and its
-//! placeholder screens, which pairs them with the one Ledger rule, [`needs_ledger`], and hands the listings on change
-//! (`PalettePresenter::set_listings`); the palette builds the entries.
+//! placeholder screens, which pairs them with the one Ledger rule, [`needs_ledger`], and hands the
+//! listings on change (`PalettePresenter::set_listings`); the palette builds the entries.
 
 mod error;
 #[cfg(feature = "test-support")]

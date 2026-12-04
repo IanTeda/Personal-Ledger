@@ -32,26 +32,22 @@ use crate::settings::SettingsPage;
 /// listed [`lib_shell::Unavailable`].
 pub type Effect = lib_commands::Effect;
 
-/// Whether the Desktop draws `noun` as a "not yet built" placeholder (#420): its jump is live, but
-/// the surface itself is a later map's work, Inventory and Reports among them. Accounts,
-/// Categories, Tags, Payees and Balance checks are also off the rail until built. A Command not yet
-/// built that shows one of these shows its placeholder (`lib_shell::Verdict::Placeholder`).
+/// Whether the Desktop draws `noun` as a "not yet built" placeholder (#420): the Nouns the root
+/// Router routes to `ActiveView::Placeholder`, read from `lib_shell::ActiveView::derive` so the two
+/// can't drift. A Command not yet built that shows one of these shows its placeholder
+/// (`lib_shell::Verdict::Placeholder`).
 pub fn placeholder(noun: Noun) -> bool {
     matches!(
-        noun,
-        Noun::Notifications
-            | Noun::Cash
-            | Noun::Inventory
-            | Noun::Loans
-            | Noun::CreditCards
-            | Noun::Investments
-            | Noun::Reports
-            | Noun::Accounts
-            | Noun::Categories
-            | Noun::Tags
-            | Noun::Payees
-            | Noun::BalanceChecks
+        lib_shell::ActiveView::<()>::derive(noun, (), false),
+        lib_shell::ActiveView::Placeholder(_)
     )
+}
+
+/// The Desktop's answers to the palette's availability order: what it hasn't built
+/// ([`not_yet_built`]) and the screens it draws as a [`placeholder`], with `lib-commands`' Ledger
+/// rule. The Shell's Presenter and the tests' [`palette`] are both built with it.
+pub fn availability() -> lib_shell::Availability<Effect> {
+    lib_commands::availability(not_yet_built, placeholder)
 }
 
 /// Whether the Desktop has no run for `effect`, by what it draws: a jump to a screen it draws as a
@@ -60,7 +56,7 @@ pub fn placeholder(noun: Noun) -> bool {
 /// (`Binding::not_yet_built`), which the listing and the key read beside this (ADR-0065's
 /// 2026-12-03 amendment). The Shell's Presenter is built with it through
 /// `lib_commands::availability`, beside the one Ledger rule.
-pub fn not_yet_built(effect: &Effect) -> bool {
+fn not_yet_built(effect: &Effect) -> bool {
     match effect {
         PaletteEffect::Shell(ShellCommand::Jump(noun)) => placeholder(*noun),
         PaletteEffect::Client {
@@ -80,17 +76,14 @@ pub fn not_yet_built(effect: &Effect) -> bool {
 }
 
 /// The palette under `config` with a Ledger open or not, built as the Shell's is
-/// ([`not_yet_built`]) over `lib_commands::listings`: for the tests that read what is listed, through
+/// ([`availability`]) over `lib_commands::listings`: for the tests that read what is listed, through
 /// its [`lib_shell::palette::PalettePresenter::entries`].
 #[cfg(test)]
 pub(crate) fn palette(
     config: &KeyBindingConfig,
     ledger_open: bool,
 ) -> lib_shell::palette::PalettePresenter<Effect> {
-    let mut palette = lib_shell::palette::PalettePresenter::new(lib_commands::availability(
-        not_yet_built,
-        placeholder,
-    ));
+    let mut palette = lib_shell::palette::PalettePresenter::new(availability());
     palette.set_listings(&lib_commands::listings(config), ledger_open);
     palette
 }

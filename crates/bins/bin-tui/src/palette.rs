@@ -9,12 +9,14 @@
 //! shows where it will be (`PaletteEffect::noun`), so the listing never depends on which Views the
 //! TUI hosts.
 
+use std::sync::LazyLock;
+
 use lib_core::configuration::KeyBindingConfig;
 use lib_settings::SettingsPage as Page;
 use lib_shell::palette::{PaletteCommand, PalettePresenter};
 use lib_shell::{
-    ClientCommand, DialogCommand, NotYetBuiltViewModel, PaletteEffect, PaletteEntryRow,
-    PaletteHint, PaletteRow, PaletteViewModel, fit_name_column,
+    DialogCommand, NotYetBuiltViewModel, PaletteEntryRow, PaletteHint, PaletteRow,
+    PaletteViewModel, fit_name_column,
 };
 use lib_viper::keymap::{Keymap, PageBinding};
 use ratatui::{
@@ -70,7 +72,9 @@ pub(crate) fn palette(config: &KeyBindingConfig, ledger_open: bool) -> Presenter
 /// no run is marked on its binding instead (`Binding::not_yet_built`), which its listing carries
 /// ([`pages_as_drawn`]).
 pub(crate) fn not_yet_built(effect: &Effect) -> bool {
-    crate::shell::run_table(effect, &[], &KeyBindingConfig::default()) == TuiRun::NotBuilt
+    /// The default keys, built once: every unlisted module key asks this.
+    static DEFAULT_KEYS: LazyLock<KeyBindingConfig> = LazyLock::new(KeyBindingConfig::default);
+    crate::shell::run_table(effect, &[], &DEFAULT_KEYS) == TuiRun::NotBuilt
 }
 
 /// Whether `page` draws the TUI's own form rather than the shared Presenter its bindings' marks
@@ -79,30 +83,15 @@ fn draws_its_own_form(page: Page) -> bool {
     matches!(page, Page::SyncServer | Page::Backups)
 }
 
-/// `lib_commands::module_pages`, with a binding's mark cleared on a legacy Settings page wherever
-/// the run table runs its Command: there the TUI draws its own form, so the table, not the shared
-/// Presenter's mark, says what runs (until #805).
+/// `lib_commands::module_pages`, with every binding's mark cleared on a legacy Settings page: there
+/// the TUI draws its own form, not the shared Presenter the marks describe, so its run table alone
+/// says what runs, through [`not_yet_built`] (until #805).
 fn pages_as_drawn(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBinding>)> {
     let mut pages = lib_commands::module_pages(config);
     for (page, bindings) in &mut pages {
-        let lib_shell::ActiveView::Settings(settings_page) = *page else {
-            continue;
-        };
-        if !draws_its_own_form(settings_page) {
-            continue;
-        }
-        for binding in bindings.iter_mut() {
-            let effect = PaletteEffect::Client {
-                effect: ClientCommand::Module {
-                    page: *page,
-                    command: binding.command,
-                },
-                destination: None,
-            };
-            if matches!(
-                crate::shell::run_table(&effect, &[], config),
-                TuiRun::Action(_)
-            ) {
+        if matches!(*page, lib_shell::ActiveView::Settings(settings_page) if draws_its_own_form(settings_page))
+        {
+            for binding in bindings.iter_mut() {
                 binding.not_yet_built = false;
             }
         }

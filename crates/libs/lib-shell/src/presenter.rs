@@ -1365,8 +1365,8 @@ mod tests {
     fn create_teda(opens: bool) -> (Shell, RecordingRouter) {
         let (mut shell, mut router) = exploring(ExplorerMode::New);
         shell.navigate(NavInput::Show(Noun::Settings));
-        for ch in "teda".chars() {
-            shell.text_edit(TextEdit::Insert(ch), &mut router);
+        for edit in lib_viper::typed("teda") {
+            shell.text_edit(edit, &mut router);
         }
         router.opens = opens;
         router.routed.clear();
@@ -2191,8 +2191,8 @@ mod tests {
     fn select_with_nothing_matching_closes_the_palette_and_leaves_command_mode() {
         let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Help));
         let mut router = RecordingRouter::default();
-        for ch in "zzzq".chars() {
-            assert!(shell.text_edit(TextEdit::Insert(ch), &mut router));
+        for edit in lib_viper::typed("zzzq") {
+            assert!(shell.text_edit(edit, &mut router));
         }
 
         assert!(shell.palette_key("enter", &mut router));

@@ -811,7 +811,7 @@ impl<E: fmt::Debug> fmt::Debug for PalettePresenter<E> {
 
 impl<E: Clone> PalettePresenter<E> {
     /// Lists `listings` from now on, as `[keybindings]` binds them, each Unavailable as the
-    /// binding's mark and the Client's rule say with a Ledger open or not (`ledger_open`, kept for
+    /// binding's mark and the Client's [`Availability`] say with a Ledger open or not (`ledger_open`, kept for
     /// [`Self::verdict`]). The Client calls it at start, as a Ledger opens or closes and on a
     /// rebind. Each entry's description and group are resolved here, once, so a Locale change
     /// shows at the next call.
@@ -872,8 +872,8 @@ impl<E: Clone> PalettePresenter<E> {
 
     /// Why the Command running `effect` can't run now, with its title, `None` while it can: the
     /// step under [`Self::verdict`]. An entry listed with `effect` answers with its name and its
-    /// reason. With no such entry the key's `binding` answers, by its mark, else the Client's rule
-    /// under the Ledger as the last listing saw it, titled with its palette name, else its chord.
+    /// reason. With no such entry the key's `binding` answers, by its mark, else the Client's
+    /// [`Availability`] under the Ledger as the last listing saw it, titled with its palette name, else its chord.
     /// With neither, `None`.
     pub(crate) fn availability(
         &self,
@@ -905,14 +905,15 @@ impl<E: Clone> PalettePresenter<E> {
     where
         E: PartialEq,
     {
-        match self.availability(effect, binding) {
-            None => Verdict::Run,
-            Some((title, reason)) => self.verdict_of(effect, title, reason),
-        }
+        self.verdict_of(effect, self.availability(effect, binding))
     }
 
-    /// The [`Verdict`] for `effect`, titled `title`, which can't run for `reason`.
-    fn verdict_of(&self, effect: &E, title: String, reason: Unavailable) -> Verdict {
+    /// The [`Verdict`] for `effect` given why it can't run and its title (`blocked`, as
+    /// [`Self::availability`] answers), `None` while it can.
+    fn verdict_of(&self, effect: &E, blocked: Option<(String, Unavailable)>) -> Verdict {
+        let Some((title, reason)) = blocked else {
+            return Verdict::Run;
+        };
         match reason {
             Unavailable::NoOpenLedger => Verdict::Refuse,
             Unavailable::NotYetBuilt => {
@@ -1442,10 +1443,12 @@ impl<E: Clone> PalettePresenter<E> {
                 let Some(arguments) = self.argument_values(entry) else {
                     return PaletteOutcome::Ignored;
                 };
-                let verdict = match entry.unavailable {
-                    None => Verdict::Run,
-                    Some(reason) => self.verdict_of(&entry.effect, entry.name.to_string(), reason),
-                };
+                let verdict = self.verdict_of(
+                    &entry.effect,
+                    entry
+                        .unavailable
+                        .map(|reason| (entry.name.to_string(), reason)),
+                );
                 Some((entry.name, entry.effect.clone(), arguments, verdict))
             }
             None => None,
@@ -1863,8 +1866,8 @@ mod tests {
 
     /// Types `text` a character at a time.
     fn type_text(palette: &mut TestPalette, text: &str) {
-        for ch in text.chars() {
-            palette.edit(TextEdit::Insert(ch));
+        for edit in lib_viper::typed(text) {
+            palette.edit(edit);
         }
     }
 
