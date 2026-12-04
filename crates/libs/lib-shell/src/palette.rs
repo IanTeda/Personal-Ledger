@@ -514,6 +514,17 @@ pub struct Thumb {
     pub length: f32,
 }
 
+/// The widest name and key over every Command the input lists, in view or not, so a Client sizes
+/// its columns from them and they change only when the input does, never as the list scrolls. They
+/// are the strings, not counts, so a Client measuring in pixels can read them too.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PaletteColumns {
+    /// The longest [`PaletteEntryRow::typed`] by characters, `:` included.
+    pub widest_typed: String,
+    /// The longest key as the key column draws it, an em dash while unbound.
+    pub widest_key: String,
+}
+
 /// What the palette draws.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PaletteViewModel {
@@ -534,6 +545,8 @@ pub struct PaletteViewModel {
     pub match_count: usize,
     pub total: usize,
     pub keys: PaletteKeys,
+    /// The widest name and key over every listed match, not only the rows in view.
+    pub columns: PaletteColumns,
     /// The selected Command's Arguments resolved, once the input names a Command taking any: each
     /// placeholder with the value typed for it, or its preview where none is typed yet
     /// (`[category] dining · [amount] 300.00`). `None` while the input is still the query.
@@ -1030,6 +1043,7 @@ impl<E: Clone> PalettePresenter<E> {
         let chord = |command| dialog_keymap.hint_chord(command).to_string();
         Some(PaletteViewModel {
             argument,
+            columns: self.columns(matches),
             input: session.input.view(String::new(), String::new(), true),
             match_count: matches.len(),
             total: self.entries.len(),
@@ -1047,6 +1061,31 @@ impl<E: Clone> PalettePresenter<E> {
                 close: chord(BACK),
             },
         })
+    }
+
+    /// The widest typed signature and key over every one of `matches`, first on a tie.
+    fn columns(&self, matches: &[usize]) -> PaletteColumns {
+        let widest = |mut best: String, candidate: String| {
+            if candidate.chars().count() > best.chars().count() {
+                best = candidate;
+            }
+            best
+        };
+        let mut columns = PaletteColumns::default();
+        for &index in matches {
+            columns.widest_typed = widest(
+                std::mem::take(&mut columns.widest_typed),
+                format!(":{}", self.indexed[index].signature),
+            );
+            columns.widest_key = widest(
+                std::mem::take(&mut columns.widest_key),
+                self.entries[index]
+                    .key
+                    .clone()
+                    .unwrap_or_else(|| "\u{2014}".to_string()),
+            );
+        }
+        columns
     }
 
     /// The rows in `built` of `matches` as listed under the query `head`, each group headed at
@@ -3394,6 +3433,29 @@ mod tests {
         assert_eq!(row.typed_name_end(), 6, "`:` and five bytes of name");
         assert_eq!(&row.typed()[..row.typed_name_end()], ":caf\u{e9}");
         assert_eq!(row.typed_matched(), Some(3..6));
+    }
+
+    #[test]
+    fn the_columns_are_sized_over_every_match_including_those_outside_the_window() {
+        let mut listings = twelve_rows();
+        let mut last = listing("zz-widest-name", CommandGroup::Budgets, plain, &[]);
+        last.binding.chord = "g z z".to_string();
+        listings.push(last);
+        let mut palette = palette_of(&listings, "");
+        palette.set_capacity(4);
+
+        let top = model(&palette);
+        assert!(top.more_below > 0, "the widest row is below the window");
+        assert_eq!(top.columns.widest_typed, ":zz-widest-name");
+        assert_eq!(top.columns.widest_key, "g z z");
+
+        type_text(&mut palette, "a1");
+        let filtered = model(&palette);
+        assert_eq!(filtered.columns.widest_typed, ":a1");
+        assert_eq!(
+            filtered.columns.widest_key, "\u{2014}",
+            "an unbound key draws a dash"
+        );
     }
 
     /// Ten Commands under two groups, a header each: twelve rows.

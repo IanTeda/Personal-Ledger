@@ -84,7 +84,7 @@ Marker contrast matters: fill is dim, the marker is full-strength ink, so it sta
 
 ## 3a — Command palette
 
-`:` opens a **centred floating overlay** — `Clear` + bordered `Block`, ~78% of terminal width, anchored in the top third. It is a window, not an inline dropdown, and it is the primary navigation affordance.
+`:` opens a **centred floating overlay** — `Clear` + bordered `Block`, a fixed 85 cells (the Desktop's two thirds of its Medium frame, as the TUI's 128 columns), narrower only in a terminal under 85 columns, anchored in the top third. It is a window, not an inline dropdown, and it is the primary navigation affordance.
 
 Contents, top to bottom:
 

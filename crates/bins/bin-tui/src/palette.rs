@@ -29,7 +29,6 @@ use ratatui::{
 
 use crate::colours::Colours;
 use crate::format::clip;
-use crate::popup::REFERENCE_TERMINAL_WIDTH;
 use crate::shell::TuiRun;
 
 /// Where a module Command acts: a Settings page, a screen, or a screen no Client has built yet.
@@ -99,12 +98,10 @@ fn pages_as_drawn(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBinding
     pages
 }
 
-/// Fraction of [`REFERENCE_TERMINAL_WIDTH`] the palette takes, as the command popup did (§3a).
-const WIDTH_PERCENT: u32 = 78;
-
-/// The palette's width in cells: fixed against the reference width, so only a narrower terminal
-/// shrinks it.
-const WIDTH: u16 = ((REFERENCE_TERMINAL_WIDTH as u32 * WIDTH_PERCENT) / 100) as u16;
+/// The palette's width in cells, fixed so only a narrower terminal shrinks it ([`placement`]). The
+/// Desktop's palette is 640px of its 960px Medium reference frame, two thirds; the same share of the
+/// TUI's 128-column Medium frame is 85 cells, so the two Clients' palettes hold the same proportion.
+const WIDTH: u16 = 85;
 
 /// Rows inside the border that are not Command rows: the prompt, its rule, the status line's rule,
 /// the status line and the "N more below" line's place.
@@ -222,21 +219,10 @@ fn prompt_line(model: &PaletteViewModel, width: u16, c: &Colours) -> Line<'stati
 fn render_rows(frame: &mut Frame<'_>, area: Rect, model: &PaletteViewModel, c: &Colours) -> bool {
     let visible = model.visible_rows();
     let row_width = usize::from(area.width);
-    let name_column = fit_name_column(
-        visible.iter().filter_map(|row| match row {
-            PaletteRow::Entry(entry) => Some(entry.signature.chars().count() + 1),
-            PaletteRow::Header(_) => None,
-        }),
-        row_width / 2,
-    );
-    let key_column = visible
-        .iter()
-        .filter_map(|row| match row {
-            PaletteRow::Entry(entry) => Some(entry.key.chars().count()),
-            PaletteRow::Header(_) => None,
-        })
-        .max()
-        .unwrap_or(0);
+    // Sized over every match the input lists, not the rows in view, so the columns hold still while
+    // the list scrolls and move only when the input changes. `widest_typed` already counts the `:`.
+    let name_column = fit_name_column([model.columns.widest_typed.chars().count()], row_width / 2);
+    let key_column = model.columns.widest_key.chars().count();
 
     let mut selected_cut = false;
     for (index, row) in visible.iter().enumerate() {
@@ -598,5 +584,88 @@ mod tests {
         assert_eq!(effect("bills").noun(), Some(Noun::Bills));
         assert_eq!(effect("logs clear").noun(), None);
         assert_eq!(effect("accounts new").noun(), None);
+    }
+    /// The x each drawn Command's description starts at, found by its first words in the buffer.
+    fn description_starts(
+        buffer: &ratatui::buffer::Buffer,
+        model: &PaletteViewModel,
+    ) -> Vec<usize> {
+        let lines: Vec<Vec<String>> = (0..buffer.area.height)
+            .map(|y| {
+                (0..buffer.area.width)
+                    .map(|x| buffer[(x, y)].symbol().to_string())
+                    .collect()
+            })
+            .collect();
+        model
+            .visible_rows()
+            .iter()
+            .filter_map(|row| match row {
+                PaletteRow::Entry(entry) => Some(entry),
+                PaletteRow::Header(_) => None,
+            })
+            .map(|entry| {
+                let needle: Vec<String> = entry
+                    .description
+                    .chars()
+                    .take(8)
+                    .map(|ch| ch.to_string())
+                    .collect();
+                lines
+                    .iter()
+                    .find_map(|line| line.windows(needle.len()).position(|w| w == needle))
+                    .expect("the row's description is drawn")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_description_column_starts_at_the_same_x_at_every_scroll_position() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let config = KeyBindingConfig::default();
+        let mut presenter = palette(&config, true);
+        presenter.open();
+        let keymap = lib_shell::palette::palette_keymap(&config);
+        let dialog_keymap = lib_shell::dialog_keymap(&config);
+        let c = Colours::default();
+        let mut terminal = Terminal::new(TestBackend::new(100, 14)).expect("a test backend");
+
+        let mut starts = Vec::new();
+        for scroll in [0, 40] {
+            for _ in 0..scroll {
+                presenter.key("down", &keymap, &dialog_keymap);
+            }
+            terminal
+                .draw(|frame| {
+                    render(
+                        frame,
+                        frame.area(),
+                        &mut presenter,
+                        &keymap,
+                        &dialog_keymap,
+                        &c,
+                    )
+                })
+                .expect("the palette draws");
+            let model = presenter
+                .view_model(&keymap, &dialog_keymap)
+                .expect("the palette is open");
+            starts.push(description_starts(terminal.backend().buffer(), &model));
+        }
+
+        let all: HashSet<usize> = starts.iter().flatten().copied().collect();
+        assert_eq!(
+            all.len(),
+            1,
+            "one description column across both windows: {starts:?}"
+        );
+    }
+
+    #[test]
+    fn the_palette_is_85_cells_wide_and_fills_a_narrower_terminal() {
+        assert_eq!(placement(Rect::new(0, 0, 128, 40)).2, 85);
+        assert_eq!(placement(Rect::new(0, 0, 128, 40)).0, 21, "centred");
+        assert_eq!(placement(Rect::new(0, 0, 70, 40)).2, 70);
     }
 }
