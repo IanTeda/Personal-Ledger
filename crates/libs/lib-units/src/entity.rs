@@ -5,8 +5,9 @@ mod precision;
 mod price_source;
 
 use bigdecimal::BigDecimal;
-use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
-use lib_core::{Money, PriceSourceId, UnitId, UnitKind};
+use std::time::Duration;
+
+use lib_core::{Date, Money, PriceSourceId, TimeOfDay, Timestamp, UnitId, UnitKind, Weekday};
 pub use precision::{Precision, PrecisionStep};
 pub use price_source::{
     BUILT_IN_SOURCES, BatchRequest, BuiltInOverride, BuiltInSource, COINGECKO, CustomSource,
@@ -42,7 +43,7 @@ pub struct UnitRow {
     pub is_active: bool,
     /// The day the Ledger first stored it, its history's floor when no Account counts in it
     /// (ADR-0043's backfill amendment); `None` until the Ledger has stored it.
-    pub created_on: Option<NaiveDate>,
+    pub created_on: Option<Date>,
 }
 
 /// Equal when every field but `created_on` is: that is the Ledger's stamp of when it first stored
@@ -132,19 +133,19 @@ impl UnitRow {
     /// `now` (`GLOSSARY.md`): written more than twice the interval ago. Never for Manual only, a
     /// Unit with no price or (with no `updates`) one on Manual entry. Worked out from the Ledger,
     /// so every Client agrees.
-    pub(crate) fn is_out_of_date(&self, updates: Option<Updates>, now: DateTime<Utc>) -> bool {
+    pub(crate) fn is_out_of_date(&self, updates: Option<Updates>, now: Timestamp) -> bool {
         let Some(interval) = updates.and_then(Updates::interval) else {
             return false;
         };
         self.last_price()
-            .is_some_and(|price| now - price.written_at > interval * 2)
+            .is_some_and(|price| price.written_at + interval * 2 < now)
     }
 
     /// Writes `close`, a price as of `at`, into the week holding `today`. A week with no entry yet
     /// starts with the close only; the current week's entry is provisional, so a new price
     /// overwrites its close and widens its high and low. `today` is the Clock's day rather than
     /// `at`'s, so the week is the one the person sees.
-    pub fn record_price(&mut self, close: Money, today: NaiveDate, at: DateTime<Utc>) {
+    pub fn record_price(&mut self, close: Money, today: Date, at: Timestamp) {
         let week = WeeklyPrice::week_of(today);
         if let Some(current) = self.prices.iter_mut().find(|price| price.week == week) {
             current.widen(close, at);
@@ -164,7 +165,7 @@ impl UnitRow {
     /// Writes `close`, a price set by hand, into the week holding `day`. The week holding `today`
     /// is provisional, so it takes the price as [`Self::record_price`] does; an earlier week has
     /// ended, so the close alone replaces any entry it had, final.
-    pub fn set_price(&mut self, close: Money, day: NaiveDate, today: NaiveDate, at: DateTime<Utc>) {
+    pub fn set_price(&mut self, close: Money, day: Date, today: Date, at: Timestamp) {
         let week = WeeklyPrice::week_of(day);
         if week == WeeklyPrice::week_of(today) {
             self.record_price(close, today, at);
@@ -213,19 +214,19 @@ impl PriceLink {
 pub struct WeeklyPrice {
     /// The Monday of its ISO week, Monday to Sunday in every Locale, so one Ledger buckets the same
     /// prices the same way on every machine.
-    pub week: NaiveDate,
+    pub week: Date,
     pub close: Money,
     pub open: Option<Money>,
     pub high: Option<Money>,
     pub low: Option<Money>,
     /// When it was last written: the last price's age.
-    pub written_at: DateTime<Utc>,
+    pub written_at: Timestamp,
 }
 
 impl WeeklyPrice {
     /// The Monday starting `day`'s ISO week.
-    pub fn week_of(day: NaiveDate) -> NaiveDate {
-        day - Duration::days(i64::from(day.weekday().num_days_from_monday()))
+    pub fn week_of(day: Date) -> Date {
+        day.add_days(-days_from_monday(day.weekday()))
     }
 
     /// A balance of the Unit at this close, rounded to `precision`, the quote Unit's. It is in the
@@ -237,7 +238,7 @@ impl WeeklyPrice {
 
     /// Overwrites the close with `close` and widens the high and low to take it in. An absent high
     /// or low starts from the close it replaces, a price the week has already had.
-    fn widen(&mut self, close: Money, at: DateTime<Utc>) {
+    fn widen(&mut self, close: Money, at: Timestamp) {
         let high = self.high.take().unwrap_or_else(|| self.close.clone());
         let low = self.low.take().unwrap_or_else(|| self.close.clone());
         self.high = Some(high.max(close.clone()));
@@ -248,39 +249,46 @@ impl WeeklyPrice {
 }
 
 /// How many weeks of Weekly Prices [`seed_weekly_prices`] gives: a year, for the 52-week range.
-const SEED_WEEKS: i64 = 52;
+const SEED_WEEKS: i32 = 52;
 
 /// When a seeded Unit's newest price was written: `ago` before `now`, but never before the start
 /// of `now`'s week. Without the clamp a Monday morning's seed would put the newest price in last
 /// week, so the Unit wouldn't price the week the Ledger is in.
-pub fn seed_written_at(now: DateTime<Utc>, ago: Duration) -> DateTime<Utc> {
-    let week_start = WeeklyPrice::week_of(now.date_naive())
-        .and_time(chrono::NaiveTime::MIN)
-        .and_utc();
+pub fn seed_written_at(now: Timestamp, ago: Duration) -> Timestamp {
+    let week_start = Timestamp::at(WeeklyPrice::week_of(now.date_utc()), TimeOfDay::MIDNIGHT);
     (now - ago).max(week_start)
+}
+
+/// The days `day` falls after Monday, Monday's own 0: how far back its ISO week starts.
+fn days_from_monday(day: Weekday) -> i32 {
+    match day {
+        Weekday::Monday => 0,
+        Weekday::Tuesday => 1,
+        Weekday::Wednesday => 2,
+        Weekday::Thursday => 3,
+        Weekday::Friday => 4,
+        Weekday::Saturday => 5,
+        Weekday::Sunday => 6,
+    }
 }
 
 /// A year of deterministic Weekly Prices for a seeded Unit, ending with a close of `close_cents`
 /// written at `written_at` in that day's week. The past weeks climb from about 70% of it with a
 /// wobble `salt` varies, each with an open, high and low, so the Unit prices view has candles to
 /// draw. The same arguments always give the same prices.
-pub fn seed_weekly_prices(
-    close_cents: i64,
-    written_at: DateTime<Utc>,
-    salt: u32,
-) -> Vec<WeeklyPrice> {
+pub fn seed_weekly_prices(close_cents: i64, written_at: Timestamp, salt: u32) -> Vec<WeeklyPrice> {
     let money = |cents: i64| Money(BigDecimal::new(cents.into(), 2));
-    let current = WeeklyPrice::week_of(written_at.date_naive());
+    let current = WeeklyPrice::week_of(written_at.date_utc());
     let mut open = close_cents * 68 / 100;
     (0..SEED_WEEKS)
         .map(|index| {
-            let week = current - Duration::weeks(SEED_WEEKS - 1 - index);
+            let week = current.add_days(-7 * (SEED_WEEKS - 1 - index));
             let close = if index == SEED_WEEKS - 1 {
                 close_cents
             } else {
                 // A ±5% wobble on a climb from 70% to 100% of the close.
-                let wobble = (index * 7 + i64::from(salt) * 13) % 11 - 5;
-                close_cents * (70 + 30 * index / SEED_WEEKS + wobble) / 100
+                let wobble = (i64::from(index) * 7 + i64::from(salt) * 13) % 11 - 5;
+                close_cents * (70 + 30 * i64::from(index) / i64::from(SEED_WEEKS) + wobble) / 100
             };
             let price = WeeklyPrice {
                 week,
@@ -291,9 +299,7 @@ pub fn seed_weekly_prices(
                 written_at: if index == SEED_WEEKS - 1 {
                     written_at
                 } else {
-                    (week + Duration::days(6))
-                        .and_time(chrono::NaiveTime::MIN)
-                        .and_utc()
+                    Timestamp::at(week.add_days(6), TimeOfDay::MIDNIGHT)
                 },
             };
             open = close;
@@ -304,7 +310,7 @@ pub fn seed_weekly_prices(
 
 /// The sample seed's three Units: aud and vas on Manual entry, btc on CoinGecko with a year of
 /// Weekly Prices, the newest written five minutes before `now`.
-pub fn sample_units(now: DateTime<Utc>) -> Vec<UnitRow> {
+pub fn sample_units(now: Timestamp) -> Vec<UnitRow> {
     vec![
         UnitRow {
             id: UnitId::SEED_AUD,
@@ -328,7 +334,7 @@ pub fn sample_units(now: DateTime<Utc>) -> Vec<UnitRow> {
                 symbol: "bitcoin".to_string(),
                 quote: UnitId::SEED_AUD,
             },
-            prices: seed_weekly_prices(14_821_240, seed_written_at(now, Duration::minutes(5)), 2),
+            prices: seed_weekly_prices(14_821_240, seed_written_at(now, Duration::from_mins(5)), 2),
             is_active: true,
             created_on: None,
         },
@@ -401,18 +407,13 @@ mod tests {
     use super::*;
 
     mod out_of_date {
-        use chrono::Duration;
-
         use super::*;
 
-        fn now() -> DateTime<Utc> {
-            NaiveDate::from_ymd_opt(2026, 10, 21)
-                .and_then(|day| day.and_hms_opt(9, 0, 0))
-                .expect("a real time")
-                .and_utc()
+        fn now() -> Timestamp {
+            Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
         }
 
-        fn written(at: DateTime<Utc>) -> UnitRow {
+        fn written(at: Timestamp) -> UnitRow {
             let mut unit = UnitRow::new(
                 "EUR".into(),
                 "Euro".into(),
@@ -424,19 +425,19 @@ mod tests {
                     quote: UnitId::SEED_AUD,
                 },
             );
-            unit.record_price("1.65".parse().expect("a decimal"), at.date_naive(), at);
+            unit.record_price("1.65".parse().expect("a decimal"), at.date_utc(), at);
             unit
         }
 
         #[test]
         fn a_price_is_out_of_date_past_twice_its_sources_interval() {
             for (updates, twice) in [
-                (Updates::Every15Minutes, Duration::minutes(30)),
-                (Updates::Hourly, Duration::hours(2)),
-                (Updates::Daily, Duration::hours(48)),
+                (Updates::Every15Minutes, Duration::from_mins(30)),
+                (Updates::Hourly, Duration::from_hours(2)),
+                (Updates::Daily, Duration::from_hours(48)),
             ] {
                 let fresh = written(now() - twice);
-                let old = written(now() - twice - Duration::seconds(1));
+                let old = written(now() - twice - Duration::from_secs(1));
                 assert!(!fresh.is_out_of_date(Some(updates), now()), "{updates:?}");
                 assert!(old.is_out_of_date(Some(updates), now()), "{updates:?}");
             }
@@ -444,7 +445,7 @@ mod tests {
 
         #[test]
         fn manual_only_manual_entry_and_an_unpriced_unit_are_never_out_of_date() {
-            let ancient = written(now() - Duration::weeks(10));
+            let ancient = written(now() - Duration::from_hours(10 * 7 * 24));
             assert!(!ancient.is_out_of_date(Some(Updates::ManualOnly), now()));
             assert!(!ancient.is_out_of_date(None, now()));
             let mut unpriced = ancient;
@@ -454,18 +455,15 @@ mod tests {
     }
 
     fn seed() -> Vec<UnitRow> {
-        sample_units(Utc::now())
+        sample_units(at(2026, 10, 21))
     }
 
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+    fn day(y: i32, m: u8, d: u8) -> Date {
+        Date::ymd(y, m, d)
     }
 
-    fn at(y: i32, m: u32, d: u32) -> DateTime<Utc> {
-        day(y, m, d)
-            .and_hms_opt(9, 0, 0)
-            .expect("a real time")
-            .and_utc()
+    fn at(y: i32, m: u8, d: u8) -> Timestamp {
+        Timestamp::at(day(y, m, d), TimeOfDay::hms(9, 0, 0))
     }
 
     fn money(text: &str) -> Money {
@@ -575,7 +573,7 @@ mod tests {
         assert!(
             weeks
                 .windows(2)
-                .all(|pair| pair[1] - pair[0] == Duration::weeks(1))
+                .all(|pair| pair[0].days_until(pair[1]) == 7)
         );
         for price in &btc.prices[..51] {
             let (open, high, low) = (
@@ -646,7 +644,7 @@ mod tests {
 
     #[test]
     fn the_seed_links_btc_to_coingecko_in_aud_and_the_rest_to_manual_entry() {
-        let now = Utc::now();
+        let now = at(2026, 10, 21);
         let units = sample_units(now);
         let btc = &units[1];
         assert_eq!(
@@ -660,7 +658,7 @@ mod tests {
         let last = btc.last_price().expect("BTC is seeded with prices");
         assert_eq!(
             (&last.close, last.written_at),
-            (&"148212.40".parse().unwrap(), now - Duration::minutes(5))
+            (&"148212.40".parse().unwrap(), now - Duration::from_mins(5))
         );
         for unit in [&units[0], &units[2]] {
             assert_eq!(

@@ -1,8 +1,7 @@
 //! Building a provider's requests: filling an Endpoint's placeholders, carrying its key and
 //! headers, and splitting a round into calls.
 
-use chrono::{DateTime, NaiveDate, Utc};
-use lib_core::UnitId;
+use lib_core::{Date, Timestamp, UnitId};
 use secrecy::SecretString;
 
 use super::{InFlight, PriceRequest, RequestKey, SourceSettings, UnitCall};
@@ -13,12 +12,7 @@ use crate::{Endpoint, PriceLink, PriceSourceAuth, UnitRow, Updates, WeeklyPrice}
 /// interval ago. The current week's price, not the newest written, decides, since a backfilled
 /// past week carries a recent `written_at` but no current price. The Ledger alone decides, so a
 /// price another device fetched and synced counts as fresh. Manual only is never due.
-pub(super) fn is_due(
-    unit: &UnitRow,
-    updates: Updates,
-    today: NaiveDate,
-    now: DateTime<Utc>,
-) -> bool {
+pub(super) fn is_due(unit: &UnitRow, updates: Updates, today: Date, now: Timestamp) -> bool {
     let Some(interval) = updates.interval() else {
         return false;
     };
@@ -28,7 +22,7 @@ pub(super) fn is_due(
         .iter()
         .rev()
         .find(|price| price.week == week)
-        .is_none_or(|current| now - current.written_at >= interval)
+        .is_none_or(|current| current.written_at + interval <= now)
 }
 
 /// `text` with `{symbol}` and `{quote}` filled from a link, and `{symbol_lower}` and
@@ -340,17 +334,19 @@ mod tests {
     }
 
     mod due {
-        use chrono::Duration;
+        use std::time::Duration;
+
+        use lib_core::TimeOfDay;
 
         use super::*;
         use crate::{Precision, UnitKind};
 
-        fn today() -> NaiveDate {
-            NaiveDate::from_ymd_opt(2026, 10, 21).expect("a real date")
+        fn today() -> Date {
+            Date::ymd(2026, 10, 21)
         }
 
-        fn now() -> DateTime<Utc> {
-            today().and_hms_opt(9, 0, 0).expect("a real time").and_utc()
+        fn now() -> Timestamp {
+            Timestamp::at(today(), TimeOfDay::hms(9, 0, 0))
         }
 
         fn eur() -> UnitRow {
@@ -367,7 +363,7 @@ mod tests {
             )
         }
 
-        fn priced(today: NaiveDate, written_at: DateTime<Utc>) -> UnitRow {
+        fn priced(today: Date, written_at: Timestamp) -> UnitRow {
             let mut unit = eur();
             unit.record_price("1.65".parse().expect("a decimal"), today, written_at);
             unit
@@ -376,11 +372,11 @@ mod tests {
         #[test]
         fn a_price_is_due_once_its_sources_interval_has_passed_and_not_a_second_before() {
             for (updates, interval) in [
-                (Updates::Every15Minutes, Duration::minutes(15)),
-                (Updates::Hourly, Duration::hours(1)),
-                (Updates::Daily, Duration::hours(24)),
+                (Updates::Every15Minutes, Duration::from_mins(15)),
+                (Updates::Hourly, Duration::from_hours(1)),
+                (Updates::Daily, Duration::from_hours(24)),
             ] {
-                let fresh = priced(today(), now() - interval + Duration::seconds(1));
+                let fresh = priced(today(), now() - interval + Duration::from_secs(1));
                 let stale = priced(today(), now() - interval);
 
                 assert!(!is_due(&fresh, updates, today(), now()), "{updates:?}");
@@ -390,8 +386,8 @@ mod tests {
 
         #[test]
         fn a_unit_with_no_price_for_the_current_week_is_due_even_with_a_fresh_one_last_week() {
-            let last_week = today() - Duration::weeks(1);
-            let backfilled = priced(last_week, now() - Duration::minutes(1));
+            let last_week = today().add_days(-7);
+            let backfilled = priced(last_week, now() - Duration::from_mins(1));
 
             assert!(is_due(&eur(), Updates::Daily, today(), now()));
             assert!(is_due(&backfilled, Updates::Daily, today(), now()));
@@ -400,7 +396,7 @@ mod tests {
         #[test]
         fn a_price_another_device_wrote_and_synced_counts_as_fresh() {
             // Written an hour ago by another device: no fetch of this Client's own is behind it.
-            let synced = priced(today(), now() - Duration::hours(1));
+            let synced = priced(today(), now() - Duration::from_hours(1));
 
             assert!(!is_due(&synced, Updates::Daily, today(), now()));
         }

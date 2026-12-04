@@ -8328,10 +8328,12 @@ mod tests {
         /// price, open on a fake feed.
         fn fetching() -> (Shell, lib_units::fake::FakeTransport) {
             let (transport, responses) = lib_units::fake::FakeTransport::channel();
-            let mut fakes = lib_database::FakeStores::sample(Local::now().date_naive());
+            // The Shell's Ledger reads the wall clock, so btc is priced by it too.
+            let clock = crate::wall_clock::wall_clock();
+            let mut fakes = lib_database::FakeStores::sample(clock.today().into());
             for unit in &mut fakes.units.units.units {
                 if let Some(newest) = unit.prices.last_mut() {
-                    newest.written_at = chrono::Utc::now();
+                    newest.written_at = clock.now();
                 }
             }
             fakes.units.units.units.push(on_frankfurter("EUR"));

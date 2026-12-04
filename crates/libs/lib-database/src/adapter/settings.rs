@@ -254,7 +254,7 @@ mod tests {
     }
 
     fn sample_units(deactivated: &[UnitId]) -> InMemoryPorts {
-        let mut ports = InMemoryPorts::sample(chrono::Utc::now());
+        let mut ports = InMemoryPorts::sample(crate::test_support::fixed_now());
         for unit in &mut ports.units.units {
             if deactivated.contains(&unit.id) {
                 unit.is_active = false;

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n                SELECT\n                    id             AS \"id!: domain::RowID\",\n                    code,\n                    name,\n                    unit_kind      AS \"unit_kind!: domain::UnitKind\",\n                    price_source_id,\n                    price_symbol,\n                    quote_unit_id  AS \"quote_unit_id!: domain::RowID\",\n                    is_active,\n                    created_on     AS \"created_on!: chrono::DateTime<chrono::Utc>\",\n                    updated_on     AS \"updated_on!: chrono::DateTime<chrono::Utc>\"\n                FROM units\n                WHERE is_active = TRUE\n                ORDER BY code ASC\n            ",
+  "query": "\n                SELECT\n                    id             AS \"id!: domain::RowID\",\n                    code,\n                    name,\n                    unit_kind      AS \"unit_kind!: domain::UnitKind\",\n                    price_source_id,\n                    price_symbol,\n                    quote_unit_id  AS \"quote_unit_id!: domain::RowID\",\n                    is_active,\n                    created_on     AS \"created_on!: lib_core::Timestamp\",\n                    updated_on     AS \"updated_on!: lib_core::Timestamp\"\n                FROM units\n                WHERE code = ?\n            ",
   "describe": {
     "columns": [
       {
@@ -44,18 +44,18 @@
         "type_info": "Bool"
       },
       {
-        "name": "created_on!: chrono::DateTime<chrono::Utc>",
+        "name": "created_on!: lib_core::Timestamp",
         "ordinal": 8,
         "type_info": "Text"
       },
       {
-        "name": "updated_on!: chrono::DateTime<chrono::Utc>",
+        "name": "updated_on!: lib_core::Timestamp",
         "ordinal": 9,
         "type_info": "Text"
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       true,
@@ -70,5 +70,5 @@
       false
     ]
   },
-  "hash": "ed2bfc77fd318232507f68ea960846a0b852c4a4963d15ccfa7ebb46329388cc"
+  "hash": "610831ba4929efc7c2d0d5d2b8a7de2831ee95c10efdb3411ca7aa3c7982629b"
 }

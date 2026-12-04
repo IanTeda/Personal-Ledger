@@ -722,7 +722,7 @@ mod tests {
     use super::*;
 
     fn unit(code: &str) -> UnitRow {
-        let epoch = chrono::DateTime::from_timestamp(0, 0).expect("the epoch is a moment");
+        let epoch = lib_core::Timestamp::from_unix_seconds(0).expect("the epoch is a moment");
         let mut unit = InMemoryPorts::sample(epoch)
             .units()
             .units()

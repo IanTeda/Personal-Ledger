@@ -1,5 +1,4 @@
-use chrono::{DateTime, Utc};
-use lib_core::PriceSourceId;
+use lib_core::{PriceSourceId, Timestamp};
 
 use super::FetchSource;
 use crate::Result;
@@ -18,7 +17,7 @@ impl FetchAll {
         self,
         ports: &dyn UnitsPorts,
         fetching: &mut PriceFetching,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Vec<(PriceSourceId, Result<usize>)> {
         let ids: Vec<_> = ports
             .source_catalogue()
@@ -37,12 +36,12 @@ impl FetchAll {
 mod tests {
     use std::rc::Rc;
 
-    use chrono::Utc;
     use lib_core::UnitId;
 
     use super::*;
     use crate::fake::{FakeTransport, InMemoryPorts};
     use crate::interactor::FetchSource;
+    use crate::presenter::test_support;
     use crate::{COINGECKO, Error, FRANKFURTER, Precision, PriceLink, UnitKind, UnitRow};
 
     fn unit(code: &str, source_id: PriceSourceId, symbol: &str) -> UnitRow {
@@ -61,7 +60,7 @@ mod tests {
 
     #[test]
     fn every_fetching_source_gets_its_own_round_and_one_in_flight_is_refused() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
         ports.units.units.extend([
             unit("EUR", FRANKFURTER, "EUR"),
             unit("ETH", COINGECKO, "ethereum"),
@@ -69,10 +68,10 @@ mod tests {
         let transport = FakeTransport::default();
         let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
         FetchSource { id: FRANKFURTER }
-            .run(&ports, &mut fetching, Utc::now())
+            .run(&ports, &mut fetching, test_support::now())
             .expect("sent");
 
-        let outcomes = FetchAll.run(&ports, &mut fetching, Utc::now());
+        let outcomes = FetchAll.run(&ports, &mut fetching, test_support::now());
 
         let of = |id| {
             outcomes
@@ -97,7 +96,7 @@ mod tests {
 
     #[test]
     fn frankfurter_and_yahoo_still_ask_one_call_per_unit() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
         ports.units.units.extend([
             unit("EUR", FRANKFURTER, "EUR"),
             unit("USD", FRANKFURTER, "USD"),
@@ -107,7 +106,7 @@ mod tests {
         let transport = FakeTransport::default();
         let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
 
-        let outcomes = FetchAll.run(&ports, &mut fetching, Utc::now());
+        let outcomes = FetchAll.run(&ports, &mut fetching, test_support::now());
 
         let of = |id| {
             outcomes

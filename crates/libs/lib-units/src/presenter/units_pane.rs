@@ -2,8 +2,7 @@
 //! UNIT, PRICE HISTORY, PRICE SOURCE, PRICE and ACCOUNTS groups, or a selected Price Source's
 //! PRICE SOURCE and VALUES, then ACTIVITY. Built only while docked, as part of the page's view model.
 
-use chrono::{DateTime, Utc};
-use lib_core::{Money, UnitId};
+use lib_core::{Money, Timestamp, UnitId};
 use lib_locale::Label as _;
 use lib_locale::format::{AmountStyle, format_amount};
 use lib_viper::view::count;
@@ -188,7 +187,7 @@ pub(super) struct PaneInput<'a> {
     pub base: UnitId,
     pub selection: Option<UnitsRow>,
     pub activity: &'a [ActivityLine],
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
     /// The selected Unit's PRICE HISTORY, which the page builds for its own section too.
     pub history: Option<&'a PriceHistory>,
     /// The Client's fetching state, for the Last fetch facts; `None` with no fetching.

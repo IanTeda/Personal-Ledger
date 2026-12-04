@@ -63,11 +63,8 @@ impl<Row, Reads> lib_transactions::contract::ReadsFactory<Row>
 /// Stores the Sample Ledger's Units, Institutions, Accounts, Categories and Tags, which an adapter test's
 /// Transactions, Bill Plans and Payees name by foreign key (#853, #858, #862).
 pub(crate) fn store_sample_references(writer: &Writer) {
-    crate::UnitsAdapter::seed_from(
-        writer,
-        lib_units::fake::InMemoryPorts::sample(chrono::Utc::now()),
-    )
-    .expect("the sample Units are written");
+    crate::UnitsAdapter::seed_from(writer, lib_units::fake::InMemoryPorts::sample(fixed_now()))
+        .expect("the sample Units are written");
     crate::InstitutionsAdapter::seed(writer, crate::seed::sample_institutions())
         .expect("the sample Institutions are written");
     crate::AccountsAdapter::seed(writer, crate::seed::sample_accounts())
@@ -232,18 +229,16 @@ pub(crate) fn transaction_reads(
         units: match crate::UnitsAdapter::load(pending) {
             Ok(units) => Rc::new(RefCell::new(units)),
             Err(_) => Rc::new(RefCell::new(lib_units::fake::InMemoryPorts::sample(
-                chrono::Utc::now(),
+                fixed_now(),
             ))),
         },
     }
 }
 
 /// The instant the tests stamp the sample Units with, fixed so no test reads the wall clock.
-/// Units are not on the date seam yet (#1669), so it is a `chrono` value.
-pub(crate) fn fixed_now() -> chrono::DateTime<chrono::Utc> {
+pub(crate) fn fixed_now() -> lib_core::Timestamp {
     lib_core::Timestamp::at(
         lib_core::Date::ymd(2026, 9, 19),
         lib_core::TimeOfDay::MIDNIGHT,
     )
-    .into()
 }

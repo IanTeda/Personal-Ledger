@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use lib_core::{Date, Timestamp};
 
 use crate::fetching::FetchedPrice;
 use crate::protocols::UnitRepository;
@@ -15,9 +15,9 @@ use crate::protocols::UnitRepository;
 pub struct RecordFetchedPrices {
     pub(crate) prices: Vec<FetchedPrice>,
     /// The Clock's day, which decides the week.
-    pub(crate) today: NaiveDate,
+    pub(crate) today: Date,
     /// When the prices are written.
-    pub(crate) at: DateTime<Utc>,
+    pub(crate) at: Timestamp,
 }
 
 impl RecordFetchedPrices {
@@ -49,7 +49,7 @@ impl RecordFetchedPrices {
 mod tests {
     use std::rc::Rc;
 
-    use lib_core::{Money, UnitId};
+    use lib_core::{Money, TimeOfDay, UnitId};
 
     use super::*;
     use crate::fake::{FakeTransport, InMemoryPorts, InMemoryUnits};
@@ -63,12 +63,12 @@ mod tests {
         text.parse().expect("a decimal")
     }
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 10, 21).expect("a real date")
+    fn today() -> Date {
+        Date::ymd(2026, 10, 21)
     }
 
-    fn at() -> DateTime<Utc> {
-        today().and_hms_opt(9, 0, 0).expect("a real time").and_utc()
+    fn at() -> Timestamp {
+        Timestamp::at(today(), TimeOfDay::hms(9, 0, 0))
     }
 
     struct Round {
@@ -114,7 +114,7 @@ mod tests {
                 response,
                 at(),
                 today(),
-                &lib_core::Clock::fixed(today().into()),
+                &lib_core::Clock::fixed(today()),
                 &self.ports,
             );
             let Landing::Prices { prices, .. } = landing else {

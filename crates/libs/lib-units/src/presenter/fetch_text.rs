@@ -2,7 +2,7 @@
 //! and the Warning Toast a Fetch now that failed raises. Shared by the page, its pane and the
 //! fetched-prices Presenter so every place says the same thing.
 
-use chrono::{DateTime, Utc};
+use lib_core::Timestamp;
 use lib_toast::{Notice, ToastKind};
 
 use super::ago;
@@ -68,7 +68,7 @@ fn round_phrase(reason: FetchFailure) -> String {
 pub(super) fn wait_begun_toast(
     ports: &dyn UnitsPorts,
     fetching: &mut PriceFetching,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<Notice> {
     let (source, seconds) = fetching.wait_begun(now)?;
     let catalogue = ports.source_catalogue();
@@ -127,7 +127,7 @@ pub(super) fn some_failed_toast(fetched: usize, failed: &[FetchFailure], source:
 /// Finance has no BHP.AX in AUD · tries again in 11 minutes`.
 pub(super) fn last_fetch_text(
     last: &LastFetch,
-    now: DateTime<Utc>,
+    now: Timestamp,
     source: &str,
     asked: Option<Asked<'_>>,
 ) -> String {
@@ -143,8 +143,8 @@ pub(super) fn last_fetch_text(
 }
 
 /// When a backed-off fetch is tried again: `tries again in 11 minutes`, rounded up.
-pub(super) fn retry_text(retry_at: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    let seconds = (retry_at - now).num_seconds();
+pub(super) fn retry_text(retry_at: Timestamp, now: Timestamp) -> String {
+    let seconds = retry_at.since(now).seconds();
     if seconds <= 0 {
         return msg::units_retry_next_check();
     }

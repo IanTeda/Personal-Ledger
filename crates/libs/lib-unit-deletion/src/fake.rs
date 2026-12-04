@@ -47,8 +47,7 @@ impl UnitDeletion for InMemoryUnitDeletion {
 /// base, with nothing quoted in aud so it can go; Westpac names aud as its Usual unit, two crypto
 /// exchanges name btc, ANZ names none, and nothing names vas.
 pub mod world {
-    use chrono::{DateTime, TimeZone, Utc};
-    use lib_core::{InstitutionId, UnitId};
+    use lib_core::{Date, InstitutionId, TimeOfDay, Timestamp, UnitId};
     use lib_institutions::Institution;
     use lib_institutions::fake::InMemoryInstitutions;
     use lib_units::fake::{InMemoryBaseUnit, InMemoryUnits};
@@ -67,10 +66,8 @@ pub mod world {
     pub const KRAKEN: InstitutionId = InstitutionId::seed(102);
 
     /// The instant the world's Units were priced at.
-    pub fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 10, 21, 9, 30, 0)
-            .single()
-            .unwrap_or_default()
+    pub fn now() -> Timestamp {
+        Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 30, 0))
     }
 
     fn institution(id: InstitutionId, name: &str, usual_unit: Option<UnitId>) -> Institution {

@@ -2,15 +2,15 @@
 //! leaves on a source: held in memory for the open Ledger only, never written to it or synced.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
-use chrono::{DateTime, Duration, Utc};
-use lib_core::{PriceSourceId, UnitId};
+use lib_core::{PriceSourceId, Timestamp, UnitId};
 
 use super::{FetchFailure, SourceSettings};
 use crate::{PriceLink, PriceSource, UnitRow, Updates};
 
 /// The shortest a failing source or Unit is left alone, whatever its source's Updates.
-pub const MIN_BACK_OFF: Duration = Duration::minutes(15);
+pub const MIN_BACK_OFF: Duration = Duration::from_mins(15);
 
 /// How a fetch this Client tried went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +19,7 @@ pub enum FetchOutcome {
     /// Failed for `reason`, and left alone until `retry_at`.
     Failed {
         reason: FetchFailure,
-        retry_at: DateTime<Utc>,
+        retry_at: Timestamp,
     },
 }
 
@@ -27,7 +27,7 @@ pub enum FetchOutcome {
 /// Ledger only, never written to it or synced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LastFetch {
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub outcome: FetchOutcome,
 }
 
@@ -41,11 +41,11 @@ impl LastFetch {
     }
 
     /// Whether it failed and is still backing off at `now`.
-    fn backing_off(&self, now: DateTime<Utc>) -> bool {
+    fn backing_off(&self, now: Timestamp) -> bool {
         matches!(self.outcome, FetchOutcome::Failed { retry_at, .. } if now < retry_at)
     }
 
-    fn of(settings: &SourceSettings, at: DateTime<Utc>, failure: Option<FetchFailure>) -> Self {
+    fn of(settings: &SourceSettings, at: Timestamp, failure: Option<FetchFailure>) -> Self {
         Self {
             at,
             outcome: match failure {
@@ -89,7 +89,7 @@ pub(super) struct LastFetches {
     sources: HashMap<PriceSourceId, SourceRecord>,
     /// Sources a history request found offline or rate limited, backed off for everyone until
     /// then without touching their Last fetch.
-    quiet_back_off: HashMap<PriceSourceId, (SourceSettings, DateTime<Utc>)>,
+    quiet_back_off: HashMap<PriceSourceId, (SourceSettings, Timestamp)>,
 }
 
 impl LastFetches {
@@ -135,7 +135,7 @@ impl LastFetches {
 
     /// Whether `source` failed a round, or is backed off quietly, and is still backing off at
     /// `now`.
-    pub(super) fn source_backing_off(&self, source: &PriceSource<'_>, now: DateTime<Utc>) -> bool {
+    pub(super) fn source_backing_off(&self, source: &PriceSource<'_>, now: Timestamp) -> bool {
         let quiet = self
             .quiet_back_off
             .get(&source.id)
@@ -151,7 +151,7 @@ impl LastFetches {
         &self,
         unit: &UnitRow,
         source: &PriceSource<'_>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> bool {
         self.unit_fetch(unit, source)
             .is_some_and(|last| last.backing_off(now))
@@ -169,7 +169,7 @@ impl LastFetches {
         &mut self,
         source: PriceSourceId,
         settings: SourceSettings,
-        until: DateTime<Utc>,
+        until: Timestamp,
     ) {
         self.quiet_back_off.insert(source, (settings, until));
     }
@@ -180,7 +180,7 @@ impl LastFetches {
         unit: UnitId,
         link: PriceLink,
         settings: &SourceSettings,
-        at: DateTime<Utc>,
+        at: Timestamp,
         failure: Option<FetchFailure>,
     ) {
         self.units.insert(
@@ -199,9 +199,9 @@ impl LastFetches {
         &mut self,
         source: PriceSourceId,
         settings: &SourceSettings,
-        at: DateTime<Utc>,
+        at: Timestamp,
         failure: Option<FetchFailure>,
-        hold: Option<DateTime<Utc>>,
+        hold: Option<Timestamp>,
     ) {
         let mut last = LastFetch::of(settings, at, failure);
         // A 429 backs off for the longer of the usual rule and its `Retry-After`.
@@ -229,9 +229,9 @@ mod tests {
 
     #[test]
     fn a_failure_backs_off_for_its_sources_interval_and_never_under_15_minutes() {
-        assert_eq!(back_off(Updates::Every15Minutes), Duration::minutes(15));
-        assert_eq!(back_off(Updates::Hourly), Duration::hours(1));
-        assert_eq!(back_off(Updates::Daily), Duration::hours(24));
+        assert_eq!(back_off(Updates::Every15Minutes), Duration::from_mins(15));
+        assert_eq!(back_off(Updates::Hourly), Duration::from_hours(1));
+        assert_eq!(back_off(Updates::Daily), Duration::from_hours(24));
         assert_eq!(back_off(Updates::ManualOnly), MIN_BACK_OFF);
     }
 }

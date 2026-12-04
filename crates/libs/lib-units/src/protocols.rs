@@ -8,8 +8,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use chrono::NaiveDate;
-use lib_core::{AccountType, Money, PriceSourceId, UnitId};
+use lib_core::{AccountType, Date, Money, PriceSourceId, UnitId};
 use lib_toast::Notify;
 use secrecy::SecretString;
 
@@ -110,7 +109,7 @@ pub trait UnitHoldings {
 pub trait UnitOpenings {
     /// The earliest Opened date of the Accounts whose Unit is `id`, deactivated ones included;
     /// `None` when no Account counts in it.
-    fn earliest_opened(&self, id: UnitId) -> Option<NaiveDate>;
+    fn earliest_opened(&self, id: UnitId) -> Option<Date>;
 }
 
 /// One Account held in a Unit, as the Units page shows it.
@@ -232,7 +231,7 @@ pub enum UnitsOutcome {
     /// What a Dialog did to the Unit `code`.
     Unit { change: UnitChange, code: String },
     /// A price was set by hand for the Unit `code`, in the week starting `week`.
-    PriceSet { code: String, week: NaiveDate },
+    PriceSet { code: String, week: Date },
     SourceSaved {
         name: String,
         /// The source, when the save stored a key for it: its Key missing and Key rejected

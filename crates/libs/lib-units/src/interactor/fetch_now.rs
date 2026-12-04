@@ -1,4 +1,4 @@
-use lib_core::UnitId;
+use lib_core::{Timestamp, UnitId};
 
 use crate::fetching::{PriceFetching, RequestId, Wanted};
 use crate::protocols::UnitsPorts;
@@ -22,7 +22,7 @@ impl FetchNow {
         self,
         ports: &dyn UnitsPorts,
         fetching: &mut PriceFetching,
-        now: chrono::DateTime<chrono::Utc>,
+        now: Timestamp,
     ) -> Result<RequestId> {
         let outcome = self.apply(ports, fetching, now);
         match &outcome {
@@ -40,7 +40,7 @@ impl FetchNow {
         self,
         ports: &dyn UnitsPorts,
         fetching: &mut PriceFetching,
-        now: chrono::DateTime<chrono::Utc>,
+        now: Timestamp,
     ) -> Result<RequestId> {
         let unit = ports.units().unit(self.id).ok_or(Error::UnitGone)?;
         if !unit.is_active {
@@ -77,10 +77,9 @@ impl FetchNow {
 mod tests {
     use std::rc::Rc;
 
-    use chrono::Utc;
-
     use super::*;
     use crate::fake::{FakeTransport, InMemoryPorts};
+    use crate::presenter::test_support;
     use crate::{FRANKFURTER, Precision, PriceLink, UnitKind, UnitRow};
 
     fn eur(ports: &mut InMemoryPorts) -> UnitId {
@@ -102,13 +101,13 @@ mod tests {
 
     #[test]
     fn a_unit_on_frankfurter_sends_frankfurters_v2_request_and_is_in_flight() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
         let id = eur(&mut ports);
         let transport = FakeTransport::default();
         let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
 
         let request = FetchNow { id }
-            .run(&ports, &mut fetching, Utc::now())
+            .run(&ports, &mut fetching, test_support::now())
             .expect("sent");
 
         assert_eq!(
@@ -121,25 +120,25 @@ mod tests {
 
     #[test]
     fn a_manual_entry_or_deactivated_unit_is_refused_and_sends_nothing() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
         let id = eur(&mut ports);
         ports.units.units.last_mut().expect("eur").is_active = false;
         let transport = FakeTransport::default();
         let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
 
         assert_eq!(
-            FetchNow { id }.run(&ports, &mut fetching, Utc::now()),
+            FetchNow { id }.run(&ports, &mut fetching, test_support::now()),
             Err(Error::NotFetched)
         );
         assert_eq!(
             FetchNow {
                 id: UnitId::SEED_VAS
             }
-            .run(&ports, &mut fetching, Utc::now()),
+            .run(&ports, &mut fetching, test_support::now()),
             Err(Error::NotFetched)
         );
         assert_eq!(
-            FetchNow { id: UnitId::new() }.run(&ports, &mut fetching, Utc::now()),
+            FetchNow { id: UnitId::new() }.run(&ports, &mut fetching, test_support::now()),
             Err(Error::UnitGone)
         );
         assert!(transport.requests().is_empty());

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT\n               unit_id    AS \"unit_id!: UnitId\",\n               week       AS \"week!: NaiveDate\",\n               close      AS \"close!: Money\",\n               open       AS \"open?: Money\",\n               high       AS \"high?: Money\",\n               low        AS \"low?: Money\",\n               written_on AS \"written_on!: DateTime<Utc>\"\n           FROM unit_prices\n           ORDER BY week",
+  "query": "SELECT\n               unit_id    AS \"unit_id!: UnitId\",\n               week       AS \"week!: lib_core::Date\",\n               close      AS \"close!: Money\",\n               open       AS \"open?: Money\",\n               high       AS \"high?: Money\",\n               low        AS \"low?: Money\",\n               written_on AS \"written_on!: lib_core::Timestamp\"\n           FROM unit_prices\n           ORDER BY week",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Null"
       },
       {
-        "name": "week!: NaiveDate",
+        "name": "week!: lib_core::Date",
         "ordinal": 1,
         "type_info": "Text"
       },
@@ -34,7 +34,7 @@
         "type_info": "Text"
       },
       {
-        "name": "written_on!: DateTime<Utc>",
+        "name": "written_on!: lib_core::Timestamp",
         "ordinal": 6,
         "type_info": "Text"
       }
@@ -52,5 +52,5 @@
       false
     ]
   },
-  "hash": "a4a91e606858a5752cdbd8b442dc484507826b4987f4d41d31efd014179e07bc"
+  "hash": "b3211c028285f1f9e569918b205c505d907b119af2ef8a1adf949d254de324bd"
 }

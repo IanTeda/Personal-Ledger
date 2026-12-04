@@ -3,9 +3,9 @@
 //! answered with nothing.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
-use lib_core::{PriceSourceId, UnitId};
+use lib_core::{Date, PriceSourceId, Timestamp, UnitId};
 
 use super::history::fold;
 use super::{
@@ -16,7 +16,7 @@ use crate::{HistoryEndpoint, PriceLink, PriceSource, UnitRow, WeeklyPrice};
 
 /// How long a failed history request waits before it is tried again, or longer when a
 /// `Retry-After` asks for it (ADR-0043's backfill amendment).
-pub const HISTORY_RETRY: Duration = Duration::minutes(10);
+pub const HISTORY_RETRY: Duration = Duration::from_mins(10);
 
 /// One Unit's history request: what it asked for, so the weeks it brings are written only while
 /// the Unit still wants them.
@@ -32,7 +32,7 @@ pub(super) struct HistoryCall {
     /// The quote Unit's code, filling the series' paths.
     pub quote: String,
     /// The empty weeks asked for, oldest first: only these are written.
-    pub weeks: Vec<NaiveDate>,
+    pub weeks: Vec<Date>,
     /// Whether a person's fetch now started it, which the status line names.
     pub asked: bool,
     /// The request, until it joins the call queue.
@@ -44,7 +44,7 @@ pub(super) struct HistoryCall {
 #[derive(Debug, Clone)]
 struct HistoryFailure {
     reason: FetchFailure,
-    retry_at: DateTime<Utc>,
+    retry_at: Timestamp,
     link: PriceLink,
     settings: SourceSettings,
 }
@@ -67,7 +67,7 @@ pub(super) struct Backfill {
     history_failures: HashMap<UnitId, HistoryFailure>,
     /// The weeks each Unit's provider answered with nothing, on the link it answered for: not
     /// asked again until the Ledger reopens or the link changes.
-    empty_weeks: HashMap<UnitId, (PriceLink, HashSet<NaiveDate>)>,
+    empty_weeks: HashMap<UnitId, (PriceLink, HashSet<Date>)>,
 }
 
 impl Backfill {
@@ -123,9 +123,9 @@ impl Backfill {
         &mut self,
         call: &HistoryCall,
         reason: FetchFailure,
-        at: DateTime<Utc>,
-        hold: Option<DateTime<Utc>>,
-    ) -> Option<DateTime<Utc>> {
+        at: Timestamp,
+        hold: Option<Timestamp>,
+    ) -> Option<Timestamp> {
         tracing::warn!(unit_id = %call.unit, price_source_id = %call.source, ?reason, "A Unit's history request failed");
         let retry_at = hold.map_or(at + HISTORY_RETRY, |until| until.max(at + HISTORY_RETRY));
         let mut failed = vec![(call.unit, call.link.clone(), call.settings.clone())];
@@ -161,19 +161,19 @@ impl Backfill {
         &mut self,
         call: &HistoryCall,
         outcome: &TransportOutcome,
-        at: DateTime<Utc>,
+        at: Timestamp,
     ) -> HistoryAnswer {
         let points = match read_history(outcome, &call.history, &call.link.symbol, &call.quote) {
             HistoryReading::Points(points) => points,
             HistoryReading::Failed(reason) => return HistoryAnswer::Failed(reason),
         };
-        let asked: HashSet<NaiveDate> = call.weeks.iter().copied().collect();
+        let asked: HashSet<Date> = call.weeks.iter().copied().collect();
         let weeks: Vec<WeeklyPrice> = fold(points, at)
             .into_iter()
             .filter(|week| asked.contains(&week.week))
             .collect();
-        let answered: HashSet<NaiveDate> = weeks.iter().map(|week| week.week).collect();
-        let missing: Vec<NaiveDate> = call
+        let answered: HashSet<Date> = weeks.iter().map(|week| week.week).collect();
+        let missing: Vec<Date> = call
             .weeks
             .iter()
             .filter(|week| !answered.contains(*week))
@@ -185,7 +185,7 @@ impl Backfill {
 
     /// Notes that `call`'s provider answered with nothing for `weeks`, so they aren't asked again
     /// on this link until the Ledger reopens.
-    fn history_empty(&mut self, call: &HistoryCall, weeks: impl IntoIterator<Item = NaiveDate>) {
+    fn history_empty(&mut self, call: &HistoryCall, weeks: impl IntoIterator<Item = Date>) {
         let entry = self
             .empty_weeks
             .entry(call.unit)
@@ -197,7 +197,7 @@ impl Backfill {
     }
 
     /// The weeks `unit`'s provider answered with nothing on the link it has now.
-    pub(super) fn empty_weeks(&self, unit: &UnitRow) -> HashSet<NaiveDate> {
+    pub(super) fn empty_weeks(&self, unit: &UnitRow) -> HashSet<Date> {
         self.empty_weeks
             .get(&unit.id)
             .filter(|(link, _)| *link == unit.link)
@@ -225,7 +225,7 @@ impl Backfill {
         &self,
         unit: &UnitRow,
         source: &PriceSource<'_>,
-    ) -> Option<(FetchFailure, DateTime<Utc>)> {
+    ) -> Option<(FetchFailure, Timestamp)> {
         let failure = self.history_failures.get(&unit.id)?;
         (unit.is_active
             && source.id == unit.link.source_id
@@ -235,7 +235,7 @@ impl Backfill {
     }
 
     /// The Units whose failed history request is due to be tried again at `now`.
-    pub(super) fn retries(&self, now: DateTime<Utc>) -> Vec<UnitId> {
+    pub(super) fn retries(&self, now: Timestamp) -> Vec<UnitId> {
         let mut due: Vec<UnitId> = self
             .history_failures
             .iter()

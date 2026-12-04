@@ -24,8 +24,8 @@ impl crate::Units {
                     price_symbol,
                     quote_unit_id  AS "quote_unit_id!: domain::RowID",
                     is_active,
-                    created_on     AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on     AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on     AS "created_on!: lib_core::Timestamp",
+                    updated_on     AS "updated_on!: lib_core::Timestamp"
                 FROM units
                 WHERE id = ?
             "#,
@@ -58,8 +58,8 @@ impl crate::Units {
                     price_symbol,
                     quote_unit_id  AS "quote_unit_id!: domain::RowID",
                     is_active,
-                    created_on     AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on     AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on     AS "created_on!: lib_core::Timestamp",
+                    updated_on     AS "updated_on!: lib_core::Timestamp"
                 FROM units
                 WHERE code = ?
             "#,
@@ -89,8 +89,8 @@ impl crate::Units {
                     price_symbol,
                     quote_unit_id  AS "quote_unit_id!: domain::RowID",
                     is_active,
-                    created_on     AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on     AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on     AS "created_on!: lib_core::Timestamp",
+                    updated_on     AS "updated_on!: lib_core::Timestamp"
                 FROM units
                 ORDER BY code ASC
             "#,
@@ -120,8 +120,8 @@ impl crate::Units {
                     price_symbol,
                     quote_unit_id  AS "quote_unit_id!: domain::RowID",
                     is_active,
-                    created_on     AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on     AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on     AS "created_on!: lib_core::Timestamp",
+                    updated_on     AS "updated_on!: lib_core::Timestamp"
                 FROM units
                 WHERE is_active = TRUE
                 ORDER BY code ASC
@@ -155,8 +155,8 @@ impl crate::Units {
                     price_symbol,
                     quote_unit_id  AS "quote_unit_id!: domain::RowID",
                     is_active,
-                    created_on     AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on     AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on     AS "created_on!: lib_core::Timestamp",
+                    updated_on     AS "updated_on!: lib_core::Timestamp"
                 FROM units
                 ORDER BY code ASC
                 LIMIT ? OFFSET ?

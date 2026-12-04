@@ -635,8 +635,9 @@ fn f_failing_its_round_warns_and_shows_the_reason_in_last_updated() {
 #[test]
 fn an_out_of_date_price_flags_the_weekly_prices_heading() {
     // The sample's btc, its prices written a day ago: past twice CoinGecko's 15 minutes.
-    let ports =
-        lib_units::fake::InMemoryPorts::sample(chrono::Utc::now() - chrono::Duration::days(1));
+    let ports = lib_units::fake::InMemoryPorts::sample(
+        bin_tui::wall_clock::wall_clock().now() - std::time::Duration::from_hours(24),
+    );
     let (mut shell, _) = common::shell_on(
         Box::new(ports),
         std::rc::Rc::new(lib_database::InMemoryCommit::default()),
@@ -1008,8 +1009,8 @@ fn a_unit_with_accounts_opened_in_2019_fills_its_empty_weeks_back_to_then_on_ope
     assert!(frame.contains("Fetching history\u{2026}"), "{frame}");
 
     // The TUI reads the real day, so the source answers for last week, whenever that is.
-    let last_week = lib_units::WeeklyPrice::week_of(chrono::Local::now().date_naive())
-        - chrono::Duration::weeks(1);
+    let last_week =
+        lib_units::WeeklyPrice::week_of(bin_tui::wall_clock::wall_clock().today()).add_days(-7);
     transport.answer(
         id,
         lib_units::TransportOutcome::Answered {
@@ -1151,7 +1152,7 @@ fn custom_units(fakes: &mut lib_database::FakeStores) {
         }),
     );
     let plain = source("Plain", None);
-    let created = chrono::Local::now().date_naive() - chrono::Duration::weeks(3);
+    let created = bin_tui::wall_clock::wall_clock().today().add_days(-3 * 7);
     for (code, source_id) in [("AAA", points), ("AAB", keyed), ("AAC", plain)] {
         let mut unit = lib_units::UnitRow::new(
             code.into(),
@@ -1191,12 +1192,9 @@ fn a_custom_source_backfills_from_either_shape_and_one_without_a_history_request
     );
 
     // The TUI reads the real day, so each source answers for last week, whenever that is.
-    let last_week = lib_units::WeeklyPrice::week_of(chrono::Local::now().date_naive())
-        - chrono::Duration::weeks(1);
-    let millis = last_week
-        .and_hms_opt(0, 0, 0)
-        .map(|at| at.and_utc().timestamp_millis())
-        .unwrap_or_default();
+    let last_week =
+        lib_units::WeeklyPrice::week_of(bin_tui::wall_clock::wall_clock().today()).add_days(-7);
+    let millis = lib_core::Timestamp::at(last_week, lib_core::TimeOfDay::MIDNIGHT).unix_millis();
     let answer = |id, body: String| {
         transport.answer(
             id,
@@ -1253,11 +1251,8 @@ fn z_in_btcs_prices_view_steps_to_daily_prices_naming_the_grain_and_back_to_week
         "{url}"
     );
 
-    let yesterday = chrono::Local::now().date_naive() - chrono::Duration::days(1);
-    let ms = yesterday
-        .and_time(chrono::NaiveTime::MIN)
-        .and_utc()
-        .timestamp_millis();
+    let yesterday = bin_tui::wall_clock::wall_clock().today().pred();
+    let ms = lib_core::Timestamp::at(yesterday, lib_core::TimeOfDay::MIDNIGHT).unix_millis();
     transport.answer_last(200, &format!(r#"{{"prices":[[{ms},91234.5]]}}"#));
     shell.handle_event(Event::Tick);
     let daily = large(&mut shell);

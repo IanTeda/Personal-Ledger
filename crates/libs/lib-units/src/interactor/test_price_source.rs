@@ -1,5 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
-use lib_core::{PriceSourceId, UnitId};
+use lib_core::{Date, PriceSourceId, Timestamp, UnitId};
 use secrecy::SecretString;
 
 use crate::fetching::{PriceFetching, RequestId, TestAsk};
@@ -35,8 +34,8 @@ impl TestPriceSource {
     pub fn run(
         self,
         fetching: &mut PriceFetching,
-        today: NaiveDate,
-        now: DateTime<Utc>,
+        today: Date,
+        now: Timestamp,
     ) -> Result<RequestId> {
         let source_id = self.source.map(|id| id.to_string()).unwrap_or_default();
         if self.endpoint.needs_key() && self.key.is_none() {
@@ -70,21 +69,21 @@ impl TestPriceSource {
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
+    use std::time::Duration;
+
+    use lib_core::TimeOfDay;
 
     use super::*;
     use crate::fake::{FakeTransport, InMemoryPorts};
     use crate::fetching::{HistoryTestOutcome, Landing, PriceResponse};
     use crate::{KeyPlacement, PriceSourceAuth, TransportOutcome};
 
-    fn now() -> DateTime<Utc> {
-        NaiveDate::from_ymd_opt(2026, 10, 21)
-            .and_then(|day| day.and_hms_opt(9, 0, 0))
-            .expect("a real time")
-            .and_utc()
+    fn now() -> Timestamp {
+        Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
     }
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 10, 21).expect("a real date")
+    fn today() -> Date {
+        Date::ymd(2026, 10, 21)
     }
 
     fn keyed() -> Endpoint {
@@ -105,12 +104,12 @@ mod tests {
 
     /// Lands `response` at `at` as a Client would. A test never reads the Units, so the sample's
     /// stand in for them.
-    fn land(fetching: &mut PriceFetching, response: PriceResponse, at: DateTime<Utc>) -> Landing {
+    fn land(fetching: &mut PriceFetching, response: PriceResponse, at: Timestamp) -> Landing {
         fetching.land(
             response,
             at,
-            at.date_naive(),
-            &lib_core::Clock::fixed(at.date_naive().into()),
+            at.date_utc(),
+            &lib_core::Clock::fixed(at.date_utc()),
             &InMemoryPorts::sample(at),
         )
     }
@@ -149,7 +148,7 @@ mod tests {
                 retry_after: None,
             },
         );
-        let later = now() + chrono::Duration::milliseconds(412);
+        let later = now() + Duration::from_millis(412);
         assert!(
             matches!(land(&mut fetching, response, later), Landing::Nothing),
             "a form's test tells nothing"
@@ -159,7 +158,7 @@ mod tests {
             result.outcome,
             crate::fetching::TestOutcome::Priced("1.25".parse().expect("decimal"))
         );
-        assert_eq!(result.elapsed.num_milliseconds(), 412);
+        assert_eq!(result.elapsed.as_millis(), 412);
         let (status, body) = result.response.expect("answered");
         assert_eq!(status, 200);
         assert!(!body.contains("s3cr3t"), "the key's echo is masked: {body}");
@@ -216,7 +215,7 @@ mod tests {
             landed.outcome,
             HistoryTestOutcome::Points {
                 count: 2,
-                newest: NaiveDate::from_ymd_opt(2026, 10, 20).expect("a real date"),
+                newest: Date::ymd(2026, 10, 20),
                 close: "1.2345".parse().expect("decimal"),
             }
         );
@@ -231,7 +230,7 @@ mod tests {
         let transport = FakeTransport::default();
         let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
         // Three days before `now`'s UTC date, a day no time zone gives for `now`.
-        let handed = NaiveDate::from_ymd_opt(2026, 10, 18).expect("a real date");
+        let handed = Date::ymd(2026, 10, 18);
         with_history()
             .run(&mut fetching, handed, now())
             .expect("sent");

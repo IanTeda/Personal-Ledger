@@ -16,8 +16,8 @@ pub struct UnitsBuilder {
     price_symbol: Option<String>,
     quote_unit_id: Option<lib_core::RowID>,
     is_active: Option<bool>,
-    created_on: Option<chrono::DateTime<chrono::Utc>>,
-    updated_on: Option<chrono::DateTime<chrono::Utc>>,
+    created_on: Option<lib_core::Timestamp>,
+    updated_on: Option<lib_core::Timestamp>,
 }
 
 impl UnitsBuilder {
@@ -84,22 +84,16 @@ impl UnitsBuilder {
         self
     }
 
-    /// Provide an optional creation timestamp, defaulting to now when unset.
+    /// Provide the creation timestamp, which the caller reads from its `Clock`.
     #[must_use]
-    pub fn with_created_on_opt(
-        mut self,
-        created_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
+    pub fn with_created_on_opt(mut self, created_on: Option<lib_core::Timestamp>) -> Self {
         self.created_on = created_on;
         self
     }
 
-    /// Provide an optional update timestamp, defaulting to now when unset.
+    /// Provide the update timestamp, which the caller reads from its `Clock`.
     #[must_use]
-    pub fn with_updated_on_opt(
-        mut self,
-        updated_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
+    pub fn with_updated_on_opt(mut self, updated_on: Option<lib_core::Timestamp>) -> Self {
         self.updated_on = updated_on;
         self
     }
@@ -111,6 +105,13 @@ impl UnitsBuilder {
         ))?;
         let name = self.name.ok_or(Error::UnitsBuilder(
             "name is required but was not set".to_string(),
+        ))?;
+        // No default of now: the time comes from the caller's `Clock` (ADR-0066).
+        let created_on = self.created_on.ok_or(Error::UnitsBuilder(
+            "created_on is required but was not set".to_string(),
+        ))?;
+        let updated_on = self.updated_on.ok_or(Error::UnitsBuilder(
+            "updated_on is required but was not set".to_string(),
         ))?;
 
         // clippy's unwrap_or_default suggestion is WRONG here: RowID::default() is a nil
@@ -130,8 +131,8 @@ impl UnitsBuilder {
             price_symbol: self.price_symbol.unwrap_or_default(),
             quote_unit_id: self.quote_unit_id.unwrap_or(id),
             is_active: self.is_active.unwrap_or(true),
-            created_on: self.created_on.unwrap_or_else(chrono::Utc::now),
-            updated_on: self.updated_on.unwrap_or_else(chrono::Utc::now),
+            created_on,
+            updated_on,
         })
     }
 }

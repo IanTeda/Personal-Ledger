@@ -52,22 +52,21 @@ impl RecordPriceHistory {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, NaiveDate, Utc};
-    use lib_core::{Money, UnitKind};
+    use lib_core::{Date, Money, TimeOfDay, Timestamp, UnitKind};
 
     use super::*;
     use crate::fake::InMemoryUnits;
     use crate::{FRANKFURTER, Precision, UnitRow};
 
-    fn day(d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 10, d).expect("a real date")
+    fn day(d: u8) -> Date {
+        Date::ymd(2026, 10, d)
     }
 
-    fn at() -> DateTime<Utc> {
-        day(21).and_hms_opt(9, 0, 0).expect("a real time").and_utc()
+    fn at() -> Timestamp {
+        Timestamp::at(day(21), TimeOfDay::hms(9, 0, 0))
     }
 
-    fn week(monday: NaiveDate, close: &str) -> WeeklyPrice {
+    fn week(monday: Date, close: &str) -> WeeklyPrice {
         let close: Money = close.parse().expect("a decimal");
         WeeklyPrice {
             week: monday,

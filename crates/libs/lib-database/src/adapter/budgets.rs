@@ -544,7 +544,7 @@ mod tests {
         options: SqliteConnectOptions,
     ) {
         let mut factory = AdapterFactory::new(options);
-        let unit = crate::seed::fake_units(1, chrono::Utc::now()).remove(0);
+        let unit = crate::seed::fake_units(1, crate::test_support::fixed_now()).remove(0);
         let unit_id = unit.id;
         crate::UnitsAdapter::seed(&factory.writer, vec![unit], Vec::new(), UnitId::SEED_AUD)
             .expect("the Unit is written");

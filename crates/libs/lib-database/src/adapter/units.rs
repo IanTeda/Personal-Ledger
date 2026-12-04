@@ -11,8 +11,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, NaiveDate, Utc};
-use lib_core::{Money, PriceSourceId, UnitId, UnitKind, UnitRef};
+use lib_core::{Money, PriceSourceId, TimeOfDay, Timestamp, UnitId, UnitKind, UnitRef};
 use lib_units::{
     BaseUnitRepository, BuiltInOverride, CustomSource, Endpoint, HistoryEndpoint, HistoryRef,
     KeyPlacement, PortsMut, Precision, PriceLink, PriceSourceAuth, PriceSourceRecord,
@@ -195,18 +194,16 @@ impl UnitRepository for StoredUnits {
         self.rows.iter().find(|unit| unit.id == id).cloned()
     }
 
-    /// A new Unit is stamped with today's UTC date as it is first stored, the `created_on` the
-    /// file gives it, so memory matches the file without a reload; a stored one keeps its own.
+    /// A stored Unit keeps its own `created_on`. A new one keeps the day its caller stamped it
+    /// with (the Units ports stamp it from the Clock); one with none is stamped by the column's
+    /// default as it is written, and reads that day back on the next load.
     fn upsert_unit(&mut self, mut unit: UnitRow) {
         match self.rows.iter_mut().find(|row| row.id == unit.id) {
             Some(row) => {
                 unit.created_on = unit.created_on.or(row.created_on);
                 *row = unit.clone();
             }
-            None => {
-                unit.created_on = unit.created_on.or_else(|| Some(Utc::now().date_naive()));
-                self.rows.push(unit.clone());
-            }
+            None => self.rows.push(unit.clone()),
         }
         self.pending.push(UnitsChange::UpsertUnit(unit));
     }
@@ -302,7 +299,7 @@ async fn upsert_unit(conn: &mut SqliteConnection, unit: &UnitRow) -> Result<()> 
     let precision = unit.precision.get();
     let created_on = unit
         .created_on
-        .map(|day| day.and_time(chrono::NaiveTime::MIN).and_utc());
+        .map(|day| Timestamp::at(day, TimeOfDay::MIDNIGHT));
     sqlx::query!(
         "INSERT INTO units (id, code, name, unit_kind, precision, price_source_id, price_symbol,
                             quote_unit_id, is_active, created_on)
@@ -528,12 +525,12 @@ async fn read(conn: &mut SqliteConnection) -> Result<Rows> {
     for row in sqlx::query!(
         r#"SELECT
                unit_id    AS "unit_id!: UnitId",
-               week       AS "week!: NaiveDate",
+               week       AS "week!: lib_core::Date",
                close      AS "close!: Money",
                open       AS "open?: Money",
                high       AS "high?: Money",
                low        AS "low?: Money",
-               written_on AS "written_on!: DateTime<Utc>"
+               written_on AS "written_on!: lib_core::Timestamp"
            FROM unit_prices
            ORDER BY week"#
     )
@@ -561,7 +558,7 @@ async fn read(conn: &mut SqliteConnection) -> Result<Rows> {
                price_symbol,
                quote_unit_id         AS "quote_unit_id!: UnitId",
                is_active,
-               created_on            AS "created_on!: DateTime<Utc>"
+               created_on            AS "created_on!: lib_core::Timestamp"
            FROM units"#
     )
     .fetch_all(&mut *conn)
@@ -585,7 +582,7 @@ async fn read(conn: &mut SqliteConnection) -> Result<Rows> {
             },
             prices: prices.remove(&row.id).unwrap_or_default(),
             is_active: row.is_active,
-            created_on: Some(row.created_on.date_naive()),
+            created_on: Some(row.created_on.date_utc()),
         })
     })
     .collect::<Result<Vec<_>>>()?;
@@ -738,7 +735,6 @@ pub(crate) fn held_base_unit(units: &[UnitRow], base: UnitId) -> Option<UnitId> 
 mod tests {
     use std::sync::mpsc;
 
-    use chrono::Utc;
     use lib_units::contract::{self, PortsFactory, StoredPorts, snapshot};
     use lib_units::fake::InMemoryPorts;
     use lib_units::interactor::AddUnit;
@@ -747,7 +743,7 @@ mod tests {
 
     use super::*;
     use crate::commit::Commit;
-    use crate::test_support::TransactionReadsFactory;
+    use crate::test_support::{TransactionReadsFactory, fixed_now};
     use crate::writer::{Gate, WriteFailure};
 
     impl StoredPorts for UnitsAdapter {
@@ -781,7 +777,7 @@ mod tests {
     #[sqlx::test(migrations = "migrations/client")]
     async fn transactions_read_the_units_rows(_: SqlitePoolOptions, options: SqliteConnectOptions) {
         fn store(writer: &Writer, rows: Vec<UnitRef>) {
-            let template = InMemoryPorts::sample(Utc::now())
+            let template = InMemoryPorts::sample(fixed_now())
                 .units
                 .units
                 .into_iter()
@@ -929,8 +925,19 @@ mod tests {
         options: SqliteConnectOptions,
     ) {
         let mut factory = AdapterFactory::new(options);
-        let mut ports = factory.create(InMemoryPorts::sample(Utc::now()));
-        let today = Utc::now().date_naive();
+        let mut ports = factory.create(InMemoryPorts::sample(fixed_now()));
+        // The column's default stamps the database's own day, so the test reads it from there
+        // rather than from the wall clock.
+        let today: lib_core::Date = factory
+            .writer
+            .run(|pool| async move {
+                Ok(sqlx::query_scalar::<_, String>("SELECT date('now')")
+                    .fetch_one(&pool)
+                    .await?)
+            })
+            .expect("the database reads its day")
+            .parse()
+            .expect("an ISO date");
         let loaded = ports
             .units()
             .unit(UnitId::SEED_BTC)
@@ -948,7 +955,7 @@ mod tests {
         let mut old = loaded;
         old.id = UnitId::new();
         old.code = "OLD".into();
-        old.created_on = Some(NaiveDate::from_ymd_opt(2019, 6, 5).expect("a real date"));
+        old.created_on = Some(lib_core::Date::ymd(2019, 6, 5));
         ports.units.upsert_unit(old.clone());
         let ports = factory.reload(ports);
 
@@ -983,7 +990,7 @@ mod tests {
         options: SqliteConnectOptions,
     ) {
         let mut factory = AdapterFactory::new(options);
-        let mut adapter = factory.create(InMemoryPorts::sample(Utc::now()));
+        let mut adapter = factory.create(InMemoryPorts::sample(fixed_now()));
         let stored = snapshot(&mut adapter);
         let pending = factory.pending.clone();
         let add = |adapter: &mut UnitsAdapter, code: &str| {
@@ -1085,7 +1092,7 @@ mod tests {
     #[sqlx::test(migrations = "migrations/client")]
     async fn the_unit_count_follows_the_rows(_: SqlitePoolOptions, options: SqliteConnectOptions) {
         let mut factory = AdapterFactory::new(options);
-        let mut adapter = factory.create(InMemoryPorts::sample(Utc::now()));
+        let mut adapter = factory.create(InMemoryPorts::sample(fixed_now()));
         let usage = lib_units::fake::InMemoryUnitUsage::default();
         let held = adapter.units().units().len();
         assert_eq!(adapter.units().unit_count(), held);

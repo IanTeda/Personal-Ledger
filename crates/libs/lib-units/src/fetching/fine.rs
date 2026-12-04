@@ -3,8 +3,9 @@
 //! reply's points into one price per day or per hour. A day is the provider's own (the day its
 //! points are dated by); an hour is the person's local hour, read through the Clock.
 
-use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike as _};
-use lib_core::{Clock, Money, UnitId};
+use std::time::Duration;
+
+use lib_core::{Clock, Date, LocalDateTime, Money, TimeOfDay, UnitId};
 
 use super::history::Point;
 
@@ -32,18 +33,18 @@ impl Grain {
 
 /// How long a window that holds today stays fresh before showing it fetches again. A window that
 /// ended before today stays for the Ledger's session.
-pub const FINE_FRESH: Duration = Duration::minutes(15);
+pub const FINE_FRESH: Duration = Duration::from_mins(15);
 
 /// The days a Day window holds: 13 weeks, about 3 months.
-const DAY_WINDOW_DAYS: i64 = 91;
+const DAY_WINDOW_DAYS: i32 = 91;
 /// The days an Hour window holds.
-const HOUR_WINDOW_DAYS: i64 = 7;
+const HOUR_WINDOW_DAYS: i32 = 7;
 
 /// One Daily or Hourly Price: the start of its day or hour, and a close with an optional open,
 /// high and low, as a Weekly Price has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FinePrice {
-    pub start: NaiveDateTime,
+    pub start: LocalDateTime,
     pub open: Option<Money>,
     pub high: Option<Money>,
     pub low: Option<Money>,
@@ -55,19 +56,20 @@ pub(crate) struct FinePrice {
 pub(super) struct FineKey {
     pub(super) unit: UnitId,
     pub(super) grain: Grain,
-    pub(super) first: NaiveDate,
+    pub(super) first: Date,
 }
 
 /// The first and last day of the Day or Hour window `steps` steps before the one ending `today`:
 /// a Day window is 13 weeks stepped a week, an Hour window 7 days stepped a day. Week windows are
 /// the Unit prices view's own.
-pub(crate) fn window(grain: Grain, today: NaiveDate, steps: u32) -> (NaiveDate, NaiveDate) {
-    let (days, step) = match grain {
+pub(crate) fn window(grain: Grain, today: Date, steps: u32) -> (Date, Date) {
+    let (days, step): (i32, i32) = match grain {
         Grain::Hour => (HOUR_WINDOW_DAYS, 1),
         Grain::Day | Grain::Week => (DAY_WINDOW_DAYS, 7),
     };
-    let last = today - Duration::days(step * i64::from(steps));
-    (last - Duration::days(days - 1), last)
+    let steps = i32::try_from(steps).unwrap_or(i32::MAX);
+    let last = today.add_days(-step.saturating_mul(steps));
+    (last.add_days(-(days - 1)), last)
 }
 
 /// `points` folded into one price per day, or per `clock`'s local hour, from `first` to `last`,
@@ -77,20 +79,18 @@ pub(crate) fn window(grain: Grain, today: NaiveDate, steps: u32) -> (NaiveDate, 
 pub(super) fn fine_prices(
     points: Vec<Point>,
     grain: Grain,
-    (first, last): (NaiveDate, NaiveDate),
+    (first, last): (Date, Date),
     clock: &Clock,
 ) -> Vec<FinePrice> {
-    let mut keyed: Vec<(NaiveDateTime, Point)> = points
+    let mut keyed: Vec<(LocalDateTime, Point)> = points
         .into_iter()
         .filter_map(|point| {
             let start = match grain {
                 Grain::Hour => {
-                    let local = NaiveDateTime::from(clock.local_time(point.at?.into()));
-                    local
-                        .date()
-                        .and_time(NaiveTime::from_hms_opt(local.hour(), 0, 0)?)
+                    let local = clock.local_time(point.at?);
+                    LocalDateTime::new(local.date(), TimeOfDay::hms(local.time().hour(), 0, 0))
                 }
-                Grain::Day | Grain::Week => point.day.and_time(NaiveTime::MIN),
+                Grain::Day | Grain::Week => LocalDateTime::new(point.day, TimeOfDay::MIDNIGHT),
             };
             (first..=last)
                 .contains(&start.date())
@@ -159,27 +159,22 @@ pub(super) fn fine_prices(
 
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, Utc};
-    use lib_core::{Date, TimeOfDay, Timestamp};
+    use lib_core::Timestamp;
 
     use super::*;
 
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a valid date")
+    fn day(y: i32, m: u8, d: u8) -> Date {
+        Date::ymd(y, m, d)
     }
 
     fn money(text: &str) -> Money {
         text.parse().expect("a number")
     }
 
-    fn close_only(on: NaiveDate, at: Option<&str>, close: &str) -> Point {
+    fn close_only(on: Date, at: Option<&str>, close: &str) -> Point {
         Point {
             day: on,
-            at: at.map(|at| {
-                DateTime::parse_from_rfc3339(at)
-                    .expect("an instant")
-                    .with_timezone(&Utc)
-            }),
+            at: at.map(|at| at.parse::<Timestamp>().expect("an instant")),
             close: money(close),
             open: None,
             high: None,
@@ -259,11 +254,9 @@ mod tests {
             (day(2026, 10, 21), day(2026, 10, 21)),
             &clock,
         );
-        let starts: Vec<_> = prices
-            .iter()
-            .map(|price| price.start.format("%Y-%m-%d %H:%M").to_string())
-            .collect();
-        assert_eq!(starts, ["2026-10-21 10:00", "2026-10-21 11:00"]);
+        let starts: Vec<_> = prices.iter().map(|price| price.start).collect();
+        let hour = |hour| LocalDateTime::new(day(2026, 10, 21), TimeOfDay::hms(hour, 0, 0));
+        assert_eq!(starts, [hour(10), hour(11)]);
         assert_eq!(prices[0].open, Some(money("10")));
         assert_eq!(prices[0].high, Some(money("12")));
         assert_eq!(prices[0].low, Some(money("10")));

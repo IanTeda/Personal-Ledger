@@ -3,8 +3,7 @@
 //! under it; it starts on today, so the current week is the default. Close is in the quote Unit and
 //! is padded to its Precision when set. Focus starts on Close, since Week is already filled.
 
-use chrono::NaiveDate;
-use lib_core::{Clock, Money, UnitId};
+use lib_core::{Clock, Date, Money, UnitId};
 use lib_locale::format::{
     AmountStyle, DateInputError, DateInputOptions, date_error_message, format_amount, format_date,
     format_date_input, parse_date_with, parse_positive_amount,
@@ -140,9 +139,7 @@ impl Presenter for SetPricePresenter {
 
     fn view_model(&self) -> SetPriceViewModel {
         let week_help = match self.day() {
-            Ok(day) => {
-                msg::units_set_price_week_of(&format_date(WeeklyPrice::week_of(day).into(), None))
-            }
+            Ok(day) => msg::units_set_price_week_of(&format_date(WeeklyPrice::week_of(day), None)),
             Err(error) => date_error_message(&error, self.clock.today(), &Self::date_options()),
         };
         let close_help = match &self.quote {
@@ -240,9 +237,8 @@ impl SetPricePresenter {
     }
 
     /// The typed day, or why it can't be read; the view model turns the error into its Message.
-    fn day(&self) -> Result<NaiveDate, DateInputError> {
+    fn day(&self) -> Result<Date, DateInputError> {
         parse_date_with(self.week.text(), self.clock.today(), &Self::date_options())
-            .map(NaiveDate::from)
     }
 
     /// The typed close, padded to the quote Unit's Precision; never rounded, so places finer than
@@ -269,11 +265,7 @@ impl SetPricePresenter {
                 day,
                 close,
             }
-            .run(
-                ports.split_mut().units,
-                self.clock.today().into(),
-                now.into(),
-            )
+            .run(ports.split_mut().units, self.clock.today(), now)
         };
         let week = WeeklyPrice::week_of(day);
         match set {
@@ -288,9 +280,9 @@ impl SetPricePresenter {
         }
     }
 
-    fn refusal_text(&self, refusal: Error, week: NaiveDate) -> String {
+    fn refusal_text(&self, refusal: Error, week: Date) -> String {
         match refusal {
-            Error::FutureWeek => msg::units_refusal_future_week(&format_date(week.into(), None)),
+            Error::FutureWeek => msg::units_refusal_future_week(&format_date(week, None)),
             Error::PricedBySource => msg::units_refusal_priced_by_source(&self.code),
             Error::UnitGone => msg::units_refusal_unit_gone(),
             refusal => {
@@ -303,11 +295,13 @@ impl SetPricePresenter {
 
 #[cfg(test)]
 mod tests {
+    use lib_core::{TimeOfDay, Timestamp};
+    use lib_viper::text_field::TextEdit;
+
     use super::super::test_support::{clock, hints, now, pairs, sample};
     use super::*;
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::protocols::UnitRepository as _;
-    use lib_viper::text_field::TextEdit;
 
     fn send(dialog: &mut SetPricePresenter, events: Vec<SetPriceEvent>) -> Vec<RouterCall> {
         let mut router = RecordingRouter::default();
@@ -331,8 +325,8 @@ mod tests {
             .expect("VAS is on Manual entry")
     }
 
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+    fn day(y: i32, m: u8, d: u8) -> Date {
+        Date::ymd(y, m, d)
     }
 
     #[test]
@@ -374,21 +368,16 @@ mod tests {
     #[test]
     fn the_date_field_opens_on_the_clocks_day_not_on_nows_utc_date() {
         let (_, shared) = sample();
-        let late = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 10, 21, 23, 30, 0)
-            .single()
-            .expect("a valid instant");
+        let late = Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(23, 30, 0));
         // Brisbane reads 21 Oct 23:30 UTC as 22 Oct.
-        let clock = Clock::new(move || late.into(), |at| at.to_local_with_offset(10 * 3600));
+        let clock = Clock::new(move || late, |at| at.to_local_with_offset(10 * 3600));
 
         let view = SetPricePresenter::new(shared, clock, UnitId::SEED_VAS, DialogKeys::default())
             .expect("VAS is on Manual entry")
             .view_model();
 
-        assert_eq!(late.date_naive(), day(2026, 10, 21));
-        assert_eq!(
-            view.week.text,
-            format_date_input(day(2026, 10, 22).into(), None)
-        );
+        assert_eq!(late.date_utc(), day(2026, 10, 21));
+        assert_eq!(view.week.text, format_date_input(day(2026, 10, 22), None));
     }
 
     #[test]

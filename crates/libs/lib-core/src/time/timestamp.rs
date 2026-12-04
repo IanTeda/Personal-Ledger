@@ -48,6 +48,15 @@ impl Timestamp {
         jiff::Timestamp::from_second(seconds).ok().map(Self)
     }
 
+    /// An RFC 2822 date, such as an HTTP `Retry-After`'s `Wed, 21 Oct 2015 07:28:00 GMT`, or `None`
+    /// where the text isn't one.
+    pub fn from_rfc2822(text: &str) -> Option<Self> {
+        jiff::fmt::rfc2822::DateTimeParser::new()
+            .parse_timestamp(text)
+            .ok()
+            .map(Self)
+    }
+
     /// Whole seconds since 1970-01-01T00:00:00Z, cut toward zero.
     pub fn unix_seconds(self) -> i64 {
         self.0.as_second()
@@ -283,6 +292,20 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    #[test]
+    fn reads_an_rfc_2822_date_and_refuses_other_text() {
+        assert_eq!(
+            Timestamp::from_rfc2822("Wed, 21 Oct 2015 07:28:00 GMT"),
+            Some(at("2015-10-21T07:28:00Z"))
+        );
+        assert_eq!(
+            Timestamp::from_rfc2822("Thu, 29 Feb 2024 05:34 -0500"),
+            Some(at("2024-02-29T10:34:00Z"))
+        );
+        assert_eq!(Timestamp::from_rfc2822("soon"), None);
+        assert_eq!(Timestamp::from_rfc2822("2015-10-21T07:28:00Z"), None);
     }
 
     #[test]

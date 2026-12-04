@@ -262,7 +262,7 @@ mod tests {
             // The Units a seeded Usual unit names.
             crate::UnitsAdapter::seed_from(
                 &writer,
-                lib_units::fake::InMemoryPorts::sample(chrono::Utc::now()),
+                lib_units::fake::InMemoryPorts::sample(crate::test_support::fixed_now()),
             )
             .expect("the sample Units are written");
             Self {

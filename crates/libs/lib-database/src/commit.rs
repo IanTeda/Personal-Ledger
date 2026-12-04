@@ -196,7 +196,6 @@ impl Commit for InMemoryCommit {
 mod tests {
     use std::sync::mpsc;
 
-    use chrono::Utc;
     use lib_core::{UnitId, UnitKind};
     use lib_units::fake::{InMemoryPorts, InMemoryUnitUsage};
     use lib_units::interactor::AddUnit;
@@ -247,8 +246,11 @@ mod tests {
                     Ok(())
                 })
                 .expect("the notes table is made");
-            UnitsAdapter::seed_from(&writer, InMemoryPorts::sample(Utc::now()))
-                .expect("the seed is written");
+            UnitsAdapter::seed_from(
+                &writer,
+                InMemoryPorts::sample(crate::test_support::fixed_now()),
+            )
+            .expect("the seed is written");
             let pending = PendingWrites::new(writer);
             let units = UnitsAdapter::load(pending.clone()).expect("the seed loads");
             Self {

@@ -160,8 +160,8 @@ fn btc_priced_now(fakes: &mut lib_database::FakeStores) {
         if unit.id == lib_core::UnitId::SEED_BTC {
             unit.record_price(
                 "1".parse().expect("a decimal"),
-                common::today(),
-                opened.into(),
+                common::today().into(),
+                opened,
             );
         }
     }
@@ -170,14 +170,11 @@ fn btc_priced_now(fakes: &mut lib_database::FakeStores) {
 /// CoinGecko's daily `[ms, price]` pairs for every day from 120 days before today to tomorrow,
 /// whichever of them the window holds.
 fn coingecko_days() -> String {
-    let today = common::today();
+    let today = lib_core::Date::from(common::today());
     let pairs: Vec<String> = (-120..=1)
         .map(|offset| {
-            let day = today + chrono::Duration::days(offset);
-            let ms = day
-                .and_time(chrono::NaiveTime::MIN)
-                .and_utc()
-                .timestamp_millis();
+            let day = today.add_days(offset);
+            let ms = lib_core::Timestamp::at(day, lib_core::TimeOfDay::MIDNIGHT).unix_millis();
             format!("[{ms},{}]", 1000 + offset)
         })
         .collect();

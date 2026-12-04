@@ -1,5 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
-use lib_core::{Money, UnitId};
+use lib_core::{Date, Money, Timestamp, UnitId};
 
 use crate::protocols::UnitRepository;
 use crate::{Error, MANUAL_ENTRY, Result, UnitRow, WeeklyPrice};
@@ -10,7 +9,7 @@ use crate::{Error, MANUAL_ENTRY, Result, UnitRow, WeeklyPrice};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetPrice {
     pub id: UnitId,
-    pub day: NaiveDate,
+    pub day: Date,
     pub close: Money,
 }
 
@@ -20,8 +19,8 @@ impl SetPrice {
     pub fn run(
         self,
         units: &mut dyn UnitRepository,
-        today: NaiveDate,
-        at: DateTime<Utc>,
+        today: Date,
+        at: Timestamp,
     ) -> Result<UnitRow> {
         let (id, week) = (self.id, WeeklyPrice::week_of(self.day));
         let outcome = self.apply(units, today, at);
@@ -34,12 +33,7 @@ impl SetPrice {
         outcome
     }
 
-    fn apply(
-        self,
-        units: &mut dyn UnitRepository,
-        today: NaiveDate,
-        at: DateTime<Utc>,
-    ) -> Result<UnitRow> {
+    fn apply(self, units: &mut dyn UnitRepository, today: Date, at: Timestamp) -> Result<UnitRow> {
         let mut unit = units.unit(self.id).ok_or(Error::UnitGone)?;
         if unit.link.source_id != MANUAL_ENTRY {
             return Err(Error::PricedBySource);
@@ -55,27 +49,25 @@ impl SetPrice {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use lib_core::TimeOfDay;
 
     use super::*;
     use crate::fake::InMemoryPorts;
+    use crate::presenter::test_support;
 
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+    fn day(y: i32, m: u8, d: u8) -> Date {
+        Date::ymd(y, m, d)
     }
 
-    fn at(y: i32, m: u32, d: u32) -> DateTime<Utc> {
-        day(y, m, d)
-            .and_hms_opt(9, 0, 0)
-            .expect("a real time")
-            .and_utc()
+    fn at(y: i32, m: u8, d: u8) -> Timestamp {
+        Timestamp::at(day(y, m, d), TimeOfDay::hms(9, 0, 0))
     }
 
     fn money(text: &str) -> Money {
         text.parse().expect("a decimal")
     }
 
-    fn set(id: UnitId, on: NaiveDate, close: &str) -> SetPrice {
+    fn set(id: UnitId, on: Date, close: &str) -> SetPrice {
         SetPrice {
             id,
             day: on,
@@ -84,13 +76,13 @@ mod tests {
     }
 
     /// Thursday 29 October 2026, in the ISO week starting Monday 26 October.
-    fn today() -> NaiveDate {
+    fn today() -> Date {
         day(2026, 10, 29)
     }
 
     #[test]
     fn setting_this_weeks_price_writes_it_provisionally_and_it_becomes_the_last_price() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
 
         set(UnitId::SEED_VAS, today(), "101.20")
             .run(&mut ports.units, today(), at(2026, 10, 29))
@@ -118,7 +110,7 @@ mod tests {
 
     #[test]
     fn a_past_weeks_price_is_written_as_final_replacing_any_entry_it_had() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
         let earlier = day(2026, 9, 9);
         set(UnitId::SEED_VAS, earlier, "95.00")
             .run(&mut ports.units, today(), at(2026, 10, 27))
@@ -143,7 +135,7 @@ mod tests {
 
     #[test]
     fn a_past_week_keeps_the_weeks_in_order_and_the_last_price_the_newest_weeks() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
         set(UnitId::SEED_VAS, today(), "101.20")
             .run(&mut ports.units, today(), at(2026, 10, 29))
             .unwrap();
@@ -160,7 +152,7 @@ mod tests {
 
     #[test]
     fn a_future_week_a_fetched_unit_and_a_gone_unit_are_refused_and_nothing_is_written() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
         let before = ports.clone();
 
         for (request, refusal) in [
@@ -182,7 +174,7 @@ mod tests {
 
     #[test]
     fn a_later_day_of_the_current_week_is_not_a_future_week() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
 
         // Sunday 1 November ends the current week.
         let unit = set(UnitId::SEED_VAS, day(2026, 11, 1), "100")

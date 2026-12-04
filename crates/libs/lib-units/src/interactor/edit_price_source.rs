@@ -71,11 +71,10 @@ impl EditPriceSource {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
-
     use super::*;
     use crate::fake::InMemoryPorts;
     use crate::interactor::AddPriceSource;
+    use crate::presenter::test_support;
     use crate::{COINGECKO, PriceSourceAuth, price_source};
 
     const MANUAL: &str = "Manual entry";
@@ -103,7 +102,7 @@ mod tests {
 
     #[test]
     fn editing_a_custom_source_rewrites_its_name_updates_and_endpoint() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
         let added = AddPriceSource {
             name: "Broker".into(),
             endpoint: endpoint("https://broker.example"),
@@ -127,7 +126,7 @@ mod tests {
 
     #[test]
     fn editing_a_custom_source_without_an_endpoint_keeps_its_endpoint() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
         let added = AddPriceSource {
             name: "Broker".into(),
             endpoint: endpoint("https://broker.example"),
@@ -144,7 +143,7 @@ mod tests {
 
     #[test]
     fn editing_a_built_in_stores_only_its_name_and_updates() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
 
         let written = edit(COINGECKO, None).run(&mut ports.price_sources).unwrap();
 
@@ -165,7 +164,7 @@ mod tests {
 
     #[test]
     fn a_built_ins_endpoint_manual_entry_and_a_gone_source_are_refused_and_nothing_is_written() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
         let before = ports.clone();
 
         for (request, refusal) in [

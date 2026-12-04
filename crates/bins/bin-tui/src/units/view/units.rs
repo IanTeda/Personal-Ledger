@@ -981,11 +981,10 @@ mod tests {
     /// age is the same on every run.
     fn units_view_at_the_samples_pricing() -> UnitsView {
         crate::locale::init_for_tests();
-        let today = chrono::Local::now().date_naive();
         let mut setup = UnitsSetup::sample(&KeyBindingConfig::default());
         // A fixed Clock reads midday UTC on its day as now, which is the moment
         // `lib_database::seed::sample_priced_at` prices the sample at.
-        setup.clock = lib_core::Clock::fixed(today.into());
+        setup.clock = lib_core::Clock::fixed(crate::units::SAMPLE_DAY);
         UnitsView::new(&setup)
     }
 
@@ -1245,17 +1244,15 @@ mod tests {
         let mut view = prices_of_btc();
         view.handle_key(key(KeyCode::Char('[')));
         let earlier = view.prices_view_model().expect("still open");
-        // A month back is four or five weeks depending on the day this runs on (five on Monday
+        // A month back is four or five weeks depending on the sample's day (five on Monday
         // 2 Nov 2026), and the seed's 52 weeks end at the current one, so the earlier window
         // holds that many fewer rows. The Presenter's own tests pin the day.
-        let today = chrono::Local::now().date_naive();
-        let a_month_back = today
-            .checked_sub_months(chrono::Months::new(1))
-            .expect("a month back exists");
-        let weeks_back = (lib_units::WeeklyPrice::week_of(today)
-            - lib_units::WeeklyPrice::week_of(a_month_back))
-        .num_weeks();
-        assert_eq!(earlier.rows.len() as i64, 52 - weeks_back);
+        let today = crate::units::SAMPLE_DAY;
+        let a_month_back = today.add_months(-1);
+        let weeks_back = lib_units::WeeklyPrice::week_of(a_month_back)
+            .days_until(lib_units::WeeklyPrice::week_of(today))
+            / 7;
+        assert_eq!(earlier.rows.len() as i64, 52 - i64::from(weeks_back));
         view.handle_key(key(KeyCode::Char(']')));
         assert_eq!(view.prices_view_model().expect("open").rows.len(), 52);
 

@@ -3,9 +3,9 @@
 //! lands.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
-use lib_core::{Money, PriceSourceId, UnitId};
+use lib_core::{Date, Money, PriceSourceId, Timestamp, UnitId};
 use secrecy::{ExposeSecret as _, SecretString};
 
 use super::{
@@ -36,11 +36,7 @@ impl TestAsk {
     /// The price request and what is in flight once it is sent at `now`: the history test is the
     /// last 14 days to `today`, only when the endpoint has a history request and the test is a
     /// form's, not a row's Toast.
-    pub(super) fn build(
-        self,
-        today: NaiveDate,
-        now: DateTime<Utc>,
-    ) -> (PriceRequest, TestInFlight) {
+    pub(super) fn build(self, today: Date, now: Timestamp) -> (PriceRequest, TestInFlight) {
         let history = self
             .endpoint
             .history
@@ -49,7 +45,7 @@ impl TestAsk {
             .map(|history| TestHistory {
                 endpoint: self.endpoint.clone(),
                 history: history.clone(),
-                range: (today - Duration::days(13), today),
+                range: (today.add_days(-13), today),
             });
         let (request, price_path) = price_request(
             &self.endpoint,
@@ -88,7 +84,7 @@ pub(crate) struct TestInFlight {
     pub price_path: String,
     /// The key sent, so its echo in the response can be masked.
     pub key: Option<SecretString>,
-    pub sent_at: DateTime<Utc>,
+    pub sent_at: Timestamp,
     /// `t` on a row: it answers with a Toast rather than in a form.
     pub toast: bool,
     /// Whether the form's fields differed from the stored source when it was sent.
@@ -105,7 +101,7 @@ pub(crate) struct TestHistory {
     pub endpoint: Endpoint,
     pub history: HistoryEndpoint,
     /// The days asked, both included.
-    pub range: (NaiveDate, NaiveDate),
+    pub range: (Date, Date),
 }
 
 /// How a test's history went: its points, an empty series being No price, or a reason.
@@ -113,7 +109,7 @@ pub(crate) struct TestHistory {
 pub(crate) enum HistoryTestOutcome {
     Points {
         count: usize,
-        newest: NaiveDate,
+        newest: Date,
         /// The newest point's close.
         close: Money,
     },
@@ -141,7 +137,7 @@ pub(crate) struct TestResult {
     pub asked: TestInFlight,
     pub outcome: TestOutcome,
     pub elapsed: Duration,
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     /// The status and body the provider answered, the key masked; `None` when nothing came back.
     pub response: Option<(u16, String)>,
     /// The history the test asked once its price passed, once it has landed.
@@ -194,7 +190,7 @@ impl PriceTests {
 
     /// Stamps the tests among `ids` as sent at `now`: a test times its answer from when it went
     /// out, not from when it queued.
-    pub(super) fn went_out(&mut self, ids: &[RequestId], now: DateTime<Utc>) {
+    pub(super) fn went_out(&mut self, ids: &[RequestId], now: Timestamp) {
         for id in ids {
             if let Some(test) = self.tests.get_mut(id) {
                 test.sent_at = now;
@@ -219,7 +215,7 @@ impl PriceTests {
     pub(super) fn land(
         &mut self,
         response: &PriceResponse,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Option<(TestResult, Option<TestHistory>)> {
         if self.test_histories.contains_key(&response.request) {
             self.land_history(response);
@@ -234,7 +230,9 @@ impl PriceTests {
             Reading::Failed(reason) => TestOutcome::Failed(reason),
         };
         let result = TestResult {
-            elapsed: now - asked.sent_at,
+            elapsed: Duration::from_millis(
+                u64::try_from(now.unix_millis() - asked.sent_at.unix_millis()).unwrap_or(0),
+            ),
             at: now,
             outcome,
             response: answered(&response.outcome, asked.key.as_ref()),

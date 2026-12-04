@@ -22,8 +22,7 @@ mod unit_prices;
 mod units_page;
 mod units_pane;
 
-use chrono::{DateTime, Utc};
-use lib_core::PriceSourceId;
+use lib_core::{Date, PriceSourceId, Timestamp};
 use lib_list_cursor::Step;
 use lib_viper::dialog::DialogKeys;
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT, SELECT_NEXT, SELECT_PREVIOUS};
@@ -153,8 +152,8 @@ impl UnitsOutcome {
 }
 
 /// A Weekly Price's week, as its Monday in the Locale's medium form.
-fn week_text(week: chrono::NaiveDate) -> String {
-    lib_locale::format::format_date(week.into(), None)
+fn week_text(week: Date) -> String {
+    lib_locale::format::format_date(week, None)
 }
 
 /// The codes of the Units source `id` prices, in the Ledger's order.
@@ -222,8 +221,8 @@ fn updates_choices() -> Vec<Choice<Updates>> {
 }
 
 /// How long before `now` something happened, in the largest whole unit: `5 minutes ago`.
-fn ago(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    let elapsed = (now - at).num_seconds().max(0);
+fn ago(at: Timestamp, now: Timestamp) -> String {
+    let elapsed = now.since(at).seconds().max(0);
     let whole = |unit: i64| elapsed / unit;
     const MINUTE: i64 = 60;
     const HOUR: i64 = 60 * MINUTE;
@@ -309,8 +308,7 @@ pub(crate) mod test_support {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use chrono::{DateTime, NaiveDate, TimeZone, Utc};
-    use lib_core::Clock;
+    use lib_core::{Clock, Date, TimeOfDay, Timestamp};
     use lib_viper::dialog::{DialogKeys, dialog_keymap};
     use lib_viper::keymap::KeyBindingConfig;
 
@@ -329,20 +327,18 @@ pub(crate) mod test_support {
     }
 
     /// The instant the tests' clock reads.
-    pub fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 10, 21, 9, 30, 0)
-            .single()
-            .expect("a valid, unambiguous instant")
+    pub fn now() -> Timestamp {
+        Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 30, 0))
     }
 
     /// The day the tests' clock reads, the day of [`now`] in UTC.
-    pub fn today() -> NaiveDate {
-        now().date_naive()
+    pub fn today() -> Date {
+        now().date_utc()
     }
 
     /// The tests' clock, on [`today`] and [`now`].
     pub fn clock() -> Clock {
-        Clock::new(|| now().into(), |at| at.to_local_with_offset(0))
+        Clock::new(now, |at| at.to_local_with_offset(0))
     }
 
     /// `frame`'s hints as `(commands, action)`, the commands joined by `/`, for asserting which
@@ -389,7 +385,7 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration;
+    use std::time::Duration;
 
     use super::*;
 
@@ -430,13 +426,13 @@ mod tests {
         test_support::locale();
         let now = test_support::now();
         let cases = [
-            (Duration::seconds(30), "just now"),
-            (Duration::minutes(5), "5 minutes ago"),
-            (Duration::minutes(61), "1 hour ago"),
-            (Duration::days(2), "2 days ago"),
-            (Duration::days(14), "2 weeks ago"),
-            (Duration::days(90), "3 months ago"),
-            (Duration::days(800), "2 years ago"),
+            (Duration::from_secs(30), "just now"),
+            (Duration::from_mins(5), "5 minutes ago"),
+            (Duration::from_mins(61), "1 hour ago"),
+            (Duration::from_hours(2 * 24), "2 days ago"),
+            (Duration::from_hours(14 * 24), "2 weeks ago"),
+            (Duration::from_hours(90 * 24), "3 months ago"),
+            (Duration::from_hours(800 * 24), "2 years ago"),
         ];
         for (before, text) in cases {
             assert_eq!(ago(now - before, now), text);

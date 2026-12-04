@@ -5,8 +5,7 @@
 //! since an adapter's tests need their own set-up (a fresh database per test). Each drives the
 //! Interactors, reloads as a restart would, and expects the same rows back.
 
-use chrono::{NaiveDate, Utc};
-use lib_core::UnitId;
+use lib_core::{Date, TimeOfDay, Timestamp, UnitId};
 
 use crate::fake::{InMemoryHoldings, InMemoryPorts, InMemoryUnitUsage};
 use crate::interactor::{
@@ -19,6 +18,11 @@ use crate::{
     PriceLink, PriceSourceAuth, PriceSourceRecord, UnitKind, UnitRow, UnitUsage, UnitUse,
     UnitsPorts, Updates, WeeklyPrice,
 };
+
+/// The instant the checks stamp the sample Units with, fixed so no check reads the wall clock.
+fn sample_now() -> Timestamp {
+    Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 30, 0))
+}
 
 /// A stored set of the Units, Price Sources and base Unit ports, lent out together for one
 /// Interactor call. Usage is another domain's, so the caller brings it.
@@ -131,7 +135,7 @@ impl UsageFactory for InMemoryUsageFactory {
             transactions,
         };
         let holdings = vec![held("ANZ Everyday", 2), held("Amex", 1)];
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(sample_now());
         ports.usage.uses.insert(
             UnitId::SEED_AUD,
             UnitUse {
@@ -278,7 +282,7 @@ fn add_unit(ports: PortsMut<'_>, code: &str, kind: UnitKind, link: PriceLink) ->
 /// edited and deactivated Units, a moved base, a Custom source and a built-in's override.
 pub fn written_rows_reload_the_same<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
-    let mut ports = factory.create(InMemoryPorts::sample(Utc::now()));
+    let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
 
     let source = custom_source("Example prices").run(ports.split_mut(&usage).price_sources);
     let eur = add_unit(
@@ -335,7 +339,7 @@ pub fn written_rows_reload_the_same<F: PortsFactory>(factory: &mut F) {
 /// accepts the delete.
 pub fn deleting_the_base_unit_with_a_move_lands_in_order<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
-    let mut ports = factory.create(InMemoryPorts::sample(Utc::now()));
+    let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
     // A base nothing quotes, so the delete only has the base to move.
     let usd = add_unit(
         ports.split_mut(&usage),
@@ -369,7 +373,7 @@ pub fn deleting_the_base_unit_with_a_move_lands_in_order<F: PortsFactory>(factor
 /// storage, whose foreign key would refuse it: the sample's btc and vas are quoted in aud, the base.
 pub fn deleting_a_quoted_unit_is_refused_and_writes_nothing<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
-    let mut ports = factory.create(InMemoryPorts::sample(Utc::now()));
+    let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
     let before = snapshot(&mut ports);
 
     let split = ports.split_mut(&usage);
@@ -395,7 +399,7 @@ pub fn deleting_a_quoted_unit_is_refused_and_writes_nothing<F: PortsFactory>(fac
 /// reaches storage, whose foreign key would refuse it; a new Unit quoted in itself is added.
 pub fn a_gone_quote_unit_is_refused_and_writes_nothing<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
-    let mut ports = factory.create(InMemoryPorts::sample(Utc::now()));
+    let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
     let before = snapshot(&mut ports);
     let gone = PriceLink::manual(UnitId::new());
 
@@ -455,7 +459,7 @@ pub fn a_gone_quote_unit_is_refused_and_writes_nothing<F: PortsFactory>(factory:
 /// Deleting a Custom source moves its Units to Manual entry, and they stay there after a reload.
 pub fn deleting_a_custom_source_moves_its_units_to_manual_entry<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
-    let mut ports = factory.create(InMemoryPorts::sample(Utc::now()));
+    let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
     let source = custom_source("Doomed prices").run(ports.split_mut(&usage).price_sources);
     let gold = add_unit(
         ports.split_mut(&usage),
@@ -493,15 +497,15 @@ pub fn deleting_a_custom_source_moves_its_units_to_manual_entry<F: PortsFactory>
 /// keeps them in storage, a quote change clears them there, and a priced Unit deletes with them.
 pub fn weekly_prices_reload_and_a_quote_change_clears_them<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
-    let mut ports = factory.create(InMemoryPorts::sample(Utc::now()));
+    let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
     let eth = add_unit(
         ports.split_mut(&usage),
         "ETH",
         UnitKind::Crypto,
         PriceLink::manual(UnitId::SEED_AUD),
     );
-    let day = |d: u32| NaiveDate::from_ymd_opt(2026, 10, d).expect("a real date");
-    let at = |d: u32| day(d).and_hms_opt(9, 0, 0).expect("a real time").and_utc();
+    let day = |d: u8| Date::ymd(2026, 10, d);
+    let at = |d: u8| Timestamp::at(day(d), TimeOfDay::hms(9, 0, 0));
     for (on, close) in [(20, "3900.00"), (27, "4000.00"), (28, "4100.25")] {
         SetPrice {
             id: eth.id,
@@ -562,7 +566,7 @@ pub fn weekly_prices_reload_and_a_quote_change_clears_them<F: PortsFactory>(fact
 /// a Unit relinked or deactivated since its history was asked for takes none.
 pub fn recording_price_history_fills_only_the_empty_weeks<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
-    let mut ports = factory.create(InMemoryPorts::sample(Utc::now()));
+    let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
     let link = PriceLink {
         source_id: FRANKFURTER,
         symbol: "EUR".into(),
@@ -574,8 +578,8 @@ pub fn recording_price_history_fills_only_the_empty_weeks<F: PortsFactory>(facto
         UnitKind::Currency,
         PriceLink::manual(UnitId::SEED_AUD),
     );
-    let day = |d: u32| NaiveDate::from_ymd_opt(2026, 10, d).expect("a real date");
-    let at = day(21).and_hms_opt(9, 0, 0).expect("a real time").and_utc();
+    let day = |d: u8| Date::ymd(2026, 10, d);
+    let at = Timestamp::at(day(21), TimeOfDay::hms(9, 0, 0));
     SetPrice {
         id: eur.id,
         day: day(12),
@@ -599,7 +603,7 @@ pub fn recording_price_history_fills_only_the_empty_weeks<F: PortsFactory>(facto
     // Linked to a fetching source in the same quote, it keeps the week priced by hand.
     relink(&mut ports, link.clone());
     factory.commit(&mut ports);
-    let week = |monday: u32, close: &str| {
+    let week = |monday: u8, close: &str| {
         let close: crate::Money = close.parse().expect("a decimal");
         WeeklyPrice {
             week: day(monday),
@@ -663,7 +667,7 @@ fn unit(ports: &mut impl StoredPorts, id: UnitId) -> UnitRow {
 /// committed rows rather than keeping the change the store refused.
 pub fn a_failed_write_reloads_and_reports<F: PortsFactory>(factory: &mut F) {
     let usage = InMemoryUnitUsage::default();
-    let mut ports = factory.create(InMemoryPorts::sample(Utc::now()));
+    let mut ports = factory.create(InMemoryPorts::sample(sample_now()));
     let stored = snapshot(&mut ports);
 
     factory.break_writes(&mut ports);

@@ -3,8 +3,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, NaiveDate, Utc};
-use lib_core::{Clock, PriceSourceId};
+use lib_core::{Clock, Date, PriceSourceId, Timestamp};
 
 use super::{
     FINE_FRESH, FetchFailure, FineKey, FinePrice, HistoryReading, PriceRequest, PriceResponse,
@@ -16,7 +15,7 @@ use crate::{HistoryEndpoint, PriceLink};
 #[derive(Debug, Clone)]
 pub(super) struct FineCall {
     pub key: FineKey,
-    pub last: NaiveDate,
+    pub last: Date,
     pub link: PriceLink,
     pub settings: SourceSettings,
     pub history: HistoryEndpoint,
@@ -36,7 +35,7 @@ impl FineCall {
 #[derive(Debug, Clone)]
 struct FineEntry {
     link: PriceLink,
-    fetched_at: DateTime<Utc>,
+    fetched_at: Timestamp,
     current: bool,
     prices: Vec<FinePrice>,
 }
@@ -139,11 +138,11 @@ impl FinePrices {
     pub(super) fn land(
         &mut self,
         response: &PriceResponse,
-        now: DateTime<Utc>,
-        today: NaiveDate,
+        now: Timestamp,
+        today: Date,
         clock: &Clock,
-        hold: Option<DateTime<Utc>>,
-    ) -> Option<(SourceSettings, DateTime<Utc>)> {
+        hold: Option<Timestamp>,
+    ) -> Option<(SourceSettings, Timestamp)> {
         let call = self.fine_out.remove(&response.request)?;
         match read_history(
             &response.outcome,
@@ -183,9 +182,9 @@ impl FinePrices {
 
     /// Whether the series `key` is cached on `link` and still fresh at `now`: a past window for the
     /// session, one holding today for [`FINE_FRESH`].
-    pub(super) fn fresh(&self, key: FineKey, link: &PriceLink, now: DateTime<Utc>) -> bool {
+    pub(super) fn fresh(&self, key: FineKey, link: &PriceLink, now: Timestamp) -> bool {
         self.fine_cache.get(&key).is_some_and(|entry| {
-            entry.link == *link && (!entry.current || now - entry.fetched_at < FINE_FRESH)
+            entry.link == *link && (!entry.current || now < entry.fetched_at + FINE_FRESH)
         })
     }
 
@@ -195,13 +194,13 @@ impl FinePrices {
         &self,
         key: FineKey,
         link: &PriceLink,
-        now: DateTime<Utc>,
+        now: Timestamp,
         queued: bool,
-        hold: Option<DateTime<Utc>>,
+        hold: Option<Timestamp>,
     ) -> FineState<'_> {
         if self.asked(key) {
             let waiting = if queued { hold } else { None }.map_or(0, |until| {
-                let left = (until - now).num_milliseconds();
+                let left = until.unix_millis() - now.unix_millis();
                 if left > 0 { (left + 999) / 1000 } else { 0 }
             });
             return FineState::Fetching { waiting };

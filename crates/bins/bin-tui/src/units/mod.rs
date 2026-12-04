@@ -25,6 +25,10 @@ use lib_viper::keymap::Keymap;
 /// The Units ports the Units View and its Dialogs share.
 pub type TuiPorts = lib_units::SharedPorts;
 
+/// The day [`UnitsSetup::sample`] is dated and its Clock fixed on, so what it shows is the same on
+/// every run.
+pub(crate) const SAMPLE_DAY: lib_core::Date = lib_core::Date::ymd(2026, 10, 21);
+
 /// What `Shell` builds each Units View from: the shared ports, the stores beside them, the commit
 /// each input ends in, the `[keybindings]` the page Presenter builds its own keymaps from, and the
 /// Dialogs' keymap.
@@ -77,13 +81,13 @@ impl UnitsSetup {
         (setup, failures)
     }
 
-    /// The sample seed in memory, for a `Shell` built without storage.
+    /// The sample seed in memory as of [`SAMPLE_DAY`], for a `Shell` built without storage.
     pub fn sample(config: &KeyBindingConfig) -> Self {
-        let today = chrono::Local::now().date_naive();
-        let (stores, _) = Stores::fake(FakeStores::sample(today));
+        // The other domains' sample still takes a `chrono` day until they move (#1669).
+        let (stores, _) = Stores::fake(FakeStores::sample(SAMPLE_DAY.into()));
         Self::on(
             stores,
-            lib_core::Clock::fixed(today.into()),
+            lib_core::Clock::fixed(SAMPLE_DAY),
             config,
             lib_database::ApiKeySecret::in_memory(None),
         )

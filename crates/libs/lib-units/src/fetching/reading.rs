@@ -1,26 +1,29 @@
 //! Reading a provider's response: the price at its path, or the failure it is, and how long a
 //! 429's `Retry-After` asks to wait.
 
-use chrono::{DateTime, Duration, Utc};
-use lib_core::Money;
+use std::time::Duration;
+
+use lib_core::{Money, Timestamp};
 
 use super::{FetchFailure, TransportError, TransportOutcome};
 
 /// How long a 429 waits when its `Retry-After` is missing, unreadable or already past.
-pub const RETRY_AFTER_DEFAULT: Duration = Duration::seconds(60);
+pub const RETRY_AFTER_DEFAULT: Duration = Duration::from_secs(60);
 
 /// How long a 429's raw `Retry-After` asks to wait from `now`: whole seconds, or an HTTP date.
 /// Missing, unreadable or already past, it is [`RETRY_AFTER_DEFAULT`].
-pub(super) fn retry_after_wait(raw: Option<&str>, now: DateTime<Utc>) -> Duration {
+pub(super) fn retry_after_wait(raw: Option<&str>, now: Timestamp) -> Duration {
     let Some(raw) = raw.map(str::trim) else {
         return RETRY_AFTER_DEFAULT;
     };
     if let Ok(seconds) = raw.parse::<u32>() {
-        return Duration::seconds(i64::from(seconds));
+        return Duration::from_secs(u64::from(seconds));
     }
-    match DateTime::parse_from_rfc2822(raw) {
-        Ok(at) if at.with_timezone(&Utc) > now => at.with_timezone(&Utc) - now,
-        Ok(_) | Err(_) => RETRY_AFTER_DEFAULT,
+    match Timestamp::from_rfc2822(raw) {
+        Some(at) if at > now => {
+            Duration::from_millis((at.unix_millis() - now.unix_millis()).unsigned_abs())
+        }
+        Some(_) | None => RETRY_AFTER_DEFAULT,
     }
 }
 
@@ -77,7 +80,6 @@ pub(crate) fn parse_price(body: &str, path: &str) -> Option<Money> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
     use lib_core::PriceSourceId;
 
     use super::*;
@@ -227,21 +229,20 @@ mod tests {
     }
 
     mod retry_after {
+        use lib_core::{Date, TimeOfDay};
+
         use super::*;
 
-        fn now() -> DateTime<Utc> {
-            NaiveDate::from_ymd_opt(2015, 10, 21)
-                .and_then(|day| day.and_hms_opt(7, 27, 0))
-                .expect("a real time")
-                .and_utc()
+        fn now() -> Timestamp {
+            Timestamp::at(Date::ymd(2015, 10, 21), TimeOfDay::hms(7, 27, 0))
         }
 
         #[test]
         fn seconds_wait_that_many_seconds() {
-            assert_eq!(retry_after_wait(Some("40"), now()), Duration::seconds(40));
+            assert_eq!(retry_after_wait(Some("40"), now()), Duration::from_secs(40));
             assert_eq!(
                 retry_after_wait(Some(" 120 "), now()),
-                Duration::seconds(120)
+                Duration::from_secs(120)
             );
         }
 
@@ -249,11 +250,11 @@ mod tests {
         fn an_http_date_waits_until_it() {
             assert_eq!(
                 retry_after_wait(Some("Wed, 21 Oct 2015 07:28:00 GMT"), now()),
-                Duration::seconds(60)
+                Duration::from_secs(60)
             );
             assert_eq!(
                 retry_after_wait(Some("Wed, 21 Oct 2015 07:37:30 GMT"), now()),
-                Duration::seconds(630)
+                Duration::from_secs(630)
             );
         }
 
@@ -267,7 +268,7 @@ mod tests {
             ] {
                 assert_eq!(
                     retry_after_wait(raw, now()),
-                    Duration::seconds(60),
+                    Duration::from_secs(60),
                     "{raw:?}"
                 );
             }

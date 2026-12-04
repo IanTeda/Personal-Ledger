@@ -5,8 +5,7 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
-use lib_core::Money;
+use lib_core::{Date, Money, TimeOfDay, Timestamp};
 use secrecy::SecretString;
 use serde_json::Value;
 
@@ -17,10 +16,10 @@ use crate::{Endpoint, HistoryEndpoint, SeriesShape, UnitRow, WeeklyPrice};
 /// has no open, high or low.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Point {
-    pub day: NaiveDate,
+    pub day: Date,
     /// The instant it is stamped with, when its date is a timestamp or a datetime rather than a
     /// bare date: what an Hourly Price is bucketed by.
-    pub at: Option<DateTime<Utc>>,
+    pub at: Option<Timestamp>,
     pub close: Money,
     pub open: Option<Money>,
     pub high: Option<Money>,
@@ -37,7 +36,7 @@ pub(super) enum HistoryReading {
 
 /// The day a Unit's history reaches back to: the earliest Opened date of its Accounts,
 /// `earliest_opened`, else the day it was created; `None` when neither is known.
-pub(crate) fn floor(unit: &UnitRow, earliest_opened: Option<NaiveDate>) -> Option<NaiveDate> {
+pub(crate) fn floor(unit: &UnitRow, earliest_opened: Option<Date>) -> Option<Date> {
     earliest_opened.or(unit.created_on)
 }
 
@@ -46,16 +45,13 @@ pub(crate) fn floor(unit: &UnitRow, earliest_opened: Option<NaiveDate>) -> Optio
 /// source with a history `depth` in days reaches back only the whole weeks inside it counted from
 /// the current week, so no request is sent that is bound to be refused. `None` when no week is
 /// wanted.
-pub(crate) fn wanted_weeks(
-    floor: NaiveDate,
-    today: NaiveDate,
-    depth: Option<u32>,
-) -> Option<(NaiveDate, NaiveDate)> {
+pub(crate) fn wanted_weeks(floor: Date, today: Date, depth: Option<u32>) -> Option<(Date, Date)> {
     let current = WeeklyPrice::week_of(today);
-    let last = current - Duration::weeks(1);
+    let last = current.add_days(-7);
     let mut first = WeeklyPrice::week_of(floor);
     if let Some(days) = depth {
-        let reach = current - Duration::weeks(i64::from(days / 7).saturating_sub(1));
+        let weeks = i32::try_from(days / 7).unwrap_or(i32::MAX);
+        let reach = current.add_days(-7 * weeks.saturating_sub(1));
         first = first.max(reach);
     }
     (first <= last).then_some((first, last))
@@ -65,17 +61,17 @@ pub(crate) fn wanted_weeks(
 /// the `empty` ones its provider already answered with nothing.
 pub(crate) fn gaps(
     unit: &UnitRow,
-    (first, last): (NaiveDate, NaiveDate),
-    empty: &HashSet<NaiveDate>,
-) -> Vec<NaiveDate> {
-    let priced: HashSet<NaiveDate> = unit.prices.iter().map(|price| price.week).collect();
+    (first, last): (Date, Date),
+    empty: &HashSet<Date>,
+) -> Vec<Date> {
+    let priced: HashSet<Date> = unit.prices.iter().map(|price| price.week).collect();
     let mut weeks = Vec::new();
     let mut week = first;
     while week <= last {
         if !priced.contains(&week) && !empty.contains(&week) {
             weeks.push(week);
         }
-        week += Duration::weeks(1);
+        week = week.add_days(7);
     }
     weeks
 }
@@ -90,15 +86,15 @@ pub(super) fn history_request(
     history: &HistoryEndpoint,
     symbol: &str,
     quote: &str,
-    (from, to): (NaiveDate, NaiveDate),
+    (from, to): (Date, Date),
     key: Option<SecretString>,
 ) -> PriceRequest {
-    let unix = |day: NaiveDate| day.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
+    let unix = |day: Date| Timestamp::at(day, TimeOfDay::MIDNIGHT).unix_seconds();
     let path_and_query = fill(&history.request, symbol, quote)
-        .replace("{from_unix}", &unix(from - Duration::days(1)).to_string())
-        .replace("{to_unix}", &unix(to + Duration::days(1)).to_string())
-        .replace("{from}", &from.format("%Y-%m-%d").to_string())
-        .replace("{to}", &to.format("%Y-%m-%d").to_string());
+        .replace("{from_unix}", &unix(from.pred()).to_string())
+        .replace("{to_unix}", &unix(to.succ()).to_string())
+        .replace("{from}", &from.to_string())
+        .replace("{to}", &to.to_string());
     request(endpoint, &path_and_query, key)
 }
 
@@ -214,12 +210,12 @@ fn close_point(stamp: &Value, price: &Value) -> Option<Point> {
 
 /// A point's day: an ISO date or datetime's date part, or a number of Unix seconds, or
 /// milliseconds above 10¹¹, moved by `offset` seconds to the provider's trading day.
-fn day_of(value: &Value, offset: i64) -> Option<NaiveDate> {
+fn day_of(value: &Value, offset: i64) -> Option<Date> {
     match value {
         Value::String(text) => text.get(..10)?.parse().ok(),
         Value::Number(number) => {
-            DateTime::<Utc>::from_timestamp(unix_seconds(number)?.checked_add(offset)?, 0)
-                .map(|at| at.date_naive())
+            Timestamp::from_unix_seconds(unix_seconds(number)?.checked_add(offset)?)
+                .map(Timestamp::date_utc)
         }
         _ => None,
     }
@@ -227,12 +223,10 @@ fn day_of(value: &Value, offset: i64) -> Option<NaiveDate> {
 
 /// A point's instant: a number of Unix seconds, or milliseconds above 10¹¹, or an RFC 3339
 /// datetime. `None` for a bare date, which names a day but no hour.
-fn instant_of(value: &Value) -> Option<DateTime<Utc>> {
+fn instant_of(value: &Value) -> Option<Timestamp> {
     match value {
-        Value::String(text) => DateTime::parse_from_rfc3339(text.trim())
-            .ok()
-            .map(|at| at.with_timezone(&Utc)),
-        Value::Number(number) => DateTime::<Utc>::from_timestamp(unix_seconds(number)?, 0),
+        Value::String(text) => text.trim().parse().ok(),
+        Value::Number(number) => Timestamp::from_unix_seconds(unix_seconds(number)?),
         _ => None,
     }
 }
@@ -261,7 +255,7 @@ pub(super) fn money(value: &Value) -> Option<Money> {
 /// the first point (its open, else its close), close from the last, high and low from the
 /// extremes of every point's high and low, or its close where it has none. A week with no points
 /// gets none.
-pub(super) fn fold(mut points: Vec<Point>, at: DateTime<Utc>) -> Vec<WeeklyPrice> {
+pub(super) fn fold(mut points: Vec<Point>, at: Timestamp) -> Vec<WeeklyPrice> {
     // Stable, so several points on one day keep the reply's order and the last is the close.
     points.sort_by_key(|point| point.day);
     let mut weeks: Vec<WeeklyPrice> = Vec::new();
@@ -303,19 +297,16 @@ mod tests {
     use super::*;
     use crate::{COINGECKO, FRANKFURTER, Precision, PriceLink, YAHOO_FINANCE, built_in};
 
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+    fn day(y: i32, m: u8, d: u8) -> Date {
+        Date::ymd(y, m, d)
     }
 
     fn money(text: &str) -> Money {
         text.parse().expect("a decimal")
     }
 
-    fn at() -> DateTime<Utc> {
-        day(2026, 10, 21)
-            .and_hms_opt(9, 0, 0)
-            .expect("a real time")
-            .and_utc()
+    fn at() -> Timestamp {
+        Timestamp::at(day(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
     }
 
     fn history(id: lib_core::PriceSourceId) -> (&'static Endpoint, &'static HistoryEndpoint) {
@@ -334,7 +325,7 @@ mod tests {
         }
     }
 
-    fn week(monday: NaiveDate, open: &str, high: &str, low: &str, close: &str) -> WeeklyPrice {
+    fn week(monday: Date, open: &str, high: &str, low: &str, close: &str) -> WeeklyPrice {
         WeeklyPrice {
             week: monday,
             close: money(close),
@@ -499,7 +490,7 @@ mod tests {
 
     #[test]
     fn a_week_with_no_points_gets_no_weekly_price() {
-        let point = |on: NaiveDate, close: &str| Point {
+        let point = |on: Date, close: &str| Point {
             day: on,
             at: None,
             close: money(close),
@@ -695,7 +686,7 @@ mod tests {
         );
     }
 
-    fn unit(prices: &[NaiveDate]) -> UnitRow {
+    fn unit(prices: &[Date]) -> UnitRow {
         let mut unit = UnitRow::new(
             "EUR".into(),
             "Euro".into(),
@@ -749,7 +740,7 @@ mod tests {
                 wanted_weeks(day(2019, 6, 5), today, Some(365)).expect("weeks wanted");
             assert_eq!(first, day(2025, 10, 27), "{today}");
             assert_eq!(last, day(2026, 10, 12));
-            assert!(today - first <= Duration::days(365));
+            assert!(first.days_until(today) <= 365);
         }
     }
 

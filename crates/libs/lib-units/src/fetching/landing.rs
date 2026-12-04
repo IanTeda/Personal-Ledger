@@ -5,8 +5,7 @@
 //! lent the Units read-only, to check each is still active and on the link it was asked on; the
 //! writing Interactors write and log, and the Presenter tells.
 
-use chrono::{DateTime, NaiveDate, Utc};
-use lib_core::{Clock, Money, PriceSourceId, UnitId};
+use lib_core::{Clock, Date, Money, PriceSourceId, Timestamp, UnitId};
 
 use super::backfill::HistoryAnswer;
 use super::{
@@ -64,8 +63,8 @@ impl PriceFetching {
     pub(crate) fn land(
         &mut self,
         response: PriceResponse,
-        now: DateTime<Utc>,
-        today: NaiveDate,
+        now: Timestamp,
+        today: Date,
         clock: &Clock,
         ports: &dyn UnitsPorts,
     ) -> Landing {
@@ -84,7 +83,7 @@ impl PriceFetching {
 
     /// Reads a test's `response`, holding a form's for the form and sending its history request
     /// once its price passed. Only a test answered by a Toast comes back.
-    fn land_test(&mut self, response: &PriceResponse, now: DateTime<Utc>) -> Landing {
+    fn land_test(&mut self, response: &PriceResponse, now: Timestamp) -> Landing {
         let Some((result, history)) = self.tests.land(response, now) else {
             return Landing::Nothing;
         };
@@ -101,13 +100,7 @@ impl PriceFetching {
     /// Reads a finer prices `response` into the cache, or notes its failure for the view alone. A
     /// 429 holds its source until its `Retry-After`; Offline and Rate limited back the source off,
     /// as a history request's do.
-    fn land_fine(
-        &mut self,
-        response: &PriceResponse,
-        now: DateTime<Utc>,
-        today: NaiveDate,
-        clock: &Clock,
-    ) {
+    fn land_fine(&mut self, response: &PriceResponse, now: Timestamp, today: Date, clock: &Clock) {
         let Some(source) = self.fine.source_of(response.request) else {
             return;
         };
@@ -120,7 +113,7 @@ impl PriceFetching {
     /// Reads a history `response` onto the weeks it asked, noting the ones that came back empty,
     /// or its failure, then sends its source's next history request. A 429 holds the source until
     /// its `Retry-After`, as a round's does.
-    fn land_history(&mut self, response: &PriceResponse, now: DateTime<Utc>) -> Landing {
+    fn land_history(&mut self, response: &PriceResponse, now: Timestamp) -> Landing {
         let Some(call) = self.backfill.land(response.request) else {
             return Landing::Nothing;
         };
@@ -147,8 +140,8 @@ impl PriceFetching {
     fn land_round(
         &mut self,
         response: PriceResponse,
-        now: DateTime<Utc>,
-        today: NaiveDate,
+        now: Timestamp,
+        today: Date,
         ports: &dyn UnitsPorts,
     ) -> Landing {
         let Some(landed) = self.hold_in_round(response, now) else {
@@ -230,7 +223,7 @@ impl PriceFetching {
     /// A round failure stops the round: its calls still queued never go out, and it lands once the
     /// calls already out have. A 429 also holds the source until its `Retry-After`, read at `now`.
     /// A response for no round in flight is dropped.
-    fn hold_in_round(&mut self, response: PriceResponse, now: DateTime<Utc>) -> Option<Landed> {
+    fn hold_in_round(&mut self, response: PriceResponse, now: Timestamp) -> Option<Landed> {
         let Some((round, source)) = self.rounds.round_of(response.request) else {
             self.rounds.take(response.request);
             tracing::debug!(
@@ -263,7 +256,9 @@ impl PriceFetching {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration;
+    use std::time::Duration;
+
+    use lib_core::TimeOfDay;
 
     use super::*;
     use crate::fake::{
@@ -276,15 +271,12 @@ mod tests {
     use crate::protocols::UnitsPorts;
     use crate::{COINGECKO, FRANKFURTER, UnitRow, Updates};
 
-    fn start() -> DateTime<Utc> {
-        NaiveDate::from_ymd_opt(2026, 10, 21)
-            .and_then(|day| day.and_hms_opt(9, 0, 0))
-            .expect("a real time")
-            .and_utc()
+    fn start() -> Timestamp {
+        Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
     }
 
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+    fn day(y: i32, m: u8, d: u8) -> Date {
+        Date::ymd(y, m, d)
     }
 
     /// One Open Ledger's fetching over the sample with `units` added. Its responses land straight
@@ -298,7 +290,7 @@ mod tests {
     /// fetching itself, as they are in production.
     fn land(ledger: &LedgerPricesFixture, response: PriceResponse) -> Landing {
         let now = ledger.now();
-        let today = now.date_naive();
+        let today = now.date_utc();
         let landing = {
             let ports = ledger.ports().borrow();
             ledger
@@ -343,7 +335,7 @@ mod tests {
         ledger.fetching().borrow_mut().release(ledger.now());
     }
 
-    fn retry_at(ledger: &LedgerPricesFixture, id: PriceSourceId) -> Option<DateTime<Utc>> {
+    fn retry_at(ledger: &LedgerPricesFixture, id: PriceSourceId) -> Option<Timestamp> {
         let ports = ledger.ports().borrow();
         let catalogue = ports.source_catalogue();
         let source = catalogue.source(id)?;
@@ -356,7 +348,7 @@ mod tests {
     fn history_failure(
         ledger: &LedgerPricesFixture,
         code: &str,
-    ) -> Option<(FetchFailure, DateTime<Utc>)> {
+    ) -> Option<(FetchFailure, Timestamp)> {
         let unit = ledger.unit(code);
         let ports = ledger.ports().borrow();
         let catalogue = ports.source_catalogue();
@@ -367,7 +359,7 @@ mod tests {
     /// Asks for `code`'s Daily Prices in this week's window, as the Unit prices view does.
     fn ask_daily(ledger: &LedgerPricesFixture, code: &str) {
         let unit = ledger.unit(code);
-        let window = window(Grain::Day, ledger.now().date_naive(), 0);
+        let window = window(Grain::Day, ledger.now().date_utc(), 0);
         let ports = ledger.ports().borrow();
         ledger
             .fetching()
@@ -431,9 +423,9 @@ mod tests {
             Some(FetchFailure::Offline)
         );
         assert_eq!(ledger.unit_failure("EUR"), Some(FetchFailure::Offline));
-        ledger.later(Duration::hours(23));
+        ledger.later(Duration::from_hours(23));
         assert_eq!(ledger.check(), 0, "Frankfurter backs off a day");
-        ledger.later(Duration::hours(1));
+        ledger.later(Duration::from_hours(1));
         assert_eq!(ledger.check(), 1);
     }
 
@@ -453,11 +445,11 @@ mod tests {
             .units
             .units
             .push(currency("GBP"));
-        ledger.later(Duration::minutes(1));
+        ledger.later(Duration::from_mins(1));
         assert_eq!(ledger.check(), 1, "gbp, while eur backs off");
         answer(&ledger, priced);
 
-        ledger.later(Duration::minutes(15));
+        ledger.later(Duration::from_mins(15));
         assert_eq!(ledger.check(), 3, "eur's back-off is over");
         answer(&ledger, priced);
         assert_eq!(ledger.unit_failure("EUR"), None);
@@ -527,7 +519,7 @@ mod tests {
 
         assert_eq!(ledger.fetching().borrow().in_flight(), 0);
         assert!(!ledger.fetching().borrow().fetching(ledger.unit("C61").id));
-        ledger.later(Duration::minutes(2));
+        ledger.later(Duration::from_mins(2));
         release(&ledger);
         assert_eq!(
             ledger.sent(),
@@ -543,7 +535,7 @@ mod tests {
         answer(&ledger, |_| throttled(Some("3600")));
         assert_eq!(
             retry_at(&ledger, COINGECKO),
-            Some(start() + Duration::hours(1)),
+            Some(start() + Duration::from_hours(1)),
             "an hour outlasts CoinGecko's 15 minutes"
         );
 
@@ -552,7 +544,7 @@ mod tests {
         answer(&ledger, |_| throttled(Some("30")));
         assert_eq!(
             retry_at(&ledger, COINGECKO),
-            Some(start() + Duration::minutes(15)),
+            Some(start() + Duration::from_mins(15)),
             "15 minutes outlast 30 seconds"
         );
     }
@@ -582,10 +574,10 @@ mod tests {
 
             ledger.fetch_now("EUR");
             assert_eq!(ledger.sent(), sent, "{kind}: held by its Retry-After");
-            ledger.later(Duration::seconds(59));
+            ledger.later(Duration::from_secs(59));
             release(&ledger);
             assert_eq!(ledger.sent(), sent, "{kind}: still held");
-            ledger.later(Duration::seconds(1));
+            ledger.later(Duration::from_secs(1));
             release(&ledger);
             assert_eq!(
                 ledger.sent(),
@@ -661,7 +653,7 @@ mod tests {
 
         assert_eq!(ledger.sent(), 0, "nothing is sent without the key");
         let unit = ledger.unit("EUR");
-        let frame = window(Grain::Day, ledger.now().date_naive(), 0);
+        let frame = window(Grain::Day, ledger.now().date_utc(), 0);
         assert_eq!(
             ledger
                 .fetching()
@@ -694,7 +686,7 @@ mod tests {
         let (prices, _) = round(answer(&ledger, missing("EUR")));
         assert_eq!(codes(&ledger, &prices), ["USD"]);
 
-        ledger.later(Duration::days(1));
+        ledger.later(Duration::from_hours(24));
         ledger.check();
         let (prices, _) = round(answer(&ledger, offline));
         assert!(prices.is_empty());
@@ -714,7 +706,7 @@ mod tests {
             "a scheduled round queues no history"
         );
 
-        ledger.later(Duration::days(1));
+        ledger.later(Duration::from_hours(24));
         ledger.fetch_now("EUR");
         let (prices, outcome) = round(answer(&ledger, priced));
 
@@ -769,7 +761,7 @@ mod tests {
         );
         assert_eq!(
             history_failure(&ledger, "EUR"),
-            Some((FetchFailure::Offline, start() + Duration::minutes(10)))
+            Some((FetchFailure::Offline, start() + Duration::from_mins(10)))
         );
         assert_eq!(ledger.unit_failure("EUR"), None, "never a Last fetch");
         let history = |ledger: &LedgerPricesFixture| {
@@ -779,7 +771,7 @@ mod tests {
                 .filter(|url| url.contains("/v2/rates?"))
                 .count()
         };
-        ledger.later(Duration::minutes(9));
+        ledger.later(Duration::from_mins(9));
         ledger.check();
         assert_eq!(
             history(&ledger),
@@ -787,7 +779,7 @@ mod tests {
             "offline backs Frankfurter off for its rounds too"
         );
 
-        ledger.later(Duration::minutes(1));
+        ledger.later(Duration::from_mins(1));
         ledger.check();
         assert_eq!(history(&ledger), 2, "ten minutes on, it asks again");
         let landing = answer_last(&ledger, rates());
@@ -813,7 +805,7 @@ mod tests {
 
         assert_eq!(
             history_failure(&ledger, "EUR"),
-            Some((FetchFailure::RateLimited, start() + Duration::minutes(30)))
+            Some((FetchFailure::RateLimited, start() + Duration::from_mins(30)))
         );
     }
 
@@ -833,7 +825,7 @@ mod tests {
         };
         ledger.edit_unit("EUR", |eur| eur.prices.push(synced));
 
-        ledger.later(Duration::minutes(10));
+        ledger.later(Duration::from_mins(10));
         ledger.check();
 
         assert_eq!(
@@ -873,7 +865,7 @@ mod tests {
         test(true)
             .run(
                 &mut ledger.fetching().borrow_mut(),
-                ledger.now().date_naive(),
+                ledger.now().date_utc(),
                 ledger.now(),
             )
             .expect("sent");
@@ -886,7 +878,7 @@ mod tests {
         let form = test(false)
             .run(
                 &mut ledger.fetching().borrow_mut(),
-                ledger.now().date_naive(),
+                ledger.now().date_utc(),
                 ledger.now(),
             )
             .expect("sent");

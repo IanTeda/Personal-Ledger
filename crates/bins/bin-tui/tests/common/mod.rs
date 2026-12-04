@@ -36,7 +36,9 @@ pub fn shell() -> Shell {
 /// [`shell`], with the sender of its writer failure channel, so a test can report a failed write.
 pub fn shell_with_failures() -> (Shell, mpsc::Sender<WriteFailure>) {
     shell_on(
-        Box::new(InMemoryPorts::sample(chrono::Utc::now())),
+        Box::new(InMemoryPorts::sample(
+            bin_tui::wall_clock::wall_clock().now(),
+        )),
         Rc::new(InMemoryCommit::default()),
     )
 }
@@ -214,8 +216,10 @@ pub fn fetching_shell_with(
     responses: mpsc::Receiver<lib_units::PriceResponse>,
     arrange: impl FnOnce(&mut FakeStores),
 ) -> Shell {
-    let today = chrono::Local::now().date_naive();
-    let mut fakes = FakeStores::sample(today);
+    // The Shell's Ledger reads the wall clock, so the prices are written by it too.
+    let clock = bin_tui::wall_clock::wall_clock();
+    let today = clock.today();
+    let mut fakes = FakeStores::sample(today.into());
     arrange(&mut fakes);
     fakes.units.units.units.push(lib_units::UnitRow::new(
         "EUR".into(),
@@ -228,7 +232,7 @@ pub fn fetching_shell_with(
             quote: lib_core::UnitId::SEED_AUD,
         },
     ));
-    let now = chrono::Utc::now();
+    let now = clock.now();
     for unit in &mut fakes.units.units.units {
         if unit.link.source_id != lib_units::MANUAL_ENTRY {
             unit.record_price("1.6".parse().expect("a decimal"), today, now);

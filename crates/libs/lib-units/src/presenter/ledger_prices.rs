@@ -16,8 +16,7 @@
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use chrono::{DateTime, NaiveDate, Utc};
-use lib_core::Clock;
+use lib_core::{Clock, Date, Timestamp};
 use lib_toast::{Notice, Notify, ToastKind};
 
 use super::fetch_text::{
@@ -115,12 +114,8 @@ impl LedgerPrices {
     /// response poll; nothing here waits or sleeps.
     pub fn pump(&mut self, router: &mut dyn Notify) {
         let now = self.clock.now();
-        self.fetching.borrow_mut().release(now.into());
-        let toast = wait_begun_toast(
-            &*self.ports.borrow(),
-            &mut self.fetching.borrow_mut(),
-            now.into(),
-        );
+        self.fetching.borrow_mut().release(now);
+        let toast = wait_begun_toast(&*self.ports.borrow(), &mut self.fetching.borrow_mut(), now);
         if let Some(toast) = toast {
             router.notify(toast);
         }
@@ -134,7 +129,7 @@ impl LedgerPrices {
         let today = self.clock.today();
         let ports = self.ports.borrow();
         let mut fetching = self.fetching.borrow_mut();
-        fetching.check(&*ports, today.into(), now.into());
+        fetching.check(&*ports, today, now);
     }
 
     /// The backfill on Ledger open (app start, `:open`, `:new`): asks every Unit's source for the
@@ -142,11 +137,9 @@ impl LedgerPrices {
     /// completes.
     pub fn backfill(&mut self) {
         let now = self.clock.now();
-        self.fetching.borrow_mut().backfill(
-            &*self.ports.borrow(),
-            self.clock.today().into(),
-            now.into(),
-        );
+        self.fetching
+            .borrow_mut()
+            .backfill(&*self.ports.borrow(), self.clock.today(), now);
     }
 
     /// Lands `response` through fetching and does what the [`Landing`] asks: writes a round's
@@ -158,19 +151,15 @@ impl LedgerPrices {
         let today = self.clock.today();
         let landing = {
             let ports = self.ports.borrow();
-            self.fetching.borrow_mut().land(
-                response,
-                now.into(),
-                today.into(),
-                &self.clock,
-                &*ports,
-            )
+            self.fetching
+                .borrow_mut()
+                .land(response, now, today, &self.clock, &*ports)
         };
         write_landing(
             &landing,
             self.ports.borrow_mut().split_mut().units,
-            today.into(),
-            now.into(),
+            today,
+            now,
         );
         match landing {
             Landing::Test(result) => {
@@ -264,8 +253,8 @@ impl LedgerPrices {
 pub(crate) fn write_landing(
     landing: &Landing,
     units: &mut dyn UnitRepository,
-    today: NaiveDate,
-    at: DateTime<Utc>,
+    today: Date,
+    at: Timestamp,
 ) {
     match landing {
         Landing::Prices { prices, .. } => {
@@ -294,8 +283,9 @@ pub const PRICE_CHECK: std::time::Duration = std::time::Duration::from_secs(60);
 
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, Utc};
-    use lib_core::UnitId;
+    use std::time::Duration;
+
+    use lib_core::{TimeOfDay, Timestamp, UnitId};
     use lib_toast::Notice;
 
     use super::*;
@@ -304,11 +294,8 @@ mod tests {
     };
     use crate::{FRANKFURTER, UnitRow, WeeklyPrice};
 
-    fn now() -> DateTime<Utc> {
-        NaiveDate::from_ymd_opt(2026, 10, 21)
-            .and_then(|day| day.and_hms_opt(9, 0, 0))
-            .expect("a real time")
-            .and_utc()
+    fn now() -> Timestamp {
+        Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
     }
 
     /// The sample with `units` added, on the fixture's clock and fetching.
@@ -320,16 +307,13 @@ mod tests {
     #[test]
     fn a_landed_round_is_written_into_the_week_of_the_clocks_day_not_of_nows_utc_date() {
         crate::presenter::test_support::locale();
-        let late = NaiveDate::from_ymd_opt(2026, 10, 21)
-            .and_then(|day| day.and_hms_opt(23, 30, 0))
-            .expect("a real time")
-            .and_utc();
+        let late = Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(23, 30, 0));
         let mut client = LedgerPricesFixture::with_units(vec![currency("EUR")], late);
-        let day = |d: u32| NaiveDate::from_ymd_opt(2026, 10, d).expect("a real date");
+        let day = |d: u8| Date::ymd(2026, 10, d);
         // Brisbane reads 21 Oct 23:30 UTC as 22 Oct.
-        client.set_zone(chrono::FixedOffset::east_opt(10 * 3600).expect("a real offset"));
+        client.set_zone(10 * 3600);
         assert_eq!(client.today(), day(22));
-        let weeks = |client: &LedgerPricesFixture| -> Vec<NaiveDate> {
+        let weeks = |client: &LedgerPricesFixture| -> Vec<Date> {
             client
                 .unit("EUR")
                 .prices
@@ -343,7 +327,7 @@ mod tests {
         assert_eq!(weeks(&client), vec![day(19)]);
 
         // Monday 26 Oct opens a week now's UTC date, still 25 Oct, isn't in.
-        client.later(chrono::Duration::days(4));
+        client.later(Duration::from_hours(4 * 24));
         assert_eq!(client.today(), day(26));
         client.prices().check();
         client.land(client.transport().answer_last(200, r#"{"rate":1.66}"#));
@@ -370,7 +354,7 @@ mod tests {
                 .expect("listed");
             unit.prices
                 .iter()
-                .any(|price| price.week == WeeklyPrice::week_of(now().date_naive()))
+                .any(|price| price.week == WeeklyPrice::week_of(now().date_utc()))
         };
 
         client.prices().check();
@@ -459,10 +443,10 @@ mod tests {
             crate::presenter::test_support::locale();
             let mut sample = InMemoryPorts::sample(now());
             let eur = currency("EUR");
-            sample.openings.by_unit.insert(
-                eur.id,
-                NaiveDate::from_ymd_opt(2026, 9, 28).expect("a real date"),
-            );
+            sample
+                .openings
+                .by_unit
+                .insert(eur.id, Date::ymd(2026, 9, 28));
             sample.units.units.push(eur);
             LedgerPricesFixture::new(sample, now())
         }
@@ -579,7 +563,7 @@ mod tests {
     }
 
     mod failures {
-        use chrono::Duration;
+        use std::time::Duration;
 
         use super::*;
         use crate::{
@@ -593,7 +577,7 @@ mod tests {
             let mut client = client(vec![currency("EUR")]);
             client.check();
             client.answer(missing("EUR"));
-            client.later(Duration::minutes(1));
+            client.later(Duration::from_mins(1));
             assert_eq!(client.check(), 0);
 
             client
@@ -616,7 +600,7 @@ mod tests {
             let mut client = client(vec![currency("EUR")]);
             client.check();
             client.answer(offline);
-            client.later(Duration::minutes(1));
+            client.later(Duration::from_mins(1));
             assert_eq!(client.check(), 0);
 
             client.retime(Updates::Hourly);
@@ -814,11 +798,11 @@ mod tests {
                     "Waiting for CoinGecko, 40 s\u{2026}".into()
                 )]
             );
-            client.later(Duration::milliseconds(1500));
+            client.later(Duration::from_millis(1500));
             assert_eq!(client.pump(), [], "no countdown");
             assert_eq!(client.sent(), 1);
 
-            client.later(Duration::milliseconds(38_500));
+            client.later(Duration::from_millis(38_500));
             assert_eq!(client.pump(), [], "the send says nothing");
             assert_eq!(client.sent(), 2, "the call goes out once the wait is over");
             client.answer(priced_btc);
@@ -855,7 +839,7 @@ mod tests {
             );
             assert_eq!(client.pump(), [], "no Retry-After, so no Waiting");
 
-            client.later(Duration::seconds(60));
+            client.later(Duration::from_secs(60));
             client.pump();
             assert_eq!(client.sent(), 6);
         }
@@ -905,13 +889,15 @@ mod tests {
     }
 
     mod backfill {
-        use chrono::{Duration, NaiveDate};
+        use std::time::Duration;
+
+        use lib_core::Date;
 
         use super::*;
         use crate::TransportOutcome;
 
-        fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-            NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+        fn day(y: i32, m: u8, d: u8) -> Date {
+            Date::ymd(y, m, d)
         }
 
         #[test]
@@ -971,7 +957,7 @@ mod tests {
             client.opened("EUR", day(2026, 9, 28));
             // A fresh price this week, so the minute check sends no round of its own.
             client.edit_unit("EUR", |eur| {
-                eur.record_price("1.6".parse().expect("a decimal"), now().date_naive(), now());
+                eur.record_price("1.6".parse().expect("a decimal"), now().date_utc(), now());
             });
             let history = |client: &LedgerPricesFixture| {
                 client
@@ -984,11 +970,11 @@ mod tests {
             client.answer_last(TransportOutcome::Failed(crate::TransportError::Offline));
             assert_eq!(history(&client), 1);
 
-            client.later(Duration::minutes(9));
+            client.later(Duration::from_mins(9));
             client.prices().check();
             assert_eq!(history(&client), 1, "not before its wait is over");
 
-            client.later(Duration::minutes(1));
+            client.later(Duration::from_mins(1));
             client.prices().check();
             assert_eq!(history(&client), 2, "asked again");
         }

@@ -161,9 +161,10 @@ pub struct LedgerPorts {
 
 impl LedgerPorts {
     /// Shares out each of `stores` once and builds every domain's ports and the cross-domain
-    /// adapters over them. `clock` is what the Categories ports read the day from on each call,
-    /// and `secret` the device's API key secret the Price Source keys are opened with (ADR-0043).
-    /// Returns them with the writer's failed writes, for the Client to reload and announce.
+    /// adapters over them. `clock` is what the Categories ports read the day from on each call and
+    /// the Units ports date a new Unit by, and `secret` the device's API key secret the Price
+    /// Source keys are opened with (ADR-0043). Returns them with the writer's failed writes, for
+    /// the Client to reload and announce.
     pub fn new(
         stores: Stores,
         clock: Clock,
@@ -204,7 +205,7 @@ impl LedgerPorts {
                 bills: stores.bills.clone(),
                 payees: stores.payees.clone(),
             },
-            clock,
+            clock.clone(),
         );
         let transaction_import = Rc::new(RefCell::new(TransactionImportAdapter::new(
             stores.payees.clone(),
@@ -266,6 +267,7 @@ impl LedgerPorts {
                 },
                 stores.price_source_keys.clone(),
                 secret,
+                clock,
             ))),
             unit_deletion: Rc::new(RefCell::new(UnitDeletionAdapter::new(
                 stores.units.clone(),

@@ -40,10 +40,10 @@ pub struct Units {
     pub is_active: bool,
 
     /// UTC timestamp when the Unit was first created.
-    pub created_on: chrono::DateTime<chrono::Utc>,
+    pub created_on: lib_core::Timestamp,
 
     /// UTC timestamp when the Unit was last modified.
-    pub updated_on: chrono::DateTime<chrono::Utc>,
+    pub updated_on: lib_core::Timestamp,
 }
 
 impl Units {
@@ -54,7 +54,7 @@ impl Units {
         use fake::Fake;
         use fake::faker::currency::en::CurrencyCode;
 
-        let now = chrono::Utc::now();
+        let now = crate::test_support::fixed_now();
         let code = format!(
             "{}-{}",
             CurrencyCode().fake::<String>(),

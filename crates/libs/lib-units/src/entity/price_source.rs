@@ -8,8 +8,7 @@
 
 use std::borrow::Cow;
 
-use chrono::{DateTime, Utc};
-use lib_core::{PriceSourceId, UnitKind};
+use lib_core::{PriceSourceId, Timestamp, UnitKind};
 
 use crate::UnitRow;
 use crate::fetching::CallRate;
@@ -34,11 +33,11 @@ pub enum Updates {
 impl Updates {
     /// How long a fetched price stays fresh before the source is asked again; `None` for Manual
     /// only, which is never asked on schedule. Daily is 24 hours elapsed, not a calendar day.
-    pub(crate) fn interval(self) -> Option<chrono::Duration> {
+    pub(crate) fn interval(self) -> Option<std::time::Duration> {
         match self {
-            Self::Every15Minutes => Some(chrono::Duration::minutes(15)),
-            Self::Hourly => Some(chrono::Duration::hours(1)),
-            Self::Daily => Some(chrono::Duration::hours(24)),
+            Self::Every15Minutes => Some(std::time::Duration::from_mins(15)),
+            Self::Hourly => Some(std::time::Duration::from_hours(1)),
+            Self::Daily => Some(std::time::Duration::from_hours(24)),
             Self::ManualOnly => None,
         }
     }
@@ -615,7 +614,7 @@ pub fn sources_for_kind<'a>(
 
 /// When source `id` last fetched a price for any of its Units, or `None` when it has not fetched
 /// yet.
-pub fn last_fetched(units: &[UnitRow], id: PriceSourceId) -> Option<DateTime<Utc>> {
+pub fn last_fetched(units: &[UnitRow], id: PriceSourceId) -> Option<Timestamp> {
     units
         .iter()
         .filter(|unit| unit.link.source_id == id)
@@ -869,11 +868,11 @@ mod tests {
 
     #[test]
     fn last_fetched_is_the_newest_price_among_a_sources_units() {
-        let now = Utc::now();
+        let now = crate::presenter::test_support::now();
         let units = sample_units(now);
         assert_eq!(
             last_fetched(&units, COINGECKO),
-            Some(now - chrono::Duration::minutes(5))
+            Some(now - std::time::Duration::from_mins(5))
         );
         assert_eq!(last_fetched(&units, FRANKFURTER), None);
         assert_eq!(last_fetched(&units, MANUAL_ENTRY), None);
@@ -911,7 +910,7 @@ mod tests {
 
     #[test]
     fn moving_units_to_manual_keeps_their_weekly_prices() {
-        let mut units = sample_units(Utc::now());
+        let mut units = sample_units(crate::presenter::test_support::now());
         let before = units[1].prices.clone();
         let moved = move_units_to_manual(&mut units, COINGECKO);
         assert_eq!(moved.len(), 1);

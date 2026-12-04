@@ -2546,9 +2546,8 @@ impl UnitHoldings for StoredUnitReads {
 
 impl UnitOpenings for StoredUnitReads {
     /// Every Account in the Unit counts, a deactivated one too: its history still matters.
-    fn earliest_opened(&self, id: UnitId) -> Option<NaiveDate> {
-        // Units are not on the date seam yet (#1669): the Accounts edge converts.
-        accounts::earliest_opened(&self.accounts.borrow().accounts().accounts(), id).map(Into::into)
+    fn earliest_opened(&self, id: UnitId) -> Option<lib_core::Date> {
+        accounts::earliest_opened(&self.accounts.borrow().accounts().accounts(), id)
     }
 }
 
@@ -3036,7 +3035,7 @@ mod tests {
     #[test]
     fn the_fake_counts_every_commit_including_one_with_nothing_written() {
         let (stores, count) = Stores::fake(FakeStores {
-            units: InMemoryPorts::sample(chrono::Utc::now()),
+            units: InMemoryPorts::sample(crate::test_support::fixed_now()),
             price_source_keys: InMemorySealedKeys::default(),
             institutions: InMemoryInstitutions::sample(),
             accounts: lib_accounts::fake::InMemoryPorts::sample(),
@@ -3270,7 +3269,9 @@ mod tests {
 
     /// The sample Units, base Unit and Price Sources as an in-memory Units store.
     fn sample_units() -> SharedUnitsStore {
-        Rc::new(RefCell::new(InMemoryPorts::sample(chrono::Utc::now())))
+        Rc::new(RefCell::new(InMemoryPorts::sample(
+            crate::test_support::fixed_now(),
+        )))
     }
 
     /// The sample Institutions as an in-memory Institutions store.
@@ -3565,7 +3566,9 @@ mod tests {
             accounts: Rc::new(RefCell::new(lib_accounts::fake::InMemoryPorts::sample())),
             transactions,
             bills,
-            units: Rc::new(RefCell::new(InMemoryPorts::sample(chrono::Utc::now()))),
+            units: Rc::new(RefCell::new(InMemoryPorts::sample(
+                crate::test_support::fixed_now(),
+            ))),
             payees: Rc::new(RefCell::new(lib_payees::fake::InMemoryPorts::sample())),
         };
         let month = lib_core::Period::of(NaiveDate::from_ymd_opt(2026, 9, 21).expect("a date"));
@@ -3604,7 +3607,6 @@ mod tests {
 /// assertions (#1023).
 #[cfg(test)]
 mod dashboard_reads_tests {
-    use chrono::TimeZone;
     use lib_core::Period;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
@@ -3615,8 +3617,8 @@ mod dashboard_reads_tests {
         NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
     }
 
-    fn now() -> chrono::DateTime<chrono::Utc> {
-        chrono::Utc.from_utc_datetime(&today().and_hms_opt(12, 0, 0).expect("a real time"))
+    fn now() -> lib_core::Timestamp {
+        lib_core::Timestamp::at(today().into(), lib_core::TimeOfDay::hms(12, 0, 0))
     }
 
     /// The Sample Ledger's rows in memory: the same rows the seed writes to the file.
@@ -3786,7 +3788,6 @@ mod dashboard_reads_tests {
 /// (#1026).
 #[cfg(test)]
 mod shell_reads_tests {
-    use chrono::TimeZone;
     use lib_core::Period;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
@@ -3797,8 +3798,8 @@ mod shell_reads_tests {
         NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
     }
 
-    fn now() -> chrono::DateTime<chrono::Utc> {
-        chrono::Utc.from_utc_datetime(&today().and_hms_opt(12, 0, 0).expect("a real time"))
+    fn now() -> lib_core::Timestamp {
+        lib_core::Timestamp::at(today().into(), lib_core::TimeOfDay::hms(12, 0, 0))
     }
 
     /// The Sample Ledger's rows in memory: the same rows the seed writes to the file.

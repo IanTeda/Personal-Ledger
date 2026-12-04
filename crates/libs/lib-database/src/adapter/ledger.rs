@@ -235,7 +235,8 @@ mod tests {
         let (writer, _failures) = Writer::spawn(options).expect("the test database opens");
         writer
             .run(|pool| async move {
-                let units = lib_units::fake::InMemoryPorts::sample(chrono::Utc::now());
+                let units =
+                    lib_units::fake::InMemoryPorts::sample(crate::test_support::fixed_now());
                 let mut transaction = pool.begin().await?;
                 crate::UnitsAdapter::seed_in(
                     &mut transaction,

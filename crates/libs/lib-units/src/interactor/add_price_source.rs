@@ -28,15 +28,14 @@ impl AddPriceSource {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
-
     use super::*;
     use crate::fake::InMemoryPorts;
+    use crate::presenter::test_support;
     use crate::{KeyPlacement, PriceSourceAuth, UnitKind, price_source};
 
     #[test]
     fn adding_a_custom_source_stores_it_for_every_unit_kind() {
-        let mut ports = InMemoryPorts::sample(Utc::now());
+        let mut ports = InMemoryPorts::sample(test_support::now());
         let endpoint = Endpoint {
             address: "https://broker.example".to_string().into(),
             request: "/price?id={symbol}".to_string().into(),

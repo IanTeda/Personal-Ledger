@@ -5,9 +5,9 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
+use std::time::Duration;
 
-use chrono::{DateTime, Duration, Utc};
-use lib_core::PriceSourceId;
+use lib_core::{PriceSourceId, Timestamp};
 
 use super::{PriceRequest, PriceTransport, RequestId};
 
@@ -21,7 +21,7 @@ pub struct CallRate {
 
 impl CallRate {
     /// The sliding window the calls are counted over.
-    pub const WINDOW: Duration = Duration::seconds(60);
+    pub const WINDOW: Duration = Duration::from_secs(60);
 
     /// A rate of `calls` a minute, as a built-in source declares it.
     pub const fn per_minute(calls: usize) -> Self {
@@ -63,12 +63,12 @@ pub(super) struct CallQueue {
     /// Oldest first.
     queue: Vec<Queued>,
     /// When each lane's calls in the last [`CallRate::WINDOW`] went out, oldest first.
-    windows: HashMap<Lane, VecDeque<DateTime<Utc>>>,
+    windows: HashMap<Lane, VecDeque<Timestamp>>,
     /// Until when each lane waits out a `Retry-After`.
-    holds: HashMap<Lane, DateTime<Utc>>,
+    holds: HashMap<Lane, Timestamp>,
     /// The `Retry-After` hold a *Waiting for…* Toast last announced, so each wait raises one
     /// whichever of the page or the pump notices it first.
-    announced_wait: Option<(PriceSourceId, DateTime<Utc>)>,
+    announced_wait: Option<(PriceSourceId, Timestamp)>,
 }
 
 impl CallQueue {
@@ -103,7 +103,7 @@ impl CallQueue {
     /// oldest first within each, while the lane's window has room and no `Retry-After` holds it.
     /// A lane that can't send one call sends none after it, so no call overtakes another on its
     /// lane but an asked-for one. Returns the ids that went out, in the order sent.
-    pub(super) fn release(&mut self, now: DateTime<Utc>) -> Vec<RequestId> {
+    pub(super) fn release(&mut self, now: Timestamp) -> Vec<RequestId> {
         self.holds.retain(|_, until| now < *until);
         if self.queue.is_empty() {
             return Vec::new();
@@ -120,7 +120,7 @@ impl CallQueue {
             let window = self.windows.entry(call.lane).or_default();
             while window
                 .front()
-                .is_some_and(|sent| now - *sent >= CallRate::WINDOW)
+                .is_some_and(|sent| *sent + CallRate::WINDOW <= now)
             {
                 window.pop_front();
             }
@@ -159,7 +159,7 @@ impl CallQueue {
     /// such call is held, a queued one only waiting its call rate included.
     pub(super) fn waiting(
         &self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         skip: impl Fn(RequestId) -> bool,
     ) -> Option<(PriceSourceId, i64)> {
         self.queue
@@ -168,7 +168,7 @@ impl CallQueue {
             .find_map(|call| {
                 let source = call.lane?;
                 let until = self.holds.get(&call.lane)?;
-                let left = (*until - now).num_milliseconds();
+                let left = until.unix_millis() - now.unix_millis();
                 (left > 0).then_some((source, (left + 999) / 1000))
             })
     }
@@ -177,7 +177,7 @@ impl CallQueue {
     /// once as it begins, never counted down. `skip` is as in [`Self::waiting`].
     pub(super) fn wait_begun(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         skip: impl Fn(RequestId) -> bool,
     ) -> Option<(PriceSourceId, i64)> {
         let (source, seconds) = self.waiting(now, skip)?;
@@ -210,31 +210,28 @@ impl CallQueue {
     }
 
     /// Holds `lane`'s calls until `until`, as a `Retry-After` asked.
-    pub(super) fn hold(&mut self, lane: Lane, until: DateTime<Utc>) {
+    pub(super) fn hold(&mut self, lane: Lane, until: Timestamp) {
         self.holds.insert(lane, until);
     }
 
     /// Until when `lane` was last held, though the hold may have passed.
-    pub(super) fn held_until(&self, lane: Lane) -> Option<DateTime<Utc>> {
+    pub(super) fn held_until(&self, lane: Lane) -> Option<Timestamp> {
         self.holds.get(&lane).copied()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
+    use lib_core::{Date, TimeOfDay};
 
     use super::*;
     use crate::fake::FakeTransport;
     use crate::fetching::price_request;
     use crate::{COINGECKO, FRANKFURTER, PriceSource, YAHOO_FINANCE, built_in};
 
-    fn at(seconds: i64) -> DateTime<Utc> {
-        NaiveDate::from_ymd_opt(2026, 10, 21)
-            .and_then(|day| day.and_hms_opt(9, 0, 0))
-            .expect("a real time")
-            .and_utc()
-            + Duration::seconds(seconds)
+    fn at(seconds: u64) -> Timestamp {
+        Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
+            + Duration::from_secs(seconds)
     }
 
     struct Client {
@@ -262,7 +259,7 @@ mod tests {
 
     impl Client {
         /// Queues a call to `source` for `symbol`, `asked` or scheduled, and releases at `now`.
-        fn round(&mut self, id: PriceSourceId, symbol: &str, asked: bool, now: DateTime<Utc>) {
+        fn round(&mut self, id: PriceSourceId, symbol: &str, asked: bool, now: Timestamp) {
             let source = source(id);
             let endpoint = source.endpoint().expect("fetching");
             let (request, _) = price_request(endpoint, symbol, "AUD", None);

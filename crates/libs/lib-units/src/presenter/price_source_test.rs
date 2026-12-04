@@ -125,11 +125,7 @@ impl PriceSourceTest {
         test.toast = false;
         // A form sends only a test its readiness found a key for, so no refusal is left.
         self.last = test
-            .run(
-                &mut fetching,
-                self.clock.today().into(),
-                self.clock.now().into(),
-            )
+            .run(&mut fetching, self.clock.today(), self.clock.now())
             .ok();
     }
 
@@ -246,11 +242,7 @@ impl PriceSourceTest {
             toast: true,
             unsaved: false,
         };
-        let refused = test.run(
-            &mut fetching.borrow_mut(),
-            clock.today().into(),
-            clock.now().into(),
-        );
+        let refused = test.run(&mut fetching.borrow_mut(), clock.today(), clock.now());
         matches!(refused, Err(Error::KeyMissing)).then(|| {
             test_failed_toast(
                 FetchFailure::KeyMissing,
@@ -285,7 +277,7 @@ impl PriceSourceTest {
 
 /// How long a test's answer took, in whole milliseconds.
 fn millis(result: &TestResult) -> String {
-    result.elapsed.num_milliseconds().max(0).to_string()
+    result.elapsed.as_millis().to_string()
 }
 
 /// What the test asked, for a failure's detail.
@@ -306,7 +298,7 @@ fn test_lines(result: &TestResult, quote: Option<&UnitRow>, clock: &Clock) -> (S
             msg::units_price_source_test_found_detail(
                 &result.asked.symbol,
                 &amount(price, quote),
-                &format_time_minutes(clock.local_time(result.at.into()).time()),
+                &format_time_minutes(clock.local_time(result.at).time()),
             ),
         ),
         TestOutcome::Failed(reason) => failure_lines(*reason, result),
@@ -356,7 +348,7 @@ fn history_view(
             state: TestState::Found,
             text: msg::units_price_source_test_history_found(
                 count(*points),
-                &lib_locale::format::format_date((*newest).into(), None),
+                &lib_locale::format::format_date(*newest, None),
                 &amount(close, quote),
             ),
         },
@@ -372,7 +364,7 @@ fn history_view(
 
 #[cfg(test)]
 mod tests {
-    use lib_core::{PriceSourceId, UnitId};
+    use lib_core::{Date, PriceSourceId, TimeOfDay, Timestamp, UnitId};
     use secrecy::SecretString;
 
     use super::*;
@@ -540,12 +532,10 @@ mod tests {
     #[test]
     fn the_history_range_ends_on_the_clocks_day_not_on_nows_utc_date() {
         crate::presenter::test_support::locale();
-        let late = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 10, 21, 23, 30, 0)
-            .single()
-            .expect("a valid instant");
+        let late = Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(23, 30, 0));
         let mut on = LedgerPricesFixture::new(InMemoryPorts::sample(late), late);
         // Brisbane reads 21 Oct 23:30 UTC as 22 Oct.
-        on.set_zone(chrono::FixedOffset::east_opt(10 * 3600).expect("a real offset"));
+        on.set_zone(10 * 3600);
         let mut test = form(&on);
 
         test.run(vas(alpha(false, true), None));

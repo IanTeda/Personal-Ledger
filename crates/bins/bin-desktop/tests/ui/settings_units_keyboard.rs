@@ -1626,8 +1626,8 @@ fn eur_on_frankfurter(fakes: &mut FakeStores) {
     let eur = fakes.units.units.units.last_mut().expect("eur was added");
     eur.record_price(
         "1.6".parse().expect("a decimal"),
-        common::today(),
-        opened.into(),
+        common::today().into(),
+        opened,
     );
 }
 
@@ -1752,8 +1752,8 @@ fn one_unit_on_each_fetching_source(fakes: &mut FakeStores) {
     for unit in &mut fakes.units.units.units {
         unit.record_price(
             "1".parse().expect("a decimal"),
-            common::today(),
-            opened.into(),
+            common::today().into(),
+            opened,
         );
     }
 }
@@ -2499,7 +2499,7 @@ fn history_requests(
 }
 
 /// The weeks EUR has a Weekly Price for, as stored.
-fn eur_weeks(ui: &Harness<'_>) -> Vec<chrono::NaiveDate> {
+fn eur_weeks(ui: &Harness<'_>) -> Vec<lib_core::Date> {
     ui.stores(|stores| {
         stores
             .units
@@ -2558,9 +2558,9 @@ fn a_unit_with_accounts_opened_in_2019_fills_its_empty_weeks_back_to_then_on_ope
     assert_eq!(
         eur_weeks(&ui),
         [
-            common::date(2026, 6, 1),
-            common::date(2026, 6, 8),
-            common::date(2026, 6, 15)
+            lib_core::Date::ymd(2026, 6, 1),
+            lib_core::Date::ymd(2026, 6, 8),
+            lib_core::Date::ymd(2026, 6, 15)
         ],
         "the weeks the source had, beside this week's fetched price"
     );
@@ -2768,13 +2768,13 @@ fn custom_units(fakes: &mut FakeStores) {
                 quote: UnitId::SEED_AUD,
             },
         );
-        unit.created_on = Some(common::today() - chrono::Duration::weeks(3));
+        unit.created_on = Some(lib_core::Date::from(common::today()).add_days(-3 * 7));
         fakes.units.units.units.push(unit);
     }
 }
 
 /// The weeks Unit `code` has a Weekly Price for, as stored.
-fn weeks_of(ui: &Harness<'_>, code: &str) -> Vec<chrono::NaiveDate> {
+fn weeks_of(ui: &Harness<'_>, code: &str) -> Vec<lib_core::Date> {
     ui.stores(|stores| {
         stores
             .units
@@ -2827,8 +2827,8 @@ fn a_custom_source_backfills_from_either_shape_and_one_without_a_history_request
     }
     ui.advance_clock(bin_desktop::shell::router::PRICE_RESPONSE_POLL);
 
-    assert_eq!(weeks_of(&ui, "AAA"), [common::date(2026, 6, 8)]);
-    assert_eq!(weeks_of(&ui, "AAB"), [common::date(2026, 6, 8)]);
+    assert_eq!(weeks_of(&ui, "AAA"), [lib_core::Date::ymd(2026, 6, 8)]);
+    assert_eq!(weeks_of(&ui, "AAB"), [lib_core::Date::ymd(2026, 6, 8)]);
     select_unit(&mut ui, "AAC");
     assert_eq!(
         history(&mut ui).backfill.as_deref(),

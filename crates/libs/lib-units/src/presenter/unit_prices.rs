@@ -11,8 +11,7 @@
 //! only; every figure a person reads is formatted here.
 
 use bigdecimal::{BigDecimal, Signed as _, ToPrimitive as _, Zero as _};
-use chrono::{DateTime, Duration, Months, NaiveDate, NaiveDateTime, NaiveTime, Utc};
-use lib_core::{Clock, Money, UnitId};
+use lib_core::{Clock, Date, LocalDateTime, Money, TimeOfDay, Timestamp, UnitId};
 use lib_list_cursor::{Step, resolve, step_id};
 use lib_locale::format::{
     AmountStyle, format_amount, format_date, format_month_day, format_time_minutes,
@@ -31,14 +30,14 @@ use crate::protocols::{SharedPorts, UnitsDialog, UnitsRouter};
 use crate::{Grain, MANUAL_ENTRY, UnitRow, WeeklyPrice, msg};
 
 /// The weeks a window holds: a year of them, ending with the window's last week.
-const WINDOW_WEEKS: i64 = 52;
+const WINDOW_WEEKS: i32 = 52;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnitPricesEvent {
     /// Walks the table's rows, newest first.
     Move(Step),
     /// A click on a row, named by the start of its week, day or hour.
-    Select(NaiveDateTime),
+    Select(LocalDateTime),
     /// `[`: the window a step earlier, stopping at the source's reach.
     Earlier,
     /// `]`: the window a step later, stopping at the current one.
@@ -100,9 +99,9 @@ pub struct GrainChoice {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartWeek {
     /// The day it starts on: a week's Monday, or a day or hour's day.
-    pub week: NaiveDate,
+    pub week: Date,
     /// When it starts.
-    pub at: NaiveDateTime,
+    pub at: LocalDateTime,
     /// Its start without the year, for the axis.
     pub label: String,
     pub open: f64,
@@ -145,9 +144,9 @@ impl PriceColumns {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PriceRow {
     /// The day it starts on: a week's Monday, or a day or hour's day.
-    pub week: NaiveDate,
+    pub week: Date,
     /// When it starts, which a click selects it by.
-    pub at: NaiveDateTime,
+    pub at: LocalDateTime,
     /// Its start, in the Locale's medium form, with the time for an hour.
     pub label: String,
     pub open: String,
@@ -163,7 +162,7 @@ pub struct PriceRow {
 
 /// One price as the table and chart read it, whatever its grain.
 struct Shown {
-    at: NaiveDateTime,
+    at: LocalDateTime,
     open: Option<Money>,
     high: Option<Money>,
     low: Option<Money>,
@@ -186,7 +185,7 @@ pub struct UnitPricesPresenter {
     /// How many steps (a week at Day, a day at Hour) before the current window the finer one is.
     fine_back: u32,
     /// It may name a row out of the window, so it is read through [`resolve`].
-    selected: Option<NaiveDateTime>,
+    selected: Option<LocalDateTime>,
 }
 
 impl UnitPricesPresenter {
@@ -285,7 +284,7 @@ impl Presenter for UnitPricesPresenter {
             Some(unit) => self.shown(unit, quote, (first, last)),
             None => (Vec::new(), Some(msg::units_prices_empty(""))),
         };
-        let starts: Vec<NaiveDateTime> = shown.iter().rev().map(|price| price.at).collect();
+        let starts: Vec<LocalDateTime> = shown.iter().rev().map(|price| price.at).collect();
         let selected = resolve(starts, self.selected);
         let places = |money: &Money| format_amount(money, quoted(quote)).text;
         let optional = |money: Option<&Money>| money.map_or_else(msg::units_none, places);
@@ -368,10 +367,7 @@ impl Presenter for UnitPricesPresenter {
                 Grain::Day => msg::units_prices_table_heading_day(),
                 Grain::Hour => msg::units_prices_table_heading_hour(),
             },
-            window: msg::units_prices_window(
-                &format_date(first.into(), None),
-                &format_date(last.into(), None),
-            ),
+            window: msg::units_prices_window(&format_date(first, None), &format_date(last, None)),
             can_go_later: match self.grain {
                 Grain::Week => self.months_back > 0,
                 Grain::Day | Grain::Hour => self.fine_back > 0,
@@ -427,12 +423,12 @@ impl UnitPricesPresenter {
         self.ports.borrow().units().unit(self.unit)
     }
 
-    fn now(&self) -> DateTime<Utc> {
-        self.clock.now().into()
+    fn now(&self) -> Timestamp {
+        self.clock.now()
     }
 
-    fn today(&self) -> NaiveDate {
-        self.clock.today().into()
+    fn today(&self) -> Date {
+        self.clock.today()
     }
 
     /// The grains the Unit's source offers, Week alone with no fetching.
@@ -456,19 +452,17 @@ impl UnitPricesPresenter {
     }
 
     /// A day in the Week window's last week: the Clock's day, `months_back` months earlier.
-    fn end_day(&self) -> NaiveDate {
-        let today = self.today();
-        today
-            .checked_sub_months(Months::new(self.months_back))
-            .unwrap_or(today)
+    fn end_day(&self) -> Date {
+        let months_back = i32::try_from(self.months_back).unwrap_or(i32::MAX);
+        self.today().add_months(-months_back)
     }
 
     /// The window's first and last days: at Week, its first and last weeks' Mondays.
-    fn window(&self) -> (NaiveDate, NaiveDate) {
+    fn window(&self) -> (Date, Date) {
         match self.grain {
             Grain::Week => {
                 let last = WeeklyPrice::week_of(self.end_day());
-                (last - Duration::weeks(WINDOW_WEEKS - 1), last)
+                (last.add_days(-7 * (WINDOW_WEEKS - 1)), last)
             }
             Grain::Day | Grain::Hour => fine_window(self.grain, self.today(), self.fine_back),
         }
@@ -483,7 +477,11 @@ impl UnitPricesPresenter {
         let source = catalogue.source(unit.link.source_id)?;
         let reach = source.reach(self.grain)?;
         let (first, _) = fine_window(self.grain, self.today(), self.fine_back.saturating_add(1));
-        (first < self.today() - Duration::days(i64::from(reach))).then(|| match self.grain {
+        (first
+            < self
+                .today()
+                .add_days(-i32::try_from(reach).unwrap_or(i32::MAX)))
+        .then(|| match self.grain {
             Grain::Hour => msg::units_prices_no_older_hour(source.name),
             Grain::Week | Grain::Day => msg::units_prices_no_older_day(source.name),
         })
@@ -510,7 +508,7 @@ impl UnitPricesPresenter {
         &self,
         unit: &UnitRow,
         quote: Option<&UnitRow>,
-        (first, last): (NaiveDate, NaiveDate),
+        (first, last): (Date, Date),
     ) -> (Vec<Shown>, Option<String>) {
         if self.grain == Grain::Week {
             let shown: Vec<Shown> = unit
@@ -518,7 +516,7 @@ impl UnitPricesPresenter {
                 .iter()
                 .filter(|price| (first..=last).contains(&price.week))
                 .map(|price| Shown {
-                    at: price.week.and_time(NaiveTime::MIN),
+                    at: LocalDateTime::new(price.week, TimeOfDay::MIDNIGHT),
                     open: price.open.clone(),
                     high: price.high.clone(),
                     low: price.low.clone(),
@@ -587,7 +585,7 @@ impl UnitPricesPresenter {
     }
 
     /// The table's row starts in drawn order, newest first.
-    fn row_starts(&self) -> Vec<NaiveDateTime> {
+    fn row_starts(&self) -> Vec<LocalDateTime> {
         let units = self.ports.borrow().units().units();
         let Some(unit) = units.iter().find(|unit| unit.id == self.unit) else {
             return Vec::new();
@@ -597,23 +595,23 @@ impl UnitPricesPresenter {
         shown.iter().rev().map(|price| price.at).collect()
     }
 
-    fn row_label(&self, at: NaiveDateTime) -> String {
+    fn row_label(&self, at: LocalDateTime) -> String {
         match self.grain {
             Grain::Hour => msg::units_prices_hour_label(
-                &format_date(at.date().into(), None),
-                &format_time_minutes(at.time().into()),
+                &format_date(at.date(), None),
+                &format_time_minutes(at.time()),
             ),
-            Grain::Week | Grain::Day => format_date(at.date().into(), None),
+            Grain::Week | Grain::Day => format_date(at.date(), None),
         }
     }
 
-    fn axis_label(&self, at: NaiveDateTime) -> String {
+    fn axis_label(&self, at: LocalDateTime) -> String {
         match self.grain {
             Grain::Hour => msg::units_prices_hour_label(
-                &format_month_day(at.date().into()),
-                &format_time_minutes(at.time().into()),
+                &format_month_day(at.date()),
+                &format_time_minutes(at.time()),
             ),
-            Grain::Week | Grain::Day => format_month_day(at.date().into()),
+            Grain::Week | Grain::Day => format_month_day(at.date()),
         }
     }
 }
@@ -632,11 +630,7 @@ fn fine_shown(price: &FinePrice, before: Option<&FinePrice>) -> Shown {
 /// A Unit's PRICE figures, which the Units page's docked pane shows too: its last price and that
 /// price's age, the week change from the week before's close, and the 52-week range, the lowest low
 /// or close and the highest high or close of the year of weeks ending with the last price's.
-pub(super) fn price_figures(
-    unit: &UnitRow,
-    quote: Option<&UnitRow>,
-    now: DateTime<Utc>,
-) -> Vec<Fact> {
+pub(super) fn price_figures(unit: &UnitRow, quote: Option<&UnitRow>, now: Timestamp) -> Vec<Fact> {
     let code = quote.map_or("", |quote| quote.code.as_str());
     let last = unit.last_price();
     let last_price = last.map_or_else(msg::units_none, |price| {
@@ -661,7 +655,7 @@ pub(super) fn price_figures(
         .unwrap_or_else(msg::units_none);
     let range = last
         .and_then(|price| {
-            let from = price.week - Duration::weeks(WINDOW_WEEKS - 1);
+            let from = price.week.add_days(-7 * (WINDOW_WEEKS - 1));
             let year = unit.prices.iter().filter(|price| price.week >= from);
             let low = year
                 .clone()
@@ -698,7 +692,7 @@ pub(super) fn manual(unit: &UnitRow) -> bool {
 
 /// The Weekly Price of the week before `price`'s, if `unit` has one.
 fn previous<'a>(unit: &'a UnitRow, price: &WeeklyPrice) -> Option<&'a WeeklyPrice> {
-    let week = price.week - Duration::weeks(1);
+    let week = price.week.add_days(-7);
     unit.prices.iter().find(|before| before.week == week)
 }
 
@@ -728,7 +722,6 @@ pub(super) fn number(money: &Money) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
     use lib_core::configuration::KeyBindingConfig;
 
     use super::super::test_support::{clock, sample};
@@ -768,8 +761,8 @@ mod tests {
         }
     }
 
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a valid date")
+    fn day(y: i32, m: u8, d: u8) -> Date {
+        Date::ymd(y, m, d)
     }
 
     fn fact(view: &UnitPricesViewModel, label: &str) -> String {
@@ -862,12 +855,7 @@ mod tests {
         let (_ports, shared) = sample();
         // Wednesday 31 Mar 2027: a month back is 28 Feb, and a month on from that is 28 Mar.
         let clock = Clock::new(
-            || {
-                chrono::TimeZone::with_ymd_and_hms(&Utc, 2027, 3, 31, 9, 30, 0)
-                    .single()
-                    .expect("a valid instant")
-                    .into()
-            },
+            || Timestamp::at(Date::ymd(2027, 3, 31), TimeOfDay::hms(9, 30, 0)),
             |at| at.to_local_with_offset(0),
         );
         let mut presenter = UnitPricesPresenter::new(
@@ -947,9 +935,10 @@ mod tests {
         assert!(view.view().rows[1].selected);
         view.send(UnitPricesEvent::Move(Step::Last));
         assert!(view.view().rows[51].selected);
-        view.send(UnitPricesEvent::Select(
-            day(2026, 10, 12).and_time(NaiveTime::MIN),
-        ));
+        view.send(UnitPricesEvent::Select(LocalDateTime::new(
+            day(2026, 10, 12),
+            TimeOfDay::MIDNIGHT,
+        )));
         assert!(view.view().rows[1].selected);
     }
 
@@ -988,6 +977,8 @@ mod tests {
     }
 
     mod finer {
+        use std::time::Duration;
+
         use lib_toast::Notice;
 
         use super::*;
@@ -1061,7 +1052,7 @@ mod tests {
                 self.prices.later(by);
             }
 
-            fn today(&self) -> NaiveDate {
+            fn today(&self) -> Date {
                 self.prices.today()
             }
         }
@@ -1089,11 +1080,11 @@ mod tests {
         }
 
         /// CoinGecko's `[ms, price]` pairs at 00:00 UTC on each of `days`.
-        fn coingecko_days(days: &[(NaiveDate, &str)]) -> String {
+        fn coingecko_days(days: &[(Date, &str)]) -> String {
             let pairs: Vec<String> = days
                 .iter()
                 .map(|(on, price)| {
-                    let ms = on.and_time(NaiveTime::MIN).and_utc().timestamp_millis();
+                    let ms = Timestamp::at(*on, TimeOfDay::MIDNIGHT).unix_millis();
                     format!("[{ms},{price}]")
                 })
                 .collect();
@@ -1214,7 +1205,7 @@ mod tests {
                 .prices;
             btc.press(UnitPricesEvent::SetGrain(Grain::Day));
             let today = btc.today();
-            let (two, one) = (today - Duration::days(2), today - Duration::days(1));
+            let (two, one) = (today.add_days(-2), today.add_days(-1));
             btc.answer(200, &coingecko_days(&[(two, "100"), (one, "110")]));
 
             let view = btc.view();
@@ -1248,11 +1239,10 @@ mod tests {
         fn hourly_prices_bucket_by_the_local_hour() {
             let mut btc = Finer::of(UnitId::SEED_BTC);
             // Ten hours east of UTC: noon UTC is 10 pm there, so an hour read in UTC is wrong.
-            btc.prices
-                .set_zone(chrono::FixedOffset::east_opt(10 * 3600).expect("a valid offset"));
+            btc.prices.set_zone(10 * 3600);
             btc.press(UnitPricesEvent::SetGrain(Grain::Hour));
-            let noon = btc.today().and_hms_opt(12, 0, 0).expect("noon").and_utc();
-            let instant = |minutes: i64| (noon + Duration::minutes(minutes)).timestamp_millis();
+            let noon = Timestamp::at(btc.today(), TimeOfDay::hms(12, 0, 0));
+            let instant = |minutes: u64| (noon + Duration::from_mins(minutes)).unix_millis();
             btc.answer(
                 200,
                 &format!(
@@ -1265,13 +1255,7 @@ mod tests {
 
             let view = btc.view();
             let starts: Vec<_> = view.rows.iter().map(|row| row.at.time()).collect();
-            assert_eq!(
-                starts,
-                [
-                    NaiveTime::from_hms_opt(23, 0, 0).expect("11 pm"),
-                    NaiveTime::from_hms_opt(22, 0, 0).expect("10 pm")
-                ]
-            );
+            assert_eq!(starts, [TimeOfDay::hms(23, 0, 0), TimeOfDay::hms(22, 0, 0)]);
             assert_eq!(view.rows[1].open, "10.00");
             assert_eq!(view.rows[1].close, "12.00");
             assert!(
@@ -1291,19 +1275,15 @@ mod tests {
                 current,
                 format!(
                     "{} – {}",
-                    format_date((today - Duration::days(90)).into(), None),
-                    format_date(today.into(), None)
+                    format_date(today.add_days(-90), None),
+                    format_date(today, None)
                 )
             );
             assert!(!btc.view().can_go_later);
 
             btc.press(UnitPricesEvent::Earlier);
-            let earlier = today - Duration::days(7);
-            assert!(
-                btc.view()
-                    .window
-                    .ends_with(&format_date(earlier.into(), None))
-            );
+            let earlier = today.add_days(-7);
+            assert!(btc.view().window.ends_with(&format_date(earlier, None)));
             assert!(btc.view().can_go_later);
             btc.press(UnitPricesEvent::Later);
             assert_eq!(btc.view().window, current);
@@ -1332,13 +1312,13 @@ mod tests {
             assert!(
                 btc.view()
                     .window
-                    .starts_with(&format_date((today - Duration::days(6)).into(), None))
+                    .starts_with(&format_date(today.add_days(-6), None))
             );
             btc.press(UnitPricesEvent::Earlier);
             assert!(
                 btc.view()
                     .window
-                    .ends_with(&format_date((today - Duration::days(1)).into(), None))
+                    .ends_with(&format_date(today.add_days(-1), None))
             );
             for _ in 0..364 {
                 btc.press(UnitPricesEvent::Earlier);
@@ -1352,7 +1332,7 @@ mod tests {
             assert!(
                 btc.view()
                     .window
-                    .starts_with(&format_date((today - Duration::days(364)).into(), None))
+                    .starts_with(&format_date(today.add_days(-364), None))
             );
         }
 
@@ -1437,7 +1417,7 @@ mod tests {
                 btc.view().empty.as_deref(),
                 Some("Waiting for CoinGecko, 40 s…")
             );
-            btc.later(Duration::seconds(41));
+            btc.later(Duration::from_secs(41));
             btc.prices.pump();
             assert_eq!(btc.sent(), sent + 1);
             assert_eq!(
@@ -1450,7 +1430,7 @@ mod tests {
         fn a_request_waits_behind_its_sources_round_and_a_scheduled_check_skips_it_meanwhile() {
             let mut btc = Finer::of(UnitId::SEED_BTC);
             // Past CoinGecko's 15 minutes, so btc is due.
-            btc.later(Duration::hours(1));
+            btc.later(Duration::from_hours(1));
             let today = btc.today();
             let now = btc.prices.now();
             let started =
@@ -1471,7 +1451,7 @@ mod tests {
             assert_eq!(btc.sent(), round + 1, "sent once the round landed");
             assert!(btc.last_url().contains("market_chart"));
 
-            btc.later(Duration::hours(2));
+            btc.later(Duration::from_hours(2));
             let started = btc.prices.fetching().borrow_mut().check(
                 &*btc.prices.ports().borrow(),
                 today,
@@ -1489,7 +1469,7 @@ mod tests {
             btc.answer(200, &coingecko_days(&[]));
             let sent = btc.sent();
 
-            btc.later(Duration::minutes(10));
+            btc.later(Duration::from_mins(10));
             btc.press(UnitPricesEvent::Later);
             btc.press(UnitPricesEvent::Earlier);
             assert_eq!(btc.sent(), sent, "both served from the cache");
@@ -1498,7 +1478,7 @@ mod tests {
                 Some("No daily prices in this window.")
             );
 
-            btc.later(Duration::minutes(10));
+            btc.later(Duration::from_mins(10));
             btc.press(UnitPricesEvent::Later);
             assert_eq!(
                 btc.sent(),

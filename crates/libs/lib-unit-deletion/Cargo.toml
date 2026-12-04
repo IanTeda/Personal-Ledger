@@ -14,14 +14,13 @@ doctest = false
 ## -- Internal Dependencies --
 ## A cross-domain module depends on the feature crates it writes and nothing else
 ## (`docs/development/viper-architecture.md`, Rules > Dependencies).
-lib_core = { path = "../lib-core", features = ["chrono-compat"] }
+lib_core = { path = "../lib-core" }
 lib_institutions = { path = "../lib-institutions" }
 lib_locale = { path = "../lib-locale" }
 lib_units = { path = "../lib-units" }
 lib_viper = { path = "../lib-viper" }
 
 ## -- Workspace Dependencies --
-chrono = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 

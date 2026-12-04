@@ -7,9 +7,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
+use std::time::Duration;
 
-use chrono::{DateTime, Duration, FixedOffset, NaiveDate, Offset as _, Utc};
-use lib_core::{Clock, PriceSourceId, UnitId};
+use lib_core::{Clock, Date, PriceSourceId, Timestamp, UnitId};
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogRouter;
 use secrecy::{ExposeSecret as _, SecretString};
@@ -118,11 +118,11 @@ impl UnitHoldings for InMemoryHoldings {
 /// The earliest Opened date a test sets per Unit; a Unit not listed is held by no Account.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InMemoryOpenings {
-    pub by_unit: HashMap<UnitId, NaiveDate>,
+    pub by_unit: HashMap<UnitId, Date>,
 }
 
 impl UnitOpenings for InMemoryOpenings {
-    fn earliest_opened(&self, id: UnitId) -> Option<NaiveDate> {
+    fn earliest_opened(&self, id: UnitId) -> Option<Date> {
         self.by_unit.get(&id).copied()
     }
 }
@@ -244,7 +244,7 @@ impl InMemoryPorts {
     /// The sample seed: the Sample Ledger's Units (see [`sample_units`]) with aud as the base, no
     /// stored Price Source rows, and nothing using any Unit. Ids match `lib-database`'s joined Sample Ledger, so its
     /// Accounts, Bill Plans and Budgets still resolve their Units.
-    pub fn sample(now: DateTime<Utc>) -> Self {
+    pub fn sample(now: Timestamp) -> Self {
         Self {
             units: InMemoryUnits {
                 units: sample_units(now),
@@ -452,8 +452,9 @@ pub struct LedgerPricesFixture {
     transport: FakeTransport,
     /// The feed's sending end, `None` once [`Self::hang_up`] drops it.
     feed: Option<Sender<PriceResponse>>,
-    at: Rc<Cell<DateTime<Utc>>>,
-    zone: Rc<Cell<FixedOffset>>,
+    at: Rc<Cell<Timestamp>>,
+    /// The clock's zone, as its offset east of UTC in seconds.
+    zone: Rc<Cell<i32>>,
     clock: Clock,
     prices: LedgerPrices,
     notices: Vec<Notice>,
@@ -462,22 +463,17 @@ pub struct LedgerPricesFixture {
 impl LedgerPricesFixture {
     /// `ports` with fetching over a fresh [`FakeTransport`], the clock reading `now`, and local time
     /// and the day in UTC until [`Self::set_zone`] moves the zone.
-    pub fn new(ports: InMemoryPorts, now: DateTime<Utc>) -> Self {
+    pub fn new(ports: InMemoryPorts, now: Timestamp) -> Self {
         let (ports, shared) = ports.shared();
         let transport = FakeTransport::default();
         let (feed, responses) = std::sync::mpsc::channel();
         let at = Rc::new(Cell::new(now));
-        let zone = Rc::new(Cell::new(Utc.fix()));
+        let zone = Rc::new(Cell::new(0));
         let clock = {
             let (at, zone) = (at.clone(), zone.clone());
             Clock::new(
-                move || at.get().into(),
-                move |at| {
-                    DateTime::<Utc>::from(at)
-                        .with_timezone(&zone.get())
-                        .naive_local()
-                        .into()
-                },
+                move || at.get(),
+                move |at| at.to_local_with_offset(zone.get()),
             )
         };
         let prices = LedgerPrices::unopened(
@@ -523,13 +519,13 @@ impl LedgerPricesFixture {
         self.clock.clone()
     }
 
-    pub fn now(&self) -> DateTime<Utc> {
+    pub fn now(&self) -> Timestamp {
         self.at.get()
     }
 
     /// The day the clock reads: the local date of now in its zone.
-    pub fn today(&self) -> NaiveDate {
-        self.clock.today().into()
+    pub fn today(&self) -> Date {
+        self.clock.today()
     }
 
     /// Moves the clock's moment on `by`, leaving its zone.
@@ -537,10 +533,10 @@ impl LedgerPricesFixture {
         self.at.set(self.at.get() + by);
     }
 
-    /// Moves the zone the clock reads local time and the day in, so a test reads an hour, or a
-    /// day, away from UTC.
-    pub fn set_zone(&self, zone: FixedOffset) {
-        self.zone.set(zone);
+    /// Moves the zone the clock reads local time and the day in to `offset_seconds` east of UTC,
+    /// so a test reads an hour, or a day, away from UTC.
+    pub fn set_zone(&self, offset_seconds: i32) {
+        self.zone.set(offset_seconds);
     }
 
     /// The Ledger's prices, for its scheduled check and backfill.
@@ -607,7 +603,7 @@ impl LedgerPricesFixture {
 #[cfg(test)]
 impl LedgerPricesFixture {
     /// The sample with `units` added, the clock reading `now`.
-    pub(crate) fn with_units(units: Vec<UnitRow>, now: DateTime<Utc>) -> Self {
+    pub(crate) fn with_units(units: Vec<UnitRow>, now: Timestamp) -> Self {
         let mut sample = InMemoryPorts::sample(now);
         sample.units.units.extend(units);
         Self::new(sample, now)
@@ -637,13 +633,13 @@ impl LedgerPricesFixture {
     }
 
     /// Accounts in the Unit `code`, the earliest opened on `on`.
-    pub(crate) fn opened(&self, code: &str, on: NaiveDate) {
+    pub(crate) fn opened(&self, code: &str, on: Date) {
         let id = self.unit(code).id;
         self.ports.borrow_mut().openings.by_unit.insert(id, on);
     }
 
     /// The weeks `code` has a Weekly Price for.
-    pub(crate) fn weeks(&self, code: &str) -> Vec<NaiveDate> {
+    pub(crate) fn weeks(&self, code: &str) -> Vec<Date> {
         self.unit(code)
             .prices
             .iter()
@@ -831,7 +827,7 @@ mod tests {
 
     #[test]
     fn the_sample_seed_holds_aud_btc_and_vas_with_aud_as_base() {
-        let ports = InMemoryPorts::sample(Utc::now());
+        let ports = InMemoryPorts::sample(crate::presenter::test_support::now());
         let codes: Vec<_> = ports
             .units
             .units()
@@ -846,7 +842,7 @@ mod tests {
 
     #[test]
     fn upserting_a_unit_replaces_the_row_with_its_id_or_appends_it() {
-        let mut units = InMemoryPorts::sample(Utc::now()).units;
+        let mut units = InMemoryPorts::sample(crate::presenter::test_support::now()).units;
         let mut btc = units.unit(UnitId::SEED_BTC).unwrap();
         btc.name = "Bitcoin core".into();
         units.upsert_unit(btc.clone());
@@ -879,7 +875,7 @@ mod tests {
             prices.now(),
         )
         .expect("sent");
-        prices.later(Duration::seconds(1));
+        prices.later(Duration::from_secs(1));
 
         let raised = prices.land(
             prices

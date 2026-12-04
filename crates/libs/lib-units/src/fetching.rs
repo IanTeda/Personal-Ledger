@@ -12,8 +12,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use chrono::{DateTime, NaiveDate, Utc};
-use lib_core::{PriceSourceId, UnitId};
+use lib_core::{Date, PriceSourceId, Timestamp, UnitId};
 
 use crate::protocols::UnitsPorts;
 
@@ -189,12 +188,7 @@ impl PriceFetching {
     /// endpoint with a history request) and the record of what is in flight from the test's
     /// facts. Never in a round, so it neither waits for nor holds up a fetch's response, but it is
     /// a call a person asked for, paced like any other. The caller refuses a Key missing first.
-    pub(crate) fn send_test(
-        &mut self,
-        ask: TestAsk,
-        today: NaiveDate,
-        now: DateTime<Utc>,
-    ) -> RequestId {
+    pub(crate) fn send_test(&mut self, ask: TestAsk, today: Date, now: Timestamp) -> RequestId {
         let (request, asked) = ask.build(today, now);
         let id = self.calls.enqueue(asked.source, true, request);
         self.tests.sent(id, asked);
@@ -206,7 +200,7 @@ impl PriceFetching {
     /// oldest first within each, while the lane's window has room and no `Retry-After` holds it.
     /// A lane that can't send one call sends none after it, so no call overtakes another on its
     /// lane but an asked-for one. Returns how many went out.
-    pub(crate) fn release(&mut self, now: DateTime<Utc>) -> usize {
+    pub(crate) fn release(&mut self, now: Timestamp) -> usize {
         let sent = self.calls.release(now);
         self.tests.went_out(&sent, now);
         sent.len()
@@ -215,7 +209,7 @@ impl PriceFetching {
     /// The source a call a person asked for waits on, and the whole seconds left of its
     /// `Retry-After` at `now`, rounded up, the first time it is asked of a hold, `None` after: a wait is announced
     /// once as it begins, never counted down.
-    pub(crate) fn wait_begun(&mut self, now: DateTime<Utc>) -> Option<(PriceSourceId, i64)> {
+    pub(crate) fn wait_begun(&mut self, now: Timestamp) -> Option<(PriceSourceId, i64)> {
         self.calls.wait_begun(now, |id| self.tests.asks(id))
     }
 
@@ -225,7 +219,7 @@ impl PriceFetching {
         test: RequestId,
         asked: &TestInFlight,
         history: TestHistory,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) {
         let request = history_request(
             &history.endpoint,
@@ -279,7 +273,7 @@ impl PriceFetching {
         source: &PriceSource<'_>,
         wanted: &[Wanted],
         key: Option<&secrecy::SecretString>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> crate::Result<Vec<RequestId>> {
         self.start_round(source, wanted, key, true, now)
     }
@@ -298,7 +292,7 @@ impl PriceFetching {
         wanted: &[Wanted],
         key: Option<&secrecy::SecretString>,
         asked: bool,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> crate::Result<Vec<RequestId>> {
         let endpoint = source.endpoint().ok_or(crate::Error::NotFetched)?;
         let settings = SourceSettings::of(source);
@@ -328,7 +322,7 @@ impl PriceFetching {
         round: RoundId,
         request: PriceRequest,
         sent: InFlight,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> RequestId {
         let (lane, asked) = match self.rounds.source_of(round) {
             Some((source, asked)) => (Some(source), asked),
@@ -369,9 +363,9 @@ impl PriceFetching {
         &mut self,
         unit: UnitId,
         grain: Grain,
-        (first, last): (NaiveDate, NaiveDate),
+        (first, last): (Date, Date),
         ports: &dyn UnitsPorts,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) {
         let key = FineKey { unit, grain, first };
         let Some(row) = ports.units().unit(unit) else {
@@ -425,7 +419,7 @@ impl PriceFetching {
         self.send_fine(call, now);
     }
 
-    fn send_fine(&mut self, mut call: FineCall, now: DateTime<Utc>) {
+    fn send_fine(&mut self, mut call: FineCall, now: Timestamp) {
         let Some(request) = call.request.take() else {
             return;
         };
@@ -437,7 +431,7 @@ impl PriceFetching {
     }
 
     /// Sends the finer prices requests that waited for `source`'s round, now it has landed.
-    fn release_parked(&mut self, source: PriceSourceId, now: DateTime<Utc>) {
+    fn release_parked(&mut self, source: PriceSourceId, now: Timestamp) {
         for call in self.fine.release_parked(source) {
             self.send_fine(call, now);
         }
@@ -457,7 +451,7 @@ impl PriceFetching {
 
     /// Whether the series `key` is cached on `link` and still fresh at `now`: a past window for the
     /// session, one holding today for [`FINE_FRESH`].
-    fn fine_fresh(&self, key: FineKey, link: &PriceLink, now: DateTime<Utc>) -> bool {
+    fn fine_fresh(&self, key: FineKey, link: &PriceLink, now: Timestamp) -> bool {
         self.fine.fresh(key, link, now)
     }
 
@@ -467,8 +461,8 @@ impl PriceFetching {
         &self,
         unit: &UnitRow,
         grain: Grain,
-        (first, _): (NaiveDate, NaiveDate),
-        now: DateTime<Utc>,
+        (first, _): (Date, Date),
+        now: Timestamp,
     ) -> FineState<'_> {
         let key = FineKey {
             unit: unit.id,
@@ -487,14 +481,14 @@ impl PriceFetching {
     /// and is still backing off at `now`. Fetching reads it from its last fetches itself; this is
     /// the tests' way in.
     #[cfg(test)]
-    pub(crate) fn source_backing_off(&self, source: &PriceSource<'_>, now: DateTime<Utc>) -> bool {
+    pub(crate) fn source_backing_off(&self, source: &PriceSource<'_>, now: Timestamp) -> bool {
         self.last.source_backing_off(source, now)
     }
 
     /// Queues `call` behind its source's history requests, oldest gap first, and sends the next
     /// if the source has none in flight. Returns false, queuing nothing, for a Unit whose history
     /// is already queued or out.
-    fn queue_history(&mut self, call: HistoryCall, now: DateTime<Utc>) -> bool {
+    fn queue_history(&mut self, call: HistoryCall, now: Timestamp) -> bool {
         let source = call.source;
         if !self.backfill.queue(call) {
             return false;
@@ -505,7 +499,7 @@ impl PriceFetching {
 
     /// Sends `source`'s next waiting history request, unless one is already in flight: one at a
     /// time per source, through the call queue like any call.
-    fn start_history(&mut self, source: PriceSourceId, now: DateTime<Utc>) {
+    fn start_history(&mut self, source: PriceSourceId, now: Timestamp) {
         let Some((call, request)) = self.backfill.next(source) else {
             return;
         };
@@ -526,8 +520,8 @@ impl PriceFetching {
         &mut self,
         source: PriceSourceId,
         outcome: &TransportOutcome,
-        now: DateTime<Utc>,
-    ) -> Option<DateTime<Utc>> {
+        now: Timestamp,
+    ) -> Option<Timestamp> {
         let TransportOutcome::Answered {
             status: 429,
             retry_after,
@@ -544,7 +538,7 @@ impl PriceFetching {
     /// Notes that `call` failed for `reason` at `at`: it is tried again after [`HISTORY_RETRY`],
     /// or its source's `Retry-After` if longer. Offline and Rate limited back the source off for
     /// everyone and fail the Units waiting behind it the same way, since they would fail too.
-    fn history_failed(&mut self, call: &HistoryCall, reason: FetchFailure, at: DateTime<Utc>) {
+    fn history_failed(&mut self, call: &HistoryCall, reason: FetchFailure, at: Timestamp) {
         let hold = self.calls.held_until(Some(call.source));
         if let Some(until) = self.backfill.history_failed(call, reason, at, hold) {
             self.last
@@ -563,17 +557,12 @@ impl PriceFetching {
         &self,
         unit: &UnitRow,
         source: &PriceSource<'_>,
-    ) -> Option<(FetchFailure, DateTime<Utc>)> {
+    ) -> Option<(FetchFailure, Timestamp)> {
         self.backfill.failure(unit, source)
     }
 
     /// Whether `unit` failed and is still backing off at `now`.
-    fn unit_backing_off(
-        &self,
-        unit: &UnitRow,
-        source: &PriceSource<'_>,
-        now: DateTime<Utc>,
-    ) -> bool {
+    fn unit_backing_off(&self, unit: &UnitRow, source: &PriceSource<'_>, now: Timestamp) -> bool {
         self.last.unit_backing_off(unit, source, now)
     }
 
@@ -589,7 +578,7 @@ impl PriceFetching {
         unit: UnitId,
         link: PriceLink,
         settings: &SourceSettings,
-        at: DateTime<Utc>,
+        at: Timestamp,
         failure: Option<FetchFailure>,
     ) {
         self.last.record_unit(unit, link, settings, at, failure);
@@ -601,7 +590,7 @@ impl PriceFetching {
         &mut self,
         source: PriceSourceId,
         settings: &SourceSettings,
-        at: DateTime<Utc>,
+        at: Timestamp,
         failure: Option<FetchFailure>,
     ) {
         let hold = self.calls.held_until(Some(source));

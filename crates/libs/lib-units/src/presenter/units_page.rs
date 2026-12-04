@@ -2,8 +2,7 @@
 //! across both, the row menu, and where a confirmed Dialog's outcome lands (a Toast, or ACTIVITY
 //! while the detail pane is docked).
 
-use chrono::{DateTime, Utc};
-use lib_core::{Clock, PriceSourceId, UnitId};
+use lib_core::{Clock, PriceSourceId, Timestamp, UnitId};
 use lib_list_cursor::{Step, resolve, step_id};
 use lib_locale::Label as _;
 use lib_locale::format::format_time_minutes;
@@ -604,7 +603,7 @@ impl UnitsPagePresenter {
         };
         let out_of_date = |unit: &UnitRow| {
             unit.link.source_id != MANUAL_ENTRY
-                && unit.is_out_of_date(source_of(unit).map(|source| source.updates), now.into())
+                && unit.is_out_of_date(source_of(unit).map(|source| source.updates), now)
         };
         let history = self.history_unit(&by_code, selection).map(|unit| {
             price_history(
@@ -613,14 +612,12 @@ impl UnitsPagePresenter {
                     sources: &sources,
                     base,
                     open_chord: self.keymap.hint_chord(OPEN),
-                    today: self.clock.today().into(),
+                    today: self.clock.today(),
                     out_of_date: out_of_date(unit),
                     fetch_failed: unit_failed(unit),
                     backfill: source_of(unit).and_then(|source| {
                         no_history_text(source, unit.id == base).or_else(|| {
-                            fetching.and_then(|fetching| {
-                                backfill_text(fetching, unit, source, now.into())
-                            })
+                            fetching.and_then(|fetching| backfill_text(fetching, unit, source, now))
                         })
                     }),
                 },
@@ -656,7 +653,7 @@ impl UnitsPagePresenter {
                     last_age: if fetching.is_some_and(|fetching| fetching.unit_asked_for(unit.id)) {
                         Some(msg::units_fetching())
                     } else {
-                        last.map(|price| ago(price.written_at, now.into()))
+                        last.map(|price| ago(price.written_at, now))
                     },
                     out_of_date: out_of_date(unit),
                     is_base: unit.id == base,
@@ -692,7 +689,7 @@ impl UnitsPagePresenter {
                         _ if !fetches => msg::units_none(),
                         _ if asked => msg::units_fetching(),
                         (_, Some(reason)) => failure_name(reason),
-                        (Some(at), None) => ago(at, now.into()),
+                        (Some(at), None) => ago(at, now),
                         (None, None) => msg::units_not_fetched_yet(),
                     },
                     not_fetched: fetches && !asked && fetched.is_none() && round_failure.is_none(),
@@ -769,7 +766,7 @@ impl UnitsPagePresenter {
                     base,
                     selection,
                     activity: &self.activity,
-                    now: now.into(),
+                    now,
                     history: history.as_ref(),
                     fetching,
                 })
@@ -1025,10 +1022,10 @@ impl UnitsPagePresenter {
         }
         // Any other refusal is logged by the Interactor; the checks above leave none but a race.
         let now = self.clock.now();
-        let sent = FetchNow { id }.run(&*ports, &mut fetching.borrow_mut(), now.into());
+        let sent = FetchNow { id }.run(&*ports, &mut fetching.borrow_mut(), now);
         if sent.is_ok() {
             // Held by its source's `Retry-After`, it says so once, as the wait begins.
-            if let Some(toast) = wait_begun_toast(&*ports, &mut fetching.borrow_mut(), now.into()) {
+            if let Some(toast) = wait_begun_toast(&*ports, &mut fetching.borrow_mut(), now) {
                 router.notify(toast);
             }
             return;
@@ -1055,8 +1052,7 @@ impl UnitsPagePresenter {
             return;
         };
         let ports = self.ports.borrow();
-        let outcome =
-            FetchSource { id }.run(&*ports, &mut fetching.borrow_mut(), self.clock.now().into());
+        let outcome = FetchSource { id }.run(&*ports, &mut fetching.borrow_mut(), self.clock.now());
         self.tell_started(&[(id, outcome)], true, router);
     }
 
@@ -1066,7 +1062,7 @@ impl UnitsPagePresenter {
             return;
         };
         let ports = self.ports.borrow();
-        let outcomes = FetchAll.run(&*ports, &mut fetching.borrow_mut(), self.clock.now().into());
+        let outcomes = FetchAll.run(&*ports, &mut fetching.borrow_mut(), self.clock.now());
         self.tell_started(&outcomes, false, router);
     }
 
@@ -1209,7 +1205,7 @@ fn backfill_text(
     fetching: &PriceFetching,
     unit: &UnitRow,
     source: &PriceSource<'_>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<String> {
     if fetching.history_fetching(unit.id) {
         return Some(msg::units_history_backfilling());
@@ -1223,6 +1219,9 @@ fn backfill_text(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use lib_core::Date;
     use lib_core::configuration::KeyBindingConfig;
 
     use super::super::test_support::{self, clock, sample};
@@ -1807,14 +1806,14 @@ mod tests {
         let mut vas = page.ports.borrow().units.units[2].clone();
         vas.record_price(
             "101.20".parse().expect("a decimal"),
-            test_support::now().date_naive(),
+            test_support::now().date_utc(),
             test_support::now(),
         );
         page.ports.borrow_mut().units.units[2] = vas;
         let set = || {
             UnitsPageEvent::DialogClosed(Some(UnitsOutcome::PriceSet {
                 code: "VAS".into(),
-                week: chrono::NaiveDate::from_ymd_opt(2026, 10, 19).expect("a real date"),
+                week: Date::ymd(2026, 10, 19),
             }))
         };
 
@@ -2159,14 +2158,14 @@ mod tests {
         let mut page = docked();
         {
             let money = |text: &str| lib_core::Money(text.parse().expect("a decimal"));
-            let week = |y, m, d| chrono::NaiveDate::from_ymd_opt(y, m, d).expect("a valid date");
+            let week = |y, m, d| Date::ymd(y, m, d);
             let price = |monday, close, high: Option<&str>| crate::WeeklyPrice {
                 week: monday,
                 close: money(close),
                 open: None,
                 high: high.map(money),
                 low: None,
-                written_at: test_support::now() - chrono::Duration::minutes(5),
+                written_at: test_support::now() - Duration::from_mins(5),
             };
             let mut ports = page.ports.borrow_mut();
             let vas = ports
@@ -2990,7 +2989,7 @@ mod tests {
         #[test]
         fn price_history_shows_a_fetch_nows_backfill_in_place_then_its_failure() {
             let mut on = fetching();
-            let today = test_support::now().date_naive();
+            let today = test_support::now().date_utc();
             on.page
                 .ports
                 .borrow_mut()
@@ -2999,7 +2998,7 @@ mod tests {
                 .iter_mut()
                 .find(|unit| unit.id == on.eur)
                 .expect("eur")
-                .created_on = Some(today - chrono::Duration::weeks(3));
+                .created_on = Some(today.add_days(-3 * 7));
             let backfill = |page: &Page| page.view().history.expect("eur's history").backfill;
 
             let notices = fetch_eur(&mut on, 200, BODY);
@@ -3116,8 +3115,7 @@ mod tests {
             );
             for unit in &mut on.page.ports.borrow_mut().units.units {
                 for price in &mut unit.prices {
-                    price.written_at =
-                        (clock().now() - std::time::Duration::from_secs(31 * 60)).into();
+                    price.written_at = clock().now() - Duration::from_secs(31 * 60);
                 }
             }
 
@@ -3451,7 +3449,7 @@ mod tests {
             .unit(UnitId::SEED_VAS)
             .expect("VAS");
         let at = test_support::now();
-        let day = |d| chrono::NaiveDate::from_ymd_opt(2026, 10, d).expect("a valid date");
+        let day = |d| Date::ymd(2026, 10, d);
         vas.set_price(
             lib_core::Money(bigdecimal::BigDecimal::from(42)),
             day(5),

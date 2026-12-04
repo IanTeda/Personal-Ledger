@@ -6,8 +6,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
-use lib_core::{PriceSourceId, UnitId};
+use lib_core::{Date, PriceSourceId, Timestamp, UnitId};
 
 use super::history::{floor, gaps, history_request, wanted_weeks};
 use super::request::is_due;
@@ -45,8 +44,8 @@ impl PriceFetching {
     pub(crate) fn check(
         &mut self,
         ports: &dyn UnitsPorts,
-        today: NaiveDate,
-        now: DateTime<Utc>,
+        today: Date,
+        now: Timestamp,
     ) -> Vec<PriceSourceId> {
         let rounds = self.due_rounds(ports, today, now);
         let mut started = Vec::with_capacity(rounds.len());
@@ -108,8 +107,8 @@ impl PriceFetching {
     fn due_rounds(
         &self,
         ports: &dyn UnitsPorts,
-        today: NaiveDate,
-        now: DateTime<Utc>,
+        today: Date,
+        now: Timestamp,
     ) -> Vec<(PriceSourceId, Vec<Wanted>)> {
         let base = ports.base_unit().base_unit();
         let catalogue = ports.source_catalogue();
@@ -143,8 +142,8 @@ impl PriceFetching {
         unit: &UnitRow,
         source: &PriceSource<'_>,
         base: UnitId,
-        today: NaiveDate,
-        now: DateTime<Utc>,
+        today: Date,
+        now: Timestamp,
     ) -> bool {
         unit.is_active
             && unit.id != base
@@ -161,12 +160,7 @@ impl PriceFetching {
     /// The backfill on Ledger open: asks every Unit's source for the past weeks it has no Weekly
     /// Price for, silently. Only sends; the Units wanting history are worked out by
     /// [`Self::plan_backfill`], which a check and a landed Fetch now use for their own Units.
-    pub(crate) fn backfill(
-        &mut self,
-        ports: &dyn UnitsPorts,
-        today: NaiveDate,
-        now: DateTime<Utc>,
-    ) {
+    pub(crate) fn backfill(&mut self, ports: &dyn UnitsPorts, today: Date, now: Timestamp) {
         self.plan_backfill(BackfillUnits::Every, ports, today, now);
     }
 
@@ -185,8 +179,8 @@ impl PriceFetching {
         &mut self,
         units: BackfillUnits,
         ports: &dyn UnitsPorts,
-        today: NaiveDate,
-        now: DateTime<Utc>,
+        today: Date,
+        now: Timestamp,
     ) -> usize {
         let (only, asked, retrying) = match units {
             BackfillUnits::Every => (None, false, false),
@@ -202,7 +196,7 @@ impl PriceFetching {
         let base = ports.base_unit().base_unit();
         let catalogue = ports.source_catalogue();
         let units = ports.units().units();
-        let last_week = WeeklyPrice::week_of(today) - Duration::weeks(1);
+        let last_week = WeeklyPrice::week_of(today).add_days(-7);
         let mut calls: Vec<HistoryCall> = Vec::new();
         // Each source's key, opened once however many of its Units want history.
         let mut keys = HashMap::new();
@@ -269,7 +263,7 @@ impl PriceFetching {
                 history,
                 &unit.link.symbol,
                 &quote.code,
-                (from, to + Duration::days(6)),
+                (from, to.add_days(6)),
                 key,
             ));
             calls.push(call);
@@ -294,9 +288,9 @@ impl PriceFetching {
         &self,
         ports: &dyn UnitsPorts,
         unit: &UnitRow,
-        today: NaiveDate,
+        today: Date,
         depth: Option<u32>,
-    ) -> Option<Vec<NaiveDate>> {
+    ) -> Option<Vec<Date>> {
         let floor = floor(unit, ports.openings().earliest_opened(unit.id))?;
         let wanted = wanted_weeks(floor, today, depth)?;
         let weeks = gaps(unit, wanted, &self.backfill.empty_weeks(unit));
@@ -306,7 +300,9 @@ impl PriceFetching {
 
 #[cfg(test)]
 mod tests {
-    use lib_core::UnitKind;
+    use std::time::Duration;
+
+    use lib_core::{TimeOfDay, UnitKind};
 
     use super::*;
     use crate::fake::{LedgerPricesFixture, answered, currency, rates};
@@ -314,15 +310,12 @@ mod tests {
     use crate::interactor::FetchNow;
     use crate::{BuiltInOverride, COINGECKO, PriceLink, PriceSourceRecord, YAHOO_FINANCE};
 
-    fn now() -> DateTime<Utc> {
-        day(2026, 10, 21)
-            .and_hms_opt(9, 0, 0)
-            .expect("a real time")
-            .and_utc()
+    fn now() -> Timestamp {
+        Timestamp::at(day(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
     }
 
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+    fn day(y: i32, m: u8, d: u8) -> Date {
+        Date::ymd(y, m, d)
     }
 
     fn on(source: PriceSourceId, code: &str, symbol: &str) -> UnitRow {
@@ -348,7 +341,7 @@ mod tests {
         ledger.fetching().borrow_mut().plan_backfill(
             BackfillUnits::Every,
             &*ledger.ports().borrow(),
-            now().date_naive(),
+            now().date_utc(),
             now(),
         )
     }
@@ -527,7 +520,7 @@ mod tests {
             open: None,
             high: None,
             low: None,
-            written_at: now() - Duration::days(20),
+            written_at: now() - Duration::from_hours(20 * 24),
         };
         ledger.edit_unit("EUR", |eur| eur.prices.push(hand_set.clone()));
 
@@ -650,8 +643,8 @@ mod tests {
     /// The scheduled check, over the facade.
     mod check {
         use std::rc::Rc;
+        use std::time::Duration;
 
-        use chrono::Duration;
         use lib_core::{PriceSourceId, UnitId};
 
         use super::*;
@@ -659,7 +652,7 @@ mod tests {
         use crate::fetching::Landing;
         use crate::{FRANKFURTER, MANUAL_ENTRY, Precision};
 
-        fn today() -> NaiveDate {
+        fn today() -> Date {
             day(2026, 10, 21)
         }
 
@@ -768,7 +761,7 @@ mod tests {
                     answer,
                     now(),
                     today(),
-                    &lib_core::Clock::fixed(today().into()),
+                    &lib_core::Clock::fixed(today()),
                     &check.ports,
                 );
                 let Landing::Prices { prices, .. } = landing else {
@@ -811,7 +804,7 @@ mod tests {
             eur.record_price(
                 "1.65".parse().expect("a decimal"),
                 today(),
-                now() - Duration::hours(23),
+                now() - Duration::from_hours(23),
             );
             let mut check = on(vec![eur]);
 

@@ -4,8 +4,7 @@
 //! Price Source row is selected, and the full prices view stays one `Enter` away.
 
 use bigdecimal::{Signed as _, Zero as _};
-use chrono::NaiveDate;
-use lib_core::{Money, UnitId};
+use lib_core::{Date, Money, UnitId};
 use lib_locale::format::{format_amount, format_date};
 use lib_viper::view::count;
 
@@ -58,7 +57,7 @@ pub enum Trend {
 /// One week, each price at the quote Unit's Precision, — where it has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryRow {
-    pub week: NaiveDate,
+    pub week: Date,
     /// Its Monday, in the Locale's medium form.
     pub label: String,
     /// — for a Unit on Manual entry, which is priced by its close alone.
@@ -80,7 +79,7 @@ pub(super) struct HistoryInput<'a> {
     pub base: UnitId,
     /// The chord that opens the prices view, `enter`.
     pub open_chord: &'a str,
-    pub today: NaiveDate,
+    pub today: Date,
     /// Whether the Unit's last price is Out of date.
     pub out_of_date: bool,
     /// Whether this Client's last fetch of the Unit failed.
@@ -109,7 +108,7 @@ pub(super) fn price_history(input: &HistoryInput<'_>, unit: &UnitRow) -> PriceHi
             let moved = change(unit, price);
             HistoryRow {
                 week: price.week,
-                label: format_date(price.week.into(), None),
+                label: format_date(price.week, None),
                 open: optional(price.open.as_ref()),
                 high: optional(price.high.as_ref()),
                 low: optional(price.low.as_ref()),

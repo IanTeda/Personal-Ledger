@@ -1,5 +1,4 @@
-use chrono::{DateTime, Utc};
-use lib_core::PriceSourceId;
+use lib_core::{PriceSourceId, Timestamp};
 
 use crate::fetching::{PriceFetching, Wanted};
 use crate::protocols::UnitsPorts;
@@ -28,7 +27,7 @@ impl FetchSource {
         self,
         ports: &dyn UnitsPorts,
         fetching: &mut PriceFetching,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<usize> {
         let outcome = self.apply(ports, fetching, now);
         match &outcome {
@@ -46,7 +45,7 @@ impl FetchSource {
         self,
         ports: &dyn UnitsPorts,
         fetching: &mut PriceFetching,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<usize> {
         let catalogue = ports.source_catalogue();
         let source = catalogue.source(self.id).ok_or(Error::PriceSourceGone)?;
@@ -84,7 +83,7 @@ impl FetchSource {
 mod tests {
     use std::rc::Rc;
 
-    use lib_core::UnitId;
+    use lib_core::{Date, UnitId};
 
     use super::*;
     use crate::fake::{FakeTransport, InMemoryPorts};
@@ -158,7 +157,7 @@ mod tests {
         let mut eur = unit("EUR", FRANKFURTER);
         eur.record_price(
             "1.65".parse().expect("a decimal"),
-            chrono::NaiveDate::from_ymd_opt(2026, 10, 21).expect("a real date"),
+            Date::ymd(2026, 10, 21),
             now(),
         );
         let mut ask = on(vec![eur]);
