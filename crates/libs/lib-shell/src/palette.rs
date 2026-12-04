@@ -521,6 +521,9 @@ pub struct Thumb {
 pub struct PaletteColumns {
     /// The longest [`PaletteEntryRow::typed`] by characters, `:` included.
     pub widest_typed: String,
+    /// Every listed match's [`PaletteEntryRow::typed`], in match order, for a Client that measures
+    /// in a proportional font, where the widest by characters need not be the widest drawn.
+    pub every_typed: Vec<String>,
     /// The longest key as the key column draws it, an em dash while unbound.
     pub widest_key: String,
 }
@@ -1073,10 +1076,9 @@ impl<E: Clone> PalettePresenter<E> {
         };
         let mut columns = PaletteColumns::default();
         for &index in matches {
-            columns.widest_typed = widest(
-                std::mem::take(&mut columns.widest_typed),
-                format!(":{}", self.indexed[index].signature),
-            );
+            let typed = format!(":{}", self.indexed[index].signature);
+            columns.every_typed.push(typed.clone());
+            columns.widest_typed = widest(std::mem::take(&mut columns.widest_typed), typed);
             columns.widest_key = widest(
                 std::mem::take(&mut columns.widest_key),
                 self.entries[index]
@@ -3448,10 +3450,22 @@ mod tests {
         assert!(top.more_below > 0, "the widest row is below the window");
         assert_eq!(top.columns.widest_typed, ":zz-widest-name");
         assert_eq!(top.columns.widest_key, "g z z");
+        assert_eq!(
+            top.columns.every_typed.len(),
+            listings.len(),
+            "one typed signature per match, in view or not"
+        );
+        assert!(
+            top.columns
+                .every_typed
+                .contains(&":zz-widest-name".to_string()),
+            "the match below the window is listed"
+        );
 
         type_text(&mut palette, "a1");
         let filtered = model(&palette);
         assert_eq!(filtered.columns.widest_typed, ":a1");
+        assert_eq!(filtered.columns.every_typed, vec![":a1".to_string()]);
         assert_eq!(
             filtered.columns.widest_key, "\u{2014}",
             "an unbound key draws a dash"

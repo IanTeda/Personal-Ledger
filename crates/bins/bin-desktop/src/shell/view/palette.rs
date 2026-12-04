@@ -153,7 +153,8 @@ pub fn render(
 }
 
 /// How the rows in view are laid out at this width: the name column fitted to the widest
-/// signature in view, up to half the row, and each Command row's signature as drawn, cut with `…`
+/// signature over every match the input lists (so it moves with the input, never as the list
+/// scrolls), up to half the row, and each Command row's signature as drawn, cut with `…`
 /// where it is wider.
 pub struct PaletteLayout {
     pub name_column: Pixels,
@@ -190,7 +191,12 @@ pub fn layout(model: &PaletteViewModel, viewport_width: Pixels, window: &Window)
             PaletteRow::Header(_) => None,
         })
         .collect();
-    let name_column = fit_name_column(typed.iter().flatten().map(|(_, width)| *width), max);
+    // Over every match, not the window: measured in pixels since the widest by characters need not
+    // be the widest drawn in a proportional font.
+    let name_column = fit_name_column(
+        model.columns.every_typed.iter().map(|typed| measure(typed)),
+        max,
+    );
     let signatures = typed
         .into_iter()
         .map(|typed| {

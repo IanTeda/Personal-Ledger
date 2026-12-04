@@ -33,8 +33,10 @@ pub struct PaletteSnapshot {
 /// What an open palette draws at the window's width: each match in view's signature as drawn,
 /// its `:` first and cut with `…` where wider than the name column, and the status line.
 #[doc(hidden)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PaletteDrawnSnapshot {
+    /// The name column's width in pixels.
+    pub name_column: f32,
     pub signatures: Vec<String>,
     /// What the status line shows in place of the keys, `None` while it shows the keys.
     pub status: Option<String>,
@@ -84,6 +86,7 @@ impl Root {
         let layout = layout(&model, window.viewport_size().width, window);
         let footer = footer(&model, &layout);
         Some(PaletteDrawnSnapshot {
+            name_column: f32::from(layout.name_column),
             signatures: layout
                 .signatures
                 .into_iter()

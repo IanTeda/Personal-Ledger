@@ -2051,3 +2051,21 @@ fn document_types_edit_runs_on_the_document_type_named(app: &mut TestAppContext)
         Some("Warranties & manuals")
     );
 }
+
+#[gpui::test]
+fn the_name_column_holds_still_while_the_at_rest_list_scrolls(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    let top = open_palette(&mut ui);
+    assert!(top.more_below > 0, "the list overflows its window");
+    let at_top = ui.palette_drawn().expect("open").name_column;
+    for _ in 0..40 {
+        ui.press("down");
+    }
+    let scrolled = palette(&mut ui).expect("open");
+    assert!(scrolled.more_below < top.more_below, "the window moved");
+    let after = ui.palette_drawn().expect("open").name_column;
+    assert_eq!(
+        at_top, after,
+        "the name column changed as the list scrolled"
+    );
+}
