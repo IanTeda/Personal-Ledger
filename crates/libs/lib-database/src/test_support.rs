@@ -237,3 +237,13 @@ pub(crate) fn transaction_reads(
         },
     }
 }
+
+/// The instant the tests stamp the sample Units with, fixed so no test reads the wall clock.
+/// Units are not on the date seam yet (#1669), so it is a `chrono` value.
+pub(crate) fn fixed_now() -> chrono::DateTime<chrono::Utc> {
+    lib_core::Timestamp::at(
+        lib_core::Date::ymd(2026, 9, 19),
+        lib_core::TimeOfDay::MIDNIGHT,
+    )
+    .into()
+}

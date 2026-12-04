@@ -108,6 +108,7 @@ mod tests {
 
     use super::*;
     use crate::commit::Commit;
+    use crate::test_support::fixed_now;
     use crate::writer::WriteFailure;
     use crate::{AccountsAdapter, BillsAdapter, PendingWrites, TransactionsAdapter, Writer};
 
@@ -125,7 +126,7 @@ mod tests {
             let (writer, failures) = Writer::spawn(options).expect("the test database opens");
             crate::UnitsAdapter::seed_from(
                 &writer,
-                lib_units::fake::InMemoryPorts::sample(chrono::Utc::now()),
+                lib_units::fake::InMemoryPorts::sample(fixed_now()),
             )
             .expect("the sample Units are written");
             crate::InstitutionsAdapter::seed(&writer, crate::seed::sample_institutions())

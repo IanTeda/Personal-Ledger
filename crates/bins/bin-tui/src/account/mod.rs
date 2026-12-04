@@ -24,8 +24,7 @@ mod fixture;
 
 pub use fixture::{AccountFixture, FIXTURE_NOW};
 
-use chrono::NaiveDate;
-use lib_core::{AccountType, Money, RowID};
+use lib_core::{AccountType, Date, Money, RowID};
 
 use crate::Result;
 
@@ -47,7 +46,7 @@ pub struct AccountUnit {
 /// checks ... they assert a balance this account no longer has" once deleted.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccountBalanceCheck {
-    pub date: NaiveDate,
+    pub date: Date,
     pub asserted: Money,
 }
 
@@ -66,8 +65,8 @@ pub struct Account {
     pub unit: AccountUnit,
     pub starting_balance: Money,
     pub is_active: bool,
-    pub created_on: NaiveDate,
-    pub updated_on: NaiveDate,
+    pub created_on: Date,
+    pub updated_on: Date,
     /// `Σ` of every seeded Transaction's signed amount, exact in `BigDecimal` — combined with
     /// `starting_balance` to compute the current Balance, per the handoff's compute-on-read
     /// rule. [`fixture::ledger_for`]'s generated rows always sum back to exactly this value
@@ -78,15 +77,15 @@ pub struct Account {
     /// newest `open_count` generated rows, per [`fixture::ledger_for`].
     pub open_count: u32,
     /// `None` exactly when `transaction_count` is `0`.
-    pub first_posted: Option<NaiveDate>,
-    pub last_posted: Option<NaiveDate>,
+    pub first_posted: Option<Date>,
+    pub last_posted: Option<Date>,
     pub balance_checks: Vec<AccountBalanceCheck>,
 }
 
 /// One generated ledger row — see [`Account`]'s own doc on why these aren't stored.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccountTransaction {
-    pub date: NaiveDate,
+    pub date: Date,
     pub payee: &'static str,
     pub amount: Money,
     pub status: TransactionStatus,
@@ -133,13 +132,13 @@ pub trait AccountStore {
     /// The Balance pinned to `date`: `starting_balance` plus every generated ledger row on or
     /// before `date`. Used by the summary box's Balance Check variance and the balance-line
     /// chart's month-end series.
-    fn balance_as_of(&self, id: RowID, date: NaiveDate) -> Money;
+    fn balance_as_of(&self, id: RowID, date: Date) -> Money;
 
     /// Month-end balances for the trailing `months` months ending at `as_of`'s own month
     /// (inclusive), in one pass over the account's generated ledger rather than `months`
     /// separate [`AccountStore::balance_as_of`] calls, per the handoff's "compute the series in
     /// one pass". Oldest month first.
-    fn monthly_balances(&self, id: RowID, months: usize, as_of: NaiveDate) -> Vec<Money>;
+    fn monthly_balances(&self, id: RowID, months: usize, as_of: Date) -> Vec<Money>;
 
     /// The account's own ledger rows, newest first — generates via [`fixture::ledger_for`], not
     /// stored; exposed on the trait so a real implementation can page a query instead.

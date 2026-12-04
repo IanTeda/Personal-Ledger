@@ -19,8 +19,7 @@
 //! it is modal and nothing changes them under it.
 
 use bigdecimal::BigDecimal;
-use chrono::{Datelike, NaiveDate};
-use lib_core::{AccountId, AccountType, InstitutionId, Money, UnitId};
+use lib_core::{AccountId, AccountType, Date, InstitutionId, Money, UnitId};
 use lib_locale::Label;
 use lib_locale::format::{AmountStyle, format_amount};
 use lib_toast::Notice;
@@ -131,7 +130,7 @@ struct Editing {
 pub struct AccountFormPresenter {
     ports: SharedPorts,
     keys: DialogKeys,
-    today: NaiveDate,
+    today: Date,
     editing: Option<Editing>,
     /// Nothing chosen when an Edit's Institution is no longer a choice.
     institution: Select<InstitutionId>,
@@ -158,7 +157,7 @@ impl AccountFormPresenter {
     /// A fresh Add form: Type on Bank (the common case), Institution on Bank's default, Unit on the
     /// base Unit when it is one of the options and the first option otherwise. The Account opens
     /// `today`. `keys` are the Dialog keymap's chords, which its hints show.
-    pub fn add(ports: SharedPorts, name: &str, today: NaiveDate, keys: DialogKeys) -> Self {
+    pub fn add(ports: SharedPorts, name: &str, today: Date, keys: DialogKeys) -> Self {
         let (institutions, units, base) = {
             let ports = ports.borrow();
             (
@@ -224,12 +223,7 @@ impl AccountFormPresenter {
     /// The Edit form pre-filled from Account `id`, or `None` when it is gone. Its Institution counts
     /// as picked, so a change of Type leaves it; one no longer among the choices falls back to the
     /// Type's default, so the form still saves.
-    pub fn edit(
-        ports: SharedPorts,
-        id: AccountId,
-        today: NaiveDate,
-        keys: DialogKeys,
-    ) -> Option<Self> {
+    pub fn edit(ports: SharedPorts, id: AccountId, today: Date, keys: DialogKeys) -> Option<Self> {
         let (account, usage, unit) = {
             let ports = ports.borrow();
             let account = ports.accounts().account(id)?;
@@ -279,7 +273,7 @@ impl AccountFormPresenter {
                 notice: msg::accounts_edit_usage_notice(
                     &lib_locale::format::format_year_month(
                         account.opened_at.year(),
-                        account.opened_at.month(),
+                        u32::from(account.opened_at.month()),
                     ),
                     count(usage.transactions),
                 ),
@@ -786,8 +780,8 @@ mod tests {
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::{AccountRepository as _, AccountUse};
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 10, 26).expect("a date")
+    fn today() -> Date {
+        Date::ymd(2026, 10, 26)
     }
 
     fn send(form: &mut AccountFormPresenter, events: Vec<AccountFormEvent>) -> Vec<RouterCall> {

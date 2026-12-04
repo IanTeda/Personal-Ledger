@@ -449,7 +449,7 @@ fn a_new_account_has_no_transactions_until_one_is_booked_to_it() {
             },
             unit: UnitId::SEED_AUD,
             balance: "0".parse().expect("a decimal"),
-            opened_at: NaiveDate::from_ymd_opt(2026, 1, 1).expect("a date"),
+            opened_at: lib_core::Date::ymd(2026, 1, 1),
         },
     )
     .id;

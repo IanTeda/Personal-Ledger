@@ -14,7 +14,6 @@
 //! (#993), which count in the file. The `transactions` and `bill_plans` foreign keys refuse
 //! deleting an Account they name.
 
-use chrono::NaiveDate;
 use lib_accounts::{Account, AccountRepository};
 use lib_core::AccountRef;
 use lib_core::{AccountId, AccountType, InstitutionId, Money, RowID, UnitId};
@@ -190,7 +189,7 @@ pub(crate) fn holdings(
 }
 
 /// The earliest Opened date of the `accounts` that count in `unit`, `None` for none.
-pub(crate) fn earliest_opened(accounts: &[Account], unit: UnitId) -> Option<NaiveDate> {
+pub(crate) fn earliest_opened(accounts: &[Account], unit: UnitId) -> Option<lib_core::Date> {
     accounts
         .iter()
         .filter(|account| account.unit == unit)
@@ -315,7 +314,7 @@ async fn read(conn: &mut SqliteConnection) -> Result<Vec<Account>> {
                account_type   AS "account_type!: AccountType",
                unit_id        AS "unit_id!: UnitId",
                balance        AS "balance!: Money",
-               opened_at      AS "opened_at!: NaiveDate",
+               opened_at      AS "opened_at!: lib_core::Date",
                account_number
            FROM accounts
            ORDER BY position"#
@@ -365,6 +364,7 @@ mod tests {
     use crate::adapter::store::StoredAccountReads;
     use crate::commit::Commit;
     use crate::test_support::TransactionReadsFactory;
+    use crate::test_support::fixed_now;
     use crate::writer::WriteFailure;
     use crate::{BillsAdapter, InstitutionsAdapter, TransactionsAdapter, UnitsAdapter};
 
@@ -412,11 +412,8 @@ mod tests {
     impl AdapterFactory {
         fn new(options: SqliteConnectOptions) -> Self {
             let (writer, failures) = Writer::spawn(options).expect("the test database opens");
-            UnitsAdapter::seed_from(
-                &writer,
-                lib_units::fake::InMemoryPorts::sample(chrono::Utc::now()),
-            )
-            .expect("the sample Units are written");
+            UnitsAdapter::seed_from(&writer, lib_units::fake::InMemoryPorts::sample(fixed_now()))
+                .expect("the sample Units are written");
             InstitutionsAdapter::seed(&writer, crate::seed::sample_institutions())
                 .expect("the sample Institutions are written");
             crate::CategoriesAdapter::seed(&writer, crate::seed::sample_categories())
@@ -441,7 +438,7 @@ mod tests {
                     )),
                     budgets: self.budgets.clone(),
                     units: Rc::new(RefCell::new(lib_units::fake::InMemoryPorts::sample(
-                        chrono::Utc::now(),
+                        fixed_now(),
                     ))),
                     institutions: Rc::new(RefCell::new(
                         lib_institutions::fake::InMemoryInstitutions::sample(),
@@ -457,15 +454,16 @@ mod tests {
         }
     }
 
-    fn day() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    fn day() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     /// A Transaction of one Split booked to `account`.
     fn transaction_on(account: AccountId) -> Transaction {
         Transaction {
             id: TransactionId::new(),
-            date: day(),
+            // Transactions are not on the date seam yet (#1669).
+            date: day().into(),
             account_id: account,
             status: TransactionStatus::Open,
             is_flagged: false,
@@ -504,11 +502,11 @@ mod tests {
             planned_amount: Money(BigDecimal::from(10)),
             amount_kind: AmountKind::Fixed,
             recurrence: Recurrence::Monthly,
-            first_due: day(),
+            first_due: day().into(),
             ends_on: None,
             attention_lead: None,
             is_active: true,
-            generate_from: day(),
+            generate_from: day().into(),
         }
     }
 
@@ -755,11 +753,8 @@ mod tests {
         options: SqliteConnectOptions,
     ) {
         fn store(writer: &Writer, rows: Vec<AccountRef>) {
-            UnitsAdapter::seed_from(
-                writer,
-                lib_units::fake::InMemoryPorts::sample(chrono::Utc::now()),
-            )
-            .expect("the sample Units are written");
+            UnitsAdapter::seed_from(writer, lib_units::fake::InMemoryPorts::sample(fixed_now()))
+                .expect("the sample Units are written");
             InstitutionsAdapter::seed(writer, crate::seed::sample_institutions())
                 .expect("the sample Institutions are written");
             let template = sample_accounts()

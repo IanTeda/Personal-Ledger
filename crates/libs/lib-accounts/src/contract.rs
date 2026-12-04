@@ -7,8 +7,7 @@
 //! rows back, in the same order. Delete goes straight to the port: it is `lib-account-deletion`'s
 //! write (#854), not an Accounts Interactor.
 
-use chrono::NaiveDate;
-use lib_core::{AccountId, AccountType, InstitutionId, UnitId};
+use lib_core::{AccountId, AccountType, Date, InstitutionId, UnitId};
 
 use crate::fake::InMemoryPorts;
 use crate::interactor::{AddAccount, EditAccount};
@@ -132,7 +131,7 @@ fn new_account(name: &str) -> NewAccount {
         draft: draft(name, Some("1234 5678")),
         unit: UnitId::SEED_AUD,
         balance: "1520.75".parse().expect("a decimal"),
-        opened_at: NaiveDate::from_ymd_opt(2026, 3, 1).expect("a date"),
+        opened_at: Date::ymd(2026, 3, 1),
     }
 }
 
@@ -166,7 +165,7 @@ pub fn an_added_account_reloads_the_same<F: PortsFactory>(factory: &mut F) {
             unit: UnitId::SEED_AUD,
             balance: "1520.75".parse().expect("a decimal"),
             account_number: Some("1234 5678".into()),
-            opened_at: NaiveDate::from_ymd_opt(2026, 3, 1).expect("a date"),
+            opened_at: Date::ymd(2026, 3, 1),
         })
     );
 }

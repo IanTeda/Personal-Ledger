@@ -24,11 +24,9 @@ impl AccountsRouter for PageRouter<'_, '_, AccountsPagePresenter> {
         let (ports, keys) = (setup.ports.clone(), setup.dialog_keys.get());
         let today = setup.clock.today();
         let form = match dialog {
-            Which::AddAccount { name } => {
-                AccountFormPresenter::add(ports, &name, today.into(), keys)
-            }
+            Which::AddAccount { name } => AccountFormPresenter::add(ports, &name, today, keys),
             Which::EditAccount(id) => {
-                let Some(form) = AccountFormPresenter::edit(ports, id, today.into(), keys) else {
+                let Some(form) = AccountFormPresenter::edit(ports, id, today, keys) else {
                     return false;
                 };
                 form

@@ -977,7 +977,7 @@ fn aed_held_since_2019(fakes: &mut lib_database::FakeStores) {
     account.id = lib_core::AccountId::new();
     account.name = "Dirham savings".into();
     account.unit = aed.id;
-    account.opened_at = chrono::NaiveDate::from_ymd_opt(2019, 6, 5).expect("a real date");
+    account.opened_at = lib_core::Date::ymd(2019, 6, 5);
     fakes.accounts.accounts.accounts.push(account);
     fakes.units.units.units.push(aed);
 }

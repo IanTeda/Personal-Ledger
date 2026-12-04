@@ -23,21 +23,30 @@
 //! and matches `§7d`'s own "holds 1 284 txns ... 8 balance checks" example exactly).
 
 use bigdecimal::{BigDecimal, FromPrimitive};
-use chrono::NaiveDate;
 
 use super::{
     Account, AccountBalanceCheck, AccountStore, AccountTransaction, AccountUnit, TransactionStatus,
 };
-use crate::fixture::{date, month_start, seed_from_id};
+use crate::fixture::seed_from_id;
 use crate::{Error, Result};
-use lib_core::{AccountType, Money, RowID};
+use lib_core::{AccountType, Date, Money, RowID};
 
 /// The fixture's fixed "now" — matches `crate::category::fixture`'s own `2026-09-08`, so
 /// anything cross-referencing both screens (the shell's status line, "today") stays
 /// consistent. `pub` so `view::accounts` can pin its own balance-chart window to the same
 /// date rather than drifting onto the real `Utc::now()` and disagreeing with this fixture's
 /// own seeded history.
-pub const FIXTURE_NOW: NaiveDate = date(2026, 9, 8);
+pub const FIXTURE_NOW: Date = date(2026, 9, 8);
+
+/// A seed-literal calendar date.
+const fn date(year: i32, month: u8, day: u8) -> Date {
+    Date::ymd(year, month, day)
+}
+
+/// The first day of `as_of`'s month, shifted by `months` (negative is earlier).
+fn month_start(as_of: Date, months: i32) -> Date {
+    as_of.first_of_month().add_months(months)
+}
 
 const FAKE_PAYEES: &[&str] = &[
     "Woolworths",
@@ -79,7 +88,7 @@ fn round_money(amount: f64, decimal_places: i64) -> Money {
     )
 }
 
-fn earliest(a: Option<NaiveDate>, b: Option<NaiveDate>) -> Option<NaiveDate> {
+fn earliest(a: Option<Date>, b: Option<Date>) -> Option<Date> {
     match (a, b) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (Some(a), None) => Some(a),
@@ -87,7 +96,7 @@ fn earliest(a: Option<NaiveDate>, b: Option<NaiveDate>) -> Option<NaiveDate> {
     }
 }
 
-fn latest(a: Option<NaiveDate>, b: Option<NaiveDate>) -> Option<NaiveDate> {
+fn latest(a: Option<Date>, b: Option<Date>) -> Option<Date> {
     match (a, b) {
         (Some(a), Some(b)) => Some(a.max(b)),
         (Some(a), None) => Some(a),
@@ -119,7 +128,7 @@ pub(super) fn ledger_for(account: &Account) -> Vec<AccountTransaction> {
         return Vec::new();
     }
 
-    let span_days = (last - first).num_days().max(0) as u64;
+    let span_days = first.days_until(last).max(0) as u64;
     let avg = crate::format::money_to_f64(&account.transactions_sum) / count as f64;
     let mut seed = seed_from_id(account.id);
     let mut rows = Vec::with_capacity(count);
@@ -134,7 +143,7 @@ pub(super) fn ledger_for(account: &Account) -> Vec<AccountTransaction> {
             seed = xorshift(seed);
             seed % (span_days + 1)
         };
-        let date = first + chrono::Duration::days(offset_days as i64);
+        let date = first.add_days(i32::try_from(offset_days).unwrap_or(i32::MAX));
 
         seed = xorshift(seed);
         let wobble = 0.4 + (seed % 120) as f64 / 100.0; // 0.4..1.6
@@ -174,7 +183,7 @@ fn balance_for(account: &Account) -> Money {
     Money(account.starting_balance.0.clone() + account.transactions_sum.0.clone())
 }
 
-fn balance_as_of_for(account: &Account, date: NaiveDate) -> Money {
+fn balance_as_of_for(account: &Account, date: Date) -> Money {
     let mut total = account.starting_balance.0.clone();
     for row in ledger_for(account).iter().filter(|row| row.date <= date) {
         total += row.amount.0.clone();
@@ -183,14 +192,14 @@ fn balance_as_of_for(account: &Account, date: NaiveDate) -> Money {
 }
 
 /// `as_of`'s own month-end, `months_back` months earlier (`0` is `as_of`'s own month).
-fn month_end(as_of: NaiveDate, months_back: usize) -> NaiveDate {
-    month_start(as_of, 1 - months_back as i32) - chrono::Duration::days(1)
+fn month_end(as_of: Date, months_back: usize) -> Date {
+    month_start(as_of, 1 - months_back as i32).add_days(-1)
 }
 
 /// One pass over `account`'s generated ledger (sorted ascending once), sweeping a running
 /// balance past each trailing month-end — not `months` separate `balance_as_of` calls, per the
 /// handoff's "compute the series in one pass". Oldest month first.
-fn monthly_balances_for(account: &Account, months: usize, as_of: NaiveDate) -> Vec<Money> {
+fn monthly_balances_for(account: &Account, months: usize, as_of: Date) -> Vec<Money> {
     let mut rows = ledger_for(account);
     rows.sort_by_key(|row| row.date);
 
@@ -454,13 +463,13 @@ impl AccountStore for AccountFixture {
             .unwrap_or_else(|| money(0, 0, 2))
     }
 
-    fn balance_as_of(&self, id: RowID, date: NaiveDate) -> Money {
+    fn balance_as_of(&self, id: RowID, date: Date) -> Money {
         self.find(id)
             .map(|account| balance_as_of_for(account, date))
             .unwrap_or_else(|| money(0, 0, 2))
     }
 
-    fn monthly_balances(&self, id: RowID, months: usize, as_of: NaiveDate) -> Vec<Money> {
+    fn monthly_balances(&self, id: RowID, months: usize, as_of: Date) -> Vec<Money> {
         match self.find(id) {
             Some(account) => monthly_balances_for(account, months, as_of),
             None => std::iter::repeat_with(|| money(0, 0, 2))

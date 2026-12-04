@@ -2482,7 +2482,7 @@ fn eur_held_since_2019(fakes: &mut FakeStores) {
     account.id = lib_core::AccountId::new();
     account.name = "Euro savings".into();
     account.unit = eur;
-    account.opened_at = common::date(2019, 6, 5);
+    account.opened_at = lib_core::Date::ymd(2019, 6, 5);
     fakes.accounts.accounts.accounts.push(account);
 }
 

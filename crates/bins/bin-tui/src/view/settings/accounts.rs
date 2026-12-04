@@ -188,7 +188,7 @@ impl AccountsPage {
         if let Some(last) = account.recent.first().and_then(|r| day(r.on)) {
             about = about.fact(
                 msg::tui_settings_pane_last_transaction(),
-                crate::format::date(last),
+                crate::format::date(last.into()),
             );
         }
         let about = about.keys(keys::named(
@@ -199,7 +199,7 @@ impl AccountsPage {
         let mut recent = Group::new(msg::tui_settings_pane_recent_transactions());
         for transaction in account.recent.iter().take(RECENT) {
             let on = day(transaction.on)
-                .map(crate::format::day_month)
+                .map(|date| crate::format::day_month(date.into()))
                 .unwrap_or_default();
             let amount = Money(bigdecimal::BigDecimal::new(
                 transaction.minor.into(),
@@ -275,8 +275,11 @@ impl AccountsPage {
 }
 
 /// A fixture day, `None` if it isn't one.
-fn day((year, month, day): (i32, u32, u32)) -> Option<chrono::NaiveDate> {
-    chrono::NaiveDate::from_ymd_opt(year, month, day)
+fn day((year, month, day): (i32, u32, u32)) -> Option<lib_core::Date> {
+    u8::try_from(month)
+        .ok()
+        .zip(u8::try_from(day).ok())
+        .and_then(|(month, day)| lib_core::Date::new(year, month, day))
 }
 
 /// Negative amounts in the accent, as the table draws them.

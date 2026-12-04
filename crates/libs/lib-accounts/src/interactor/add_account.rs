@@ -19,7 +19,6 @@ impl AddAccount {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
     use lib_core::{AccountType, InstitutionId, UnitId};
 
     use super::*;
@@ -40,7 +39,7 @@ mod tests {
             },
             unit: UnitId::SEED_AUD,
             balance: "12.50".parse().expect("a decimal"),
-            opened_at: NaiveDate::from_ymd_opt(2026, 10, 1).expect("a date"),
+            opened_at: lib_core::Date::ymd(2026, 10, 1),
         })
         .run(&mut accounts);
 

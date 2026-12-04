@@ -4,8 +4,7 @@
 //! them.
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
-use lib_core::{AccountId, AccountType, InstitutionId, Money, UnitId};
+use lib_core::{AccountId, AccountType, Date, InstitutionId, Money, UnitId};
 
 use crate::{Error, Result};
 
@@ -35,7 +34,7 @@ pub struct Account {
     pub balance: Money,
     /// The form's optional field. Persisted (`accounts.account_number`), though no rule reads it.
     pub account_number: Option<String>,
-    pub opened_at: NaiveDate,
+    pub opened_at: Date,
 }
 
 /// What the Edit dialog's Save writes onto an Account: the fields the form can change. Unit,
@@ -54,7 +53,7 @@ pub struct NewAccount {
     pub draft: AccountDraft,
     pub unit: UnitId,
     pub balance: Money,
-    pub opened_at: NaiveDate,
+    pub opened_at: Date,
 }
 
 /// Adds the Account `new` describes under a fresh id and returns it as written.
@@ -234,12 +233,8 @@ fn money(text: &str) -> Money {
         .expect("seed amounts are valid decimals (see seed_rows_parse_and_link)")
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "only called with hand-written seed literals, and seed_rows_parse_and_link builds every one, so an invalid literal fails the test suite"
-)]
-const fn date(year: i32, month: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(year, month, 1).expect("seed dates are valid calendar dates")
+const fn date(year: i32, month: u8) -> Date {
+    Date::ymd(year, month, 1)
 }
 
 /// The mockup's rows (Bank, Credit card, Loan, Investment) plus one Cash row, so all five groups

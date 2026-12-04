@@ -2547,7 +2547,8 @@ impl UnitHoldings for StoredUnitReads {
 impl UnitOpenings for StoredUnitReads {
     /// Every Account in the Unit counts, a deactivated one too: its history still matters.
     fn earliest_opened(&self, id: UnitId) -> Option<NaiveDate> {
-        accounts::earliest_opened(&self.accounts.borrow().accounts().accounts(), id)
+        // Units are not on the date seam yet (#1669): the Accounts edge converts.
+        accounts::earliest_opened(&self.accounts.borrow().accounts().accounts(), id).map(Into::into)
     }
 }
 

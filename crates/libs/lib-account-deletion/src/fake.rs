@@ -168,7 +168,8 @@ pub mod world {
             unit: UnitId::SEED_AUD,
             balance: cents(-231_844),
             account_number: None,
-            opened_at: date(1, 1),
+            // Accounts are on the date seam, Transactions and Bills are not yet (#1669).
+            opened_at: lib_core::Date::ymd(2026, 1, 1),
         }
     }
 

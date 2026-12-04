@@ -38,9 +38,8 @@
 //! only needs to start passing it real state.
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
 use crossterm::event::{KeyCode, KeyEvent};
-use lib_core::{AccountType, Money, RowID};
+use lib_core::{AccountType, Date, Money, RowID};
 use lib_shell::WindowSize;
 use lib_toast::ToastKind;
 use ratatui::{
@@ -905,8 +904,9 @@ fn summary_field_line<'a>(c: &Colours, label: &'a str, value: &'a str) -> Paragr
     ]))
 }
 
-fn format_date(date: NaiveDate) -> String {
-    crate::format::day_month(date)
+fn format_date(date: Date) -> String {
+    // The shared format helpers are not on the date seam yet (#1669).
+    crate::format::day_month(date.into())
 }
 
 /// The handoff's own rule for the ledger's running `BALANCE` column — "it is only meaningful
@@ -1001,17 +1001,17 @@ fn render_chart_labels(
 /// The chart's fixed end-of-window month — [`FIXTURE_NOW`]'s own month, so every account
 /// shares the same trailing [`CHART_MONTHS`]-month x-axis, matching
 /// `view::categories`'s own `chart_end_month` convention.
-fn chart_end_month() -> NaiveDate {
-    crate::fixture::month_start(FIXTURE_NOW, 0)
+fn chart_end_month() -> Date {
+    FIXTURE_NOW.first_of_month()
 }
 
 /// The chart's x-axis month for `index` (`0` oldest, `CHART_MONTHS - 1` newest).
-fn chart_month(index: usize) -> NaiveDate {
-    crate::fixture::month_start(chart_end_month(), index as i32 + 1 - CHART_MONTHS as i32)
+fn chart_month(index: usize) -> Date {
+    chart_end_month().add_months(index as i32 + 1 - CHART_MONTHS as i32)
 }
 
-fn format_month(date: NaiveDate) -> String {
-    crate::format::month_year(date)
+fn format_month(date: Date) -> String {
+    crate::format::month_year(date.into())
 }
 
 /// Splits a ledger row (or its column header) into status-glyph(1) / `DATE` / `PAYEE`
