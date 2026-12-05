@@ -12,11 +12,9 @@ use super::{Date, Elapsed, LocalDateTime, TimeOfDay, TimeParseError};
 pub struct Timestamp(pub(super) jiff::Timestamp);
 
 impl Timestamp {
-    /// The real time now. Banned by `clippy.toml` outside `Clock::system`, the one door to the
-    /// real time (ADR-0066): everything else reads now from `Clock` or its caller, so no test
-    /// reads the real time. The HLC's `tick`, the Sync Server's auth and `lib-database`'s builders
-    /// keep their own exceptions until slices 2 and 3 of #1669.
-    pub fn now() -> Self {
+    /// The real time now, for `Clock::system` alone (ADR-0066): everything else reads now from
+    /// `Clock` or its caller, so no test reads the real time.
+    pub(crate) fn now() -> Self {
         Self(jiff::Timestamp::now())
     }
 

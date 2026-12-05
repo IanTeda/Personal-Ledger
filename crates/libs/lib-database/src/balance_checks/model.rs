@@ -37,11 +37,10 @@ impl BalanceChecks {
     pub fn mock(account_id: lib_core::RowID) -> Self {
         use crate::balance_checks::BalanceChecksBuilder;
 
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "a mock or an import stamps rows with the real time, as the schema's default does (ADR-0066)"
-        )]
-        let now = lib_core::Timestamp::now();
+        let now = lib_core::Timestamp::at(
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::TimeOfDay::MIDNIGHT,
+        );
         BalanceChecksBuilder::new()
             .with_id(lib_core::RowID::mock())
             .with_account_id(account_id)
@@ -61,12 +60,13 @@ mod tests {
     #[test]
     fn mock_generates_valid_balance_check() {
         let balance_check = BalanceChecks::mock(lib_core::RowID::new());
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "a test compares a mock's stamp with the real time"
-        )]
-        let now = lib_core::Timestamp::now();
-        assert!(balance_check.created_on <= now);
+        assert_eq!(
+            balance_check.created_on,
+            lib_core::Timestamp::at(
+                lib_core::Date::ymd(2026, 1, 1),
+                lib_core::TimeOfDay::MIDNIGHT
+            )
+        );
     }
 
     #[test]

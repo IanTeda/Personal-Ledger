@@ -78,11 +78,12 @@ impl BalanceChecksBuilder {
             "asserted_balance is required but was not set".to_string(),
         ))?;
 
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "an unset row timestamp defaults to the real time, as the schema's default does (ADR-0066)"
-        )]
-        let now = lib_core::Timestamp::now();
+        let created_on = self.created_on.ok_or(Error::BalanceChecksBuilder(
+            "created_on is required but was not set".to_string(),
+        ))?;
+        let updated_on = self.updated_on.ok_or(Error::BalanceChecksBuilder(
+            "updated_on is required but was not set".to_string(),
+        ))?;
 
         Ok(BalanceChecks {
             // clippy's unwrap_or_default suggestion is WRONG here: RowID::default()
@@ -96,8 +97,39 @@ impl BalanceChecksBuilder {
             account_id,
             date,
             asserted_balance,
-            created_on: self.created_on.unwrap_or(now),
-            updated_on: self.updated_on.unwrap_or(now),
+            created_on,
+            updated_on,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at() -> lib_core::Timestamp {
+        lib_core::Timestamp::at(
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::TimeOfDay::MIDNIGHT,
+        )
+    }
+
+    fn complete() -> BalanceChecksBuilder {
+        BalanceChecksBuilder::new()
+            .with_account_id(lib_core::RowID::new())
+            .with_date(lib_core::Date::ymd(2026, 1, 1))
+            .with_asserted_balance(lib_core::Money::mock())
+    }
+
+    #[test]
+    fn build_refuses_an_unset_created_on() {
+        let result = complete().with_updated_on_opt(Some(at())).build();
+        assert!(matches!(result, Err(Error::BalanceChecksBuilder(m)) if m.contains("created_on")));
+    }
+
+    #[test]
+    fn build_refuses_an_unset_updated_on() {
+        let result = complete().with_created_on_opt(Some(at())).build();
+        assert!(matches!(result, Err(Error::BalanceChecksBuilder(m)) if m.contains("updated_on")));
     }
 }

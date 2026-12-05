@@ -47,10 +47,6 @@ impl Clock {
     /// running crosses midnight and follows a daylight-saving change. The one door to the real
     /// time: banned by `clippy.toml`, so only a composition root calls it, once, under an
     /// `#[expect]`, and hands the Clock on (ADR-0066).
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the one door to the real time: every View and module reads now from the Clock this builds (ADR-0066)"
-    )]
     pub fn system() -> Self {
         Self::new(Timestamp::now, LocalDateTime::in_system_zone)
     }

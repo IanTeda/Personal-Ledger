@@ -64,11 +64,12 @@ impl PayeesBuilder {
             "name is required but was not set".to_string(),
         ))?;
 
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "an unset row timestamp defaults to the real time, as the schema's default does (ADR-0066)"
-        )]
-        let now = lib_core::Timestamp::now();
+        let created_on = self.created_on.ok_or(Error::PayeesBuilder(
+            "created_on is required but was not set".to_string(),
+        ))?;
+        let updated_on = self.updated_on.ok_or(Error::PayeesBuilder(
+            "updated_on is required but was not set".to_string(),
+        ))?;
 
         Ok(Payees {
             // clippy's unwrap_or_default suggestion is WRONG here: RowID::default()
@@ -81,8 +82,38 @@ impl PayeesBuilder {
             id: self.id.unwrap_or_else(lib_core::RowID::new),
             name,
             is_active: self.is_active.unwrap_or(true),
-            created_on: self.created_on.unwrap_or(now),
-            updated_on: self.updated_on.unwrap_or(now),
+            created_on,
+            updated_on,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at() -> lib_core::Timestamp {
+        lib_core::Timestamp::at(
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::TimeOfDay::MIDNIGHT,
+        )
+    }
+
+    #[test]
+    fn build_refuses_an_unset_created_on() {
+        let result = PayeesBuilder::new()
+            .with_name("Shop".to_string())
+            .with_updated_on_opt(Some(at()))
+            .build();
+        assert!(matches!(result, Err(Error::PayeesBuilder(m)) if m.contains("created_on")));
+    }
+
+    #[test]
+    fn build_refuses_an_unset_updated_on() {
+        let result = PayeesBuilder::new()
+            .with_name("Shop".to_string())
+            .with_created_on_opt(Some(at()))
+            .build();
+        assert!(matches!(result, Err(Error::PayeesBuilder(m)) if m.contains("updated_on")));
     }
 }

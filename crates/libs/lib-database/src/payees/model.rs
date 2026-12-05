@@ -37,11 +37,10 @@ impl Payees {
         use fake::Fake;
         use fake::faker::company::en::CompanyName;
 
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "a mock or an import stamps rows with the real time, as the schema's default does (ADR-0066)"
-        )]
-        let now = lib_core::Timestamp::now();
+        let now = lib_core::Timestamp::at(
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::TimeOfDay::MIDNIGHT,
+        );
         PayeesBuilder::new()
             .with_id(lib_core::RowID::mock())
             .with_name(format!(
