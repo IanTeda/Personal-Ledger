@@ -221,7 +221,7 @@ mod tests {
         budget.limits.insert(
             dining,
             vec![LimitRecord {
-                month: Period::of(date(2026, 6, 1)),
+                month: Period::of(Date::ymd(2026, 6, 1)),
                 limit: Limit::Onward {
                     amount: money("250.00"),
                     rollover: Rollover::None,
@@ -229,12 +229,12 @@ mod tests {
             }],
         );
         // Over in August, under in July.
-        world.post("ANZ Everyday", "Dining", date(2026, 8, 5), "-300.00");
-        world.post("ANZ Everyday", "Dining", date(2026, 7, 5), "-100.00");
-        world.post("ANZ Everyday", "Dining", date(2026, 9, 2), "-40.00");
-        world.post("ANZ Everyday", "Dining", date(2026, 9, 9), "-278.40");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 8, 5), "-300.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 7, 5), "-100.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 9, 2), "-40.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 9, 9), "-278.40");
         // Off-budget Account: never counted.
-        world.post("Amex Platinum", "Dining", date(2026, 9, 9), "-999.00");
+        world.post("Amex Platinum", "Dining", Date::ymd(2026, 9, 9), "-999.00");
         let detail = category_detail(&budget, world.ledger(), dining, sep(), today())
             .expect("Dining is an Expense Category");
 
@@ -262,7 +262,12 @@ mod tests {
             "500.00",
             None,
         );
-        world.post("ANZ Everyday", "Groceries", date(2026, 9, 3), "-120.00");
+        world.post(
+            "ANZ Everyday",
+            "Groceries",
+            Date::ymd(2026, 9, 3),
+            "-120.00",
+        );
         let Some(budget) = budgets.get(id) else {
             panic!("the Budget was created");
         };

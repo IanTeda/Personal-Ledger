@@ -179,7 +179,7 @@ pub fn sample_documents(
 ) -> DocumentsSeed {
     let lookup = Lookup { records };
     let transactions = &records.transactions;
-    let day = |offset: i64| today.add_days((offset) as i32);
+    let day = |offset: i32| today.add_days(offset);
     let camera = transactions
         .iter()
         .find(|t| t.memo.as_deref() == Some("CAMERA HOUSE \u{2014} Sony A7 IV"))

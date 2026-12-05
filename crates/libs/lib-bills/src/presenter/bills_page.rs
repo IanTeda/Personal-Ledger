@@ -380,7 +380,7 @@ mod tests {
 
     use super::*;
     use crate::fake::{InMemoryPorts, RecordingRouter, Routed};
-    use crate::presenter::test_support::{clock, sample, today};
+    use crate::presenter::test_support::{sample, today};
     use crate::presenter::{FilterChoice, FilterField, LineActions};
     use crate::{BillStatus, Resolution, SplitRef};
 
@@ -394,7 +394,7 @@ mod tests {
     impl Page {
         fn new() -> Self {
             let (ports, shared) = sample();
-            let (day, clock) = clock();
+            let (clock, day) = Clock::settable(today());
             Self {
                 ports,
                 day,

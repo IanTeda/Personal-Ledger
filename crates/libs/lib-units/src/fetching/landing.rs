@@ -56,23 +56,24 @@ pub struct RoundOutcome {
 }
 
 impl PriceFetching {
-    /// Lands `response` at `now`, whatever it answers, on the Clock's day `today`, a finer
-    /// prices response's hours read in `clock`'s local time. `ports` are only read. A Fetch now's
+    /// Lands `response` at `now`, whatever it answers, on `now`'s day in `clock`'s local time,
+    /// where a finer prices response's hours are read too, so the day and the hours can't
+    /// disagree. `ports` are only read. A Fetch now's
     /// priced Units are queued to backfill before the caller writes their prices, which is safe
     /// since their history ends at last week.
     pub(crate) fn land(
         &mut self,
         response: PriceResponse,
         now: Timestamp,
-        today: Date,
         clock: &Clock,
         ports: &dyn UnitsPorts,
     ) -> Landing {
+        let today = clock.local_time(now).date();
         if self.tests.is_test(&response) {
             return self.land_test(&response, now);
         }
         if self.fine.is_fine(&response) {
-            self.land_fine(&response, now, today, clock);
+            self.land_fine(&response, now, clock);
             return Landing::Nothing;
         }
         if self.backfill.is_history(&response) {
@@ -100,12 +101,12 @@ impl PriceFetching {
     /// Reads a finer prices `response` into the cache, or notes its failure for the view alone. A
     /// 429 holds its source until its `Retry-After`; Offline and Rate limited back the source off,
     /// as a history request's do.
-    fn land_fine(&mut self, response: &PriceResponse, now: Timestamp, today: Date, clock: &Clock) {
+    fn land_fine(&mut self, response: &PriceResponse, now: Timestamp, clock: &Clock) {
         let Some(source) = self.fine.source_of(response.request) else {
             return;
         };
         let hold = self.hold_on_429(source, &response.outcome, now);
-        if let Some((settings, until)) = self.fine.land(response, now, today, clock, hold) {
+        if let Some((settings, until)) = self.fine.land(response, now, clock, hold) {
             self.last.back_off_quietly(source, settings, until);
         }
     }
@@ -286,13 +287,13 @@ mod tests {
     /// fetching itself, as they are in production.
     fn land(ledger: &LedgerPricesFixture, response: PriceResponse) -> Landing {
         let now = ledger.now();
-        let today = now.date_utc();
+        let today = ledger.clock().local_time(now).date();
         let landing = {
             let ports = ledger.ports().borrow();
             ledger
                 .fetching()
                 .borrow_mut()
-                .land(response, now, today, &ledger.clock(), &*ports)
+                .land(response, now, &ledger.clock(), &*ports)
         };
         write_landing(
             &landing,

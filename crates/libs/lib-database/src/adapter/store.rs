@@ -1939,7 +1939,6 @@ impl TagUsage for StoredTagReads {
                 continue;
             };
             transactions.insert(split.transaction);
-            // Transactions are not on the date seam yet (#1669): the Tags edge converts.
             last_used = last_used.max(Some(split.date));
             match &unit {
                 None => unit = Some((unit_id, code)),
@@ -3229,10 +3228,7 @@ mod tests {
             bills.bill_payees().len(),
             payees.borrow().payees().payees().len()
         );
-        let (from, to) = (
-            lib_core::Date::ymd(1, 1, 1),
-            lib_core::Date::ymd(9999, 12, 31),
-        );
+        let (from, to) = (lib_core::Date::MIN, lib_core::Date::MAX);
         assert_eq!(
             bills.bill_splits_between(from, to).len(),
             sample
@@ -3619,11 +3615,6 @@ mod dashboard_reads_tests {
         lib_core::Date::ymd(2026, 9, 19)
     }
 
-    /// The same day on the seam, for the domains that have moved.
-    fn day() -> lib_core::Date {
-        lib_core::Date::ymd(2026, 9, 19)
-    }
-
     fn now() -> lib_core::Timestamp {
         lib_core::Timestamp::at(today(), lib_core::TimeOfDay::hms(12, 0, 0))
     }
@@ -3697,13 +3688,13 @@ mod dashboard_reads_tests {
     /// overdue mark.
     fn needs_attention_rows_follow_the_bills_rule(reads: &StoredDashboardReads) {
         let sample = crate::seed::sample_bills(today());
-        let expected = lib_bills::attention_entries(&sample.plans, &sample.entries, day());
+        let expected = lib_bills::attention_entries(&sample.plans, &sample.entries, today());
         assert!(
             !expected.is_empty(),
             "the sample has Bills needing attention"
         );
 
-        let rows = reads.attention_bills(day());
+        let rows = reads.attention_bills(today());
         let ids: Vec<_> = rows
             .iter()
             .map(|row| (row.id.plan_id, row.id.due))
@@ -3714,7 +3705,7 @@ mod dashboard_reads_tests {
             let plan = lib_bills::get(&sample.plans, row.id.plan_id).expect("the Plan is stored");
             assert_eq!(row.plan, plan.name);
             assert_eq!(row.amount, plan.planned_amount);
-            assert_eq!(row.overdue, row.id.due < day());
+            assert_eq!(row.overdue, row.id.due < today());
             assert_eq!(row.unit_code, "AUD");
         }
         assert_eq!(reads.base_unit_code().as_deref(), Some("AUD"));
@@ -3723,9 +3714,9 @@ mod dashboard_reads_tests {
     /// The default Budget's current month has its fullest top-level bars, named by Category.
     fn the_default_budget_shows_its_bars_with_category_names(reads: &StoredDashboardReads) {
         let month = reads
-            .default_budget_month(day())
+            .default_budget_month(today())
             .expect("a Budget is the default");
-        assert_eq!(month.month, Period::of(day()));
+        assert_eq!(month.month, Period::of(today()));
         assert_eq!(month.elapsed.day, 19);
         assert_eq!(month.elapsed.days_in_month, 30);
         assert_eq!(month.elapsed.percent, 63);
@@ -3748,7 +3739,7 @@ mod dashboard_reads_tests {
     }
 
     fn no_default_budget_shows_no_bars(reads: &StoredDashboardReads) {
-        assert_eq!(reads.default_budget_month(day()), None);
+        assert_eq!(reads.default_budget_month(today()), None);
     }
 
     #[test]
@@ -3802,11 +3793,6 @@ mod shell_reads_tests {
     use crate::{PendingWrites, Writer};
 
     fn today() -> lib_core::Date {
-        lib_core::Date::ymd(2026, 9, 19)
-    }
-
-    /// The same day on the seam, for the domains that have moved.
-    fn day() -> lib_core::Date {
         lib_core::Date::ymd(2026, 9, 19)
     }
 
@@ -3897,7 +3883,7 @@ mod shell_reads_tests {
     /// over-budget Categories this month and the Unfiled Documents.
     fn each_count_is_its_domains_rule(reads: &StoredShellReads) {
         let sample = crate::seed::sample_bills(today());
-        let attention = lib_bills::attention_entries(&sample.plans, &sample.entries, day()).len();
+        let attention = lib_bills::attention_entries(&sample.plans, &sample.entries, today()).len();
         assert!(attention > 0, "the sample has Bills needing attention");
         let inbox = lib_documents::inbox_count(&crate::seed::sample_documents(today(), &[]));
         assert!(inbox > 0, "the sample has Documents in the Inbox");
@@ -3906,7 +3892,7 @@ mod shell_reads_tests {
             .default_budget()
             .expect("a sample Budget is the default");
         let over =
-            lib_budgets::period_figures(budget, &reads.budget_reads, Period::of(day()), today())
+            lib_budgets::period_figures(budget, &reads.budget_reads, Period::of(today()), today())
                 .over_count;
         assert!(over > 0, "the sample's default Budget is over somewhere");
 

@@ -98,6 +98,8 @@ pub struct InMemoryCategoryBudget {
     pub blockers: BTreeMap<CategoryId, TypeChangeBlockers>,
     /// Usage counts per Category, for [`CategoryUsage::category_usage`]; one not listed is unused.
     pub uses: BTreeMap<CategoryId, CategoryUse>,
+    /// The day each [`CategoryBudget::set_monthly_budget`] was made as of, in order.
+    pub written_on: Vec<Date>,
 }
 
 impl CategoryUsage for InMemoryCategoryBudget {
@@ -174,8 +176,9 @@ impl CategoryBudget for InMemoryCategoryBudget {
         &mut self,
         category: CategoryId,
         amount: Option<Money>,
-        _today: Date,
+        today: Date,
     ) -> Result<()> {
+        self.written_on.push(today);
         if self.archived.is_some() {
             return Err(Error::BudgetReadOnly);
         }

@@ -56,7 +56,6 @@ impl World {
                 .iter()
                 .flat_map(|transaction| {
                     transaction.splits.iter().map(|split| BudgetSplit {
-                        // Budgets is on the date seam, Transactions not yet (#1669): convert at the door.
                         date: transaction.date,
                         account_id: transaction.account_id,
                         category_id: split.category_id,

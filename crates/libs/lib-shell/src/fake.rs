@@ -274,7 +274,7 @@ impl LedgerFolders for FakeLedgerFolders {
                 path: path.clone(),
                 kind: EntryKind::of(path, is_folder),
                 size: (!is_folder).then_some(1_000),
-                modified: Timestamp::from_unix_seconds(0),
+                modified: Some(Timestamp::UNIX_EPOCH),
             })
             .collect())
     }

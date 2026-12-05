@@ -615,8 +615,8 @@ mod tests {
     #[test]
     fn start_from_last_three_months_leaves_a_zero_average_unbudgeted() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Dining", date(2026, 8, 4), "-303.00");
-        world.post("ANZ Everyday", "Dining", date(2026, 7, 4), "-300.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 8, 4), "-303.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 7, 4), "-300.00");
         let (mut budgets, _) = world.budgets();
         let created = budgets.create(
             &new_budget(&world, "Averages", StartFrom::LastThreeMonths),
@@ -758,7 +758,7 @@ mod tests {
     #[test]
     fn an_archived_budget_is_read_only_but_still_computed() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Dining", date(2026, 9, 4), "-40.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 9, 4), "-40.00");
         let (mut budgets, first) = world.budgets();
         set(
             &mut budgets,
@@ -819,7 +819,7 @@ mod tests {
         let dining = world.category("Dining");
         let groceries = world.category("Groceries");
         let household = world.category("Household");
-        let october = Period::of(date(2026, 10, 1));
+        let october = Period::of(Date::ymd(2026, 10, 1));
 
         assert_eq!(budgets.using(&[dining, groceries], today()), 1);
         assert_eq!(budgets.using(&[household], today()), 0, "never budgeted");

@@ -25,11 +25,6 @@ fn today() -> Date {
     Date::ymd(2026, 9, 19)
 }
 
-/// The day as the seed's constructors still take it (#1669).
-fn seed_day() -> Date {
-    today()
-}
-
 struct World {
     accounts: Vec<AccountRef>,
     categories: Vec<CategoryRef>,
@@ -39,11 +34,11 @@ struct World {
 }
 
 fn world() -> World {
-    let bills = sample_bills(seed_day());
+    let bills = sample_bills(today());
     World {
         accounts: account_refs(&lib_accounts::sample_accounts()),
         categories: category_refs(&lib_categories::sample_categories()),
-        splits: bill_splits(&sample_transactions(seed_day())),
+        splits: bill_splits(&sample_transactions(today())),
         plans: bills.plans,
         entries: bills.entries,
     }
@@ -573,7 +568,7 @@ fn a_plan_never_paid_shows_dashes() {
 
 #[test]
 fn the_read_ports_answer_every_row_flagged_by_its_domains_rules() {
-    let sample = crate::FakeStores::sample(seed_day());
+    let sample = crate::FakeStores::sample(today());
     let ids = |accounts: Vec<AccountRef>| accounts.iter().map(|a| a.id).collect::<Vec<_>>();
     assert_eq!(
         ids(account_refs(&sample.accounts.accounts.accounts)),
@@ -645,7 +640,7 @@ fn the_read_ports_answer_every_row_flagged_by_its_domains_rules() {
 /// payments, so its tests run on what the joined Sample Ledger holds.
 #[test]
 fn the_bills_fake_sample_is_the_ledgers() {
-    let sample = crate::FakeStores::sample(seed_day());
+    let sample = crate::FakeStores::sample(today());
     assert_eq!(
         account_refs(&sample.accounts.accounts.accounts),
         fake::sample_accounts()
@@ -708,7 +703,7 @@ fn the_bills_fake_sample_is_the_ledgers() {
 
 #[test]
 fn sample_entry_ids_follow_their_plan_and_due_date_whatever_the_day() {
-    let a = sample_bills(seed_day());
+    let a = sample_bills(today());
     let b = sample_bills(today().succ());
     let shared: Vec<_> = a
         .entries

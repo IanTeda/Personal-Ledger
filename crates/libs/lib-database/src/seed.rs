@@ -492,7 +492,7 @@ pub fn sample_documents(
 ) -> Vec<lib_documents::Document> {
     lib_documents::sample_documents(
         &sample_link_records(today, institutions),
-        today, // the sample Ledger meets the seam at this edge until the other domains move (#1669)
+        today,
         sample_ledger_row().financial_year_start,
     )
     .documents

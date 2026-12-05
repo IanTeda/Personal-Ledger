@@ -211,10 +211,7 @@ fn splits_of(store: &Opened) -> Vec<lib_bills::BillSplit> {
         .bills()
         .borrow()
         .transactions()
-        .bill_splits_between(
-            lib_core::Date::ymd(1, 1, 1),
-            lib_core::Date::ymd(9999, 12, 31),
-        )
+        .bill_splits_between(lib_core::Date::MIN, lib_core::Date::MAX)
 }
 
 /// The Budgets as the Budgets store holds them.

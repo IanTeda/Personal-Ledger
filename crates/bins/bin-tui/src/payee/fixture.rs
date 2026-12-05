@@ -35,12 +35,12 @@ use crate::category::{CategoryFixture, CategoryStore};
 use crate::{Error, Result};
 use lib_core::{Date, Money, RowID};
 
-use crate::fixture::{date, seed_from_id};
+use crate::fixture::seed_from_id;
 
 /// The fixture's fixed "now" — matches `crate::account::fixture`'s/`crate::tag::fixture`'s own
 /// `2026-09-08`, so anything cross-referencing every screen (the shell's status line, "today")
 /// stays consistent.
-pub const FIXTURE_NOW: Date = date(2026, 9, 8);
+pub const FIXTURE_NOW: Date = Date::ymd(2026, 9, 8);
 
 /// Builds an exact `Money` amount from a whole part and a fractional numerator over
 /// `10^scale` — avoids both `f64` rounding error and `unwrap`/`expect` on parsed string
@@ -308,12 +308,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: Some(salary.clone()),
-                created_on: date(2024, 10, 15),
+                created_on: Date::ymd(2024, 10, 15),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 24,
                 open_count: 0,
-                first_posted: Some(date(2024, 10, 31)),
-                last_posted: Some(date(2026, 9, 5)),
+                first_posted: Some(Date::ymd(2024, 10, 31)),
+                last_posted: Some(Date::ymd(2026, 9, 5)),
                 transactions_sum: money(165_360, 0, 2),
                 category_weights: vec![(salary, 1.0)],
             },
@@ -325,12 +325,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: Some(mortgage_principal.clone()),
-                created_on: date(2023, 9, 20),
+                created_on: Date::ymd(2023, 9, 20),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 36,
                 open_count: 0,
-                first_posted: Some(date(2023, 10, 8)),
-                last_posted: Some(date(2026, 9, 1)),
+                first_posted: Some(Date::ymd(2023, 10, 8)),
+                last_posted: Some(Date::ymd(2026, 9, 1)),
                 transactions_sum: money(-42_180, 0, 2),
                 category_weights: vec![(mortgage_principal, 0.75), (mortgage_interest, 0.25)],
             },
@@ -342,12 +342,12 @@ impl PayeeFixture {
                 icon_url: Some("woolworths.com.au/favicon.ico".to_string()),
                 icon_derived: true,
                 default_category_path: Some(groceries.clone()),
-                created_on: date(2024, 10, 3),
+                created_on: Date::ymd(2024, 10, 3),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 184,
                 open_count: 1,
-                first_posted: Some(date(2024, 10, 5)),
-                last_posted: Some(date(2026, 9, 6)),
+                first_posted: Some(Date::ymd(2024, 10, 5)),
+                last_posted: Some(Date::ymd(2026, 9, 6)),
                 transactions_sum: money(-18_402, 55, 2),
                 category_weights: vec![
                     (groceries.clone(), 0.84),
@@ -363,12 +363,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: None,
-                created_on: date(2024, 6, 1),
+                created_on: Date::ymd(2024, 6, 1),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 96,
                 open_count: 0,
-                first_posted: Some(date(2024, 6, 10)),
-                last_posted: Some(date(2026, 8, 29)),
+                first_posted: Some(Date::ymd(2024, 6, 10)),
+                last_posted: Some(Date::ymd(2026, 8, 29)),
                 transactions_sum: money(-9_118, 40, 2),
                 // Deliberately no dominant category — the "spread evenly, no default" case.
                 category_weights: vec![
@@ -385,12 +385,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: Some(insurance.clone()),
-                created_on: date(2022, 3, 1),
+                created_on: Date::ymd(2022, 3, 1),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 24,
                 open_count: 0,
-                first_posted: Some(date(2022, 4, 1)),
-                last_posted: Some(date(2026, 8, 20)),
+                first_posted: Some(Date::ymd(2022, 4, 1)),
+                last_posted: Some(Date::ymd(2026, 8, 20)),
                 transactions_sum: money(-5_784, 60, 2),
                 category_weights: vec![(insurance.clone(), 1.0)],
             },
@@ -402,12 +402,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: None,
-                created_on: date(2023, 1, 1),
+                created_on: Date::ymd(2023, 1, 1),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 36,
                 open_count: 0,
-                first_posted: Some(date(2023, 2, 1)),
-                last_posted: Some(date(2026, 8, 15)),
+                first_posted: Some(Date::ymd(2023, 2, 1)),
+                last_posted: Some(Date::ymd(2026, 8, 15)),
                 transactions_sum: money(-3_204, 0, 2),
                 // Deliberately even — the "spread evenly, no default" case, a second time.
                 category_weights: vec![(insurance.clone(), 0.5), (fuel.clone(), 0.5)],
@@ -420,12 +420,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: None,
-                created_on: date(2025, 6, 1),
+                created_on: Date::ymd(2025, 6, 1),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 6,
                 open_count: 0,
-                first_posted: Some(date(2025, 6, 10)),
-                last_posted: Some(date(2026, 7, 1)),
+                first_posted: Some(Date::ymd(2025, 6, 10)),
+                last_posted: Some(Date::ymd(2026, 7, 1)),
                 transactions_sum: money(-920, 10, 2),
                 category_weights: vec![(groceries.clone(), 1.0)],
             },
@@ -439,12 +439,12 @@ impl PayeeFixture {
                 // Deliberately stale/wrong — exercises the "default disagrees with the mix"
                 // callout (README §*Right pane*).
                 default_category_path: Some(groceries),
-                created_on: date(2023, 5, 1),
+                created_on: Date::ymd(2023, 5, 1),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 40,
                 open_count: 0,
-                first_posted: Some(date(2023, 5, 20)),
-                last_posted: Some(date(2026, 8, 10)),
+                first_posted: Some(Date::ymd(2023, 5, 20)),
+                last_posted: Some(Date::ymd(2026, 8, 10)),
                 transactions_sum: money(-6_250, 0, 2),
                 category_weights: vec![(insurance.clone(), 0.9), (fuel, 0.1)],
             },
@@ -456,8 +456,8 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: None,
-                created_on: date(2021, 1, 1),
-                updated_on: date(2021, 1, 1),
+                created_on: Date::ymd(2021, 1, 1),
+                updated_on: Date::ymd(2021, 1, 1),
                 transaction_count: 0,
                 open_count: 0,
                 first_posted: None,

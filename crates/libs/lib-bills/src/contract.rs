@@ -112,8 +112,8 @@ fn cents(cents: i64) -> Money {
     Money(BigDecimal::new(cents.into(), 2))
 }
 
-fn date(day: u32) -> Date {
-    Date::ymd(2026, 9, day as u8)
+fn date(day: u8) -> Date {
+    Date::ymd(2026, 9, day)
 }
 
 fn plan(id: u32) -> BillPlan {
@@ -135,7 +135,7 @@ fn plan(id: u32) -> BillPlan {
     }
 }
 
-fn entry(row: u32, plan: u32, day: u32, resolution: Resolution) -> BillScheduleEntry {
+fn entry(row: u32, plan: u32, day: u8, resolution: Resolution) -> BillScheduleEntry {
     BillScheduleEntry {
         row_id: BillScheduleEntryId::seed(row),
         plan_id: BillPlanId::seed(plan),

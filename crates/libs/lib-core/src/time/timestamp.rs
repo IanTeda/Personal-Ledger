@@ -27,6 +27,15 @@ fn whole_millis(at: jiff::Timestamp) -> jiff::Timestamp {
 }
 
 impl Timestamp {
+    /// 1970-01-01T00:00:00Z, for a test's or a drawing's instant that nothing reads back.
+    pub const UNIX_EPOCH: Self = Self(jiff::Timestamp::UNIX_EPOCH);
+
+    /// `text` read as [`FromStr`] does, without building the error a caller would only drop:
+    /// a price history tries every point this way, and most bare dates fail.
+    pub fn parse(text: &str) -> Option<Self> {
+        jiff::Timestamp::from_str(text).ok().map(Self::from_jiff)
+    }
+
     /// The seam's one door from the library's instant, truncating to the millisecond.
     pub(super) fn from_jiff(at: jiff::Timestamp) -> Self {
         Self(whole_millis(at))

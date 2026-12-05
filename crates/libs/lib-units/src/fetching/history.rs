@@ -225,7 +225,7 @@ fn day_of(value: &Value, offset: i64) -> Option<Date> {
 /// datetime. `None` for a bare date, which names a day but no hour.
 fn instant_of(value: &Value) -> Option<Timestamp> {
     match value {
-        Value::String(text) => text.trim().parse().ok(),
+        Value::String(text) => Timestamp::parse(text.trim()),
         Value::Number(number) => Timestamp::from_unix_seconds(unix_seconds(number)?),
         _ => None,
     }

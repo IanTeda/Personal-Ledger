@@ -148,12 +148,12 @@ impl LedgerPrices {
     /// show. A fetched price is never undoable, so it raises no `Notice::Changed`.
     fn land(&mut self, response: PriceResponse, router: &mut dyn Notify) {
         let now = self.clock.now();
-        let today = self.clock.today();
+        let today = self.clock.local_time(now).date();
         let landing = {
             let ports = self.ports.borrow();
             self.fetching
                 .borrow_mut()
-                .land(response, now, today, &self.clock, &*ports)
+                .land(response, now, &self.clock, &*ports)
         };
         write_landing(
             &landing,

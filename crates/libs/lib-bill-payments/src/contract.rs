@@ -126,8 +126,8 @@ fn cents(cents: i64) -> Money {
     Money(BigDecimal::new(cents.into(), 2))
 }
 
-fn date(day: u32) -> Date {
-    Date::ymd(2026, 9, day as u8)
+fn date(day: u8) -> Date {
+    Date::ymd(2026, 9, day)
 }
 
 /// One Monthly Plan with an open entry due on the 22nd, and one Transaction already stored.

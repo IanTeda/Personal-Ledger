@@ -1955,7 +1955,7 @@ fn opening_the_ledger_fetches_a_due_unit_silently_and_the_minute_check_fetches_w
     assert_eq!(ui.status(), status, "nor a status-line message");
 
     // A day on, eur's Daily price and btc's 15-minute one have both aged past their intervals.
-    ui.turn_date_to(common::date(2026, 6, 16));
+    ui.turn_date_to(lib_core::Date::ymd(2026, 6, 16));
     ui.advance_clock(bin_desktop::shell::router::PRICE_CHECK);
 
     assert_eq!(
@@ -2102,7 +2102,7 @@ fn a_price_past_twice_its_interval_is_out_of_date_in_the_row_and_the_history(
     assert!(!unit_line(&mut ui, "BTC").1.out_of_date);
 
     // A day on, btc's 15-minute price is long past its 30 minutes.
-    ui.turn_date_to(common::date(2026, 6, 16));
+    ui.turn_date_to(lib_core::Date::ymd(2026, 6, 16));
 
     let (index, btc) = unit_line(&mut ui, "BTC");
     assert!(btc.out_of_date);

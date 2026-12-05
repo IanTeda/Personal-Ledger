@@ -23,11 +23,6 @@ fn today() -> lib_core::Date {
     lib_core::Date::ymd(2026, 9, 19)
 }
 
-/// [`today`] as the Transactions hold their dates.
-fn day() -> Date {
-    today()
-}
-
 /// `(accounts, categories, payees, tags, transactions)`, seeded as the app does.
 type Seed = (
     Vec<Account>,
@@ -128,9 +123,9 @@ fn transactions_are_newest_first_with_unique_ids_that_rise_with_the_date() {
 #[test]
 fn every_date_falls_within_the_history_window() {
     let (_, _, _, _, transactions) = seed();
-    let oldest = day().add_days(-(HISTORY_DAYS as i32));
+    let oldest = today().add_days(-(HISTORY_DAYS as i32));
     for transaction in &transactions {
-        assert!(transaction.date <= day());
+        assert!(transaction.date <= today());
         assert!(transaction.date >= oldest);
     }
 }
@@ -163,7 +158,7 @@ fn splits_are_leaf_categories_with_real_payees_and_tags_and_the_right_sign() {
 fn a_transactions_total_is_the_sum_of_its_splits() {
     let receipt = Transaction {
         id: TransactionId::seed(1),
-        date: day(),
+        date: today(),
         account_id: AccountId::seed(1),
         status: TransactionStatus::Open,
         is_flagged: false,
@@ -263,7 +258,9 @@ fn the_salary_is_positive_and_reconciled() {
     let pay = transactions
         .iter()
         .find(|t| {
-            t.account_id == id && t.date == day().add_days(-9) && t.splits[0].category_id == salary
+            t.account_id == id
+                && t.date == today().add_days(-9)
+                && t.splits[0].category_id == salary
         })
         .expect("the hand-authored salary");
     assert_eq!(pay.total(), cents_money(421_000));

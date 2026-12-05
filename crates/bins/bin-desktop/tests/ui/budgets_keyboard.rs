@@ -398,7 +398,7 @@ fn a_new_month_moves_the_months_on_that_sat_on_the_old_one(app: &mut TestAppCont
     assert_eq!(ui.budgets().plan_start, (2026, 4));
     assert_eq!(ui.budgets().history_end, (2026, 6));
 
-    ui.turn_date_to(common::date(2026, 7, 1));
+    ui.turn_date_to(lib_core::Date::ymd(2026, 7, 1));
 
     let page = ui.budgets();
     assert_eq!(page.period, (2026, 7), "Progress follows the month");
@@ -412,7 +412,7 @@ fn a_new_month_leaves_a_month_stepped_to_where_it_is(app: &mut TestAppContext) {
     ui.press("[");
     assert_eq!(ui.budgets().period, (2026, 5));
 
-    ui.turn_date_to(common::date(2026, 7, 1));
+    ui.turn_date_to(lib_core::Date::ymd(2026, 7, 1));
 
     assert_eq!(ui.budgets().period, (2026, 5));
 }

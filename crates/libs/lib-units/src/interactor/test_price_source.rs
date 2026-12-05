@@ -108,7 +108,6 @@ mod tests {
         fetching.land(
             response,
             at,
-            at.date_utc(),
             &lib_core::Clock::fixed(at.date_utc()),
             &InMemoryPorts::sample(at),
         )

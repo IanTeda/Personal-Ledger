@@ -7,11 +7,6 @@
 
 use lib_core::{Date, RowID};
 
-/// A seed-literal calendar date.
-pub const fn date(year: i32, month: u8, day: u8) -> Date {
-    Date::ymd(year, month, day)
-}
-
 /// The first day of `as_of`'s month, shifted by `months` (negative is earlier).
 pub fn month_start(as_of: Date, months: i32) -> Date {
     as_of.first_of_month().add_months(months)
@@ -75,10 +70,10 @@ mod tests {
 
     #[test]
     fn month_start_shifts_both_ways() {
-        let as_of = date(2026, 3, 31);
-        assert_eq!(month_start(as_of, 0), date(2026, 3, 1));
-        assert_eq!(month_start(as_of, 1), date(2026, 4, 1));
-        assert_eq!(month_start(as_of, -3), date(2025, 12, 1));
+        let as_of = Date::ymd(2026, 3, 31);
+        assert_eq!(month_start(as_of, 0), Date::ymd(2026, 3, 1));
+        assert_eq!(month_start(as_of, 1), Date::ymd(2026, 4, 1));
+        assert_eq!(month_start(as_of, -3), Date::ymd(2025, 12, 1));
     }
 
     #[test]

@@ -12,12 +12,8 @@ pub(crate) use lib_core::{
 pub(crate) use crate::fake::InMemoryBudgetReads;
 pub(crate) use crate::*;
 
-pub(crate) fn date(y: i32, m: u8, d: u8) -> Date {
-    Date::ymd(y, m, d)
-}
-
 pub(crate) fn today() -> Date {
-    date(2026, 9, 21)
+    Date::ymd(2026, 9, 21)
 }
 
 pub(crate) fn sep() -> Period {
@@ -212,7 +208,7 @@ pub(crate) fn electricity_budget(world: &World, rollover: Rollover) -> Budget {
     budget.limits.insert(
         world.category("Electricity"),
         vec![LimitRecord {
-            month: Period::of(date(2026, 7, 1)),
+            month: Period::of(Date::ymd(2026, 7, 1)),
             limit: Limit::Onward {
                 amount: money("90.00"),
                 rollover,
@@ -237,15 +233,25 @@ pub(crate) fn carried_into_september(world: &World, rollover: Rollover) -> Optio
 /// Dining budgeted 250 and Groceries 500 from September; Dining overspent by 68.40.
 pub(crate) fn september() -> (World, Budgets, BudgetId) {
     let mut world = World::new();
-    world.post("ANZ Everyday", "Dining", date(2026, 9, 3), "-200.00");
-    world.post("ANZ Offset", "Dining", date(2026, 9, 12), "-118.40");
-    world.post("ANZ Everyday", "Groceries", date(2026, 9, 5), "-120.00");
-    world.post("ANZ Everyday", "Groceries", date(2026, 9, 6), "20.00");
-    world.post("ANZ Everyday", "Household", date(2026, 9, 7), "-58.00");
+    world.post("ANZ Everyday", "Dining", Date::ymd(2026, 9, 3), "-200.00");
+    world.post("ANZ Offset", "Dining", Date::ymd(2026, 9, 12), "-118.40");
+    world.post(
+        "ANZ Everyday",
+        "Groceries",
+        Date::ymd(2026, 9, 5),
+        "-120.00",
+    );
+    world.post("ANZ Everyday", "Groceries", Date::ymd(2026, 9, 6), "20.00");
+    world.post("ANZ Everyday", "Household", Date::ymd(2026, 9, 7), "-58.00");
     // Off budget: the Amex isn't on this Budget.
-    world.post("Amex Platinum", "Groceries", date(2026, 9, 8), "-999.00");
+    world.post(
+        "Amex Platinum",
+        "Groceries",
+        Date::ymd(2026, 9, 8),
+        "-999.00",
+    );
     // An earlier month never lands in September.
-    world.post("ANZ Everyday", "Dining", date(2026, 8, 30), "-77.00");
+    world.post("ANZ Everyday", "Dining", Date::ymd(2026, 8, 30), "-77.00");
     let (mut budgets, id) = world.budgets();
     set(
         &mut budgets,
@@ -273,16 +279,16 @@ pub(crate) fn september() -> (World, Budgets, BudgetId) {
 pub(crate) fn history_world() -> (World, Budget) {
     let mut world = World::new();
     // June under, July over, August under, September so far over.
-    world.post("ANZ Everyday", "Dining", date(2026, 6, 4), "-100.00");
-    world.post("ANZ Everyday", "Dining", date(2026, 7, 4), "-350.00");
-    world.post("ANZ Everyday", "Dining", date(2026, 8, 4), "-200.00");
-    world.post("ANZ Everyday", "Dining", date(2026, 9, 4), "-400.00");
+    world.post("ANZ Everyday", "Dining", Date::ymd(2026, 6, 4), "-100.00");
+    world.post("ANZ Everyday", "Dining", Date::ymd(2026, 7, 4), "-350.00");
+    world.post("ANZ Everyday", "Dining", Date::ymd(2026, 8, 4), "-200.00");
+    world.post("ANZ Everyday", "Dining", Date::ymd(2026, 9, 4), "-400.00");
     let (budgets, id) = world.budgets();
     let mut budget = budgets.get(id).cloned().unwrap_or_else(unreachable_budget);
     budget.limits.insert(
         world.category("Dining"),
         vec![LimitRecord {
-            month: Period::of(date(2026, 6, 1)),
+            month: Period::of(Date::ymd(2026, 6, 1)),
             limit: Limit::Onward {
                 amount: money("300.00"),
                 rollover: Rollover::None,
@@ -297,13 +303,23 @@ pub(crate) fn history_world() -> (World, Budget) {
 pub(crate) fn fill_world() -> (World, Budgets, BudgetId) {
     let mut world = World::new();
     for month in [6, 7, 8] {
-        world.post("ANZ Everyday", "Dining", date(2026, month, 4), "-312.00");
-        world.post("ANZ Everyday", "Groceries", date(2026, month, 4), "-500.00");
+        world.post(
+            "ANZ Everyday",
+            "Dining",
+            Date::ymd(2026, month, 4),
+            "-312.00",
+        );
+        world.post(
+            "ANZ Everyday",
+            "Groceries",
+            Date::ymd(2026, month, 4),
+            "-500.00",
+        );
     }
     let (mut budgets, id) = world.budgets();
     let reads = world.reads.clone();
     let categories = &reads.categories;
-    let jun = Period::of(date(2026, 6, 1));
+    let jun = Period::of(Date::ymd(2026, 6, 1));
     let mut set = |name: &str, month: Period, span: Span, amount: &str| {
         budgets
             .set_amount(
@@ -315,7 +331,7 @@ pub(crate) fn fill_world() -> (World, Budgets, BudgetId) {
                 money(amount),
                 Some(Rollover::CarryUnspent),
                 // Seeding history: every month is open as of June.
-                date(2026, 6, 1),
+                Date::ymd(2026, 6, 1),
             )
             .expect("a seeded amount");
     };

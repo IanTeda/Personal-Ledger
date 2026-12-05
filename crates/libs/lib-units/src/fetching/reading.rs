@@ -20,9 +20,7 @@ pub(super) fn retry_after_wait(raw: Option<&str>, now: Timestamp) -> Duration {
         return Duration::from_secs(u64::from(seconds));
     }
     match Timestamp::from_rfc2822(raw) {
-        Some(at) if at > now => {
-            Duration::from_millis((at.unix_millis() - now.unix_millis()).unsigned_abs())
-        }
+        Some(at) if at > now => at.since(now).to_std(),
         Some(_) | None => RETRY_AFTER_DEFAULT,
     }
 }

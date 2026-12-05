@@ -168,8 +168,8 @@ impl CallQueue {
             .find_map(|call| {
                 let source = call.lane?;
                 let until = self.holds.get(&call.lane)?;
-                let left = until.unix_millis() - now.unix_millis();
-                (left > 0).then_some((source, (left + 999) / 1000))
+                let left = until.since(now).seconds_up();
+                (left > 0).then_some((source, left))
             })
     }
 

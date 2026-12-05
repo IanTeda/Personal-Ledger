@@ -20,11 +20,11 @@ impl Period {
     }
 
     pub fn first_day(self) -> Date {
-        Date::new(self.year, self.month, 1).unwrap_or(Date::ymd(-9999, 1, 1))
+        Date::new(self.year, self.month, 1).unwrap_or(Date::MIN)
     }
 
     pub fn last_day(self) -> Date {
-        self.next().first_day().pred()
+        self.first_day().last_of_month()
     }
 
     pub fn contains(self, date: Date) -> bool {

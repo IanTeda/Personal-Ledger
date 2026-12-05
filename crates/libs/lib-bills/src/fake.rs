@@ -473,8 +473,8 @@ mod tests {
     use super::*;
     use crate::Resolution;
 
-    fn date(day: u32) -> Date {
-        Date::ymd(2026, 9, day as u8)
+    fn date(day: u8) -> Date {
+        Date::ymd(2026, 9, day)
     }
 
     #[test]
@@ -508,9 +508,9 @@ mod tests {
 
     #[test]
     fn the_window_includes_both_ends() {
-        let on = |day| BillSplit {
+        let on = |day: u8| BillSplit {
             split: SplitRef {
-                transaction_id: TransactionId::seed(day),
+                transaction_id: TransactionId::seed(day.into()),
                 split_index: 0,
             },
             date: date(day),

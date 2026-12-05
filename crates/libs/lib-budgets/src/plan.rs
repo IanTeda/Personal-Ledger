@@ -425,12 +425,12 @@ mod tests {
     #[test]
     fn the_three_month_average_rounds_to_the_nearest_ten_and_floors_at_zero() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Dining", date(2026, 6, 4), "-100.00");
-        world.post("ANZ Everyday", "Dining", date(2026, 7, 4), "-100.00");
-        world.post("ANZ Everyday", "Dining", date(2026, 8, 4), "-113.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 6, 4), "-100.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 7, 4), "-100.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 8, 4), "-113.00");
         // Mean 104.33 rounds to 100.00. September itself is excluded.
-        world.post("ANZ Everyday", "Dining", date(2026, 9, 4), "-900.00");
-        world.post("ANZ Everyday", "Groceries", date(2026, 8, 4), "20.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 9, 4), "-900.00");
+        world.post("ANZ Everyday", "Groceries", Date::ymd(2026, 8, 4), "20.00");
         let (budgets, id) = world.budgets();
         let budget = budgets.get(id).cloned().unwrap_or_else(unreachable_budget);
         let ledger = world.ledger();
@@ -543,7 +543,7 @@ mod tests {
     #[test]
     fn an_average_exactly_on_a_five_rounds_away_from_zero() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Dining", date(2026, 8, 4), "-45.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 8, 4), "-45.00");
         // Total 45 over 3 months is 15.00, which rounds up to 20.
         let (budgets, id) = world.budgets();
         let budget = budgets.get(id).cloned().unwrap_or_else(unreachable_budget);
@@ -556,11 +556,11 @@ mod tests {
     #[test]
     fn unallocated_is_average_income_minus_total_budgeted() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Salary", date(2026, 6, 25), "6000.00");
-        world.post("ANZ Everyday", "Salary", date(2026, 7, 25), "6000.00");
-        world.post("ANZ Everyday", "Salary", date(2026, 8, 25), "5550.00");
+        world.post("ANZ Everyday", "Salary", Date::ymd(2026, 6, 25), "6000.00");
+        world.post("ANZ Everyday", "Salary", Date::ymd(2026, 7, 25), "6000.00");
+        world.post("ANZ Everyday", "Salary", Date::ymd(2026, 8, 25), "5550.00");
         // Off-budget income doesn't count.
-        world.post("Amex Platinum", "Salary", date(2026, 8, 26), "3000.00");
+        world.post("Amex Platinum", "Salary", Date::ymd(2026, 8, 26), "3000.00");
         let (mut budgets, id) = world.budgets();
         set(
             &mut budgets,

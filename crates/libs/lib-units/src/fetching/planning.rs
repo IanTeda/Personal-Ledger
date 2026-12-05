@@ -766,7 +766,6 @@ mod tests {
                 let landing = check.fetching.land(
                     answer,
                     now(),
-                    today(),
                     &lib_core::Clock::fixed(today()),
                     &check.ports,
                 );

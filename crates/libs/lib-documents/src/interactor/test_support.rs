@@ -138,7 +138,7 @@ pub(super) fn receipt(
     path: &str,
     merchant: Option<&str>,
     cents: i64,
-    days_ago: i64,
+    days_ago: i32,
 ) -> Document {
     Document {
         intake: Some(Intake {
@@ -146,7 +146,7 @@ pub(super) fn receipt(
             received_at: today(),
             facts: ExtractedFacts {
                 merchant: merchant.map(str::to_string),
-                date: Some(today().add_days(-((days_ago) as i32))),
+                date: Some(today().add_days(-days_ago)),
                 total: Some(money(cents)),
                 doc_type: Some(RECEIPTS),
             },
@@ -182,11 +182,11 @@ pub(super) fn shop(
     id: TransactionId,
     payee: u32,
     cents: i64,
-    days_ago: i64,
+    days_ago: i32,
 ) -> DocumentTransaction {
     DocumentTransaction {
         id,
-        date: today().add_days(-((days_ago) as i32)),
+        date: today().add_days(-days_ago),
         amount: money(-cents),
         account_id: AccountId::seed(1),
         payee_ids: vec![Some(PayeeId::seed(payee))],

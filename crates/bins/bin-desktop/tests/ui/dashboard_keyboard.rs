@@ -71,7 +71,7 @@ fn a_new_month_generates_its_bills_while_the_dashboard_shows(app: &mut TestAppCo
         "nothing in August needs attention in June"
     );
 
-    ui.turn_date_to(common::date(2026, 8, 31));
+    ui.turn_date_to(lib_core::Date::ymd(2026, 8, 31));
 
     assert_eq!(ui.noun(), Noun::Dashboard);
     let august = attention_due_in(&mut ui, "2026-08");
@@ -88,7 +88,7 @@ fn a_day_tick_commits_once_and_a_month_turn_lands_its_new_bills_in_that_commit(
     let mut ui = Harness::new(app);
 
     let before = ui.commits();
-    ui.turn_date_to(common::date(2026, 6, 30));
+    ui.turn_date_to(lib_core::Date::ymd(2026, 6, 30));
     assert_eq!(
         ui.commits(),
         before + 1,
@@ -96,7 +96,7 @@ fn a_day_tick_commits_once_and_a_month_turn_lands_its_new_bills_in_that_commit(
     );
 
     let before = ui.commits();
-    ui.turn_date_to(common::date(2026, 8, 31));
+    ui.turn_date_to(lib_core::Date::ymd(2026, 8, 31));
     assert_eq!(
         ui.commits(),
         before + 1,
@@ -116,7 +116,7 @@ fn a_new_months_generation_that_fails_to_save_rolls_back_with_an_error_toast(
 ) {
     let mut ui = Harness::arrange(app, |fakes| fakes.fails.writes = vec![Domain::Bills]);
 
-    ui.turn_date_to(common::date(2026, 8, 31));
+    ui.turn_date_to(lib_core::Date::ymd(2026, 8, 31));
     ui.settle_writes();
 
     assert_eq!(

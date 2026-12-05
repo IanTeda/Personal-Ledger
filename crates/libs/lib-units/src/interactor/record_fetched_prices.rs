@@ -113,7 +113,6 @@ mod tests {
             let landing = self.fetching.land(
                 response,
                 at(),
-                today(),
                 &lib_core::Clock::fixed(today()),
                 &self.ports,
             );

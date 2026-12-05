@@ -190,7 +190,6 @@ pub(crate) mod test_support {
     use std::rc::Rc;
 
     use lib_core::Date;
-    use lib_core::{Clock, SettableDay};
 
     use crate::fake::InMemoryPorts;
     use crate::protocols::SharedPorts;
@@ -204,12 +203,6 @@ pub(crate) mod test_support {
     /// The day the tests' sample is seeded on.
     pub fn today() -> Date {
         Date::ymd(2026, 6, 15)
-    }
-
-    /// A clock a test can move on, starting at [`today`].
-    pub fn clock() -> (SettableDay, Clock) {
-        let (clock, day) = Clock::settable(today());
-        (day, clock)
     }
 
     /// The sample seed, shared, with the handle the test reads it back through.

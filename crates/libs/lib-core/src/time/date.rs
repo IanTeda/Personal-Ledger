@@ -10,6 +10,14 @@ use super::TimeParseError;
 pub struct Date(pub(super) jiff::civil::Date);
 
 impl Date {
+    /// The earliest day the seam holds, and where date arithmetic saturates going back: an
+    /// open range's lower bound.
+    pub const MIN: Self = Self(jiff::civil::Date::MIN);
+
+    /// The latest day the seam holds, and where date arithmetic saturates going on: an open
+    /// range's upper bound, such as a Bill Plan with no end.
+    pub const MAX: Self = Self(jiff::civil::Date::MAX);
+
     /// The day `year`-`month`-`day`, or `None` where it doesn't exist (Feb 30, month 13), so a
     /// person's typed date is refused rather than panicking.
     pub fn new(year: i32, month: u8, day: u8) -> Option<Self> {
@@ -55,8 +63,8 @@ impl Date {
     pub fn add_months(self, months: i32) -> Self {
         match jiff::Span::new().try_months(months) {
             Ok(span) => Self(self.0.saturating_add(span)),
-            Err(_) if months < 0 => Self(jiff::civil::Date::MIN),
-            Err(_) => Self(jiff::civil::Date::MAX),
+            Err(_) if months < 0 => Self::MIN,
+            Err(_) => Self::MAX,
         }
     }
 

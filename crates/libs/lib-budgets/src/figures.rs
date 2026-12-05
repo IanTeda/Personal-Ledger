@@ -524,8 +524,18 @@ mod tests {
     #[test]
     fn carry_unspent_compounds_across_closed_months() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Electricity", date(2026, 7, 10), "-60.00");
-        world.post("ANZ Everyday", "Electricity", date(2026, 8, 10), "-70.00");
+        world.post(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 7, 10),
+            "-60.00",
+        );
+        world.post(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 8, 10),
+            "-70.00",
+        );
         // July leaves 30; August is 90 + 30 - 70 = 50.
         assert_eq!(
             carried_into_september(&world, Rollover::CarryUnspent),
@@ -536,8 +546,18 @@ mod tests {
     #[test]
     fn carry_unspent_ignores_an_overspend_but_carry_both_takes_it() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Electricity", date(2026, 7, 10), "-120.00");
-        world.post("ANZ Everyday", "Electricity", date(2026, 8, 10), "-90.00");
+        world.post(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 7, 10),
+            "-120.00",
+        );
+        world.post(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 8, 10),
+            "-90.00",
+        );
         assert_eq!(
             carried_into_september(&world, Rollover::CarryUnspent),
             Some(money("0.00"))
@@ -552,7 +572,12 @@ mod tests {
     #[test]
     fn no_rollover_carries_nothing() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Electricity", date(2026, 7, 10), "-10.00");
+        world.post(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 7, 10),
+            "-10.00",
+        );
         assert_eq!(
             carried_into_september(&world, Rollover::None),
             Some(money("0.00"))
@@ -576,11 +601,16 @@ mod tests {
     #[test]
     fn a_stop_or_an_unbudgeted_month_resets_the_carry() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Electricity", date(2026, 7, 10), "-10.00");
+        world.post(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 7, 10),
+            "-10.00",
+        );
         let mut budget = electricity_budget(&world, Rollover::CarryUnspent);
         let electricity = world.category("Electricity");
         // July leaves 80; a Stop in August resets it, and September resumes from nothing.
-        let august = Period::of(date(2026, 8, 1));
+        let august = Period::of(Date::ymd(2026, 8, 1));
         if let Some(chain) = budget.limits.get_mut(&electricity) {
             put(chain, stop(august));
             put(
@@ -601,10 +631,15 @@ mod tests {
     #[test]
     fn a_month_only_amount_carries_on_its_own_rollover() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Electricity", date(2026, 8, 10), "-40.00");
+        world.post(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 8, 10),
+            "-40.00",
+        );
         let mut budget = electricity_budget(&world, Rollover::None);
         let electricity = world.category("Electricity");
-        let august = Period::of(date(2026, 8, 1));
+        let august = Period::of(Date::ymd(2026, 8, 1));
         if let Some(chain) = budget.limits.get_mut(&electricity) {
             put(
                 chain,
@@ -748,8 +783,8 @@ mod tests {
     #[test]
     fn a_parent_leaves_an_unbudgeted_childs_spending_out_of_its_spent() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Groceries", date(2026, 9, 5), "-50.00");
-        world.post("ANZ Everyday", "Dining", date(2026, 9, 6), "-30.00");
+        world.post("ANZ Everyday", "Groceries", Date::ymd(2026, 9, 5), "-50.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 9, 6), "-30.00");
         let (mut budgets, id) = world.budgets();
         set(
             &mut budgets,
@@ -777,7 +812,7 @@ mod tests {
     #[test]
     fn a_zero_budget_makes_any_spend_over() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Groceries", date(2026, 9, 5), "-1.00");
+        world.post("ANZ Everyday", "Groceries", Date::ymd(2026, 9, 5), "-1.00");
         let (mut budgets, id) = world.budgets();
         set(
             &mut budgets,
@@ -805,12 +840,37 @@ mod tests {
     fn known_costs_are_current_due_and_carried_overdue_on_budget_accounts() {
         let mut world = World::new();
         // Due later this month, overdue earlier this month, overdue in August, and next month.
-        world.bill("ANZ Everyday", "Electricity", date(2026, 9, 28), "80.00");
-        world.bill("ANZ Everyday", "Electricity", date(2026, 9, 10), "20.00");
-        world.bill("ANZ Everyday", "Electricity", date(2026, 8, 15), "5.00");
-        world.bill("ANZ Everyday", "Electricity", date(2026, 10, 3), "9.00");
+        world.bill(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 9, 28),
+            "80.00",
+        );
+        world.bill(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 9, 10),
+            "20.00",
+        );
+        world.bill(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 8, 15),
+            "5.00",
+        );
+        world.bill(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 10, 3),
+            "9.00",
+        );
         // A different Account that isn't on this Budget.
-        world.bill("Amex Platinum", "Electricity", date(2026, 9, 25), "1000.00");
+        world.bill(
+            "Amex Platinum",
+            "Electricity",
+            Date::ymd(2026, 9, 25),
+            "1000.00",
+        );
         let (mut budgets, id) = world.budgets();
         set(
             &mut budgets,
@@ -847,7 +907,12 @@ mod tests {
     #[test]
     fn a_paid_bill_stops_counting_once_it_is_no_longer_open() {
         let mut world = World::new();
-        world.bill("ANZ Everyday", "Electricity", date(2026, 9, 28), "80.00");
+        world.bill(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 9, 28),
+            "80.00",
+        );
         // Skipped, so no longer open.
         world.reads.open_bills.clear();
         let (mut budgets, id) = world.budgets();
@@ -873,8 +938,18 @@ mod tests {
     #[test]
     fn known_costs_alone_pushing_a_leaf_over_is_at_risk_and_not_counted_as_over() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Electricity", date(2026, 9, 5), "-60.00");
-        world.bill("ANZ Everyday", "Electricity", date(2026, 9, 28), "80.00");
+        world.post(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 9, 5),
+            "-60.00",
+        );
+        world.bill(
+            "ANZ Everyday",
+            "Electricity",
+            Date::ymd(2026, 9, 28),
+            "80.00",
+        );
         let (mut budgets, id) = world.budgets();
         set(
             &mut budgets,
@@ -901,7 +976,7 @@ mod tests {
     #[test]
     fn known_costs_without_a_budget_amount_are_listed_as_unbudgeted() {
         let mut world = World::new();
-        world.bill("ANZ Everyday", "Water", date(2026, 9, 28), "40.00");
+        world.bill("ANZ Everyday", "Water", Date::ymd(2026, 9, 28), "40.00");
         let (budgets, id) = world.budgets();
         let figures = period_figures(
             &budgets.get(id).cloned().unwrap_or_else(unreachable_budget),
@@ -963,11 +1038,16 @@ mod tests {
     #[test]
     fn dashboard_bars_take_the_fullest_budgeted_top_level_rows() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Dining", date(2026, 9, 4), "-300.00");
-        world.post("ANZ Everyday", "Groceries", date(2026, 9, 5), "-100.00");
-        world.post("ANZ Everyday", "Rent", date(2026, 9, 1), "-900.00");
-        world.post("ANZ Everyday", "Transport", date(2026, 9, 2), "-30.00");
-        world.post("ANZ Everyday", "Household", date(2026, 9, 3), "-10.00");
+        world.post("ANZ Everyday", "Dining", Date::ymd(2026, 9, 4), "-300.00");
+        world.post(
+            "ANZ Everyday",
+            "Groceries",
+            Date::ymd(2026, 9, 5),
+            "-100.00",
+        );
+        world.post("ANZ Everyday", "Rent", Date::ymd(2026, 9, 1), "-900.00");
+        world.post("ANZ Everyday", "Transport", Date::ymd(2026, 9, 2), "-30.00");
+        world.post("ANZ Everyday", "Household", Date::ymd(2026, 9, 3), "-10.00");
         let (mut budgets, id) = world.budgets();
         for (name, amount) in [
             ("Dining", "200.00"),
@@ -1026,7 +1106,7 @@ mod tests {
     #[test]
     fn overlapping_budgets_count_the_same_split_independently() {
         let mut world = World::new();
-        world.post("ANZ Everyday", "Groceries", date(2026, 9, 4), "-80.00");
+        world.post("ANZ Everyday", "Groceries", Date::ymd(2026, 9, 4), "-80.00");
         let (mut budgets, first) = world.budgets();
         let second = budgets
             .create(

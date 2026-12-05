@@ -135,8 +135,8 @@ pub mod world {
     /// Everyday's Transaction that paid August's Internet.
     pub const EVERYDAY_PAYMENT: TransactionId = TransactionId::seed(3);
 
-    fn date(month: u32, day: u32) -> Date {
-        Date::ymd(2026, month as u8, day as u8)
+    fn date(month: u8, day: u8) -> Date {
+        Date::ymd(2026, month, day)
     }
 
     fn cents(cents: i64) -> Money {

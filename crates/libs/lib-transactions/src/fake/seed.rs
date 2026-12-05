@@ -363,9 +363,9 @@ fn random_transaction(
 /// Category), one flagged transaction in each status, and the Tags page's hand-placed usage: three
 /// `one-off`s, the `Work Trip` likely duplicate and the inactive `Bali 2025`.
 fn specials(lookup: &Lookup<'_>, today: Date) -> Vec<(&'static str, Transaction)> {
-    let day = |days: i64| today.add_days(-(days as i32));
+    let day = |days: i32| today.add_days(-days);
     let make = |account: &'static str,
-                days: i64,
+                days: i32,
                 status: TransactionStatus,
                 is_flagged: bool,
                 description: Option<&str>,

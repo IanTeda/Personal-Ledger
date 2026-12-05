@@ -787,7 +787,7 @@ fn an_edit_confirmed_after_the_month_turns_starts_the_monthly_budget_in_the_new_
     ui.press("e");
     assert_eq!(ui.dialog(), Some("EditCategory"));
 
-    ui.turn_date_to(common::date(2026, 7, 1));
+    ui.turn_date_to(lib_core::Date::ymd(2026, 7, 1));
     ui.press("tab tab tab 7");
     ui.press("enter");
 

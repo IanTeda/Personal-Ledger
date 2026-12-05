@@ -123,8 +123,8 @@ pub mod world {
     const EVERYDAY: AccountId = AccountId::seed(2);
     const GROCERIES: CategoryId = CategoryId::seed(7);
 
-    fn date(day: u32) -> Date {
-        Date::ymd(2026, 9, day as u8)
+    fn date(day: u8) -> Date {
+        Date::ymd(2026, 9, day)
     }
 
     fn split(cents: i64, tag_ids: &[TagId]) -> Split {
@@ -136,7 +136,7 @@ pub mod world {
         }
     }
 
-    fn transaction(id: TransactionId, day: u32, splits: Vec<Split>) -> Transaction {
+    fn transaction(id: TransactionId, day: u8, splits: Vec<Split>) -> Transaction {
         Transaction {
             id,
             date: date(day),

@@ -241,7 +241,7 @@ pub(crate) fn document_transactions(
         .iter()
         .map(|transaction| lib_documents::DocumentTransaction {
             id: transaction.id,
-            date: transaction.date, // Transactions are not on the date seam yet (#1669)
+            date: transaction.date,
             amount: transaction.total(),
             account_id: transaction.account_id,
             payee_ids: transaction
@@ -614,7 +614,7 @@ mod tests {
         let adapter = factory.create(memory.clone());
         let adapter = factory.reload(adapter);
 
-        let (from, to) = (Date::ymd(1, 1, 1), Date::ymd(9999, 12, 31));
+        let (from, to) = (Date::MIN, Date::MAX);
         let splits = splits_between(&adapter.rows, from, to);
         assert_eq!(splits, splits_between(&memory.transactions, from, to));
         assert_eq!(

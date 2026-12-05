@@ -123,7 +123,7 @@ pub(crate) mod test_support {
     /// The records the sample Documents name, as the other domains' samples hold them: enough of each
     /// for the seed's Links to land, and the Woolworths purchase the Inbox's strongest row matches.
     pub fn records(today: Date) -> LinkRecords {
-        let day = |offset: i64| today.add_days((offset) as i32);
+        let day = |offset: i32| today.add_days(offset);
         let money = |cents: i64| Money(BigDecimal::new(cents.into(), 2));
         let account = |id: u32, name: &str| DocumentAccount {
             id: AccountId::seed(id),

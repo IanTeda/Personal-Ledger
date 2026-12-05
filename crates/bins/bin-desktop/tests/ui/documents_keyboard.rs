@@ -420,7 +420,7 @@ fn the_month_turning_moves_a_key_date_into_need_review(app: &mut TestAppContext)
         .expect("the lease has a Key Date");
     assert!(!red, "Upcoming is muted");
 
-    ui.turn_date_to(common::date(2026, 8, 15));
+    ui.turn_date_to(lib_core::Date::ymd(2026, 8, 15));
 
     let page = ui.documents();
     assert_eq!(

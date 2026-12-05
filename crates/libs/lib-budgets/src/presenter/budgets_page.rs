@@ -682,7 +682,7 @@ mod tests {
 
     use super::*;
     use crate::fake::{InMemoryPorts, RecordingRouter, Routed};
-    use crate::presenter::test_support::{clock, sample, today};
+    use crate::presenter::test_support::{sample, today};
     use crate::{Span, applied};
 
     pub(crate) struct Page {
@@ -695,7 +695,7 @@ mod tests {
     impl Page {
         pub fn new() -> Self {
             let (ports, shared) = sample();
-            let (day, clock) = clock();
+            let (clock, day) = Clock::settable(today());
             Self {
                 ports,
                 day,

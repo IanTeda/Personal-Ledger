@@ -61,7 +61,7 @@ const CHART_MONTHS: usize = 24;
 /// not a per-category one; a category's own series is just mostly zero outside where it has
 /// activity. Matches `CategoryFixture`'s own fixed "now" (`2026-09-08`).
 fn chart_end_month() -> Date {
-    crate::fixture::date(2026, 9, 1)
+    Date::ymd(2026, 9, 1)
 }
 
 /// Width of the left pane (tree + summary) — matches `units::view::units`'s own `LEFT_COLUMN_WIDTH`,

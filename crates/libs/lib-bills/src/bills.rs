@@ -454,7 +454,7 @@ pub fn schedule_rows(
         && period.first_day() > horizon(today)
     {
         for plan in plans.iter().filter(|p| p.is_active) {
-            let ends_on = plan.ends_on.unwrap_or(Date::ymd(9999, 12, 31));
+            let ends_on = plan.ends_on.unwrap_or(Date::MAX);
             let mut n = 0;
             while let Some(due) = plan.recurrence.occurrence(plan.first_due, n) {
                 n += 1;

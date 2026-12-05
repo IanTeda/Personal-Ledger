@@ -49,7 +49,7 @@ fn posting_dates(transaction_count: u32) -> (Option<lib_core::Date>, Option<lib_
     if transaction_count == 0 {
         return (None, None);
     }
-    let last = crate::fixture::date(2026, 9, 8);
+    let last = lib_core::Date::ymd(2026, 9, 8);
     let first = last.add_months(-(transaction_count.min(24) as i32));
     (Some(first), Some(last))
 }

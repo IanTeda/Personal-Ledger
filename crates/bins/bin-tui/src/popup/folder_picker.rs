@@ -96,8 +96,8 @@ impl FolderPickerPopup {
 
     fn view_model(&self) -> Option<ExplorerViewModel> {
         // The picker draws no modified times, so the instant they would read back from is moot.
-        let now = lib_core::Timestamp::from_unix_seconds(0)?;
-        self.presenter.view_model(&self.keymap, now)
+        self.presenter
+            .view_model(&self.keymap, lib_core::Timestamp::UNIX_EPOCH)
     }
 
     /// The picker takes every key while open. `u` stands in for the Desktop's `ctrl-enter`, which

@@ -274,9 +274,7 @@ pub fn bill_transactions(
         let first_due = day_in(today, bill.first_due.0, bill.first_due.1);
         let ends_on = bill
             .ends_on
-            .map_or(Date::ymd(9999, 12, 31), |(offset, day)| {
-                day_in(today, offset, day)
-            });
+            .map_or(Date::MAX, |(offset, day)| day_in(today, offset, day));
         let dues: Vec<Date> = (0..)
             .map(|n: u32| first_due.add_months((n * bill.months) as i32))
             .take_while(|due| *due <= ends_on && due.first_of_month() <= this_month)
@@ -334,7 +332,7 @@ pub fn document_transactions(
     today: Date,
 ) -> Vec<Transaction> {
     let lookup = Lookup { names };
-    let day = |offset: i64| today.add_days(offset as i32);
+    let day = |offset: i32| today.add_days(offset);
     let purchase = |account, offset, cents, category, payee: Option<&str>, description| {
         let payee = payee.filter(|name| names.payee(name).is_some());
         debit(

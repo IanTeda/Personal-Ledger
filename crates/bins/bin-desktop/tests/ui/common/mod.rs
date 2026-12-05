@@ -187,16 +187,12 @@ pub struct Device<'c> {
 
 /// The date every test is anchored to, so scopes and seeded relative dates never drift.
 pub fn today() -> Date {
-    date(2026, 6, 15)
+    Date::ymd(2026, 6, 15)
 }
 
 /// Midday UTC on `day`, the moment the Shell's clock reads as now on that day.
 fn midday(day: Date) -> lib_core::Timestamp {
     lib_core::Clock::fixed(day).now()
-}
-
-pub fn date(y: i32, m: u8, d: u8) -> Date {
-    Date::ymd(y, m, d)
 }
 
 /// A `Root` in a headless window, with helpers to drive and read it.

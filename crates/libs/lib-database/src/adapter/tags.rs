@@ -349,7 +349,6 @@ mod tests {
     ) -> Transaction {
         Transaction {
             id: TransactionId::new(),
-            // Transactions are not on the date seam yet (#1669).
             date,
             account_id,
             status: TransactionStatus::Open,

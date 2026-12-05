@@ -417,9 +417,9 @@ mod tests {
             date_style: Some(DateStyle::Iso),
             ..world.lookups()
         };
-        let key = |days: i64, kind| KeyDate {
+        let key = |days: i32, kind| KeyDate {
             kind,
-            date: world.today.add_days((days) as i32),
+            date: world.today.add_days(days),
             reminder: false,
         };
         let near = flag_text(&key(10, KeyDateKind::Renews), &lookups);

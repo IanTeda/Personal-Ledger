@@ -139,7 +139,6 @@ impl FinePrices {
         &mut self,
         response: &PriceResponse,
         now: Timestamp,
-        today: Date,
         clock: &Clock,
         hold: Option<Timestamp>,
     ) -> Option<(SourceSettings, Timestamp)> {
@@ -158,7 +157,7 @@ impl FinePrices {
                     FineEntry {
                         link: call.link,
                         fetched_at: now,
-                        current: call.last >= today,
+                        current: call.last >= clock.local_time(now).date(),
                         prices,
                     },
                 );
@@ -199,10 +198,8 @@ impl FinePrices {
         hold: Option<Timestamp>,
     ) -> FineState<'_> {
         if self.asked(key) {
-            let waiting = if queued { hold } else { None }.map_or(0, |until| {
-                let left = until.unix_millis() - now.unix_millis();
-                if left > 0 { (left + 999) / 1000 } else { 0 }
-            });
+            let waiting =
+                if queued { hold } else { None }.map_or(0, |until| until.since(now).seconds_up());
             return FineState::Fetching { waiting };
         }
         if let Some(entry) = self

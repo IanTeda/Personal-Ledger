@@ -166,11 +166,11 @@ fn counts_cover_filed_documents_only() {
 
 // Key Dates
 
-fn keyed(id: u32, offset: i64) -> Document {
+fn keyed(id: u32, offset: i32) -> Document {
     let mut document = filed(id, DocumentType::INSURANCE, today().add_days(-(id as i32)));
     document.key_date = Some(KeyDate {
         kind: KeyDateKind::Renews,
-        date: today().add_days((offset) as i32),
+        date: today().add_days(offset),
         reminder: false,
     });
     document
@@ -380,7 +380,7 @@ fn date_alone_never_makes_a_candidate() {
 
 #[test]
 fn the_window_is_seven_days_and_the_date_signal_three() {
-    let at = |offset: i64| txn(1, today().add_days((offset) as i32), -500, None);
+    let at = |offset: i32| txn(1, today().add_days(offset), -500, None);
     let document = unfiled(1, facts(None, Some(today()), Some(500)));
     assert!(candidates(&document, &[], &[at(8)], &[]).is_empty());
     let edge = candidates(&document, &[], &[at(-7)], &[]);

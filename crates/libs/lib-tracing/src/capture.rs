@@ -264,7 +264,7 @@ mod tests {
     fn entry(message: &str) -> LogEntry {
         LogEntry {
             seq: 0,
-            time: Timestamp::from_unix_seconds(0).expect("the epoch is a timestamp"),
+            time: Timestamp::UNIX_EPOCH,
             level: Level::INFO,
             target: Cow::Borrowed("bin_desktop::shell"),
             message: message.to_string(),

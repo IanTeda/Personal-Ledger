@@ -230,9 +230,7 @@ impl PriceTests {
             Reading::Failed(reason) => TestOutcome::Failed(reason),
         };
         let result = TestResult {
-            elapsed: Duration::from_millis(
-                u64::try_from(now.unix_millis() - asked.sent_at.unix_millis()).unwrap_or(0),
-            ),
+            elapsed: now.since(asked.sent_at).to_std(),
             at: now,
             outcome,
             response: answered(&response.outcome, asked.key.as_ref()),

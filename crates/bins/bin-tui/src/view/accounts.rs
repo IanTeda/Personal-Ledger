@@ -905,7 +905,6 @@ fn summary_field_line<'a>(c: &Colours, label: &'a str, value: &'a str) -> Paragr
 }
 
 fn format_date(date: Date) -> String {
-    // The shared format helpers are not on the date seam yet (#1669).
     crate::format::day_month(date)
 }
 

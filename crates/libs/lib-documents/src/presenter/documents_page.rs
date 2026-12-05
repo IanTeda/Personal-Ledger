@@ -357,11 +357,6 @@ impl DocumentsPagePresenter {
         self.query.text()
     }
 
-    /// The day the page is worked out on.
-    pub fn today(&self) -> lib_core::Date {
-        self.clock.today()
-    }
-
     /// Whether the Search is open: the Client's Search mode.
     pub fn searching(&self) -> bool {
         self.searching

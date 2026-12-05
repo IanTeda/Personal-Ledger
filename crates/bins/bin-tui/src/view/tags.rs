@@ -793,7 +793,6 @@ fn summary_field_line<'a>(label: &'a str, value: &'a str, c: &Colours) -> Paragr
     ]))
 }
 
-// `crate::format` is shared with the Views not yet on the date seam (#1669): convert at its door.
 fn format_date_full_year(date: Date) -> String {
     crate::format::date(date)
 }

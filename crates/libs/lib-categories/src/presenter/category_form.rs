@@ -820,7 +820,7 @@ mod tests {
     use crate::CategoryRepository as _;
     use crate::Error;
     use crate::fake::{InMemoryCategoryBudget, RecordingRouter, RouterCall};
-    use crate::protocols::{CategoryBudget, CategoryHandover, CategoryUsage, CategoryUse};
+    use crate::protocols::{CategoryBudget, CategoryUse};
     use lib_viper::text_field::TextEdit;
 
     const HOUSING: CategoryId = CategoryId::seed(1);
@@ -2023,77 +2023,11 @@ mod tests {
             "Uncategorised is fixed: it can't be renamed, moved, retyped or given subcategories."
         );
     }
-    /// The fake budget, noting the day each Monthly budget write was made as of.
-    #[derive(Default)]
-    struct Dated {
-        inner: InMemoryCategoryBudget,
-        written_on: Vec<Date>,
-    }
-
-    impl CategoryUsage for Dated {
-        fn category_usage(&self, id: CategoryId) -> CategoryUse {
-            self.inner.category_usage(id)
-        }
-
-        fn type_change_blockers(&self, subtree: &[CategoryId], today: Date) -> TypeChangeBlockers {
-            self.inner.type_change_blockers(subtree, today)
-        }
-    }
-
-    impl CategoryHandover for Dated {
-        fn holdings(&self, category: CategoryId) -> Holdings {
-            self.inner.holdings(category)
-        }
-
-        fn hand_over(&mut self, from: CategoryId, to: CategoryId) {
-            self.inner.hand_over(from, to);
-        }
-    }
-
-    impl CategoryBudget for Dated {
-        fn monthly_budget(
-            &self,
-            categories: &[Category],
-            category: Option<CategoryId>,
-            today: Date,
-        ) -> crate::MonthlyBudget {
-            self.inner.monthly_budget(categories, category, today)
-        }
-
-        fn check_monthly_budget(
-            &self,
-            categories: &[Category],
-            category: CategoryId,
-            amount: Option<&Money>,
-            today: Date,
-        ) -> crate::Result<()> {
-            self.inner
-                .check_monthly_budget(categories, category, amount, today)
-        }
-
-        fn set_monthly_budget(
-            &mut self,
-            category: CategoryId,
-            amount: Option<Money>,
-            today: Date,
-        ) -> crate::Result<()> {
-            self.written_on.push(today);
-            self.inner.set_monthly_budget(category, amount, today)
-        }
-
-        fn parent_stop(&self, category: CategoryId, today: Date) -> Option<ParentStop> {
-            self.inner.parent_stop(category, today)
-        }
-
-        fn stop_new_parent(&mut self, parent: CategoryId, today: Date) {
-            self.inner.stop_new_parent(parent, today);
-        }
-    }
 
     #[test]
     fn a_confirm_after_a_month_turn_saves_as_of_the_new_day() {
         let (_, shared) = sample();
-        let dated = Rc::new(RefCell::new(Dated::default()));
+        let dated = Rc::new(RefCell::new(InMemoryCategoryBudget::default()));
         let (clock, day) = Clock::settable(Date::ymd(2026, 11, 30));
         let mut form = CategoryFormPresenter::edit(
             shared,

@@ -27,7 +27,7 @@ use bigdecimal::{BigDecimal, FromPrimitive};
 use super::{
     Account, AccountBalanceCheck, AccountStore, AccountTransaction, AccountUnit, TransactionStatus,
 };
-use crate::fixture::{date, month_start, seed_from_id};
+use crate::fixture::{month_start, seed_from_id};
 use crate::{Error, Result};
 use lib_core::{AccountType, Date, Money, RowID};
 
@@ -36,7 +36,7 @@ use lib_core::{AccountType, Date, Money, RowID};
 /// consistent. `pub` so `view::accounts` can pin its own balance-chart window to the same
 /// date rather than drifting onto the real `Utc::now()` and disagreeing with this fixture's
 /// own seeded history.
-pub const FIXTURE_NOW: Date = date(2026, 9, 8);
+pub const FIXTURE_NOW: Date = Date::ymd(2026, 9, 8);
 
 const FAKE_PAYEES: &[&str] = &[
     "Woolworths",
@@ -238,8 +238,8 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(320, 40, 2),
             is_active: true,
-            created_on: date(2024, 1, 10),
-            updated_on: date(2024, 1, 10),
+            created_on: Date::ymd(2024, 1, 10),
+            updated_on: Date::ymd(2024, 1, 10),
             transactions_sum: money(0, 0, 2),
             transaction_count: 0,
             open_count: 0,
@@ -257,8 +257,8 @@ impl AccountFixture {
             unit: usd(),
             starting_balance: money(1_500, 0, 2),
             is_active: false,
-            created_on: date(2024, 3, 2),
-            updated_on: date(2024, 3, 2),
+            created_on: Date::ymd(2024, 3, 2),
+            updated_on: Date::ymd(2024, 3, 2),
             transactions_sum: money(0, 0, 2),
             transaction_count: 0,
             open_count: 0,
@@ -274,13 +274,13 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(1_000, 0, 2),
             is_active: true,
-            created_on: date(2024, 10, 14),
+            created_on: Date::ymd(2024, 10, 14),
             updated_on: FIXTURE_NOW,
             transactions_sum: money(3_210, 65, 2),
             transaction_count: 1_284,
             open_count: 12,
-            first_posted: Some(date(2024, 8, 31)),
-            last_posted: Some(date(2026, 8, 31)),
+            first_posted: Some(Date::ymd(2024, 8, 31)),
+            last_posted: Some(Date::ymd(2026, 8, 31)),
             balance_checks: Vec::new(),
         };
         // Eight month-end Balance Checks, each asserting exactly what the ledger computes for
@@ -304,13 +304,13 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(20_000, 0, 2),
             is_active: true,
-            created_on: date(2021, 9, 8),
-            updated_on: date(2026, 8, 20),
+            created_on: Date::ymd(2021, 9, 8),
+            updated_on: Date::ymd(2026, 8, 20),
             transactions_sum: money(4_429, 50, 2),
             transaction_count: 60,
             open_count: 0,
-            first_posted: Some(date(2021, 9, 15)),
-            last_posted: Some(date(2026, 8, 28)),
+            first_posted: Some(Date::ymd(2021, 9, 15)),
+            last_posted: Some(Date::ymd(2026, 8, 28)),
             balance_checks: Vec::new(),
         };
 
@@ -321,13 +321,13 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(0, 0, 2),
             is_active: true,
-            created_on: date(2023, 6, 1),
-            updated_on: date(2026, 9, 2),
+            created_on: Date::ymd(2023, 6, 1),
+            updated_on: Date::ymd(2026, 9, 2),
             transactions_sum: money(-1_284, 30, 2),
             transaction_count: 47,
             open_count: 5,
-            first_posted: Some(date(2025, 10, 1)),
-            last_posted: Some(date(2026, 9, 5)),
+            first_posted: Some(Date::ymd(2025, 10, 1)),
+            last_posted: Some(Date::ymd(2026, 9, 5)),
             balance_checks: Vec::new(),
         };
 
@@ -338,13 +338,13 @@ impl AccountFixture {
             unit: unit("VDHG", 4),
             starting_balance: money(0, 0, 4),
             is_active: true,
-            created_on: date(2022, 11, 1),
-            updated_on: date(2026, 8, 15),
+            created_on: Date::ymd(2022, 11, 1),
+            updated_on: Date::ymd(2026, 8, 15),
             transactions_sum: money(412, 4800, 4),
             transaction_count: 18,
             open_count: 0,
-            first_posted: Some(date(2022, 12, 1)),
-            last_posted: Some(date(2026, 8, 1)),
+            first_posted: Some(Date::ymd(2022, 12, 1)),
+            last_posted: Some(Date::ymd(2026, 8, 1)),
             balance_checks: Vec::new(),
         };
 
@@ -355,13 +355,13 @@ impl AccountFixture {
             unit: unit("BTC", 8),
             starting_balance: money(0, 0, 8),
             is_active: true,
-            created_on: date(2024, 2, 1),
-            updated_on: date(2026, 7, 1),
+            created_on: Date::ymd(2024, 2, 1),
+            updated_on: Date::ymd(2026, 7, 1),
             transactions_sum: money(0, 18_400_000, 8),
             transaction_count: 4,
             open_count: 0,
-            first_posted: Some(date(2024, 4, 1)),
-            last_posted: Some(date(2026, 5, 1)),
+            first_posted: Some(Date::ymd(2024, 4, 1)),
+            last_posted: Some(Date::ymd(2026, 5, 1)),
             balance_checks: Vec::new(),
         };
 
@@ -372,13 +372,13 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(-650_000, 0, 2),
             is_active: true,
-            created_on: date(2023, 9, 8),
-            updated_on: date(2026, 9, 1),
+            created_on: Date::ymd(2023, 9, 8),
+            updated_on: Date::ymd(2026, 9, 1),
             transactions_sum: money(37_600, 0, 2),
             transaction_count: 36,
             open_count: 0,
-            first_posted: Some(date(2023, 10, 8)),
-            last_posted: Some(date(2026, 9, 8)),
+            first_posted: Some(Date::ymd(2023, 10, 8)),
+            last_posted: Some(Date::ymd(2026, 9, 8)),
             balance_checks: Vec::new(),
         };
 
@@ -391,8 +391,8 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(5_000, 0, 2),
             is_active: false,
-            created_on: date(2020, 1, 1),
-            updated_on: date(2023, 1, 1),
+            created_on: Date::ymd(2020, 1, 1),
+            updated_on: Date::ymd(2023, 1, 1),
             transactions_sum: money(0, 0, 2),
             transaction_count: 0,
             open_count: 0,

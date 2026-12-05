@@ -14,14 +14,10 @@ use lib_locale::format::{
 };
 use lib_locale::{Locale, with_locale};
 
-const TODAY: (i32, u8, u8) = (2026, 9, 20);
-
-fn today() -> Date {
-    Date::ymd(TODAY.0, TODAY.1, TODAY.2)
-}
+const TODAY: Date = Date::ymd(2026, 9, 20);
 
 fn parse(locale: Locale, text: &str) -> Result<Date, DateInputError> {
-    with_locale(locale, || parse_date(text, today()))
+    with_locale(locale, || parse_date(text, TODAY))
 }
 
 #[test]
@@ -80,21 +76,21 @@ fn an_iso_style_makes_iso_the_only_numeric_form() {
     };
     with_locale(Locale::EnAu, || {
         assert_eq!(
-            parse_date_with("2026-09-03", today(), &options),
+            parse_date_with("2026-09-03", TODAY, &options),
             Ok(Date::ymd(2026, 9, 3))
         );
         assert_eq!(
-            parse_date_with("3/9/2026", today(), &options),
+            parse_date_with("3/9/2026", TODAY, &options),
             Err(DateInputError::Unrecognised)
         );
-        assert_eq!(parse_date_with("today", today(), &options), Ok(today()));
+        assert_eq!(parse_date_with("today", TODAY, &options), Ok(TODAY));
     });
 }
 
 #[test]
 fn relative_words_work_in_english_and_from_messages() {
     for locale in [Locale::EnUs, Locale::EnGb, Locale::EnAu, Locale::EnXa] {
-        assert_eq!(parse(locale, "today"), Ok(today()), "{locale}");
+        assert_eq!(parse(locale, "today"), Ok(TODAY), "{locale}");
         assert_eq!(
             parse(locale, "Yesterday"),
             Ok(Date::ymd(2026, 9, 19)),
@@ -115,18 +111,15 @@ fn yearless_input_is_opt_in() {
         allow_yearless: true,
     };
     with_locale(Locale::EnAu, || {
+        assert_eq!(parse_date("3/9", TODAY), Err(DateInputError::YearRequired));
         assert_eq!(
-            parse_date("3/9", today()),
-            Err(DateInputError::YearRequired)
-        );
-        assert_eq!(
-            parse_date_with("3/9", today(), &allowed),
+            parse_date_with("3/9", TODAY, &allowed),
             Ok(Date::ymd(2026, 9, 3))
         );
     });
     with_locale(Locale::EnUs, || {
         assert_eq!(
-            parse_date_with("9/3", today(), &allowed),
+            parse_date_with("9/3", TODAY, &allowed),
             Ok(Date::ymd(2026, 9, 3))
         );
     });
@@ -177,7 +170,7 @@ fn invalid_input_gives_typed_errors() {
 fn error_messages_carry_the_expected_format_as_arguments() {
     let options = DateInputOptions::default();
     let message =
-        |locale, error| with_locale(locale, || date_error_message(&error, today(), &options));
+        |locale, error| with_locale(locale, || date_error_message(&error, TODAY, &options));
     assert_eq!(
         message(Locale::EnAu, DateInputError::Unrecognised),
         "Enter a date like 20/9/2026 or 2026-09-20, or a word such as today, yesterday, tomorrow."
@@ -210,7 +203,7 @@ fn error_messages_carry_the_expected_format_as_arguments() {
     assert_eq!(
         with_locale(Locale::EnAu, || date_error_message(
             &DateInputError::Unrecognised,
-            today(),
+            TODAY,
             &iso
         )),
         "Enter a date like 2026-09-20, or a word such as today, yesterday, tomorrow."
@@ -235,11 +228,7 @@ fn typed_input_text_reads_back_as_the_same_date() {
                 style,
                 allow_yearless: false,
             };
-            assert_eq!(
-                parse_date_with(&text, today(), &options),
-                Ok(day),
-                "{locale}"
-            );
+            assert_eq!(parse_date_with(&text, TODAY, &options), Ok(day), "{locale}");
         });
     }
 }
