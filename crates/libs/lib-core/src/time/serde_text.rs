@@ -1,5 +1,5 @@
-//! `serde` for [`Date`] and [`Timestamp`]: the same text the previous date library wrote, through each type's
-//! `Display` and `FromStr`, so anything persisted or sent keeps its shape across the move.
+//! `serde` for [`Date`] and [`Timestamp`], through each type's `Display` and `FromStr`: an instant
+//! writes the stored text (ADR-0066) and reads any RFC 3339 form, truncated to the millisecond.
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -72,34 +72,35 @@ mod tests {
     }
 
     #[test]
-    fn a_timestamp_serialises_as_chrono_did() {
+    fn a_timestamp_serialises_as_the_stored_text() {
         let whole = Timestamp::at(Date::ymd(2024, 3, 9), TimeOfDay::hms(1, 2, 3));
         assert_eq!(
             serde_json::to_string(&whole).unwrap(),
-            r#""2024-03-09T01:02:03Z""#
+            r#""2024-03-09T01:02:03.000Z""#
         );
         let millis: Timestamp = "2024-03-09T01:02:03.120Z".parse().unwrap();
         assert_eq!(
             serde_json::to_string(&millis).unwrap(),
             r#""2024-03-09T01:02:03.120Z""#
         );
-        let micros: Timestamp = "2024-03-09T01:02:03.000001Z".parse().unwrap();
-        assert_eq!(
-            serde_json::to_string(&micros).unwrap(),
-            r#""2024-03-09T01:02:03.000001Z""#
-        );
-        let nanos: Timestamp = "2024-03-09T01:02:03.000000001Z".parse().unwrap();
+        let nanos: Timestamp = "2024-03-09T01:02:03.000999999Z".parse().unwrap();
         assert_eq!(
             serde_json::to_string(&nanos).unwrap(),
-            r#""2024-03-09T01:02:03.000000001Z""#
+            r#""2024-03-09T01:02:03.000Z""#
         );
     }
 
     #[test]
-    fn a_timestamp_deserialises_from_chrono_text() {
+    fn a_timestamp_deserialises_older_text_truncated_to_the_millisecond() {
         assert_eq!(
             serde_json::from_str::<Timestamp>(r#""2024-03-09T01:02:03Z""#).unwrap(),
             Timestamp::at(Date::ymd(2024, 3, 9), TimeOfDay::hms(1, 2, 3))
+        );
+        assert_eq!(
+            serde_json::from_str::<Timestamp>(r#""2024-03-09T01:02:03.123456789+00:00""#)
+                .unwrap()
+                .to_string(),
+            "2024-03-09T01:02:03.123Z"
         );
     }
 

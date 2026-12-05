@@ -68,7 +68,8 @@ impl Ord for HybridLogicalClock {
 }
 
 impl std::fmt::Display for HybridLogicalClock {
-    /// Format as `<RFC 3339 timestamp>:<logical counter>`, the canonical wire/storage form.
+    /// Format as `<stored form>:<logical counter>`, e.g. `2026-12-05T01:02:03.456Z:7`, the
+    /// canonical wire/storage form: the physical part is the seam's stored text (ADR-0066).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}:{}", self.physical, self.logical)
     }
@@ -77,7 +78,8 @@ impl std::fmt::Display for HybridLogicalClock {
 impl std::str::FromStr for HybridLogicalClock {
     type Err = HybridLogicalClockError;
 
-    /// Parse a `HybridLogicalClock` from its `<RFC 3339 timestamp>:<logical counter>` form.
+    /// Parse a `HybridLogicalClock` from its `<stored form>:<logical counter>` form. The physical
+    /// part reads as `Timestamp` does, so older `…+00:00` text still parses.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (physical_str, logical_str) = s
             .rsplit_once(':')
@@ -128,7 +130,7 @@ pub enum HybridLogicalClockError {
     #[error("Invalid HybridLogicalClock format: {0}")]
     InvalidFormat(String),
 
-    /// The timestamp portion wasn't a valid RFC 3339 timestamp.
+    /// The timestamp portion wasn't an instant the seam's stored form, or an older form, reads.
     #[error("Invalid HybridLogicalClock timestamp: {0}")]
     InvalidTimestamp(String),
 
@@ -327,6 +329,22 @@ mod tests {
         let value = HlcClock::new(clock).tick();
         let parsed: HybridLogicalClock = value.to_string().parse().unwrap();
         assert_eq!(value, parsed);
+    }
+
+    #[test]
+    fn writes_the_stored_form_and_reads_it_back() {
+        let value = HybridLogicalClock {
+            physical: "2026-12-05T01:02:03.456Z".parse().unwrap(),
+            logical: 7,
+        };
+        assert_eq!(value.to_string(), "2026-12-05T01:02:03.456Z:7");
+        assert_eq!("2026-12-05T01:02:03.456Z:7".parse(), Ok(value));
+    }
+
+    #[test]
+    fn reads_an_older_offset_form() {
+        let parsed: HybridLogicalClock = "2026-12-05T01:02:03.456789+00:00:3".parse().unwrap();
+        assert_eq!(parsed.to_string(), "2026-12-05T01:02:03.456Z:3");
     }
 
     #[test]

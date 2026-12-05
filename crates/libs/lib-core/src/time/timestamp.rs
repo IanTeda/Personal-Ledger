@@ -7,15 +7,33 @@ use std::time::Duration;
 
 use super::{Date, Elapsed, LocalDateTime, TimeOfDay, TimeParseError};
 
-/// An instant, in UTC: when a price was fetched, a row written, a Toast raised.
+/// An instant, in UTC: when a price was fetched, a row written, a Toast raised. It holds whole
+/// milliseconds, the stored text's precision, so an instant reads back from a row, serde or the
+/// HLC's wire text equal to the one written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Timestamp(pub(super) jiff::Timestamp);
 
+/// `at` cut to the whole millisecond at or before it, toward the past for instants before 1970
+/// too, so every way to build a `Timestamp` holds what the stored text can.
+fn whole_millis(at: jiff::Timestamp) -> jiff::Timestamp {
+    let millis = at.as_nanosecond().div_euclid(1_000_000);
+    // Flooring never leaves the range: the library's first instant is on a whole second.
+    i64::try_from(millis)
+        .ok()
+        .and_then(|millis| jiff::Timestamp::from_millisecond(millis).ok())
+        .unwrap_or(at)
+}
+
 impl Timestamp {
+    /// The seam's one door from the library's instant, truncating to the millisecond.
+    pub(super) fn from_jiff(at: jiff::Timestamp) -> Self {
+        Self(whole_millis(at))
+    }
+
     /// The real time now, for `Clock::system` alone (ADR-0066): everything else reads now from
     /// `Clock` or its caller, so no test reads the real time.
     pub(crate) fn now() -> Self {
-        Self(jiff::Timestamp::now())
+        Self::from_jiff(jiff::Timestamp::now())
     }
 
     /// `time` on `date`, read as UTC, for a literal. Panics only on the seam's first and last
@@ -25,7 +43,7 @@ impl Timestamp {
         reason = "a literal instant; only the first and last days of years -9999 and 9999 fall outside the library's range"
     )]
     pub fn at(date: Date, time: TimeOfDay) -> Self {
-        Self(
+        Self::from_jiff(
             jiff::tz::Offset::UTC
                 .to_timestamp(date.0.to_datetime(time.0))
                 .expect("a literal day and time inside years -9998..=9998 is a timestamp"),
@@ -44,7 +62,9 @@ impl Timestamp {
 
     /// The instant `seconds` after 1970-01-01T00:00:00Z, or `None` outside the seam's range.
     pub fn from_unix_seconds(seconds: i64) -> Option<Self> {
-        jiff::Timestamp::from_second(seconds).ok().map(Self)
+        jiff::Timestamp::from_second(seconds)
+            .ok()
+            .map(Self::from_jiff)
     }
 
     /// An RFC 2822 date, such as an HTTP `Retry-After`'s `Wed, 21 Oct 2015 07:28:00 GMT`, or `None`
@@ -53,7 +73,7 @@ impl Timestamp {
         jiff::fmt::rfc2822::DateTimeParser::new()
             .parse_timestamp(text)
             .ok()
-            .map(Self)
+            .map(Self::from_jiff)
     }
 
     /// Whole seconds since 1970-01-01T00:00:00Z, cut toward zero.
@@ -82,12 +102,16 @@ impl Timestamp {
         let offset = jiff::tz::Offset::from_seconds(seconds).unwrap_or(jiff::tz::Offset::UTC);
         LocalDateTime(offset.to_datetime(self.0))
     }
+}
 
-    /// The stored text (ADR-0066): `YYYY-MM-DDTHH:MM:SS.sssZ`, in UTC with exactly 3 fraction
-    /// digits, the fixed-width form the schema's `strftime` defaults write, so rows sort as text.
-    pub(super) fn stored_text(self) -> String {
+/// The stored text (ADR-0066), the one text form an instant has in SQLite, serde and the HLC's
+/// wire text: `YYYY-MM-DDTHH:MM:SS.sssZ`, in UTC with exactly three fraction digits, the
+/// fixed-width form the schema's `strftime` defaults write, so rows sort as text.
+impl fmt::Display for Timestamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let at = jiff::tz::Offset::UTC.to_datetime(self.0);
-        format!(
+        write!(
+            f,
             "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
             at.year(),
             at.month(),
@@ -100,38 +124,14 @@ impl Timestamp {
     }
 }
 
-/// RFC 3339 in UTC, with 0, 3, 6 or 9 fraction digits as the instant needs: the text the previous date library
-/// wrote, so anything persisted or sent keeps its shape.
-impl fmt::Display for Timestamp {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let at = jiff::tz::Offset::UTC.to_datetime(self.0);
-        write!(
-            f,
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-            at.year(),
-            at.month(),
-            at.day(),
-            at.hour(),
-            at.minute(),
-            at.second(),
-        )?;
-        match at.subsec_nanosecond() {
-            0 => {}
-            nanos if nanos % 1_000_000 == 0 => write!(f, ".{:03}", nanos / 1_000_000)?,
-            nanos if nanos % 1_000 == 0 => write!(f, ".{:06}", nanos / 1_000)?,
-            nanos => write!(f, ".{nanos:09}")?,
-        }
-        f.write_str("Z")
-    }
-}
-
-/// Reads RFC 3339 with any offset, `Z` or `+00:00` included, and any fraction.
+/// Reads RFC 3339 with any offset, `Z` or `+00:00` included, and any fraction, truncating to the
+/// millisecond, so rows and HLC text written in an older form still read.
 impl FromStr for Timestamp {
     type Err = TimeParseError;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         jiff::Timestamp::from_str(text)
-            .map(Self)
+            .map(Self::from_jiff)
             .map_err(|_| TimeParseError::NotATimestamp(text.to_owned()))
     }
 }
@@ -140,7 +140,7 @@ impl FromStr for Timestamp {
 /// one by hand. A time past the seam's range is held at its bound.
 impl From<std::time::SystemTime> for Timestamp {
     fn from(at: std::time::SystemTime) -> Self {
-        Self(
+        Self::from_jiff(
             jiff::Timestamp::try_from(at).unwrap_or(if at < std::time::UNIX_EPOCH {
                 jiff::Timestamp::MIN
             } else {
@@ -155,7 +155,7 @@ impl Add<Duration> for Timestamp {
     type Output = Self;
 
     fn add(self, duration: Duration) -> Self {
-        Self(self.0 + duration)
+        Self::from_jiff(self.0 + duration)
     }
 }
 
@@ -164,7 +164,7 @@ impl Sub<Duration> for Timestamp {
     type Output = Self;
 
     fn sub(self, duration: Duration) -> Self {
-        Self(self.0 - duration)
+        Self::from_jiff(self.0 - duration)
     }
 }
 
@@ -179,7 +179,7 @@ mod tests {
         );
         assert_eq!(
             Timestamp::from(UNIX_EPOCH + Duration::new(1_789_819_200, 123_456_789)).to_string(),
-            "2026-09-19T12:00:00.123456789Z"
+            "2026-09-19T12:00:00.123Z"
         );
         assert_eq!(
             Timestamp::from(UNIX_EPOCH - Duration::from_secs(60)).unix_seconds(),
@@ -196,14 +196,14 @@ mod tests {
     #[test]
     fn at_reads_a_date_and_time_as_utc() {
         let instant = Timestamp::at(Date::ymd(2024, 2, 29), TimeOfDay::hms(12, 30, 5));
-        assert_eq!(instant.to_string(), "2024-02-29T12:30:05Z");
+        assert_eq!(instant.to_string(), "2024-02-29T12:30:05.000Z");
         assert_eq!(instant.date_utc(), Date::ymd(2024, 2, 29));
     }
 
     #[test]
     fn unix_seconds_round_trip() {
         let instant = Timestamp::from_unix_seconds(1_700_000_000).unwrap();
-        assert_eq!(instant.to_string(), "2023-11-14T22:13:20Z");
+        assert_eq!(instant.to_string(), "2023-11-14T22:13:20.000Z");
         assert_eq!(instant.unix_seconds(), 1_700_000_000);
         assert_eq!(instant.unix_millis(), 1_700_000_000_000);
         assert_eq!(Timestamp::from_unix_seconds(i64::MAX), None);
@@ -280,22 +280,56 @@ mod tests {
     }
 
     #[test]
-    fn displays_rfc_3339_with_only_the_fraction_needed() {
+    fn displays_the_stored_form_with_exactly_three_fraction_digits() {
         assert_eq!(
             at("2024-03-09T01:02:03Z").to_string(),
-            "2024-03-09T01:02:03Z"
+            "2024-03-09T01:02:03.000Z"
         );
         assert_eq!(
             at("2024-03-09T01:02:03.5Z").to_string(),
             "2024-03-09T01:02:03.500Z"
         );
         assert_eq!(
-            at("2024-03-09T01:02:03.000250Z").to_string(),
-            "2024-03-09T01:02:03.000250Z"
+            at("1969-12-31T23:59:59.250Z").to_string(),
+            "1969-12-31T23:59:59.250Z"
+        );
+    }
+
+    #[test]
+    fn every_constructor_truncates_to_the_millisecond() {
+        let sub_milli: Timestamp = "2024-03-09T01:02:03.123456789Z".parse().unwrap();
+        assert_eq!(sub_milli.subsec_nanos(), 123_000_000);
+        assert_eq!(sub_milli.to_string(), "2024-03-09T01:02:03.123Z");
+
+        let before_1970: Timestamp = "1969-12-31T23:59:59.999999Z".parse().unwrap();
+        assert_eq!(before_1970.unix_millis(), -1);
+        assert_eq!(before_1970.to_string(), "1969-12-31T23:59:59.999Z");
+
+        let noon = Timestamp::at(Date::ymd(2024, 12, 31), TimeOfDay::hms(12, 0, 0));
+        assert_eq!(
+            (noon + Duration::from_nanos(1_999_999)).to_string(),
+            "2024-12-31T12:00:00.001Z"
         );
         assert_eq!(
-            at("2024-03-09T01:02:03.000000007Z").to_string(),
-            "2024-03-09T01:02:03.000000007Z"
+            (noon - Duration::from_nanos(1)).to_string(),
+            "2024-12-31T11:59:59.999Z"
+        );
+
+        assert_eq!(Timestamp::now().subsec_nanos() % 1_000_000, 0);
+        assert_eq!(
+            Timestamp::from(std::time::UNIX_EPOCH + Duration::new(1_789_819_200, 123_456_789))
+                .subsec_nanos(),
+            123_000_000
+        );
+        assert_eq!(
+            Timestamp::from_unix_seconds(-1).unwrap().unix_millis(),
+            -1_000
+        );
+        assert_eq!(
+            Timestamp::from_rfc2822("Wed, 21 Oct 2015 07:28:00 GMT")
+                .unwrap()
+                .subsec_nanos(),
+            0
         );
     }
 
@@ -310,7 +344,7 @@ mod tests {
 
     #[test]
     fn display_round_trips() {
-        let instant = at("2031-07-04T23:59:59.999999999Z");
+        let instant = at("2031-07-04T23:59:59.999Z");
         assert_eq!(instant.to_string().parse::<Timestamp>(), Ok(instant));
     }
 
@@ -345,14 +379,10 @@ mod tests {
     }
 
     #[test]
-    fn stored_text_is_fixed_width_millis_in_utc() {
+    fn display_writes_utc_whatever_offset_was_read() {
         assert_eq!(
-            at("2024-03-09T11:02:03+10:00").stored_text(),
+            at("2024-03-09T11:02:03+10:00").to_string(),
             "2024-03-09T01:02:03.000Z"
-        );
-        assert_eq!(
-            at("2024-03-09T01:02:03.123456789Z").stored_text(),
-            "2024-03-09T01:02:03.123Z"
         );
     }
 }

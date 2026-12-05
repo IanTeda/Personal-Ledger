@@ -14,7 +14,7 @@ RUSTSEC-2026-0543 (2026-09-14) marks every `chrono` version unmaintained, with n
   - `fake::Dummy` behind a `fake` feature.
 
   So neither `jiff-sqlx` nor a `fake` `jiff` feature is needed, and the workspace turns off the `chrono` features of `sqlx` and `fake`.
-- **One stored text per type.** A date is `YYYY-MM-DD`. A timestamp is written as `YYYY-MM-DDTHH:MM:SS.sssZ`, in UTC with exactly 3 fraction digits, the form the schema's `strftime('%Y-%m-%dT%H:%M:%fZ','now')` defaults already write. The seam also reads `chrono`'s `+00:00` form, so rows already written need no migration. New rows are all one fixed width and sort as text.
+- **One stored text per type.** A date is `YYYY-MM-DD`. A `Timestamp` holds whole milliseconds, and every way to build one truncates to the millisecond, toward the past. It is written as `YYYY-MM-DDTHH:MM:SS.sssZ`, in UTC with exactly 3 fraction digits, the form the schema's `strftime('%Y-%m-%dT%H:%M:%fZ','now')` defaults already write. This is its one text form: `Display`, `serde` and the HLC's wire text (`<stored form>:<logical>`) all write it. The seam also reads `chrono`'s `+00:00` form and 0, 6 or 9 fraction digits, truncating, so rows and HLC text already written need no migration. New rows are all one fixed width and sort as text.
 - **Toasts and logs hold instants.** Toast history and the log buffer store `Timestamp`s, and turn them into local time only when drawing, through `Clock::local_time`.
 
 ## Considered Options
@@ -31,5 +31,5 @@ RUSTSEC-2026-0543 (2026-09-14) marks every `chrono` version unmaintained, with n
 - The migration starts with the seam in `lib-core`, then moves crate by crate. Its order and halfway state belong to the migration spec, not to this ADR.
 - The `deny.toml` ignore of RUSTSEC-2026-0543 ends when the last workspace crate drops `chrono`. `chrono` stays in `Cargo.lock` through `gpui-component` until that crate moves.
 - Moving library again, should `jiff` stall, touches only `lib-core`.
-- Stored timestamps lose sub-millisecond precision. The HLC is unaffected, since it carries its own RFC 3339 text on the wire.
+- Timestamps lose sub-millisecond precision, in memory as well as stored, so an instant reads back from a row, `serde` or the HLC's wire text equal to the one written (#1693).
 - Upgrading `sqlx` to 0.9 is no longer tied to this choice.

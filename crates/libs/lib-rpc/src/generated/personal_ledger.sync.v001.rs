@@ -20,7 +20,8 @@ pub struct ChangeSet {
     #[prost(string, optional, tag = "5")]
     pub value: ::core::option::Option<::prost::alloc::string::String>,
     /// The Hybrid Logical Clock timestamp this edit was made at (ADR-0009), in its
-    /// canonical `<RFC 3339 timestamp>:<logical counter>` form.
+    /// canonical `<stored form>:<logical counter>` form, the stored form being
+    /// lib-core's Timestamp text (ADR-0066), e.g. `2026-12-05T01:02:03.456Z:7`.
     #[prost(string, tag = "6")]
     pub hlc: ::prost::alloc::string::String,
     /// The stable identifier of the Client that produced this Change Set.

@@ -8,12 +8,11 @@ use super::{Date, Timestamp};
 const FIRST_DAY: Date = Date::ymd(2000, 1, 1);
 const LAST_DAY: Date = Date::ymd(2040, 12, 31);
 
-/// An instant in 2000-01-01..=2040-12-31, UTC, in whole milliseconds so it reads back from the
-/// stored text unchanged.
+/// An instant in 2000-01-01..=2040-12-31, UTC.
 pub(crate) fn random_timestamp<R: Rng + ?Sized>(rng: &mut R) -> Timestamp {
     let first = Timestamp::at(FIRST_DAY, super::TimeOfDay::MIDNIGHT).unix_millis();
     let after_last = Timestamp::at(LAST_DAY.succ(), super::TimeOfDay::MIDNIGHT).unix_millis();
-    Timestamp(
+    Timestamp::from_jiff(
         jiff::Timestamp::UNIX_EPOCH
             + jiff::SignedDuration::from_millis(rng.random_range(first..after_last)),
     )
