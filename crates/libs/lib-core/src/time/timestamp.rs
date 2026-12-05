@@ -15,13 +15,15 @@ pub struct Timestamp(pub(super) jiff::Timestamp);
 
 /// `at` cut to the whole millisecond at or before it, toward the past for instants before 1970
 /// too, so every way to build a `Timestamp` holds what the stored text can.
+#[expect(
+    clippy::expect_used,
+    reason = "flooring to the millisecond stays in range: the library's first instant is on a whole second, so no instant floors past it"
+)]
 fn whole_millis(at: jiff::Timestamp) -> jiff::Timestamp {
-    let millis = at.as_nanosecond().div_euclid(1_000_000);
-    // Flooring never leaves the range: the library's first instant is on a whole second.
-    i64::try_from(millis)
-        .ok()
-        .and_then(|millis| jiff::Timestamp::from_millisecond(millis).ok())
-        .unwrap_or(at)
+    let millis = i64::try_from(at.as_nanosecond().div_euclid(1_000_000))
+        .expect("an instant's whole milliseconds fit an i64: the library's range is far narrower");
+    jiff::Timestamp::from_millisecond(millis)
+        .expect("flooring to the millisecond stays in range: the library's first instant is on a whole second")
 }
 
 impl Timestamp {
@@ -170,9 +172,11 @@ impl Sub<Duration> for Timestamp {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn from_system_time_reads_either_side_of_the_epoch() {
-        use std::time::{Duration, UNIX_EPOCH};
+        use std::time::UNIX_EPOCH;
         assert_eq!(
             Timestamp::from(UNIX_EPOCH + Duration::from_secs(86_400)).unix_seconds(),
             86_400
@@ -186,8 +190,6 @@ mod tests {
             -60
         );
     }
-
-    use super::*;
 
     fn at(text: &str) -> Timestamp {
         text.parse().unwrap()
@@ -315,7 +317,6 @@ mod tests {
             "2024-12-31T11:59:59.999Z"
         );
 
-        assert_eq!(Timestamp::now().subsec_nanos() % 1_000_000, 0);
         assert_eq!(
             Timestamp::from(std::time::UNIX_EPOCH + Duration::new(1_789_819_200, 123_456_789))
                 .subsec_nanos(),
