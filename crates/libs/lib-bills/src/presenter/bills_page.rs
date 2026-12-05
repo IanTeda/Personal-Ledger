@@ -372,6 +372,7 @@ impl BillsPagePresenter {
 mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use lib_core::configuration::KeyBindingConfig;
     use lib_core::{TimeOfDay, Timestamp, TransactionId};
@@ -385,7 +386,7 @@ mod tests {
 
     struct Page {
         ports: Rc<RefCell<InMemoryPorts>>,
-        day: Rc<std::cell::Cell<lib_core::Date>>,
+        day: lib_core::SettableDay,
         presenter: BillsPagePresenter,
         router: RecordingRouter,
     }
@@ -1079,21 +1080,21 @@ mod tests {
     #[test]
     fn the_schedule_reads_the_day_once_per_pass() {
         let (_, shared) = sample();
-        let reads = Rc::new(std::cell::Cell::new(0));
+        let reads = std::sync::Arc::new(AtomicUsize::new(0));
         let counted = reads.clone();
         let clock = Clock::east_of_utc(
             move || {
-                counted.set(counted.get() + 1);
+                counted.fetch_add(1, Ordering::Relaxed);
                 Timestamp::at(today(), TimeOfDay::hms(12, 0, 0))
             },
             0,
         );
         let mut schedule = SchedulePresenter::new(shared, clock);
         let mut router = RecordingRouter::default();
-        let reads_in = |reads: &std::cell::Cell<usize>, pass: &mut dyn FnMut()| {
-            reads.set(0);
+        let reads_in = |reads: &AtomicUsize, pass: &mut dyn FnMut()| {
+            reads.store(0, Ordering::Relaxed);
             pass();
-            reads.get()
+            reads.load(Ordering::Relaxed)
         };
 
         assert_eq!(reads_in(&reads, &mut || drop(schedule.view_model())), 1);

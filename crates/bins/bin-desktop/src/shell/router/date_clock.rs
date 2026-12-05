@@ -1,5 +1,4 @@
-//! The date concern of `Root`: the clock the Desktop reads the calendar day from, and the day
-//! poll that delivers `lib-shell`'s [`ShellInput::DayTick`] as one input. The Shell's Presenter
+//! The date concern of `Root`: the day poll that delivers `lib-shell`'s [`ShellInput::DayTick`] as one input. The Shell's Presenter
 //! decides when a month has turned (#822); the root Router's `month_turned` (`root_router.rs`)
 //! generates its Bill Schedule wherever the person is (#793). An `impl Root` block; the
 //! generation itself is the Bills module's (`bills::new_month`).
@@ -7,7 +6,6 @@
 use std::time::Duration;
 
 use gpui::Context;
-use lib_core::{Clock, LocalDateTime, Timestamp};
 use lib_shell::ShellInput;
 
 use super::Root;
@@ -16,16 +14,6 @@ use super::Root;
 /// late is soon enough. Public so the headless tests advance past exactly this.
 #[doc(hidden)]
 pub const DATE_POLL: Duration = Duration::from_secs(60);
-
-/// The real time read in the device's zone on each call, so a Desktop left running crosses into a
-/// new month.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the bin's one door to the real time: every View and module reads now from this Clock (ADR-0066)"
-)]
-pub fn wall_clock() -> Clock {
-    Clock::new(Timestamp::now, LocalDateTime::in_system_zone)
-}
 
 impl Root {
     /// Delivers a [`ShellInput::DayTick`] every [`DATE_POLL`] for the window's life. Stops once the

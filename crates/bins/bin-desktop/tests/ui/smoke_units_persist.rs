@@ -34,6 +34,7 @@ fn a_unit_added_on_a_new_ledger_is_there_after_a_restart(app: &mut TestAppContex
 
     {
         let storage = bin_desktop::start(&config)
+            .0
             .storage()
             .expect("a new Ledger starts");
         let writer = storage.writer.clone();
@@ -51,6 +52,7 @@ fn a_unit_added_on_a_new_ledger_is_there_after_a_restart(app: &mut TestAppContex
     }
 
     let storage = bin_desktop::start(&config)
+        .0
         .storage()
         .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);

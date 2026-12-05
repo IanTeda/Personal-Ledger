@@ -8,8 +8,12 @@ allow-dbg-in-tests = true
 allow-print-in-tests = true
 
 # The real time has one door (ADR-0066): every View and module reads now from `Clock`, or from its
-# caller, so no test reads the real time. Each bin's `wall_clock`, the Sync Server's auth and the
-# HLC's `tick` are the only exceptions, each an `#[expect]` with its reason.
+# caller, so no test reads the real time. `Clock::system` is the one reader of the real time and
+# the device's zone, and calling it is banned too, so each composition root (each bin's start, the
+# Sync Server's `main`, `db-seed`) builds the one Clock under an `#[expect]` and hands it on. Until
+# slices 2 and 3 of #1669, the HLC's `tick`, the Sync Server's auth and `lib-database`'s builders
+# still read `Timestamp::now`, each an `#[expect]` with its reason.
 disallowed-methods = [
-  { path = "lib_core::time::Timestamp::now", reason = "read now from `Clock` (or the caller); only a bin's `wall_clock`, the Sync Server's auth and the HLC's `tick` read the real time" },
+  { path = "lib_core::time::Timestamp::now", reason = "read now from `Clock` (or the caller); only `Clock::system` reads the real time" },
+  { path = "lib_core::Clock::system", reason = "a composition root builds the one Clock; everything else is handed it" },
 ]

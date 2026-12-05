@@ -675,10 +675,10 @@ impl PagePresenter for BudgetsPagePresenter {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
     use std::rc::Rc;
 
-    use lib_core::CategoryId;
+    use lib_core::{CategoryId, SettableDay};
 
     use super::*;
     use crate::fake::{InMemoryPorts, RecordingRouter, Routed};
@@ -687,7 +687,7 @@ mod tests {
 
     pub(crate) struct Page {
         pub ports: Rc<RefCell<InMemoryPorts>>,
-        pub day: Rc<Cell<Date>>,
+        pub day: SettableDay,
         pub presenter: BudgetsPagePresenter,
         pub router: RecordingRouter,
     }

@@ -3,10 +3,12 @@
 //! records what it was asked. [`FakeTransport`] records each price request and answers it on cue,
 //! and [`LedgerPricesFixture`] is where every price-fetching test starts.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lib_core::{Clock, Date, PriceSourceId, Timestamp, UnitId};
@@ -442,6 +444,12 @@ impl PriceTransport for FakeTransport {
     }
 }
 
+/// The fixture clock's moment. A `Timestamp` is `Copy` and written whole, so a poisoned lock still
+/// holds a whole moment.
+fn read(at: &Mutex<Timestamp>) -> Timestamp {
+    *at.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// An Open Ledger's prices as a test drives it: the fake Units ports, a [`FakeTransport`], a clock
 /// whose day and time the test sets, and the [`LedgerPrices`] every response lands through, on a
 /// channel the fixture feeds, collecting the Notices each landing raises. It is built before the
@@ -452,9 +460,10 @@ pub struct LedgerPricesFixture {
     transport: FakeTransport,
     /// The feed's sending end, `None` once [`Self::hang_up`] drops it.
     feed: Option<Sender<PriceResponse>>,
-    at: Rc<Cell<Timestamp>>,
+    /// The clock's moment, shared with the Clock, which is `Send` and so can't hold a `Cell`.
+    at: Arc<Mutex<Timestamp>>,
     /// The clock's zone, as its offset east of UTC in seconds.
-    zone: Rc<Cell<i32>>,
+    zone: Arc<AtomicI32>,
     clock: Clock,
     prices: LedgerPrices,
     notices: Vec<Notice>,
@@ -467,13 +476,13 @@ impl LedgerPricesFixture {
         let (ports, shared) = ports.shared();
         let transport = FakeTransport::default();
         let (feed, responses) = std::sync::mpsc::channel();
-        let at = Rc::new(Cell::new(now));
-        let zone = Rc::new(Cell::new(0));
+        let at = Arc::new(Mutex::new(now));
+        let zone = Arc::new(AtomicI32::new(0));
         let clock = {
             let (at, zone) = (at.clone(), zone.clone());
             Clock::new(
-                move || at.get(),
-                move |at| at.to_local_with_offset(zone.get()),
+                move || read(&at),
+                move |at| at.to_local_with_offset(zone.load(Ordering::Relaxed)),
             )
         };
         let prices = LedgerPrices::unopened(
@@ -520,7 +529,7 @@ impl LedgerPricesFixture {
     }
 
     pub fn now(&self) -> Timestamp {
-        self.at.get()
+        read(&self.at)
     }
 
     /// The day the clock reads: the local date of now in its zone.
@@ -530,13 +539,14 @@ impl LedgerPricesFixture {
 
     /// Moves the clock's moment on `by`, leaving its zone.
     pub fn later(&self, by: Duration) {
-        self.at.set(self.at.get() + by);
+        let mut at = self.at.lock().unwrap_or_else(PoisonError::into_inner);
+        *at = *at + by;
     }
 
     /// Moves the zone the clock reads local time and the day in to `offset_seconds` east of UTC,
     /// so a test reads an hour, or a day, away from UTC.
     pub fn set_zone(&self, offset_seconds: i32) {
-        self.zone.set(offset_seconds);
+        self.zone.store(offset_seconds, Ordering::Relaxed);
     }
 
     /// The Ledger's prices, for its scheduled check and backfill.

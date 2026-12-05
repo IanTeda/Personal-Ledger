@@ -143,7 +143,7 @@ pub use time::{Date, Elapsed, LocalDateTime, TimeOfDay, TimeParseError, Timestam
 
 /// Where a Client reads the calendar day from: the local date, or a test's settable day.
 mod clock;
-pub use clock::Clock;
+pub use clock::{Clock, SettableDay};
 
 mod total;
 pub use total::Total;

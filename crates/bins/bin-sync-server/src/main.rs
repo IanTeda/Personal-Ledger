@@ -29,6 +29,13 @@ struct Cli {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    // The Sync Server's one Clock. Its auth and the HLC still read the real time themselves until
+    // they are handed it (slice 2 of #1669).
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the Sync Server's composition root builds its one Clock (ADR-0066)"
+    )]
+    let _clock = lib_core::Clock::system();
     // `parse_for_sync_server`, not `parse` -- ADR-0014's reduced defaults -> explicit path ->
     // env chain, skipping the Client-only system/user/executable-directory/working-directory
     // search tiers (they don't correspond to anything meaningful inside a Docker container).
@@ -115,7 +122,7 @@ async fn bootstrap_account(pool: &sqlx::SqlitePool) -> Result<()> {
     let password_hash = auth::hash_password(&SecretString::from(BOOTSTRAP_PASSWORD.to_string()))?;
     #[expect(
         clippy::disallowed_methods,
-        reason = "the Sync Server's auth reads the real time: Clock isn't Send (ADR-0066)"
+        reason = "the Sync Server's auth reads the real time until it is handed the Clock (slice 2 of #1669, ADR-0066)"
     )]
     let now = lib_core::Timestamp::now();
     let sync_user = lib_database::SyncUser {

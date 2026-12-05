@@ -336,7 +336,7 @@ mod tests {
     }
 
     /// A Presenter over `reads` on a Clock the test can move, as of 21 September 2026.
-    fn presenter(reads: InMemoryDashboardReads) -> (Rc<Cell<lib_core::Date>>, DashboardPresenter) {
+    fn presenter(reads: InMemoryDashboardReads) -> (lib_core::SettableDay, DashboardPresenter) {
         locale();
         let (clock, day) = Clock::settable(date(2026, 9, 21));
         (

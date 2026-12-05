@@ -117,12 +117,12 @@ fn paid_splits<'a>(
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
     use std::rc::Rc;
 
     use lib_core::Date;
 
-    use lib_core::Clock;
+    use lib_core::{Clock, SettableDay};
 
     use crate::fake::InMemoryPorts;
     use crate::protocols::SharedPorts;
@@ -143,7 +143,7 @@ pub(crate) mod test_support {
     }
 
     /// A clock a test can move on, starting at [`today`].
-    pub fn clock() -> (Rc<Cell<Date>>, Clock) {
+    pub fn clock() -> (SettableDay, Clock) {
         let (clock, day) = Clock::settable(today());
         (day, clock)
     }

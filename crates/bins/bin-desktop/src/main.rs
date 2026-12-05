@@ -25,7 +25,7 @@ async fn main() -> Result<()> {
     let _log_guard = lib_tracing::init(telemetry_level, log_file_path, Some(logs.clone()))?;
     // The Ledger On start names opens before any window; with none named, or one that won't open,
     // the Desktop starts with no Ledger open.
-    let started = bin_desktop::start(&config);
-    bin_desktop::run(&config, logs, started);
+    let (started, clock) = bin_desktop::start(&config);
+    bin_desktop::run(&config, logs, started, clock);
     Ok(())
 }

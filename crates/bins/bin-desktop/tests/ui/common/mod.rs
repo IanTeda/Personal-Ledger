@@ -35,6 +35,7 @@ use lib_database::{
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The status line's refusal for anything that needs a Ledger with none open (#977).
@@ -210,7 +211,7 @@ pub struct Harness<'a> {
     pub logs: lib_tracing::LogBuffer,
     /// The moment the Shell's clock reads as now, in UTC: midday on [`today`] until
     /// [`Harness::turn_date_to`] or [`Harness::advance_now`] moves it.
-    now: Rc<Cell<lib_core::Timestamp>>,
+    now: Arc<Mutex<lib_core::Timestamp>>,
     /// How many times the Shell has committed, once per input (`input::send`).
     commits: Rc<Cell<usize>>,
     /// A clone of the stores the Shell was built on, `None` with no Ledger open: what
@@ -548,10 +549,10 @@ impl<'a> Harness<'a> {
             theme::colours::set_device_colours(&config, cx);
         });
         // Now reads midday UTC on the day, as `Clock::settable`'s does, until a test moves it on.
-        let now = Rc::new(Cell::new(midday(today())));
+        let now = Arc::new(Mutex::new(midday(today())));
         let clock = {
             let now = now.clone();
-            lib_core::Clock::east_of_utc(move || now.get(), 0)
+            lib_core::Clock::east_of_utc(move || *now.lock().expect("the test's clock lock"), 0)
         };
         let (stores, shared) = ledger.unzip();
         let (shell, cx) = app.add_window_view(|window, cx| {
@@ -632,13 +633,14 @@ impl<'a> Harness<'a> {
     /// Moves the Shell's clock's now on by `by`, as time passing would, without running any
     /// timer: a test advances the executor after to let the Shell notice.
     pub fn advance_now(&mut self, by: Duration) {
-        self.now.set(self.now.get() + by);
+        let mut now = self.now.lock().expect("the test's clock lock");
+        *now = *now + by;
     }
 
     /// Moves the Shell's clock to midday UTC on `day`, dropping any earlier
     /// [`Harness::advance_now`], then lets the Shell notice: past one poll of its clock.
     pub fn turn_date_to(&mut self, day: Date) {
-        self.now.set(midday(day));
+        *self.now.lock().expect("the test's clock lock") = midday(day);
         self.advance_clock(router::DATE_POLL);
     }
 

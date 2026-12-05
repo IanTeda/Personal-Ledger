@@ -59,8 +59,8 @@ impl LocalDateTime {
     }
 
     /// `at` as the wall clock reads it in the machine's time zone, read afresh on each call so a
-    /// daylight-saving change is followed. For the bins' `wall_clock`, which builds the `Clock`;
-    /// every other caller reads local time from that `Clock`.
+    /// daylight-saving change is followed. For `Clock::system`, the one reader of the device's
+    /// zone; every other caller reads local time from a `Clock`.
     pub fn in_system_zone(at: Timestamp) -> Self {
         Self(jiff::tz::TimeZone::system().to_datetime(at.0))
     }

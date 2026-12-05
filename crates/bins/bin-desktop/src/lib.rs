@@ -133,12 +133,18 @@ impl Started {
 /// named it opens nothing, and a named file that is missing or won't open leaves no Ledger open,
 /// which the Shell then says (#977). Only `:new` creates one. `main` starts here. The Locale is set
 /// first, once and before any window opens, since the Toast saying why a file didn't open is
-/// written in it.
-pub fn start(config: &lib_config::Config) -> Started {
+/// written in it. The Desktop's one [`lib_core::Clock`] is built here, on the real time, and
+/// returned beside what start-up made, for [`run`] to hand the Shell.
+pub fn start(config: &lib_config::Config) -> (Started, lib_core::Clock) {
     let general = config.general_config();
     let (requested_locale, locale_source) = general.resolved_locale();
     locale::init(requested_locale, locale_source, general.system_locale());
-    start_on(config, shell::router::wall_clock().today())
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the Desktop's composition root builds its one Clock and hands it on (ADR-0066)"
+    )]
+    let clock = lib_core::Clock::system();
+    (start_on(config, clock.today()), clock)
 }
 
 /// [`start`] as of `today`, on the Locale already set, so a smoke test generates on the date its
@@ -288,8 +294,14 @@ pub fn quit(writer: &lib_database::Writer) {
 
 /// Opens the main window and runs the app until it quits. Tracing is already initialised, feeding
 /// `logs` for the Logs page, and `started` is what [`start`] made of the Ledger file: the Shell
-/// opens it as its Open Ledger, or starts with none, raising the failure as a Toast.
-pub fn run(config: &lib_config::Config, logs: lib_tracing::LogBuffer, started: Started) {
+/// opens it as its Open Ledger, or starts with none, raising the failure as a Toast. `clock` is the
+/// one [`start`] built, which the Shell reads now and the day from.
+pub fn run(
+    config: &lib_config::Config,
+    logs: lib_tracing::LogBuffer,
+    started: Started,
+    clock: lib_core::Clock,
+) {
     let opened = started.path().map(std::path::Path::to_path_buf);
     let (ledger, failure) = match started {
         Started::Opened { path, storage } => (
@@ -416,7 +428,7 @@ pub fn run(config: &lib_config::Config, logs: lib_tracing::LogBuffer, started: S
                                 configured_level,
                             },
                             ledger,
-                            shell::router::wall_clock(),
+                            clock.clone(),
                             // The no-Ledger adapters, built once here and handed to `Root`: the
                             // Create ledger Dialog's creation port and the file explorer's disk.
                             std::rc::Rc::new(std::cell::RefCell::new(LedgerCreationAdapter::new()))

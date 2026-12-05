@@ -50,7 +50,7 @@ impl CodeStore {
 
         #[expect(
             clippy::disallowed_methods,
-            reason = "the Sync Server's auth reads the real time: Clock isn't Send (ADR-0066)"
+            reason = "the Sync Server's auth reads the real time until it is handed the Clock (slice 2 of #1669, ADR-0066)"
         )]
         let now = lib_core::Timestamp::now();
         let entry = AuthorizationCode {
@@ -79,7 +79,7 @@ impl CodeStore {
 
         #[expect(
             clippy::disallowed_methods,
-            reason = "the Sync Server's auth reads the real time: Clock isn't Send (ADR-0066)"
+            reason = "the Sync Server's auth reads the real time until it is handed the Clock (slice 2 of #1669, ADR-0066)"
         )]
         let now = lib_core::Timestamp::now();
         if entry.expires_at < now {

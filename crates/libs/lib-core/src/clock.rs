@@ -3,14 +3,16 @@
 //! [`Clock`] is where a Client reads the moment now, the local time of a moment, and the calendar
 //! day from. It has one source: the moment now and a conversion to local time. The day is the
 //! local date of now, never read on its own, so a Clock can't report a day that disagrees with its
-//! own `now` and `local_time`. A Client builds it on the real time and the device's time zone (each
-//! bin's `wall_clock`, since reading them is I/O), a test on a moment and a zone it sets, so every
-//! View and module dates its rows from one source, no module reads the machine's zone, and only
-//! the Shell notices a new month.
+//! own `now` and `local_time`. [`Clock::system`] is the one reader of the real time and the
+//! device's time zone, and `clippy.toml` bans calling it, so each composition root (each bin's
+//! start, the Sync Server's `main`, `db-seed`) builds the one Clock under an `#[expect]` and hands
+//! it on (ADR-0066). A test builds one on a moment and a zone it sets, so every View and module
+//! dates its rows from one source, no module reads the machine's zone, and only the Shell notices
+//! a new month. `Send + Sync`, so a Clock crosses into the writer, the fetcher and the Sync
+//! Server's tasks.
 
-use std::cell::Cell;
 use std::fmt;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::time::{Date, LocalDateTime, TimeOfDay, Timestamp};
 
@@ -18,28 +20,58 @@ use crate::time::{Date, LocalDateTime, TimeOfDay, Timestamp};
 /// make. Cheap to clone: every clone reads the same source.
 #[derive(Clone)]
 pub struct Clock {
-    now: Rc<dyn Fn() -> Timestamp>,
-    local: Rc<dyn Fn(Timestamp) -> LocalDateTime>,
+    now: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+    local: Arc<dyn Fn(Timestamp) -> LocalDateTime + Send + Sync>,
+}
+
+/// The handle [`Clock::settable`] returns: the day every clone of its Clock reads, moved by a
+/// test to cross a day or a month.
+#[derive(Clone, Debug)]
+pub struct SettableDay(Arc<Mutex<Date>>);
+
+impl SettableDay {
+    /// Moves every clone of the Clock onto `day`.
+    pub fn set(&self, day: Date) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = day;
+    }
+
+    /// The day the Clock reads now.
+    pub fn get(&self) -> Date {
+        // A `Date` is `Copy` and written whole, so a poisoned lock still holds a whole day.
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Clock {
+    /// The real time and the device's time zone, read afresh on each call so a Client left
+    /// running crosses midnight and follows a daylight-saving change. The one door to the real
+    /// time: banned by `clippy.toml`, so only a composition root calls it, once, under an
+    /// `#[expect]`, and hands the Clock on (ADR-0066).
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one door to the real time: every View and module reads now from the Clock this builds (ADR-0066)"
+    )]
+    pub fn system() -> Self {
+        Self::new(Timestamp::now, LocalDateTime::in_system_zone)
+    }
+
     /// A Clock reading now from `now` and a moment's local time through `local`, which a bin
     /// points at the real time and the device's time zone. A conversion rather than a zone, so
     /// the bin keeps the zone a daylight-saving change moves.
     pub fn new(
-        now: impl Fn() -> Timestamp + 'static,
-        local: impl Fn(Timestamp) -> LocalDateTime + 'static,
+        now: impl Fn() -> Timestamp + Send + Sync + 'static,
+        local: impl Fn(Timestamp) -> LocalDateTime + Send + Sync + 'static,
     ) -> Self {
         Self {
-            now: Rc::new(now),
-            local: Rc::new(local),
+            now: Arc::new(now),
+            local: Arc::new(local),
         }
     }
 
     /// A Clock reading midday UTC on the day the returned handle last set, in UTC, so a test can
     /// cross a month.
-    pub fn settable(day: Date) -> (Self, Rc<Cell<Date>>) {
-        let set = Rc::new(Cell::new(day));
+    pub fn settable(day: Date) -> (Self, SettableDay) {
+        let set = SettableDay(Arc::new(Mutex::new(day)));
         let read = set.clone();
         (Self::east_of_utc(move || midday(read.get()), 0), set)
     }
@@ -52,7 +84,7 @@ impl Clock {
 
     /// A Clock reading now from `now` and local time a fixed `hours` east of UTC (west if
     /// negative): a test's zone, with no daylight saving to move it.
-    pub fn east_of_utc(now: impl Fn() -> Timestamp + 'static, hours: i32) -> Self {
+    pub fn east_of_utc(now: impl Fn() -> Timestamp + Send + Sync + 'static, hours: i32) -> Self {
         Self::new(now, move |at| at.to_local_with_offset(hours * 3600))
     }
 
@@ -105,6 +137,35 @@ mod tests {
 
         assert_eq!(clock.today(), Date::ymd(2026, 10, 1));
         assert_eq!(other.today(), Date::ymd(2026, 10, 1));
+    }
+
+    #[test]
+    fn a_clock_is_read_on_another_thread() {
+        let clock = Clock::fixed(Date::ymd(2026, 6, 15));
+
+        let today = std::thread::spawn(move || clock.today())
+            .join()
+            .expect("the thread reading the Clock doesn't panic");
+
+        assert_eq!(today, Date::ymd(2026, 6, 15));
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the system Clock's own test reads the real time"
+    )]
+    fn the_system_clock_reads_today_as_the_local_date_of_its_now() {
+        let clock = Clock::system();
+        let other = clock.clone();
+
+        let before = clock.local_time(clock.now()).date();
+        let today = std::thread::spawn(move || other.today())
+            .join()
+            .expect("the thread reading the Clock doesn't panic");
+        let after = clock.local_time(clock.now()).date();
+
+        assert!(before <= today && today <= after);
     }
 
     #[test]

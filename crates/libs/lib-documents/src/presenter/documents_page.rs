@@ -1338,8 +1338,8 @@ mod tests {
     use std::rc::Rc;
 
     use lib_core::Date;
-    use lib_core::PayeeId;
     use lib_core::configuration::KeyBindingConfig;
+    use lib_core::{PayeeId, SettableDay};
 
     use super::*;
     use crate::DocumentRepository as _;
@@ -1352,7 +1352,7 @@ mod tests {
 
     struct Page {
         store: Rc<RefCell<InMemoryDocuments>>,
-        day: Rc<Cell<Date>>,
+        day: SettableDay,
         presenter: DocumentsPagePresenter,
         router: RecordingDocumentsRouter,
     }
