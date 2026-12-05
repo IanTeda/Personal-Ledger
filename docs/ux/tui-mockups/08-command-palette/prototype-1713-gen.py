@@ -147,16 +147,16 @@ def draw(variant,w,h,state):
         ry=y+height-1-(4 if bar else 2)
     g.put(ix,ry,'─'*inner,'pal'); ry+=1
     if bar:
-        g.put(ix,ry,clip(sel_desc,inner),'pal xbar'); ry+=1
+        g.fill(ix,ry,inner,' ','xdesc'); g.put(ix,ry,' '+clip(sel_desc,inner-1),'xdesc xbar'); ry+=1
         g.put(ix,ry,'─'*inner,'pal'); ry+=1
-    cx=ix
+    g.fill(ix,ry,inner,' ','xstat'); cx=ix+1
     if selected_cut:
-        g.put(cx,ry,clip(sel_sig,inner),'pal'); cx+=len(sel_sig)+2
+        g.put(cx,ry,clip(sel_sig,inner-1),'xstat'); cx+=len(sel_sig)+2
         keys=KEYS[1:3]+KEYS[4:]
     else: keys=KEYS
     for j,(k,l) in enumerate(keys):
         if cx+len(k)+len(l)+1>ix+inner: break
-        g.put(cx,ry,k,'pal xb'); g.put(cx+len(k)+1,ry,l,'pal xmut'); cx+=len(k)+len(l)+3
+        g.put(cx,ry,k,'xstat xb'); g.put(cx+len(k)+1,ry,l,'xstat xmut'); cx+=len(k)+len(l)+3
     info=dict(width=width,x=x,y=y,height=height,cap=cap,namec=namec,room=rw-(namec+gap+keyw+gap),cut=selected_cut)
     return g,info
 
@@ -174,13 +174,15 @@ nid=95
 sec=[]
 sec.append('''<section class="dv-turn {{ themeClass }}" id="t-size">
 <div class="dv-thd"><a class="dv-tid" href="#t-size">TUI-095–106</a><span class="dv-tname">PROTOTYPE — the palette's new fixed size (#1713)</span></div>
-<p class="dv-sub">Throwaway cards for the decision ticket <i>TUI: the Command palette's new fixed size</i>. Each is drawn cell for cell (one character per terminal cell) from <code>docs/commands.md</code> and <code>palette.rs</code>'s column rules: name column as wide as the widest listed signature up to half the row, then the key column, then the description cut with <code>…</code>. The description bar (B, C) is a stand-in row, ruled off from the hints line below it, for <i>CORE: what the Command palette's description bar shows</i>: the selected Command's description, muted. Pick a row; the rest of this section goes when the mockup slice lands.</p>
+<p class="dv-sub">Throwaway cards for the decision ticket <i>TUI: the Command palette's new fixed size</i>. Each is drawn cell for cell (one character per terminal cell) from <code>docs/commands.md</code> and <code>palette.rs</code>'s column rules: name column as wide as the widest listed signature up to half the row, then the key column, then the description cut with <code>…</code>. The description bar (B, C) is a stand-in row on a lighter shade, ruled off from the hints line below it on the darker hint-bar shade, for <i>CORE: what the Command palette's description bar shows</i>: the selected Command's description, muted. Pick a row; the rest of this section goes when the mockup slice lands.</p>
 <style>
 .cg{font:400 9.5px/1.32 JetBrains Mono,ui-monospace,monospace;margin:0;padding:0;background:#fff;color:#201e1d;white-space:pre;letter-spacing:0}
 .cg .dim{color:#d2cece}.cg .tb{background:#201e1d;color:#f3f2f2}.cg .hb{background:#eae7e7;color:#605d5d}.cg .hk{background:#9b9797;color:#fff}
 .cg .pal{background:#fff;color:#201e1d}.cg .xb{font-weight:700}.cg .xmut{color:#9b9797}.cg .xacc{color:#ec3013}
 .cg .xsel{background:#201e1d;color:#f3f2f2}.cg .xsel.xmut{color:#bab6b6}.cg .xsel.xacc{color:#ff8a73}
 .cg .xbar{color:#605d5d;font-style:italic}
+.cg .xdesc{background:#f7f5f5;color:#605d5d}.cg .xstat{background:#e4e0e0;color:#201e1d}.cg .xstat.xmut{color:#7d7979}.dk .cg .xstat.xmut{color:#9b9797}
+.dk .cg .xdesc{background:#201e1d;color:#bab6b6}.dk .cg .xstat{background:#2c2928;color:#eae7e7}
 .dk .cg{background:#161413;color:#eae7e7}.dk .cg .pal{background:#161413;color:#eae7e7}.dk .cg .dim{color:#3a3736}.dk .cg .xsel{background:#eae7e7;color:#161413}
 .geo{font:400 10px/1.5 JetBrains Mono,monospace;color:#605d5d}
 </style>''')
