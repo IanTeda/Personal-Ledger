@@ -215,7 +215,10 @@ fn splits_of(store: &Opened) -> Vec<lib_bills::BillSplit> {
         .bills()
         .borrow()
         .transactions()
-        .bill_splits_between(chrono::NaiveDate::MIN, chrono::NaiveDate::MAX)
+        .bill_splits_between(
+            lib_core::Date::ymd(1, 1, 1),
+            lib_core::Date::ymd(9999, 12, 31),
+        )
 }
 
 /// The Budgets as the Budgets store holds them.
@@ -292,7 +295,7 @@ fn paying_matching_skipping_and_editing_a_plan_survive_a_restart() {
     PayBill {
         entry: paid,
         amount: "42.50".parse().expect("a decimal"),
-        date: today,
+        date: today.into(),
     }
     .run(&mut *payments.borrow_mut())
     .expect("the entry is paid");
@@ -329,7 +332,7 @@ fn paying_matching_skipping_and_editing_a_plan_survive_a_restart() {
                 attention_lead: plan.attention_lead,
             },
             is_active: plan.is_active,
-            today,
+            today: today.into(),
         }
         .run(ports.bills, ports.accounts, ports.categories)
         .expect("the plan is edited");

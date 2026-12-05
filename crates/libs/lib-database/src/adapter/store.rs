@@ -2086,7 +2086,6 @@ impl BudgetAccounts for StoredBudgetReads {
 
 impl BudgetSplits for StoredBudgetReads {
     fn budget_splits(&self, from: lib_core::Date, to: lib_core::Date) -> Vec<BudgetSplit> {
-        // Transactions is not on the date seam yet (#1669): convert at its door.
         transactions::budget_splits(&self.transactions.borrow().all_transactions(), from, to)
     }
 }
@@ -2123,7 +2122,7 @@ struct BillsAttention {
     ids: Vec<EntryId>,
 }
 
-fn bills_attention(bills: &SharedBillsStore, today: NaiveDate) -> BillsAttention {
+fn bills_attention(bills: &SharedBillsStore, today: lib_core::Date) -> BillsAttention {
     let bills = bills.borrow();
     let (plans, entries) = (bills.plans().bill_plans(), bills.entries().entries());
     let ids = lib_bills::attention_entries(&plans, &entries, today);
@@ -2146,8 +2145,7 @@ fn default_budget_figures(
     Some(lib_budgets::period_figures(
         budget,
         reads,
-        // `Period` is shared with domains not yet on the date seam (#1669): convert at its door.
-        lib_core::Period::of(today.into()),
+        lib_core::Period::of(today),
         today,
     ))
 }
@@ -2167,7 +2165,7 @@ pub(crate) struct StoredDashboardReads {
 }
 
 impl DashboardBills for StoredDashboardReads {
-    fn attention_bills(&self, today: NaiveDate) -> Vec<DashboardBill> {
+    fn attention_bills(&self, today: lib_core::Date) -> Vec<DashboardBill> {
         let BillsAttention {
             plans,
             entries,
@@ -2201,9 +2199,9 @@ impl DashboardBills for StoredDashboardReads {
 }
 
 impl DashboardBudgets for StoredDashboardReads {
-    fn default_budget_month(&self, today: NaiveDate) -> Option<DashboardBudgetMonth> {
+    fn default_budget_month(&self, today: lib_core::Date) -> Option<DashboardBudgetMonth> {
         let reads = &self.budget_reads;
-        let figures = default_budget_figures(&self.budgets, reads, today.into())?;
+        let figures = default_budget_figures(&self.budgets, reads, today)?;
         let categories = reads.categories.borrow().categories().categories();
         let bars = lib_budgets::dashboard_bars(&figures, reads)
             .into_iter()
@@ -2296,8 +2294,10 @@ fn named<T>(rows: Vec<T>, name: impl Fn(T) -> (String, RowID)) -> Vec<(String, R
 
 impl ShellRailCounts for StoredShellReads {
     fn rail_counts(&self, today: NaiveDate) -> RailCounts {
+        // The Shell's port still takes a `chrono` day until it moves (#1669).
+        let today = lib_core::Date::from(today);
         let bills_attention = bills_attention(&self.budget_reads.bills, today).ids.len();
-        let budgets_over = default_budget_figures(&self.budgets, &self.budget_reads, today.into())
+        let budgets_over = default_budget_figures(&self.budgets, &self.budget_reads, today)
             .map_or(0, |figures| figures.over_count);
         let documents_inbox = self.documents.borrow().inbox_count();
         RailCounts {
@@ -2349,7 +2349,7 @@ impl BillCategories for StoredBillReads {
 }
 
 impl BillTransactions for StoredBillReads {
-    fn bill_splits_between(&self, from: NaiveDate, to: NaiveDate) -> Vec<BillSplit> {
+    fn bill_splits_between(&self, from: lib_core::Date, to: lib_core::Date) -> Vec<BillSplit> {
         transactions::splits_between(&self.transactions.borrow().all_transactions(), from, to)
     }
 
@@ -3232,7 +3232,10 @@ mod tests {
             bills.bill_payees().len(),
             payees.borrow().payees().payees().len()
         );
-        let (from, to) = (NaiveDate::MIN, NaiveDate::MAX);
+        let (from, to) = (
+            lib_core::Date::ymd(1, 1, 1),
+            lib_core::Date::ymd(9999, 12, 31),
+        );
         assert_eq!(
             bills.bill_splits_between(from, to).len(),
             sample
@@ -3573,19 +3576,19 @@ mod tests {
             ))),
             payees: Rc::new(RefCell::new(lib_payees::fake::InMemoryPorts::sample())),
         };
-        let month = lib_core::Period::of(NaiveDate::from_ymd_opt(2026, 9, 21).expect("a date"));
+        let month = lib_core::Period::of(lib_core::Date::ymd(2026, 9, 21));
 
-        let splits = reads.budget_splits(month.first_day().into(), month.last_day().into());
+        let splits = reads.budget_splits(month.first_day(), month.last_day());
         let expected: usize = sample
             .transactions
             .transactions
             .iter()
-            .filter(|t| month.contains(t.date.into()))
+            .filter(|t| month.contains(t.date))
             .map(|t| t.splits.len())
             .sum();
         assert!(expected > 0);
         assert_eq!(splits.len(), expected);
-        assert!(splits.iter().all(|split| month.contains(split.date.into())));
+        assert!(splits.iter().all(|split| month.contains(split.date)));
 
         let open = sample
             .bills
@@ -3617,6 +3620,11 @@ mod dashboard_reads_tests {
 
     fn today() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    }
+
+    /// The same day on the seam, for the domains that have moved.
+    fn day() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     fn now() -> lib_core::Timestamp {
@@ -3692,13 +3700,13 @@ mod dashboard_reads_tests {
     /// overdue mark.
     fn needs_attention_rows_follow_the_bills_rule(reads: &StoredDashboardReads) {
         let sample = crate::seed::sample_bills(today());
-        let expected = lib_bills::attention_entries(&sample.plans, &sample.entries, today());
+        let expected = lib_bills::attention_entries(&sample.plans, &sample.entries, day());
         assert!(
             !expected.is_empty(),
             "the sample has Bills needing attention"
         );
 
-        let rows = reads.attention_bills(today());
+        let rows = reads.attention_bills(day());
         let ids: Vec<_> = rows
             .iter()
             .map(|row| (row.id.plan_id, row.id.due))
@@ -3709,7 +3717,7 @@ mod dashboard_reads_tests {
             let plan = lib_bills::get(&sample.plans, row.id.plan_id).expect("the Plan is stored");
             assert_eq!(row.plan, plan.name);
             assert_eq!(row.amount, plan.planned_amount);
-            assert_eq!(row.overdue, row.id.due < today());
+            assert_eq!(row.overdue, row.id.due < day());
             assert_eq!(row.unit_code, "AUD");
         }
         assert_eq!(reads.base_unit_code().as_deref(), Some("AUD"));
@@ -3718,9 +3726,9 @@ mod dashboard_reads_tests {
     /// The default Budget's current month has its fullest top-level bars, named by Category.
     fn the_default_budget_shows_its_bars_with_category_names(reads: &StoredDashboardReads) {
         let month = reads
-            .default_budget_month(today())
+            .default_budget_month(day())
             .expect("a Budget is the default");
-        assert_eq!(month.month, Period::of(today()));
+        assert_eq!(month.month, Period::of(day()));
         assert_eq!(month.elapsed.day, 19);
         assert_eq!(month.elapsed.days_in_month, 30);
         assert_eq!(month.elapsed.percent, 63);
@@ -3743,7 +3751,7 @@ mod dashboard_reads_tests {
     }
 
     fn no_default_budget_shows_no_bars(reads: &StoredDashboardReads) {
-        assert_eq!(reads.default_budget_month(today()), None);
+        assert_eq!(reads.default_budget_month(day()), None);
     }
 
     #[test]
@@ -3798,6 +3806,11 @@ mod shell_reads_tests {
 
     fn today() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    }
+
+    /// The same day on the seam, for the domains that have moved.
+    fn day() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     fn now() -> lib_core::Timestamp {
@@ -3887,7 +3900,7 @@ mod shell_reads_tests {
     /// over-budget Categories this month and the Unfiled Documents.
     fn each_count_is_its_domains_rule(reads: &StoredShellReads) {
         let sample = crate::seed::sample_bills(today());
-        let attention = lib_bills::attention_entries(&sample.plans, &sample.entries, today()).len();
+        let attention = lib_bills::attention_entries(&sample.plans, &sample.entries, day()).len();
         assert!(attention > 0, "the sample has Bills needing attention");
         let inbox = lib_documents::inbox_count(&crate::seed::sample_documents(today(), &[]));
         assert!(inbox > 0, "the sample has Documents in the Inbox");
@@ -3898,7 +3911,7 @@ mod shell_reads_tests {
         let over = lib_budgets::period_figures(
             budget,
             &reads.budget_reads,
-            Period::of(today()),
+            Period::of(day()),
             today().into(),
         )
         .over_count;

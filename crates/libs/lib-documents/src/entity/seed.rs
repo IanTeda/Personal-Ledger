@@ -196,7 +196,7 @@ pub fn sample_documents(
         lib_locale::format::format_year_month(last.year(), u32::from(last.month()))
     };
     // The tax statement is for the Financial Year before today's, titled by the year it ends in.
-    let fy = super::document::ends_in(fy_start.year_of(today.into()) - 1, fy_start).rem_euclid(100);
+    let fy = super::document::ends_in(fy_start.year_of(today) - 1, fy_start).rem_euclid(100);
     let money = |cents: i64| Some(cents_money(cents));
     use KeyDateKind::*;
 

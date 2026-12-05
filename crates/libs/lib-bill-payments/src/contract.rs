@@ -7,11 +7,11 @@
 //! test, since an adapter's tests need their own set-up (a fresh database per test).
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
 use lib_bills::fake::InMemoryBills;
 use lib_bills::{
     AmountKind, BillPlan, BillScheduleEntry, EntryId, Recurrence, Resolution, SplitRef,
 };
+use lib_core::Date;
 use lib_core::{
     AccountId, BillPlanId, BillScheduleEntryId, CategoryId, Money, PayeeId, TransactionId,
     TransactionStatus, UnitId,
@@ -126,8 +126,8 @@ fn cents(cents: i64) -> Money {
     Money(BigDecimal::new(cents.into(), 2))
 }
 
-fn date(day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 9, day).expect("a September day")
+fn date(day: u32) -> Date {
+    Date::ymd(2026, 9, day as u8)
 }
 
 /// One Monthly Plan with an open entry due on the 22nd, and one Transaction already stored.
@@ -157,7 +157,7 @@ fn seed() -> (InMemoryBills, Vec<Transaction>) {
     };
     let groceries = Transaction {
         id: TransactionId::seed(1),
-        date: date(10).into(),
+        date: date(10),
         account_id: AccountId::seed(2),
         status: TransactionStatus::Cleared,
         is_flagged: false,
@@ -204,7 +204,7 @@ pub fn a_payment_lands_the_transaction_its_split_and_the_paid_link<F: PaymentsFa
         .iter()
         .find(|transaction| transaction.id == paid)
         .expect("the Transaction is stored");
-    assert_eq!(transaction.date, lib_core::Date::from(date(21)));
+    assert_eq!(transaction.date, date(21));
     assert_eq!(transaction.status, TransactionStatus::Open);
     assert_eq!(
         transaction.splits,

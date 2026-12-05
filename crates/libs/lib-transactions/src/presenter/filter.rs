@@ -1442,7 +1442,7 @@ mod tests {
     fn a_budget_s_accounts_survive_apply_until_the_account_select_changes() {
         let budget = TransactionFilters::for_budget_category(
             FOOD,
-            lib_core::Period::of(today().into()),
+            lib_core::Period::of(today()),
             &[EVERYDAY, WALLET],
         );
         au(|| {
@@ -1465,7 +1465,7 @@ mod tests {
     fn a_budget_s_accounts_are_an_accent_account_chip_its_clear_drops() {
         let mut filters = TransactionFilters::for_budget_category(
             FOOD,
-            lib_core::Period::of(today().into()),
+            lib_core::Period::of(today()),
             &[EVERYDAY, WALLET],
         );
         au(|| {

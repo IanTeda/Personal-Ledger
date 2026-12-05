@@ -202,16 +202,10 @@ pub(crate) fn category_splits(transactions: &[Transaction], id: CategoryId) -> u
 
 /// `transactions`' Splits dated `from` to `to`, as Bills reads them: the one place a store answers
 /// `BillTransactions::bill_splits_between` from.
-pub(crate) fn splits_between(
-    transactions: &[Transaction],
-    from: chrono::NaiveDate,
-    to: chrono::NaiveDate,
-) -> Vec<BillSplit> {
-    // Bills is not yet on the date seam (#1669): the window arrives as `chrono` days, which may sit
-    // past the seam's range (`NaiveDate::MAX`), so compare in `chrono` rather than convert it.
+pub(crate) fn splits_between(transactions: &[Transaction], from: Date, to: Date) -> Vec<BillSplit> {
     transactions
         .iter()
-        .filter(|row| (from..=to).contains(&chrono::NaiveDate::from(row.date)))
+        .filter(|row| (from..=to).contains(&row.date))
         .flat_map(bill_splits)
         .collect()
 }
@@ -279,8 +273,7 @@ pub(crate) fn bill_splits(transaction: &Transaction) -> impl Iterator<Item = Bil
                 transaction_id: transaction.id,
                 split_index,
             },
-            // Bills is not yet on the date seam (#1669).
-            date: transaction.date.into(),
+            date: transaction.date,
             account_id: transaction.account_id,
             description: transaction.description.clone(),
             amount: split.amount.clone(),
@@ -621,7 +614,7 @@ mod tests {
         let adapter = factory.create(memory.clone());
         let adapter = factory.reload(adapter);
 
-        let (from, to) = (chrono::NaiveDate::MIN, chrono::NaiveDate::MAX);
+        let (from, to) = (Date::ymd(1, 1, 1), Date::ymd(9999, 12, 31));
         let splits = splits_between(&adapter.rows, from, to);
         assert_eq!(splits, splits_between(&memory.transactions, from, to));
         assert_eq!(
@@ -633,8 +626,8 @@ mod tests {
             .iter()
             .find(|transaction| transaction.is_split())
             .expect("the sample has a split Transaction");
-        let window = splits_between(&adapter.rows, split.date.into(), split.date.into());
-        assert!(window.iter().all(|read| read.date == split.date.into()));
+        let window = splits_between(&adapter.rows, split.date, split.date);
+        assert!(window.iter().all(|read| read.date == split.date));
         assert!(
             window
                 .iter()
@@ -649,7 +642,7 @@ mod tests {
         assert_eq!(Some(paid.clone()), paid_split(&memory.transactions, second));
         assert_eq!(
             (paid.date, paid.account_id, &paid.description),
-            (split.date.into(), split.account_id, &split.description)
+            (split.date, split.account_id, &split.description)
         );
         assert_eq!(paid.amount, split.splits[1].amount);
         assert_eq!(paid.category_id, split.splits[1].category_id);

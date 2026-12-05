@@ -324,7 +324,7 @@ pub fn date_for_scope(scope: LibraryScope, today: Date, fy_start: FinancialYearS
         YearFacet::Before(start) => start - 1,
     };
     match facet {
-        YearFacet::Year(_) if fy_start.year_of(today.into()) == start => today,
-        _ => fy_start.bounds(start).1.into(),
+        YearFacet::Year(_) if fy_start.year_of(today) == start => today,
+        _ => fy_start.bounds(start).1,
     }
 }

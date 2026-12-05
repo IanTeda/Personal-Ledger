@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use bigdecimal::{ToPrimitive, Zero};
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{Clock, DateStyle, Money};
 use lib_list_cursor::Step;
 use lib_locale::format::{AmountStyle, format_amount, format_date, format_year_month};
@@ -105,7 +105,7 @@ pub struct DashboardPresenter {
     searching: bool,
     /// The view model with the day it was built on, kept until the Ledger changes, the Display
     /// Preferences change or the day moves, so a render or a scroll reads no port (#1029).
-    kept: RefCell<Option<(NaiveDate, DashboardViewModel)>>,
+    kept: RefCell<Option<(Date, DashboardViewModel)>>,
 }
 
 impl DashboardPresenter {
@@ -133,7 +133,7 @@ impl DashboardPresenter {
         (keymap, searching)
     }
 
-    fn build(&self, today: NaiveDate) -> DashboardViewModel {
+    fn build(&self, today: Date) -> DashboardViewModel {
         let base_unit = self.reads.base_unit_code();
         DashboardViewModel {
             bills: self
@@ -169,12 +169,12 @@ impl Presenter for DashboardPresenter {
     fn view_model(&self) -> DashboardViewModel {
         let today = self.clock.today();
         let kept = match &*self.kept.borrow() {
-            Some((day, kept)) if *day == today.into() => Some(kept.clone()),
+            Some((day, kept)) if *day == today => Some(kept.clone()),
             _ => None,
         };
         let mut view = kept.unwrap_or_else(|| {
-            let built = self.build(today.into());
-            *self.kept.borrow_mut() = Some((today.into(), built.clone()));
+            let built = self.build(today);
+            *self.kept.borrow_mut() = Some((today, built.clone()));
             built
         });
         view.searching = self.searching;
@@ -226,7 +226,7 @@ impl PagePresenter for DashboardPresenter {
 
 impl DashboardPresenter {
     fn attention_row(&self, bill: DashboardBill, base_unit: Option<&str>) -> AttentionRow {
-        let due = format_date(bill.id.due.into(), self.date_style);
+        let due = format_date(bill.id.due, self.date_style);
         let amount = with_unit(money(&bill.amount), &bill.unit_code, base_unit);
         let text = if bill.overdue {
             msg::dashboard_bill_overdue(&bill.plan, &due, &amount)
@@ -244,7 +244,7 @@ impl DashboardPresenter {
     }
 
     /// The default Budget's month containing today, empty when no Budget is the default.
-    fn budget_list(&self, today: NaiveDate) -> BudgetListView {
+    fn budget_list(&self, today: Date) -> BudgetListView {
         let Some(month) = self.reads.default_budget_month(today) else {
             return BudgetListView {
                 none: Some(msg::dashboard_budgets_none()),
@@ -302,7 +302,7 @@ fn with_unit(text: String, unit: &str, base_unit: Option<&str>) -> String {
 mod tests {
     use std::cell::Cell;
 
-    use chrono::NaiveDate;
+    use lib_core::Date;
     use lib_core::{BillPlanId, Money};
 
     use super::*;
@@ -314,15 +314,15 @@ mod tests {
         lib_locale::init_with_layers("en-US", &[msg::LAYER]);
     }
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+    fn date(y: i32, m: u32, d: u32) -> Date {
+        Date::ymd(y, m as u8, d as u8)
     }
 
     fn money(text: &str) -> Money {
         text.parse().expect("a valid test amount")
     }
 
-    fn bill(plan: u32, name: &str, due: NaiveDate, amount: &str, unit: &str) -> DashboardBill {
+    fn bill(plan: u32, name: &str, due: Date, amount: &str, unit: &str) -> DashboardBill {
         DashboardBill {
             id: DashboardEntryId {
                 plan_id: BillPlanId::seed(plan),
@@ -338,7 +338,7 @@ mod tests {
     /// A Presenter over `reads` on a Clock the test can move, as of 21 September 2026.
     fn presenter(reads: InMemoryDashboardReads) -> (Rc<Cell<lib_core::Date>>, DashboardPresenter) {
         locale();
-        let (clock, day) = Clock::settable(date(2026, 9, 21).into());
+        let (clock, day) = Clock::settable(date(2026, 9, 21));
         (
             day,
             DashboardPresenter::new(Rc::new(reads), clock, &KeyBindingConfig::default()),
@@ -476,7 +476,7 @@ mod tests {
         )]));
         assert!(!presenter.view_model().bills[0].overdue);
 
-        day.set(date(2026, 9, 22).into());
+        day.set(date(2026, 9, 22));
 
         assert!(presenter.view_model().bills[0].overdue);
     }
@@ -485,7 +485,7 @@ mod tests {
     fn a_month_turn_moves_the_budget_list_to_the_new_month() {
         let (day, presenter) = presenter(reads_with_bars(vec![bar("Dining", "0.00", "200.00")]));
 
-        day.set(date(2026, 10, 1).into());
+        day.set(date(2026, 10, 1));
 
         let budgets = presenter.view_model().budgets;
         assert_eq!(budgets.period, "Oct 2026 · day 1/31 · 3% elapsed");
@@ -499,7 +499,7 @@ mod tests {
     }
 
     impl crate::protocols::DashboardBills for CountingReads {
-        fn attention_bills(&self, today: NaiveDate) -> Vec<DashboardBill> {
+        fn attention_bills(&self, today: Date) -> Vec<DashboardBill> {
             self.asked.set(self.asked.get() + 1);
             self.inner.attention_bills(today)
         }
@@ -512,7 +512,7 @@ mod tests {
     impl crate::protocols::DashboardBudgets for CountingReads {
         fn default_budget_month(
             &self,
-            today: NaiveDate,
+            today: Date,
         ) -> Option<crate::protocols::DashboardBudgetMonth> {
             self.asked.set(self.asked.get() + 1);
             self.inner.default_budget_month(today)
@@ -526,7 +526,7 @@ mod tests {
             inner: reads_with_bills(vec![bill(1, "Rent", date(2026, 9, 24), "2400.00", "AUD")]),
             asked: Cell::new(0),
         });
-        let (clock, day) = Clock::settable(date(2026, 9, 21).into());
+        let (clock, day) = Clock::settable(date(2026, 9, 21));
         let mut presenter =
             DashboardPresenter::new(reads.clone(), clock, &KeyBindingConfig::default());
         let mut router = RecordingRouter::default();
@@ -545,7 +545,7 @@ mod tests {
         presenter.view_model();
         assert_eq!(reads.asked.get(), once * 3, "a Display change rebuilds");
 
-        day.set(date(2026, 9, 22).into());
+        day.set(date(2026, 9, 22));
         presenter.view_model();
         assert_eq!(reads.asked.get(), once * 4, "a new day reads again");
         presenter.view_model();

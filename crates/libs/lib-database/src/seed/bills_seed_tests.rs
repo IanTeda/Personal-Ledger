@@ -5,12 +5,11 @@
 //! (moved from `lib-ledger`, #1056).
 
 use bigdecimal::{BigDecimal, Signed};
-use chrono::{Datelike, NaiveDate};
 use lib_bills::*;
 use lib_core::AccountRef;
 use lib_core::CategoryRef;
 use lib_core::PayeeRef;
-use lib_core::{AccountId, BillPlanId, CategoryId, PayeeId, Period};
+use lib_core::{AccountId, BillPlanId, CategoryId, Date, PayeeId, Period};
 use lib_core::{FinancialYearStart, Money, Total, TransactionId, UnitId};
 
 use crate::adapter::accounts::account_refs;
@@ -22,12 +21,17 @@ fn cents_money(cents: i64) -> Money {
     Money(BigDecimal::new(cents.into(), 2))
 }
 
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+fn date(y: i32, m: u32, d: u32) -> Date {
+    Date::ymd(y, m as u8, d as u8)
 }
 
-fn today() -> NaiveDate {
+fn today() -> Date {
     date(2026, 9, 19)
+}
+
+/// The day as the seed's constructors still take it (#1669).
+fn seed_day() -> chrono::NaiveDate {
+    today().into()
 }
 
 struct World {
@@ -39,17 +43,17 @@ struct World {
 }
 
 fn world() -> World {
-    let bills = sample_bills(today());
+    let bills = sample_bills(seed_day());
     World {
         accounts: account_refs(&lib_accounts::sample_accounts()),
         categories: category_refs(&lib_categories::sample_categories()),
-        splits: bill_splits(&sample_transactions(today())),
+        splits: bill_splits(&sample_transactions(seed_day())),
         plans: bills.plans,
         entries: bills.entries,
     }
 }
 
-fn draft(recurrence: Recurrence, first_due: NaiveDate) -> BillPlanDraft {
+fn draft(recurrence: Recurrence, first_due: Date) -> BillPlanDraft {
     BillPlanDraft {
         name: "Water".to_string(),
         category_id: CategoryId::seed(5),
@@ -65,8 +69,8 @@ fn draft(recurrence: Recurrence, first_due: NaiveDate) -> BillPlanDraft {
     }
 }
 
-fn dues(w: &World, plan_id: BillPlanId) -> Vec<NaiveDate> {
-    let mut dates: Vec<NaiveDate> = w
+fn dues(w: &World, plan_id: BillPlanId) -> Vec<Date> {
+    let mut dates: Vec<Date> = w
         .entries
         .iter()
         .filter(|e| e.plan_id == plan_id && !e.superseded)
@@ -80,7 +84,7 @@ fn plan_id(w: &World, name: &str) -> BillPlanId {
     w.plans.iter().find(|p| p.name == name).unwrap().id
 }
 
-fn id(plan_id: BillPlanId, due: NaiveDate) -> EntryId {
+fn id(plan_id: BillPlanId, due: Date) -> EntryId {
     EntryId { plan_id, due }
 }
 
@@ -119,7 +123,7 @@ fn match_candidates_put_the_payee_match_first_and_preselect_it() {
     for c in &candidates {
         assert!(!is_matched(&w.entries, *c));
         let s = split_of(&w.splits, *c).unwrap();
-        assert!((s.date - due.due).num_days().abs() <= MATCH_WINDOW_DAYS);
+        assert!(s.date.days_until(due.due).abs() <= MATCH_WINDOW_DAYS);
         assert!(s.amount.0.is_negative());
     }
 }
@@ -253,7 +257,7 @@ fn the_september_schedule_matches_8a() {
         .iter()
         .map(|r| {
             let name = get(&w.plans, r.id.plan_id).unwrap().name.clone();
-            (name, r.id.due.day(), r.status, r.needs_attention)
+            (name, u32::from(r.id.due.day()), r.status, r.needs_attention)
         })
         .collect();
     use BillStatus::*;
@@ -573,7 +577,7 @@ fn a_plan_never_paid_shows_dashes() {
 
 #[test]
 fn the_read_ports_answer_every_row_flagged_by_its_domains_rules() {
-    let sample = crate::FakeStores::sample(today());
+    let sample = crate::FakeStores::sample(seed_day());
     let ids = |accounts: Vec<AccountRef>| accounts.iter().map(|a| a.id).collect::<Vec<_>>();
     assert_eq!(
         ids(account_refs(&sample.accounts.accounts.accounts)),
@@ -612,7 +616,7 @@ fn the_read_ports_answer_every_row_flagged_by_its_domains_rules() {
         .expect("its second Split is read");
     assert_eq!(
         (second.date, second.account_id, &second.description),
-        (split.date.into(), split.account_id, &split.description)
+        (split.date, split.account_id, &split.description)
     );
     assert_eq!(second.amount, split.splits[1].amount);
     assert_eq!(second.category_id, split.splits[1].category_id);
@@ -645,7 +649,7 @@ fn the_read_ports_answer_every_row_flagged_by_its_domains_rules() {
 /// payments, so its tests run on what the joined Sample Ledger holds.
 #[test]
 fn the_bills_fake_sample_is_the_ledgers() {
-    let sample = crate::FakeStores::sample(today());
+    let sample = crate::FakeStores::sample(seed_day());
     assert_eq!(
         account_refs(&sample.accounts.accounts.accounts),
         fake::sample_accounts()
@@ -698,7 +702,7 @@ fn the_bills_fake_sample_is_the_ledgers() {
             tags: &sample.tags.tags.tags,
         },
         first,
-        today().into(),
+        today(),
     );
     transactions.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
     assert_eq!(fake.bills.plans, bills.seed.plans);
@@ -708,8 +712,8 @@ fn the_bills_fake_sample_is_the_ledgers() {
 
 #[test]
 fn sample_entry_ids_follow_their_plan_and_due_date_whatever_the_day() {
-    let a = sample_bills(today());
-    let b = sample_bills(today().succ_opt().expect("a real date"));
+    let a = sample_bills(seed_day());
+    let b = sample_bills(today().succ().into());
     let shared: Vec<_> = a
         .entries
         .iter()

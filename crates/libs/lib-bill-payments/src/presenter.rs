@@ -13,10 +13,10 @@
 //! The candidates and every name the Dialog shows are read when it opens: it is modal, so nothing
 //! changes them under it.
 
-use chrono::{Duration, NaiveDate};
 use lib_bills::interactor::MatchBill;
 use lib_bills::presenter::money;
 use lib_bills::{EntryId, MATCH_WINDOW_DAYS, PayRequest, SharedPorts, SplitRef};
+use lib_core::Date;
 use lib_core::{Clock, DateStyle, Money};
 use lib_locale::format::{
     AmountStyle, DateInputError, format_amount, format_date_input, format_month_day,
@@ -179,10 +179,10 @@ impl PayPresenter {
                     .find(|payee| Some(payee.id) == id)
                     .map(|payee| payee.name.clone())
             };
-            let reach = Duration::days(MATCH_WINDOW_DAYS);
-            let nearby = ports
-                .transactions()
-                .bill_splits_between(entry.due - reach, entry.due + reach);
+            let nearby = ports.transactions().bill_splits_between(
+                entry.due.add_days(-MATCH_WINDOW_DAYS),
+                entry.due.add_days(MATCH_WINDOW_DAYS),
+            );
             let lines = candidates
                 .iter()
                 .map(|split_ref| {
@@ -198,7 +198,7 @@ impl PayPresenter {
                     CandidateLine {
                         summary: msg::bill_payments_pay_candidate(
                             &payee,
-                            &format_month_day(split.date.into()),
+                            &format_month_day(split.date),
                             &format_amount(&split.amount, AmountStyle::own().with_plus()).text,
                         ),
                         account: account_name(split.account_id),
@@ -209,10 +209,7 @@ impl PayPresenter {
                 lib_bills::category_path(&ports.categories().bill_categories(), plan.category_id)
                     .unwrap_or_default();
             let opened = Opened {
-                title: msg::bill_payments_pay_title(
-                    &plan.name,
-                    &format_month_day(entry.due.into()),
-                ),
+                title: msg::bill_payments_pay_title(&plan.name, &format_month_day(entry.due)),
                 plan_name: plan.name.clone(),
                 candidates: lines,
                 match_notice: msg::bill_payments_pay_match_notice(&money(
@@ -402,9 +399,8 @@ impl PayPresenter {
 
     /// The typed Date: `None` for empty, the date otherwise. Day-and-month alone takes today's
     /// year.
-    fn parse_date(&self) -> Result<Option<NaiveDate>, DateInputError> {
+    fn parse_date(&self) -> Result<Option<Date>, DateInputError> {
         parse_optional_date(self.date.text(), self.clock.today(), self.date_style)
-            .map(|day| day.map(NaiveDate::from))
     }
 
     /// The Message under the Date for a refused parse.
@@ -631,7 +627,7 @@ mod tests {
                 shared,
                 PortsPayments::shared(&ports),
                 request,
-                Clock::fixed(today().into()),
+                Clock::fixed(today()),
                 None,
                 DialogKeys::default(),
             )
@@ -730,7 +726,7 @@ mod tests {
         assert_eq!(view.amount.text, "89.00");
         assert!(view.amount.focused);
         assert_eq!(view.amount.label, "Amount");
-        assert_eq!(view.date.text, format_date_input(today().into(), None));
+        assert_eq!(view.date.text, format_date_input(today(), None));
         assert_eq!(view.date.label, "Date");
         assert_eq!(view.chips.len(), 3);
         assert!(view.chips[1].contains("Telstra"), "{:?}", view.chips);
@@ -953,7 +949,7 @@ mod tests {
                 shared,
                 PortsPayments::shared(&ports),
                 request,
-                Clock::fixed(today().into()),
+                Clock::fixed(today()),
                 None,
                 DialogKeys::default(),
             )
@@ -1118,10 +1114,7 @@ mod tests {
         dialog.send(PayEvent::Input(DialogInput::NextField));
         assert!(dialog.view().date.focused);
         dialog.send(PayEvent::Input(DialogInput::Text(TextEdit::Backspace)));
-        assert_ne!(
-            dialog.view().date.text,
-            format_date_input(today().into(), None)
-        );
+        assert_ne!(dialog.view().date.text, format_date_input(today(), None));
         assert_eq!(dialog.view().amount.text, "89.5");
         dialog.send(PayEvent::Input(DialogInput::PreviousField));
         assert!(dialog.view().amount.focused);

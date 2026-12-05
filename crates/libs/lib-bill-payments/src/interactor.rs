@@ -3,8 +3,8 @@
 //! `lib-bills`' `MatchBill`). It checks everything before writing, so a refusal writes nothing.
 
 use bigdecimal::Signed;
-use chrono::NaiveDate;
 use lib_bills::{BillScheduleEntry, EntryId, Resolution, SplitRef};
+use lib_core::Date;
 use lib_core::{Money, TransactionId, TransactionStatus};
 use lib_transactions::{Split, Transaction};
 
@@ -15,7 +15,7 @@ use crate::{Error, Result};
 pub struct PayBill {
     pub entry: EntryId,
     pub amount: Money,
-    pub date: NaiveDate,
+    pub date: Date,
 }
 
 impl PayBill {
@@ -76,8 +76,7 @@ impl PayBill {
         }
         let transaction = Transaction {
             id: transaction_id,
-            // Bills are not yet on the date seam (#1669).
-            date: self.date.into(),
+            date: self.date,
             account_id: plan.account_id,
             status: TransactionStatus::Open,
             is_flagged: false,
@@ -109,20 +108,20 @@ pub(crate) mod test_support {
     use std::rc::Rc;
 
     use bigdecimal::BigDecimal;
-    use chrono::NaiveDate;
     use lib_bills::EntryId;
     use lib_bills::fake::InMemoryPorts;
+    use lib_core::Date;
     use lib_core::Money;
 
     // `date`, `today` and `cents` repeat `lib-bills`' own test helpers on purpose: those sit
     // behind `#[cfg(test)]`, and sharing three one-liners would mean a public test-support
     // surface on `lib-bills` that a feature crate's API shouldn't carry.
-    pub fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+    pub fn date(y: i32, m: u32, d: u32) -> Date {
+        Date::ymd(y, m as u8, d as u8)
     }
 
     /// The day the sample is seeded on, as `lib-bills`' tests use.
-    pub fn today() -> NaiveDate {
+    pub fn today() -> Date {
         date(2026, 9, 19)
     }
 
@@ -139,7 +138,7 @@ pub(crate) mod test_support {
     }
 
     /// The sample Plan named `name`'s entry due on `due`.
-    pub fn entry_of(ports: &Rc<RefCell<InMemoryPorts>>, name: &str, due: NaiveDate) -> EntryId {
+    pub fn entry_of(ports: &Rc<RefCell<InMemoryPorts>>, name: &str, due: Date) -> EntryId {
         let plan = ports
             .borrow()
             .bills

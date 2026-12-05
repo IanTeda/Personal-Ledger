@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{
     AccountId, BillPlanId, CategoryId, FinancialYearStart, Money, PayeeId, TransactionId, UnitId,
 };
@@ -84,7 +84,7 @@ pub struct InMemoryBillReads {
 }
 
 impl BillTransactions for InMemoryBillReads {
-    fn bill_splits_between(&self, from: NaiveDate, to: NaiveDate) -> Vec<BillSplit> {
+    fn bill_splits_between(&self, from: Date, to: Date) -> Vec<BillSplit> {
         crate::splits_between(&self.splits, from, to)
     }
 
@@ -169,7 +169,7 @@ impl InMemoryPorts {
     /// and Payees they name and the Splits their Paid entries were paid by: the Sample Ledger's
     /// Bills, with the Transactions numbered from 1 rather than after the other samples', on a
     /// Ledger whose Financial Year starts in `financial_year_start`.
-    pub fn sample(today: NaiveDate, financial_year_start: FinancialYearStart) -> Self {
+    pub fn sample(today: Date, financial_year_start: FinancialYearStart) -> Self {
         let accounts = sample_accounts();
         let categories = sample_categories();
         let payees = sample_payees();
@@ -255,7 +255,7 @@ fn book(
     accounts: &[AccountRef],
     categories: &[CategoryRef],
     payees: &[PayeeRef],
-    today: NaiveDate,
+    today: Date,
 ) -> (BillsSeed, Vec<BillSplit>) {
     let SampleBills { seed, payments } = sample;
     let mut splits = Vec::new();
@@ -292,7 +292,7 @@ fn book(
                     transaction_id: TransactionId::seed(next),
                     split_index: 0,
                 },
-                date: today - chrono::Duration::days(1),
+                date: today.add_days(-1),
                 account_id: account.id,
                 description: Some("TELSTRA DIRECT DEBIT".to_string()),
                 amount: Money(-BigDecimal::new(7_999.into(), 2)),
@@ -473,8 +473,8 @@ mod tests {
     use super::*;
     use crate::Resolution;
 
-    fn date(day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, day).expect("a September day")
+    fn date(day: u32) -> Date {
+        Date::ymd(2026, 9, day as u8)
     }
 
     #[test]

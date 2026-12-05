@@ -1,7 +1,7 @@
 //! The calendar month both Bills and Budgets page through, kept out of either domain so neither
 //! has to reach into the other for it. Pure: no I/O and no UI.
 
-use chrono::{Datelike, NaiveDate};
+use crate::Date;
 
 /// A calendar month: the period the Bills Schedule tab and the Budgets surface page through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -12,22 +12,25 @@ pub struct Period {
 }
 
 impl Period {
-    pub fn of(date: NaiveDate) -> Self {
+    pub fn of(date: Date) -> Self {
         Self {
             year: date.year(),
-            month: date.month(),
+            month: u32::from(date.month()),
         }
     }
 
-    pub fn first_day(self) -> NaiveDate {
-        NaiveDate::from_ymd_opt(self.year, self.month, 1).unwrap_or(NaiveDate::MIN)
+    pub fn first_day(self) -> Date {
+        u8::try_from(self.month)
+            .ok()
+            .and_then(|month| Date::new(self.year, month, 1))
+            .unwrap_or(Date::ymd(-9999, 1, 1))
     }
 
-    pub fn last_day(self) -> NaiveDate {
-        self.next().first_day().pred_opt().unwrap_or(NaiveDate::MAX)
+    pub fn last_day(self) -> Date {
+        self.next().first_day().pred()
     }
 
-    pub fn contains(self, date: NaiveDate) -> bool {
+    pub fn contains(self, date: Date) -> bool {
         Self::of(date) == self
     }
 

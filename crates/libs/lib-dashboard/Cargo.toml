@@ -13,7 +13,7 @@ doctest = false
 [dependencies]
 thiserror = { workspace = true }
 ## -- Internal Dependencies --
-lib_core = { path = "../lib-core", features = ["chrono-compat"] }
+lib_core = { path = "../lib-core" }
 lib_list_cursor = { path = "../lib-list-cursor" }
 lib_locale = { path = "../lib-locale" }
 lib_toast = { path = "../lib-toast" }
@@ -21,7 +21,6 @@ lib_viper = { path = "../lib-viper" }
 
 ## -- Workspace Dependencies --
 bigdecimal = { workspace = true }
-chrono = { workspace = true }
 
 [build-dependencies]
 lib_locale_build = { path = "../lib-locale-build" }

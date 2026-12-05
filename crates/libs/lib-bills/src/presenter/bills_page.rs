@@ -139,7 +139,7 @@ impl BillsPagePresenter {
             planner_keys,
             keymap,
             tab: BillsTab::default(),
-            generated: Period::of(today.into()),
+            generated: Period::of(today),
             date_style: None,
             glyphs: StatusGlyphs::default(),
         }
@@ -178,14 +178,11 @@ impl BillsPagePresenter {
     /// Generates the Schedule for a month the Client has crossed into since it last did.
     fn catch_up(&mut self) {
         let today = self.clock.today();
-        if Period::of(today.into()) == self.generated {
+        if Period::of(today) == self.generated {
             return;
         }
-        PopulateSchedule {
-            today: today.into(),
-        }
-        .run(self.ports.borrow_mut().split_mut().bills);
-        self.generated = Period::of(today.into());
+        PopulateSchedule { today }.run(self.ports.borrow_mut().split_mut().bills);
+        self.generated = Period::of(today);
     }
 
     /// Switches the tab, dropping the selection and any filter focus. A new tab starts at the top;
@@ -430,12 +427,11 @@ mod tests {
 
         /// The Schedule rows shown, as `(name, day, status)`.
         fn rows(&self) -> Vec<(String, u32, BillStatus)> {
-            use chrono::Datelike;
             self.view()
                 .schedule
                 .rows
                 .iter()
-                .map(|row| (row.name.clone(), row.id.due.day(), row.status))
+                .map(|row| (row.name.clone(), u32::from(row.id.due.day()), row.status))
                 .collect()
         }
 
@@ -478,7 +474,7 @@ mod tests {
         let gym = &view.rows[0];
         assert_eq!(gym.status_label, "OVERDUE");
         assert!(gym.needs_attention);
-        assert_eq!(gym.due, format_month_day(date(2026, 9, 15).into()));
+        assert_eq!(gym.due, format_month_day(date(2026, 9, 15)));
         assert_eq!(gym.paid, "—");
         assert!(
             matches!(&gym.actions, LineActions::PayOrSkip { pay, skip } if pay == "pay" && skip == "skip")
@@ -1088,7 +1084,7 @@ mod tests {
         let clock = Clock::new(
             move || {
                 counted.set(counted.get() + 1);
-                Timestamp::at(today().into(), TimeOfDay::hms(12, 0, 0))
+                Timestamp::at(today(), TimeOfDay::hms(12, 0, 0))
             },
             |at| at.to_local_with_offset(0),
         );
@@ -1140,7 +1136,7 @@ mod tests {
         page.send(BillsPageEvent::Entered);
         assert!(!stored(&page), "November is past September's horizon");
 
-        page.day.set(date(2026, 10, 1).into());
+        page.day.set(date(2026, 10, 1));
         page.send(BillsPageEvent::Entered);
 
         assert!(stored(&page));

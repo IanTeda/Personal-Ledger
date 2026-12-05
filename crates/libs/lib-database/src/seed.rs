@@ -29,7 +29,7 @@ mod documents_seed_tests;
 mod transactions_seed_tests;
 
 use bigdecimal::BigDecimal;
-use chrono::{DateTime, Duration, Local, NaiveDate, Utc};
+use chrono::{DateTime, Local, NaiveDate, Utc};
 use fake::faker::company::en::CompanyName;
 use fake::faker::currency::en::CurrencyCode;
 use fake::rand::rngs::StdRng;
@@ -461,7 +461,8 @@ pub fn sample_bills(today: NaiveDate) -> BillsSeed {
         &crate::adapter::categories::category_refs(&sample_categories()),
         &crate::adapter::payees::payee_refs(&sample_payees()),
         lib_transactions::fake::FIRST_BOOKED,
-        today,
+        // The seed's day is a `chrono` one until the seed moves off it (#1669).
+        today.into(),
     )
     .seed
 }
@@ -611,7 +612,7 @@ pub fn fake_bills(count: u32, today: NaiveDate) -> BillsSeed {
         .filter_map(|index| {
             let model = sample.get(rng.random_range(0..sample.len()))?;
             let recurrence = Recurrence::ALL[rng.random_range(0..Recurrence::ALL.len())];
-            let first_due = today - Duration::days(rng.random_range(0..60));
+            let first_due = lib_core::Date::from(today).add_days(-rng.random_range(0..60));
             Some(BillPlan {
                 id: BillPlanId::seed(FAKE_FIRST_BILL_PLAN + index),
                 name: CompanyName().fake_with_rng(&mut rng),
@@ -632,7 +633,7 @@ pub fn fake_bills(count: u32, today: NaiveDate) -> BillsSeed {
         })
         .collect();
     let mut entries = Vec::new();
-    lib_bills::populate(&plans, &mut entries, today);
+    lib_bills::populate(&plans, &mut entries, today.into());
     for entry in &mut entries {
         entry.row_id = lib_bills::seed_entry_id(entry.plan_id, entry.due);
     }

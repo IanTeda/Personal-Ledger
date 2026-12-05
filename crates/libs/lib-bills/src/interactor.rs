@@ -64,18 +64,18 @@ impl Rows {
 #[cfg(test)]
 pub(crate) mod test_support {
     use bigdecimal::BigDecimal;
-    use chrono::NaiveDate;
+    use lib_core::Date;
     use lib_core::{AccountId, CategoryId, Money, PayeeId, UnitId};
 
     use crate::fake::InMemoryPorts;
     use crate::{AmountKind, BillPlanDraft, EntryId, Recurrence};
 
-    pub fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a real date")
+    pub fn date(y: i32, m: u32, d: u32) -> Date {
+        Date::ymd(y, m as u8, d as u8)
     }
 
     /// The day the sample is seeded on, as `lib-database`'s Bills seed tests use.
-    pub fn today() -> NaiveDate {
+    pub fn today() -> Date {
         date(2026, 9, 19)
     }
 
@@ -89,7 +89,7 @@ pub(crate) mod test_support {
     }
 
     /// Water, a Monthly Plan in aud paid from ANZ Everyday.
-    pub fn draft(recurrence: Recurrence, first_due: NaiveDate) -> BillPlanDraft {
+    pub fn draft(recurrence: Recurrence, first_due: Date) -> BillPlanDraft {
         BillPlanDraft {
             name: "Water".to_string(),
             category_id: CategoryId::seed(5),
@@ -106,7 +106,7 @@ pub(crate) mod test_support {
     }
 
     /// The sample Plan named `name`'s entry due on `due`.
-    pub fn entry_of(ports: &InMemoryPorts, name: &str, due: NaiveDate) -> EntryId {
+    pub fn entry_of(ports: &InMemoryPorts, name: &str, due: Date) -> EntryId {
         let plan = ports
             .bills
             .plans
@@ -120,8 +120,8 @@ pub(crate) mod test_support {
     }
 
     /// The non-superseded due dates of Plan `plan_id`, in order.
-    pub fn dues(ports: &InMemoryPorts, plan_id: lib_core::BillPlanId) -> Vec<NaiveDate> {
-        let mut dates: Vec<NaiveDate> = ports
+    pub fn dues(ports: &InMemoryPorts, plan_id: lib_core::BillPlanId) -> Vec<Date> {
+        let mut dates: Vec<Date> = ports
             .bills
             .entries
             .iter()

@@ -11,7 +11,7 @@ use lib_core::PayeeRef;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{
     AccountId, BillPlanId, CategoryId, FinancialYearStart, Money, PayeeId, TransactionId, UnitId,
 };
@@ -64,7 +64,7 @@ impl<T: BillPlanRepository + BillScheduleRepository + ?Sized> BillsRepository fo
 pub struct BillSplit {
     pub split: SplitRef,
     /// The Transaction's date.
-    pub date: NaiveDate,
+    pub date: Date,
     /// The Account the Transaction is posted against.
     pub account_id: AccountId,
     /// The Transaction's memo.
@@ -79,7 +79,7 @@ pub struct BillSplit {
 pub trait BillTransactions {
     /// The Splits of the Transactions dated from `from` to `to`, both included, in no particular
     /// order.
-    fn bill_splits_between(&self, from: NaiveDate, to: NaiveDate) -> Vec<BillSplit>;
+    fn bill_splits_between(&self, from: Date, to: Date) -> Vec<BillSplit>;
 
     /// The Split a Paid entry is Matched to, or `None` when it is gone.
     fn paid_split(&self, split: SplitRef) -> Option<BillSplit>;

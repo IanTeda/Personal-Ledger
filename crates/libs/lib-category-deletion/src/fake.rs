@@ -111,12 +111,12 @@ impl CategoryDeletionReads for InMemoryCategoryDeletion {
 /// Uncategorised is held, so moving an Expense Category's rows makes one.
 pub mod world {
     use bigdecimal::BigDecimal;
-    use chrono::NaiveDate;
     use lib_bills::fake::InMemoryBills;
     use lib_bills::{AmountKind, BillPlan, Recurrence};
     use lib_budgets::fake::InMemoryBudgets;
     use lib_categories::Category;
     use lib_categories::fake::InMemoryCategories;
+    use lib_core::Date;
     use lib_core::{
         AccountId, BillPlanId, CategoryId, CategoryTypes, Money, TransactionId, TransactionStatus,
         UnitId,
@@ -160,12 +160,12 @@ pub mod world {
     const EVERYDAY: AccountId = AccountId::seed(2);
 
     /// The day the sample Budgets are seeded as of.
-    pub fn today() -> NaiveDate {
+    pub fn today() -> Date {
         date(11)
     }
 
-    fn date(day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, day).unwrap_or_default()
+    fn date(day: u32) -> Date {
+        Date::ymd(2026, 9, day as u8)
     }
 
     fn cents(cents: i64) -> Money {
@@ -184,7 +184,7 @@ pub mod world {
     fn transaction(id: TransactionId, day: u32, splits: Vec<Split>) -> Transaction {
         Transaction {
             id,
-            date: date(day).into(),
+            date: date(day),
             account_id: EVERYDAY,
             status: TransactionStatus::Cleared,
             is_flagged: false,
@@ -250,8 +250,7 @@ pub mod world {
             payees: InMemoryPayees {
                 payees: lib_payees::sample_payees(),
             },
-            // `lib-budgets` is on the date seam, this domain not yet (#1669): convert at the door.
-            budgets: InMemoryBudgets::sample(today().into()),
+            budgets: InMemoryBudgets::sample(today()),
         }
     }
 }

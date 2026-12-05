@@ -1172,7 +1172,7 @@ mod tests {
     fn monthly_draft(
         ports: &crate::LedgerPorts,
         name: &str,
-        first_due: chrono::NaiveDate,
+        first_due: lib_core::Date,
     ) -> (BillPlanId, lib_bills::BillPlanDraft) {
         let plan = bills(ports)
             .0
@@ -1228,7 +1228,7 @@ mod tests {
     fn a_bill_plan_added_is_undone_with_its_schedule_and_redone_under_the_same_ids() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let ports = crate::ports::test_support::file(dir.path());
-        let today = crate::ports::test_support::today();
+        let today = lib_core::Date::from(crate::ports::test_support::today());
         let (_, draft) = monthly_draft(&ports, "Water", today);
         let before = bills(&ports);
 
@@ -1295,12 +1295,12 @@ mod tests {
     fn undoing_a_bill_plan_edit_removes_the_entries_it_generated() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let ports = crate::ports::test_support::file(dir.path());
-        let today = crate::ports::test_support::today();
+        let today = lib_core::Date::from(crate::ports::test_support::today());
         let (id, mut draft) = monthly_draft(&ports, "Rescheduled", today);
         draft.recurrence = lib_bills::Recurrence::Weekly;
-        draft.first_due = today + chrono::Days::new(3);
+        draft.first_due = today.add_days(3);
         let before = bills(&ports);
-        let dues = |rows: &(Vec<BillPlan>, Vec<BillScheduleEntry>)| -> Vec<chrono::NaiveDate> {
+        let dues = |rows: &(Vec<BillPlan>, Vec<BillScheduleEntry>)| -> Vec<lib_core::Date> {
             rows.1
                 .iter()
                 .filter(|entry| entry.plan_id == id)
@@ -1323,7 +1323,7 @@ mod tests {
         }
         ports.commit().commit();
         let after = bills(&ports);
-        let new_dates: Vec<chrono::NaiveDate> = dues(&after)
+        let new_dates: Vec<lib_core::Date> = dues(&after)
             .into_iter()
             .filter(|due| !dues(&before).contains(due))
             .collect();

@@ -107,12 +107,12 @@ impl Notify for RecordingRouter {
 /// a third still open.
 pub mod world {
     use bigdecimal::BigDecimal;
-    use chrono::NaiveDate;
     use lib_accounts::Account;
     use lib_bills::fake::InMemoryBills;
     use lib_bills::{
         AmountKind, BillPlan, BillScheduleEntry, EntryId, Recurrence, Resolution, SplitRef,
     };
+    use lib_core::Date;
     use lib_core::{
         AccountId, AccountType, BillPlanId, BillScheduleEntryId, CategoryId, InstitutionId, Money,
         TransactionId, TransactionStatus, UnitId,
@@ -135,8 +135,8 @@ pub mod world {
     /// Everyday's Transaction that paid August's Internet.
     pub const EVERYDAY_PAYMENT: TransactionId = TransactionId::seed(3);
 
-    fn date(month: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, month, day).unwrap_or_default()
+    fn date(month: u32, day: u32) -> Date {
+        Date::ymd(2026, month as u8, day as u8)
     }
 
     fn cents(cents: i64) -> Money {
@@ -168,15 +168,14 @@ pub mod world {
             unit: UnitId::SEED_AUD,
             balance: cents(-231_844),
             account_number: None,
-            // Accounts are on the date seam, Transactions and Bills are not yet (#1669).
-            opened_at: lib_core::Date::ymd(2026, 1, 1),
+            opened_at: Date::ymd(2026, 1, 1),
         }
     }
 
-    fn transaction(id: TransactionId, account_id: AccountId, day: NaiveDate) -> Transaction {
+    fn transaction(id: TransactionId, account_id: AccountId, day: Date) -> Transaction {
         Transaction {
             id,
-            date: day.into(),
+            date: day,
             account_id,
             status: TransactionStatus::Cleared,
             is_flagged: false,

@@ -14,7 +14,7 @@
 //! stays as the cascade left it.
 
 use lib_budgets::{Budget, BudgetRepository, Limit, LimitRecord, Method, Rollover};
-use lib_core::{AccountId, BudgetId, CategoryId, Date, Money, Period, UnitId};
+use lib_core::{AccountId, BudgetId, CategoryId, Money, Period, UnitId};
 use sqlx::SqliteConnection;
 
 use crate::commit::PendingWrites;
@@ -249,8 +249,7 @@ async fn upsert(conn: &mut SqliteConnection, budget: &Budget) -> Result<()> {
     .await?;
     for (category, chain) in &budget.limits {
         for record in chain {
-            // `Period` is shared with domains not yet on the date seam (#1669): convert at its door.
-            let month: Date = record.month.first_day().into();
+            let month = record.month.first_day();
             let (kind, amount, rollover) = limit_columns(&record.limit);
             sqlx::query!(
                 "INSERT INTO budget_limit_records
@@ -336,7 +335,7 @@ async fn read(conn: &mut SqliteConnection) -> Result<Vec<Budget>> {
             .entry(record.category_id)
             .or_default()
             .push(LimitRecord {
-                month: Period::of(record.month.into()),
+                month: Period::of(record.month),
                 limit: limit_of(&record.kind, record.amount, &record.rollover)?,
             });
     }

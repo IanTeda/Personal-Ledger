@@ -7,7 +7,7 @@
 //! sample can answer the Splits.
 
 use bigdecimal::BigDecimal;
-use chrono::{Datelike, Duration, NaiveDate};
+use lib_core::Date;
 use lib_core::PayeeRef;
 use lib_core::{AccountRef, CategoryRef};
 use lib_core::{BillPlanId, BillScheduleEntryId, Money, Period, TransactionId};
@@ -43,14 +43,16 @@ pub struct SeedPayment {
     pub entry: EntryId,
     pub transaction_id: TransactionId,
     pub amount: Money,
-    pub date: NaiveDate,
+    pub date: Date,
 }
 
 /// A seeded entry's id, fixed by its Bill Plan's seed number and its due date rather than by its
 /// place in the seed, so the same due date gets the same id whatever day the seed is built on and a
 /// re-seed upserts over it. Meaningful only for a Plan with a [`BillPlanId::seed`] id below 4096.
-pub fn seed_entry_id(plan_id: BillPlanId, due: NaiveDate) -> BillScheduleEntryId {
-    let day = u32::try_from(due.num_days_from_ce()).unwrap_or_default() & 0x000F_FFFF;
+pub fn seed_entry_id(plan_id: BillPlanId, due: Date) -> BillScheduleEntryId {
+    // Days from 0001-01-01, which is day 1: the number these ids have always been built from.
+    let from_ce = Date::ymd(1, 1, 1).days_until(due) + 1;
+    let day = u32::try_from(from_ce).unwrap_or_default() & 0x000F_FFFF;
     BillScheduleEntryId::seed(plan_id.seed_number() << 20 | day)
 }
 
@@ -60,10 +62,19 @@ fn cents_money(cents: i64) -> Money {
 }
 
 /// `day` of the month `offset` months from `today`'s, clamped to that month's last day.
-fn day_in(today: NaiveDate, offset: i32, day: u32) -> NaiveDate {
+fn day_in(today: Date, offset: i32, day: u32) -> Date {
     let period = Period::of(today).shift(offset);
     let last = period.last_day().day();
-    NaiveDate::from_ymd_opt(period.year, period.month, day.min(last)).unwrap_or(today)
+    u8::try_from(period.month)
+        .ok()
+        .and_then(|month| {
+            Date::new(
+                period.year,
+                month,
+                u8::try_from(day).unwrap_or(u8::MAX).min(last),
+            )
+        })
+        .unwrap_or(today)
 }
 
 /// How this month's entry of a seeded Plan is left.
@@ -277,7 +288,7 @@ pub fn sample_bills(
     categories: &[CategoryRef],
     payees: &[PayeeRef],
     first_payment: TransactionId,
-    today: NaiveDate,
+    today: Date,
 ) -> SampleBills {
     let mut plans: Vec<BillPlan> = Vec::new();
     let mut entries: Vec<BillScheduleEntry> = Vec::new();
@@ -362,7 +373,10 @@ pub fn sample_bills(
                         entry: entry_id,
                         transaction_id,
                         amount: cents_money(paid_cents(seed, index, cycles)),
-                        date: (entry_id.due + Duration::days(shift)).min(today),
+                        date: entry_id
+                            .due
+                            .add_days(i32::try_from(shift).unwrap_or_default())
+                            .min(today),
                     });
                 }
             }

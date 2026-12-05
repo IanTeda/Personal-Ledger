@@ -17,7 +17,7 @@ doctest = false
 lib_bills = { path = "../lib-bills" }
 lib_budgets = { path = "../lib-budgets" }
 lib_categories = { path = "../lib-categories" }
-lib_core = { path = "../lib-core", features = ["chrono-compat"] }
+lib_core = { path = "../lib-core" }
 lib_locale = { path = "../lib-locale" }
 lib_payees = { path = "../lib-payees" }
 ## The Notices its Presenter raises through `lib-viper`'s `DialogRouter` (ADR-0048).
@@ -27,7 +27,6 @@ lib_viper = { path = "../lib-viper" }
 
 ## -- Workspace Dependencies --
 bigdecimal = { workspace = true }
-chrono = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 

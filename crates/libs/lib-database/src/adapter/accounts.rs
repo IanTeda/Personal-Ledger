@@ -502,11 +502,11 @@ mod tests {
             planned_amount: Money(BigDecimal::from(10)),
             amount_kind: AmountKind::Fixed,
             recurrence: Recurrence::Monthly,
-            first_due: day().into(),
+            first_due: day(),
             ends_on: None,
             attention_lead: None,
             is_active: true,
-            generate_from: day().into(),
+            generate_from: day(),
         }
     }
 

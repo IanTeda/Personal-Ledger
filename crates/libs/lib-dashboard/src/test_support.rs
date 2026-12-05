@@ -2,7 +2,7 @@
 //! Each fake holds its rows in a plain field so a test sets up state directly, and dates them by
 //! the day it is asked about, so a test that moves the Clock sees the rows move with it.
 
-use chrono::{Datelike, NaiveDate};
+use lib_core::Date;
 use lib_core::Period;
 use lib_toast::{Notice, Notify};
 
@@ -21,7 +21,7 @@ pub struct InMemoryDashboardBills {
 }
 
 impl DashboardBills for InMemoryDashboardBills {
-    fn attention_bills(&self, today: NaiveDate) -> Vec<DashboardBill> {
+    fn attention_bills(&self, today: Date) -> Vec<DashboardBill> {
         self.bills
             .iter()
             .map(|bill| DashboardBill {
@@ -44,16 +44,16 @@ pub struct InMemoryDashboardBudgets {
 }
 
 impl DashboardBudgets for InMemoryDashboardBudgets {
-    fn default_budget_month(&self, today: NaiveDate) -> Option<DashboardBudgetMonth> {
+    fn default_budget_month(&self, today: Date) -> Option<DashboardBudgetMonth> {
         let bars = self.default_bars.clone()?;
         let month = Period::of(today);
-        let days_in_month = month.last_day().day();
+        let days_in_month = u32::from(month.last_day().day());
         Some(DashboardBudgetMonth {
             month,
             elapsed: DashboardElapsed {
-                day: today.day(),
+                day: u32::from(today.day()),
                 days_in_month,
-                percent: today.day() * 100 / days_in_month,
+                percent: u32::from(today.day()) * 100 / days_in_month,
             },
             bars,
         })
@@ -68,7 +68,7 @@ pub struct InMemoryDashboardReads {
 }
 
 impl DashboardBills for InMemoryDashboardReads {
-    fn attention_bills(&self, today: NaiveDate) -> Vec<DashboardBill> {
+    fn attention_bills(&self, today: Date) -> Vec<DashboardBill> {
         self.bills.attention_bills(today)
     }
 
@@ -78,7 +78,7 @@ impl DashboardBills for InMemoryDashboardReads {
 }
 
 impl DashboardBudgets for InMemoryDashboardReads {
-    fn default_budget_month(&self, today: NaiveDate) -> Option<DashboardBudgetMonth> {
+    fn default_budget_month(&self, today: Date) -> Option<DashboardBudgetMonth> {
         self.budgets.default_budget_month(today)
     }
 }

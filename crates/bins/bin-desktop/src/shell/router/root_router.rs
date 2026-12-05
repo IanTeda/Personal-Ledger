@@ -91,7 +91,8 @@ impl ShellRouter for RootRouter<'_, '_> {
         let Some(open) = self.open.as_ref() else {
             return;
         };
-        crate::bills::new_month(&open.ports.bills(), today);
+        // The Shell's day is a `chrono` one until it moves (#1669).
+        crate::bills::new_month(&open.ports.bills(), today.into());
         open.views.budgets.update(self.cx, |budgets, cx| {
             budgets.send(lib_budgets::presenter::BudgetsPageEvent::MonthTurned, cx);
         });

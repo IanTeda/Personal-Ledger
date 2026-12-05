@@ -35,8 +35,7 @@ fn today() -> Date {
 }
 
 fn sep() -> Period {
-    // `Period` is shared with domains not yet on the date seam (#1669): convert at its door.
-    Period::of(today().into())
+    Period::of(today())
 }
 
 fn money(text: &str) -> Money {

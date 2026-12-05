@@ -508,7 +508,10 @@ impl SettingsValues {
 /// The first and last day of the financial year holding `today`, when years start on the first
 /// of `start` (1–12).
 pub fn financial_year(today: NaiveDate, start: FinancialYearStart) -> (NaiveDate, NaiveDate) {
-    start.bounds(start.year_of(today))
+    // The Financial Year start is on the date seam; this View's days are `chrono` until it moves
+    // (#1669).
+    let (first, last) = start.bounds(start.year_of(today.into()));
+    (first.into(), last.into())
 }
 
 #[cfg(test)]

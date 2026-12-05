@@ -204,7 +204,7 @@ impl Document {
     /// The calendar year its Financial Year starts in, derived from the document date on a
     /// Ledger whose Financial Year starts in `start`.
     pub fn financial_year(&self, start: FinancialYearStart) -> i32 {
-        start.year_of(self.date.into())
+        start.year_of(self.date)
     }
 
     pub fn is_filed(&self) -> bool {

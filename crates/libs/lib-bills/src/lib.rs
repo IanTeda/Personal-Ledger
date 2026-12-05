@@ -57,9 +57,9 @@ pub use history::*;
 pub mod seed;
 pub use seed::*;
 
-use chrono::{Datelike, Duration, Months, NaiveDate};
 use lib_core::{
-    AccountId, BillPlanId, BillScheduleEntryId, CategoryId, Money, PayeeId, TransactionId, UnitId,
+    AccountId, BillPlanId, BillScheduleEntryId, CategoryId, Date, Money, PayeeId, TransactionId,
+    UnitId,
 };
 
 /// How often a Bill Plan falls due.
@@ -86,13 +86,18 @@ impl Recurrence {
 
     /// The `n`th due date stepped from `first_due`, or `None` past a One-shot's only date (or past
     /// the end of the calendar).
-    pub fn occurrence(self, first_due: NaiveDate, n: u32) -> Option<NaiveDate> {
-        let months = |step: u32| first_due.checked_add_months(Months::new(n.checked_mul(step)?));
+    pub fn occurrence(self, first_due: Date, n: u32) -> Option<Date> {
+        let months = |step: u32| {
+            let total = i32::try_from(n.checked_mul(step)?).ok()?;
+            Some(first_due.add_months(total))
+        };
+        let days = |step: u32| {
+            let total = i32::try_from(n.checked_mul(step)?).ok()?;
+            Some(first_due.add_days(total))
+        };
         match self {
-            Recurrence::Weekly => first_due.checked_add_signed(Duration::days(7 * i64::from(n))),
-            Recurrence::Fortnightly => {
-                first_due.checked_add_signed(Duration::days(14 * i64::from(n)))
-            }
+            Recurrence::Weekly => days(7),
+            Recurrence::Fortnightly => days(14),
             Recurrence::Monthly => months(1),
             Recurrence::Quarterly => months(3),
             Recurrence::Annually => months(12),
@@ -102,11 +107,11 @@ impl Recurrence {
 
     /// Whether two due dates fall in the same Recurrence period: the same 7- or 14-day step, or
     /// the same calendar month, quarter or year. A One-shot has only the one period.
-    pub fn same_period(self, a: NaiveDate, b: NaiveDate) -> bool {
-        let quarter = |d: NaiveDate| (d.year(), d.month0() / 3);
+    pub fn same_period(self, a: Date, b: Date) -> bool {
+        let quarter = |d: Date| (d.year(), (d.month() - 1) / 3);
         match self {
-            Recurrence::Weekly => (a - b).num_days().abs() < 7,
-            Recurrence::Fortnightly => (a - b).num_days().abs() < 14,
+            Recurrence::Weekly => a.days_until(b).abs() < 7,
+            Recurrence::Fortnightly => a.days_until(b).abs() < 14,
             Recurrence::Monthly => (a.year(), a.month()) == (b.year(), b.month()),
             Recurrence::Quarterly => quarter(a) == quarter(b),
             Recurrence::Annually => a.year() == b.year(),
@@ -138,15 +143,15 @@ pub struct BillPlan {
     pub planned_amount: Money,
     pub amount_kind: AmountKind,
     pub recurrence: Recurrence,
-    pub first_due: NaiveDate,
+    pub first_due: Date,
     /// Inclusive, never before `first_due`, and always `None` for a One-shot.
-    pub ends_on: Option<NaiveDate>,
+    pub ends_on: Option<Date>,
     /// Days before a due date an unresolved entry enters Needs Attention; `None` counts as zero.
     pub attention_lead: Option<u32>,
     pub is_active: bool,
     /// The earliest due date generation may create. `first_due` on creation, then today whenever
     /// an edit or a reactivation regenerates, so neither backfills due dates already past.
-    pub generate_from: NaiveDate,
+    pub generate_from: Date,
 }
 
 /// A Bill Schedule entry's identity: its Bill Plan and due date (ADR-0019's `(bill_plan_id,
@@ -154,7 +159,7 @@ pub struct BillPlan {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct EntryId {
     pub plan_id: BillPlanId,
-    pub due: NaiveDate,
+    pub due: Date,
 }
 
 /// One Split of one Transaction: what a Bill Schedule entry is Matched to.
@@ -182,7 +187,7 @@ pub struct BillScheduleEntry {
     /// and due date, which a store keeps unique and keeps this id under.
     pub row_id: BillScheduleEntryId,
     pub plan_id: BillPlanId,
-    pub due: NaiveDate,
+    pub due: Date,
     pub resolution: Resolution,
     /// Replaced by a Bill Plan edit or deactivation: kept, but ignored by every view and figure.
     pub superseded: bool,
@@ -220,7 +225,7 @@ pub enum BillStatus {
 }
 
 /// The status an entry shows on `today`.
-pub fn status(entry: &BillScheduleEntry, today: NaiveDate) -> BillStatus {
+pub fn status(entry: &BillScheduleEntry, today: Date) -> BillStatus {
     match entry.resolution {
         Resolution::Paid(_) => BillStatus::Paid,
         Resolution::Skipped { .. } => BillStatus::Skipped,
@@ -232,9 +237,9 @@ pub fn status(entry: &BillScheduleEntry, today: NaiveDate) -> BillStatus {
 
 /// Whether an entry is in Needs Attention on `today`: open and due on or before today plus its
 /// Plan's Attention Lead, whatever its status and across month boundaries.
-pub fn needs_attention(entry: &BillScheduleEntry, plan: &BillPlan, today: NaiveDate) -> bool {
-    let lead = Duration::days(i64::from(plan.attention_lead.unwrap_or(0)));
-    entry.is_open() && entry.due <= today + lead
+pub fn needs_attention(entry: &BillScheduleEntry, plan: &BillPlan, today: Date) -> bool {
+    let lead = i32::try_from(plan.attention_lead.unwrap_or(0)).unwrap_or(i32::MAX);
+    entry.is_open() && entry.due <= today.add_days(lead)
 }
 
 /// The entries in Needs Attention, by due date: the Dashboard's Bill rows, and (counted) the Bills
@@ -242,7 +247,7 @@ pub fn needs_attention(entry: &BillScheduleEntry, plan: &BillPlan, today: NaiveD
 pub fn attention_entries(
     plans: &[BillPlan],
     entries: &[BillScheduleEntry],
-    today: NaiveDate,
+    today: Date,
 ) -> Vec<EntryId> {
     let mut ids: Vec<EntryId> = entries
         .iter()
@@ -266,15 +271,12 @@ pub fn entry_mut(entries: &mut [BillScheduleEntry], id: EntryId) -> Option<&mut 
 }
 
 /// The last date generation reaches: the end of next calendar month.
-pub fn horizon(today: NaiveDate) -> NaiveDate {
-    NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
-        .and_then(|first| first.checked_add_months(Months::new(2)))
-        .and_then(|next| next.pred_opt())
-        .unwrap_or(NaiveDate::MAX)
+pub fn horizon(today: Date) -> Date {
+    today.first_of_month().add_months(2).pred()
 }
 
 /// A calendar month as an ordered `(year, month)` pair, so months compare without a date range.
-fn month_of(date: NaiveDate) -> (i32, u32) {
+fn month_of(date: Date) -> (i32, u8) {
     (date.year(), date.month())
 }
 
@@ -282,12 +284,12 @@ fn month_of(date: NaiveDate) -> (i32, u32) {
 /// edit brought back, and skips dates whose Recurrence period is already settled. Always leaves
 /// at least one open entry due today or later while the Plan has one before its Ends On. Does
 /// nothing for an inactive Plan.
-fn populate_plan(plan: &BillPlan, entries: &mut Vec<BillScheduleEntry>, today: NaiveDate) {
+fn populate_plan(plan: &BillPlan, entries: &mut Vec<BillScheduleEntry>, today: Date) {
     if !plan.is_active {
         return;
     }
     let horizon = horizon(today);
-    let ends_on = plan.ends_on.unwrap_or(NaiveDate::MAX);
+    let ends_on = plan.ends_on.unwrap_or(Date::ymd(9999, 12, 31));
     let mut n = 0;
     while let Some(due) = plan.recurrence.occurrence(plan.first_due, n) {
         n += 1;
@@ -313,7 +315,7 @@ fn populate_plan(plan: &BillPlan, entries: &mut Vec<BillScheduleEntry>, today: N
 }
 
 /// Adds (or revives) the entry for `due` unless its Recurrence period is already settled.
-fn place(plan: &BillPlan, entries: &mut Vec<BillScheduleEntry>, due: NaiveDate) {
+fn place(plan: &BillPlan, entries: &mut Vec<BillScheduleEntry>, due: Date) {
     let settled = entries.iter().any(|e| {
         e.plan_id == plan.id
             && e.due != due
@@ -344,7 +346,7 @@ fn place(plan: &BillPlan, entries: &mut Vec<BillScheduleEntry>, due: NaiveDate) 
 
 /// Runs generation for every Bill Plan: on Client start and when a running Client crosses into a
 /// new calendar month.
-pub fn populate(plans: &[BillPlan], entries: &mut Vec<BillScheduleEntry>, today: NaiveDate) {
+pub fn populate(plans: &[BillPlan], entries: &mut Vec<BillScheduleEntry>, today: Date) {
     for plan in plans {
         populate_plan(plan, entries, today);
     }
@@ -353,7 +355,7 @@ pub fn populate(plans: &[BillPlan], entries: &mut Vec<BillScheduleEntry>, today:
 
 /// The Splits in `splits` dated from `from` to `to`, both included: the one window rule every
 /// [`BillTransactions`] answers by.
-pub fn splits_between(splits: &[BillSplit], from: NaiveDate, to: NaiveDate) -> Vec<BillSplit> {
+pub fn splits_between(splits: &[BillSplit], from: Date, to: Date) -> Vec<BillSplit> {
     splits
         .iter()
         .filter(|s| (from..=to).contains(&s.date))
@@ -362,7 +364,7 @@ pub fn splits_between(splits: &[BillSplit], from: NaiveDate, to: NaiveDate) -> V
 }
 
 /// Marks `plan_id`'s unresolved entries due today or later as superseded.
-pub fn supersede_from(entries: &mut [BillScheduleEntry], plan_id: BillPlanId, today: NaiveDate) {
+pub fn supersede_from(entries: &mut [BillScheduleEntry], plan_id: BillPlanId, today: Date) {
     for entry in entries
         .iter_mut()
         .filter(|e| e.plan_id == plan_id && e.is_unresolved() && e.due >= today)
@@ -407,15 +409,15 @@ impl BillService {
 mod tests {
     use super::*;
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    fn date(y: i32, m: u32, d: u32) -> Date {
+        Date::ymd(y, m as u8, d as u8)
     }
 
-    fn today() -> NaiveDate {
+    fn today() -> Date {
         date(2026, 9, 19)
     }
 
-    fn open(due: NaiveDate) -> BillScheduleEntry {
+    fn open(due: Date) -> BillScheduleEntry {
         BillScheduleEntry {
             row_id: BillScheduleEntryId::new(),
             plan_id: BillPlanId::seed(1),

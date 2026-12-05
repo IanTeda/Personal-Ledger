@@ -7,7 +7,7 @@
 //! are written by the Transactions, so the suite only seeds them and reads them back.
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{
     AccountId, BillPlanId, BillScheduleEntryId, CategoryId, Money, PayeeId, TransactionId, UnitId,
 };
@@ -112,8 +112,8 @@ fn cents(cents: i64) -> Money {
     Money(BigDecimal::new(cents.into(), 2))
 }
 
-fn date(day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 9, day).expect("a September day")
+fn date(day: u32) -> Date {
+    Date::ymd(2026, 9, day as u8)
 }
 
 fn plan(id: u32) -> BillPlan {

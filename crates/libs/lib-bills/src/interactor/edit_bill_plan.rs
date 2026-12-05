@@ -1,8 +1,8 @@
 //! Edit bill plan: saves the Plan's fields and its activation in one write, regenerating its
 //! Schedule as the rules say. The Unit is locked.
 
-use chrono::NaiveDate;
 use lib_core::BillPlanId;
+use lib_core::Date;
 
 use super::Rows;
 use crate::protocols::{BillAccounts, BillCategories, BillsRepository};
@@ -13,7 +13,7 @@ pub struct EditBillPlan {
     pub id: BillPlanId,
     pub draft: BillPlanDraft,
     pub is_active: bool,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl EditBillPlan {

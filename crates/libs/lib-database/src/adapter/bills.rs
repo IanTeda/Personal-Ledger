@@ -11,7 +11,6 @@
 //! the Split that names it to `Resolution::Paid`. A Paid entry whose Split has since gone (deleted
 //! with its Transaction) reads as Unresolved, as Unmatching it would leave it.
 
-use chrono::NaiveDate;
 use lib_bills::{
     AmountKind, BillPlan, BillPlanRepository, BillScheduleEntry, BillScheduleRepository, EntryId,
     Recurrence, Resolution, SplitRef,
@@ -191,8 +190,7 @@ pub(crate) fn budget_open_bills(
         .filter_map(|entry| {
             let plan = lib_bills::get(plans, entry.plan_id)?;
             Some(lib_budgets::BudgetBill {
-                // Budgets is on the date seam, Bills not yet (#1669): convert at the door.
-                due: entry.due.into(),
+                due: entry.due,
                 category_id: plan.category_id,
                 account_id: plan.account_id,
                 amount: plan.planned_amount.clone(),
@@ -426,11 +424,11 @@ async fn read_plans(conn: &mut SqliteConnection) -> Result<Vec<BillPlan>> {
                planned_amount AS "planned_amount!: Money",
                amount_kind,
                recurrence,
-               first_due      AS "first_due!: NaiveDate",
-               ends_on        AS "ends_on?: NaiveDate",
+               first_due      AS "first_due!: lib_core::Date",
+               ends_on        AS "ends_on?: lib_core::Date",
                attention_lead,
                is_active,
-               generate_from  AS "generate_from!: NaiveDate"
+               generate_from  AS "generate_from!: lib_core::Date"
            FROM bill_plans
            ORDER BY rowid"#
     )
@@ -469,7 +467,7 @@ async fn read_entries(conn: &mut SqliteConnection) -> Result<Vec<BillScheduleEnt
         r#"SELECT
                entry.id              AS "id!: BillScheduleEntryId",
                entry.bill_plan_id    AS "plan_id!: BillPlanId",
-               entry.due             AS "due!: NaiveDate",
+               entry.due             AS "due!: lib_core::Date",
                entry.resolution,
                entry.skipped_planned AS "skipped_planned?: Money",
                entry.superseded,
@@ -621,8 +619,7 @@ mod tests {
                 Some(t) if t.id == s.split.transaction_id => t.splits.push(split),
                 _ => transactions.push(Transaction {
                     id: s.split.transaction_id,
-                    // Bills is not yet on the date seam (#1669).
-                    date: s.date.into(),
+                    date: s.date,
                     account_id: s.account_id,
                     status: TransactionStatus::Open,
                     is_flagged: false,
@@ -716,8 +713,9 @@ mod tests {
 
     /// The Sample Ledger's Bills and the Splits their Paid entries name, as of a fixed day.
     fn sample() -> (Vec<BillSplit>, InMemoryBills) {
-        let sample =
-            crate::FakeStores::sample(NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date"));
+        let sample = crate::FakeStores::sample(
+            chrono::NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date"),
+        );
         (
             crate::seed::bill_splits(&sample.transactions.transactions),
             sample.bills,

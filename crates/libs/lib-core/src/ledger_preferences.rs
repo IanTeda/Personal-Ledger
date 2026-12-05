@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use chrono::{Datelike, NaiveDate};
+use crate::Date;
 
 use crate::Period;
 
@@ -147,8 +147,8 @@ impl FinancialYearStart {
 
     /// The calendar year the Financial Year holding `date` starts in, which is how a year is
     /// keyed (#1342) whatever its label says.
-    pub fn year_of(self, date: NaiveDate) -> i32 {
-        if date.month() >= self.0 {
+    pub fn year_of(self, date: Date) -> i32 {
+        if u32::from(date.month()) >= self.0 {
             date.year()
         } else {
             date.year() - 1
@@ -156,7 +156,7 @@ impl FinancialYearStart {
     }
 
     /// The inclusive bounds of the Financial Year starting in `start_year`.
-    pub fn bounds(self, start_year: i32) -> (NaiveDate, NaiveDate) {
+    pub fn bounds(self, start_year: i32) -> (Date, Date) {
         let first = Period {
             year: start_year,
             month: self.0,
@@ -174,8 +174,12 @@ impl FinancialYearStart {
 mod tests {
     use super::*;
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).expect("a valid test date")
+    fn date(y: i32, m: u32, d: u32) -> Date {
+        let (m, d) = (
+            u8::try_from(m).expect("a month"),
+            u8::try_from(d).expect("a day"),
+        );
+        Date::new(y, m, d).expect("a valid test date")
     }
 
     mod ledger_name {

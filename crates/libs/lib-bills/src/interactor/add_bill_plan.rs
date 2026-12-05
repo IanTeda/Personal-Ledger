@@ -1,8 +1,8 @@
 //! Add bill plan: a new active Plan, checked against the Accounts and Categories, with its
 //! Schedule generated from its First Due.
 
-use chrono::NaiveDate;
 use lib_core::BillPlanId;
+use lib_core::Date;
 
 use super::Rows;
 use crate::protocols::{BillAccounts, BillCategories, BillsRepository};
@@ -11,7 +11,7 @@ use crate::{BillPlanDraft, Result, insert_plan};
 #[derive(Debug, Clone, PartialEq)]
 pub struct AddBillPlan {
     pub draft: BillPlanDraft,
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl AddBillPlan {

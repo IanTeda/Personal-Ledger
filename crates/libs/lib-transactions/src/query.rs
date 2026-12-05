@@ -134,10 +134,9 @@ impl TransactionFilters {
         Self {
             category: Some(category),
             account_ids: account_ids.to_vec(),
-            // `Period` is shared with domains not yet on the seam (#1669), so convert at this door.
-            from: Some(month.first_day().into()),
-            to: Some(month.last_day().into()),
-            ..Self::defaults(month.first_day().into())
+            from: Some(month.first_day()),
+            to: Some(month.last_day()),
+            ..Self::defaults(month.first_day())
         }
     }
 
@@ -1156,14 +1155,17 @@ mod tests {
         let world = World::seeded();
         let dining = world.category("Dining");
         let anz = world.account("ANZ Everyday");
-        let month = lib_core::Period::of(today().into());
+        let month = lib_core::Period::of(today());
         let filters = TransactionFilters::for_budget_category(dining, month, &[anz]);
         assert_eq!(filters.category, Some(dining));
-        assert_eq!(filters.from, Some(month.first_day().into()));
-        assert_eq!(filters.to, Some(month.last_day().into()));
+        assert_eq!(filters.from, Some(month.first_day()));
+        assert_eq!(filters.to, Some(month.last_day()));
         let visible = world.run(&filters, "");
-        assert!(visible.rows.iter().all(|r| {
-            r.transaction.account_id == anz && month.contains(r.transaction.date.into())
-        }));
+        assert!(
+            visible
+                .rows
+                .iter()
+                .all(|r| { r.transaction.account_id == anz && month.contains(r.transaction.date) })
+        );
     }
 }

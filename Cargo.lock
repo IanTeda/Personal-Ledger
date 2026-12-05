@@ -4769,7 +4769,6 @@ name = "lib_account_deletion"
 version = "0.1.0"
 dependencies = [
  "bigdecimal",
- "chrono",
  "lib_accounts",
  "lib_bills",
  "lib_core",
@@ -4813,7 +4812,6 @@ name = "lib_bill_payments"
 version = "0.1.0"
 dependencies = [
  "bigdecimal",
- "chrono",
  "lib_bills",
  "lib_core",
  "lib_locale",
@@ -4830,7 +4828,6 @@ name = "lib_bills"
 version = "0.1.0"
 dependencies = [
  "bigdecimal",
- "chrono",
  "lib_core",
  "lib_list_cursor",
  "lib_locale",
@@ -4875,7 +4872,6 @@ name = "lib_category_deletion"
 version = "0.1.0"
 dependencies = [
  "bigdecimal",
- "chrono",
  "lib_bills",
  "lib_budgets",
  "lib_categories",
@@ -4964,7 +4960,6 @@ name = "lib_dashboard"
 version = "0.1.0"
 dependencies = [
  "bigdecimal",
- "chrono",
  "lib_core",
  "lib_list_cursor",
  "lib_locale",

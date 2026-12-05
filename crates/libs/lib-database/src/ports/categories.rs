@@ -395,7 +395,7 @@ mod tests {
             contract::budget_months_list_the_records_oldest_first(
                 &*ledger.category_budget_months(),
                 &mut *save.borrow_mut(),
-                lib_core::Period::of(today()),
+                lib_core::Period::of(lib_core::Date::from(today())),
             );
 
             assert_eq!(ledger.commit().commit().wrote, [Domain::Budgets]);

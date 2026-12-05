@@ -6,7 +6,7 @@
 //!
 //! The Dashboard asks for navigation through [`DashboardRouter`], which each Client implements.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{BillPlanId, Money, Period};
 use lib_toast::Notify;
 
@@ -15,7 +15,7 @@ use lib_toast::Notify;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DashboardEntryId {
     pub plan_id: BillPlanId,
-    pub due: NaiveDate,
+    pub due: Date,
 }
 
 /// One Bill Schedule entry needing attention.
@@ -36,7 +36,7 @@ pub struct DashboardBill {
 pub trait DashboardBills {
     /// The entries needing attention on `today`, in the order `lib-bills`' `attention_entries`
     /// gives them.
-    fn attention_bills(&self, today: NaiveDate) -> Vec<DashboardBill>;
+    fn attention_bills(&self, today: Date) -> Vec<DashboardBill>;
 
     /// The Ledger's base Unit's code, `None` when it has none.
     fn base_unit_code(&self) -> Option<String>;
@@ -75,7 +75,7 @@ pub struct DashboardBudgetMonth {
 /// The default Budget's figures.
 pub trait DashboardBudgets {
     /// The default Budget's month containing `today`, `None` when no Budget is the default.
-    fn default_budget_month(&self, today: NaiveDate) -> Option<DashboardBudgetMonth>;
+    fn default_budget_month(&self, today: Date) -> Option<DashboardBudgetMonth>;
 }
 
 /// Every Dashboard read port, as the one value the Presenter reads through.

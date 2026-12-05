@@ -220,7 +220,8 @@ pub(crate) fn open_failure_reason(error: &Error) -> String {
 /// through the horizon and commits the new entries (ADR-0019).
 fn open_and_generate(path: &std::path::Path, today: chrono::NaiveDate) -> Result<Storage> {
     let mut storage = open_storage(path)?;
-    bills::generate(&mut storage.bills, today);
+    // The Desktop's start day is a `chrono` one until it moves (#1669).
+    bills::generate(&mut storage.bills, today.into());
     lib_database::Commit::commit(&storage.pending);
     Ok(storage)
 }

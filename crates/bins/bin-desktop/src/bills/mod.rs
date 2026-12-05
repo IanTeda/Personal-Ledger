@@ -28,7 +28,7 @@ use lib_bills::interactor::PopulateSchedule;
 
 /// Brings the stored Bill Schedule up to the horizon as of `today` (ADR-0019's "on Client start"),
 /// writing the entries generation adds. The caller commits them.
-pub fn generate(store: &mut dyn BillsRepository, today: chrono::NaiveDate) {
+pub fn generate(store: &mut dyn BillsRepository, today: lib_core::Date) {
     PopulateSchedule { today }.run(store);
 }
 
@@ -36,7 +36,7 @@ pub fn generate(store: &mut dyn BillsRepository, today: chrono::NaiveDate) {
 /// wherever it is (ADR-0019). The day poll's input commits the new entries as one write, which
 /// the input door announces, so the Dashboard and Budgets redraw, and a failed save rolls back like
 /// any Bills write.
-pub fn new_month(ports: &SharedPorts, today: chrono::NaiveDate) {
+pub fn new_month(ports: &SharedPorts, today: lib_core::Date) {
     PopulateSchedule { today }.run(ports.borrow_mut().split_mut().bills);
 }
 

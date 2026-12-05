@@ -1,7 +1,7 @@
 //! Generation: brings the Bill Schedule up to the horizon as of a day. A Client runs it on start
 //! and when it crosses into a new calendar month while running (ADR-0019).
 
-use chrono::NaiveDate;
+use lib_core::Date;
 
 use super::Rows;
 use crate::populate;
@@ -9,7 +9,7 @@ use crate::protocols::BillsRepository;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PopulateSchedule {
-    pub today: NaiveDate,
+    pub today: Date,
 }
 
 impl PopulateSchedule {

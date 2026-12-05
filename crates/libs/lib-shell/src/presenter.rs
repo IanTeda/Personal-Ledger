@@ -215,7 +215,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         nav: NavState<P>,
         availability: Availability<PaletteEffect<P, E>>,
     ) -> Self {
-        let month = Period::of(clock.today().into());
+        let month = Period::of(clock.today());
         Self {
             clock,
             month,
@@ -1131,8 +1131,8 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         match input {
             ShellInput::DayTick => {
                 let today = self.clock.today();
-                if Period::of(today.into()) != self.month {
-                    self.month = Period::of(today.into());
+                if Period::of(today) != self.month {
+                    self.month = Period::of(today);
                     router.month_turned(today.into());
                 }
             }

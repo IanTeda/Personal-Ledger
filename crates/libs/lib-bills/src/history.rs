@@ -16,8 +16,7 @@
 //!   date, by the Plan's Recurrence.
 
 use bigdecimal::{BigDecimal, RoundingMode};
-use chrono::{Datelike, Months, NaiveDate};
-use lib_core::{AccountId, BillPlanId, CategoryId, FinancialYearStart, Money, Period};
+use lib_core::{AccountId, BillPlanId, CategoryId, Date, FinancialYearStart, Money, Period};
 
 use crate::{
     BillPlan, BillScheduleEntry, BillSplit, BillStatus, Recurrence, Resolution, ScheduleRow, bills,
@@ -106,7 +105,7 @@ pub enum SamePeriod {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanStats {
     /// The latest payment's amount and Matched-Transaction date.
-    pub last_paid: Option<(Money, NaiveDate)>,
+    pub last_paid: Option<(Money, Date)>,
     /// The mean over the previous complete financial year, rounded to the cent.
     pub average: Option<Money>,
     /// The calendar year that financial year starts in, for the Average's label.
@@ -118,8 +117,8 @@ pub struct PlanStats {
 
 /// One Paid entry of the Plan: due date, paid date and amount.
 struct Payment {
-    due: NaiveDate,
-    paid_on: NaiveDate,
+    due: Date,
+    paid_on: Date,
     amount: Money,
 }
 
@@ -128,7 +127,7 @@ pub fn plan_stats(
     plans: &[BillPlan],
     entries: &[BillScheduleEntry],
     splits: &[BillSplit],
-    today: NaiveDate,
+    today: Date,
     financial_year_start: FinancialYearStart,
 ) -> PlanStats {
     let payments: Vec<Payment> = entries
@@ -163,12 +162,7 @@ pub fn plan_stats(
     let same_period = match (plan.recurrence, last) {
         (Recurrence::OneShot, _) => SamePeriod::Hidden,
         (_, None) => SamePeriod::None,
-        (recurrence, Some(last)) => last
-            .due
-            .checked_sub_months(Months::new(12))
-            .map_or(SamePeriod::None, |anchor| {
-                same_period(recurrence, anchor, &payments)
-            }),
+        (recurrence, Some(last)) => same_period(recurrence, last.due.add_months(-12), &payments),
     };
 
     PlanStats {
@@ -180,7 +174,7 @@ pub fn plan_stats(
     }
 }
 
-fn same_period(recurrence: Recurrence, anchor: NaiveDate, payments: &[Payment]) -> SamePeriod {
+fn same_period(recurrence: Recurrence, anchor: Date, payments: &[Payment]) -> SamePeriod {
     let month = Period::of(anchor);
     match recurrence {
         Recurrence::Weekly | Recurrence::Fortnightly => {
@@ -210,8 +204,8 @@ fn same_period(recurrence: Recurrence, anchor: NaiveDate, payments: &[Payment]) 
 mod tests {
     use super::*;
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    fn date(y: i32, m: u32, d: u32) -> Date {
+        Date::ymd(y, m as u8, d as u8)
     }
 
     fn cents(value: i64) -> Money {

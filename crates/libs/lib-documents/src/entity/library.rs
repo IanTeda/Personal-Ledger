@@ -39,7 +39,7 @@ impl YearFacet {
 
 /// The rail's Financial Year facets, in order: this one, the last one, then everything earlier.
 pub fn year_facets(today: Date, fy_start: FinancialYearStart) -> [YearFacet; 3] {
-    let current = fy_start.year_of(today.into());
+    let current = fy_start.year_of(today);
     [
         YearFacet::Year(current),
         YearFacet::Year(current - 1),

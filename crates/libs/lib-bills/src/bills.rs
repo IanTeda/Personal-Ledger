@@ -3,7 +3,7 @@
 //! in-memory, the same as the rest of this crate.
 
 use bigdecimal::{BigDecimal, Signed};
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{
     AccountId, BillPlanId, CategoryId, Money, PayeeId, Period, Total, TransactionId, UnitId,
 };
@@ -27,8 +27,8 @@ pub struct BillPlanDraft {
     pub planned_amount: Money,
     pub amount_kind: AmountKind,
     pub recurrence: Recurrence,
-    pub first_due: NaiveDate,
-    pub ends_on: Option<NaiveDate>,
+    pub first_due: Date,
+    pub ends_on: Option<Date>,
     pub attention_lead: Option<u32>,
 }
 
@@ -72,7 +72,7 @@ pub fn insert_plan(
     draft: &BillPlanDraft,
     categories: &[CategoryRef],
     accounts: &[AccountRef],
-    today: NaiveDate,
+    today: Date,
 ) -> Result<BillPlanId> {
     insert_plan_as(
         BillPlanId::new(),
@@ -93,7 +93,7 @@ pub(crate) fn insert_plan_as(
     draft: &BillPlanDraft,
     categories: &[CategoryRef],
     accounts: &[AccountRef],
-    today: NaiveDate,
+    today: Date,
 ) -> Result<BillPlanId> {
     let name = validate(draft, categories, accounts)?;
     let plan = BillPlan {
@@ -127,7 +127,7 @@ pub fn edit_plan(
     draft: &BillPlanDraft,
     categories: &[CategoryRef],
     accounts: &[AccountRef],
-    today: NaiveDate,
+    today: Date,
 ) -> Result<()> {
     let plan = plans
         .iter_mut()
@@ -164,7 +164,7 @@ pub fn set_active(
     entries: &mut Vec<BillScheduleEntry>,
     id: BillPlanId,
     is_active: bool,
-    today: NaiveDate,
+    today: Date,
 ) -> Result<()> {
     let plan = plans
         .iter_mut()
@@ -220,7 +220,7 @@ pub fn carries_bill(entries: &[BillScheduleEntry], transaction_id: TransactionId
 }
 
 /// How far either side of the due date a Match candidate's Transaction may be dated.
-pub const MATCH_WINDOW_DAYS: i64 = 14;
+pub const MATCH_WINDOW_DAYS: i32 = 14;
 
 /// The Splits entry `id` may be Matched to: unmatched Expense Splits in the Plan's Unit whose
 /// Transaction is dated within [`MATCH_WINDOW_DAYS`] of the due date, from any Account or Payee.
@@ -243,9 +243,9 @@ pub fn match_candidates(
             .iter()
             .any(|c| c.id == category_id && c.is_expense())
     };
-    let mut found: Vec<(bool, bool, BigDecimal, i64, SplitRef)> = Vec::new();
+    let mut found: Vec<(bool, bool, BigDecimal, i32, SplitRef)> = Vec::new();
     for split in splits {
-        let days = (split.date - id.due).num_days().abs();
+        let days = split.date.days_until(id.due).abs();
         if days > MATCH_WINDOW_DAYS
             || unit_of(split.account_id) != Some(plan.unit)
             || !is_expense(split.category_id)
@@ -361,7 +361,7 @@ pub fn amount(
 }
 
 /// The date an entry was paid: its Matched Split's Transaction date.
-pub fn paid_on(entry: &BillScheduleEntry, splits: &[BillSplit]) -> Option<NaiveDate> {
+pub fn paid_on(entry: &BillScheduleEntry, splits: &[BillSplit]) -> Option<Date> {
     let Resolution::Paid(split) = entry.resolution else {
         return None;
     };
@@ -385,7 +385,7 @@ pub fn inactive_count(plans: &[BillPlan]) -> usize {
 
 /// The Schedule tab period that shows an entry: the current month for an Overdue entry carried
 /// into it, the entry's own month otherwise.
-pub fn schedule_period(entry: &BillScheduleEntry, today: NaiveDate) -> Period {
+pub fn schedule_period(entry: &BillScheduleEntry, today: Date) -> Period {
     let current = Period::of(today);
     if status(entry, today) == BillStatus::Overdue && Period::of(entry.due) < current {
         current
@@ -430,7 +430,7 @@ pub fn schedule_rows(
     plans: &[BillPlan],
     entries: &[BillScheduleEntry],
     period: Option<Period>,
-    today: NaiveDate,
+    today: Date,
 ) -> Vec<ScheduleRow> {
     let attention =
         |e: &BillScheduleEntry| get(plans, e.plan_id).is_some_and(|p| needs_attention(e, p, today));
@@ -454,7 +454,7 @@ pub fn schedule_rows(
         && period.first_day() > horizon(today)
     {
         for plan in plans.iter().filter(|p| p.is_active) {
-            let ends_on = plan.ends_on.unwrap_or(NaiveDate::MAX);
+            let ends_on = plan.ends_on.unwrap_or(Date::ymd(9999, 12, 31));
             let mut n = 0;
             while let Some(due) = plan.recurrence.occurrence(plan.first_due, n) {
                 n += 1;
@@ -551,11 +551,11 @@ mod tests {
     use super::*;
     use crate::fake::{sample_accounts, sample_categories};
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    fn date(y: i32, m: u32, d: u32) -> Date {
+        Date::ymd(y, m as u8, d as u8)
     }
 
-    fn today() -> NaiveDate {
+    fn today() -> Date {
         date(2026, 9, 19)
     }
 
@@ -577,7 +577,7 @@ mod tests {
         }
     }
 
-    fn draft(recurrence: Recurrence, first_due: NaiveDate) -> BillPlanDraft {
+    fn draft(recurrence: Recurrence, first_due: Date) -> BillPlanDraft {
         BillPlanDraft {
             name: "Water".to_string(),
             category_id: CategoryId::seed(5),
@@ -605,8 +605,8 @@ mod tests {
         .unwrap()
     }
 
-    fn dues(w: &World, plan_id: BillPlanId) -> Vec<NaiveDate> {
-        let mut dates: Vec<NaiveDate> = w
+    fn dues(w: &World, plan_id: BillPlanId) -> Vec<Date> {
+        let mut dates: Vec<Date> = w
             .entries
             .iter()
             .filter(|e| e.plan_id == plan_id && !e.superseded)
@@ -616,7 +616,7 @@ mod tests {
         dates
     }
 
-    fn id(plan_id: BillPlanId, due: NaiveDate) -> EntryId {
+    fn id(plan_id: BillPlanId, due: Date) -> EntryId {
         EntryId { plan_id, due }
     }
 
@@ -642,7 +642,7 @@ mod tests {
 
     // --- status and Needs Attention ---
 
-    fn open(due: NaiveDate) -> BillScheduleEntry {
+    fn open(due: Date) -> BillScheduleEntry {
         BillScheduleEntry {
             row_id: BillScheduleEntryId::new(),
             plan_id: BillPlanId::seed(1),
@@ -673,7 +673,7 @@ mod tests {
         let mut w = empty();
         let pid = add(&mut w, &draft(Recurrence::Monthly, today()));
         let plan = get(&w.plans, pid).unwrap().clone();
-        let mut tomorrow = open(today() + Duration::days(1));
+        let mut tomorrow = open(today().add_days(1));
         tomorrow.plan_id = pid;
         assert!(!needs_attention(&tomorrow, &plan, today()));
         let mut due_today = open(today());
@@ -735,7 +735,7 @@ mod tests {
             dues(&w, pid),
             vec![date(2026, 8, 25), date(2026, 9, 28), date(2026, 10, 28)]
         );
-        let superseded: Vec<NaiveDate> = w
+        let superseded: Vec<Date> = w
             .entries
             .iter()
             .filter(|e| e.superseded)

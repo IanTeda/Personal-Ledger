@@ -7,7 +7,7 @@
 //! Pay and Skip act on an actionable row (Due or Overdue, and stored); on any other they say so on
 //! the status line. A Paid row hands off to its Transaction.
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::{AccountId, BillPlanId, CategoryId, Clock, Period, Total};
 use lib_list_cursor::Step;
 use lib_locale::Segment;
@@ -270,7 +270,7 @@ impl SchedulePresenter {
         let mut presenter = Self {
             ports,
             selected: 0,
-            period: Period::of(clock.today().into()),
+            period: Period::of(clock.today()),
             clock,
             all: false,
             statuses: BillFilters::default().statuses,
@@ -373,9 +373,9 @@ impl SchedulePresenter {
             return;
         };
         let today = self.clock.today();
-        self.show_period(schedule_period(&found, today.into()));
+        self.show_period(schedule_period(&found, today));
         self.selected = self
-            .rows(today.into())
+            .rows(today)
             .iter()
             .position(|row| row.id == id)
             .unwrap_or(0);
@@ -393,7 +393,7 @@ impl SchedulePresenter {
 
     /// The rows before the filters, on `today`. A pass reads the clock once and hands the day
     /// down, so one that straddles midnight can't mix two days.
-    fn unfiltered(&self, today: NaiveDate) -> Vec<ScheduleRow> {
+    fn unfiltered(&self, today: Date) -> Vec<ScheduleRow> {
         let ports = self.ports.borrow();
         let bills = ports.bills();
         schedule_rows(
@@ -405,13 +405,13 @@ impl SchedulePresenter {
     }
 
     /// The rows shown on `today`.
-    fn rows(&self, today: NaiveDate) -> Vec<ScheduleRow> {
+    fn rows(&self, today: Date) -> Vec<ScheduleRow> {
         let plans = self.ports.borrow().bills().bill_plans();
         self.filters().apply(&self.unfiltered(today), &plans)
     }
 
     fn selected_row(&self) -> Option<ScheduleRow> {
-        let rows = self.rows(self.clock.today().into());
+        let rows = self.rows(self.clock.today());
         rows.get(self.clamped(rows.len())).copied()
     }
 
@@ -707,10 +707,10 @@ fn line(input: LineInput<'_>) -> ScheduleLine {
             planned
         },
         actual,
-        due: format_month_day(row.id.due.into()),
+        due: format_month_day(row.id.due),
         paid: stored
             .and_then(|found| paid_on(found, splits))
-            .map_or_else(msg::bills_none, |day| format_month_day(day.into())),
+            .map_or_else(msg::bills_none, format_month_day),
         status: row.status,
         status_label,
         needs_attention: row.needs_attention,
@@ -735,7 +735,7 @@ fn stats_view(ports: &dyn BillsPorts, plan: &BillPlan, stats: &PlanStats) -> Sta
             note: stats
                 .last_paid
                 .as_ref()
-                .map(|(_, date)| format_month_day((*date).into())),
+                .map(|(_, date)| format_month_day(*date)),
         },
         Stat {
             label: msg::bills_history_average(
@@ -791,7 +791,7 @@ impl Presenter for SchedulePresenter {
                 }
             }
             ScheduleEvent::Move(step) => {
-                let len = self.rows(self.clock.today().into()).len();
+                let len = self.rows(self.clock.today()).len();
                 self.selected = lib_list_cursor::step(self.clamped(len), len, step);
             }
             ScheduleEvent::Select(index) => self.selected = index,
@@ -870,12 +870,7 @@ impl Presenter for SchedulePresenter {
         let ports = self.ports.borrow();
         let ports = &*ports;
         let (plans, entries) = (ports.bills().bill_plans(), ports.bills().entries());
-        let unfiltered = schedule_rows(
-            &plans,
-            &entries,
-            (!self.all).then_some(self.period),
-            today.into(),
-        );
+        let unfiltered = schedule_rows(&plans, &entries, (!self.all).then_some(self.period), today);
         let filters = self.filters();
         let rows = filters.apply(&unfiltered, &plans);
         let splits = paid_splits(ports, &entries);
@@ -908,7 +903,7 @@ impl Presenter for SchedulePresenter {
                 &plans,
                 &entries,
                 &splits,
-                today.into(),
+                today,
                 ports.financial_year().bill_financial_year_start(),
             );
             stats_view(ports, plan, &stats)
