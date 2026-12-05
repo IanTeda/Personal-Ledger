@@ -17,7 +17,7 @@ pub struct Timestamp(pub(super) jiff::Timestamp);
 /// too, so every way to build a `Timestamp` holds what the stored text can.
 #[expect(
     clippy::expect_used,
-    reason = "flooring to the millisecond stays in range: the library's first instant is on a whole second, so no instant floors past it"
+    reason = "the whole milliseconds fit an i64 because the library's range is far narrower, and flooring to the millisecond stays in range because the library's first instant is on a whole second, so no instant floors past it"
 )]
 fn whole_millis(at: jiff::Timestamp) -> jiff::Timestamp {
     let millis = i64::try_from(at.as_nanosecond().div_euclid(1_000_000))

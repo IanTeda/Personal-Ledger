@@ -91,16 +91,13 @@ impl PayeesBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn at() -> lib_core::Timestamp {
-        crate::test_support::fixed_now()
-    }
+    use crate::test_support::fixed_now;
 
     #[test]
     fn build_refuses_an_unset_created_on() {
         let result = PayeesBuilder::new()
             .with_name("Shop".to_string())
-            .with_updated_on(at())
+            .with_updated_on(fixed_now())
             .build();
         assert!(matches!(result, Err(Error::PayeesBuilder(m)) if m.contains("created_on")));
     }
@@ -109,7 +106,7 @@ mod tests {
     fn build_refuses_an_unset_updated_on() {
         let result = PayeesBuilder::new()
             .with_name("Shop".to_string())
-            .with_created_on(at())
+            .with_created_on(fixed_now())
             .build();
         assert!(matches!(result, Err(Error::PayeesBuilder(m)) if m.contains("updated_on")));
     }

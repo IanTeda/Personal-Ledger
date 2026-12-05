@@ -64,7 +64,7 @@ impl<Row, Reads> lib_transactions::contract::ReadsFactory<Row>
 /// Transactions, Bill Plans and Payees name by foreign key (#853, #858, #862).
 pub(crate) fn store_sample_references(writer: &Writer) {
     crate::UnitsAdapter::seed_from(writer, lib_units::fake::InMemoryPorts::sample(fixed_now()))
-        .expect("the sample Units are written");
+        .expect("the Units sample is written");
     crate::InstitutionsAdapter::seed(writer, crate::seed::sample_institutions())
         .expect("the sample Institutions are written");
     crate::AccountsAdapter::seed(writer, crate::seed::sample_accounts())
@@ -235,7 +235,8 @@ pub(crate) fn transaction_reads(
     }
 }
 
-/// The instant the tests stamp the sample Units with, fixed so no test reads the wall clock.
+/// The one instant every `lib-database` test stamps its rows with, fixed so no test reads the
+/// wall clock.
 pub(crate) fn fixed_now() -> lib_core::Timestamp {
     lib_core::Timestamp::at(
         lib_core::Date::ymd(2026, 9, 19),

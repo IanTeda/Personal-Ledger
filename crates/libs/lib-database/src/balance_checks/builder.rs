@@ -106,10 +106,7 @@ impl BalanceChecksBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn at() -> lib_core::Timestamp {
-        crate::test_support::fixed_now()
-    }
+    use crate::test_support::fixed_now;
 
     fn complete() -> BalanceChecksBuilder {
         BalanceChecksBuilder::new()
@@ -120,13 +117,13 @@ mod tests {
 
     #[test]
     fn build_refuses_an_unset_created_on() {
-        let result = complete().with_updated_on(at()).build();
+        let result = complete().with_updated_on(fixed_now()).build();
         assert!(matches!(result, Err(Error::BalanceChecksBuilder(m)) if m.contains("created_on")));
     }
 
     #[test]
     fn build_refuses_an_unset_updated_on() {
-        let result = complete().with_created_on(at()).build();
+        let result = complete().with_created_on(fixed_now()).build();
         assert!(matches!(result, Err(Error::BalanceChecksBuilder(m)) if m.contains("updated_on")));
     }
 }
