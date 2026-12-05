@@ -16,8 +16,10 @@ use std::{
     collections::VecDeque,
     fmt::{self, Write as _},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::SystemTime,
+    time::{SystemTime, UNIX_EPOCH},
 };
+
+use lib_core::{Date, TimeOfDay, Timestamp};
 
 use tracing::{
     Event, Level, Subscriber,
@@ -39,8 +41,9 @@ pub struct LogEntry {
     /// Monotonic across the buffer's life, including across [`LogBuffer::clear`], so a reader's
     /// cursor stays valid.
     pub seq: u64,
-    /// Events carry no timestamp of their own, so this is when the layer saw it.
-    pub time: SystemTime,
+    /// Events carry no timestamp of their own, so this is when the layer saw it: an instant,
+    /// which a reader turns into local time only as it draws it, through its `Clock` (ADR-0066).
+    pub time: Timestamp,
     pub level: Level,
     /// The module path, e.g. `bin_desktop::shell`. `log`-bridged events get their original
     /// target, not `tracing-log`'s literal `"log"`.
@@ -212,12 +215,23 @@ impl<S: Subscriber> Layer<S> for CaptureLayer {
         };
         self.buffer.push(LogEntry {
             seq: 0,
-            time: SystemTime::now(),
+            time: instant(SystemTime::now()),
             level: *metadata.level(),
             target,
             message: visitor.message,
             fields: visitor.fields,
         });
+    }
+}
+
+/// `at` as the seam's instant. The layer reads the system time rather than a `Clock`, since it
+/// records from whichever thread logged and a `Clock` stays on its own; it never names `now` on
+/// the seam (ADR-0066).
+fn instant(at: SystemTime) -> Timestamp {
+    let epoch = Timestamp::at(Date::ymd(1970, 1, 1), TimeOfDay::MIDNIGHT);
+    match at.duration_since(UNIX_EPOCH) {
+        Ok(after) => epoch + after,
+        Err(before) => epoch - before.duration(),
     }
 }
 
@@ -261,7 +275,7 @@ mod tests {
     fn entry(message: &str) -> LogEntry {
         LogEntry {
             seq: 0,
-            time: SystemTime::UNIX_EPOCH,
+            time: Timestamp::at(Date::ymd(1970, 1, 1), TimeOfDay::MIDNIGHT),
             level: Level::INFO,
             target: Cow::Borrowed("bin_desktop::shell"),
             message: message.to_string(),
@@ -437,5 +451,14 @@ mod tests {
         assert_eq!(entries[0].target, "zbus::connection");
         assert_eq!(entries[0].message, "socket closed");
         assert!(entries[0].fields.is_empty(), "log.* fields are skipped");
+    }
+
+    #[test]
+    fn a_system_time_becomes_the_same_instant_to_the_nanosecond_either_side_of_the_epoch() {
+        let after = UNIX_EPOCH + std::time::Duration::new(1_789_819_200, 123_456_789);
+        let before = UNIX_EPOCH - std::time::Duration::from_secs(90);
+
+        assert_eq!(instant(after).to_string(), "2026-09-19T12:00:00.123456789Z");
+        assert_eq!(instant(before).to_string(), "1969-12-31T23:58:30Z");
     }
 }

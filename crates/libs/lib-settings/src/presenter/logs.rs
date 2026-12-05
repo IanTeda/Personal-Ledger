@@ -11,6 +11,7 @@
 use std::collections::VecDeque;
 use std::rc::Rc;
 
+use lib_core::Clock;
 use lib_list_cursor::Step;
 use lib_viper::dialog::{DialogKeys, dialog_keymap};
 use lib_viper::keymap::{KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_UP};
@@ -73,16 +74,21 @@ pub struct LogsSetup {
     pub log: Rc<dyn TracingLog>,
     /// The radio the page opens on: the configured `log` level, clamped to the four offered.
     pub level: LogsLevel,
+    /// What each entry's time is read in local time through, as it is drawn.
+    pub clock: Clock,
 }
 
 /// Logs as the Client draws it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct LogsViewModel {
     pub levels: Vec<Choice<LogsLevel>>,
     pub level: LogsLevel,
     pub clear_label: String,
     /// The entries the filter shows, newest first.
     pub entries: Rc<Vec<Rc<LogLine>>>,
+    /// What an entry's [`LogLine::timestamp`] reads local time through. The list draws only the
+    /// rows on screen, so each time is read as its row is drawn rather than for every entry kept.
+    pub clock: Clock,
     /// Captured entries the filter hides.
     pub hidden: usize,
     /// The log box's empty state, when it shows no entry.
@@ -175,6 +181,7 @@ pub struct LogsPresenter {
     keymap: Keymap<LogsEvent>,
     back_chord: String,
     dialog_keys: DialogKeys,
+    clock: Clock,
 }
 
 impl LogsPresenter {
@@ -186,6 +193,7 @@ impl LogsPresenter {
             keymap,
             back_chord,
             dialog_keys,
+            clock: setup.clock,
         }
     }
 
@@ -292,6 +300,7 @@ impl Presenter for LogsPresenter {
             level: mirror.level,
             clear_label: msg::settings_logs_clear(),
             entries: mirror.visible.clone(),
+            clock: self.clock.clone(),
             hidden: mirror.hidden(),
             empty,
             hints: vec![
@@ -371,6 +380,7 @@ mod tests {
             LogsSetup {
                 log: log.clone(),
                 level,
+                clock: Clock::fixed(lib_core::Date::ymd(2026, 9, 28)),
             },
             &KeyBindingConfig::default(),
         )

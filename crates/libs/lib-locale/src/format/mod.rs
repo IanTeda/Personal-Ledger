@@ -29,7 +29,7 @@ pub use input::{
     parse_optional_date,
 };
 pub use number::{format_count, format_number};
-pub use time::{format_time, format_time_minutes};
+pub use time::{format_log_time, format_time, format_time_minutes};
 
 use std::cell::RefCell;
 use std::collections::HashMap;

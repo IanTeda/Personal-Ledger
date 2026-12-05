@@ -33,8 +33,8 @@ pub type OnDismiss = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 pub type OnHover = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 /// The stack, or `None` when there's nothing to draw.
-pub fn render<S>(
-    toasts: &Toasts<S>,
+pub fn render(
+    toasts: &Toasts,
     on_dismiss: OnDismiss,
     on_hover: OnHover,
     viewport_width: gpui::Pixels,

@@ -3,9 +3,11 @@
 //! full untruncated Message, the time it was last raised and its `×N`. `j`/`k` or `↑`/`↓`
 //! scroll, `Esc` closes; viewing dismisses nothing.
 //!
-//! The entries live on `Shell`'s `lib_toast::Toasts`; the popup owns only its scroll offset.
+//! The entries live on `Shell`'s `lib_toast::Toasts`; the popup owns only its scroll offset. Each
+//! entry holds the instant it was last raised, read in local time through the Shell's `Clock` as
+//! it is drawn (ADR-0066).
 
-use chrono::{DateTime, Local};
+use lib_core::Clock;
 use lib_locale::format::format_time;
 use lib_toast::{History, HistoryEntry};
 use ratatui::{
@@ -45,7 +47,8 @@ impl ToastHistoryPopup {
         &self,
         frame: &mut Frame<'_>,
         area: Rect,
-        history: &History<DateTime<Local>>,
+        history: &History,
+        clock: &Clock,
         c: &Colours,
     ) {
         let width = POPUP_WIDTH.min(area.width);
@@ -68,7 +71,7 @@ impl ToastHistoryPopup {
                 history
                     .iter()
                     .skip(self.offset)
-                    .map(|entry| entry_line(entry, c)),
+                    .map(|entry| entry_line(entry, clock, c)),
             );
         }
 
@@ -94,12 +97,15 @@ impl ToastHistoryPopup {
 }
 
 /// `✓ 3:04:05 pm  Deleted tag Food ×2`: the time before the Message so the column lines up.
-fn entry_line(entry: &HistoryEntry<DateTime<Local>>, c: &Colours) -> Line<'static> {
+fn entry_line(entry: &HistoryEntry, clock: &Clock, c: &Colours) -> Line<'static> {
     let kind = entry.kind();
     let mut spans = vec![
         Span::styled(kind.glyph().to_string(), c.toast_mark(kind)),
         Span::raw(" "),
-        Span::styled(format_time(entry.last_raised().time().into()), c.muted()),
+        Span::styled(
+            format_time(clock.local_time(entry.last_raised()).time()),
+            c.muted(),
+        ),
         Span::raw("  "),
         Span::raw(entry.text().to_string()),
     ];
@@ -111,24 +117,34 @@ fn entry_line(entry: &HistoryEntry<DateTime<Local>>, c: &Colours) -> Line<'stati
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use lib_core::{Date, TimeOfDay, Timestamp};
     use lib_toast::{ToastKind, Toasts};
     use ratatui::{Terminal, backend::TestBackend};
 
     use super::*;
 
-    fn at(second: u32) -> DateTime<Local> {
-        Local
-            .with_ymd_and_hms(2026, 9, 28, 15, 4, second)
-            .single()
-            .expect("test time is unambiguous")
+    fn at(second: u8) -> Timestamp {
+        Timestamp::at(Date::ymd(2026, 9, 28), TimeOfDay::hms(15, 4, second))
     }
 
-    fn render(popup: &ToastHistoryPopup, toasts: &Toasts<DateTime<Local>>) -> String {
+    fn render(popup: &ToastHistoryPopup, toasts: &Toasts) -> String {
+        render_in(popup, toasts, &Clock::fixed(Date::ymd(2026, 9, 28)))
+    }
+
+    /// The popup drawn with its times read through `clock`.
+    fn render_in(popup: &ToastHistoryPopup, toasts: &Toasts, clock: &Clock) -> String {
         let mut terminal =
             Terminal::new(TestBackend::new(96, 20)).expect("test backend should initialise");
         terminal
-            .draw(|frame| popup.render(frame, frame.area(), toasts.history(), &Colours::default()))
+            .draw(|frame| {
+                popup.render(
+                    frame,
+                    frame.area(),
+                    toasts.history(),
+                    clock,
+                    &Colours::default(),
+                );
+            })
             .expect("rendering the popup should not error");
         let buffer = terminal.backend().buffer();
         let mut text = String::new();
@@ -184,6 +200,26 @@ mod tests {
         let text = render(&ToastHistoryPopup::new(), &toasts);
         assert_eq!(text.matches("word").count(), 30, "{text}");
         assert!(!text.contains('…'), "{text}");
+    }
+
+    #[test]
+    fn an_entry_shows_the_local_time_the_clock_reads() {
+        let mut toasts = Toasts::default();
+        toasts.raise(ToastKind::Info, "Saved", at(1));
+        // 15:04:01 UTC is 01:04:01 the next morning ten hours east.
+        let east = Clock::new(move || at(1), |at| at.to_local_with_offset(10 * 3600));
+
+        let utc = render(&ToastHistoryPopup::new(), &toasts);
+        let local = render_in(&ToastHistoryPopup::new(), &toasts, &east);
+
+        assert!(
+            utc.contains(&format_time(TimeOfDay::hms(15, 4, 1))),
+            "{utc}"
+        );
+        assert!(
+            local.contains(&format_time(TimeOfDay::hms(1, 4, 1))),
+            "{local}"
+        );
     }
 
     #[test]

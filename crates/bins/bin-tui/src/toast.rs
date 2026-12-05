@@ -23,7 +23,7 @@ const ELLIPSIS: char = '…';
 
 /// Draws the visible Toasts inside `area` (the view region, so they never cover the footer or
 /// status line), stacking up from its bottom edge and stopping at whatever fits.
-pub fn render<S>(frame: &mut Frame<'_>, area: Rect, toasts: &Toasts<S>, c: &Colours) {
+pub fn render(frame: &mut Frame<'_>, area: Rect, toasts: &Toasts, c: &Colours) {
     let max_width = MAX_WIDTH.min(area.width);
     let fits = usize::from(area.height / HEIGHT);
     let visible = toasts.visible();

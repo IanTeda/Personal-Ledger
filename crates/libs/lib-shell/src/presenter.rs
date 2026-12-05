@@ -13,7 +13,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::NaiveDate;
 use lib_core::configuration::KeyBindingConfig;
 use lib_core::{Clock, Period};
 use lib_list_cursor::{HALF_PAGE, Step};
@@ -194,7 +194,7 @@ pub struct ShellPresenter<P, E = (), H = ()> {
     status: Option<String>,
     /// Stamped at the Clock's now, in UTC, each was raised at; the history reads them in local
     /// time as it draws.
-    toasts: Toasts<DateTime<Utc>>,
+    toasts: Toasts,
     toasts_hovered: bool,
     /// The last [`ShellPresenter::tick_toasts`]' time, which the next advances from. `None` while the
     /// stack is empty, so the first tick after a raise only starts the count.
@@ -739,7 +739,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         self.nav.forget_history();
     }
 
-    pub fn toasts(&self) -> &Toasts<DateTime<Utc>> {
+    pub fn toasts(&self) -> &Toasts {
         &self.toasts
     }
 
@@ -801,7 +801,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         match notice {
             Notice::Toast(kind, text) => {
                 self.restart_idle_count();
-                self.toasts.raise(kind, text, self.clock.now().into());
+                self.toasts.raise(kind, text, self.clock.now());
             }
             // Only a key takes the status down (ADR-0048), so even an empty message is shown.
             Notice::Status(text) => self.status = Some(text),
@@ -815,7 +815,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
     /// now for the history. The Toast timer raises all but the first.
     pub fn test_toasts(&mut self, text: impl Fn(ToastKind) -> String) {
         self.restart_idle_count();
-        self.toasts.raise_test(text, self.clock.now().into());
+        self.toasts.raise_test(text, self.clock.now());
     }
 
     /// Whether a Toast is up, echoed or waiting to be raised, for the Client's timer to tick.
@@ -1105,7 +1105,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
             return false;
         }
         // What the stack and the echo draw, less the timers: a raise that evicts keeps the count.
-        let drawn = |toasts: &Toasts<DateTime<Utc>>| {
+        let drawn = |toasts: &Toasts| {
             let shown = |toast: &Toast| (toast.kind(), toast.text().to_owned(), toast.count());
             (
                 toasts.visible().iter().map(shown).collect::<Vec<_>>(),
@@ -2838,8 +2838,8 @@ mod tests {
                 .history()
                 .iter()
                 .next()
-                .map(|e| *e.last_raised()),
-            DateTime::from_timestamp(1_789_819_200, 0),
+                .map(|e| e.last_raised()),
+            lib_core::Timestamp::from_unix_seconds(1_789_819_200),
             "stamped at the Clock's now, midday UTC on its day"
         );
         assert_eq!(

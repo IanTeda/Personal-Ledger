@@ -1092,7 +1092,10 @@ pub fn log_entry(
 ) -> lib_tracing::LogEntry {
     lib_tracing::LogEntry {
         seq: 0,
-        time: std::time::SystemTime::now(),
+        time: lib_core::Timestamp::at(
+            lib_core::Date::ymd(2026, 9, 28),
+            lib_core::TimeOfDay::hms(15, 4, 5),
+        ),
         level,
         target: std::borrow::Cow::Borrowed(target),
         message: message.to_string(),

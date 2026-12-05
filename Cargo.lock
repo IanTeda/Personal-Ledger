@@ -5226,6 +5226,7 @@ dependencies = [
 name = "lib_toast"
 version = "0.1.0"
 dependencies = [
+ "lib_core",
  "lib_locale",
  "thiserror 2.0.20",
 ]

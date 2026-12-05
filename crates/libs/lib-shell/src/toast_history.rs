@@ -2,7 +2,6 @@
 //! newest first, as rows of text. It is read-only: `Esc` and the Close button close it, viewing
 //! dismisses nothing, and every key is left to the Shell. The card scrolls by pointer, in gpui.
 
-use chrono::{DateTime, Utc};
 use lib_core::Clock;
 use lib_locale::format::format_time;
 use lib_toast::{History, ToastKind};
@@ -34,7 +33,7 @@ pub struct ToastHistoryPresenter {
 
 impl ToastHistoryPresenter {
     /// Opens over the Toasts raised so far, their times read where `clock` says the person is.
-    pub fn open(history: &History<DateTime<Utc>>, clock: &Clock) -> Self {
+    pub fn open(history: &History, clock: &Clock) -> Self {
         Self {
             view_model: ToastHistoryViewModel {
                 rows: rows(history, clock),
@@ -44,7 +43,7 @@ impl ToastHistoryPresenter {
 
     /// Reads the history again after a Toast was raised behind the card. The Toast stack is hidden
     /// while the card is up, so the card is the only place a new Toast shows.
-    pub fn refresh(&mut self, history: &History<DateTime<Utc>>, clock: &Clock) {
+    pub fn refresh(&mut self, history: &History, clock: &Clock) {
         self.view_model.rows = rows(history, clock);
     }
 }
@@ -99,12 +98,12 @@ impl DialogPresenter for ToastHistoryPresenter {
 }
 
 /// The history's rows, newest first, at `clock`'s local time.
-fn rows(history: &History<DateTime<Utc>>, clock: &Clock) -> Vec<ToastHistoryRow> {
+fn rows(history: &History, clock: &Clock) -> Vec<ToastHistoryRow> {
     history
         .iter()
         .map(|entry| ToastHistoryRow {
             kind: entry.kind(),
-            time: format_time(clock.local_time((*entry.last_raised()).into()).time()),
+            time: format_time(clock.local_time(entry.last_raised()).time()),
             text: entry.text().to_string(),
             badge: (entry.count() > 1).then(|| format!("×{}", entry.count())),
         })
@@ -113,7 +112,7 @@ fn rows(history: &History<DateTime<Utc>>, clock: &Clock) -> Vec<ToastHistoryRow>
 
 #[cfg(test)]
 mod tests {
-    use chrono::{NaiveTime, TimeZone};
+    use lib_core::{Date, TimeOfDay, Timestamp};
     use lib_toast::{Notice, Notify, Toasts};
 
     use super::*;
@@ -133,21 +132,19 @@ mod tests {
         }
     }
 
-    fn at(second: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 28, 15, 4, second)
-            .single()
-            .expect("test time is unambiguous")
+    fn at(second: u8) -> Timestamp {
+        Timestamp::at(Date::ymd(2026, 9, 28), TimeOfDay::hms(15, 4, second))
     }
 
     /// A Clock reading local time `hours` east of UTC.
     fn east(hours: i32) -> Clock {
         Clock::new(
-            || at(0).into(),
+            move || at(0),
             move |at| at.to_local_with_offset(hours * 3600),
         )
     }
 
-    fn open(toasts: &Toasts<DateTime<Utc>>) -> ToastHistoryPresenter {
+    fn open(toasts: &Toasts) -> ToastHistoryPresenter {
         ToastHistoryPresenter::open(toasts.history(), &east(0))
     }
 
@@ -205,7 +202,7 @@ mod tests {
 
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].badge.as_deref(), Some("×2"));
-        assert_eq!(rows[0].time, format_time(at(2).time().into()));
+        assert_eq!(rows[0].time, format_time(TimeOfDay::hms(15, 4, 2)));
     }
 
     #[test]
@@ -218,11 +215,7 @@ mod tests {
 
         assert_eq!(
             presenter.view_model().rows[0].time,
-            format_time(
-                NaiveTime::from_hms_opt(1, 4, 1)
-                    .expect("a real time")
-                    .into()
-            )
+            format_time(TimeOfDay::hms(1, 4, 1))
         );
     }
 

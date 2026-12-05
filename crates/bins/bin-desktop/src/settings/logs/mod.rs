@@ -46,16 +46,18 @@ const LOG_LIST_OVERDRAW: Pixels = px(200.0);
 /// [`LogFeed`].
 pub type LogsPage = ModulePage<LogsPresenter>;
 
-/// Logs reading `log`, opening on `level`, under `config`'s keys, told of new entries by `feed`. Logs reads no Ledger, so it stands before one
+/// Logs reading `log`, opening on `level`, its times in local time through `clock`, under
+/// `config`'s keys, told of new entries by `feed`. Logs reads no Ledger, so it stands before one
 /// is open.
 pub fn logs_page(
     log: Rc<dyn TracingLog>,
     level: LogsLevel,
+    clock: lib_core::Clock,
     config: &KeyBindingConfig,
     feed: Entity<LogFeed>,
     cx: &mut Context<'_, LogsPage>,
 ) -> LogsPage {
-    let presenter = LogsPresenter::new(LogsSetup { log, level }, config);
+    let presenter = LogsPresenter::new(LogsSetup { log, level, clock }, config);
     let setup = LogsPageSetup {
         feed,
         list_effects: ListEffects::default(),

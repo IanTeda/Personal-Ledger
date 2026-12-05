@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use lib_core::Timestamp;
+
 use crate::{History, ToastKind};
 
 /// Toasts drawn at once; past this the oldest timed Toast is evicted (#306).
@@ -96,37 +98,37 @@ impl Toast {
 
 /// A Toast waiting to be raised once its delay has run down.
 #[derive(Debug, Clone)]
-struct Queued<S> {
+struct Queued {
     delay: Duration,
     kind: ToastKind,
     text: String,
-    raised_at: S,
+    raised_at: Timestamp,
 }
 
 /// The Toasts for one Client window: the stack, the status-line echo and the session history.
-/// `S` is the bin's wall-clock stamp for the history's "time last raised".
+/// Each raise carries the instant the bin read it at, the history's "time last raised".
 #[derive(Debug, Clone)]
-pub struct Toasts<S> {
+pub struct Toasts {
     // Oldest first. Only the last `MAX_VISIBLE` are drawn; anything before them is a sticky
     // Error held back because every visible Toast was sticky, counted by `more_count`.
     stack: Vec<Toast>,
     // The non-Error Toast carried by the status line while Toasts are off.
     off_echo: Option<Toast>,
-    history: History<S>,
+    history: History,
     // Raises waiting on a delay, in the order they were queued; `advance` runs them down.
-    queued: Vec<Queued<S>>,
+    queued: Vec<Queued>,
     display: Display,
     paused: bool,
     next_seq: u64,
 }
 
-impl<S> Default for Toasts<S> {
+impl Default for Toasts {
     fn default() -> Self {
         Self::new(Display::default())
     }
 }
 
-impl<S> Toasts<S> {
+impl Toasts {
     pub fn new(display: Display) -> Self {
         Self {
             stack: Vec::new(),
@@ -142,7 +144,7 @@ impl<S> Toasts<S> {
     /// Raises a Toast whose Message the bin has already resolved to text. A Toast with the same
     /// Kind and text as a live one merges into it instead, and every raise is recorded in the
     /// history whatever the Preference.
-    pub fn raise(&mut self, kind: ToastKind, text: impl Into<String>, raised_at: S) {
+    pub fn raise(&mut self, kind: ToastKind, text: impl Into<String>, raised_at: Timestamp) {
         let text = text.into();
         let seq = self.take_seq();
         let to_stack = kind == ToastKind::Error || self.display.toasts_on;
@@ -160,10 +162,10 @@ impl<S> Toasts<S> {
             Some(mut toast) => {
                 toast.merge(seq);
                 // A sticky Error can outlive 100 newer raises, so its entry may be gone.
-                if let Err(stamp) = self.history.bump(toast.history_id, toast.count, raised_at) {
+                if !self.history.bump(toast.history_id, toast.count, raised_at) {
                     toast.history_id =
                         self.history
-                            .record(kind, toast.text.clone(), toast.count, stamp);
+                            .record(kind, toast.text.clone(), toast.count, raised_at);
                 }
                 toast
             }
@@ -192,17 +194,14 @@ impl<S> Toasts<S> {
     /// the bin's resolved test Message for each Kind. Each goes through [`Self::raise`], so the
     /// Preference and merging apply as to any Toast; every one is stamped `raised_at`, the time
     /// the test was asked for, since the model has no wall clock.
-    pub fn raise_test(&mut self, text: impl Fn(ToastKind) -> String, raised_at: S)
-    where
-        S: Clone,
-    {
+    pub fn raise_test(&mut self, text: impl Fn(ToastKind) -> String, raised_at: Timestamp) {
         let mut delay = Duration::ZERO;
         for kind in TEST_KINDS {
             self.queued.push(Queued {
                 delay,
                 kind,
                 text: text(kind),
-                raised_at: raised_at.clone(),
+                raised_at,
             });
             delay += TEST_INTERVAL;
         }
@@ -317,7 +316,7 @@ impl<S> Toasts<S> {
         self.off_echo.as_ref()
     }
 
-    pub fn history(&self) -> &History<S> {
+    pub fn history(&self) -> &History {
         &self.history
     }
 
@@ -361,11 +360,16 @@ mod tests {
 
     const TICK: Duration = Duration::from_millis(250);
 
+    /// The instant `n` seconds after the epoch: a history stamp that orders as `n` does.
+    fn at(n: u32) -> Timestamp {
+        Timestamp::from_unix_seconds(i64::from(n)).expect("a few seconds after the epoch")
+    }
+
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
     }
 
-    fn texts(toasts: &Toasts<u32>) -> Vec<&str> {
+    fn texts(toasts: &Toasts) -> Vec<&str> {
         toasts.visible().iter().map(Toast::text).collect()
     }
 
@@ -377,7 +381,7 @@ mod tests {
     fn info_and_success_expire_after_four_seconds() {
         for kind in [Info, Success] {
             let mut toasts = Toasts::default();
-            toasts.raise(kind, "a", 0);
+            toasts.raise(kind, "a", at(0));
             toasts.advance(secs(4) - TICK);
             assert_eq!(texts(&toasts), ["a"]);
             toasts.advance(TICK);
@@ -388,7 +392,7 @@ mod tests {
     #[test]
     fn warning_expires_after_eight_seconds() {
         let mut toasts = Toasts::default();
-        toasts.raise(Warning, "a", 0);
+        toasts.raise(Warning, "a", at(0));
         toasts.advance(secs(8) - TICK);
         assert_eq!(texts(&toasts), ["a"]);
         toasts.advance(TICK);
@@ -398,7 +402,7 @@ mod tests {
     #[test]
     fn error_is_sticky() {
         let mut toasts = Toasts::default();
-        toasts.raise(Error, "a", 0);
+        toasts.raise(Error, "a", at(0));
         toasts.advance(secs(3600));
         assert_eq!(texts(&toasts), ["a"]);
         assert_eq!(toasts.visible()[0].remaining(), None);
@@ -407,7 +411,7 @@ mod tests {
     #[test]
     fn paused_toasts_do_not_run_down_and_resume_where_they_left_off() {
         let mut toasts = Toasts::default();
-        toasts.raise(Info, "a", 0);
+        toasts.raise(Info, "a", at(0));
         toasts.advance(secs(3));
         toasts.pause();
         assert!(toasts.is_paused());
@@ -421,9 +425,9 @@ mod tests {
     #[test]
     fn a_duplicate_merges_counts_and_restarts_the_timer() {
         let mut toasts = Toasts::default();
-        toasts.raise(Info, "a", 0);
+        toasts.raise(Info, "a", at(0));
         toasts.advance(secs(3));
-        toasts.raise(Info, "a", 1);
+        toasts.raise(Info, "a", at(1));
         assert_eq!(toasts.visible().len(), 1);
         assert_eq!(toasts.visible()[0].count(), 2);
         toasts.advance(secs(3));
@@ -435,27 +439,27 @@ mod tests {
     #[test]
     fn a_merged_duplicate_becomes_the_newest() {
         let mut toasts = Toasts::default();
-        toasts.raise(Info, "a", 0);
-        toasts.raise(Info, "b", 1);
-        toasts.raise(Info, "a", 2);
+        toasts.raise(Info, "a", at(0));
+        toasts.raise(Info, "b", at(1));
+        toasts.raise(Info, "a", at(2));
         assert_eq!(texts(&toasts), ["b", "a"]);
     }
 
     #[test]
     fn same_text_of_a_different_kind_does_not_merge() {
         let mut toasts = Toasts::default();
-        toasts.raise(Info, "a", 0);
-        toasts.raise(Warning, "a", 1);
+        toasts.raise(Info, "a", at(0));
+        toasts.raise(Warning, "a", at(1));
         assert_eq!(toasts.visible().len(), 2);
     }
 
     #[test]
     fn at_most_three_show_and_the_oldest_timed_is_evicted() {
         let mut toasts = Toasts::default();
-        toasts.raise(Error, "e", 0);
-        toasts.raise(Info, "a", 1);
-        toasts.raise(Info, "b", 2);
-        toasts.raise(Info, "c", 3);
+        toasts.raise(Error, "e", at(0));
+        toasts.raise(Info, "a", at(1));
+        toasts.raise(Info, "b", at(2));
+        toasts.raise(Info, "c", at(3));
         assert_eq!(texts(&toasts), ["e", "b", "c"]);
         assert_eq!(toasts.more_count(), 0);
     }
@@ -464,9 +468,9 @@ mod tests {
     fn a_sticky_error_is_held_back_only_when_every_visible_toast_is_sticky() {
         let mut toasts = Toasts::default();
         for (i, text) in ["e1", "e2", "e3"].into_iter().enumerate() {
-            toasts.raise(Error, text, i as u32);
+            toasts.raise(Error, text, at(i as u32));
         }
-        toasts.raise(Info, "a", 3);
+        toasts.raise(Info, "a", at(3));
         assert_eq!(texts(&toasts), ["e2", "e3", "a"]);
         assert_eq!(toasts.more_count(), 1);
 
@@ -479,11 +483,11 @@ mod tests {
     #[test]
     fn dismiss_newest_then_all() {
         let mut toasts = Toasts::default();
-        toasts.raise(Error, "e", 0);
-        toasts.raise(Info, "a", 1);
+        toasts.raise(Error, "e", at(0));
+        toasts.raise(Info, "a", at(1));
         assert!(toasts.dismiss_newest());
         assert_eq!(texts(&toasts), ["e"]);
-        toasts.raise(Info, "b", 2);
+        toasts.raise(Info, "b", at(2));
         toasts.dismiss_all();
         assert!(toasts.visible().is_empty());
         assert!(!toasts.dismiss_newest());
@@ -493,7 +497,7 @@ mod tests {
     fn dismiss_visible_removes_that_toast_and_brings_a_held_back_error_into_view() {
         let mut toasts = Toasts::default();
         for i in 0..4 {
-            toasts.raise(Error, format!("e{i}"), i);
+            toasts.raise(Error, format!("e{i}"), at(i));
         }
         assert_eq!(texts(&toasts), ["e1", "e2", "e3"]);
         assert!(toasts.dismiss_visible(1));
@@ -506,7 +510,7 @@ mod tests {
     fn dismiss_all_includes_held_back_errors() {
         let mut toasts = Toasts::default();
         for i in 0..5 {
-            toasts.raise(Error, format!("e{i}"), i);
+            toasts.raise(Error, format!("e{i}"), at(i));
         }
         assert_eq!(toasts.more_count(), 2);
         toasts.dismiss_all();
@@ -517,7 +521,7 @@ mod tests {
     #[test]
     fn with_toasts_off_non_errors_go_to_the_echo_for_their_lifetime() {
         let mut toasts = Toasts::new(off());
-        toasts.raise(Success, "a", 0);
+        toasts.raise(Success, "a", at(0));
         assert!(toasts.visible().is_empty());
         assert_eq!(toasts.echo().map(Toast::text), Some("a"));
         toasts.advance(secs(4));
@@ -527,23 +531,23 @@ mod tests {
     #[test]
     fn with_toasts_off_the_newest_non_error_replaces_the_echo() {
         let mut toasts = Toasts::new(off());
-        toasts.raise(Info, "a", 0);
-        toasts.raise(Warning, "b", 1);
+        toasts.raise(Info, "a", at(0));
+        toasts.raise(Warning, "b", at(1));
         assert_eq!(toasts.echo().map(Toast::text), Some("b"));
     }
 
     #[test]
     fn with_toasts_off_an_echoed_duplicate_merges() {
         let mut toasts = Toasts::new(off());
-        toasts.raise(Info, "a", 0);
-        toasts.raise(Info, "a", 1);
+        toasts.raise(Info, "a", at(0));
+        toasts.raise(Info, "a", at(1));
         assert_eq!(toasts.echo().map(Toast::count), Some(2));
     }
 
     #[test]
     fn errors_always_toast() {
         let mut toasts = Toasts::new(off());
-        toasts.raise(Error, "e", 0);
+        toasts.raise(Error, "e", at(0));
         assert_eq!(texts(&toasts), ["e"]);
         assert!(toasts.echo().is_none());
     }
@@ -551,16 +555,16 @@ mod tests {
     #[test]
     fn with_toasts_on_nothing_echoes() {
         let mut toasts = Toasts::default();
-        toasts.raise(Info, "a", 0);
+        toasts.raise(Info, "a", at(0));
         assert!(toasts.echo().is_none());
     }
 
     #[test]
     fn turning_off_clears_non_errors_and_moves_the_newest_to_the_echo() {
         let mut toasts = Toasts::default();
-        toasts.raise(Info, "a", 0);
-        toasts.raise(Error, "e", 1);
-        toasts.raise(Warning, "w", 2);
+        toasts.raise(Info, "a", at(0));
+        toasts.raise(Error, "e", at(1));
+        toasts.raise(Warning, "w", at(2));
         toasts.advance(secs(5));
         toasts.set_display(off());
         assert_eq!(texts(&toasts), ["e"]);
@@ -571,7 +575,7 @@ mod tests {
     #[test]
     fn turning_back_on_returns_the_echo_to_the_stack() {
         let mut toasts = Toasts::new(off());
-        toasts.raise(Info, "a", 0);
+        toasts.raise(Info, "a", at(0));
         toasts.set_display(Display::default());
         assert!(toasts.echo().is_none());
         assert_eq!(texts(&toasts), ["a"]);
@@ -581,7 +585,7 @@ mod tests {
         format!("{kind:?}")
     }
 
-    fn kinds(toasts: &Toasts<u32>) -> Vec<(ToastKind, u32)> {
+    fn kinds(toasts: &Toasts) -> Vec<(ToastKind, u32)> {
         toasts
             .visible()
             .iter()
@@ -592,7 +596,7 @@ mod tests {
     #[test]
     fn the_test_raises_one_of_each_kind_a_second_apart() {
         let mut toasts = Toasts::default();
-        toasts.raise_test(test_text, 0);
+        toasts.raise_test(test_text, at(0));
         assert_eq!(kinds(&toasts), [(Success, 1)]);
         toasts.advance(secs(1) - TICK);
         assert_eq!(kinds(&toasts), [(Success, 1)]);
@@ -612,7 +616,7 @@ mod tests {
     #[test]
     fn with_toasts_off_the_test_echoes_all_but_the_error_in_turn() {
         let mut toasts = Toasts::new(off());
-        toasts.raise_test(test_text, 0);
+        toasts.raise_test(test_text, at(0));
         let mut echoed = vec![toasts.echo().map(Toast::kind)];
         for _ in 0..3 {
             toasts.advance(secs(1));
@@ -629,8 +633,8 @@ mod tests {
     #[test]
     fn a_second_test_merges_each_into_its_twin() {
         let mut toasts = Toasts::default();
-        toasts.raise_test(test_text, 0);
-        toasts.raise_test(test_text, 1);
+        toasts.raise_test(test_text, at(0));
+        toasts.raise_test(test_text, at(1));
         assert_eq!(kinds(&toasts), [(Success, 2)]);
         toasts.advance(secs(3));
         assert_eq!(kinds(&toasts), [(Info, 2), (Warning, 2), (Error, 2)]);
@@ -641,7 +645,7 @@ mod tests {
     #[test]
     fn a_paused_test_waits() {
         let mut toasts = Toasts::default();
-        toasts.raise_test(test_text, 0);
+        toasts.raise_test(test_text, at(0));
         toasts.pause();
         toasts.advance(secs(5));
         assert_eq!(kinds(&toasts), [(Success, 1)]);
@@ -650,7 +654,7 @@ mod tests {
     #[test]
     fn dismiss_all_drops_the_test_raises_still_waiting() {
         let mut toasts = Toasts::default();
-        toasts.raise_test(test_text, 0);
+        toasts.raise_test(test_text, at(0));
         toasts.dismiss_all();
         assert!(!toasts.is_ticking());
         toasts.advance(secs(5));
@@ -659,9 +663,9 @@ mod tests {
 
     #[test]
     fn nothing_ticks_with_nothing_live_or_queued() {
-        let mut toasts = Toasts::<u32>::new(off());
+        let mut toasts = Toasts::new(off());
         assert!(!toasts.is_ticking());
-        toasts.raise(Info, "a", 0);
+        toasts.raise(Info, "a", at(0));
         assert!(toasts.is_ticking(), "the echo runs down");
         toasts.advance(secs(4));
         assert!(!toasts.is_ticking());
@@ -670,36 +674,36 @@ mod tests {
     #[test]
     fn every_toast_enters_the_history_whatever_the_preference() {
         let mut toasts = Toasts::new(off());
-        toasts.raise(Info, "a", 10);
-        toasts.raise(Error, "e", 20);
+        toasts.raise(Info, "a", at(10));
+        toasts.raise(Error, "e", at(20));
         let history: Vec<_> = toasts
             .history()
             .iter()
-            .map(|e| (e.kind(), e.text(), *e.last_raised()))
+            .map(|e| (e.kind(), e.text(), e.last_raised()))
             .collect();
-        assert_eq!(history, [(Error, "e", 20), (Info, "a", 10)]);
+        assert_eq!(history, [(Error, "e", at(20)), (Info, "a", at(10))]);
     }
 
     #[test]
     fn a_merged_duplicate_is_one_history_entry_with_time_last_raised() {
         let mut toasts = Toasts::default();
-        toasts.raise(Info, "a", 10);
-        toasts.raise(Info, "b", 20);
-        toasts.raise(Info, "a", 30);
+        toasts.raise(Info, "a", at(10));
+        toasts.raise(Info, "b", at(20));
+        toasts.raise(Info, "a", at(30));
         let history: Vec<_> = toasts
             .history()
             .iter()
-            .map(|e| (e.text(), e.count(), *e.last_raised()))
+            .map(|e| (e.text(), e.count(), e.last_raised()))
             .collect();
-        assert_eq!(history, [("a", 2, 30), ("b", 1, 20)]);
+        assert_eq!(history, [("a", 2, at(30)), ("b", 1, at(20))]);
     }
 
     #[test]
     fn an_expired_toast_raised_again_is_a_new_history_entry() {
         let mut toasts = Toasts::default();
-        toasts.raise(Info, "a", 10);
+        toasts.raise(Info, "a", at(10));
         toasts.advance(secs(4));
-        toasts.raise(Info, "a", 20);
+        toasts.raise(Info, "a", at(20));
         assert_eq!(toasts.history().len(), 2);
     }
 
@@ -707,7 +711,7 @@ mod tests {
     fn history_keeps_the_newest_hundred() {
         let mut toasts = Toasts::default();
         for i in 0..150 {
-            toasts.raise(Info, format!("t{i}"), i);
+            toasts.raise(Info, format!("t{i}"), at(i));
             toasts.advance(secs(4));
         }
         let history = toasts.history();
@@ -719,13 +723,13 @@ mod tests {
     #[test]
     fn a_sticky_error_merging_after_its_entry_dropped_records_afresh() {
         let mut toasts = Toasts::default();
-        toasts.raise(Error, "e", 0);
+        toasts.raise(Error, "e", at(0));
         for i in 1..=100 {
-            toasts.raise(Info, format!("t{i}"), i);
+            toasts.raise(Info, format!("t{i}"), at(i));
             toasts.advance(secs(4));
         }
         assert!(toasts.history().iter().all(|e| e.text() != "e"));
-        toasts.raise(Error, "e", 200);
+        toasts.raise(Error, "e", at(200));
         let newest = toasts
             .history()
             .iter()

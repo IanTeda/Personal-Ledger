@@ -193,12 +193,13 @@ impl LedgerPages {
 
 impl SettingsPages {
     /// The This device pages, with no Ledger open, General and Display writing to `device` and
-    /// showing `snapshot`, what it read as the window opened, their keys built from `config`, each
-    /// framed in `window_size`.
+    /// showing `snapshot`, what it read as the window opened, Logs reading local time through
+    /// `clock`, their keys built from `config`, each framed in `window_size`.
     pub fn new(
         device: DevicePorts,
         snapshot: &DeviceSnapshot,
         config: &KeyBindingConfig,
+        clock: lib_core::Clock,
         window_size: WindowSize,
         cx: &mut Context<'_, SettingsView>,
     ) -> Self {
@@ -213,6 +214,7 @@ impl SettingsPages {
                         lib_tracing::LOG_CAPACITY,
                     ))),
                     lib_settings::LogsLevel::default(),
+                    clock,
                     config,
                     log_feed.clone(),
                     cx,

@@ -8,10 +8,12 @@
 //! drawn over the page like the picker, so it needs no Dialog host of its own.
 //!
 //! A line is `[hh:mm:ss] subsystem: message key=value`: diagnostic output, so not a Message
-//! (`docs/localisation-design.md`).
+//! (`docs/localisation-design.md`). The capture holds each entry's instant, read in local time
+//! through the page's `Clock` only as the line is drawn or copied (ADR-0066).
 
-use chrono::{DateTime, Local};
 use crossterm::event::{KeyCode, KeyEvent};
+use lib_core::Clock;
+use lib_locale::format::format_log_time;
 use lib_toast::ToastKind;
 use lib_tracing::{LogBuffer, LogEntry};
 use ratatui::{
@@ -138,6 +140,8 @@ const KEYS: &[Binding<Command>] = &[
 
 pub(super) struct LogsPage {
     buffer: LogBuffer,
+    /// What each entry's time is read in local time through.
+    clock: Clock,
     filter: Filter,
     /// The selected line among those the filter shows, newest first, so `0` follows the newest.
     selected: usize,
@@ -151,6 +155,7 @@ impl LogsPage {
     pub(super) fn new(buffer: LogBuffer) -> Self {
         Self {
             buffer,
+            clock: crate::wall_clock::wall_clock(),
             filter: Filter::default(),
             selected: 0,
             confirm: false,
@@ -216,7 +221,9 @@ impl LogsPage {
             Command::Copy => self
                 .visible()
                 .get(self.selected)
-                .map_or(Action::NoOp, |entry| Action::CopyText(line(entry))),
+                .map_or(Action::NoOp, |entry| {
+                    Action::CopyText(line(entry, &self.clock))
+                }),
         })
     }
 
@@ -326,7 +333,7 @@ impl LogsPage {
             };
             frame.render_widget(
                 Paragraph::new(Line::from(vec![
-                    Span::styled(timestamp(entry), time_style),
+                    Span::styled(timestamp(entry, &self.clock), time_style),
                     Span::raw(" "),
                     Span::styled(body(entry), body_style),
                 ])),
@@ -382,11 +389,9 @@ impl LogsPage {
     }
 }
 
-/// `[hh:mm:ss]` in local time.
-fn timestamp(entry: &LogEntry) -> String {
-    DateTime::<Local>::from(entry.time)
-        .format("[%H:%M:%S]")
-        .to_string()
+/// `[hh:mm:ss]` in the local time `clock` reads.
+fn timestamp(entry: &LogEntry, clock: &Clock) -> String {
+    format!("[{}]", format_log_time(clock.local_time(entry.time).time()))
 }
 
 /// `subsystem: message key=value key=value`.
@@ -399,8 +404,8 @@ fn body(entry: &LogEntry) -> String {
 }
 
 /// The whole line, as `y` copies it.
-fn line(entry: &LogEntry) -> String {
-    format!("{} {}", timestamp(entry), body(entry))
+fn line(entry: &LogEntry, clock: &Clock) -> String {
+    format!("{} {}", timestamp(entry, clock), body(entry))
 }
 
 /// The short "subsystem" a target shows as, as the Desktop's Logs page names it: for our own
@@ -422,7 +427,8 @@ fn subsystem(target: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use std::borrow::Cow;
-    use std::time::SystemTime;
+
+    use lib_core::{Date, TimeOfDay, Timestamp};
 
     use crossterm::event::KeyModifiers;
 
@@ -438,7 +444,7 @@ mod tests {
     fn push(buffer: &LogBuffer, level: Level, target: &'static str, message: &str) {
         buffer.push(LogEntry {
             seq: 0,
-            time: SystemTime::now(),
+            time: Timestamp::at(Date::ymd(2026, 9, 28), TimeOfDay::hms(15, 4, 5)),
             level,
             target: Cow::Borrowed(target),
             message: message.to_string(),

@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::SystemTime;
 
 use lib_colour_theme::ColourAppearance;
 use lib_core::configuration::{ConfigKey, ConfigValue};
@@ -549,7 +548,10 @@ impl InMemoryTracingLog {
         }
         lines.push_back(Rc::new(LogLine {
             seq: *next_seq,
-            time: SystemTime::UNIX_EPOCH,
+            time: lib_core::Timestamp::at(
+                lib_core::Date::ymd(1970, 1, 1),
+                lib_core::TimeOfDay::MIDNIGHT,
+            ),
             level,
             target: target.to_string(),
             message: message.to_string(),

@@ -4,11 +4,12 @@
 //! through [`TracingLog`](crate::TracingLog).
 //!
 //! The format (`[hh:mm:ss] LEVEL subsystem: message key=value`) is diagnostic output and so not a
-//! Message, per `docs/localisation-design.md`; only the empty states are.
+//! Message, per `docs/localisation-design.md`; only the empty states are. A line holds the instant
+//! it was captured and reads it in local time only as it is drawn, through the Client's `Clock`
+//! (ADR-0066).
 
-use std::time::SystemTime;
-
-use chrono::{DateTime, Local};
+use lib_core::{Clock, Timestamp};
+use lib_locale::format::format_log_time;
 
 use crate::msg;
 
@@ -28,7 +29,7 @@ pub enum LogLevel {
 pub struct LogLine {
     /// The capture's own running number, so a reader's cursor stays valid when the ring evicts.
     pub seq: u64,
-    pub time: SystemTime,
+    pub time: Timestamp,
     pub level: LogLevel,
     /// The module path, e.g. `bin_desktop::shell`.
     pub target: String,
@@ -61,11 +62,9 @@ impl LogLine {
         text
     }
 
-    /// `[hh:mm:ss]` in local time.
-    pub fn timestamp(&self) -> String {
-        DateTime::<Local>::from(self.time)
-            .format("[%H:%M:%S]")
-            .to_string()
+    /// `[hh:mm:ss]` in the local time `clock` reads.
+    pub fn timestamp(&self, clock: &Clock) -> String {
+        format!("[{}]", format_log_time(clock.local_time(self.time).time()))
     }
 }
 
@@ -126,12 +125,19 @@ impl LogsLevel {
 
 #[cfg(test)]
 mod tests {
+    use lib_core::{Date, TimeOfDay};
+
     use super::*;
+
+    /// 15:04:05 UTC on a day in September 2026.
+    fn at() -> Timestamp {
+        Timestamp::at(Date::ymd(2026, 9, 28), TimeOfDay::hms(15, 4, 5))
+    }
 
     fn line(target: &str) -> LogLine {
         LogLine {
             seq: 0,
-            time: SystemTime::UNIX_EPOCH,
+            time: at(),
             level: LogLevel::Warn,
             target: target.to_string(),
             message: "retrying push".to_string(),
@@ -186,14 +192,18 @@ mod tests {
 
     #[test]
     fn timestamp_is_bracketed_hours_minutes_seconds() {
-        let shown = LogLine {
-            time: SystemTime::now(),
-            ..line("bin_desktop")
-        }
-        .timestamp();
+        let shown = line("bin_desktop").timestamp(&Clock::fixed(Date::ymd(2026, 9, 28)));
         assert_eq!(shown.len(), 10);
         assert!(shown.starts_with('[') && shown.ends_with(']'));
         assert_eq!(shown.matches(':').count(), 2);
+    }
+
+    #[test]
+    fn timestamp_is_the_local_time_the_clock_reads() {
+        // 15:04:05 UTC is 01:04:05 the next morning ten hours east.
+        let east = Clock::new(at, |at| at.to_local_with_offset(10 * 3600));
+
+        assert_eq!(line("bin_desktop").timestamp(&east), "[01:04:05]");
     }
 
     #[test]

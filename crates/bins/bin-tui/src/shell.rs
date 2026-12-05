@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use chrono::{DateTime, Local};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use lib_colour_theme::ColourAppearance;
 use lib_config::{ConfigValue, ConfigWriter};
+use lib_core::Clock;
 use lib_core::configuration::KeyBindingConfig;
 use lib_database::{Domain, Stores, WriteFailure, Writer};
 use lib_locale::format::upper;
@@ -195,9 +195,11 @@ pub struct Shell {
     /// The resolved Colour Theme every view and popup draws with, passed into each render
     /// rather than held in a global (ADR-0025).
     colours: Colours,
-    /// The Toasts raised this session (`crate::toast` draws them), stamped with the local time
-    /// for the history. Advanced on each tick unless a popup is open.
-    toasts: Toasts<DateTime<Local>>,
+    /// The Toasts raised this session (`crate::toast` draws them), each stamped with the instant
+    /// [`Self::clock`] read it at for the history. Advanced on each tick unless a popup is open.
+    toasts: Toasts,
+    /// What a Toast is stamped from and its history time read in local time through (ADR-0066).
+    clock: Clock,
     /// The session Toast history popup (`crate::popup::toast_history`) — `Some` while open.
     /// Showing Toasts hide and their timers pause behind it. Mutually exclusive with every
     /// other popup field.
@@ -291,6 +293,7 @@ impl Shell {
             status_message: None,
             colours: Colours::default(),
             toasts: Toasts::default(),
+            clock: crate::wall_clock::wall_clock(),
             toast_history: None,
             folder_picker: None,
             ledger: None,
@@ -409,7 +412,7 @@ impl Shell {
 
     /// Raises a Toast whose Message the caller has already resolved to text.
     pub fn raise_toast(&mut self, kind: ToastKind, text: impl Into<String>) {
-        self.toasts.raise(kind, text, Local::now());
+        self.toasts.raise(kind, text, self.clock.now());
     }
 
     /// The Open Ledger on `LedgerPorts` over `stores`, its Units under the key bindings already
@@ -1505,7 +1508,8 @@ impl Shell {
                 self.set_toasts(!self.toasts.display().toasts_on);
             }
             Action::TestToasts => {
-                self.toasts.raise_test(lib_toast::test_text, Local::now());
+                self.toasts
+                    .raise_test(lib_toast::test_text, self.clock.now());
             }
             Action::OpenToastHistory => {
                 self.toast_history = Some(ToastHistoryPopup::new());
@@ -2711,7 +2715,7 @@ impl Shell {
             }
         } else if let Some(popup) = &self.toast_history {
             frame.render_widget(Dim, rows[1]);
-            popup.render(frame, frame.area(), self.toasts.history(), c);
+            popup.render(frame, frame.area(), self.toasts.history(), &self.clock, c);
         } else if let Some(popup) = &self.folder_picker {
             frame.render_widget(Dim, rows[1]);
             popup.render(frame, frame.area(), c);
@@ -3318,7 +3322,9 @@ mod tests {
 
     /// [`opened`], reading the global keys from `keybindings`.
     fn opened_with(keybindings: KeyBindingConfig) -> Shell {
-        let (stores, _) = Stores::fake(lib_database::FakeStores::sample(Local::now().date_naive()));
+        let (stores, _) = Stores::fake(lib_database::FakeStores::sample(
+            crate::wall_clock::wall_clock().today().into(),
+        ));
         Shell::with_keybindings(keybindings).with_open_ledger("test.pldb", stores)
     }
 
@@ -3681,7 +3687,10 @@ mod tests {
         shell.update(Action::OpenSettingsPage(SettingsPage::Logs));
         logs.push(lib_tracing::LogEntry {
             seq: 0,
-            time: std::time::SystemTime::now(),
+            time: lib_core::Timestamp::at(
+                lib_core::Date::ymd(2026, 9, 28),
+                lib_core::TimeOfDay::hms(15, 4, 5),
+            ),
             level: tracing::Level::INFO,
             target: std::borrow::Cow::Borrowed("bin_tui::shell"),
             message: "raised after start-up".into(),

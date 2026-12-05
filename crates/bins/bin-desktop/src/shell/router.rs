@@ -291,7 +291,8 @@ impl Root {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let snapshot = device.snapshot();
-        let settings = cx.new(|cx| SettingsView::new(device, &snapshot, keybindings, cx));
+        let settings =
+            cx.new(|cx| SettingsView::new(device, &snapshot, keybindings, clock.clone(), cx));
         let mut _settings_subscriptions = settings.subscribe(&Self::page_signals(cx), cx);
         // The frame's Router says which page the person moved to, for Back and Forward.
         _settings_subscriptions.push(cx.subscribe(&settings, |shell, _, PageChanged(page), cx| {

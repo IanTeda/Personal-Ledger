@@ -12,8 +12,8 @@ use std::str::FromStr;
 use bigdecimal::BigDecimal;
 use lib_core::{Date, DateStyle, Money, TimeOfDay, UnitKind};
 use lib_locale::format::{
-    Amount, AmountStyle, Unit, format_amount, format_count, format_date, format_money,
-    format_month, format_month_day, format_month_name, format_number, format_time,
+    Amount, AmountStyle, Unit, format_amount, format_count, format_date, format_log_time,
+    format_money, format_month, format_month_day, format_month_name, format_number, format_time,
     format_time_minutes, format_year_month, parse_positive_amount, upper,
 };
 use lib_locale::{Locale, with_locale};
@@ -346,6 +346,16 @@ fn a_time_shows_seconds_in_the_locale_clock() {
         assert_eq!(format_time(time), "3:04:05\u{202f}PM")
     });
     with_locale(Locale::EnGb, || assert_eq!(format_time(time), "15:04:05"));
+}
+
+#[test]
+fn a_log_time_is_the_fixed_24_hour_column_in_every_locale() {
+    for locale in [Locale::EnAu, Locale::EnUs, Locale::EnGb] {
+        with_locale(locale, || {
+            assert_eq!(format_log_time(TimeOfDay::hms(15, 4, 5)), "15:04:05");
+            assert_eq!(format_log_time(TimeOfDay::hms(0, 0, 9)), "00:00:09");
+        });
+    }
 }
 
 #[test]

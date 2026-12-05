@@ -75,18 +75,19 @@ pub struct SettingsView {
 
 impl SettingsView {
     /// Builds the This device pages, which stand with no Ledger open, and the frame, their keys
-    /// from `config`; [`Self::open_ledger`] adds the This Ledger pages. The Logs capture
-    /// arrives later, through `Root::set_log_capture`, and a `[keybindings]` change through
-    /// [`PageHandle::rebind`].
+    /// from `config`, Logs reading its times in local time through `clock`;
+    /// [`Self::open_ledger`] adds the This Ledger pages. The Logs capture arrives later, through
+    /// `Root::set_log_capture`, and a `[keybindings]` change through [`PageHandle::rebind`].
     pub fn new(
         device: DevicePorts,
         snapshot: &DeviceSnapshot,
         config: &KeyBindingConfig,
+        clock: lib_core::Clock,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         // Not yet drawn: the Window Size the View starts at, until `Root` tells it the window's.
         let window_size = WindowSize::Large;
-        let pages = SettingsPages::new(device.clone(), snapshot, config, window_size, cx);
+        let pages = SettingsPages::new(device.clone(), snapshot, config, clock, window_size, cx);
         let _page_subscriptions = subscribe_pages(&pages, cx);
         let frame = SettingsFramePresenter::new(
             SettingsFrameSetup {
@@ -868,6 +869,7 @@ mod tests {
                 DevicePorts::new(Rc::new(lib_settings::fake::InMemoryDeviceFile::default())),
                 &DeviceSnapshot::default(),
                 &KeyBindingConfig::default(),
+                clock.clone(),
                 cx,
             )
         });

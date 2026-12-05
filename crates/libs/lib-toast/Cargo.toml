@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 thiserror = { workspace = true }
+lib_core = { path = "../lib-core" }
 lib_locale = { path = "../lib-locale" }
 
 [lints]

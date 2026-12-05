@@ -99,7 +99,8 @@ pub fn opening_level(configured: Option<lib_tracing::Levels>) -> LogsLevel {
 #[cfg(test)]
 mod tests {
     use std::borrow::Cow;
-    use std::time::SystemTime;
+
+    use lib_core::{Date, TimeOfDay, Timestamp};
 
     use lib_settings::contract::{self, TracingLogFactory};
 
@@ -117,7 +118,7 @@ mod tests {
         fn capture(&mut self, log: &CaptureLog, level: LogLevel, message: &str) {
             log.buffer.push(LogEntry {
                 seq: 0,
-                time: SystemTime::UNIX_EPOCH,
+                time: Timestamp::at(Date::ymd(1970, 1, 1), TimeOfDay::MIDNIGHT),
                 level: match level {
                     LogLevel::Error => Level::ERROR,
                     LogLevel::Warn => Level::WARN,
@@ -159,7 +160,7 @@ mod tests {
         let buffer = LogBuffer::new(4);
         buffer.push(LogEntry {
             seq: 0,
-            time: SystemTime::UNIX_EPOCH,
+            time: Timestamp::at(Date::ymd(1970, 1, 1), TimeOfDay::MIDNIGHT),
             level: Level::WARN,
             target: Cow::Borrowed("bin_desktop::sync"),
             message: "retrying push".to_string(),

@@ -60,3 +60,16 @@ pub fn format_time_minutes(time: TimeOfDay) -> String {
         format!("{:02}:{:02}", time.hour(), time.minute())
     })
 }
+
+/// A time of day as a log line's fixed `HH:MM:SS` column, 24-hour in every Locale. A log line is
+/// diagnostic output, not a Message (`docs/localisation-design.md`), so it reads the same whoever
+/// sends it in a report and its column lines up; it is drawn here rather than through a pattern
+/// so every time a person reads comes from this crate (ADR-0066).
+pub fn format_log_time(time: TimeOfDay) -> String {
+    format!(
+        "{:02}:{:02}:{:02}",
+        time.hour(),
+        time.minute(),
+        time.second()
+    )
+}
