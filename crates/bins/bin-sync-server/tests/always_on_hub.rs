@@ -37,6 +37,21 @@ use secrecy::SecretString;
 use sqlx::SqlitePool;
 use tonic::transport::Server;
 
+/// The instant every Clock in this test reads: fixed, so no part of the test reads the real
+/// time, and after it, since the auth interceptor's access-token expiry check still reads the
+/// real time through `jsonwebtoken`.
+fn test_now() -> lib_core::Timestamp {
+    lib_core::Timestamp::at(
+        lib_core::Date::ymd(2100, 1, 1),
+        lib_core::TimeOfDay::MIDNIGHT,
+    )
+}
+
+/// A Clock that always reads [`test_now`], in UTC.
+fn test_clock() -> lib_core::Clock {
+    lib_core::Clock::east_of_utc(test_now, 0)
+}
+
 /// Start the Sync Server once, bound to an ephemeral port, and never touch it again
 /// except through fresh Client connections -- the whole point being demonstrated.
 async fn spawn_sync_server(db_path: &std::path::Path) -> (std::net::SocketAddr, SecretString) {
@@ -62,7 +77,7 @@ async fn spawn_sync_server(db_path: &std::path::Path) -> (std::net::SocketAddr, 
     let test_key = SecretString::from(signing_key_material);
 
     let sync_service = SyncServiceServer::with_interceptor(
-        SyncService::new(Arc::new(pool)),
+        SyncService::new(Arc::new(pool), test_clock()),
         auth::interceptor::AuthInterceptor::new(interceptor_key),
     );
     tokio::spawn(async move {
@@ -172,6 +187,7 @@ fn categories_row_to_change_sets(
                 .with_value_opt(value)
                 .with_hlc(clock.tick())
                 .with_client_id(client_id)
+                .with_created_on_opt(Some(test_now()))
                 .build()
                 .expect("demo Change Set should always build")
         })
@@ -285,7 +301,7 @@ async fn sync_server_acts_as_an_always_on_hub_for_staggered_clients() {
     let temp_dir = tempfile::tempdir().expect("should create a scratch tempdir");
     let (server_addr, signing_key) =
         spawn_sync_server(&temp_dir.path().join("sync-server.db")).await;
-    let access_token = auth::jwt::issue_access_token(RowID::new(), &signing_key)
+    let access_token = auth::jwt::issue_access_token(RowID::new(), &signing_key, test_now())
         .expect("should be able to issue a test access token");
 
     // Three Clients, one self-hoster's own devices (ADR-0010's single-account model),
@@ -295,8 +311,8 @@ async fn sync_server_acts_as_an_always_on_hub_for_staggered_clients() {
     let tui_b_pool = client_pool(&temp_dir.path().join("tui-b.db")).await;
     let desktop_id = RowID::new();
     let tui_b_id = RowID::new();
-    let mut desktop_clock = HlcClock::new();
-    let mut tui_b_clock = HlcClock::new();
+    let mut desktop_clock = HlcClock::new(test_clock());
+    let mut tui_b_clock = HlcClock::new(test_clock());
 
     // -- 1. Desktop Client launches, creates a category, pushes it, and quits --
     let groceries = new_demo_category("Groceries");

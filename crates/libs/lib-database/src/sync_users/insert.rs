@@ -104,6 +104,8 @@ mod tests {
             .with_id(lib_core::RowID::new())
             .with_username(sync_user.username.clone())
             .with_password_hash("$argon2id$v=19$m=19456,t=2,p=1$other$other".to_string())
+            .with_created_on_opt(Some(crate::test_support::fixed_now()))
+            .with_updated_on_opt(Some(crate::test_support::fixed_now()))
             .build()
             .unwrap();
 

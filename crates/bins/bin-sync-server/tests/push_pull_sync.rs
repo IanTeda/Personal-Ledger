@@ -44,6 +44,21 @@ use secrecy::SecretString;
 use sqlx::SqlitePool;
 use tonic::transport::Server;
 
+/// The instant every Clock in this test reads: fixed, so no part of the test reads the real
+/// time, and after it, since the auth interceptor's access-token expiry check still reads the
+/// real time through `jsonwebtoken`.
+fn test_now() -> lib_core::Timestamp {
+    lib_core::Timestamp::at(
+        lib_core::Date::ymd(2100, 1, 1),
+        lib_core::TimeOfDay::MIDNIGHT,
+    )
+}
+
+/// A Clock that always reads [`test_now`], in UTC.
+fn test_clock() -> lib_core::Clock {
+    lib_core::Clock::east_of_utc(test_now, 0)
+}
+
 /// Start the Sync Server (both `SyncService` and `UtilitiesService`, matching
 /// `main.rs`) bound to an OS-assigned ephemeral port, backed by a fresh SQLite file at
 /// `db_path`. `SyncService` is behind the same auth interceptor `main.rs` wires up.
@@ -72,7 +87,7 @@ async fn spawn_sync_server(db_path: &std::path::Path) -> (std::net::SocketAddr, 
     let test_key = SecretString::from(signing_key_material);
 
     let sync_service = SyncServiceServer::with_interceptor(
-        SyncService::new(Arc::new(pool)),
+        SyncService::new(Arc::new(pool), test_clock()),
         auth::interceptor::AuthInterceptor::new(interceptor_key),
     );
     tokio::spawn(async move {
@@ -140,6 +155,7 @@ fn categories_row_to_change_sets(
                 .with_value_opt(value)
                 .with_hlc(clock.tick())
                 .with_client_id(client_id)
+                .with_created_on_opt(Some(test_now()))
                 .build()
                 .expect("demo Change Set should always build")
         })
@@ -251,11 +267,11 @@ async fn push_pull_sync_with_offline_catch_up() {
 
     // Any valid, signed access token authorises calls -- this test's subject is
     // push/pull, not who's allowed to call it (see tests/auth_flow.rs for that).
-    let access_token = auth::jwt::issue_access_token(RowID::new(), &signing_key)
+    let access_token = auth::jwt::issue_access_token(RowID::new(), &signing_key, test_now())
         .expect("should be able to issue a test access token");
 
     let client_a_id = RowID::new();
-    let mut client_a_clock = HlcClock::new();
+    let mut client_a_clock = HlcClock::new(test_clock());
 
     // -- Client A: create a category locally, and push its Change Sets --
     let category_one = new_demo_category("Groceries");
@@ -358,4 +374,45 @@ async fn push_pull_sync_with_offline_catch_up() {
         .await
         .unwrap();
     assert_eq!(durable_change_sets.len(), expected_change_set_count);
+}
+
+#[tokio::test]
+async fn a_pushed_change_set_is_stamped_with_the_service_clocks_instant() {
+    let temp_dir = tempfile::tempdir().expect("should create a scratch tempdir");
+    let server_db = temp_dir.path().join("sync-server.db");
+    let (server_addr, signing_key) = spawn_sync_server(&server_db).await;
+    let mut client = SyncServiceClient::connect(format!("http://{server_addr}"))
+        .await
+        .expect("should connect to the running Sync Server");
+    let access_token = auth::jwt::issue_access_token(RowID::new(), &signing_key, test_now())
+        .expect("should be able to issue a test access token");
+
+    // The Client stamps its own copy a day earlier, so only the server's stamp can match.
+    let client_stamp = test_now() - std::time::Duration::from_secs(24 * 60 * 60);
+    let mut change_set = categories_row_to_change_sets(
+        &new_demo_category("Groceries"),
+        RowID::new(),
+        &mut HlcClock::new(test_clock()),
+    )
+    .remove(0);
+    change_set.created_on = client_stamp;
+    client
+        .push(bearer_request(
+            PushRequest {
+                change_sets: vec![sync::to_proto(change_set.clone())],
+            },
+            &access_token,
+        ))
+        .await
+        .expect("push should succeed");
+
+    let reopened = DatabaseConnection::new(format!("sqlite://{}?mode=rwc", server_db.display()))
+        .await
+        .expect("should reopen the Sync Server's database file");
+    let stored = ChangeSet::find_since(None, 100, reopened.pool())
+        .await
+        .unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].id, change_set.id);
+    assert_eq!(stored[0].created_on, test_now());
 }

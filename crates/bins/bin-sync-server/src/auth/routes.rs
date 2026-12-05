@@ -29,6 +29,9 @@ pub struct AuthState {
     pub pool: Arc<sqlx::SqlitePool>,
     pub codes: Arc<CodeStore>,
     pub signing_key: SecretString,
+    /// The Sync Server's Clock, which an authorization code's expiry and an access token's
+    /// issue time are read from (ADR-0066).
+    pub clock: lib_core::Clock,
 }
 
 /// Build the `/authorize` + `/token` router.
@@ -150,6 +153,7 @@ async fn post_authorize(
         params.code_challenge.clone(),
         params.redirect_uri.clone(),
         sync_user.id,
+        state.clock.now(),
     );
 
     let mut location = format!("{}?code={code}", params.redirect_uri);
@@ -214,7 +218,10 @@ fn redeem_authorization_code(state: &AuthState, form: &TokenForm) -> Result<lib_
         .as_deref()
         .ok_or(Error::MissingField("redirect_uri"))?;
 
-    let entry = state.codes.redeem(code).ok_or(Error::InvalidCode)?;
+    let entry = state
+        .codes
+        .redeem(code, state.clock.now())
+        .ok_or(Error::InvalidCode)?;
 
     if entry.redirect_uri != redirect_uri {
         return Err(Error::RedirectMismatch);
@@ -250,7 +257,8 @@ async fn issue_token_pair(
     state: &AuthState,
     sync_user_id: lib_core::RowID,
 ) -> Result<TokenResponse> {
-    let access_token = jwt::issue_access_token(sync_user_id, &state.signing_key)?;
+    let access_token =
+        jwt::issue_access_token(sync_user_id, &state.signing_key, state.clock.now())?;
 
     let refresh_token = random_token();
     let refresh_token_hash = hash_token(&refresh_token);

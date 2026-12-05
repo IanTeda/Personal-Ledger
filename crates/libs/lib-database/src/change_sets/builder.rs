@@ -83,7 +83,8 @@ impl ChangeSetBuilder {
         self
     }
 
-    /// Provide an optional log-insertion timestamp, defaulting to now when unset.
+    /// Provide the log-insertion timestamp, which [`build`](Self::build) requires: the caller
+    /// reads it from its own Clock, so the builder never reads the real time (ADR-0066).
     #[must_use]
     pub fn with_created_on_opt(mut self, created_on: Option<lib_core::Timestamp>) -> Self {
         self.created_on = created_on;
@@ -107,13 +108,9 @@ impl ChangeSetBuilder {
         let client_id = self.client_id.ok_or(Error::ChangeSetBuilder(
             "client_id is required but was not set".to_string(),
         ))?;
-
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "an unset row timestamp defaults to the Sync Server's own real time, as the schema's default does (ADR-0066)"
-        )]
-        let now = lib_core::Timestamp::now();
-        let created_on = self.created_on.unwrap_or(now);
+        let created_on = self.created_on.ok_or(Error::ChangeSetBuilder(
+            "created_on is required but was not set".to_string(),
+        ))?;
 
         Ok(ChangeSet {
             // clippy's unwrap_or_default suggestion is WRONG here: RowID::default()
@@ -133,5 +130,26 @@ impl ChangeSetBuilder {
             version: self.version.unwrap_or(0),
             created_on,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_refuses_an_unset_created_on() {
+        let result = ChangeSetBuilder::new()
+            .with_table_name("categories")
+            .with_row_id(lib_core::RowID::mock())
+            .with_field_name("description")
+            .with_hlc(lib_core::HybridLogicalClock::mock())
+            .with_client_id(lib_core::RowID::mock())
+            .build();
+
+        assert!(matches!(
+            result,
+            Err(Error::ChangeSetBuilder(message)) if message.contains("created_on")
+        ));
     }
 }

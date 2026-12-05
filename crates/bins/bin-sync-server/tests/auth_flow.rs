@@ -36,6 +36,21 @@ use sha2::{Digest, Sha256};
 const TEST_USERNAME: &str = "auth-flow-test-user";
 const TEST_PASSWORD: &str = "correct horse battery staple";
 
+/// The instant every Clock in this test reads: fixed, so no part of the test reads the real
+/// time, and after it, since the auth interceptor's access-token expiry check still reads the
+/// real time through `jsonwebtoken`.
+fn test_now() -> lib_core::Timestamp {
+    lib_core::Timestamp::at(
+        lib_core::Date::ymd(2100, 1, 1),
+        lib_core::TimeOfDay::MIDNIGHT,
+    )
+}
+
+/// A Clock that always reads [`test_now`], in UTC.
+fn test_clock() -> lib_core::Clock {
+    lib_core::Clock::east_of_utc(test_now, 0)
+}
+
 /// Start the merged gRPC + auth HTTP Sync Server (mirroring `main.rs`'s "one
 /// listener, not two" shape) bound to an ephemeral port, with one bootstrap sync user
 /// seeded.
@@ -52,10 +67,7 @@ async fn spawn_sync_server(db_path: &std::path::Path) -> std::net::SocketAddr {
     let password_hash =
         bin_sync_server::auth::hash_password(&SecretString::from(TEST_PASSWORD.to_string()))
             .expect("test password should hash");
-    let now = lib_core::Timestamp::at(
-        lib_core::Date::ymd(2026, 1, 1),
-        lib_core::TimeOfDay::MIDNIGHT,
-    );
+    let now = test_now();
     let sync_user = SyncUser {
         id: lib_core::RowID::new(),
         username: TEST_USERNAME.to_string(),
@@ -75,10 +87,11 @@ async fn spawn_sync_server(db_path: &std::path::Path) -> std::net::SocketAddr {
         pool: pool.clone(),
         codes: Arc::new(bin_sync_server::auth::CodeStore::new()),
         signing_key: SecretString::from(signing_key_material),
+        clock: test_clock(),
     };
 
     let sync_service = SyncServiceServer::with_interceptor(
-        SyncService::new(pool),
+        SyncService::new(pool, test_clock()),
         bin_sync_server::auth::interceptor::AuthInterceptor::new(interceptor_key),
     );
     let grpc_routes =

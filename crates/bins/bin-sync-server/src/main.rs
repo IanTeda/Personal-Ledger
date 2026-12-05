@@ -29,8 +29,8 @@ struct Cli {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    // The Sync Server's one Clock. Its auth and the HLC still read the real time themselves until
-    // they are handed it (slice 2 of #1669).
+    // The Sync Server's one Clock: the bootstrap sync user, the auth routes and the Sync Service
+    // all read now from it.
     #[expect(
         clippy::disallowed_methods,
         reason = "the Sync Server's composition root builds its one Clock (ADR-0066)"
@@ -61,7 +61,7 @@ async fn main() -> Result<()> {
         .map_err(lib_database::Error::from)?;
     let database_pool = Arc::new(database_pool);
 
-    bootstrap_account(&database_pool).await?;
+    bootstrap_account(&database_pool, &clock).await?;
 
     // The JWT signing key is ephemeral, generated fresh in memory on every start (not
     // config-driven this cycle -- see ADR-0010/this ticket's Non-goals). Access tokens
@@ -73,6 +73,7 @@ async fn main() -> Result<()> {
         pool: database_pool.clone(),
         codes: Arc::new(auth::CodeStore::new()),
         signing_key: SecretString::from(signing_key_material),
+        clock: clock.clone(),
     };
 
     let addr: std::net::SocketAddr = config.sync_server_config().bind_address().parse()?;
@@ -81,7 +82,7 @@ async fn main() -> Result<()> {
     // the sync endpoints; `UtilitiesService`/Ping stays open as a basic liveness check.
     let grpc_routes = Routes::new(UtilitiesServiceServer::new(UtilitiesService::default()))
         .add_service(SyncServiceServer::with_interceptor(
-            SyncService::new(database_pool),
+            SyncService::new(database_pool, clock),
             auth::interceptor::AuthInterceptor::new(interceptor_key),
         ));
 
@@ -108,7 +109,7 @@ fn generate_signing_key() -> String {
 }
 
 /// Create the single bootstrap sync user on first run, if the `sync_users` table is empty.
-async fn bootstrap_account(pool: &sqlx::SqlitePool) -> Result<()> {
+async fn bootstrap_account(pool: &sqlx::SqlitePool, clock: &lib_core::Clock) -> Result<()> {
     if lib_database::SyncUser::find_only(pool).await?.is_some() {
         return Ok(());
     }
@@ -120,11 +121,7 @@ async fn bootstrap_account(pool: &sqlx::SqlitePool) -> Result<()> {
     );
 
     let password_hash = auth::hash_password(&SecretString::from(BOOTSTRAP_PASSWORD.to_string()))?;
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the Sync Server's auth reads the real time until it is handed the Clock (slice 2 of #1669, ADR-0066)"
-    )]
-    let now = lib_core::Timestamp::now();
+    let now = clock.now();
     let sync_user = lib_database::SyncUser {
         id: lib_core::RowID::new(),
         username: BOOTSTRAP_USERNAME.to_string(),

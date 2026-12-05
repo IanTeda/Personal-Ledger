@@ -14,15 +14,25 @@ use crate::{Error, Result};
 
 pub struct SyncService {
     database_pool: std::sync::Arc<sqlx::SqlitePool>,
+    /// The Sync Server's Clock, which a pushed Change Set's `created_on` is read from.
+    clock: lib_core::Clock,
 }
 
 impl SyncService {
-    pub fn new(database_pool: std::sync::Arc<sqlx::SqlitePool>) -> Self {
-        Self { database_pool }
+    pub fn new(database_pool: std::sync::Arc<sqlx::SqlitePool>, clock: lib_core::Clock) -> Self {
+        Self {
+            database_pool,
+            clock,
+        }
     }
 
     pub fn database_ref(&self) -> &sqlx::SqlitePool {
         &self.database_pool
+    }
+
+    /// The moment now on the service's Clock.
+    pub fn now(&self) -> lib_core::Timestamp {
+        self.clock.now()
     }
 }
 
@@ -42,8 +52,12 @@ pub fn to_proto(change_set: database::ChangeSet) -> proto::ChangeSet {
     }
 }
 
-/// A pushed Change Set parsed for the log, failing on any field that doesn't parse.
-pub fn from_proto(change_set: proto::ChangeSet) -> Result<database::ChangeSet> {
+/// A pushed Change Set parsed for the log, stamped `created_on`, failing on any field that
+/// doesn't parse.
+pub fn from_proto(
+    change_set: proto::ChangeSet,
+    created_on: lib_core::Timestamp,
+) -> Result<database::ChangeSet> {
     let row_id_field = |field, value: &str| {
         value.parse().map_err(|source| Error::InvalidRowId {
             field,
@@ -69,6 +83,7 @@ pub fn from_proto(change_set: proto::ChangeSet) -> Result<database::ChangeSet> {
         .with_hlc(hlc)
         .with_client_id(client_id)
         .with_version_opt(Some(change_set.version))
+        .with_created_on_opt(Some(created_on))
         .build()?)
 }
 

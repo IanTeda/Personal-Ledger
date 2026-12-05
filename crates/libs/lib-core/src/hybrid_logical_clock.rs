@@ -142,15 +142,18 @@ pub enum HybridLogicalClockError {
 /// One `HlcClock` belongs to one Client (or the Sync Server), tracking the last
 /// [`HybridLogicalClock`] it has produced or observed so that every subsequent value it
 /// mints is strictly greater -- the property ADR-0009's last-write-wins rule relies on.
-#[derive(Debug, Default)]
+/// It reads physical time from the [`Clock`](crate::Clock) its composition root hands it,
+/// so a test drives it across a clock step without the real time (ADR-0066).
+#[derive(Debug)]
 pub struct HlcClock {
+    clock: crate::Clock,
     last: Option<HybridLogicalClock>,
 }
 
 impl HlcClock {
-    /// Create a new `HlcClock` with no prior history.
-    pub fn new() -> Self {
-        Self::default()
+    /// Create a new `HlcClock` with no prior history, reading physical time from `clock`.
+    pub fn new(clock: crate::Clock) -> Self {
+        Self { clock, last: None }
     }
 
     /// Mint a [`HybridLogicalClock`] for a local event.
@@ -160,11 +163,7 @@ impl HlcClock {
     /// (or has gone backwards -- clock skew), the physical component is held at the last
     /// known value and the logical counter is incremented, guaranteeing strict ordering.
     pub fn tick(&mut self) -> HybridLogicalClock {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "the HLC's tick is one of the three places that read the real time (ADR-0066)"
-        )]
-        let now = crate::Timestamp::now();
+        let now = self.clock.now();
         let next = match self.last {
             Some(last) if now > last.physical => HybridLogicalClock {
                 physical: now,
@@ -187,11 +186,7 @@ impl HlcClock {
     /// local event's own timestamp from the merge -- the receive-side half of the HLC
     /// algorithm, ensuring a Client's own clock never falls behind one it has seen.
     pub fn observe(&mut self, remote: HybridLogicalClock) -> HybridLogicalClock {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "observe merges the real time into the HLC as tick does (ADR-0066)"
-        )]
-        let now = crate::Timestamp::now();
+        let now = self.clock.now();
         let last_physical = self.last.map(|l| l.physical);
         #[expect(
             clippy::expect_used,
@@ -230,31 +225,74 @@ impl HlcClock {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex, PoisonError};
+    use std::time::Duration;
+
     use super::*;
+
+    /// A Clock reading the instant its handle last set, in UTC, so a test steps physical time
+    /// forwards, holds it or steps it back.
+    fn movable_clock() -> (crate::Clock, Arc<Mutex<crate::Timestamp>>) {
+        let instant = Arc::new(Mutex::new(fixed_physical()));
+        let read = Arc::clone(&instant);
+        let clock = crate::Clock::east_of_utc(
+            move || *read.lock().unwrap_or_else(PoisonError::into_inner),
+            0,
+        );
+        (clock, instant)
+    }
+
+    fn step(instant: &Mutex<crate::Timestamp>, by: Duration, forwards: bool) {
+        let mut at = instant.lock().unwrap_or_else(PoisonError::into_inner);
+        *at = if forwards { *at + by } else { *at - by };
+    }
 
     #[test]
     fn tick_produces_strictly_increasing_values() {
-        let mut clock = HlcClock::new();
-        let first = clock.tick();
-        let second = clock.tick();
+        let (clock, instant) = movable_clock();
+        let mut hlc = HlcClock::new(clock);
+        let first = hlc.tick();
+        step(&instant, Duration::from_secs(1), true);
+        let second = hlc.tick();
         assert!(first < second);
+        assert_eq!(second.logical(), 0);
     }
 
     #[test]
     fn tick_bumps_logical_when_physical_time_has_not_advanced() {
-        // Two ticks in immediate succession may land in the same instant; the logical
-        // counter must still guarantee strict ordering.
-        let mut clock = HlcClock::new();
-        let first = clock.tick();
-        let second = clock.tick();
-        if first.physical() == second.physical() {
-            assert_eq!(second.logical(), first.logical() + 1);
-        }
+        let (clock, _instant) = movable_clock();
+        let mut hlc = HlcClock::new(clock);
+        let first = hlc.tick();
+        let second = hlc.tick();
+        assert_eq!(second.physical(), first.physical());
+        assert_eq!(second.logical(), first.logical() + 1);
+    }
+
+    #[test]
+    fn tick_and_observe_keep_their_order_across_a_backwards_clock_step() {
+        let (clock, instant) = movable_clock();
+        let mut hlc = HlcClock::new(clock);
+        let before = hlc.tick();
+
+        step(&instant, Duration::from_secs(60), false);
+        let ticked = hlc.tick();
+        let remote = HybridLogicalClock {
+            physical: fixed_physical() - Duration::from_secs(120),
+            logical: 7,
+        };
+        let observed = hlc.observe(remote);
+
+        assert!(before < ticked);
+        assert_eq!(ticked.physical(), before.physical());
+        assert!(ticked < observed);
+        assert!(remote < observed);
+        assert_eq!(observed.physical(), before.physical());
     }
 
     #[test]
     fn observe_advances_past_a_remote_timestamp_ahead_of_local_clock() {
-        let mut clock = HlcClock::new();
+        let (clock, _instant) = movable_clock();
+        let mut hlc = HlcClock::new(clock);
         let remote = HybridLogicalClock {
             physical: crate::Timestamp::at(
                 crate::Date::ymd(2999, 1, 1),
@@ -262,14 +300,15 @@ mod tests {
             ),
             logical: 5,
         };
-        let merged = clock.observe(remote);
+        let merged = hlc.observe(remote);
         assert!(merged > remote);
     }
 
     #[test]
     fn observe_advances_past_a_remote_timestamp_behind_local_clock() {
-        let mut clock = HlcClock::new();
-        let local = clock.tick();
+        let (clock, _instant) = movable_clock();
+        let mut hlc = HlcClock::new(clock);
+        let local = hlc.tick();
         let remote = HybridLogicalClock {
             physical: crate::Timestamp::at(
                 crate::Date::ymd(2000, 1, 1),
@@ -277,15 +316,15 @@ mod tests {
             ),
             logical: 99,
         };
-        let merged = clock.observe(remote);
+        let merged = hlc.observe(remote);
         assert!(merged > local);
         assert!(merged > remote);
     }
 
     #[test]
     fn display_and_from_str_round_trip() {
-        let mut clock = HlcClock::new();
-        let value = clock.tick();
+        let (clock, _instant) = movable_clock();
+        let value = HlcClock::new(clock).tick();
         let parsed: HybridLogicalClock = value.to_string().parse().unwrap();
         assert_eq!(value, parsed);
     }
@@ -329,7 +368,7 @@ mod tests {
             logical: 6,
         };
         let later_physical = HybridLogicalClock {
-            physical: base + std::time::Duration::from_secs(1),
+            physical: base + Duration::from_secs(1),
             logical: 0,
         };
         assert!(earlier < later_logical);

@@ -26,7 +26,7 @@ pub async fn push(
 
     let mut accepted_count = 0;
     for change_set in push_request.change_sets {
-        let change_set = super::from_proto(change_set)?;
+        let change_set = super::from_proto(change_set, service.now())?;
         change_set.insert(service.database_ref()).await?;
         accepted_count += 1;
     }

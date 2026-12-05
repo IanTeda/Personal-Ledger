@@ -51,14 +51,15 @@ impl SyncUserBuilder {
         self
     }
 
-    /// Provide an optional creation timestamp, defaulting to now when unset.
+    /// Provide the creation timestamp, which [`build`](Self::build) requires: the caller reads
+    /// it from its own Clock, so the builder never reads the real time (ADR-0066).
     #[must_use]
     pub fn with_created_on_opt(mut self, created_on: Option<lib_core::Timestamp>) -> Self {
         self.created_on = created_on;
         self
     }
 
-    /// Provide an optional update timestamp, defaulting to now when unset.
+    /// Provide the update timestamp, which [`build`](Self::build) requires, as `created_on`.
     #[must_use]
     pub fn with_updated_on_opt(mut self, updated_on: Option<lib_core::Timestamp>) -> Self {
         self.updated_on = updated_on;
@@ -73,14 +74,12 @@ impl SyncUserBuilder {
         let password_hash = self.password_hash.ok_or(Error::SyncUserBuilder(
             "password_hash is required but was not set".to_string(),
         ))?;
-
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "an unset row timestamp defaults to the Sync Server's own real time, as the schema's default does (ADR-0066)"
-        )]
-        let now = lib_core::Timestamp::now();
-        let created_on = self.created_on.unwrap_or(now);
-        let updated_on = self.updated_on.unwrap_or(now);
+        let created_on = self.created_on.ok_or(Error::SyncUserBuilder(
+            "created_on is required but was not set".to_string(),
+        ))?;
+        let updated_on = self.updated_on.ok_or(Error::SyncUserBuilder(
+            "updated_on is required but was not set".to_string(),
+        ))?;
 
         Ok(SyncUser {
             // clippy's unwrap_or_default suggestion is WRONG here: RowID::default()
@@ -97,5 +96,40 @@ impl SyncUserBuilder {
             created_on,
             updated_on,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named() -> SyncUserBuilder {
+        SyncUserBuilder::new()
+            .with_username("ledger")
+            .with_password_hash("$argon2id$v=19$m=19456,t=2,p=1$mock$mock")
+    }
+
+    #[test]
+    fn build_refuses_an_unset_created_on() {
+        let result = named()
+            .with_updated_on_opt(Some(crate::test_support::fixed_now()))
+            .build();
+
+        assert!(matches!(
+            result,
+            Err(Error::SyncUserBuilder(message)) if message.contains("created_on")
+        ));
+    }
+
+    #[test]
+    fn build_refuses_an_unset_updated_on() {
+        let result = named()
+            .with_created_on_opt(Some(crate::test_support::fixed_now()))
+            .build();
+
+        assert!(matches!(
+            result,
+            Err(Error::SyncUserBuilder(message)) if message.contains("updated_on")
+        ));
     }
 }
