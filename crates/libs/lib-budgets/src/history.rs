@@ -1,6 +1,5 @@
 //! The History tab: Budget against Spent month by month, its range and its CSV export.
 
-use crate::period::period_of;
 use std::collections::BTreeMap;
 
 use bigdecimal::{BigDecimal, RoundingMode};
@@ -60,7 +59,7 @@ pub struct History {
 pub fn history_bounds(budget: &Budget, today: Date) -> Option<(Period, Period)> {
     budget
         .first_amount_month()
-        .map(|first| (first, period_of(today)))
+        .map(|first| (first, Period::of(today)))
 }
 
 /// Budget against Spent for every month in `first..=last` (both inclusive), each recomputed from
@@ -75,7 +74,7 @@ pub fn history(
     let categories = reads.budget_categories();
     let accounts = reads.budget_accounts();
     let index = SpentIndex::load(budget, reads, &accounts, first, last);
-    let current = period_of(today);
+    let current = Period::of(today);
     let mut months = Vec::new();
     let mut walking = first;
     while walking <= last {
@@ -302,7 +301,7 @@ mod tests {
     #[test]
     fn history_average_and_over_use_closed_months_only() {
         let (world, budget) = history_world();
-        let first = period_of(date(2026, 6, 1));
+        let first = Period::of(date(2026, 6, 1));
         let history = history(&budget, world.ledger(), first, sep(), today());
         let dining = history
             .rows
@@ -325,7 +324,7 @@ mod tests {
     #[test]
     fn history_shows_a_dash_for_an_unbudgeted_month_and_parents_as_rollups() {
         let (world, budget) = history_world();
-        let earlier = period_of(date(2026, 5, 1));
+        let earlier = Period::of(date(2026, 5, 1));
         let history = history(&budget, world.ledger(), earlier, sep(), today());
         let dining = history
             .rows
@@ -348,7 +347,7 @@ mod tests {
     fn history_month_totals_count_budgeted_leaves_only_and_mark_the_current_month() {
         let (mut world, budget) = history_world();
         world.post("ANZ Everyday", "Household", date(2026, 7, 9), "-999.00");
-        let first = period_of(date(2026, 6, 1));
+        let first = Period::of(date(2026, 6, 1));
         let history = history(&budget, world.ledger(), first, sep(), today());
         let july = &history.months[1];
         assert_eq!(
@@ -370,7 +369,7 @@ mod tests {
         let (_, budget) = history_world();
         assert_eq!(
             history_bounds(&budget, today()),
-            Some((period_of(date(2026, 6, 1)), sep()))
+            Some((Period::of(date(2026, 6, 1)), sep()))
         );
         assert_eq!(history_bounds(&unreachable_budget(), today()), None);
     }
@@ -378,7 +377,7 @@ mod tests {
     #[test]
     fn the_history_range_is_six_months_inside_the_bounds() {
         let (_, budget) = history_world();
-        let jun = period_of(date(2026, 6, 1));
+        let jun = Period::of(date(2026, 6, 1));
         // The Budget starts in June, so only four months exist yet.
         assert_eq!(history_range(&budget, sep(), today()), Some((jun, sep())));
         assert_eq!(
@@ -393,14 +392,14 @@ mod tests {
         );
         // A later today gives a full window that can step back.
         let later = date(2027, 3, 10);
-        let mar = period_of(later);
+        let mar = Period::of(later);
         assert_eq!(
             history_range(&budget, mar, later),
-            Some((period_of(date(2026, 10, 1)), mar))
+            Some((Period::of(date(2026, 10, 1)), mar))
         );
         assert_eq!(
-            history_range(&budget, period_of(date(2026, 12, 1)), later),
-            Some((period_of(date(2026, 7, 1)), period_of(date(2026, 12, 1))))
+            history_range(&budget, Period::of(date(2026, 12, 1)), later),
+            Some((Period::of(date(2026, 7, 1)), Period::of(date(2026, 12, 1))))
         );
         assert_eq!(history_range(&unreachable_budget(), sep(), today()), None);
     }
@@ -413,7 +412,7 @@ mod tests {
             category.name = "Dining, \"out\"".to_string();
             category.path = "Food \u{203a} Dining, \"out\"".to_string();
         }
-        let jun = period_of(date(2026, 6, 1));
+        let jun = Period::of(date(2026, 6, 1));
         let shown = history(&budget, world.ledger(), jun, sep(), today());
         let labels = HistoryCsvLabels {
             category: "Category".into(),

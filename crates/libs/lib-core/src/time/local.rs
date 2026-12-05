@@ -1,5 +1,7 @@
 //! [`LocalDateTime`] and [`TimeOfDay`]: the wall clock where the person is, with no zone.
 
+use std::fmt;
+
 use super::{Date, Timestamp};
 
 /// A wall-clock time of day: a Toast's time, a log line's, a backup's.
@@ -30,6 +32,20 @@ impl TimeOfDay {
 
     pub fn second(self) -> u8 {
         self.0.second().unsigned_abs()
+    }
+}
+
+/// 24-hour `HH:MM:SS`, any fraction dropped: the fixed form a fallback or a log column shows, as
+/// [`Date`]'s `Display` is ISO.
+impl fmt::Display for TimeOfDay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{:02}:{:02}:{:02}",
+            self.hour(),
+            self.minute(),
+            self.second()
+        )
     }
 }
 

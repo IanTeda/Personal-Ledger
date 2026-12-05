@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn timestamp_is_the_local_time_the_clock_reads() {
         // 15:04:05 UTC is 01:04:05 the next morning ten hours east.
-        let east = Clock::new(at, |at| at.to_local_with_offset(10 * 3600));
+        let east = Clock::east_of_utc(at, 10);
 
         assert_eq!(line("bin_desktop").timestamp(&east), "[01:04:05]");
     }

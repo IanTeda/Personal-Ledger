@@ -352,8 +352,14 @@ fn a_time_shows_seconds_in_the_locale_clock() {
 fn a_log_time_is_the_fixed_24_hour_column_in_every_locale() {
     for locale in [Locale::EnAu, Locale::EnUs, Locale::EnGb] {
         with_locale(locale, || {
-            assert_eq!(format_log_time(TimeOfDay::hms(15, 4, 5)), "15:04:05");
-            assert_eq!(format_log_time(TimeOfDay::hms(0, 0, 9)), "00:00:09");
+            assert_eq!(
+                format_log_time(TimeOfDay::hms(15, 4, 5)).to_string(),
+                "15:04:05"
+            );
+            assert_eq!(
+                format_log_time(TimeOfDay::hms(0, 0, 9)).to_string(),
+                "00:00:09"
+            );
         });
     }
 }

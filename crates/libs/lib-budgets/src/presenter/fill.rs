@@ -334,7 +334,6 @@ impl DialogPresenter for FillPresenter {
 
 #[cfg(test)]
 mod tests {
-    use crate::period::period_of;
     use lib_core::CategoryId;
 
     use super::*;
@@ -348,7 +347,7 @@ mod tests {
     const GROCERIES: CategoryId = CategoryId::seed(7);
 
     fn next() -> Period {
-        period_of(today()).next()
+        Period::of(today()).next()
     }
 
     fn fill() -> (
@@ -362,7 +361,7 @@ mod tests {
             SetAmount {
                 id: PERSONAL_SPENDING_ID,
                 category_id: GROCERIES,
-                month: period_of(today()),
+                month: Period::of(today()),
                 span: Span::MonthOnly,
                 amount: cents_money(99_900),
                 rollover: None,
@@ -519,7 +518,7 @@ mod tests {
             &shared,
             Clock::fixed(today()),
             PERSONAL_SPENDING_ID,
-            period_of(today()).prev().prev().prev().prev(),
+            Period::of(today()).prev().prev().prev().prev(),
             DialogKeys::default(),
         )
         .expect("the default takes edits");

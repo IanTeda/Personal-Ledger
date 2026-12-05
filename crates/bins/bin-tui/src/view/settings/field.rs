@@ -170,7 +170,7 @@ pub fn month_from_key(value: &str) -> Option<FinancialYearStart> {
 
 /// The name `:set fy-start` takes for `start`.
 pub fn month_key(start: FinancialYearStart) -> &'static str {
-    let index = usize::try_from(start.month().saturating_sub(1)).unwrap_or_default();
+    let index = usize::from(start.month().saturating_sub(1));
     MONTHS.get(index).copied().unwrap_or_default()
 }
 
@@ -516,7 +516,7 @@ mod tests {
     use super::*;
 
     fn date(year: i32, month: u8, day: u8) -> Date {
-        Date::new(year, month, day).expect("the test dates are real")
+        Date::ymd(year, month, day)
     }
 
     #[test]

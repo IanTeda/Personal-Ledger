@@ -182,7 +182,7 @@ impl CategoryBudget for StoredCategoriesPorts {
         let budgets = self.stored_budgets().budgeting(category, today);
         (budgets > 0).then_some(ParentStop {
             budgets,
-            month: u32::from(today.month()),
+            month: today.month(),
         })
     }
 
@@ -510,7 +510,7 @@ mod tests {
             crate::ports::test_support::secret(),
         );
         let mut ports = ledger.category_save.clone();
-        let months = || -> Vec<(i32, u32)> {
+        let months = || -> Vec<(i32, u8)> {
             ledger
                 .stores
                 .budgets

@@ -27,14 +27,8 @@ fn try_format(
             .map_err(|error| Error::Format(format!("time formatter for {locale}: {error}")))
     })?;
     // The formatter shows no fraction, so the sub-second part is dropped.
-    let icu = Time::try_new(time.hour(), time.minute(), time.second(), 0).map_err(|error| {
-        Error::Format(format!(
-            "time {:02}:{:02}:{:02} is not representable: {error}",
-            time.hour(),
-            time.minute(),
-            time.second()
-        ))
-    })?;
+    let icu = Time::try_new(time.hour(), time.minute(), time.second(), 0)
+        .map_err(|error| Error::Format(format!("time {time} is not representable: {error}")))?;
     Ok(formatter.format(&icu).to_string())
 }
 
@@ -43,12 +37,7 @@ fn try_format(
 pub fn format_time(time: TimeOfDay) -> String {
     try_format(time, &SECONDS, T::hms).unwrap_or_else(|error| {
         tracing::warn!(%error, "time formatting failed; using 24-hour");
-        format!(
-            "{:02}:{:02}:{:02}",
-            time.hour(),
-            time.minute(),
-            time.second()
-        )
+        time.to_string()
     })
 }
 
@@ -65,11 +54,8 @@ pub fn format_time_minutes(time: TimeOfDay) -> String {
 /// diagnostic output, not a Message (`docs/localisation-design.md`), so it reads the same whoever
 /// sends it in a report and its column lines up; it is drawn here rather than through a pattern
 /// so every time a person reads comes from this crate (ADR-0066).
-pub fn format_log_time(time: TimeOfDay) -> String {
-    format!(
-        "{:02}:{:02}:{:02}",
-        time.hour(),
-        time.minute(),
-        time.second()
-    )
+/// It is a `Display` rather than a `String`, so a log row writes it into its own text with no
+/// allocation of its own.
+pub fn format_log_time(time: TimeOfDay) -> impl std::fmt::Display {
+    time
 }

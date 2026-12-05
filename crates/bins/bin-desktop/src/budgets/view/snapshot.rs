@@ -28,19 +28,19 @@ pub struct BudgetsSnapshot {
     pub tab: String,
     /// The Budget on show.
     pub budget: String,
-    pub period: (i32, u32),
+    pub period: (i32, u8),
     /// The selected Progress row.
     pub selected: usize,
     pub rows: Vec<BudgetRowSnapshot>,
     /// The Plan's first month, and its cursor as (row, column).
-    pub plan_start: (i32, u32),
+    pub plan_start: (i32, u8),
     pub plan_cursor: (usize, usize),
     /// The Plan cell being typed into, as its draft text.
     pub plan_edit: Option<String>,
     /// The open cell's caret and selection, byte offsets into its draft.
     pub plan_caret: usize,
     pub plan_selection: Option<std::ops::Range<usize>>,
-    pub history_end: (i32, u32),
+    pub history_end: (i32, u8),
     /// `Switcher`, `Budget`, `Manage`, `Detail`, `EditLimit`, `Fill` or `Stop`.
     pub dialog: Option<String>,
     /// The open Edit budget form's Amount draft.

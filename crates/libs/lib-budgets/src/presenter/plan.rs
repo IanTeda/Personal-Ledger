@@ -6,7 +6,6 @@
 //! [`PlanEvent::Type`] and reads [`BudgetsPagePresenter::editing`] to enter and leave the mode.
 //! The cell saves through [`SaveCell`], and text that isn't an amount keeps it open.
 
-use crate::period::period_of;
 use bigdecimal::Signed;
 use lib_core::Date;
 use lib_core::{CategoryId, Period};
@@ -371,7 +370,7 @@ impl BudgetsPagePresenter {
         reads: &dyn BudgetReads,
     ) -> (PlanViewModel, String, String, String) {
         let today = self.today();
-        let current = period_of(today);
+        let current = Period::of(today);
         let grid = plan(budget, reads, self.plan.start, today);
         let rows = grid.row_count();
         let cursor = (

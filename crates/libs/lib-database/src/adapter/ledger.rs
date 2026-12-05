@@ -176,7 +176,7 @@ pub(crate) async fn seed_in(
 struct LedgerColumns<'a> {
     name: &'a str,
     owner: Option<&'a str>,
-    month: u32,
+    month: u8,
 }
 
 impl<'a> LedgerColumns<'a> {

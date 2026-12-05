@@ -106,7 +106,7 @@ mod tests {
     }
 
     fn date(y: i32, m: u32, d: u32) -> lib_core::Date {
-        lib_core::Date::new(y, m as u8, d as u8).unwrap()
+        lib_core::Date::ymd(y, m as u8, d as u8)
     }
 
     #[sqlx::test(migrations = "migrations/client")]

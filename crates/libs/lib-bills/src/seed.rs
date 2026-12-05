@@ -63,18 +63,9 @@ fn cents_money(cents: i64) -> Money {
 
 /// `day` of the month `offset` months from `today`'s, clamped to that month's last day.
 fn day_in(today: Date, offset: i32, day: u32) -> Date {
-    let period = Period::of(today).shift(offset);
-    let last = period.last_day().day();
-    u8::try_from(period.month)
-        .ok()
-        .and_then(|month| {
-            Date::new(
-                period.year,
-                month,
-                u8::try_from(day).unwrap_or(u8::MAX).min(last),
-            )
-        })
-        .unwrap_or(today)
+    today
+        .add_months(offset)
+        .with_day_clamped(u8::try_from(day).unwrap_or(u8::MAX))
 }
 
 /// How this month's entry of a seeded Plan is left.

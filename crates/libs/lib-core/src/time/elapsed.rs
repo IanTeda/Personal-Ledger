@@ -2,7 +2,7 @@
 
 /// The time from one instant to another, negative when the second is the earlier. Its parts are
 /// whole totals, each cut toward zero, so "under a minute" reads as `minutes() == 0`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Elapsed(pub(super) jiff::SignedDuration);
 
 impl Elapsed {
@@ -24,10 +24,5 @@ impl Elapsed {
     /// Whole seconds, cut toward zero.
     pub fn seconds(self) -> i64 {
         self.0.as_secs()
-    }
-
-    /// Whether the second instant was the earlier one.
-    pub fn is_negative(self) -> bool {
-        self.0.is_negative()
     }
 }

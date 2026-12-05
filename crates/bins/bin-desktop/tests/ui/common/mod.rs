@@ -195,12 +195,11 @@ fn midday(day: Date) -> lib_core::Timestamp {
 }
 
 pub fn date(y: i32, m: u32, d: u32) -> Date {
-    Date::new(
+    Date::ymd(
         y,
         u8::try_from(m).expect("a month"),
         u8::try_from(d).expect("a day"),
     )
-    .expect("fixed test date is valid")
 }
 
 /// A `Root` in a headless window, with helpers to drive and read it.
@@ -552,7 +551,7 @@ impl<'a> Harness<'a> {
         let now = Rc::new(Cell::new(midday(today())));
         let clock = {
             let now = now.clone();
-            lib_core::Clock::new(move || now.get(), |at| at.to_local_with_offset(0))
+            lib_core::Clock::east_of_utc(move || now.get(), 0)
         };
         let (stores, shared) = ledger.unzip();
         let (shell, cx) = app.add_window_view(|window, cx| {

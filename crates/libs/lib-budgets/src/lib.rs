@@ -46,7 +46,6 @@ mod history;
 mod interactor;
 pub mod keymap;
 pub mod msg;
-mod period;
 mod plan;
 pub mod presenter;
 pub mod protocols;

@@ -20,7 +20,7 @@ pub struct BillsSnapshot {
     pub tab: String,
     /// The selected position in the active tab's rows.
     pub selected: usize,
-    pub period: (i32, u32),
+    pub period: (i32, u8),
     pub all: bool,
     /// The Schedule rows the period and filters leave visible, in table order.
     pub rows: Vec<BillRowSnapshot>,

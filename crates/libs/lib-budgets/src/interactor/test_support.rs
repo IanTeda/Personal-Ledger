@@ -1,6 +1,5 @@
 //! The fixtures the Interactors' tests share: the sample Budgets and reads, as of 21 September 2026.
 
-use crate::period::period_of;
 pub(crate) use lib_core::Date;
 pub(crate) use lib_core::{AccountId, BudgetId, CategoryId, Money, Period, UnitId};
 
@@ -18,7 +17,7 @@ pub(crate) fn today() -> Date {
 }
 
 pub(crate) fn current() -> Period {
-    period_of(today())
+    Period::of(today())
 }
 
 pub(crate) fn repo() -> InMemoryBudgets {

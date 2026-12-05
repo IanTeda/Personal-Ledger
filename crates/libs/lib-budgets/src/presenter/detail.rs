@@ -390,14 +390,13 @@ mod tests {
     use super::*;
     use crate::PERSONAL_SPENDING_ID;
     use crate::fake::{RecordingRouter, Routed};
-    use crate::period::period_of;
     use crate::presenter::test_support::{sample, today};
 
     const GROCERIES: CategoryId = CategoryId::seed(7);
     const FOOD: CategoryId = CategoryId::seed(6);
 
     fn current() -> Period {
-        period_of(today())
+        Period::of(today())
     }
 
     fn detail(category: CategoryId) -> Option<DetailPresenter> {

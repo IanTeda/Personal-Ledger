@@ -41,13 +41,19 @@ impl Clock {
     pub fn settable(day: Date) -> (Self, Rc<Cell<Date>>) {
         let set = Rc::new(Cell::new(day));
         let read = set.clone();
-        (Self::new(move || midday(read.get()), utc), set)
+        (Self::east_of_utc(move || midday(read.get()), 0), set)
     }
 
     /// A Clock that always reads midday UTC on `day`, in UTC: the moment the Sample Ledger prices
     /// its Units at, so a test on a day reads the same ages and hours on every machine.
     pub fn fixed(day: Date) -> Self {
-        Self::new(move || midday(day), utc)
+        Self::east_of_utc(move || midday(day), 0)
+    }
+
+    /// A Clock reading now from `now` and local time a fixed `hours` east of UTC (west if
+    /// negative): a test's zone, with no daylight saving to move it.
+    pub fn east_of_utc(now: impl Fn() -> Timestamp + 'static, hours: i32) -> Self {
+        Self::new(now, move |at| at.to_local_with_offset(hours * 3600))
     }
 
     /// The calendar day now: the local date of now, read once.
@@ -72,11 +78,6 @@ fn midday(day: Date) -> Timestamp {
     Timestamp::at(day, TimeOfDay::hms(12, 0, 0))
 }
 
-/// `at` read in UTC, the zone a Clock on a day alone reads local time in.
-fn utc(at: Timestamp) -> LocalDateTime {
-    at.to_local_with_offset(0)
-}
-
 impl fmt::Debug for Clock {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("Clock").field(&self.today()).finish()
@@ -87,8 +88,8 @@ impl fmt::Debug for Clock {
 mod tests {
     use super::*;
 
-    /// Brisbane's offset from UTC, in seconds: no daylight saving, so every day reads the same.
-    const BRISBANE: i32 = 10 * 3600;
+    /// Brisbane's offset from UTC, in hours: no daylight saving, so every day reads the same.
+    const BRISBANE: i32 = 10;
 
     fn at(date: Date, hour: u8, minute: u8) -> Timestamp {
         Timestamp::at(date, TimeOfDay::hms(hour, minute, 0))
@@ -123,7 +124,7 @@ mod tests {
     #[test]
     fn a_clock_reads_now_from_its_source() {
         let now = at(Date::ymd(2026, 6, 15), 8, 30);
-        let clock = Clock::new(move || now, |at| at.to_local_with_offset(0));
+        let clock = Clock::east_of_utc(move || now, 0);
         assert_eq!(clock.now(), now);
         assert_eq!(clock.today(), Date::ymd(2026, 6, 15));
     }
@@ -139,7 +140,7 @@ mod tests {
     #[test]
     fn a_clock_reads_local_time_through_its_conversion() {
         let now = at(Date::ymd(2026, 6, 15), 23, 30);
-        let clock = Clock::new(move || now, |at| at.to_local_with_offset(BRISBANE));
+        let clock = Clock::east_of_utc(move || now, BRISBANE);
         assert_eq!(
             clock.local_time(now),
             LocalDateTime::new(Date::ymd(2026, 6, 16), TimeOfDay::hms(9, 30, 0))
@@ -157,7 +158,7 @@ mod tests {
     #[test]
     fn today_is_the_local_date_of_now_across_midnight() {
         let now = at(Date::ymd(2026, 10, 21), 23, 30);
-        let clock = Clock::new(move || now, |at| at.to_local_with_offset(BRISBANE));
+        let clock = Clock::east_of_utc(move || now, BRISBANE);
         assert_eq!(clock.today(), Date::ymd(2026, 10, 22));
     }
 }

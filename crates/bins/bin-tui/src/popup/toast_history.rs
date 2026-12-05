@@ -207,7 +207,7 @@ mod tests {
         let mut toasts = Toasts::default();
         toasts.raise(ToastKind::Info, "Saved", at(1));
         // 15:04:01 UTC is 01:04:01 the next morning ten hours east.
-        let east = Clock::new(move || at(1), |at| at.to_local_with_offset(10 * 3600));
+        let east = Clock::east_of_utc(move || at(1), 10);
 
         let utc = render(&ToastHistoryPopup::new(), &toasts);
         let local = render_in(&ToastHistoryPopup::new(), &toasts, &east);

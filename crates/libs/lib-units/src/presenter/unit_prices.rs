@@ -854,9 +854,9 @@ mod tests {
     fn earlier_then_later_from_a_months_last_day_lands_back_on_the_current_week() {
         let (_ports, shared) = sample();
         // Wednesday 31 Mar 2027: a month back is 28 Feb, and a month on from that is 28 Mar.
-        let clock = Clock::new(
+        let clock = Clock::east_of_utc(
             || Timestamp::at(Date::ymd(2027, 3, 31), TimeOfDay::hms(9, 30, 0)),
-            |at| at.to_local_with_offset(0),
+            0,
         );
         let mut presenter = UnitPricesPresenter::new(
             shared,

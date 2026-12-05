@@ -6,7 +6,7 @@
 //! calendar quarter, calendar year), never a rolling window anchored to the Budget's own
 //! creation date, so every Budget shares one predictable period grid.
 
-use crate::{Date, Weekday};
+use crate::Date;
 
 /// How often a Budget's limit recurs.
 #[derive(Debug, Clone, Default, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
@@ -88,16 +88,7 @@ impl BudgetPeriod {
     pub fn current_bounds(&self, today: Date) -> (Date, Date) {
         match self {
             BudgetPeriod::Weekly => {
-                let days_since_monday = match today.weekday() {
-                    Weekday::Monday => 0,
-                    Weekday::Tuesday => 1,
-                    Weekday::Wednesday => 2,
-                    Weekday::Thursday => 3,
-                    Weekday::Friday => 4,
-                    Weekday::Saturday => 5,
-                    Weekday::Sunday => 6,
-                };
-                let start = today.add_days(-days_since_monday);
+                let start = today.start_of_week();
                 (start, start.add_days(6))
             }
             BudgetPeriod::Monthly => (today.first_of_month(), today.last_of_month()),
@@ -203,7 +194,7 @@ mod tests {
         // 2026-02-18 is a Wednesday.
         let today = Date::ymd(2026, 2, 18);
         let (start, end) = BudgetPeriod::Weekly.current_bounds(today);
-        assert_eq!(start.weekday(), Weekday::Monday);
+        assert_eq!(start.weekday(), crate::Weekday::Monday);
         assert_eq!(start, Date::ymd(2026, 2, 16));
         assert_eq!(end, Date::ymd(2026, 2, 22));
     }

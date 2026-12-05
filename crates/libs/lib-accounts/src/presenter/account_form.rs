@@ -273,7 +273,7 @@ impl AccountFormPresenter {
                 notice: msg::accounts_edit_usage_notice(
                     &lib_locale::format::format_year_month(
                         account.opened_at.year(),
-                        u32::from(account.opened_at.month()),
+                        account.opened_at.month(),
                     ),
                     count(usage.transactions),
                 ),

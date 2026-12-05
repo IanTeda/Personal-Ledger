@@ -1,6 +1,5 @@
 //! The sample dataset: the seeded Budgets and their Category Limits.
 
-use crate::period::period_of;
 use lib_core::AccountRef;
 use lib_core::CategoryRef;
 use std::collections::BTreeMap;
@@ -57,7 +56,7 @@ const JOINT_HOUSEHOLD: [LimitSeed; 3] = [
 ];
 
 fn month_from(today: Date, offset: i32) -> Period {
-    (0..offset.unsigned_abs()).fold(period_of(today), |month, _| {
+    (0..offset.unsigned_abs()).fold(Period::of(today), |month, _| {
         if offset < 0 {
             month.prev()
         } else {

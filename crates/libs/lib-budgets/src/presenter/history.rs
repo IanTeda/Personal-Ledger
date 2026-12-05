@@ -6,7 +6,6 @@
 //! AVG nor OVER. **Export CSV** hands the Router the table shown as CSV ([`ExportHistory`]), which
 //! the Client saves where the person chooses.
 
-use crate::period::period_of;
 use bigdecimal::{BigDecimal, ToPrimitive, Zero};
 use lib_core::Date;
 use lib_core::{Money, Period};
@@ -48,7 +47,7 @@ pub(super) struct HistoryState {
 impl HistoryState {
     pub fn new(today: Date) -> Self {
         Self {
-            end: period_of(today),
+            end: Period::of(today),
             cursor: (0, 0),
         }
     }

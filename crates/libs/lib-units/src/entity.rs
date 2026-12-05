@@ -7,7 +7,7 @@ mod price_source;
 use bigdecimal::BigDecimal;
 use std::time::Duration;
 
-use lib_core::{Date, Money, PriceSourceId, TimeOfDay, Timestamp, UnitId, UnitKind, Weekday};
+use lib_core::{Date, Money, PriceSourceId, TimeOfDay, Timestamp, UnitId, UnitKind};
 pub use precision::{Precision, PrecisionStep};
 pub use price_source::{
     BUILT_IN_SOURCES, BatchRequest, BuiltInOverride, BuiltInSource, COINGECKO, CustomSource,
@@ -226,7 +226,7 @@ pub struct WeeklyPrice {
 impl WeeklyPrice {
     /// The Monday starting `day`'s ISO week.
     pub fn week_of(day: Date) -> Date {
-        day.add_days(-days_from_monday(day.weekday()))
+        day.start_of_week()
     }
 
     /// A balance of the Unit at this close, rounded to `precision`, the quote Unit's. It is in the
@@ -257,19 +257,6 @@ const SEED_WEEKS: i32 = 52;
 pub fn seed_written_at(now: Timestamp, ago: Duration) -> Timestamp {
     let week_start = Timestamp::at(WeeklyPrice::week_of(now.date_utc()), TimeOfDay::MIDNIGHT);
     (now - ago).max(week_start)
-}
-
-/// The days `day` falls after Monday, Monday's own 0: how far back its ISO week starts.
-fn days_from_monday(day: Weekday) -> i32 {
-    match day {
-        Weekday::Monday => 0,
-        Weekday::Tuesday => 1,
-        Weekday::Wednesday => 2,
-        Weekday::Thursday => 3,
-        Weekday::Friday => 4,
-        Weekday::Saturday => 5,
-        Weekday::Sunday => 6,
-    }
 }
 
 /// A year of deterministic Weekly Prices for a seeded Unit, ending with a close of `close_cents`

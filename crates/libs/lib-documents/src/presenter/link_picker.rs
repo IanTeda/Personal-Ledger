@@ -343,7 +343,7 @@ impl LinkPickerPresenter {
                 .current
                 .iter()
                 .filter_map(|link| {
-                    let (kind, text, _) = describe(*link, &lookups, false)?;
+                    let (kind, text, _) = describe(*link, &lookups, None)?;
                     Some(PickerRowView {
                         link: Some(*link),
                         kind,
@@ -355,6 +355,9 @@ impl LinkPickerPresenter {
         }
 
         let needle = self.query.text().trim().to_lowercase();
+        // A Transaction's haystack spells its month, so the names are drawn once, not per row.
+        let months: [String; 12] =
+            std::array::from_fn(|index| lib_locale::format::format_month(index as u8 + 1));
         let mut out: Vec<PickerRowView> = Vec::new();
         if matches!(self.purpose, Purpose::File(_)) {
             out.push(PickerRowView {
@@ -369,7 +372,7 @@ impl LinkPickerPresenter {
             if !self.kind.admits(link) {
                 return;
             }
-            let Some((kind, text, haystack)) = describe(link, &lookups, true) else {
+            let Some((kind, text, haystack)) = describe(link, &lookups, Some(&months)) else {
                 return;
             };
             if matches_query(&haystack, &needle) {
@@ -455,12 +458,12 @@ impl LinkPickerPresenter {
     }
 }
 
-/// A record's kind label, its text and (when `searchable`) the lower-case text a query is matched
-/// against. `None` when the record has gone.
+/// A record's kind label, its text and (when `months` holds the Locale's month names, for a
+/// search) the lower-case text a query is matched against. `None` when the record has gone.
 fn describe(
     link: DocumentLink,
     lookups: &Lookups<'_>,
-    searchable: bool,
+    months: Option<&[String; 12]>,
 ) -> Option<(String, String, String)> {
     let records = lookups.records;
     match link {
@@ -479,11 +482,9 @@ fn describe(
             let amount = signed_amount(&transaction.amount);
             let date = format_date(transaction.date, lookups.date_style);
             let text = format!("{date} \u{b7} {what} \u{b7} {amount} \u{b7} {account}");
-            let haystack = if searchable {
-                transaction_haystack(transaction, &account, records)
-            } else {
-                String::new()
-            };
+            let haystack = months
+                .map(|months| transaction_haystack(transaction, &account, records, months))
+                .unwrap_or_default();
             Some((msg::documents_link_transaction(), text, haystack))
         }
         DocumentLink::Account(id) => {
@@ -533,6 +534,7 @@ fn transaction_haystack(
     transaction: &DocumentTransaction,
     account_name: &str,
     records: &LinkRecords,
+    months: &[String; 12],
 ) -> String {
     let mut parts: Vec<String> = Vec::new();
     for payee in transaction
@@ -553,7 +555,7 @@ fn transaction_haystack(
     parts.push(format!(
         "{} {} {}",
         transaction.date.day(),
-        lib_locale::format::format_month(u32::from(transaction.date.month())),
+        months[usize::from(transaction.date.month() - 1)],
         transaction.date.year()
     ));
     parts.join("\n").to_lowercase()

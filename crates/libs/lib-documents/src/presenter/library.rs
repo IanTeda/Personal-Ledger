@@ -187,7 +187,7 @@ pub fn flag_text(key_date: &KeyDate, lookups: &Lookups<'_>) -> String {
     let date = match band(key_date, lookups.today) {
         KeyDateBand::NeedReview => format_date(key_date.date, lookups.date_style),
         KeyDateBand::Upcoming | KeyDateBand::Stale => {
-            format_year_month(key_date.date.year(), u32::from(key_date.date.month()))
+            format_year_month(key_date.date.year(), key_date.date.month())
         }
     };
     let past = key_date.is_past(lookups.today);

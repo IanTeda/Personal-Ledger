@@ -91,7 +91,7 @@ pub struct MonthlyBudget {
 pub struct ParentStop {
     pub budgets: usize,
     /// The calendar month (1–12) the Stop starts, the current one.
-    pub month: u32,
+    pub month: u8,
 }
 
 /// The one Budget the Add and Edit Dialogs read and save a Category's Monthly budget in (the

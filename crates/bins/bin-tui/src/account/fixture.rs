@@ -27,7 +27,7 @@ use bigdecimal::{BigDecimal, FromPrimitive};
 use super::{
     Account, AccountBalanceCheck, AccountStore, AccountTransaction, AccountUnit, TransactionStatus,
 };
-use crate::fixture::seed_from_id;
+use crate::fixture::{date, month_start, seed_from_id};
 use crate::{Error, Result};
 use lib_core::{AccountType, Date, Money, RowID};
 
@@ -37,16 +37,6 @@ use lib_core::{AccountType, Date, Money, RowID};
 /// date rather than drifting onto the real `Utc::now()` and disagreeing with this fixture's
 /// own seeded history.
 pub const FIXTURE_NOW: Date = date(2026, 9, 8);
-
-/// A seed-literal calendar date.
-const fn date(year: i32, month: u8, day: u8) -> Date {
-    Date::ymd(year, month, day)
-}
-
-/// The first day of `as_of`'s month, shifted by `months` (negative is earlier).
-fn month_start(as_of: Date, months: i32) -> Date {
-    as_of.first_of_month().add_months(months)
-}
 
 const FAKE_PAYEES: &[&str] = &[
     "Woolworths",

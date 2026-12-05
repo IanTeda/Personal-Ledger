@@ -4,7 +4,6 @@
 
 pub(crate) use std::collections::BTreeMap;
 
-use crate::period::period_of;
 pub(crate) use lib_core::Date;
 pub(crate) use lib_core::{
     AccountId, BudgetId, CategoryId, CategoryRef, CategoryTypes, Money, Period, UnitId,
@@ -22,7 +21,7 @@ pub(crate) fn today() -> Date {
 }
 
 pub(crate) fn sep() -> Period {
-    period_of(today())
+    Period::of(today())
 }
 
 pub(crate) fn money(text: &str) -> Money {
@@ -213,7 +212,7 @@ pub(crate) fn electricity_budget(world: &World, rollover: Rollover) -> Budget {
     budget.limits.insert(
         world.category("Electricity"),
         vec![LimitRecord {
-            month: period_of(date(2026, 7, 1)),
+            month: Period::of(date(2026, 7, 1)),
             limit: Limit::Onward {
                 amount: money("90.00"),
                 rollover,
@@ -283,7 +282,7 @@ pub(crate) fn history_world() -> (World, Budget) {
     budget.limits.insert(
         world.category("Dining"),
         vec![LimitRecord {
-            month: period_of(date(2026, 6, 1)),
+            month: Period::of(date(2026, 6, 1)),
             limit: Limit::Onward {
                 amount: money("300.00"),
                 rollover: Rollover::None,
@@ -304,7 +303,7 @@ pub(crate) fn fill_world() -> (World, Budgets, BudgetId) {
     let (mut budgets, id) = world.budgets();
     let reads = world.reads.clone();
     let categories = &reads.categories;
-    let jun = period_of(date(2026, 6, 1));
+    let jun = Period::of(date(2026, 6, 1));
     let mut set = |name: &str, month: Period, span: Span, amount: &str| {
         budgets
             .set_amount(

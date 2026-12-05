@@ -140,15 +140,16 @@ impl FinancialYearStart {
         }
     }
 
-    /// 1–12.
-    pub fn month(self) -> u32 {
-        self.0
+    /// 1–12, the seam's month type, as a [`Date`] or [`Period`] holds it.
+    pub fn month(self) -> u8 {
+        // `new` holds the month to 1–12, so it always fits.
+        self.0 as u8
     }
 
     /// The calendar year the Financial Year holding `date` starts in, which is how a year is
     /// keyed (#1342) whatever its label says.
     pub fn year_of(self, date: Date) -> i32 {
-        if u32::from(date.month()) >= self.0 {
+        if date.month() >= self.month() {
             date.year()
         } else {
             date.year() - 1
@@ -157,13 +158,14 @@ impl FinancialYearStart {
 
     /// The inclusive bounds of the Financial Year starting in `start_year`.
     pub fn bounds(self, start_year: i32) -> (Date, Date) {
+        let month = self.month();
         let first = Period {
             year: start_year,
-            month: self.0,
+            month,
         };
         let last = Period {
             year: start_year + 1,
-            month: self.0,
+            month,
         }
         .prev();
         (first.first_day(), last.last_day())
@@ -179,7 +181,7 @@ mod tests {
             u8::try_from(m).expect("a month"),
             u8::try_from(d).expect("a day"),
         );
-        Date::new(y, m, d).expect("a valid test date")
+        Date::ymd(y, m, d)
     }
 
     mod ledger_name {
@@ -303,7 +305,7 @@ mod tests {
 
         #[test]
         fn all_runs_january_to_december() {
-            let months: Vec<u32> = FinancialYearStart::ALL
+            let months: Vec<u8> = FinancialYearStart::ALL
                 .iter()
                 .map(|start| start.month())
                 .collect();

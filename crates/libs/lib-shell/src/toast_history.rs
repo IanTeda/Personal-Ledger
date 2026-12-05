@@ -138,10 +138,7 @@ mod tests {
 
     /// A Clock reading local time `hours` east of UTC.
     fn east(hours: i32) -> Clock {
-        Clock::new(
-            move || at(0),
-            move |at| at.to_local_with_offset(hours * 3600),
-        )
+        Clock::east_of_utc(move || at(0), hours)
     }
 
     fn open(toasts: &Toasts) -> ToastHistoryPresenter {

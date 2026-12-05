@@ -1081,12 +1081,12 @@ mod tests {
         let (_, shared) = sample();
         let reads = Rc::new(std::cell::Cell::new(0));
         let counted = reads.clone();
-        let clock = Clock::new(
+        let clock = Clock::east_of_utc(
             move || {
                 counted.set(counted.get() + 1);
                 Timestamp::at(today(), TimeOfDay::hms(12, 0, 0))
             },
-            |at| at.to_local_with_offset(0),
+            0,
         );
         let mut schedule = SchedulePresenter::new(shared, clock);
         let mut router = RecordingRouter::default();

@@ -8,22 +8,19 @@ use crate::Date;
 pub struct Period {
     pub year: i32,
     /// 1–12.
-    pub month: u32,
+    pub month: u8,
 }
 
 impl Period {
     pub fn of(date: Date) -> Self {
         Self {
             year: date.year(),
-            month: u32::from(date.month()),
+            month: date.month(),
         }
     }
 
     pub fn first_day(self) -> Date {
-        u8::try_from(self.month)
-            .ok()
-            .and_then(|month| Date::new(self.year, month, 1))
-            .unwrap_or(Date::ymd(-9999, 1, 1))
+        Date::new(self.year, self.month, 1).unwrap_or(Date::ymd(-9999, 1, 1))
     }
 
     pub fn last_day(self) -> Date {
@@ -43,10 +40,10 @@ impl Period {
     }
 
     pub fn shift(self, months: i32) -> Self {
-        let index = self.year * 12 + self.month as i32 - 1 + months;
+        let index = self.year * 12 + i32::from(self.month) - 1 + months;
         Self {
             year: index.div_euclid(12),
-            month: index.rem_euclid(12) as u32 + 1,
+            month: index.rem_euclid(12) as u8 + 1,
         }
     }
 }

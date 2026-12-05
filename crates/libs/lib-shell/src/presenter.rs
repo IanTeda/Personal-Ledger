@@ -1200,7 +1200,7 @@ mod tests {
     use crate::keymap::GLOBAL_BINDINGS;
 
     fn date(y: i32, m: u32, d: u32) -> Date {
-        Date::new(y, m as u8, d as u8).expect("a real date")
+        Date::ymd(y, m as u8, d as u8)
     }
 
     /// A Client with no Settings pages to step between.

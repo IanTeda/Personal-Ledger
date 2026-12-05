@@ -193,7 +193,7 @@ pub fn sample_documents(
     let first_of_month = day(0).first_of_month();
     let statement_month = {
         let last = first_of_month.pred();
-        lib_locale::format::format_year_month(last.year(), u32::from(last.month()))
+        lib_locale::format::format_year_month(last.year(), last.month())
     };
     // The tax statement is for the Financial Year before today's, titled by the year it ends in.
     let fy = super::document::ends_in(fy_start.year_of(today) - 1, fy_start).rem_euclid(100);
@@ -419,7 +419,7 @@ fn filler(lookup: &Lookup<'_>, transactions: &[DocumentTransaction], today: Date
         // The latest Amex statement is the hand-authored sample row.
         let issued = month;
         month = month.pred().first_of_month();
-        let label = lib_locale::format::format_year_month(month.year(), u32::from(month.month()));
+        let label = lib_locale::format::format_year_month(month.year(), month.month());
         for name in ["ANZ Everyday", "ANZ Offset", "Amex Platinum"] {
             if issued == today.first_of_month() && name == "Amex Platinum" {
                 continue;

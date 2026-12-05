@@ -1,7 +1,6 @@
 //! The Budgets set: every Budget, and the rules that hold across them -- a unique name, one
 //! default that can't be archived, and creating, editing, duplicating and archiving a Budget.
 
-use crate::period::period_of;
 use lib_core::AccountRef;
 use std::collections::BTreeMap;
 
@@ -122,7 +121,7 @@ impl Budgets {
             StartFrom::Copy(source) => Some(self.get(*source).ok_or(Error::NotFound)?.clone()),
             StartFrom::Empty | StartFrom::LastThreeMonths => None,
         };
-        let current = period_of(today);
+        let current = Period::of(today);
         let mut budget = Budget {
             id: BudgetId::new(),
             name: name.to_string(),
@@ -360,7 +359,7 @@ impl Budgets {
         today: Date,
     ) -> Option<Money> {
         let budget = self.get(id)?;
-        let current = period_of(today);
+        let current = Period::of(today);
         let categories = categories.budget_categories();
         let amounts: Vec<BigDecimal> = tree::descendants_inclusive(&categories, category_id)
             .into_iter()
@@ -400,7 +399,7 @@ impl Budgets {
     /// How many active Budgets hold a Budget Amount for the Category this month: the Budgets a new
     /// child would Stop it in.
     pub fn budgeting(&self, category_id: CategoryId, today: Date) -> usize {
-        let current = period_of(today);
+        let current = Period::of(today);
         self.active()
             .filter(|budget| applied(budget.chain(category_id), current).is_some())
             .count()
@@ -411,7 +410,7 @@ impl Budgets {
     /// this month, and an archived Budget, don't count. Those Budgets are what a type change to
     /// the Categories would leave budgeting the wrong kind.
     pub fn using(&self, categories: &[CategoryId], today: Date) -> usize {
-        let current = period_of(today);
+        let current = Period::of(today);
         self.active()
             .filter(|budget| {
                 categories.iter().any(|id| {
@@ -820,7 +819,7 @@ mod tests {
         let dining = world.category("Dining");
         let groceries = world.category("Groceries");
         let household = world.category("Household");
-        let october = period_of(date(2026, 10, 1));
+        let october = Period::of(date(2026, 10, 1));
 
         assert_eq!(budgets.using(&[dining, groceries], today()), 1);
         assert_eq!(budgets.using(&[household], today()), 0, "never budgeted");

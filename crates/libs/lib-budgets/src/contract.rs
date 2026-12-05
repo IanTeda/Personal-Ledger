@@ -7,7 +7,6 @@
 //! the Budgets Interactors, as a Client does, reloads as a restart would, and expects the same rows back.
 //! The other domains' rows the rules read are the sample's ([`InMemoryBudgetReads::sample`]).
 
-use crate::period::period_of;
 use lib_core::Date;
 use lib_core::{AccountId, BudgetId, CategoryId, Period, UnitId};
 
@@ -153,7 +152,7 @@ fn defaults(ports: &impl BudgetRepository) -> Vec<BudgetId> {
 }
 
 fn current() -> Period {
-    period_of(today())
+    Period::of(today())
 }
 
 /// Writes every kind of change through the rules, reloads, and gets the same rows: a new Budget

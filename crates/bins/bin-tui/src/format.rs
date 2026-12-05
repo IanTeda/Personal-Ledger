@@ -59,7 +59,7 @@ pub fn day_month(date: Date) -> String {
 
 /// A month and year for a chart axis, lower case (`sept 2026`).
 pub fn month_year(date: Date) -> String {
-    format_year_month(date.year(), u32::from(date.month())).to_lowercase()
+    format_year_month(date.year(), date.month()).to_lowercase()
 }
 
 /// `text` cut to `width` cells, ending in `…` when it doesn't fit: cells clip, they don't wrap.
@@ -85,7 +85,7 @@ mod tests {
     }
 
     fn day(year: i32, month: u8, day: u8) -> Date {
-        Date::new(year, month, day).expect("test date is valid")
+        Date::ymd(year, month, day)
     }
 
     #[test]

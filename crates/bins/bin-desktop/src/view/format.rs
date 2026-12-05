@@ -66,7 +66,7 @@ mod tests {
     }
 
     fn day(year: i32, month: u8, day: u8) -> Date {
-        Date::new(year, month, day).unwrap()
+        Date::ymd(year, month, day)
     }
 
     use lib_locale::{Locale, with_locale};

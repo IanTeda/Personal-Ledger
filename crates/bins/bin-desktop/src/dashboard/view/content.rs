@@ -118,7 +118,7 @@ fn figure_row(cx: &App) -> impl IntoElement {
 /// 18 monthly net-worth points, trending up -- enough for `LineChart` to draw a real line,
 /// not the mockup's own pre-computed SVG polyline coordinates (which aren't chart input data).
 fn net_worth_series() -> Vec<(SharedString, f64)> {
-    const MONTHS: [(i32, u32); 18] = [
+    const MONTHS: [(i32, u8); 18] = [
         (2025, 3),
         (2025, 4),
         (2025, 5),
@@ -155,7 +155,7 @@ fn net_worth_series() -> Vec<(SharedString, f64)> {
 }
 
 struct MonthFlow {
-    month: u32,
+    month: u8,
     expense_pct: f32,
     income_pct: f32,
     /// `true` for the one month the handoff's own mockup flags with the accent color --

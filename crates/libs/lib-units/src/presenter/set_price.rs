@@ -370,7 +370,7 @@ mod tests {
         let (_, shared) = sample();
         let late = Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(23, 30, 0));
         // Brisbane reads 21 Oct 23:30 UTC as 22 Oct.
-        let clock = Clock::new(move || late, |at| at.to_local_with_offset(10 * 3600));
+        let clock = Clock::east_of_utc(move || late, 10);
 
         let view = SetPricePresenter::new(shared, clock, UnitId::SEED_VAS, DialogKeys::default())
             .expect("VAS is on Manual entry")

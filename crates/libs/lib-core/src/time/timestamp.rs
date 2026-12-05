@@ -67,7 +67,8 @@ impl Timestamp {
         self.0.as_millisecond()
     }
 
-    /// The nanoseconds past `unix_seconds`, for the crate's own conversions (a `RowID`'s UUID).
+    /// The nanoseconds past `unix_seconds`, for the stored-text tests.
+    #[cfg(test)]
     pub(crate) fn subsec_nanos(self) -> i32 {
         self.0.subsec_nanosecond()
     }
@@ -201,7 +202,7 @@ mod tests {
         let then = at("2024-01-01T00:00:00Z");
         let now = at("2024-01-03T05:07:30Z");
         let age = now.since(then);
-        assert!(!age.is_negative());
+        assert!(age.seconds() > 0);
         assert_eq!(age.days(), 2);
         assert_eq!(age.hours(), 53);
         assert_eq!(age.minutes(), 53 * 60 + 7);
@@ -211,7 +212,7 @@ mod tests {
     #[test]
     fn since_is_negative_when_the_other_instant_is_later() {
         let age = at("2024-01-01T00:00:00Z").since(at("2024-01-02T01:30:00Z"));
-        assert!(age.is_negative());
+        assert!(age.seconds() < 0);
         assert_eq!(age.days(), -1);
         assert_eq!(age.hours(), -25);
         assert_eq!(age.minutes(), -(25 * 60 + 30));
@@ -223,7 +224,7 @@ mod tests {
         let b = at("2024-01-01T00:00:59Z");
         assert_eq!(b.since(a).minutes(), 0);
         assert_eq!(a.since(b).minutes(), 0);
-        assert!(a.since(b).is_negative());
+        assert!(a.since(b).seconds() < 0);
     }
 
     #[test]

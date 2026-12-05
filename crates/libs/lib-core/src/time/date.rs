@@ -79,6 +79,20 @@ impl Date {
         Self(self.0.last_of_month())
     }
 
+    /// The Monday starting this day's ISO week: a Weekly Budget period's and a Weekly Price's
+    /// first day.
+    pub fn start_of_week(self) -> Self {
+        self.add_days(-i32::from(self.0.weekday().to_monday_zero_offset()))
+    }
+
+    /// This month's `day`, clamped to its last day, as a Bill due on the 31st falls in a shorter
+    /// month.
+    pub fn with_day_clamped(self, day: u8) -> Self {
+        let last = self.0.last_of_month();
+        let day = i8::try_from(day).unwrap_or(i8::MAX).clamp(1, last.day());
+        Self(jiff::civil::date(last.year(), last.month(), day))
+    }
+
     /// The next day.
     pub fn succ(self) -> Self {
         self.add_days(1)
@@ -220,6 +234,42 @@ mod tests {
         assert_eq!(
             Date::ymd(2024, 12, 5).last_of_month(),
             Date::ymd(2024, 12, 31)
+        );
+    }
+
+    #[test]
+    fn start_of_week_is_the_monday_on_or_before() {
+        assert_eq!(
+            Date::ymd(2026, 12, 7).start_of_week(),
+            Date::ymd(2026, 12, 7)
+        );
+        assert_eq!(
+            Date::ymd(2026, 12, 6).start_of_week(),
+            Date::ymd(2026, 11, 30)
+        );
+        assert_eq!(
+            Date::ymd(2027, 1, 1).start_of_week(),
+            Date::ymd(2026, 12, 28)
+        );
+    }
+
+    #[test]
+    fn with_day_clamped_holds_the_day_inside_the_month() {
+        assert_eq!(
+            Date::ymd(2026, 2, 10).with_day_clamped(31),
+            Date::ymd(2026, 2, 28)
+        );
+        assert_eq!(
+            Date::ymd(2028, 2, 10).with_day_clamped(31),
+            Date::ymd(2028, 2, 29)
+        );
+        assert_eq!(
+            Date::ymd(2026, 3, 10).with_day_clamped(15),
+            Date::ymd(2026, 3, 15)
+        );
+        assert_eq!(
+            Date::ymd(2026, 3, 10).with_day_clamped(0),
+            Date::ymd(2026, 3, 1)
         );
     }
 

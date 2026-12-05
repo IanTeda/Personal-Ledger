@@ -75,14 +75,12 @@ pub fn format_date(date: time::Date, style: Option<DateStyle>) -> String {
     })
 }
 
-fn first_of_month(year: i32, month: u32) -> Result<Date<icu_calendar::Iso>> {
-    let month =
-        u8::try_from(month).map_err(|_| Error::Format(format!("month out of range: {month}")))?;
+fn first_of_month(year: i32, month: u8) -> Result<Date<icu_calendar::Iso>> {
     Date::try_new_iso(year, month, 1)
         .map_err(|error| Error::Format(format!("{year}-{month} is not representable: {error}")))
 }
 
-fn try_year_month(year: i32, month: u32) -> Result<String> {
+fn try_year_month(year: i32, month: u8) -> Result<String> {
     let locale = crate::locale();
     let formatter = cached(&YEAR_MONTH, locale, || {
         DateTimeFormatter::try_new(icu_locale(locale)?.into(), YM::medium())
@@ -91,7 +89,7 @@ fn try_year_month(year: i32, month: u32) -> Result<String> {
     Ok(formatter.format(&first_of_month(year, month)?).to_string())
 }
 
-fn try_month(month: u32) -> Result<String> {
+fn try_month(month: u8) -> Result<String> {
     let locale = crate::locale();
     let formatter = cached(&MONTH, locale, || {
         DateTimeFormatter::try_new(icu_locale(locale)?.into(), M::medium())
@@ -100,7 +98,7 @@ fn try_month(month: u32) -> Result<String> {
     Ok(formatter.format(&first_of_month(2026, month)?).to_string())
 }
 
-fn try_month_name(month: u32) -> Result<String> {
+fn try_month_name(month: u8) -> Result<String> {
     let locale = crate::locale();
     let formatter = cached(&MONTH_NAME, locale, || {
         DateTimeFormatter::try_new(icu_locale(locale)?.into(), M::long())
@@ -111,7 +109,7 @@ fn try_month_name(month: u32) -> Result<String> {
 
 /// A month's full name in the Locale (`September`), for a field value that names a month. Falls
 /// back to the month number if it is not a real month.
-pub fn format_month_name(month: u32) -> String {
+pub fn format_month_name(month: u8) -> String {
     try_month_name(month).unwrap_or_else(|error| {
         tracing::warn!(%error, "month-name formatting failed; using the number");
         month.to_string()
@@ -120,7 +118,7 @@ pub fn format_month_name(month: u32) -> String {
 
 /// A month and year for a chart axis or heading, abbreviated by the Locale (`Mar 2025`). Falls back
 /// to `2025-03` if the month is not a real one.
-pub fn format_year_month(year: i32, month: u32) -> String {
+pub fn format_year_month(year: i32, month: u8) -> String {
     try_year_month(year, month).unwrap_or_else(|error| {
         tracing::warn!(%error, "year-month formatting failed; using ISO");
         format!("{year:04}-{month:02}")
@@ -129,7 +127,7 @@ pub fn format_year_month(year: i32, month: u32) -> String {
 
 /// A month's abbreviated name in the Locale (`Sept` in `en-AU`), for a chart axis. Falls back to
 /// the month number if it is not a real month.
-pub fn format_month(month: u32) -> String {
+pub fn format_month(month: u8) -> String {
     try_month(month).unwrap_or_else(|error| {
         tracing::warn!(%error, "month formatting failed; using the number");
         month.to_string()

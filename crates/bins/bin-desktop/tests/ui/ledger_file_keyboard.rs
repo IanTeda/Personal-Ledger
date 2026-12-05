@@ -814,7 +814,7 @@ fn creating_teda<'a>(app: &'a mut TestAppContext, dir: &tempfile::TempDir) -> Ha
     clippy::expect_used,
     reason = "test support: a created Ledger that won't open should fail the test loudly"
 )]
-fn ledger_preferences(path: &std::path::Path) -> (String, Option<String>, u32) {
+fn ledger_preferences(path: &std::path::Path) -> (String, Option<String>, u8) {
     let storage = bin_desktop::start_on(&config_for(path), common::today())
         .storage()
         .expect("the created Ledger opens");

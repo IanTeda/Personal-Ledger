@@ -1,6 +1,5 @@
 //! Category detail (9d): the Splits behind a Category's Spent in a month, and its track record.
 
-use crate::period::{PeriodDates, period_of};
 use lib_core::CategoryRef;
 use std::collections::BTreeMap;
 
@@ -121,9 +120,7 @@ pub fn category_detail(
 
     let mut lines: Vec<DetailLine> = splits
         .iter()
-        .filter(|s| {
-            (month.first()..=month.last()).contains(&s.date) && leaves.contains(&s.category_id)
-        })
+        .filter(|s| month.contains(s.date) && leaves.contains(&s.category_id))
         .map(|s| DetailLine {
             date: s.date,
             account_id: s.account_id,
@@ -168,7 +165,7 @@ fn track_record(
     month: Period,
     today: Date,
 ) -> Option<TrackRecord> {
-    let current = period_of(today);
+    let current = Period::of(today);
     let first = budget.first_amount_month()?;
     let mut walking = month;
     let mut months = 0_u32;
@@ -224,7 +221,7 @@ mod tests {
         budget.limits.insert(
             dining,
             vec![LimitRecord {
-                month: period_of(date(2026, 6, 1)),
+                month: Period::of(date(2026, 6, 1)),
                 limit: Limit::Onward {
                     amount: money("250.00"),
                     rollover: Rollover::None,

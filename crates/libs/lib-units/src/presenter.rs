@@ -338,7 +338,7 @@ pub(crate) mod test_support {
 
     /// The tests' clock, on [`today`] and [`now`].
     pub fn clock() -> Clock {
-        Clock::new(now, |at| at.to_local_with_offset(0))
+        Clock::east_of_utc(now, 0)
     }
 
     /// `frame`'s hints as `(commands, action)`, the commands joined by `/`, for asserting which

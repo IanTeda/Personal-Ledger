@@ -244,9 +244,9 @@ mod tests {
             close_only(day(2026, 10, 21), Some("2026-10-21T00:10:00Z"), "11"),
         ];
         // Now only fixes the day: 21 Oct 09:30 UTC is 20:30 the same day in Sydney.
-        let clock = Clock::new(
+        let clock = Clock::east_of_utc(
             || Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 30, 0)),
-            |at| at.to_local_with_offset(11 * 3600),
+            11,
         );
         let prices = fine_prices(
             points,

@@ -293,33 +293,7 @@ impl RowID {
     /// **Note**: This function is only available in test builds.
     pub fn mock() -> Self {
         // A random instant from the time seam's generator, 2000-01-01..=2040-12-31.
-        let at = crate::time::random_timestamp(&mut fake::rand::rng());
-        let random_uuid_timestamp: uuid::Timestamp = uuid::Timestamp::from_unix(
-            uuid::NoContext,
-            at.unix_seconds().unsigned_abs(),
-            at.subsec_nanos().unsigned_abs(),
-        );
-
-        // Generate Uuid V7
-        let row_id = uuid::Uuid::new_v7(random_uuid_timestamp);
-
-        Self(row_id)
-    }
-
-    /// Create a mock RowID with a specific timestamp for testing.
-    ///
-    /// This allows creating RowIDs with deterministic timestamps, useful for
-    /// testing chronological ordering and time-based logic. Unlike [`mock()`](Self::mock),
-    /// this provides full control over the timestamp.
-    ///
-    /// **Note**: This function is only available in test builds.
-    ///
-    /// # Arguments
-    ///
-    /// * `date_time` - The UTC timestamp to embed in the UUID
-    #[cfg(test)]
-    pub fn mock_from_datetime(date_time: crate::Timestamp) -> Self {
-        Self::from_timestamp(date_time)
+        Self::from_timestamp(crate::time::random_timestamp(&mut fake::rand::rng()))
     }
 
     /// Create a RowID from an existing UUID.
@@ -502,12 +476,12 @@ mod tests {
     }
 
     #[test]
-    fn test_mock_from_datetime_orders_by_timestamp() {
+    fn test_from_timestamp_orders_by_timestamp() {
         let earlier: crate::Timestamp = "2023-01-01T00:00:00Z".parse().unwrap();
         let later: crate::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
 
-        let earlier_id = RowID::mock_from_datetime(earlier);
-        let later_id = RowID::mock_from_datetime(later);
+        let earlier_id = RowID::from_timestamp(earlier);
+        let later_id = RowID::from_timestamp(later);
 
         assert_eq!(earlier_id.as_uuid().get_version_num(), 7);
         assert!(earlier_id < later_id);

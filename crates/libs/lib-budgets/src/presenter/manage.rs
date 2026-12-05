@@ -6,8 +6,7 @@
 //! the refreshed rows with any refusal shown. Open, Edit, Duplicate and New close it, handing the
 //! page what to show or open next ([`BudgetsOutcome`]).
 
-use crate::period::period_of;
-use lib_core::{BudgetId, Clock};
+use lib_core::{BudgetId, Clock, Period};
 use lib_locale::Segment;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::SELECT;
@@ -270,7 +269,7 @@ impl Presenter for ManagePresenter {
 
     fn view_model(&self) -> ManageViewModel {
         let budgets = self.budgets();
-        let current = period_of(self.clock.today());
+        let current = Period::of(self.clock.today());
         let active = budgets
             .iter()
             .filter(|budget| !budget.is_archived())

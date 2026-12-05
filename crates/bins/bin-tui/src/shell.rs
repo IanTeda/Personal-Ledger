@@ -5680,7 +5680,7 @@ mod tests {
             set(&mut shell, &format!("fy-start {}", name.to_uppercase()));
             assert_eq!(
                 stored(&shell).2.month(),
-                u32::try_from(month + 1).unwrap(),
+                u8::try_from(month + 1).unwrap(),
                 "{name}"
             );
         }

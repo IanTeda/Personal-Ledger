@@ -42,7 +42,7 @@ pub(crate) mod test_support {
     }
 
     pub fn date(y: i32, m: u32, d: u32) -> Date {
-        Date::new(y, m as u8, d as u8).expect("a real date")
+        Date::ymd(y, m as u8, d as u8)
     }
 
     /// The day the tests run on.

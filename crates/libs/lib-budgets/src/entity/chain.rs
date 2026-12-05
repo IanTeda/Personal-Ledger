@@ -2,7 +2,6 @@
 //! against the chain rules in the crate docs (an open month, a leaf Expense Category, no negative
 //! amount, never an archived Budget).
 
-use crate::period::period_of;
 use bigdecimal::{RoundingMode, Signed};
 use lib_core::CategoryRef;
 use lib_core::Date;
@@ -99,7 +98,7 @@ impl Budget {
     /// then on. An archived Budget is left alone, and a Category not budgeted this month only loses
     /// its later records. Returns whether the chain changed.
     pub fn stop_new_parent(&mut self, category_id: CategoryId, today: Date) -> bool {
-        let current = period_of(today);
+        let current = Period::of(today);
         if self.is_archived() {
             return false;
         }
@@ -151,7 +150,7 @@ impl Budget {
     /// The Plan grid's `r`: cycles the current month's Rollover, writing an Onward record from the
     /// current month with the same amount.
     pub fn cycle_rollover(&mut self, category_id: CategoryId, today: Date) -> Result<Rollover> {
-        let current = period_of(today);
+        let current = Period::of(today);
         self.ensure_editable()?;
         let chain = self.limits.entry(category_id).or_default();
         let Some(found) = applied(chain, current) else {
@@ -246,7 +245,7 @@ impl Budget {
         amount: Option<Money>,
         today: Date,
     ) -> Result<bool> {
-        let current = period_of(today);
+        let current = Period::of(today);
         let existing = applied(self.chain(category_id), current).map(|found| found.amount);
         if existing == amount {
             return Ok(false);
@@ -276,7 +275,7 @@ pub fn check_leaf(categories: &[CategoryRef], category_id: CategoryId) -> Result
 }
 
 fn check_open_month(month: Period, today: Date) -> Result<()> {
-    if month < period_of(today) {
+    if month < Period::of(today) {
         Err(Error::ClosedMonth)
     } else {
         Ok(())

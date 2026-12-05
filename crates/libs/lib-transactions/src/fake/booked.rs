@@ -202,9 +202,9 @@ const PAID_BILLS: &[PaidBill] = &[
 
 /// `day` of the month `offset` months from `today`'s, clamped to that month's last day.
 fn day_in(today: Date, offset: i32, day: u32) -> Date {
-    let month = today.add_months(offset).first_of_month();
-    let last = month.last_of_month().day();
-    Date::new(month.year(), month.month(), day.min(u32::from(last)) as u8).unwrap_or(today)
+    today
+        .add_months(offset)
+        .with_day_clamped(u8::try_from(day).unwrap_or(u8::MAX))
 }
 
 /// A paid cycle's amount: an Estimated Plan varies from 85% to 114% of its estimate, and Telstra's

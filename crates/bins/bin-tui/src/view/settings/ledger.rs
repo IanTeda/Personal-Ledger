@@ -211,7 +211,7 @@ pub(super) fn draft(field: SettingField, context: &Context<'_>) -> Option<(Draft
                     })
                 })
                 .collect();
-            let chosen = usize::try_from(start.month().saturating_sub(1)).unwrap_or_default();
+            let chosen = usize::from(start.month().saturating_sub(1));
             (Draft::List { items, chosen }, month_label(start))
         }
         SettingField::BaseUnit => base_unit_draft(&units.ports)?,

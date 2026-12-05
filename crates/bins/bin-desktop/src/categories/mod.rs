@@ -42,7 +42,7 @@ pub struct SettingsCategoriesSnapshot {
     pub selected_category: Option<String>,
     /// The months, as `(year, month)`, in which the selected Category has a Budget Amount record
     /// in the Personal spending Budget, so a test sees which month a save started in.
-    pub selected_budget_months: Vec<(i32, u32)>,
+    pub selected_budget_months: Vec<(i32, u8)>,
 }
 
 /// What the Categories page's Router is built from for each call (its `PageView::Setup`): the

@@ -1,6 +1,5 @@
 //! The Plan tab: the figures behind Fill and Unallocated, and the Plan grid (9b).
 
-use crate::period::{PeriodDates, period_of};
 use bigdecimal::{BigDecimal, RoundingMode, Signed};
 use lib_core::CategoryRef;
 use lib_core::Date;
@@ -129,7 +128,7 @@ pub struct FillPreview {
 /// Fill's target: the first open month at or after `cursor`, which is next month when the cursor
 /// sits on a closed month (or on no month at all).
 pub fn fill_target(cursor: Option<Period>, today: Date) -> Period {
-    let current = period_of(today);
+    let current = Period::of(today);
     match cursor {
         Some(month) if month >= current => month,
         _ => current.next(),
@@ -190,7 +189,7 @@ pub fn fill_preview(
 
 /// The average signed Income Splits on the Budget's Accounts over the last 3 closed months.
 pub fn average_income(budget: &Budget, reads: &dyn BudgetReads, today: Date) -> Money {
-    let current = period_of(today);
+    let current = Period::of(today);
     let income: Vec<CategoryId> = reads
         .budget_categories()
         .iter()
@@ -201,8 +200,8 @@ pub fn average_income(budget: &Budget, reads: &dyn BudgetReads, today: Date) -> 
     let mut total = zero();
     for split in reads
         .budget_splits(
-            current.shift(-AVERAGE_MONTHS).first(),
-            current.prev().last(),
+            current.shift(-AVERAGE_MONTHS).first_day(),
+            current.prev().last_day(),
         )
         .iter()
         .filter(|s| budget.counts(&accounts, s.account_id) && income.contains(&s.category_id))
@@ -287,7 +286,7 @@ impl Plan {
 
 /// The range the Plan opens on: two months of history, the current month, then three ahead.
 pub fn default_plan_start(today: Date) -> Period {
-    period_of(today).prev().prev()
+    Period::of(today).prev().prev()
 }
 
 /// The earliest and latest range start: the Budget's first Budget Amount (else the default start)
@@ -304,7 +303,7 @@ pub fn plan_start_bounds(budget: &Budget, today: Date) -> (Period, Period) {
 /// The Plan grid's figures for the six months from `start`. A row is any leaf with an amount or
 /// a record in those months, so a cell just cleared keeps its row.
 pub fn plan(budget: &Budget, reads: &dyn BudgetReads, start: Period, today: Date) -> Plan {
-    let current = period_of(today);
+    let current = Period::of(today);
     let categories = reads.budget_categories();
     let leaves = expense_leaves(&categories);
     let months: Vec<Period> = std::iter::successors(Some(start), |month| Some(month.next()))
