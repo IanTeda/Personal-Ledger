@@ -27,6 +27,14 @@ use ratatui::{Terminal, backend::TestBackend};
 pub const WIDTH: u16 = 96;
 pub const HEIGHT: u16 = 30;
 
+/// The day every test's Shell reads as today, so no test reads the real time.
+pub const TODAY: lib_core::Date = lib_core::Date::ymd(2026, 10, 21);
+
+/// The Clock every test's Shell reads: midday UTC on [`TODAY`].
+pub fn clock() -> lib_core::Clock {
+    lib_core::Clock::fixed(TODAY)
+}
+
 /// A `Shell` on the default key bindings and Colours, with the Locale pinned to `en-US` and a
 /// Ledger open on the sample seed's Units in memory.
 pub fn shell() -> Shell {
@@ -36,9 +44,7 @@ pub fn shell() -> Shell {
 /// [`shell`], with the sender of its writer failure channel, so a test can report a failed write.
 pub fn shell_with_failures() -> (Shell, mpsc::Sender<WriteFailure>) {
     shell_on(
-        Box::new(InMemoryPorts::sample(
-            bin_tui::wall_clock::wall_clock().now(),
-        )),
+        Box::new(InMemoryPorts::sample(clock().now())),
         Rc::new(InMemoryCommit::default()),
     )
 }
@@ -50,9 +56,7 @@ pub fn shell_on(
     commit: Rc<dyn Commit>,
 ) -> (Shell, mpsc::Sender<WriteFailure>) {
     let (report, failures) = mpsc::channel();
-    let (sample, _) = Stores::fake(FakeStores::sample(
-        bin_tui::wall_clock::wall_clock().today(),
-    ));
+    let (sample, _) = Stores::fake(FakeStores::sample(TODAY));
     let stores = Stores {
         // The test's own commit drains nothing these note, so a fresh set will do.
         units: Recorded::new(Domain::Units, Written::default(), units),
@@ -66,8 +70,7 @@ pub fn shell_on(
 
 /// The Sample Ledger in a file at `path` (`seed::sample_ledger`), then changed by `edit` and saved.
 pub fn ledger_file_with(path: &Path, edit: impl FnOnce(&mut lib_database::Storage)) {
-    let created =
-        lib_database::seed::sample_ledger(path, bin_tui::wall_clock::wall_clock().today());
+    let created = lib_database::seed::sample_ledger(path, TODAY);
     assert!(created.is_ok(), "the Sample Ledger is created: {created:?}");
     let storage = lib_database::open_storage(path);
     assert!(storage.is_ok(), "a new Ledger opens");
@@ -83,7 +86,12 @@ pub fn ledger_file_with(path: &Path, edit: impl FnOnce(&mut lib_database::Storag
 /// `:open` opens, if any.
 pub fn cold_shell(file: Option<&Path>) -> Shell {
     locale::init_for_tests();
-    build_shell(KeyBindingConfig::default(), Colours::default(), file)
+    build_shell(
+        KeyBindingConfig::default(),
+        Colours::default(),
+        file,
+        clock(),
+    )
 }
 
 /// `shell`, its Settings writing Configuration to `personal-ledger.conf` in `dir` under the
@@ -213,14 +221,23 @@ pub fn fetching_shell(
 
 /// As [`fetching_shell`], with `arrange` adding to the sample first; any fetching Unit it adds is
 /// priced just now too.
-#[expect(clippy::expect_used, reason = "a literal decimal always parses")]
 pub fn fetching_shell_with(
     transport: lib_units::fake::FakeTransport,
     responses: mpsc::Receiver<lib_units::PriceResponse>,
     arrange: impl FnOnce(&mut FakeStores),
 ) -> Shell {
-    // The Shell's Ledger reads the wall clock, so the prices are written by it too.
-    let clock = bin_tui::wall_clock::wall_clock();
+    fetching_shell_on(clock(), transport, responses, arrange)
+}
+
+/// As [`fetching_shell_with`], on `clock` in place of [`clock`], for a test that moves time on.
+#[expect(clippy::expect_used, reason = "a literal decimal always parses")]
+pub fn fetching_shell_on(
+    clock: lib_core::Clock,
+    transport: lib_units::fake::FakeTransport,
+    responses: mpsc::Receiver<lib_units::PriceResponse>,
+    arrange: impl FnOnce(&mut FakeStores),
+) -> Shell {
+    // The Shell's Ledger reads its Clock, so the prices are written by it too.
     let today = clock.today();
     let mut fakes = FakeStores::sample(today);
     arrange(&mut fakes);
@@ -243,7 +260,8 @@ pub fn fetching_shell_with(
     }
     let (stores, _) = Stores::fake(fakes);
     let responses = std::cell::RefCell::new(Some(responses));
-    cold_shell(None)
+    locale::init_for_tests();
+    build_shell(KeyBindingConfig::default(), Colours::default(), None, clock)
         .with_price_feeds(Rc::new(move || {
             Some(bin_tui::price_feed::Feed {
                 transport: Rc::new(transport.clone()),

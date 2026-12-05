@@ -152,10 +152,10 @@ pub(super) struct LogsPage {
 }
 
 impl LogsPage {
-    pub(super) fn new(buffer: LogBuffer) -> Self {
+    pub(super) fn new(buffer: LogBuffer, clock: Clock) -> Self {
         Self {
             buffer,
-            clock: crate::wall_clock::wall_clock(),
+            clock,
             filter: Filter::default(),
             selected: 0,
             confirm: false,
@@ -574,7 +574,11 @@ mod tests {
     #[test]
     fn the_hint_bar_is_the_keys_the_page_takes() {
         keys::tests::assert_the_hints_are_the_keys(KEYS, LogsPage::hints(), |key| {
-            LogsPage::new(LogBuffer::new(lib_tracing::LOG_CAPACITY)).handle_key(key)
+            LogsPage::new(
+                LogBuffer::new(lib_tracing::LOG_CAPACITY),
+                crate::view::settings::tests::test_clock(),
+            )
+            .handle_key(key)
         });
     }
 }

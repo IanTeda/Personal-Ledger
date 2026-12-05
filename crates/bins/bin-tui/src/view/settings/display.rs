@@ -328,11 +328,16 @@ mod tests {
         KeyEvent::new(code, KeyModifiers::NONE)
     }
 
+    /// The Clock every context reads, one for the test run so a context can borrow it.
+    static CLOCK: std::sync::LazyLock<lib_core::Clock> =
+        std::sync::LazyLock::new(crate::view::settings::tests::test_clock);
+
     fn context(values: &SettingsValues) -> Context<'_> {
         Context {
             values,
             units: None,
             editor: None,
+            clock: &CLOCK,
         }
     }
 

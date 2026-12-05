@@ -24,7 +24,6 @@ mod toast;
 mod tui;
 pub mod units;
 mod view;
-pub mod wall_clock;
 
 /// This bin's own Messages, generated at build time from `i18n/<locale>/*.ftl`.
 mod msg {
@@ -40,13 +39,15 @@ use lib_core::configuration::KeyBindingConfig;
 /// Builds the `Shell` the way `main` does, from the key bindings and the Colours already
 /// resolved, with no Ledger open: `:open` and `:new` open a Ledger file, and a bare `:open` opens
 /// `ledger_file`, the configured `file`. Takes only what the shell reads so tests can build one
-/// without parsing the user's config, and never touches the locale or the terminal.
+/// without parsing the user's config, and never touches the locale or the terminal. `clock` is
+/// the one the Shell reads now and today from: `main`'s system Clock, or a test's fixed one.
 pub fn build_shell(
     keybindings: KeyBindingConfig,
     colours: colours::Colours,
     ledger_file: Option<&std::path::Path>,
+    clock: lib_core::Clock,
 ) -> Shell {
-    let shell = Shell::with_keybindings(keybindings).with_colours(colours);
+    let shell = Shell::with_keybindings(keybindings, clock).with_colours(colours);
     match ledger_file {
         Some(path) => shell.with_ledger_file(path),
         None => shell,

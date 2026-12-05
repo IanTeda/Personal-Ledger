@@ -450,11 +450,14 @@ fn f_on_a_coingecko_unit_asks_in_lower_case_and_writes_the_price() {
 #[test]
 fn f_after_a_429_waits_out_its_retry_after_and_a_tick_sends_it_once_the_clock_passes() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
-    let mut shell = common::fetching_shell(transport.clone(), responses);
+    // A Clock the test moves on, from midday on the fixture day.
+    let now = std::sync::Arc::new(std::sync::Mutex::new(common::clock().now()));
+    let read = std::sync::Arc::clone(&now);
+    let clock = lib_core::Clock::east_of_utc(move || *read.lock().unwrap(), 0);
+    let mut shell = common::fetching_shell_on(clock, transport.clone(), responses, |_| {});
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
     press(&mut shell, "j f");
-    // The TUI reads the real time, so the provider asks for the shortest wait it can.
     transport.answer_last_with(429, "", Some("1"));
     shell.handle_event(Event::Tick);
 
@@ -468,7 +471,8 @@ fn f_after_a_429_waits_out_its_retry_after_and_a_tick_sends_it_once_the_clock_pa
     let waiting = screen(&mut shell);
     assert!(waiting.contains("Waiting for CoinGecko, 1 s"), "{waiting}");
 
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let later = *now.lock().unwrap() + std::time::Duration::from_millis(1100);
+    *now.lock().unwrap() = later;
     shell.handle_event(Event::Tick);
 
     assert_eq!(
@@ -636,7 +640,7 @@ fn f_failing_its_round_warns_and_shows_the_reason_in_last_updated() {
 fn an_out_of_date_price_flags_the_weekly_prices_heading() {
     // The sample's btc, its prices written a day ago: past twice CoinGecko's 15 minutes.
     let ports = lib_units::fake::InMemoryPorts::sample(
-        bin_tui::wall_clock::wall_clock().now() - std::time::Duration::from_hours(24),
+        common::clock().now() - std::time::Duration::from_hours(24),
     );
     let (mut shell, _) = common::shell_on(
         Box::new(ports),
@@ -1009,8 +1013,7 @@ fn a_unit_with_accounts_opened_in_2019_fills_its_empty_weeks_back_to_then_on_ope
     assert!(frame.contains("Fetching history\u{2026}"), "{frame}");
 
     // The TUI reads the real day, so the source answers for last week, whenever that is.
-    let last_week =
-        lib_units::WeeklyPrice::week_of(bin_tui::wall_clock::wall_clock().today()).add_days(-7);
+    let last_week = lib_units::WeeklyPrice::week_of(common::TODAY).add_days(-7);
     transport.answer(
         id,
         lib_units::TransportOutcome::Answered {
@@ -1152,7 +1155,7 @@ fn custom_units(fakes: &mut lib_database::FakeStores) {
         }),
     );
     let plain = source("Plain", None);
-    let created = bin_tui::wall_clock::wall_clock().today().add_days(-3 * 7);
+    let created = common::TODAY.add_days(-3 * 7);
     for (code, source_id) in [("AAA", points), ("AAB", keyed), ("AAC", plain)] {
         let mut unit = lib_units::UnitRow::new(
             code.into(),
@@ -1192,8 +1195,7 @@ fn a_custom_source_backfills_from_either_shape_and_one_without_a_history_request
     );
 
     // The TUI reads the real day, so each source answers for last week, whenever that is.
-    let last_week =
-        lib_units::WeeklyPrice::week_of(bin_tui::wall_clock::wall_clock().today()).add_days(-7);
+    let last_week = lib_units::WeeklyPrice::week_of(common::TODAY).add_days(-7);
     let millis = lib_core::Timestamp::at(last_week, lib_core::TimeOfDay::MIDNIGHT).unix_millis();
     let answer = |id, body: String| {
         transport.answer(
@@ -1251,7 +1253,7 @@ fn z_in_btcs_prices_view_steps_to_daily_prices_naming_the_grain_and_back_to_week
         "{url}"
     );
 
-    let yesterday = bin_tui::wall_clock::wall_clock().today().pred();
+    let yesterday = common::TODAY.pred();
     let ms = lib_core::Timestamp::at(yesterday, lib_core::TimeOfDay::MIDNIGHT).unix_millis();
     transport.answer_last(200, &format!(r#"{{"prices":[[{ms},91234.5]]}}"#));
     shell.handle_event(Event::Tick);

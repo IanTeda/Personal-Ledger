@@ -252,16 +252,18 @@ impl OpenLedger {
 
 impl Shell {
     /// Creates the shell with the placeholder Dashboard as its active view and the default
-    /// key bindings. Most callers should use [`Shell::with_keybindings`] instead; this exists
-    /// so the 180+ existing tests that don't care about keybinding configuration (and
-    /// `Shell::default`) don't all need to thread one through.
-    pub fn new() -> Self {
-        Self::with_keybindings(KeyBindingConfig::default())
+    /// key bindings, reading now and today from `clock`. Most callers should use
+    /// [`Shell::with_keybindings`] instead; this exists so the tests that don't care about
+    /// keybinding configuration don't all need to thread one through.
+    pub fn new(clock: Clock) -> Self {
+        Self::with_keybindings(KeyBindingConfig::default(), clock)
     }
 
     /// Creates the shell with the placeholder Dashboard as its active view, reading the
-    /// truly-global key set from `keybindings` instead of assuming the defaults.
-    pub fn with_keybindings(keybindings: KeyBindingConfig) -> Self {
+    /// truly-global key set from `keybindings` instead of assuming the defaults. `clock` is the
+    /// one every Open Ledger, View and Toast reads now and today from: `main` builds the system
+    /// one, a test a fixed one (ADR-0066).
+    pub fn with_keybindings(keybindings: KeyBindingConfig, clock: Clock) -> Self {
         let (action_tx, action_rx) = mpsc::unbounded_channel();
 
         let mut view: Box<dyn View> = Box::new(DashboardView::new());
@@ -293,7 +295,7 @@ impl Shell {
             status_message: None,
             colours: Colours::default(),
             toasts: Toasts::default(),
-            clock: crate::wall_clock::wall_clock(),
+            clock,
             toast_history: None,
             folder_picker: None,
             ledger: None,
@@ -418,8 +420,8 @@ impl Shell {
     /// The Open Ledger on `LedgerPorts` over `stores`, its Units under the key bindings already
     /// set.
     fn open_ledger_on(&self, path: PathBuf, stores: Stores, writer: Option<Writer>) -> OpenLedger {
-        // One Clock for the Ledger's ports, its price fetching and its Units.
-        let clock = crate::wall_clock::wall_clock();
+        // The Shell's Clock, for the Ledger's ports, its price fetching and its Units.
+        let clock = self.clock.clone();
         let (mut units, failures) = UnitsSetup::on(
             stores,
             clock.clone(),
@@ -1624,6 +1626,7 @@ impl Shell {
                     Rc::clone(&self.settings_values),
                     self.ledger.as_ref().map(|ledger| &ledger.units),
                     self.logs.clone(),
+                    self.clock.clone(),
                 );
                 self.open(if self.ledger.is_some() {
                     settings
@@ -3106,12 +3109,6 @@ fn map_colour_popup_key(key: KeyEvent) -> Option<Action> {
     }
 }
 
-impl Default for Shell {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -3145,6 +3142,12 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend};
 
     use super::*;
+    use crate::units::SAMPLE_DAY;
+
+    /// The Clock every test's Shell reads: the sample seed's day, so no test reads the real time.
+    fn test_clock() -> Clock {
+        Clock::fixed(SAMPLE_DAY)
+    }
 
     /// A `Shell` with a Ledger open on the sample seed's Units in memory, as most tests need.
     fn opened() -> Shell {
@@ -3160,7 +3163,7 @@ mod tests {
     fn at_rest_the_palette_lists_every_command_of_the_reference_with_or_without_a_ledger() {
         crate::locale::init_for_tests();
         for (mut shell, ledger) in [
-            (Shell::new(), "no Ledger open"),
+            (Shell::new(test_clock()), "no Ledger open"),
             (opened(), "a Ledger open"),
         ] {
             press(&mut shell, &[KeyCode::Char(':')]);
@@ -3187,7 +3190,7 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let first = dir.path().join("household.pldb");
         let second = dir.path().join("other.pldb");
-        let mut shell = Shell::new();
+        let mut shell = Shell::new(test_clock());
 
         for _ in 0..2 {
             assert!(
@@ -3297,7 +3300,7 @@ mod tests {
         config.display.date_style = Some(lib_core::DateStyle::Iso);
         config.general.on_start = lib_core::OnStart::NoLedger;
         config.general.start_view = lib_core::StartView::Last;
-        let shell = Shell::new().with_configuration(&config, ConfigWriter::default());
+        let shell = Shell::new(test_clock()).with_configuration(&config, ConfigWriter::default());
         assert!(!shell.toasts.display().toasts_on);
         assert_eq!(shell.colours.colour_theme(), Some("nord"));
         assert_eq!(
@@ -3322,10 +3325,8 @@ mod tests {
 
     /// [`opened`], reading the global keys from `keybindings`.
     fn opened_with(keybindings: KeyBindingConfig) -> Shell {
-        let (stores, _) = Stores::fake(lib_database::FakeStores::sample(
-            crate::wall_clock::wall_clock().today(),
-        ));
-        Shell::with_keybindings(keybindings).with_open_ledger("test.pldb", stores)
+        let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
+        Shell::with_keybindings(keybindings, test_clock()).with_open_ledger("test.pldb", stores)
     }
 
     /// What `Enter` on `command`, typed into the palette, does.
@@ -3396,14 +3397,14 @@ mod tests {
 
     #[test]
     fn enter_on_a_command_needing_a_ledger_with_none_open_does_nothing() {
-        let mut shell = Shell::new();
+        let mut shell = Shell::new(test_clock());
         assert_eq!(ran(&mut shell, "close"), None);
         assert!(shell.palette.is_open());
     }
 
     #[test]
     fn exit_quits_with_or_without_a_ledger() {
-        for mut shell in [opened(), Shell::new()] {
+        for mut shell in [opened(), Shell::new(test_clock())] {
             assert_eq!(ran(&mut shell, "exit"), Some(Action::GracefulQuit));
         }
     }
@@ -3652,7 +3653,7 @@ mod tests {
     fn links_open_and_text_copies_through_the_outside_seam() {
         crate::locale::init_for_tests();
         let outside = Recorded::default();
-        let mut shell = Shell::new().with_outside(outside.clone());
+        let mut shell = Shell::new(test_clock()).with_outside(outside.clone());
         shell.update(Action::OpenLink("https://example.com"));
         shell.update(Action::CopyText("a line".into()));
         assert_eq!(
@@ -3669,7 +3670,7 @@ mod tests {
     #[test]
     fn a_link_or_copy_the_outside_refuses_raises_an_error_toast() {
         crate::locale::init_for_tests();
-        let mut shell = Shell::new().with_outside(Recorded {
+        let mut shell = Shell::new(test_clock()).with_outside(Recorded {
             refuse: true,
             ..Recorded::default()
         });
@@ -4164,7 +4165,7 @@ mod tests {
 
     #[test]
     fn footer_has_no_background_and_no_rule_above_it() {
-        let mut shell = Shell::new();
+        let mut shell = Shell::new(test_clock());
         let backend = TestBackend::new(96, 30);
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");
         terminal
@@ -4672,7 +4673,7 @@ mod tests {
     #[test]
     fn g_keys_with_no_ledger_open_refuse_a_noun_needing_one_and_show_the_dashboard() {
         crate::locale::init_for_tests();
-        let mut shell = Shell::new();
+        let mut shell = Shell::new(test_clock());
         assert_eq!(leader(&mut shell, 'a'), Some(Action::NoLedgerOpen));
         assert_eq!(leader(&mut shell, 'd'), Some(Action::OpenDashboard));
 
@@ -5091,6 +5092,22 @@ mod tests {
         assert!(
             footer.contains("j/k choose") && footer.contains("esc keep July"),
             "{text}"
+        );
+    }
+
+    #[test]
+    fn the_financial_year_range_is_read_from_the_shells_clock() {
+        crate::locale::init_for_tests();
+        // A day whose July financial year, 1 Jul 2029 to 30 Jun 2030, no real today shares.
+        let clock = Clock::fixed(lib_core::Date::ymd(2030, 3, 10));
+        let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
+        let mut shell = Shell::new(clock).with_open_ledger("test.pldb", stores);
+        shell.update(Action::SetSetting(SettingField::FinancialYearStart, None));
+        let text = drawn(&mut shell);
+        let range = row_of(&text, "this year runs");
+        assert!(
+            range.contains("2029") && range.contains("2030"),
+            "{range}\n{text}"
         );
     }
 
@@ -8337,8 +8354,8 @@ mod tests {
         /// price, open on a fake feed.
         fn fetching() -> (Shell, lib_units::fake::FakeTransport) {
             let (transport, responses) = lib_units::fake::FakeTransport::channel();
-            // The Shell's Ledger reads the wall clock, so btc is priced by it too.
-            let clock = crate::wall_clock::wall_clock();
+            // The Shell's Ledger reads the Shell's Clock, so btc is priced by it too.
+            let clock = test_clock();
             let mut fakes = lib_database::FakeStores::sample(clock.today());
             for unit in &mut fakes.units.units.units {
                 if let Some(newest) = unit.prices.last_mut() {
@@ -8349,7 +8366,7 @@ mod tests {
             let (stores, _) = Stores::fake(fakes);
             let responses = RefCell::new(Some(responses));
             let feed = transport.clone();
-            let shell = Shell::new()
+            let shell = Shell::new(test_clock())
                 .with_price_feeds(Rc::new(move || {
                     Some(crate::price_feed::Feed {
                         transport: Rc::new(feed.clone()),

@@ -349,7 +349,12 @@ fn the_picker_closes_on_the_user_s_own_back_key() {
         .bindings
         .insert("back".to_string(), "q".to_string());
     bin_tui::locale::init_for_tests();
-    let shell = bin_tui::build_shell(keybindings, bin_tui::colours::Colours::default(), None);
+    let shell = bin_tui::build_shell(
+        keybindings,
+        bin_tui::colours::Colours::default(),
+        None,
+        common::clock(),
+    );
     let (mut shell, _path, _config, _data) = data_folder_shell(shell, &[]);
     run_command(&mut shell, "settings general");
     press(&mut shell, "j j j j Enter");

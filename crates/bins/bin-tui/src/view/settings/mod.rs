@@ -83,6 +83,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crossterm::event::{KeyCode, KeyEvent};
+use lib_core::Clock;
 use lib_list_cursor::Step;
 use lib_shell::WindowSize;
 use lib_toast::ToastKind;
@@ -379,6 +380,8 @@ pub struct SettingsView {
     editor: Option<FieldEditor>,
     /// Whether a Ledger is open: without one the this ledger pages are refused.
     ledger_open: bool,
+    /// The Shell's Clock, which the Financial Year's range is dated from.
+    clock: Clock,
     general: general::GeneralPage,
     ledger: ledger::LedgerPage,
     display: display::DisplayPage,
@@ -400,8 +403,8 @@ pub struct SettingsView {
 }
 
 impl SettingsView {
-    /// A View on its own selection and values, starting at General, with no Ledger's Units.
-    /// `Shell` uses [`Self::remembering`].
+    /// A View on its own selection and values, starting at General, with no Ledger's Units, on
+    /// the sample seed's day. `Shell` uses [`Self::remembering`].
     #[cfg(test)]
     pub fn new() -> Self {
         Self::with_logs(LogBuffer::new(lib_tracing::LOG_CAPACITY))
@@ -415,22 +418,31 @@ impl SettingsView {
             Rc::default(),
             Some(units),
             LogBuffer::new(lib_tracing::LOG_CAPACITY),
+            tests::test_clock(),
         )
     }
 
     /// [`Self::new`] showing `logs` on Settings › Logs.
     #[cfg(test)]
     pub fn with_logs(logs: LogBuffer) -> Self {
-        Self::remembering(Rc::default(), Rc::default(), None, logs)
+        Self::remembering(
+            Rc::default(),
+            Rc::default(),
+            None,
+            logs,
+            tests::test_clock(),
+        )
     }
 
     /// A View on the session's selection and values, landing on the index with the selection
-    /// selected; `units` are the Open Ledger's, and `logs` the events `main` captures.
+    /// selected; `units` are the Open Ledger's, `logs` the events `main` captures, and `clock` the
+    /// Shell's, which the pages read today and local time from.
     pub fn remembering(
         selected: Rc<Cell<SettingsPage>>,
         values: Rc<RefCell<SettingsValues>>,
         units: Option<&UnitsSetup>,
         logs: LogBuffer,
+        clock: Clock,
     ) -> Self {
         Self {
             showing: Showing::Index,
@@ -441,6 +453,7 @@ impl SettingsView {
             units: units.cloned(),
             editor: None,
             ledger_open: true,
+            clock: clock.clone(),
             general: general::GeneralPage::new(),
             ledger: ledger::LedgerPage::default(),
             display: display::DisplayPage::new(),
@@ -456,7 +469,7 @@ impl SettingsView {
             history: history::HistoryPage::new(),
             sync_server: sync_server::SyncServerPage::default(),
             backup: backup::BackupPage::default(),
-            logs: logs::LogsPage::new(logs),
+            logs: logs::LogsPage::new(logs, clock),
             about: about::AboutPage::default(),
         }
     }
@@ -692,6 +705,7 @@ impl SettingsView {
             values,
             units: self.units.as_ref(),
             editor: self.editor.as_ref(),
+            clock: &self.clock,
         }
     }
 }
@@ -703,6 +717,8 @@ struct Context<'a> {
     units: Option<&'a UnitsSetup>,
     /// The field open in place, if any.
     editor: Option<&'a FieldEditor>,
+    /// The Shell's Clock, which a draft's dates are read from.
+    clock: &'a Clock,
 }
 
 impl View for SettingsView {
@@ -1241,6 +1257,11 @@ mod tests {
         for code in codes {
             view.handle_key(key(*code));
         }
+    }
+
+    /// The Clock a test's Settings View reads: the sample seed's day, never the real time.
+    pub(super) fn test_clock() -> Clock {
+        Clock::fixed(crate::units::SAMPLE_DAY)
     }
 
     /// The sample seed's Units on the Sample Ledger, as an Open Ledger holds them.
@@ -1785,6 +1806,7 @@ mod tests {
             Rc::default(),
             None,
             LogBuffer::new(4),
+            test_clock(),
         );
         view.update(&Action::OpenSettingsPage(SettingsPage::History));
         press(&mut view, &[KeyCode::Char('p')]);
@@ -1793,7 +1815,13 @@ mod tests {
         assert!(!view.popup_open());
         assert_eq!(remembered.get(), SettingsPage::History);
 
-        let again = SettingsView::remembering(remembered, Rc::default(), None, LogBuffer::new(4));
+        let again = SettingsView::remembering(
+            remembered,
+            Rc::default(),
+            None,
+            LogBuffer::new(4),
+            test_clock(),
+        );
         assert_eq!(again.selected(), SettingsPage::History);
         assert_eq!(again.showing, Showing::Index);
     }
@@ -1908,13 +1936,20 @@ mod tests {
             Rc::default(),
             None,
             LogBuffer::new(4),
+            test_clock(),
         )
         .without_ledger();
         assert_eq!(view.selected(), SettingsPage::General);
 
         remembered.set(SettingsPage::Logs);
-        let view = SettingsView::remembering(remembered, Rc::default(), None, LogBuffer::new(4))
-            .without_ledger();
+        let view = SettingsView::remembering(
+            remembered,
+            Rc::default(),
+            None,
+            LogBuffer::new(4),
+            test_clock(),
+        )
+        .without_ledger();
         assert_eq!(view.selected(), SettingsPage::Logs);
     }
 

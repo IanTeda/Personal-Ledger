@@ -358,7 +358,7 @@ fn add_gold(shell: &mut bin_tui::Shell) {
 /// The Sample Ledger in a file at `path` (`seed::sample_ledger`).
 fn ledger_file(path: &std::path::Path) {
     assert!(
-        lib_database::seed::sample_ledger(path, bin_tui::wall_clock::wall_clock().today()).is_ok(),
+        lib_database::seed::sample_ledger(path, common::TODAY).is_ok(),
         "a Ledger file to open"
     );
 }

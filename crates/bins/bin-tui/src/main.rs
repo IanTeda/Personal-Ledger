@@ -22,6 +22,13 @@ struct Cli {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // The TUI's one Clock, which the log capture and the Shell, and through it every Open Ledger
+    // and View, read now and today from (ADR-0066).
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the TUI's composition root for its Clock: everything else reads the one built here (ADR-0066)"
+    )]
+    let clock = lib_core::Clock::system();
     let cli = Cli::parse();
     let mut config = lib_config::Config::parse(cli.config.path.as_deref())?;
     cli.config.apply_overrides(&mut config);
@@ -36,7 +43,7 @@ async fn main() -> Result<()> {
         telemetry_level,
         log_file_path,
         Some(logs.clone()),
-        bin_tui::wall_clock::wall_clock(),
+        clock.clone(),
     )?;
     config.theme_config().warn_invalid();
 
@@ -71,6 +78,7 @@ async fn main() -> Result<()> {
         config.keybindings_config().clone(),
         colours,
         config.general_config().file(),
+        clock,
     )
     .with_configuration(&config, config.writer().clone())
     .with_log_buffer(logs)

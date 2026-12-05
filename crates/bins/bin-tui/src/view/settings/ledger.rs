@@ -257,7 +257,7 @@ fn sub_rows(editor: &FieldEditor, context: &Context<'_>) -> Vec<(String, String)
             else {
                 return Vec::new();
             };
-            let today = crate::wall_clock::wall_clock().today();
+            let today = context.clock.today();
             let month = month_from_key(&editor.value()).unwrap_or(stored);
             let range = |month| {
                 let (first, last) = financial_year(today, month);
