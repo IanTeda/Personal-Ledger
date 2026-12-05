@@ -38,13 +38,14 @@ impl UnmatchBill {
 mod tests {
     use super::*;
     use crate::Error;
-    use crate::interactor::test_support::{date, entry_of, sample, today};
+    use crate::interactor::test_support::{entry_of, sample, today};
     use crate::{BillStatus, Resolution, entry, status};
+    use lib_core::Date;
 
     #[test]
     fn unmatching_returns_the_entry_to_its_status_and_keeps_the_transaction() {
         let mut ports = sample();
-        let streaming = entry_of(&ports, "Streaming Bundle", date(2026, 9, 5));
+        let streaming = entry_of(&ports, "Streaming Bundle", Date::ymd(2026, 9, 5));
         let Some(Resolution::Paid(split)) =
             entry(&ports.bills.entries, streaming).map(|e| e.resolution.clone())
         else {
@@ -65,7 +66,7 @@ mod tests {
     #[test]
     fn an_entry_that_isnt_paid_is_refused_and_nothing_is_written() {
         let mut ports = sample();
-        let telstra = entry_of(&ports, "Telstra Internet", date(2026, 9, 22));
+        let telstra = entry_of(&ports, "Telstra Internet", Date::ymd(2026, 9, 22));
         let before = ports.bills.clone();
 
         assert_eq!(

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use super::{TimeParseError, Weekday};
+use super::TimeParseError;
 
 /// A calendar day: a Transaction's, a Bill's due day, a Budget period's bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -43,10 +43,6 @@ impl Date {
     /// The day of the month, from 1.
     pub fn day(self) -> u8 {
         self.0.day().unsigned_abs()
-    }
-
-    pub fn weekday(self) -> Weekday {
-        Weekday::from_jiff(self.0.weekday())
     }
 
     /// `days` days on (or back, if negative), held at the first or last day the seam can hold.
@@ -170,13 +166,6 @@ mod tests {
     #[should_panic]
     fn ymd_panics_on_a_day_that_does_not_exist() {
         let _ = Date::ymd(2025, 2, 30);
-    }
-
-    #[test]
-    fn weekday_reads_the_day_of_the_week() {
-        assert_eq!(Date::ymd(2024, 1, 1).weekday(), Weekday::Monday);
-        assert_eq!(Date::ymd(2026, 12, 4).weekday(), Weekday::Friday);
-        assert_eq!(Date::ymd(2000, 1, 2).weekday(), Weekday::Sunday);
     }
 
     #[test]

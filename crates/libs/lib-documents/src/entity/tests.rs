@@ -17,12 +17,8 @@ fn types() -> Vec<DocumentTypeRow> {
     types::default_types()
 }
 
-fn date(y: i32, m: u32, d: u32) -> Date {
-    Date::ymd(y, m as u8, d as u8)
-}
-
 fn today() -> Date {
-    date(2026, 10, 2)
+    Date::ymd(2026, 10, 2)
 }
 
 fn by_title<'a>(documents: &'a [Document], title: &str) -> &'a Document {
@@ -87,11 +83,11 @@ fn facts(merchant: Option<&str>, on: Option<Date>, cents: Option<i64>) -> Extrac
 #[test]
 fn financial_year_derives_from_the_document_date() {
     assert_eq!(
-        filed(1, DocumentType::TAX, date(2026, 6, 30)).financial_year(JULY),
+        filed(1, DocumentType::TAX, Date::ymd(2026, 6, 30)).financial_year(JULY),
         2025
     );
     assert_eq!(
-        filed(1, DocumentType::TAX, date(2026, 7, 1)).financial_year(JULY),
+        filed(1, DocumentType::TAX, Date::ymd(2026, 7, 1)).financial_year(JULY),
         2026
     );
 }
@@ -107,12 +103,12 @@ fn year_facets_are_this_year_last_year_then_earlier() {
         ]
     );
     assert!(YearFacet::Before(2025).contains(
-        &filed(1, DocumentType::TAX, date(2025, 6, 30)),
+        &filed(1, DocumentType::TAX, Date::ymd(2025, 6, 30)),
         &types(),
         JULY
     ));
     assert!(!YearFacet::Before(2025).contains(
-        &filed(1, DocumentType::TAX, date(2025, 7, 1)),
+        &filed(1, DocumentType::TAX, Date::ymd(2025, 7, 1)),
         &types(),
         JULY
     ));
@@ -293,11 +289,11 @@ fn search_matches_title_file_name_and_extracted_text_case_insensitively() {
 
 #[test]
 fn newest_sorts_by_document_date_then_title() {
-    let mut a = filed(1, DocumentType::RECEIPTS, date(2026, 1, 1));
+    let mut a = filed(1, DocumentType::RECEIPTS, Date::ymd(2026, 1, 1));
     a.title = "B".to_string();
-    let mut b = filed(2, DocumentType::RECEIPTS, date(2026, 1, 1));
+    let mut b = filed(2, DocumentType::RECEIPTS, Date::ymd(2026, 1, 1));
     b.title = "A".to_string();
-    let c = filed(3, DocumentType::RECEIPTS, date(2026, 5, 1));
+    let c = filed(3, DocumentType::RECEIPTS, Date::ymd(2026, 5, 1));
     let documents = vec![a, b, c];
     let ids: Vec<DocumentId> = library_rows(
         &types(),
@@ -702,8 +698,11 @@ fn a_year_scope_prefills_today_inside_the_year_and_its_last_day_outside() {
     let earlier = LibraryScope::Year(YearFacet::Before(2025));
     assert_eq!(date_for_scope(LibraryScope::All, today(), JULY), today());
     assert_eq!(date_for_scope(current, today(), JULY), today());
-    assert_eq!(date_for_scope(last, today(), JULY), date(2026, 6, 30));
-    assert_eq!(date_for_scope(earlier, today(), JULY), date(2025, 6, 30));
+    assert_eq!(date_for_scope(last, today(), JULY), Date::ymd(2026, 6, 30));
+    assert_eq!(
+        date_for_scope(earlier, today(), JULY),
+        Date::ymd(2025, 6, 30)
+    );
 }
 
 #[test]
@@ -826,7 +825,7 @@ fn a_saved_scope_on_a_removed_type_falls_back_to_all() {
 #[test]
 fn the_financial_year_flag_gates_the_year_match() {
     let mut types = types();
-    let document = filed(1, DocumentType::TAX, date(2026, 6, 30));
+    let document = filed(1, DocumentType::TAX, Date::ymd(2026, 6, 30));
     let facet = YearFacet::Year(document.financial_year(JULY));
     assert!(facet.contains(&document, &types, JULY));
     set_type(&mut types, DocumentType::TAX, |row| {
@@ -982,8 +981,11 @@ fn a_year_scope_prefills_by_the_ledgers_start_month() {
     let last = LibraryScope::Year(YearFacet::Year(2025));
     let earlier = LibraryScope::Year(YearFacet::Before(2025));
     assert_eq!(date_for_scope(current, today(), april), today());
-    assert_eq!(date_for_scope(last, today(), april), date(2026, 3, 31));
-    assert_eq!(date_for_scope(earlier, today(), april), date(2025, 3, 31));
+    assert_eq!(date_for_scope(last, today(), april), Date::ymd(2026, 3, 31));
+    assert_eq!(
+        date_for_scope(earlier, today(), april),
+        Date::ymd(2025, 3, 31)
+    );
 }
 
 #[test]

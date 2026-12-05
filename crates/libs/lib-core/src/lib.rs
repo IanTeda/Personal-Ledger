@@ -139,7 +139,7 @@ pub use ledger_preferences::{
 /// The app's date and time types, opaque newtypes over the date library (ADR-0066), so no other
 /// crate names it.
 pub mod time;
-pub use time::{Date, Elapsed, LocalDateTime, TimeOfDay, TimeParseError, Timestamp, Weekday};
+pub use time::{Date, Elapsed, LocalDateTime, TimeOfDay, TimeParseError, Timestamp};
 
 /// Where a Client reads the calendar day from: the local date, or a test's settable day.
 mod clock;

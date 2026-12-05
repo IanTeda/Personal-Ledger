@@ -682,7 +682,7 @@ mod tests {
 
     use super::*;
     use crate::fake::{InMemoryPorts, RecordingRouter, Routed};
-    use crate::presenter::test_support::{clock, date, sample, today};
+    use crate::presenter::test_support::{clock, sample, today};
     use crate::{Span, applied};
 
     pub(crate) struct Page {
@@ -945,15 +945,21 @@ mod tests {
         let mut page = Page::new();
         page.send(BudgetsPageEvent::ShowTab(BudgetsTab::Plan));
 
-        page.day.set(date(2026, 7, 1));
+        page.day.set(Date::ymd(2026, 7, 1));
         page.send(BudgetsPageEvent::MonthTurned);
 
-        assert_eq!(page.presenter.progress.period, Period::of(date(2026, 7, 1)));
+        assert_eq!(
+            page.presenter.progress.period,
+            Period::of(Date::ymd(2026, 7, 1))
+        );
         assert_eq!(
             page.presenter.plan.start,
-            default_plan_start(date(2026, 7, 1))
+            default_plan_start(Date::ymd(2026, 7, 1))
         );
-        assert_eq!(page.presenter.history.end, Period::of(date(2026, 7, 1)));
+        assert_eq!(
+            page.presenter.history.end,
+            Period::of(Date::ymd(2026, 7, 1))
+        );
     }
 
     #[test]
@@ -961,10 +967,13 @@ mod tests {
         let mut page = Page::new();
         page.send(BudgetsPageEvent::Progress(ProgressEvent::PreviousPeriod));
 
-        page.day.set(date(2026, 7, 1));
+        page.day.set(Date::ymd(2026, 7, 1));
         page.send(BudgetsPageEvent::MonthTurned);
 
-        assert_eq!(page.presenter.progress.period, Period::of(date(2026, 5, 1)));
+        assert_eq!(
+            page.presenter.progress.period,
+            Period::of(Date::ymd(2026, 5, 1))
+        );
     }
 
     #[test]

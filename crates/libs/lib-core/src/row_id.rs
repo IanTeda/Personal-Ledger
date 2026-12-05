@@ -285,8 +285,8 @@ impl RowID {
 
     /// Create a mock RowID with a random timestamp for testing.
     ///
-    /// This generates a RowID with a random creation time between 2000 and 2040, the range the
-    /// time seam's `fake::Dummy` draws from, useful for testing scenarios where you need varied
+    /// This generates a RowID with a random creation time between 2000 and 2040, the range of
+    /// `random_timestamp`, useful for testing scenarios where you need varied
     /// but valid identifiers.
     /// The generated RowID is always a valid UUID v7.
     ///

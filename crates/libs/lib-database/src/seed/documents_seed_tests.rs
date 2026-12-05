@@ -39,12 +39,8 @@ fn types() -> Vec<DocumentTypeRow> {
     types::default_types()
 }
 
-fn date(y: i32, m: u32, d: u32) -> Date {
-    Date::ymd(y, m as u8, d as u8)
-}
-
 fn today() -> Date {
-    date(2026, 10, 2)
+    Date::ymd(2026, 10, 2)
 }
 
 struct World {
@@ -116,9 +112,9 @@ fn strength_of(world: &World, file: &str) -> Suggestion {
 fn the_inbox_seed_reproduces_each_sample_suggestion_on_any_day() {
     for today in [
         today(),
-        date(2026, 1, 1),
-        date(2027, 3, 15),
-        date(2025, 7, 31),
+        Date::ymd(2026, 1, 1),
+        Date::ymd(2027, 3, 15),
+        Date::ymd(2025, 7, 31),
     ] {
         assert_inbox_samples(&world_on(today));
     }
@@ -263,7 +259,7 @@ fn editing_metadata_moves_the_financial_year_with_the_date() {
     let id = world.documents.iter().find(|d| d.is_filed()).unwrap().id;
     let key = KeyDate {
         kind: KeyDateKind::Renews,
-        date: date(2027, 1, 14),
+        date: Date::ymd(2027, 1, 14),
         reminder: true,
     };
     edit_metadata(
@@ -271,7 +267,7 @@ fn editing_metadata_moves_the_financial_year_with_the_date() {
         id,
         "Renamed",
         DocumentType::TAX,
-        date(2019, 8, 1),
+        Date::ymd(2019, 8, 1),
         Some(key),
     )
     .unwrap();

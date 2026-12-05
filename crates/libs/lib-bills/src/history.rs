@@ -204,10 +204,6 @@ fn same_period(recurrence: Recurrence, anchor: Date, payments: &[Payment]) -> Sa
 mod tests {
     use super::*;
 
-    fn date(y: i32, m: u32, d: u32) -> Date {
-        Date::ymd(y, m as u8, d as u8)
-    }
-
     fn cents(value: i64) -> Money {
         Money(BigDecimal::new(value.into(), 2))
     }
@@ -231,23 +227,23 @@ mod tests {
             amount: cents(amount),
         };
         let payments = vec![
-            pay(date(2025, 9, 3), 1_000),
-            pay(date(2025, 9, 10), 1_200),
-            pay(date(2025, 10, 1), 900),
+            pay(Date::ymd(2025, 9, 3), 1_000),
+            pay(Date::ymd(2025, 9, 10), 1_200),
+            pay(Date::ymd(2025, 10, 1), 900),
         ];
         assert_eq!(
-            same_period(Recurrence::Weekly, date(2025, 9, 24), &payments),
+            same_period(Recurrence::Weekly, Date::ymd(2025, 9, 24), &payments),
             SamePeriod::Month {
                 total: cents(2_200),
                 count: 2
             }
         );
         assert_eq!(
-            same_period(Recurrence::Annually, date(2025, 1, 1), &payments),
+            same_period(Recurrence::Annually, Date::ymd(2025, 1, 1), &payments),
             SamePeriod::Payment(cents(900))
         );
         assert_eq!(
-            same_period(Recurrence::Monthly, date(2025, 8, 1), &payments),
+            same_period(Recurrence::Monthly, Date::ymd(2025, 8, 1), &payments),
             SamePeriod::None
         );
     }

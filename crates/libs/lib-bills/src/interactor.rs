@@ -70,13 +70,9 @@ pub(crate) mod test_support {
     use crate::fake::InMemoryPorts;
     use crate::{AmountKind, BillPlanDraft, EntryId, Recurrence};
 
-    pub fn date(y: i32, m: u32, d: u32) -> Date {
-        Date::ymd(y, m as u8, d as u8)
-    }
-
     /// The day the sample is seeded on, as `lib-database`'s Bills seed tests use.
     pub fn today() -> Date {
-        date(2026, 9, 19)
+        Date::ymd(2026, 9, 19)
     }
 
     pub fn cents(cents: i64) -> Money {

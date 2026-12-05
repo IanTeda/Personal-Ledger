@@ -409,12 +409,8 @@ impl BillService {
 mod tests {
     use super::*;
 
-    fn date(y: i32, m: u32, d: u32) -> Date {
-        Date::ymd(y, m as u8, d as u8)
-    }
-
     fn today() -> Date {
-        date(2026, 9, 19)
+        Date::ymd(2026, 9, 19)
     }
 
     fn open(due: Date) -> BillScheduleEntry {
@@ -429,7 +425,7 @@ mod tests {
 
     #[test]
     fn service_edit_changes_plans_and_entries_together() {
-        let mut service = BillService::from_rows(Vec::new(), vec![open(date(2026, 9, 20))]);
+        let mut service = BillService::from_rows(Vec::new(), vec![open(Date::ymd(2026, 9, 20))]);
         let superseded = service.edit(|_plans, entries| {
             supersede_from(entries, BillPlanId::seed(1), today());
             entries.iter().filter(|e| e.superseded).count()
@@ -442,30 +438,33 @@ mod tests {
     #[test]
     fn monthly_clamps_to_month_end_but_steps_from_the_anchor() {
         let r = Recurrence::Monthly;
-        let anchor = date(2026, 1, 31);
-        assert_eq!(r.occurrence(anchor, 1), Some(date(2026, 2, 28)));
-        assert_eq!(r.occurrence(anchor, 2), Some(date(2026, 3, 31)));
-        assert_eq!(r.occurrence(date(2028, 1, 31), 1), Some(date(2028, 2, 29)));
+        let anchor = Date::ymd(2026, 1, 31);
+        assert_eq!(r.occurrence(anchor, 1), Some(Date::ymd(2026, 2, 28)));
+        assert_eq!(r.occurrence(anchor, 2), Some(Date::ymd(2026, 3, 31)));
+        assert_eq!(
+            r.occurrence(Date::ymd(2028, 1, 31), 1),
+            Some(Date::ymd(2028, 2, 29))
+        );
     }
 
     #[test]
     fn weekly_fortnightly_quarterly_annually_and_one_shot_step() {
-        let anchor = date(2026, 9, 1);
+        let anchor = Date::ymd(2026, 9, 1);
         assert_eq!(
             Recurrence::Weekly.occurrence(anchor, 2),
-            Some(date(2026, 9, 15))
+            Some(Date::ymd(2026, 9, 15))
         );
         assert_eq!(
             Recurrence::Fortnightly.occurrence(anchor, 2),
-            Some(date(2026, 9, 29))
+            Some(Date::ymd(2026, 9, 29))
         );
         assert_eq!(
             Recurrence::Quarterly.occurrence(anchor, 1),
-            Some(date(2026, 12, 1))
+            Some(Date::ymd(2026, 12, 1))
         );
         assert_eq!(
             Recurrence::Annually.occurrence(anchor, 1),
-            Some(date(2027, 9, 1))
+            Some(Date::ymd(2027, 9, 1))
         );
         assert_eq!(Recurrence::OneShot.occurrence(anchor, 0), Some(anchor));
         assert_eq!(Recurrence::OneShot.occurrence(anchor, 1), None);
@@ -473,34 +472,37 @@ mod tests {
 
     #[test]
     fn same_period_is_the_step_or_the_calendar_unit() {
-        assert!(Recurrence::Weekly.same_period(date(2026, 9, 1), date(2026, 9, 7)));
-        assert!(!Recurrence::Weekly.same_period(date(2026, 9, 1), date(2026, 9, 8)));
-        assert!(Recurrence::Monthly.same_period(date(2026, 9, 1), date(2026, 9, 30)));
-        assert!(Recurrence::Quarterly.same_period(date(2026, 7, 1), date(2026, 9, 30)));
-        assert!(!Recurrence::Quarterly.same_period(date(2026, 9, 30), date(2026, 10, 1)));
-        assert!(Recurrence::Annually.same_period(date(2026, 1, 1), date(2026, 12, 31)));
+        assert!(Recurrence::Weekly.same_period(Date::ymd(2026, 9, 1), Date::ymd(2026, 9, 7)));
+        assert!(!Recurrence::Weekly.same_period(Date::ymd(2026, 9, 1), Date::ymd(2026, 9, 8)));
+        assert!(Recurrence::Monthly.same_period(Date::ymd(2026, 9, 1), Date::ymd(2026, 9, 30)));
+        assert!(Recurrence::Quarterly.same_period(Date::ymd(2026, 7, 1), Date::ymd(2026, 9, 30)));
+        assert!(!Recurrence::Quarterly.same_period(Date::ymd(2026, 9, 30), Date::ymd(2026, 10, 1)));
+        assert!(Recurrence::Annually.same_period(Date::ymd(2026, 1, 1), Date::ymd(2026, 12, 31)));
     }
 
     #[test]
     fn horizon_is_the_end_of_next_month_across_a_year_end() {
-        assert_eq!(horizon(today()), date(2026, 10, 31));
-        assert_eq!(horizon(date(2026, 12, 5)), date(2027, 1, 31));
+        assert_eq!(horizon(today()), Date::ymd(2026, 10, 31));
+        assert_eq!(horizon(Date::ymd(2026, 12, 5)), Date::ymd(2027, 1, 31));
     }
 
     #[test]
     fn statuses_are_calendar_month() {
         assert_eq!(
-            status(&open(date(2026, 9, 18)), today()),
+            status(&open(Date::ymd(2026, 9, 18)), today()),
             BillStatus::Overdue
         );
         assert_eq!(
-            status(&open(date(2026, 8, 30)), today()),
+            status(&open(Date::ymd(2026, 8, 30)), today()),
             BillStatus::Overdue
         );
         assert_eq!(status(&open(today()), today()), BillStatus::Due);
-        assert_eq!(status(&open(date(2026, 9, 30)), today()), BillStatus::Due);
         assert_eq!(
-            status(&open(date(2026, 10, 1)), today()),
+            status(&open(Date::ymd(2026, 9, 30)), today()),
+            BillStatus::Due
+        );
+        assert_eq!(
+            status(&open(Date::ymd(2026, 10, 1)), today()),
             BillStatus::Upcoming
         );
     }

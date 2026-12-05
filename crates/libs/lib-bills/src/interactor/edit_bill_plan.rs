@@ -76,7 +76,7 @@ mod tests {
     use crate::Error;
     use crate::fake::InMemoryPorts;
     use crate::interactor::AddBillPlan;
-    use crate::interactor::test_support::{date, draft, dues, sample, today};
+    use crate::interactor::test_support::{draft, dues, sample, today};
     use crate::{BillPlan, Recurrence};
 
     fn add(ports: &mut InMemoryPorts, draft: BillPlanDraft) -> BillPlanId {
@@ -116,12 +116,15 @@ mod tests {
     #[test]
     fn a_new_recurrence_supersedes_future_open_entries_only() {
         let mut ports = sample();
-        let id = add(&mut ports, draft(Recurrence::Monthly, date(2026, 8, 25)));
+        let id = add(
+            &mut ports,
+            draft(Recurrence::Monthly, Date::ymd(2026, 8, 25)),
+        );
 
         edit(
             &mut ports,
             id,
-            draft(Recurrence::Monthly, date(2026, 8, 28)),
+            draft(Recurrence::Monthly, Date::ymd(2026, 8, 28)),
             true,
         )
         .expect("a valid edit");
@@ -129,7 +132,11 @@ mod tests {
         // Aug 25 is Overdue and survives the edit.
         assert_eq!(
             dues(&ports, id),
-            [date(2026, 8, 25), date(2026, 9, 28), date(2026, 10, 28)]
+            [
+                Date::ymd(2026, 8, 25),
+                Date::ymd(2026, 9, 28),
+                Date::ymd(2026, 10, 28)
+            ]
         );
         let superseded: Vec<_> = ports
             .bills
@@ -138,13 +145,19 @@ mod tests {
             .filter(|e| e.plan_id == id && e.superseded)
             .map(|e| e.due)
             .collect();
-        assert_eq!(superseded, [date(2026, 9, 25), date(2026, 10, 25)]);
+        assert_eq!(
+            superseded,
+            [Date::ymd(2026, 9, 25), Date::ymd(2026, 10, 25)]
+        );
     }
 
     #[test]
     fn a_plain_edit_saves_the_plan_and_leaves_the_schedule() {
         let mut ports = sample();
-        let id = add(&mut ports, draft(Recurrence::Monthly, date(2026, 9, 25)));
+        let id = add(
+            &mut ports,
+            draft(Recurrence::Monthly, Date::ymd(2026, 9, 25)),
+        );
         let entries = ports.bills.entries.clone();
 
         edit(
@@ -152,7 +165,7 @@ mod tests {
             id,
             BillPlanDraft {
                 name: "Sydney Water".into(),
-                ..draft(Recurrence::Monthly, date(2026, 9, 25))
+                ..draft(Recurrence::Monthly, Date::ymd(2026, 9, 25))
             },
             true,
         )
@@ -165,18 +178,21 @@ mod tests {
     #[test]
     fn deactivating_supersedes_and_reactivating_regenerates_without_backfill() {
         let mut ports = sample();
-        let id = add(&mut ports, draft(Recurrence::Weekly, date(2026, 9, 12)));
+        let id = add(
+            &mut ports,
+            draft(Recurrence::Weekly, Date::ymd(2026, 9, 12)),
+        );
 
         edit(
             &mut ports,
             id,
-            draft(Recurrence::Weekly, date(2026, 9, 12)),
+            draft(Recurrence::Weekly, Date::ymd(2026, 9, 12)),
             false,
         )
         .expect("a valid edit");
 
         assert!(!plan(&ports, id).is_active);
-        assert_eq!(dues(&ports, id), [date(2026, 9, 12)], "Overdue stays");
+        assert_eq!(dues(&ports, id), [Date::ymd(2026, 9, 12)], "Overdue stays");
     }
 
     #[test]

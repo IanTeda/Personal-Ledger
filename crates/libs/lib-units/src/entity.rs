@@ -445,12 +445,8 @@ mod tests {
         sample_units(at(2026, 10, 21))
     }
 
-    fn day(y: i32, m: u8, d: u8) -> Date {
-        Date::ymd(y, m, d)
-    }
-
     fn at(y: i32, m: u8, d: u8) -> Timestamp {
-        Timestamp::at(day(y, m, d), TimeOfDay::hms(9, 0, 0))
+        Timestamp::at(Date::ymd(y, m, d), TimeOfDay::hms(9, 0, 0))
     }
 
     fn money(text: &str) -> Money {
@@ -468,12 +464,12 @@ mod tests {
         );
 
         // Thursday 29 October 2026 is in the ISO week starting Monday 26 October.
-        unit.record_price(money("4000.00"), day(2026, 10, 29), at(2026, 10, 29));
+        unit.record_price(money("4000.00"), Date::ymd(2026, 10, 29), at(2026, 10, 29));
 
         assert_eq!(
             unit.prices,
             vec![WeeklyPrice {
-                week: day(2026, 10, 26),
+                week: Date::ymd(2026, 10, 26),
                 close: money("4000.00"),
                 open: None,
                 high: None,
@@ -493,7 +489,7 @@ mod tests {
             PriceLink::manual(UnitId::SEED_AUD),
         );
         let last_week = WeeklyPrice {
-            week: day(2026, 10, 19),
+            week: Date::ymd(2026, 10, 19),
             close: money("3900.00"),
             open: Some(money("3800.00")),
             high: Some(money("3950.00")),
@@ -501,20 +497,20 @@ mod tests {
             written_at: at(2026, 10, 25),
         };
         unit.prices.push(last_week.clone());
-        unit.record_price(money("4000.00"), day(2026, 10, 26), at(2026, 10, 26));
+        unit.record_price(money("4000.00"), Date::ymd(2026, 10, 26), at(2026, 10, 26));
 
         // Absent, the high and low are set from the overwritten close and the new price.
-        unit.record_price(money("4100.00"), day(2026, 10, 28), at(2026, 10, 28));
+        unit.record_price(money("4100.00"), Date::ymd(2026, 10, 28), at(2026, 10, 28));
         // A price inside the range moves only the close.
-        unit.record_price(money("4050.00"), day(2026, 11, 1), at(2026, 11, 1));
+        unit.record_price(money("4050.00"), Date::ymd(2026, 11, 1), at(2026, 11, 1));
         // A price below the range widens the low.
-        unit.record_price(money("3950.00"), day(2026, 11, 1), at(2026, 11, 1));
+        unit.record_price(money("3950.00"), Date::ymd(2026, 11, 1), at(2026, 11, 1));
 
         assert_eq!(unit.prices[0], last_week, "a past week is final");
         assert_eq!(
             unit.prices[1],
             WeeklyPrice {
-                week: day(2026, 10, 26),
+                week: Date::ymd(2026, 10, 26),
                 close: money("3950.00"),
                 open: None,
                 high: Some(money("4100.00")),
@@ -535,8 +531,8 @@ mod tests {
             PriceLink::manual(UnitId::SEED_AUD),
         );
         assert_eq!(unit.last_price(), None);
-        unit.record_price(money("3900.00"), day(2026, 10, 20), at(2026, 10, 20));
-        unit.record_price(money("4000.00"), day(2026, 10, 27), at(2026, 10, 27));
+        unit.record_price(money("3900.00"), Date::ymd(2026, 10, 20), at(2026, 10, 20));
+        unit.record_price(money("4000.00"), Date::ymd(2026, 10, 27), at(2026, 10, 27));
 
         let last = unit.last_price().expect("two weeks are written");
 
@@ -555,8 +551,8 @@ mod tests {
         let weeks: Vec<_> = btc.prices.iter().map(|price| price.week).collect();
 
         assert_eq!(weeks.len(), 52);
-        assert_eq!(weeks.first(), Some(&day(2025, 11, 3)));
-        assert_eq!(weeks.last(), Some(&day(2026, 10, 26)));
+        assert_eq!(weeks.first(), Some(&Date::ymd(2025, 11, 3)));
+        assert_eq!(weeks.last(), Some(&Date::ymd(2026, 10, 26)));
         assert!(
             weeks
                 .windows(2)

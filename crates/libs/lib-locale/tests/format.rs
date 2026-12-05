@@ -22,10 +22,6 @@ fn money(text: &str) -> Money {
     Money::from_str(text).expect("test amount parses")
 }
 
-fn date(year: i32, month: u8, day: u8) -> Date {
-    Date::ymd(year, month, day)
-}
-
 fn fiat(amount: &str, code: &str, decimal_places: u32, locale: Locale) -> String {
     with_locale(locale, || {
         format_money(
@@ -232,7 +228,7 @@ fn a_fiat_code_with_no_currency_falls_back_to_a_quantity() {
 
 #[test]
 fn dates_follow_the_locale_and_style() {
-    let day = date(2026, 9, 3);
+    let day = Date::ymd(2026, 9, 3);
     let cases = [
         (Locale::EnUs, "9/3/26", "Sep 3, 2026", "September 3, 2026"),
         (
@@ -274,7 +270,7 @@ fn dates_follow_the_locale_and_style() {
 fn en_xa_formats_as_en_us() {
     with_locale(Locale::EnXa, || {
         assert_eq!(
-            format_date(date(2026, 9, 3), Some(DateStyle::Short)),
+            format_date(Date::ymd(2026, 9, 3), Some(DateStyle::Short)),
             "9/3/26"
         );
         assert_eq!(format_number(&money("1234.5"), 2), "1,234.50");
@@ -326,13 +322,13 @@ fn a_bad_month_falls_back_rather_than_panicking() {
 #[test]
 fn a_month_and_day_follow_the_locale_order() {
     with_locale(Locale::EnAu, || {
-        assert_eq!(format_month_day(date(2026, 9, 12)), "12 Sept")
+        assert_eq!(format_month_day(Date::ymd(2026, 9, 12)), "12 Sept")
     });
     with_locale(Locale::EnUs, || {
-        assert_eq!(format_month_day(date(2026, 9, 12)), "Sep 12")
+        assert_eq!(format_month_day(Date::ymd(2026, 9, 12)), "Sep 12")
     });
     with_locale(Locale::EnGb, || {
-        assert_eq!(format_month_day(date(2026, 1, 5)), "5 Jan")
+        assert_eq!(format_month_day(Date::ymd(2026, 1, 5)), "5 Jan")
     });
 }
 

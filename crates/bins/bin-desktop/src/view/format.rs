@@ -65,15 +65,11 @@ mod tests {
         text.parse().unwrap()
     }
 
-    fn day(year: i32, month: u8, day: u8) -> Date {
-        Date::ymd(year, month, day)
-    }
-
     use lib_locale::{Locale, with_locale};
 
     #[test]
     fn dates_follow_the_locale_and_the_chosen_style() {
-        let d = day(2026, 9, 5);
+        let d = Date::ymd(2026, 9, 5);
         with_locale(Locale::EnAu, || {
             assert_eq!(date(d, None), "5 Sept 2026");
             assert_eq!(date(d, Some(DateStyle::Short)), "5/9/26");
@@ -90,7 +86,7 @@ mod tests {
         with_locale(Locale::EnGb, || {
             for style in lib_settings::presenter::display::DATE_STYLE_CHOICES {
                 assert_eq!(
-                    date(day(2026, 9, 12), style),
+                    date(Date::ymd(2026, 9, 12), style),
                     lib_settings::presenter::display::format_preview_date(2026, 9, 12, style)
                 );
             }

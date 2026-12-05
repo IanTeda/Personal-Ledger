@@ -133,13 +133,9 @@ pub(crate) mod test_support {
         lib_locale::init_with_layers("en-US", &[crate::msg::LAYER]);
     }
 
-    pub fn date(y: i32, m: u32, d: u32) -> Date {
-        Date::ymd(y, m as u8, d as u8)
-    }
-
     /// The day the tests' sample is seeded on.
     pub fn today() -> Date {
-        date(2026, 9, 19)
+        Date::ymd(2026, 9, 19)
     }
 
     /// A clock a test can move on, starting at [`today`].

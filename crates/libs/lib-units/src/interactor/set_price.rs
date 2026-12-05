@@ -55,12 +55,8 @@ mod tests {
     use crate::fake::InMemoryPorts;
     use crate::presenter::test_support;
 
-    fn day(y: i32, m: u8, d: u8) -> Date {
-        Date::ymd(y, m, d)
-    }
-
     fn at(y: i32, m: u8, d: u8) -> Timestamp {
-        Timestamp::at(day(y, m, d), TimeOfDay::hms(9, 0, 0))
+        Timestamp::at(Date::ymd(y, m, d), TimeOfDay::hms(9, 0, 0))
     }
 
     fn money(text: &str) -> Money {
@@ -77,7 +73,7 @@ mod tests {
 
     /// Thursday 29 October 2026, in the ISO week starting Monday 26 October.
     fn today() -> Date {
-        day(2026, 10, 29)
+        Date::ymd(2026, 10, 29)
     }
 
     #[test]
@@ -87,8 +83,8 @@ mod tests {
         set(UnitId::SEED_VAS, today(), "101.20")
             .run(&mut ports.units, today(), at(2026, 10, 29))
             .unwrap();
-        let unit = set(UnitId::SEED_VAS, day(2026, 10, 30), "102.00")
-            .run(&mut ports.units, day(2026, 10, 30), at(2026, 10, 30))
+        let unit = set(UnitId::SEED_VAS, Date::ymd(2026, 10, 30), "102.00")
+            .run(&mut ports.units, Date::ymd(2026, 10, 30), at(2026, 10, 30))
             .unwrap();
 
         let stored = ports.units.unit(UnitId::SEED_VAS).unwrap();
@@ -96,7 +92,7 @@ mod tests {
         assert_eq!(
             stored.prices,
             vec![WeeklyPrice {
-                week: day(2026, 10, 26),
+                week: Date::ymd(2026, 10, 26),
                 close: money("102.00"),
                 open: None,
                 high: Some(money("102.00")),
@@ -111,19 +107,19 @@ mod tests {
     #[test]
     fn a_past_weeks_price_is_written_as_final_replacing_any_entry_it_had() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let earlier = day(2026, 9, 9);
+        let earlier = Date::ymd(2026, 9, 9);
         set(UnitId::SEED_VAS, earlier, "95.00")
             .run(&mut ports.units, today(), at(2026, 10, 27))
             .unwrap();
 
-        set(UnitId::SEED_VAS, day(2026, 9, 13), "96.50")
+        set(UnitId::SEED_VAS, Date::ymd(2026, 9, 13), "96.50")
             .run(&mut ports.units, today(), at(2026, 10, 29))
             .unwrap();
 
         assert_eq!(
             ports.units.unit(UnitId::SEED_VAS).unwrap().prices,
             vec![WeeklyPrice {
-                week: day(2026, 9, 7),
+                week: Date::ymd(2026, 9, 7),
                 close: money("96.50"),
                 open: None,
                 high: None,
@@ -140,13 +136,13 @@ mod tests {
             .run(&mut ports.units, today(), at(2026, 10, 29))
             .unwrap();
 
-        set(UnitId::SEED_VAS, day(2026, 10, 14), "99.00")
+        set(UnitId::SEED_VAS, Date::ymd(2026, 10, 14), "99.00")
             .run(&mut ports.units, today(), at(2026, 10, 29))
             .unwrap();
 
         let unit = ports.units.unit(UnitId::SEED_VAS).unwrap();
         let weeks: Vec<_> = unit.prices.iter().map(|price| price.week).collect();
-        assert_eq!(weeks, [day(2026, 10, 12), day(2026, 10, 26)]);
+        assert_eq!(weeks, [Date::ymd(2026, 10, 12), Date::ymd(2026, 10, 26)]);
         assert_eq!(unit.last_price().unwrap().close, money("101.20"));
     }
 
@@ -158,7 +154,7 @@ mod tests {
         for (request, refusal) in [
             // Monday 2 November starts next week.
             (
-                set(UnitId::SEED_VAS, day(2026, 11, 2), "1"),
+                set(UnitId::SEED_VAS, Date::ymd(2026, 11, 2), "1"),
                 Error::FutureWeek,
             ),
             (set(UnitId::SEED_BTC, today(), "1"), Error::PricedBySource),
@@ -177,10 +173,10 @@ mod tests {
         let mut ports = InMemoryPorts::sample(test_support::now());
 
         // Sunday 1 November ends the current week.
-        let unit = set(UnitId::SEED_VAS, day(2026, 11, 1), "100")
+        let unit = set(UnitId::SEED_VAS, Date::ymd(2026, 11, 1), "100")
             .run(&mut ports.units, today(), at(2026, 10, 29))
             .unwrap();
 
-        assert_eq!(unit.prices[0].week, day(2026, 10, 26));
+        assert_eq!(unit.prices[0].week, Date::ymd(2026, 10, 26));
     }
 }

@@ -105,10 +105,6 @@ mod tests {
         payee.insert(pool).await.unwrap().id
     }
 
-    fn date(y: i32, m: u32, d: u32) -> lib_core::Date {
-        lib_core::Date::ymd(y, m as u8, d as u8)
-    }
-
     #[sqlx::test(migrations = "migrations/client")]
     async fn totals_sums_signed_amounts_per_payee(pool: SqlitePool) {
         let category_id = seed_category(&pool).await;
@@ -122,7 +118,7 @@ mod tests {
                     account_id,
                     category_id,
                     amount,
-                    date(2026, 1, 15),
+                    lib_core::Date::ymd(2026, 1, 15),
                 )
             }
             .insert(&pool)
@@ -131,8 +127,8 @@ mod tests {
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Unit(unit_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await
@@ -149,8 +145,8 @@ mod tests {
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Unit(unit_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await
@@ -170,15 +166,20 @@ mod tests {
 
         crate::test_support::OneSplit {
             payee_id: Some(payee_id),
-            ..crate::test_support::OneSplit::new(account_id, category_id, "-10", date(2026, 1, 15))
+            ..crate::test_support::OneSplit::new(
+                account_id,
+                category_id,
+                "-10",
+                lib_core::Date::ymd(2026, 1, 15),
+            )
         }
         .insert(&pool)
         .await;
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Unit(unit_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await
@@ -193,14 +194,19 @@ mod tests {
         let category_id = seed_category(&pool).await;
         let (unit_id, account_id) = seed_unit_and_account(&pool).await;
 
-        crate::test_support::OneSplit::new(account_id, category_id, "-10", date(2026, 1, 15))
-            .insert(&pool)
-            .await;
+        crate::test_support::OneSplit::new(
+            account_id,
+            category_id,
+            "-10",
+            lib_core::Date::ymd(2026, 1, 15),
+        )
+        .insert(&pool)
+        .await;
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Unit(unit_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await
@@ -217,15 +223,20 @@ mod tests {
 
         crate::test_support::OneSplit {
             payee_id: Some(payee_id),
-            ..crate::test_support::OneSplit::new(account_id, category_id, "-999", date(2026, 2, 1))
+            ..crate::test_support::OneSplit::new(
+                account_id,
+                category_id,
+                "-999",
+                lib_core::Date::ymd(2026, 2, 1),
+            )
         }
         .insert(&pool)
         .await;
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Unit(unit_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await
@@ -247,7 +258,7 @@ mod tests {
                 other_account,
                 category_id,
                 "-100",
-                date(2026, 1, 15),
+                lib_core::Date::ymd(2026, 1, 15),
             )
         }
         .insert(&pool)
@@ -255,8 +266,8 @@ mod tests {
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Account(account_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await

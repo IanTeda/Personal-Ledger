@@ -195,12 +195,8 @@ fn midday(day: Date) -> lib_core::Timestamp {
     lib_core::Clock::fixed(day).now()
 }
 
-pub fn date(y: i32, m: u32, d: u32) -> Date {
-    Date::ymd(
-        y,
-        u8::try_from(m).expect("a month"),
-        u8::try_from(d).expect("a day"),
-    )
+pub fn date(y: i32, m: u8, d: u8) -> Date {
+    Date::ymd(y, m, d)
 }
 
 /// A `Root` in a headless window, with helpers to drive and read it.

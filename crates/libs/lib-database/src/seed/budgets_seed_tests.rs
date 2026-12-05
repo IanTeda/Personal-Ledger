@@ -26,12 +26,8 @@ use crate::adapter::accounts::account_refs;
 use crate::adapter::categories::category_refs;
 use crate::seed::sample_transaction_history;
 
-fn date(y: i32, m: u8, d: u8) -> Date {
-    Date::ymd(y, m, d)
-}
-
 fn today() -> Date {
-    date(2026, 9, 21)
+    Date::ymd(2026, 9, 21)
 }
 
 fn sep() -> Period {

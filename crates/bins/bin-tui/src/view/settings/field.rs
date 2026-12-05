@@ -515,10 +515,6 @@ pub fn financial_year(today: Date, start: FinancialYearStart) -> (Date, Date) {
 mod tests {
     use super::*;
 
-    fn date(year: i32, month: u8, day: u8) -> Date {
-        Date::ymd(year, month, day)
-    }
-
     #[test]
     fn every_field_has_a_distinct_command_name_that_round_trips() {
         for field in SettingField::ALL {
@@ -537,20 +533,20 @@ mod tests {
     #[test]
     fn the_financial_year_holding_a_day_runs_from_its_start_month() {
         assert_eq!(
-            financial_year(date(2026, 10, 28), FinancialYearStart::JULY),
-            (date(2026, 7, 1), date(2027, 6, 30))
+            financial_year(Date::ymd(2026, 10, 28), FinancialYearStart::JULY),
+            (Date::ymd(2026, 7, 1), Date::ymd(2027, 6, 30))
         );
         assert_eq!(
-            financial_year(date(2026, 3, 1), FinancialYearStart::JULY),
-            (date(2025, 7, 1), date(2026, 6, 30))
+            financial_year(Date::ymd(2026, 3, 1), FinancialYearStart::JULY),
+            (Date::ymd(2025, 7, 1), Date::ymd(2026, 6, 30))
         );
         assert_eq!(
-            financial_year(date(2026, 10, 28), FinancialYearStart::JANUARY),
-            (date(2026, 1, 1), date(2026, 12, 31))
+            financial_year(Date::ymd(2026, 10, 28), FinancialYearStart::JANUARY),
+            (Date::ymd(2026, 1, 1), Date::ymd(2026, 12, 31))
         );
         assert_eq!(
-            financial_year(date(2026, 4, 1), FinancialYearStart::APRIL),
-            (date(2026, 4, 1), date(2027, 3, 31))
+            financial_year(Date::ymd(2026, 4, 1), FinancialYearStart::APRIL),
+            (Date::ymd(2026, 4, 1), Date::ymd(2027, 3, 31))
         );
     }
 

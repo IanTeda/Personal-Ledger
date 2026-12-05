@@ -275,10 +275,6 @@ mod tests {
         Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
     }
 
-    fn day(y: i32, m: u8, d: u8) -> Date {
-        Date::ymd(y, m, d)
-    }
-
     /// One Open Ledger's fetching over the sample with `units` added. Its responses land straight
     /// through [`PriceFetching::land`] by [`land`], so a test reads the raw [`Landing`].
     fn sample_with(units: Vec<UnitRow>) -> LedgerPricesFixture {
@@ -558,7 +554,7 @@ mod tests {
                 answer(ledger, |_| throttled(Some("60")));
             }),
             ("a history request", |ledger| {
-                ledger.opened("EUR", day(2026, 9, 28));
+                ledger.opened("EUR", Date::ymd(2026, 9, 28));
                 ledger.prices().backfill();
                 answer_last(ledger, throttled(Some("60")));
             }),
@@ -698,7 +694,7 @@ mod tests {
     #[test]
     fn an_asked_round_queues_its_priced_units_history_and_a_scheduled_one_queues_none() {
         let mut ledger = sample_with(vec![currency("EUR")]);
-        ledger.edit_unit("EUR", |eur| eur.created_on = Some(day(2026, 10, 7)));
+        ledger.edit_unit("EUR", |eur| eur.created_on = Some(Date::ymd(2026, 10, 7)));
         assert_eq!(ledger.check(), 1);
         answer(&ledger, priced);
         assert!(
@@ -721,7 +717,7 @@ mod tests {
     #[test]
     fn an_asked_round_that_priced_nothing_queues_no_history() {
         let ledger = sample_with(vec![currency("EUR")]);
-        ledger.edit_unit("EUR", |eur| eur.created_on = Some(day(2026, 10, 7)));
+        ledger.edit_unit("EUR", |eur| eur.created_on = Some(Date::ymd(2026, 10, 7)));
         ledger.fetch_now("EUR");
 
         let (prices, outcome) = round(answer(&ledger, missing("EUR")));
@@ -750,7 +746,7 @@ mod tests {
     #[test]
     fn a_failed_history_request_retries_every_ten_minutes_until_its_weeks_land() {
         let mut ledger = sample_with(vec![currency("EUR")]);
-        ledger.opened("EUR", day(2026, 9, 28));
+        ledger.opened("EUR", Date::ymd(2026, 9, 28));
         ledger.prices().backfill();
 
         let landing = answer_last(&ledger, TransportOutcome::Failed(TransportError::Offline));
@@ -790,7 +786,11 @@ mod tests {
         assert_eq!(unit, ledger.unit("EUR").id);
         assert_eq!(
             weeks.iter().map(|week| week.week).collect::<Vec<_>>(),
-            [day(2026, 9, 28), day(2026, 10, 5), day(2026, 10, 12)]
+            [
+                Date::ymd(2026, 9, 28),
+                Date::ymd(2026, 10, 5),
+                Date::ymd(2026, 10, 12)
+            ]
         );
         assert_eq!(history_failure(&ledger, "EUR"), None);
     }
@@ -798,7 +798,7 @@ mod tests {
     #[test]
     fn a_rate_limited_history_waits_the_longer_of_ten_minutes_and_its_retry_after() {
         let mut ledger = sample_with(vec![currency("EUR")]);
-        ledger.opened("EUR", day(2026, 9, 28));
+        ledger.opened("EUR", Date::ymd(2026, 9, 28));
         ledger.prices().backfill();
 
         answer_last(&ledger, throttled(Some("1800")));
@@ -812,11 +812,11 @@ mod tests {
     #[test]
     fn a_history_retry_stops_once_last_week_has_a_price() {
         let mut ledger = sample_with(vec![currency("EUR")]);
-        ledger.opened("EUR", day(2026, 9, 28));
+        ledger.opened("EUR", Date::ymd(2026, 9, 28));
         ledger.prices().backfill();
         answer_last(&ledger, TransportOutcome::Failed(TransportError::Timeout));
         let synced = WeeklyPrice {
-            week: day(2026, 10, 12),
+            week: Date::ymd(2026, 10, 12),
             close: "1.6".parse().expect("a decimal"),
             open: None,
             high: None,

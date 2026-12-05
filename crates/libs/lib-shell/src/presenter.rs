@@ -1199,10 +1199,6 @@ mod tests {
     use crate::fake::{FakeRailCounts, RecordingRouter, Routed};
     use crate::keymap::GLOBAL_BINDINGS;
 
-    fn date(y: i32, m: u32, d: u32) -> Date {
-        Date::ymd(y, m as u8, d as u8)
-    }
-
     /// A Client with no Settings pages to step between.
     type Shell = ShellPresenter<(), &'static str, &'static str>;
 
@@ -1236,7 +1232,7 @@ mod tests {
 
     #[test]
     fn the_rail_defaults_by_window_size_and_start_hidden() {
-        let shell = presenter(Clock::fixed(date(2026, 9, 19)));
+        let shell = presenter(Clock::fixed(Date::ymd(2026, 9, 19)));
 
         assert_eq!(
             shell.rail_mode(WindowSize::Medium, false),
@@ -1266,7 +1262,7 @@ mod tests {
 
     #[test]
     fn toggling_the_rail_flips_what_is_drawn_at_that_window_size() {
-        let mut shell = presenter(Clock::fixed(date(2026, 9, 19)));
+        let mut shell = presenter(Clock::fixed(Date::ymd(2026, 9, 19)));
 
         shell.toggle_rail(WindowSize::Medium, false);
 
@@ -1278,7 +1274,7 @@ mod tests {
 
     #[test]
     fn toggling_the_rail_twice_comes_back_to_the_default() {
-        let mut shell = presenter(Clock::fixed(date(2026, 9, 19)));
+        let mut shell = presenter(Clock::fixed(Date::ymd(2026, 9, 19)));
 
         shell.toggle_rail(WindowSize::Large, false);
         shell.toggle_rail(WindowSize::Large, false);
@@ -1291,7 +1287,7 @@ mod tests {
 
     #[test]
     fn a_rail_override_does_not_apply_at_another_window_size() {
-        let mut shell = presenter(Clock::fixed(date(2026, 9, 19)));
+        let mut shell = presenter(Clock::fixed(Date::ymd(2026, 9, 19)));
         shell.toggle_rail(WindowSize::Medium, false);
 
         assert_eq!(
@@ -1302,7 +1298,7 @@ mod tests {
 
     #[test]
     fn drawing_the_window_at_another_size_drops_the_rail_override_for_good() {
-        let mut shell = presenter(Clock::fixed(date(2026, 9, 19)));
+        let mut shell = presenter(Clock::fixed(Date::ymd(2026, 9, 19)));
         shell.toggle_rail(WindowSize::Medium, false);
 
         shell.window_drawn_at(WindowSize::Large);
@@ -1316,7 +1312,7 @@ mod tests {
 
     #[test]
     fn drawing_the_window_at_the_same_size_keeps_the_rail_override() {
-        let mut shell = presenter(Clock::fixed(date(2026, 9, 19)));
+        let mut shell = presenter(Clock::fixed(Date::ymd(2026, 9, 19)));
         shell.toggle_rail(WindowSize::Medium, false);
 
         shell.window_drawn_at(WindowSize::Medium);
@@ -1503,7 +1499,7 @@ mod tests {
 
     #[test]
     fn the_dialog_keymap_follows_the_keybindings_the_shell_is_given() {
-        let mut shell = presenter(Clock::fixed(date(2026, 9, 19)));
+        let mut shell = presenter(Clock::fixed(Date::ymd(2026, 9, 19)));
         assert_eq!(
             shell.dialog_keymap().event("enter"),
             Some(DialogCommand::Select)
@@ -1524,11 +1520,11 @@ mod tests {
 
     #[test]
     fn a_day_tick_in_the_same_month_calls_nothing() {
-        let (clock, day) = Clock::settable(date(2026, 9, 19));
+        let (clock, day) = Clock::settable(Date::ymd(2026, 9, 19));
         let mut shell = presenter(clock);
         let mut router = RecordingRouter::default();
 
-        day.set(date(2026, 9, 30));
+        day.set(Date::ymd(2026, 9, 30));
         shell.handle(ShellInput::DayTick, &mut router);
 
         assert!(router.routed.is_empty());
@@ -1536,20 +1532,23 @@ mod tests {
 
     #[test]
     fn a_day_tick_in_a_new_month_turns_it_once_with_the_new_day() {
-        let (clock, day) = Clock::settable(date(2026, 9, 30));
+        let (clock, day) = Clock::settable(Date::ymd(2026, 9, 30));
         let mut shell = presenter(clock);
         let mut router = RecordingRouter::default();
 
-        day.set(date(2026, 10, 1));
+        day.set(Date::ymd(2026, 10, 1));
         shell.handle(ShellInput::DayTick, &mut router);
         shell.handle(ShellInput::DayTick, &mut router);
 
-        assert_eq!(router.routed, vec![Routed::MonthTurned(date(2026, 10, 1))]);
+        assert_eq!(
+            router.routed,
+            vec![Routed::MonthTurned(Date::ymd(2026, 10, 1))]
+        );
     }
 
     #[test]
     fn a_notice_and_a_write_failure_go_to_the_router() {
-        let mut shell = presenter(Clock::fixed(date(2026, 9, 19)));
+        let mut shell = presenter(Clock::fixed(Date::ymd(2026, 9, 19)));
         let mut router = RecordingRouter::default();
         let saved = Notice::Toast(ToastKind::Success, "Saved".to_string());
 
@@ -1570,7 +1569,7 @@ mod tests {
 
     #[test]
     fn a_dialog_is_open_from_its_opening_to_its_closing() {
-        let mut shell = presenter(Clock::fixed(date(2026, 9, 19)));
+        let mut shell = presenter(Clock::fixed(Date::ymd(2026, 9, 19)));
         assert!(!shell.dialog_open());
 
         shell.dialog(DialogInput::Opened);
@@ -1582,18 +1581,21 @@ mod tests {
 
     #[test]
     fn a_day_tick_in_the_same_month_of_another_year_turns_it() {
-        let (clock, day) = Clock::settable(date(2026, 9, 30));
+        let (clock, day) = Clock::settable(Date::ymd(2026, 9, 30));
         let mut shell = presenter(clock);
         let mut router = RecordingRouter::default();
 
-        day.set(date(2027, 9, 1));
+        day.set(Date::ymd(2027, 9, 1));
         shell.handle(ShellInput::DayTick, &mut router);
 
-        assert_eq!(router.routed, vec![Routed::MonthTurned(date(2027, 9, 1))]);
+        assert_eq!(
+            router.routed,
+            vec![Routed::MonthTurned(Date::ymd(2027, 9, 1))]
+        );
     }
 
     fn shell() -> Shell {
-        presenter(Clock::fixed(date(2026, 9, 19)))
+        presenter(Clock::fixed(Date::ymd(2026, 9, 19)))
     }
 
     /// Offers `chords` in turn, returning the last answer and what the Router was asked.
@@ -2144,7 +2146,7 @@ mod tests {
     /// A Shell built with a rule that refuses `close` with no Ledger open.
     fn shell_refusing_close() -> Shell {
         ShellPresenter::new(
-            Clock::fixed(date(2026, 9, 19)),
+            Clock::fixed(Date::ymd(2026, 9, 19)),
             NavState::new(),
             Availability {
                 not_yet_built: |_| false,
@@ -2537,7 +2539,7 @@ mod tests {
     #[test]
     fn a_module_key_reads_the_rule_the_shell_was_built_with_for_an_unlisted_binding() {
         let mut shell: ShellPresenter<(), ClientCommand<()>, &'static str> = ShellPresenter::new(
-            Clock::fixed(date(2026, 12, 3)),
+            Clock::fixed(Date::ymd(2026, 12, 3)),
             NavState::new(),
             Availability {
                 not_yet_built: |_| false,
@@ -3124,19 +3126,19 @@ mod tests {
 
     #[test]
     fn the_rail_counts_are_read_on_the_day_the_clock_reads_after_a_month_turn() {
-        let (clock, day) = Clock::settable(date(2026, 9, 30));
+        let (clock, day) = Clock::settable(Date::ymd(2026, 9, 30));
         let mut shell = presenter(clock);
         let ledger = FakeRailCounts::default();
         shell.refresh_rail_counts(Some(&ledger), false);
 
-        day.set(date(2026, 10, 1));
+        day.set(Date::ymd(2026, 10, 1));
         shell.handle(ShellInput::DayTick, &mut RecordingRouter::default());
         // Nothing changed in the Ledger, but the day moved, so the counts are read again.
         shell.refresh_rail_counts(Some(&ledger), false);
 
         assert_eq!(
             *ledger.read_on.borrow(),
-            [date(2026, 9, 30), date(2026, 10, 1)]
+            [Date::ymd(2026, 9, 30), Date::ymd(2026, 10, 1)]
         );
     }
 

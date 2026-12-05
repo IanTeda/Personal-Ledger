@@ -1154,7 +1154,7 @@ mod tests {
                 type_into(&mut presenter, FilterField::From, text);
                 assert_eq!(
                     applied(&mut presenter).from,
-                    Some(date(2025, 3, 4)),
+                    Some(Date::ymd(2025, 3, 4)),
                     "{style:?}"
                 );
             }
@@ -1184,8 +1184,8 @@ mod tests {
             payee: "wool".to_string(),
             tag: "japan".to_string(),
             status: StatusFilter::Cleared,
-            from: Some(date(2025, 3, 4)),
-            to: Some(date(2026, 8, 30)),
+            from: Some(Date::ymd(2025, 3, 4)),
+            to: Some(Date::ymd(2026, 8, 30)),
             ..TransactionFilters::defaults(today())
         };
         au(|| {
@@ -1368,21 +1368,27 @@ mod tests {
         };
         assert_eq!(range(None, None), ("all dates".to_string(), true));
         assert_eq!(
-            range(Some(date(2026, 8, 12)), Some(date(2026, 9, 12))),
+            range(Some(Date::ymd(2026, 8, 12)), Some(Date::ymd(2026, 9, 12))),
             ("12 Aug 2026 \u{2013} 12 Sept 2026".to_string(), true)
         );
         assert_eq!(
-            range(Some(date(2026, 8, 12)), Some(today())),
+            range(Some(Date::ymd(2026, 8, 12)), Some(today())),
             ("12 Aug 2026 \u{2013} today".to_string(), true)
         );
-        assert_eq!(range(Some(date(2026, 8, 12)), None).0, "from 12 Aug 2026");
-        assert_eq!(range(None, Some(date(2026, 9, 12))).0, "until 12 Sept 2026");
+        assert_eq!(
+            range(Some(Date::ymd(2026, 8, 12)), None).0,
+            "from 12 Aug 2026"
+        );
+        assert_eq!(
+            range(None, Some(Date::ymd(2026, 9, 12))).0,
+            "until 12 Sept 2026"
+        );
         let iso = au(|| {
             FilterPresenter::chips(
                 &reads(),
                 &TransactionFilters {
-                    from: Some(date(2025, 1, 28)),
-                    to: Some(date(2026, 3, 2)),
+                    from: Some(Date::ymd(2025, 1, 28)),
+                    to: Some(Date::ymd(2026, 3, 2)),
                     ..TransactionFilters::defaults(today())
                 },
                 today(),
@@ -1420,7 +1426,7 @@ mod tests {
         FilterPresenter::clear_chip(&mut filters, ChipField::Date, today());
         assert_eq!(
             (filters.from, filters.to),
-            (Some(date(2026, 1, 1)), Some(today())),
+            (Some(Date::ymd(2026, 1, 1)), Some(today())),
             "this year, not all dates"
         );
         assert!(filters.is_default(today()));
@@ -1497,7 +1503,7 @@ mod tests {
             let view = presenter.view_model();
             assert_eq!(view.from.text, "2025-03-04", "read day-first, shown ISO");
             assert_eq!(view.payee.text, "wool");
-            assert_eq!(applied(&mut presenter).from, Some(date(2025, 3, 4)));
+            assert_eq!(applied(&mut presenter).from, Some(Date::ymd(2025, 3, 4)));
         });
     }
 }

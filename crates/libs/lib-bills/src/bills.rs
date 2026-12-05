@@ -551,12 +551,8 @@ mod tests {
     use super::*;
     use crate::fake::{sample_accounts, sample_categories};
 
-    fn date(y: i32, m: u32, d: u32) -> Date {
-        Date::ymd(y, m as u8, d as u8)
-    }
-
     fn today() -> Date {
-        date(2026, 9, 19)
+        Date::ymd(2026, 9, 19)
     }
 
     struct World {
@@ -636,8 +632,8 @@ mod tests {
             }
         );
         assert_eq!(december.next().prev(), december);
-        assert_eq!(december.last_day(), date(2026, 12, 31));
-        assert_eq!(horizon(today()), date(2026, 10, 31));
+        assert_eq!(december.last_day(), Date::ymd(2026, 12, 31));
+        assert_eq!(horizon(today()), Date::ymd(2026, 10, 31));
     }
 
     // --- status and Needs Attention ---
@@ -660,10 +656,10 @@ mod tests {
         let mut w = w;
         let pid = add(&mut w, &plan_draft);
         let plan = get(&w.plans, pid).unwrap();
-        let mut early_next_month = open(date(2026, 10, 2));
+        let mut early_next_month = open(Date::ymd(2026, 10, 2));
         early_next_month.plan_id = pid;
         assert!(needs_attention(&early_next_month, plan, today()));
-        let mut later = open(date(2026, 10, 4));
+        let mut later = open(Date::ymd(2026, 10, 4));
         later.plan_id = pid;
         assert!(!needs_attention(&later, plan, today()));
     }
@@ -688,38 +684,45 @@ mod tests {
     #[test]
     fn generation_runs_to_the_end_of_next_month() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Weekly, date(2026, 9, 14)));
+        let pid = add(&mut w, &draft(Recurrence::Weekly, Date::ymd(2026, 9, 14)));
         let d = dues(&w, pid);
-        assert_eq!(d.first(), Some(&date(2026, 9, 14)));
-        assert_eq!(d.last(), Some(&date(2026, 10, 26)));
+        assert_eq!(d.first(), Some(&Date::ymd(2026, 9, 14)));
+        assert_eq!(d.last(), Some(&Date::ymd(2026, 10, 26)));
         assert_eq!(d.len(), 7);
     }
 
     #[test]
     fn a_long_recurrence_keeps_one_future_entry_past_the_horizon() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Annually, date(2026, 3, 1)));
-        assert_eq!(dues(&w, pid), vec![date(2026, 3, 1), date(2027, 3, 1)]);
+        let pid = add(&mut w, &draft(Recurrence::Annually, Date::ymd(2026, 3, 1)));
+        assert_eq!(
+            dues(&w, pid),
+            vec![Date::ymd(2026, 3, 1), Date::ymd(2027, 3, 1)]
+        );
     }
 
     #[test]
     fn ends_on_is_inclusive_and_generation_stops_there() {
         let mut w = empty();
-        let mut d = draft(Recurrence::Monthly, date(2026, 7, 10));
-        d.ends_on = Some(date(2026, 9, 10));
+        let mut d = draft(Recurrence::Monthly, Date::ymd(2026, 7, 10));
+        d.ends_on = Some(Date::ymd(2026, 9, 10));
         let pid = add(&mut w, &d);
         assert_eq!(
             dues(&w, pid),
-            vec![date(2026, 7, 10), date(2026, 8, 10), date(2026, 9, 10)]
+            vec![
+                Date::ymd(2026, 7, 10),
+                Date::ymd(2026, 8, 10),
+                Date::ymd(2026, 9, 10)
+            ]
         );
     }
 
     #[test]
     fn editing_the_recurrence_supersedes_future_open_entries_only() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Monthly, date(2026, 8, 25)));
+        let pid = add(&mut w, &draft(Recurrence::Monthly, Date::ymd(2026, 8, 25)));
         // Aug 25 is Overdue and must survive the edit.
-        let mut edit = draft(Recurrence::Monthly, date(2026, 8, 28));
+        let mut edit = draft(Recurrence::Monthly, Date::ymd(2026, 8, 28));
         edit.name = "Water".into();
         edit_plan(
             &mut w.plans,
@@ -733,7 +736,11 @@ mod tests {
         .unwrap();
         assert_eq!(
             dues(&w, pid),
-            vec![date(2026, 8, 25), date(2026, 9, 28), date(2026, 10, 28)]
+            vec![
+                Date::ymd(2026, 8, 25),
+                Date::ymd(2026, 9, 28),
+                Date::ymd(2026, 10, 28)
+            ]
         );
         let superseded: Vec<Date> = w
             .entries
@@ -741,15 +748,18 @@ mod tests {
             .filter(|e| e.superseded)
             .map(|e| e.due)
             .collect();
-        assert_eq!(superseded, vec![date(2026, 9, 25), date(2026, 10, 25)]);
+        assert_eq!(
+            superseded,
+            vec![Date::ymd(2026, 9, 25), Date::ymd(2026, 10, 25)]
+        );
     }
 
     #[test]
     fn an_edit_back_revives_the_same_superseded_row() {
         let mut w = empty();
-        let original = draft(Recurrence::Monthly, date(2026, 9, 25));
+        let original = draft(Recurrence::Monthly, Date::ymd(2026, 9, 25));
         let pid = add(&mut w, &original);
-        let moved = draft(Recurrence::Monthly, date(2026, 9, 27));
+        let moved = draft(Recurrence::Monthly, Date::ymd(2026, 9, 27));
         let (c, a) = (w.categories.clone(), w.accounts.clone());
         edit_plan(&mut w.plans, &mut w.entries, pid, &moved, &c, &a, today()).unwrap();
         edit_plan(
@@ -762,11 +772,14 @@ mod tests {
             today(),
         )
         .unwrap();
-        assert_eq!(dues(&w, pid), vec![date(2026, 9, 25), date(2026, 10, 25)]);
+        assert_eq!(
+            dues(&w, pid),
+            vec![Date::ymd(2026, 9, 25), Date::ymd(2026, 10, 25)]
+        );
         let rows = w
             .entries
             .iter()
-            .filter(|e| e.due == date(2026, 9, 25))
+            .filter(|e| e.due == Date::ymd(2026, 9, 25))
             .count();
         assert_eq!(rows, 1);
     }
@@ -774,37 +787,40 @@ mod tests {
     #[test]
     fn a_settled_period_is_never_billed_twice() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Monthly, date(2026, 9, 20)));
-        skip(&w.plans, &mut w.entries, id(pid, date(2026, 9, 20))).unwrap();
+        let pid = add(&mut w, &draft(Recurrence::Monthly, Date::ymd(2026, 9, 20)));
+        skip(&w.plans, &mut w.entries, id(pid, Date::ymd(2026, 9, 20))).unwrap();
         let (c, a) = (w.categories.clone(), w.accounts.clone());
-        let moved = draft(Recurrence::Monthly, date(2026, 9, 26));
+        let moved = draft(Recurrence::Monthly, Date::ymd(2026, 9, 26));
         edit_plan(&mut w.plans, &mut w.entries, pid, &moved, &c, &a, today()).unwrap();
-        assert_eq!(dues(&w, pid), vec![date(2026, 9, 20), date(2026, 10, 26)]);
+        assert_eq!(
+            dues(&w, pid),
+            vec![Date::ymd(2026, 9, 20), Date::ymd(2026, 10, 26)]
+        );
     }
 
     #[test]
     fn deactivating_keeps_overdue_and_reactivating_does_not_backfill() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Weekly, date(2026, 9, 12)));
+        let pid = add(&mut w, &draft(Recurrence::Weekly, Date::ymd(2026, 9, 12)));
         set_active(&mut w.plans, &mut w.entries, pid, false, today()).unwrap();
-        assert_eq!(dues(&w, pid), vec![date(2026, 9, 12)]);
-        let later = date(2026, 10, 20);
+        assert_eq!(dues(&w, pid), vec![Date::ymd(2026, 9, 12)]);
+        let later = Date::ymd(2026, 10, 20);
         set_active(&mut w.plans, &mut w.entries, pid, true, later).unwrap();
         let d = dues(&w, pid);
-        assert_eq!(d[0], date(2026, 9, 12));
-        assert_eq!(d[1], date(2026, 10, 24));
+        assert_eq!(d[0], Date::ymd(2026, 9, 12));
+        assert_eq!(d[1], Date::ymd(2026, 10, 24));
     }
 
     #[test]
     fn a_plain_edit_reads_through_live() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Monthly, date(2026, 9, 25)));
-        let mut edit = draft(Recurrence::Monthly, date(2026, 9, 25));
+        let pid = add(&mut w, &draft(Recurrence::Monthly, Date::ymd(2026, 9, 25)));
+        let mut edit = draft(Recurrence::Monthly, Date::ymd(2026, 9, 25));
         edit.planned_amount = cents_money(12_345);
         let (c, a) = (w.categories.clone(), w.accounts.clone());
         edit_plan(&mut w.plans, &mut w.entries, pid, &edit, &c, &a, today()).unwrap();
         assert!(w.entries.iter().all(|e| !e.superseded));
-        let e = entry(&w.entries, id(pid, date(2026, 9, 25))).unwrap();
+        let e = entry(&w.entries, id(pid, Date::ymd(2026, 9, 25))).unwrap();
         assert_eq!(amount(e, &w.plans, &w.splits), Some(cents_money(12_345)));
     }
 
@@ -852,13 +868,13 @@ mod tests {
             Error::AmountNotPositive
         );
         assert_eq!(
-            refused(|d| d.ends_on = Some(date(2026, 1, 1))),
+            refused(|d| d.ends_on = Some(Date::ymd(2026, 1, 1))),
             Error::EndsBeforeFirstDue
         );
         assert_eq!(
             refused(|d| {
                 d.recurrence = Recurrence::OneShot;
-                d.ends_on = Some(date(2027, 1, 1));
+                d.ends_on = Some(Date::ymd(2027, 1, 1));
             }),
             Error::EndsOnForOneShot
         );
@@ -880,10 +896,10 @@ mod tests {
     #[test]
     fn a_one_shot_can_be_skipped_as_cancelled() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::OneShot, date(2026, 10, 3)));
-        assert_eq!(dues(&w, pid), vec![date(2026, 10, 3)]);
-        skip(&w.plans, &mut w.entries, id(pid, date(2026, 10, 3))).unwrap();
+        let pid = add(&mut w, &draft(Recurrence::OneShot, Date::ymd(2026, 10, 3)));
+        assert_eq!(dues(&w, pid), vec![Date::ymd(2026, 10, 3)]);
+        skip(&w.plans, &mut w.entries, id(pid, Date::ymd(2026, 10, 3))).unwrap();
         populate(&w.plans, &mut w.entries, today());
-        assert_eq!(dues(&w, pid), vec![date(2026, 10, 3)]);
+        assert_eq!(dues(&w, pid), vec![Date::ymd(2026, 10, 3)]);
     }
 }

@@ -121,17 +121,18 @@ mod tests {
     use super::*;
     use crate::Error;
     use crate::fake::InMemoryPorts;
-    use crate::interactor::test_support::{cents, date, entry_of, sample};
+    use crate::interactor::test_support::{cents, entry_of, sample};
     use crate::{Resolution, entry};
+    use lib_core::Date;
 
     /// The one Split of an expense on `day` of September in ANZ Everyday.
-    fn spend(id: u32, day: u32, payee: Option<PayeeId>, amount: i64) -> BillSplit {
+    fn spend(id: u32, day: u8, payee: Option<PayeeId>, amount: i64) -> BillSplit {
         BillSplit {
             split: SplitRef {
                 transaction_id: TransactionId::seed(90_000 + id),
                 split_index: 0,
             },
-            date: date(2026, 9, day),
+            date: Date::ymd(2026, 9, day),
             account_id: AccountId::seed(2),
             description: None,
             amount: cents(-amount),
@@ -143,7 +144,7 @@ mod tests {
     /// The sample with two expenses near Telstra Internet's 22 Sep entry: one to its Payee.
     fn with_candidates() -> (InMemoryPorts, EntryId, PayeeId) {
         let mut ports = sample();
-        let telstra = entry_of(&ports, "Telstra Internet", date(2026, 9, 22));
+        let telstra = entry_of(&ports, "Telstra Internet", Date::ymd(2026, 9, 22));
         let payee = ports
             .bills
             .plans
@@ -155,7 +156,7 @@ mod tests {
         ports.reads.splits.push(spend(2, 21, Some(payee), 7_999));
         // Outside the window.
         ports.reads.splits.push(BillSplit {
-            date: date(2026, 7, 1),
+            date: Date::ymd(2026, 7, 1),
             ..spend(3, 1, Some(payee), 7_999)
         });
         (ports, telstra, payee)
@@ -184,7 +185,7 @@ mod tests {
     #[test]
     fn without_a_payee_match_nothing_is_preselected() {
         let mut ports = sample();
-        let origin = entry_of(&ports, "Origin Energy", date(2026, 9, 24));
+        let origin = entry_of(&ports, "Origin Energy", Date::ymd(2026, 9, 24));
         let before = candidates(&ports, origin).0.len();
         ports.reads.splits.push(spend(1, 20, None, 15_000));
 
@@ -211,7 +212,7 @@ mod tests {
             entry(&ports.bills.entries, telstra).map(|e| e.resolution.clone()),
             Some(Resolution::Paid(split))
         );
-        let netflix = entry_of(&ports, "Netflix", date(2026, 9, 18));
+        let netflix = entry_of(&ports, "Netflix", Date::ymd(2026, 9, 18));
         assert!(!candidates(&ports, netflix).0.contains(&split));
     }
 

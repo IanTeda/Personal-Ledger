@@ -325,10 +325,6 @@ mod tests {
             .expect("VAS is on Manual entry")
     }
 
-    fn day(y: i32, m: u8, d: u8) -> Date {
-        Date::ymd(y, m, d)
-    }
-
     #[test]
     fn it_opens_on_today_with_its_week_and_the_close_in_the_quote_units_places() {
         let (_, shared) = sample();
@@ -376,8 +372,11 @@ mod tests {
             .expect("VAS is on Manual entry")
             .view_model();
 
-        assert_eq!(late.date_utc(), day(2026, 10, 21));
-        assert_eq!(view.week.text, format_date_input(day(2026, 10, 22), None));
+        assert_eq!(late.date_utc(), Date::ymd(2026, 10, 21));
+        assert_eq!(
+            view.week.text,
+            format_date_input(Date::ymd(2026, 10, 22), None)
+        );
     }
 
     #[test]
@@ -416,12 +415,12 @@ mod tests {
             calls,
             [RouterCall::CloseDialog(Some(UnitsOutcome::PriceSet {
                 code: "VAS".into(),
-                week: day(2026, 10, 19),
+                week: Date::ymd(2026, 10, 19),
             }))]
         );
         let unit = ports.borrow().units.unit(UnitId::SEED_VAS).unwrap();
         let last = unit.last_price().expect("a price was set");
-        assert_eq!(last.week, day(2026, 10, 19));
+        assert_eq!(last.week, Date::ymd(2026, 10, 19));
         assert_eq!(
             last.close.0.to_string(),
             "101.20",
@@ -448,7 +447,7 @@ mod tests {
 
         let prices = ports.borrow().units.unit(UnitId::SEED_VAS).unwrap().prices;
         assert_eq!(prices.len(), 1);
-        assert_eq!(prices[0].week, day(2026, 9, 7));
+        assert_eq!(prices[0].week, Date::ymd(2026, 9, 7));
     }
 
     #[test]

@@ -21,12 +21,8 @@ fn cents_money(cents: i64) -> Money {
     Money(BigDecimal::new(cents.into(), 2))
 }
 
-fn date(y: i32, m: u32, d: u32) -> Date {
-    Date::ymd(y, m as u8, d as u8)
-}
-
 fn today() -> Date {
-    date(2026, 9, 19)
+    Date::ymd(2026, 9, 19)
 }
 
 /// The day as the seed's constructors still take it (#1669).
@@ -104,7 +100,7 @@ fn populate_is_idempotent() {
 fn match_candidates_put_the_payee_match_first_and_preselect_it() {
     let w = world();
     let telstra = plan_id(&w, "Telstra Internet");
-    let due = id(telstra, date(2026, 9, 22));
+    let due = id(telstra, Date::ymd(2026, 9, 22));
     let candidates = match_candidates(
         &w.plans,
         &w.entries,
@@ -132,7 +128,7 @@ fn match_candidates_put_the_payee_match_first_and_preselect_it() {
 fn match_split_pays_and_unmatch_reverses_leaving_the_transaction() {
     let mut w = world();
     let telstra = plan_id(&w, "Telstra Internet");
-    let due = id(telstra, date(2026, 9, 22));
+    let due = id(telstra, Date::ymd(2026, 9, 22));
     let candidates = match_candidates(
         &w.plans,
         &w.entries,
@@ -163,7 +159,7 @@ fn match_split_pays_and_unmatch_reverses_leaving_the_transaction() {
         &w.splits,
         &w.accounts,
         &w.categories,
-        id(netflix, date(2026, 9, 18)),
+        id(netflix, Date::ymd(2026, 9, 18)),
     );
     assert!(!other.contains(&chosen));
     unmatch(&mut w.entries, due).unwrap();
@@ -178,7 +174,7 @@ fn match_split_pays_and_unmatch_reverses_leaving_the_transaction() {
 fn match_split_refuses_a_non_candidate() {
     let mut w = world();
     let telstra = plan_id(&w, "Telstra Internet");
-    let due = id(telstra, date(2026, 9, 22));
+    let due = id(telstra, Date::ymd(2026, 9, 22));
     let far = SplitRef {
         transaction_id: w.splits.last().unwrap().split.transaction_id,
         split_index: 0,
@@ -199,7 +195,7 @@ fn match_split_refuses_a_non_candidate() {
 fn skip_snapshots_the_planned_amount_and_unskip_reverses() {
     let mut w = world();
     let origin = plan_id(&w, "Origin Energy");
-    let due = id(origin, date(2026, 9, 24));
+    let due = id(origin, Date::ymd(2026, 9, 24));
     skip(&w.plans, &mut w.entries, due).unwrap();
     let (c, a) = (w.categories.clone(), w.accounts.clone());
     let plan = get(&w.plans, origin).unwrap().clone();
@@ -219,7 +215,7 @@ fn skip_snapshots_the_planned_amount_and_unskip_reverses() {
 fn deleting_a_matched_transaction_unmatches_its_entry() {
     let mut w = world();
     let streaming = plan_id(&w, "Streaming Bundle");
-    let due = id(streaming, date(2026, 9, 5));
+    let due = id(streaming, Date::ymd(2026, 9, 5));
     let Resolution::Paid(split) = entry(&w.entries, due).unwrap().resolution else {
         panic!("the seed pays Streaming Bundle this month");
     };
@@ -297,17 +293,17 @@ fn rent_and_council_rates_are_upcoming_in_later_months() {
     assert!(
         october
             .iter()
-            .any(|r| r.id == id(rent, date(2026, 10, 1)) && r.status == BillStatus::Upcoming)
+            .any(|r| r.id == id(rent, Date::ymd(2026, 10, 1)) && r.status == BillStatus::Upcoming)
     );
     let council = plan_id(&w, "Council Rates");
-    assert!(entry(&w.entries, id(council, date(2026, 11, 5))).is_some());
+    assert!(entry(&w.entries, id(council, Date::ymd(2026, 11, 5))).is_some());
 }
 
 #[test]
 fn an_earlier_overdue_row_carries_into_the_current_month() {
     let mut w = world();
     let netflix = plan_id(&w, "Netflix");
-    let august = id(netflix, date(2026, 8, 18));
+    let august = id(netflix, Date::ymd(2026, 8, 18));
     unmatch(&mut w.entries, august).unwrap();
     let september = schedule_rows(&w.plans, &w.entries, Some(Period::of(today())), today());
     let carried = september.iter().find(|r| r.id == august).unwrap();
@@ -365,12 +361,12 @@ fn all_shows_every_entry_unresolved_first_then_latest_resolved() {
 fn a_carried_entry_is_shown_in_the_current_period_and_leads_needs_attention() {
     let mut w = world();
     let netflix = plan_id(&w, "Netflix");
-    let august = id(netflix, date(2026, 8, 18));
+    let august = id(netflix, Date::ymd(2026, 8, 18));
     unmatch(&mut w.entries, august).unwrap();
     let carried = entry(&w.entries, august).unwrap();
     assert_eq!(schedule_period(carried, today()), Period::of(today()));
     assert_eq!(attention_entries(&w.plans, &w.entries, today())[0], august);
-    let rent = entry(&w.entries, id(plan_id(&w, "Rent"), date(2026, 10, 1))).unwrap();
+    let rent = entry(&w.entries, id(plan_id(&w, "Rent"), Date::ymd(2026, 10, 1))).unwrap();
     assert_eq!(schedule_period(rent, today()), Period::of(today()).next());
 }
 
@@ -378,7 +374,7 @@ fn a_carried_entry_is_shown_in_the_current_period_and_leads_needs_attention() {
 fn a_lead_reaching_into_next_month_brings_its_entry_into_needs_attention() {
     let mut w = world();
     let rent = plan_id(&w, "Rent");
-    let october = id(rent, date(2026, 10, 1));
+    let october = id(rent, Date::ymd(2026, 10, 1));
     assert!(!attention_entries(&w.plans, &w.entries, today()).contains(&october));
     w.plans
         .iter_mut()
@@ -398,7 +394,7 @@ fn periods_past_the_horizon_show_previews() {
     let rows = schedule_rows(&w.plans, &w.entries, Some(january), today());
     assert!(rows.iter().any(|r| r.preview));
     let rent = plan_id(&w, "Rent");
-    assert!(rows.iter().any(|r| r.id == id(rent, date(2027, 1, 1))));
+    assert!(rows.iter().any(|r| r.id == id(rent, Date::ymd(2027, 1, 1))));
     // The inactive Plan never previews.
     let closed = plan_id(&w, "Basic Fitness (closed)");
     assert!(rows.iter().all(|r| r.id.plan_id != closed));
@@ -437,7 +433,7 @@ fn history_past_months_are_settled_by_transactions() {
             .all(|e| matches!(e.resolution, Resolution::Paid(_)))
     );
     // Same month last year exists for the History figures.
-    assert!(past.iter().any(|e| e.due == date(2025, 9, 22)));
+    assert!(past.iter().any(|e| e.due == Date::ymd(2025, 9, 22)));
     let gym = plan_id(&w, "Gym \u{2014} Fitness First");
     assert!(
         w.entries
@@ -446,7 +442,7 @@ fn history_past_months_are_settled_by_transactions() {
     );
     // The closed Plan stopped at its Ends On.
     let closed = plan_id(&w, "Basic Fitness (closed)");
-    assert_eq!(dues(&w, closed).last(), Some(&date(2026, 5, 12)));
+    assert_eq!(dues(&w, closed).last(), Some(&Date::ymd(2026, 5, 12)));
 }
 
 #[test]

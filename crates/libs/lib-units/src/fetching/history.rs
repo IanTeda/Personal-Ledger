@@ -297,16 +297,12 @@ mod tests {
     use super::*;
     use crate::{COINGECKO, FRANKFURTER, Precision, PriceLink, YAHOO_FINANCE, built_in};
 
-    fn day(y: i32, m: u8, d: u8) -> Date {
-        Date::ymd(y, m, d)
-    }
-
     fn money(text: &str) -> Money {
         text.parse().expect("a decimal")
     }
 
     fn at() -> Timestamp {
-        Timestamp::at(day(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
+        Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
     }
 
     fn history(id: lib_core::PriceSourceId) -> (&'static Endpoint, &'static HistoryEndpoint) {
@@ -358,7 +354,7 @@ mod tests {
             history,
             "Bitcoin",
             "AUD",
-            (day(2026, 9, 28), day(2026, 10, 18)),
+            (Date::ymd(2026, 9, 28), Date::ymd(2026, 10, 18)),
             None,
         );
 
@@ -377,7 +373,7 @@ mod tests {
             history,
             "VAS.AX",
             "AUD",
-            (day(2026, 9, 28), day(2026, 10, 18)),
+            (Date::ymd(2026, 9, 28), Date::ymd(2026, 10, 18)),
             None,
         );
 
@@ -398,7 +394,7 @@ mod tests {
             history,
             "EUR",
             "AUD",
-            (day(2026, 9, 28), day(2026, 10, 18)),
+            (Date::ymd(2026, 9, 28), Date::ymd(2026, 10, 18)),
             None,
         );
 
@@ -421,7 +417,7 @@ mod tests {
         assert_eq!(
             weeks[1],
             week(
-                day(2026, 10, 5),
+                Date::ymd(2026, 10, 5),
                 "124399.39645776771",
                 "124399.39645776771",
                 "117377.39161078232",
@@ -443,17 +439,17 @@ mod tests {
         assert_eq!(
             mondays,
             [
-                day(2026, 9, 28),
-                day(2026, 10, 5),
-                day(2026, 10, 12),
-                day(2026, 10, 19)
+                Date::ymd(2026, 9, 28),
+                Date::ymd(2026, 10, 5),
+                Date::ymd(2026, 10, 12),
+                Date::ymd(2026, 10, 19)
             ],
             "Monday's bar, stamped 23:00 UTC on Sunday, falls in its own week"
         );
         assert_eq!(
             weeks[0],
             week(
-                day(2026, 9, 28),
+                Date::ymd(2026, 9, 28),
                 "108.69999694824219",
                 "110.37999725341797",
                 "106.63999938964844",
@@ -463,7 +459,7 @@ mod tests {
         assert_eq!(
             weeks[1],
             week(
-                day(2026, 10, 5),
+                Date::ymd(2026, 10, 5),
                 "107.86000061035156",
                 "108.4000015258789",
                 "107.19999694824219",
@@ -484,7 +480,13 @@ mod tests {
         assert_eq!(weeks.len(), 3);
         assert_eq!(
             weeks[1],
-            week(day(2026, 10, 5), "1.6154", "1.6154", "1.6092", "1.6092")
+            week(
+                Date::ymd(2026, 10, 5),
+                "1.6154",
+                "1.6154",
+                "1.6092",
+                "1.6092"
+            )
         );
     }
 
@@ -501,9 +503,9 @@ mod tests {
 
         let weeks = fold(
             vec![
-                point(day(2026, 10, 16), "3"),
-                point(day(2026, 9, 29), "1"),
-                point(day(2026, 10, 13), "2"),
+                point(Date::ymd(2026, 10, 16), "3"),
+                point(Date::ymd(2026, 9, 29), "1"),
+                point(Date::ymd(2026, 10, 13), "2"),
             ],
             at(),
         );
@@ -511,8 +513,8 @@ mod tests {
         assert_eq!(
             weeks,
             [
-                week(day(2026, 9, 28), "1", "1", "1", "1"),
-                week(day(2026, 10, 12), "2", "3", "2", "3"),
+                week(Date::ymd(2026, 9, 28), "1", "1", "1", "1"),
+                week(Date::ymd(2026, 10, 12), "2", "3", "2", "3"),
             ],
             "sorted by day, the week of 5 October left empty"
         );
@@ -578,7 +580,7 @@ mod tests {
 
         assert_eq!(
             fold(points, at()),
-            [week(day(2026, 10, 5), "1.62", "1.62", "1.61", "1.61")]
+            [week(Date::ymd(2026, 10, 5), "1.62", "1.62", "1.61", "1.61")]
         );
     }
 
@@ -623,7 +625,7 @@ mod tests {
             &history,
             "ABC",
             "AUD",
-            (day(2026, 9, 28), day(2026, 10, 18)),
+            (Date::ymd(2026, 9, 28), Date::ymd(2026, 10, 18)),
             None,
         );
 
@@ -655,16 +657,16 @@ mod tests {
         assert_eq!(
             days,
             [
-                day(2026, 10, 5),
-                day(2026, 10, 6),
-                day(2026, 10, 7),
-                day(2026, 10, 8)
+                Date::ymd(2026, 10, 5),
+                Date::ymd(2026, 10, 6),
+                Date::ymd(2026, 10, 7),
+                Date::ymd(2026, 10, 8)
             ],
             "an unreadable date or price drops only its point"
         );
         assert_eq!(
             fold(points, at()),
-            [week(day(2026, 10, 5), "1", "4", "1", "4")],
+            [week(Date::ymd(2026, 10, 5), "1", "4", "1", "4")],
             "close only: the week's open, high and low fold from the closes"
         );
     }
@@ -681,7 +683,7 @@ mod tests {
 
         assert_eq!(
             fold(points, at()),
-            [week(day(2026, 10, 5), "10", "12", "10", "11")],
+            [week(Date::ymd(2026, 10, 5), "10", "12", "10", "11")],
             "two points on one day fold as a week does, the last the close"
         );
     }
@@ -709,25 +711,25 @@ mod tests {
     fn the_floor_is_the_earliest_opened_account_else_the_creation_date() {
         let mut eur = unit(&[]);
         assert_eq!(floor(&eur, None), None);
-        eur.created_on = Some(day(2024, 3, 1));
-        assert_eq!(floor(&eur, None), Some(day(2024, 3, 1)));
+        eur.created_on = Some(Date::ymd(2024, 3, 1));
+        assert_eq!(floor(&eur, None), Some(Date::ymd(2024, 3, 1)));
         assert_eq!(
-            floor(&eur, Some(day(2019, 6, 1))),
-            Some(day(2019, 6, 1)),
+            floor(&eur, Some(Date::ymd(2019, 6, 1))),
+            Some(Date::ymd(2019, 6, 1)),
             "an Account opened before the Unit was created"
         );
     }
 
     #[test]
     fn the_wanted_weeks_run_from_the_floors_week_to_last_week() {
-        let today = day(2026, 10, 21);
+        let today = Date::ymd(2026, 10, 21);
 
         assert_eq!(
-            wanted_weeks(day(2019, 6, 5), today, None),
-            Some((day(2019, 6, 3), day(2026, 10, 12)))
+            wanted_weeks(Date::ymd(2019, 6, 5), today, None),
+            Some((Date::ymd(2019, 6, 3), Date::ymd(2026, 10, 12)))
         );
         assert_eq!(
-            wanted_weeks(day(2026, 10, 19), today, None),
+            wanted_weeks(Date::ymd(2026, 10, 19), today, None),
             None,
             "a floor in the current week wants nothing"
         );
@@ -735,27 +737,35 @@ mod tests {
 
     #[test]
     fn a_history_depth_reaches_back_only_the_whole_weeks_inside_it_whatever_the_day() {
-        for today in [day(2026, 10, 19), day(2026, 10, 21), day(2026, 10, 25)] {
+        for today in [
+            Date::ymd(2026, 10, 19),
+            Date::ymd(2026, 10, 21),
+            Date::ymd(2026, 10, 25),
+        ] {
             let (first, last) =
-                wanted_weeks(day(2019, 6, 5), today, Some(365)).expect("weeks wanted");
-            assert_eq!(first, day(2025, 10, 27), "{today}");
-            assert_eq!(last, day(2026, 10, 12));
+                wanted_weeks(Date::ymd(2019, 6, 5), today, Some(365)).expect("weeks wanted");
+            assert_eq!(first, Date::ymd(2025, 10, 27), "{today}");
+            assert_eq!(last, Date::ymd(2026, 10, 12));
             assert!(first.days_until(today) <= 365);
         }
     }
 
     #[test]
     fn the_gaps_are_the_wanted_weeks_with_no_price_and_not_known_empty() {
-        let eur = unit(&[day(2026, 9, 28)]);
-        let empty = HashSet::from([day(2026, 9, 14)]);
+        let eur = unit(&[Date::ymd(2026, 9, 28)]);
+        let empty = HashSet::from([Date::ymd(2026, 9, 14)]);
 
         assert_eq!(
-            gaps(&eur, (day(2026, 9, 7), day(2026, 10, 12)), &empty),
+            gaps(
+                &eur,
+                (Date::ymd(2026, 9, 7), Date::ymd(2026, 10, 12)),
+                &empty
+            ),
             [
-                day(2026, 9, 7),
-                day(2026, 9, 21),
-                day(2026, 10, 5),
-                day(2026, 10, 12)
+                Date::ymd(2026, 9, 7),
+                Date::ymd(2026, 9, 21),
+                Date::ymd(2026, 10, 5),
+                Date::ymd(2026, 10, 12)
             ]
         );
     }

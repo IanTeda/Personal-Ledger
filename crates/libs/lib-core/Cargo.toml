@@ -15,8 +15,6 @@ doctest = false
 # The sqlx `Type`/`Encode`/`Decode` impls for the value types and ids. Only `lib-database` enables
 # it, so the domain crates (and so both Clients) don't pull in sqlx (ADR-0040).
 sqlx = ["dep:sqlx"]
-# `fake::Dummy` for `Date` and `Timestamp`, over 2000-01-01..=2040-12-31.
-fake = []
 # `KeyBindingConfig::overriding`, for a dependent crate's tests.
 test-support = []
 
@@ -38,9 +36,9 @@ fake = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-# Itself with every feature on, so `cargo test --package lib_core` runs the stored-text and `fake`
+# Itself with every feature on, so `cargo test --package lib_core` runs the stored-text
 # tests too.
-lib_core = { path = ".", features = ["sqlx", "fake"] }
+lib_core = { path = ".", features = ["sqlx"] }
 
 [lints]
 workspace = true

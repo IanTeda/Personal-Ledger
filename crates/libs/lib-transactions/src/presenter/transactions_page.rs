@@ -804,7 +804,7 @@ mod tests {
         let transactions = vec![
             transaction(
                 RENT,
-                date(2026, 9, 10),
+                Date::ymd(2026, 9, 10),
                 EVERYDAY,
                 TransactionStatus::Cleared,
                 "rent",
@@ -812,7 +812,7 @@ mod tests {
             ),
             transaction(
                 SHOP,
-                date(2026, 9, 18),
+                Date::ymd(2026, 9, 18),
                 EVERYDAY,
                 TransactionStatus::Open,
                 "weekly shop",
@@ -820,7 +820,7 @@ mod tests {
             ),
             transaction(
                 LAST_YEAR,
-                date(2025, 6, 1),
+                Date::ymd(2025, 6, 1),
                 EVERYDAY,
                 TransactionStatus::Reconciled,
                 "last year",
@@ -828,7 +828,7 @@ mod tests {
             ),
             transaction(
                 TRIP,
-                date(2026, 8, 1),
+                Date::ymd(2026, 8, 1),
                 WALLET,
                 TransactionStatus::Reconciled,
                 "trip",
@@ -839,7 +839,7 @@ mod tests {
             ),
             transaction(
                 REFUND,
-                date(2026, 3, 2),
+                Date::ymd(2026, 3, 2),
                 EVERYDAY,
                 TransactionStatus::Open,
                 "refund",

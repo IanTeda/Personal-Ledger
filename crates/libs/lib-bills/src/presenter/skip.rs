@@ -121,14 +121,15 @@ mod tests {
     use super::*;
     use crate::fake::{RecordingRouter, Routed};
     use crate::interactor::test_support::entry_of;
-    use crate::presenter::test_support::{date, sample};
+    use crate::presenter::test_support::sample;
     use crate::{Resolution, entry};
+    use lib_core::Date;
     use lib_viper::text_field::TextEdit;
 
     #[test]
     fn confirm_skips_the_entry_and_closes() {
         let (ports, shared) = sample();
-        let origin = entry_of(&ports.borrow(), "Origin Energy", date(2026, 9, 24));
+        let origin = entry_of(&ports.borrow(), "Origin Energy", Date::ymd(2026, 9, 24));
         let mut skip =
             SkipPresenter::new(shared, origin, DialogKeys::default()).expect("the Plan is there");
         let view = skip.view_model();
@@ -156,7 +157,7 @@ mod tests {
             (DialogInput::Text(TextEdit::Backspace), false),
         ] {
             let (_ports, shared) = sample();
-            let origin = entry_of(&_ports.borrow(), "Origin Energy", date(2026, 9, 24));
+            let origin = entry_of(&_ports.borrow(), "Origin Energy", Date::ymd(2026, 9, 24));
             let mut skip = SkipPresenter::new(shared, origin, DialogKeys::default())
                 .expect("the Plan is there");
             let mut router = RecordingRouter::default();
@@ -178,7 +179,7 @@ mod tests {
     #[test]
     fn an_entry_settled_underneath_closes_with_the_refusal() {
         let (ports, shared) = sample();
-        let origin = entry_of(&ports.borrow(), "Origin Energy", date(2026, 9, 24));
+        let origin = entry_of(&ports.borrow(), "Origin Energy", Date::ymd(2026, 9, 24));
         let mut skip =
             SkipPresenter::new(shared, origin, DialogKeys::default()).expect("the Plan is there");
         SkipBill { entry: origin }
@@ -203,7 +204,7 @@ mod tests {
             shared,
             EntryId {
                 plan_id: id,
-                due: date(2026, 9, 24),
+                due: Date::ymd(2026, 9, 24),
             },
             DialogKeys::default(),
         )

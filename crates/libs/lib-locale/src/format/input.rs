@@ -404,20 +404,16 @@ pub fn date_error_message(
 mod tests {
     use super::*;
 
-    fn day(year: i32, month: u8, date: u8) -> Date {
-        Date::ymd(year, month, date)
-    }
-
     #[test]
     fn an_optional_date_is_none_when_empty_and_a_message_when_bad() {
-        let today = day(2026, 9, 19);
+        let today = Date::ymd(2026, 9, 19);
         assert_eq!(
             parse_optional_date("  ", today, Some(DateStyle::Iso)),
             Ok(None)
         );
         assert_eq!(
             parse_optional_date("2026-10-01", today, Some(DateStyle::Iso)),
-            Ok(Some(day(2026, 10, 1)))
+            Ok(Some(Date::ymd(2026, 10, 1)))
         );
         assert!(parse_optional_date("soon", today, Some(DateStyle::Iso)).is_err());
     }
@@ -453,7 +449,7 @@ mod tests {
     #[test]
     fn relative_words_union_message_words_with_english() {
         let words = [("hoy".to_string(), 0), ("today".to_string(), 0)];
-        let today = day(2026, 9, 20);
+        let today = Date::ymd(2026, 9, 20);
         assert_eq!(parse_with("hoy", today, false, None, &words), Ok(today));
         assert_eq!(parse_with(" TODAY ", today, false, None, &words), Ok(today));
     }

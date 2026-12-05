@@ -761,10 +761,6 @@ mod tests {
         }
     }
 
-    fn day(y: i32, m: u8, d: u8) -> Date {
-        Date::ymd(y, m, d)
-    }
-
     fn fact(view: &UnitPricesViewModel, label: &str) -> String {
         view.facts
             .iter()
@@ -781,9 +777,9 @@ mod tests {
         assert_eq!(view.rows.len(), 52);
         assert_eq!(view.chart.len(), 52);
         // The tests' clock reads Wednesday 21 Oct 2026, in the week of Monday 19 Oct.
-        assert_eq!(view.rows[0].week, day(2026, 10, 19));
-        assert_eq!(view.rows[51].week, day(2025, 10, 27));
-        assert_eq!(view.chart[0].week, day(2025, 10, 27));
+        assert_eq!(view.rows[0].week, Date::ymd(2026, 10, 19));
+        assert_eq!(view.rows[51].week, Date::ymd(2025, 10, 27));
+        assert_eq!(view.chart[0].week, Date::ymd(2025, 10, 27));
         assert_eq!(view.window, "Oct 27, 2025 – Oct 19, 2026");
         assert!(view.rows[0].selected, "the newest week starts selected");
         assert!(
@@ -832,19 +828,19 @@ mod tests {
         view.send(UnitPricesEvent::Earlier);
         let earlier = view.view();
         // 21 Sep 2026 is a Monday, so the window ends in its week.
-        assert_eq!(earlier.rows[0].week, day(2026, 9, 21));
+        assert_eq!(earlier.rows[0].week, Date::ymd(2026, 9, 21));
         assert_eq!(earlier.rows.len(), 48, "the seed starts on 27 Oct 2025");
         assert!(earlier.can_go_later);
 
         view.send(UnitPricesEvent::Later);
-        assert_eq!(view.view().rows[0].week, day(2026, 10, 19));
+        assert_eq!(view.view().rows[0].week, Date::ymd(2026, 10, 19));
         assert!(!view.view().can_go_later);
 
         view.send(UnitPricesEvent::Later);
         let still = view.view();
         assert_eq!(
             still.rows[0].week,
-            day(2026, 10, 19),
+            Date::ymd(2026, 10, 19),
             "never past the current week"
         );
         assert_eq!(still.rows.len(), 52);
@@ -910,8 +906,8 @@ mod tests {
         let at = super::super::test_support::now();
         vas.set_price(
             Money(BigDecimal::from(42)),
-            day(2026, 10, 12),
-            day(2026, 10, 21),
+            Date::ymd(2026, 10, 12),
+            Date::ymd(2026, 10, 21),
             at,
         );
         view.ports.borrow_mut().units.upsert_unit(vas);
@@ -936,7 +932,7 @@ mod tests {
         view.send(UnitPricesEvent::Move(Step::Last));
         assert!(view.view().rows[51].selected);
         view.send(UnitPricesEvent::Select(LocalDateTime::new(
-            day(2026, 10, 12),
+            Date::ymd(2026, 10, 12),
             TimeOfDay::MIDNIGHT,
         )));
         assert!(view.view().rows[1].selected);

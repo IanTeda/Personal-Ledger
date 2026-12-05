@@ -311,11 +311,7 @@ mod tests {
     use crate::{BuiltInOverride, COINGECKO, PriceLink, PriceSourceRecord, YAHOO_FINANCE};
 
     fn now() -> Timestamp {
-        Timestamp::at(day(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
-    }
-
-    fn day(y: i32, m: u8, d: u8) -> Date {
-        Date::ymd(y, m, d)
+        Timestamp::at(Date::ymd(2026, 10, 21), TimeOfDay::hms(9, 0, 0))
     }
 
     fn on(source: PriceSourceId, code: &str, symbol: &str) -> UnitRow {
@@ -371,7 +367,7 @@ mod tests {
     #[test]
     fn a_unit_with_accounts_opened_in_2019_asks_back_to_then_and_fills_what_comes() {
         let mut ledger = ledger(vec![currency("EUR")]);
-        ledger.opened("EUR", day(2019, 6, 5));
+        ledger.opened("EUR", Date::ymd(2019, 6, 5));
 
         assert_eq!(backfill(&ledger), 1);
 
@@ -386,7 +382,11 @@ mod tests {
 
         assert_eq!(
             ledger.weeks("EUR"),
-            [day(2026, 9, 28), day(2026, 10, 5), day(2026, 10, 12)]
+            [
+                Date::ymd(2026, 9, 28),
+                Date::ymd(2026, 10, 5),
+                Date::ymd(2026, 10, 12)
+            ]
         );
         assert_eq!(
             ledger.unit("EUR").prices[1].close,
@@ -436,8 +436,8 @@ mod tests {
             .units
             .units
             .extend([on(points, "EUR", "EUR"), on(keyed, "USD", "USD")]);
-        ledger.edit_unit("EUR", |eur| eur.created_on = Some(day(2026, 10, 7)));
-        ledger.edit_unit("USD", |usd| usd.created_on = Some(day(2026, 10, 7)));
+        ledger.edit_unit("EUR", |eur| eur.created_on = Some(Date::ymd(2026, 10, 7)));
+        ledger.edit_unit("USD", |usd| usd.created_on = Some(Date::ymd(2026, 10, 7)));
 
         backfill(&ledger);
         let urls = ledger.urls();
@@ -463,8 +463,14 @@ mod tests {
             ledger.land(ledger.transport().answer(id, ok(body)));
         }
 
-        assert_eq!(ledger.weeks("EUR"), [day(2026, 10, 5), day(2026, 10, 12)]);
-        assert_eq!(ledger.weeks("USD"), [day(2026, 10, 5), day(2026, 10, 12)]);
+        assert_eq!(
+            ledger.weeks("EUR"),
+            [Date::ymd(2026, 10, 5), Date::ymd(2026, 10, 12)]
+        );
+        assert_eq!(
+            ledger.weeks("USD"),
+            [Date::ymd(2026, 10, 5), Date::ymd(2026, 10, 12)]
+        );
         assert_eq!(
             ledger.unit("USD").prices[1].close,
             "1.52".parse().expect("a decimal")
@@ -481,7 +487,7 @@ mod tests {
             .units
             .units
             .push(on(plain, "EUR", "EUR"));
-        ledger.edit_unit("EUR", |eur| eur.created_on = Some(day(2026, 9, 30)));
+        ledger.edit_unit("EUR", |eur| eur.created_on = Some(Date::ymd(2026, 9, 30)));
 
         assert_eq!(backfill(&ledger), 0);
 
@@ -497,7 +503,7 @@ mod tests {
     #[test]
     fn with_no_accounts_the_floor_is_the_units_creation_and_with_neither_nothing_is_asked() {
         let ledger = ledger(vec![currency("EUR"), currency("USD")]);
-        ledger.edit_unit("EUR", |eur| eur.created_on = Some(day(2026, 9, 30)));
+        ledger.edit_unit("EUR", |eur| eur.created_on = Some(Date::ymd(2026, 9, 30)));
 
         backfill(&ledger);
 
@@ -513,9 +519,9 @@ mod tests {
     #[test]
     fn a_hand_set_week_and_one_synced_meanwhile_are_never_overwritten() {
         let mut ledger = ledger(vec![currency("EUR")]);
-        ledger.opened("EUR", day(2026, 9, 28));
+        ledger.opened("EUR", Date::ymd(2026, 9, 28));
         let hand_set = WeeklyPrice {
-            week: day(2026, 9, 28),
+            week: Date::ymd(2026, 9, 28),
             close: "9.99".parse().expect("a decimal"),
             open: None,
             high: None,
@@ -533,7 +539,7 @@ mod tests {
             "only the empty weeks are asked for"
         );
         let synced = WeeklyPrice {
-            week: day(2026, 10, 12),
+            week: Date::ymd(2026, 10, 12),
             close: "8.88".parse().expect("a decimal"),
             ..hand_set.clone()
         };
@@ -554,7 +560,7 @@ mod tests {
         let mut eth = on(COINGECKO, "ETH", "ethereum");
         eth.kind = UnitKind::Crypto;
         let ledger = ledger(vec![eth]);
-        ledger.opened("ETH", day(2019, 6, 5));
+        ledger.opened("ETH", Date::ymd(2019, 6, 5));
 
         backfill(&ledger);
 
@@ -576,7 +582,7 @@ mod tests {
         manual.link = PriceLink::manual(UnitId::SEED_AUD);
         let mut ledger = ledger(vec![gone, manual, on(YAHOO_FINANCE, "BHP", "BHP.AX")]);
         for code in ["GBP", "NZD", "AUD", "BHP"] {
-            ledger.opened(code, day(2026, 9, 28));
+            ledger.opened(code, Date::ymd(2026, 9, 28));
         }
         ledger
             .ports()
@@ -618,9 +624,9 @@ mod tests {
             currency("USD"),
             on(COINGECKO, "ETH", "ethereum"),
         ]);
-        ledger.opened("EUR", day(2026, 9, 28));
-        ledger.opened("USD", day(2026, 9, 14));
-        ledger.opened("ETH", day(2026, 9, 28));
+        ledger.opened("EUR", Date::ymd(2026, 9, 28));
+        ledger.opened("USD", Date::ymd(2026, 9, 14));
+        ledger.opened("ETH", Date::ymd(2026, 9, 28));
 
         assert_eq!(backfill(&ledger), 3);
 
@@ -653,7 +659,7 @@ mod tests {
         use crate::{FRANKFURTER, MANUAL_ENTRY, Precision};
 
         fn today() -> Date {
-            day(2026, 10, 21)
+            Date::ymd(2026, 10, 21)
         }
 
         fn unit(code: &str, kind: UnitKind, source_id: PriceSourceId, symbol: &str) -> UnitRow {

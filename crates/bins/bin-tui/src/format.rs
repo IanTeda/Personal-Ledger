@@ -84,10 +84,6 @@ mod tests {
         Money::from_str(text).expect("test amount parses")
     }
 
-    fn day(year: i32, month: u8, day: u8) -> Date {
-        Date::ymd(year, month, day)
-    }
-
     #[test]
     fn money_groups_at_the_units_own_precision() {
         for locale in [Locale::EnUs, Locale::EnGb, Locale::EnAu] {
@@ -119,7 +115,7 @@ mod tests {
 
     #[test]
     fn dates_are_lower_case_and_follow_the_locale() {
-        let d = day(2026, 9, 12);
+        let d = Date::ymd(2026, 9, 12);
         with_locale(Locale::EnAu, || {
             assert_eq!(date(d), "12 sept 2026");
             assert_eq!(day_month(d), "12 sept");

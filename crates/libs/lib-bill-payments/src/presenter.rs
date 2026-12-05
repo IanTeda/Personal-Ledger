@@ -587,7 +587,7 @@ mod tests {
 
     use super::*;
     use crate::fake::{PortsPayments, RecordingRouter};
-    use crate::interactor::test_support::{date, entry_of, sample, today};
+    use crate::interactor::test_support::{entry_of, sample, today};
 
     /// The Dialog on the sample's Telstra Internet entry due on the 22nd, which has Match
     /// candidates and a Payee match to pre-select.
@@ -607,7 +607,7 @@ mod tests {
         fn open_with(change: impl FnOnce(PayRequest) -> PayRequest) -> Self {
             lib_locale::init_with_layers("en-US", &[msg::LAYER]);
             let ports = sample();
-            let entry = entry_of(&ports, "Telstra Internet", date(2026, 9, 22));
+            let entry = entry_of(&ports, "Telstra Internet", Date::ymd(2026, 9, 22));
             let (candidates, preselected) = {
                 let ports = ports.borrow();
                 MatchCandidates { entry }.run(

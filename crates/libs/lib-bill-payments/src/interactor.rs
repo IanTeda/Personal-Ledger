@@ -116,13 +116,9 @@ pub(crate) mod test_support {
     // `date`, `today` and `cents` repeat `lib-bills`' own test helpers on purpose: those sit
     // behind `#[cfg(test)]`, and sharing three one-liners would mean a public test-support
     // surface on `lib-bills` that a feature crate's API shouldn't carry.
-    pub fn date(y: i32, m: u32, d: u32) -> Date {
-        Date::ymd(y, m as u8, d as u8)
-    }
-
     /// The day the sample is seeded on, as `lib-bills`' tests use.
     pub fn today() -> Date {
-        date(2026, 9, 19)
+        Date::ymd(2026, 9, 19)
     }
 
     pub fn cents(cents: i64) -> Money {
@@ -158,14 +154,14 @@ mod tests {
     };
     use lib_core::{AccountId, BillPlanId};
 
-    use super::test_support::{cents, date, entry_of, sample, today};
+    use super::test_support::{cents, entry_of, sample, today};
     use super::*;
     use crate::fake::{InMemoryPayments, PortsPayments};
 
     #[test]
     fn paying_books_an_open_transaction_and_matches_its_split() {
         let ports = sample();
-        let due = entry_of(&ports, "Telstra Internet", date(2026, 9, 22));
+        let due = entry_of(&ports, "Telstra Internet", Date::ymd(2026, 9, 22));
         let mut payments = InMemoryPayments {
             bills: ports.borrow().bills.clone(),
             ..InMemoryPayments::default()
@@ -204,7 +200,7 @@ mod tests {
     #[test]
     fn a_payment_is_read_back_as_its_split() {
         let ports = sample();
-        let due = entry_of(&ports, "Telstra Internet", date(2026, 9, 22));
+        let due = entry_of(&ports, "Telstra Internet", Date::ymd(2026, 9, 22));
         let before = ports.borrow().reads.splits.len();
 
         PayBill {
@@ -226,7 +222,7 @@ mod tests {
     #[test]
     fn a_refused_pay_writes_nothing() {
         let ports = sample();
-        let due = entry_of(&ports, "Telstra Internet", date(2026, 9, 22));
+        let due = entry_of(&ports, "Telstra Internet", Date::ymd(2026, 9, 22));
         let before = ports.borrow().clone();
         let pay = |entry, amount| {
             PayBill {
@@ -253,7 +249,7 @@ mod tests {
     #[test]
     fn a_settled_entry_cannot_be_paid_again() {
         let ports = sample();
-        let due = entry_of(&ports, "Telstra Internet", date(2026, 9, 22));
+        let due = entry_of(&ports, "Telstra Internet", Date::ymd(2026, 9, 22));
         let pay = || {
             PayBill {
                 entry: due,

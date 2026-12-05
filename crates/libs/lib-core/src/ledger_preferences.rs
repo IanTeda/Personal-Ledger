@@ -176,14 +176,6 @@ impl FinancialYearStart {
 mod tests {
     use super::*;
 
-    fn date(y: i32, m: u32, d: u32) -> Date {
-        let (m, d) = (
-            u8::try_from(m).expect("a month"),
-            u8::try_from(d).expect("a day"),
-        );
-        Date::ymd(y, m, d)
-    }
-
     mod ledger_name {
         use super::*;
 
@@ -315,34 +307,46 @@ mod tests {
         #[test]
         fn a_july_year_crosses_the_calendar_year() {
             let july = FinancialYearStart::JULY;
-            assert_eq!(july.year_of(date(2026, 6, 30)), 2025);
-            assert_eq!(july.year_of(date(2026, 7, 1)), 2026);
-            assert_eq!(july.year_of(date(2026, 12, 31)), 2026);
-            assert_eq!(july.year_of(date(2027, 1, 1)), 2026);
-            assert_eq!(july.bounds(2025), (date(2025, 7, 1), date(2026, 6, 30)));
+            assert_eq!(july.year_of(Date::ymd(2026, 6, 30)), 2025);
+            assert_eq!(july.year_of(Date::ymd(2026, 7, 1)), 2026);
+            assert_eq!(july.year_of(Date::ymd(2026, 12, 31)), 2026);
+            assert_eq!(july.year_of(Date::ymd(2027, 1, 1)), 2026);
+            assert_eq!(
+                july.bounds(2025),
+                (Date::ymd(2025, 7, 1), Date::ymd(2026, 6, 30))
+            );
         }
 
         #[test]
         fn a_january_year_is_the_calendar_year() {
             let january = FinancialYearStart::JANUARY;
-            assert_eq!(january.year_of(date(2025, 12, 31)), 2025);
-            assert_eq!(january.year_of(date(2026, 1, 1)), 2026);
-            assert_eq!(january.bounds(2026), (date(2026, 1, 1), date(2026, 12, 31)));
+            assert_eq!(january.year_of(Date::ymd(2025, 12, 31)), 2025);
+            assert_eq!(january.year_of(Date::ymd(2026, 1, 1)), 2026);
+            assert_eq!(
+                january.bounds(2026),
+                (Date::ymd(2026, 1, 1), Date::ymd(2026, 12, 31))
+            );
         }
 
         #[test]
         fn an_april_year_crosses_the_calendar_year() {
             let april = FinancialYearStart::APRIL;
-            assert_eq!(april.year_of(date(2026, 3, 31)), 2025);
-            assert_eq!(april.year_of(date(2026, 4, 1)), 2026);
-            assert_eq!(april.year_of(date(2027, 1, 15)), 2026);
-            assert_eq!(april.bounds(2025), (date(2025, 4, 1), date(2026, 3, 31)));
+            assert_eq!(april.year_of(Date::ymd(2026, 3, 31)), 2025);
+            assert_eq!(april.year_of(Date::ymd(2026, 4, 1)), 2026);
+            assert_eq!(april.year_of(Date::ymd(2027, 1, 15)), 2026);
+            assert_eq!(
+                april.bounds(2025),
+                (Date::ymd(2025, 4, 1), Date::ymd(2026, 3, 31))
+            );
         }
 
         #[test]
         fn a_march_year_ends_on_a_leap_day() {
             let march = FinancialYearStart::new(3).expect("March is a month");
-            assert_eq!(march.bounds(2027), (date(2027, 3, 1), date(2028, 2, 29)));
+            assert_eq!(
+                march.bounds(2027),
+                (Date::ymd(2027, 3, 1), Date::ymd(2028, 2, 29))
+            );
         }
     }
 }

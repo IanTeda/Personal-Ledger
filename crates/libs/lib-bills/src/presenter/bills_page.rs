@@ -375,12 +375,12 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use lib_core::configuration::KeyBindingConfig;
-    use lib_core::{TimeOfDay, Timestamp, TransactionId};
+    use lib_core::{Date, TimeOfDay, Timestamp, TransactionId};
     use lib_viper::select::SelectEvent;
 
     use super::*;
     use crate::fake::{InMemoryPorts, RecordingRouter, Routed};
-    use crate::presenter::test_support::{clock, date, sample, today};
+    use crate::presenter::test_support::{clock, sample, today};
     use crate::presenter::{FilterChoice, FilterField, LineActions};
     use crate::{BillStatus, Resolution, SplitRef};
 
@@ -475,7 +475,7 @@ mod tests {
         let gym = &view.rows[0];
         assert_eq!(gym.status_label, "OVERDUE");
         assert!(gym.needs_attention);
-        assert_eq!(gym.due, format_month_day(date(2026, 9, 15)));
+        assert_eq!(gym.due, format_month_day(Date::ymd(2026, 9, 15)));
         assert_eq!(gym.paid, "—");
         assert!(
             matches!(&gym.actions, LineActions::PayOrSkip { pay, skip } if pay == "pay" && skip == "skip")
@@ -574,7 +574,7 @@ mod tests {
             transaction_id: TransactionId::seed(90_001),
             split_index: 0,
         };
-        spend.date = date(2026, 9, 21);
+        spend.date = Date::ymd(2026, 9, 21);
         spend.account_id = lib_core::AccountId::seed(2);
         spend.payee_id = payee;
         spend.category_id = lib_core::CategoryId::seed(5);
@@ -1063,7 +1063,7 @@ mod tests {
         let rent = crate::interactor::test_support::entry_of(
             &page.ports.borrow(),
             "Rent",
-            date(2026, 10, 1),
+            Date::ymd(2026, 10, 1),
         );
 
         page.send(BillsPageEvent::RevealEntry(rent));
@@ -1124,7 +1124,7 @@ mod tests {
         let rent = crate::interactor::test_support::entry_of(
             &page.ports.borrow(),
             "Rent",
-            date(2026, 11, 1),
+            Date::ymd(2026, 11, 1),
         );
         let stored = |page: &Page| {
             page.ports
@@ -1137,7 +1137,7 @@ mod tests {
         page.send(BillsPageEvent::Entered);
         assert!(!stored(&page), "November is past September's horizon");
 
-        page.day.set(date(2026, 10, 1));
+        page.day.set(Date::ymd(2026, 10, 1));
         page.send(BillsPageEvent::Entered);
 
         assert!(stored(&page));

@@ -8,18 +8,16 @@
 //! - [`Timestamp`]: an instant, in UTC.
 //! - [`LocalDateTime`]: a wall-clock date and time where the person is, with no zone.
 //! - [`TimeOfDay`]: a wall-clock time.
-//! - [`Weekday`]: a day of the week.
 //! - [`Elapsed`]: the signed time between two instants.
 //!
 //! There is no zone type and no pattern `format`: local time comes from `Clock`, and every date a
-//! person reads is drawn through `lib-locale`. The stored text, `serde` and `fake::Dummy`
+//! person reads is drawn through `lib-locale`. The stored text and `serde`
 //! live here too, so the library stays hidden behind them.
 
 mod date;
 mod elapsed;
 mod local;
 mod timestamp;
-mod weekday;
 
 mod dummy;
 mod serde_text;
@@ -30,7 +28,6 @@ pub use date::Date;
 pub use elapsed::Elapsed;
 pub use local::{LocalDateTime, TimeOfDay};
 pub use timestamp::Timestamp;
-pub use weekday::Weekday;
 
 pub(crate) use dummy::random_timestamp;
 

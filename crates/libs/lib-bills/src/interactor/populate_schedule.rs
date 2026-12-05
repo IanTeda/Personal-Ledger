@@ -34,7 +34,7 @@ mod tests {
 
     use super::*;
     use crate::fake::InMemoryBills;
-    use crate::interactor::test_support::{cents, date, sample, today};
+    use crate::interactor::test_support::{cents, sample, today};
     use crate::{AmountKind, BillPlan, BillScheduleEntry, Recurrence, Resolution};
 
     fn rent() -> BillPlan {
@@ -48,11 +48,11 @@ mod tests {
             planned_amount: cents(10_000),
             amount_kind: AmountKind::Fixed,
             recurrence: Recurrence::Monthly,
-            first_due: date(2026, 9, 20),
+            first_due: Date::ymd(2026, 9, 20),
             ends_on: None,
             attention_lead: None,
             is_active: true,
-            generate_from: date(2026, 9, 20),
+            generate_from: Date::ymd(2026, 9, 20),
         }
     }
 
@@ -61,7 +61,7 @@ mod tests {
         let stored = BillScheduleEntry {
             row_id: BillScheduleEntryId::new(),
             plan_id: BillPlanId::seed(1),
-            due: date(2026, 9, 20),
+            due: Date::ymd(2026, 9, 20),
             resolution: Resolution::Unresolved,
             superseded: false,
         };
@@ -76,7 +76,7 @@ mod tests {
             bills.entries[0], stored,
             "the stored entry is left as it was"
         );
-        assert_eq!(bills.entries[1].due, date(2026, 10, 20));
+        assert_eq!(bills.entries[1].due, Date::ymd(2026, 10, 20));
     }
 
     #[test]
@@ -100,12 +100,12 @@ mod tests {
                 .bills
                 .entries
                 .iter()
-                .any(|e| e.plan_id == rent && e.due == date(2026, 11, 1))
+                .any(|e| e.plan_id == rent && e.due == Date::ymd(2026, 11, 1))
         };
         assert!(!november(&ports), "past September's horizon");
 
         let written = PopulateSchedule {
-            today: date(2026, 10, 1),
+            today: Date::ymd(2026, 10, 1),
         }
         .run(&mut ports.bills);
 

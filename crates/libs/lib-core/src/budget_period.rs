@@ -194,7 +194,7 @@ mod tests {
         // 2026-02-18 is a Wednesday.
         let today = Date::ymd(2026, 2, 18);
         let (start, end) = BudgetPeriod::Weekly.current_bounds(today);
-        assert_eq!(start.weekday(), crate::Weekday::Monday);
+        assert_eq!(start, start.start_of_week());
         assert_eq!(start, Date::ymd(2026, 2, 16));
         assert_eq!(end, Date::ymd(2026, 2, 22));
     }

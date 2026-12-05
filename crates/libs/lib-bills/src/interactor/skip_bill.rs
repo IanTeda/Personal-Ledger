@@ -42,13 +42,14 @@ mod tests {
 
     use super::*;
     use crate::Error;
-    use crate::interactor::test_support::{cents, date, entry_of, sample, today};
+    use crate::interactor::test_support::{cents, entry_of, sample, today};
     use crate::{Resolution, entry};
+    use lib_core::Date;
 
     #[test]
     fn skipping_keeps_the_planned_amount_as_it_was() {
         let mut ports = sample();
-        let origin = entry_of(&ports, "Origin Energy", date(2026, 9, 24));
+        let origin = entry_of(&ports, "Origin Energy", Date::ymd(2026, 9, 24));
 
         SkipBill { entry: origin }
             .run(&mut ports.bills)
@@ -65,7 +66,7 @@ mod tests {
     #[test]
     fn a_settled_or_missing_entry_is_refused_and_nothing_is_written() {
         let mut ports = sample();
-        let origin = entry_of(&ports, "Origin Energy", date(2026, 9, 24));
+        let origin = entry_of(&ports, "Origin Energy", Date::ymd(2026, 9, 24));
         SkipBill { entry: origin }
             .run(&mut ports.bills)
             .expect("an open entry");

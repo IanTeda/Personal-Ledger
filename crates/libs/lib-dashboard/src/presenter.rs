@@ -314,10 +314,6 @@ mod tests {
         lib_locale::init_with_layers("en-US", &[msg::LAYER]);
     }
 
-    fn date(y: i32, m: u32, d: u32) -> Date {
-        Date::ymd(y, m as u8, d as u8)
-    }
-
     fn money(text: &str) -> Money {
         text.parse().expect("a valid test amount")
     }
@@ -338,7 +334,7 @@ mod tests {
     /// A Presenter over `reads` on a Clock the test can move, as of 21 September 2026.
     fn presenter(reads: InMemoryDashboardReads) -> (lib_core::SettableDay, DashboardPresenter) {
         locale();
-        let (clock, day) = Clock::settable(date(2026, 9, 21));
+        let (clock, day) = Clock::settable(Date::ymd(2026, 9, 21));
         (
             day,
             DashboardPresenter::new(Rc::new(reads), clock, &KeyBindingConfig::default()),
@@ -355,8 +351,8 @@ mod tests {
     #[test]
     fn needs_attention_keeps_the_ports_order_and_marks_the_overdue() {
         let (_, presenter) = presenter(reads_with_bills(vec![
-            bill(1, "Netflix", date(2026, 9, 18), "22.99", "AUD"),
-            bill(2, "Rent", date(2026, 9, 24), "2400.00", "AUD"),
+            bill(1, "Netflix", Date::ymd(2026, 9, 18), "22.99", "AUD"),
+            bill(2, "Rent", Date::ymd(2026, 9, 24), "2400.00", "AUD"),
         ]));
 
         let rows = presenter.view_model().bills;
@@ -373,8 +369,8 @@ mod tests {
     #[test]
     fn an_amount_names_its_unit_only_when_it_is_not_the_base_unit() {
         let (_, presenter) = presenter(reads_with_bills(vec![
-            bill(1, "Rent", date(2026, 9, 24), "2400.00", "AUD"),
-            bill(2, "Vanguard", date(2026, 9, 25), "12.5000", "VAS"),
+            bill(1, "Rent", Date::ymd(2026, 9, 24), "2400.00", "AUD"),
+            bill(2, "Vanguard", Date::ymd(2026, 9, 25), "12.5000", "VAS"),
         ]));
 
         let amounts: Vec<String> = presenter
@@ -470,13 +466,13 @@ mod tests {
         let (day, presenter) = presenter(reads_with_bills(vec![bill(
             1,
             "Netflix",
-            date(2026, 9, 21),
+            Date::ymd(2026, 9, 21),
             "22.99",
             "AUD",
         )]));
         assert!(!presenter.view_model().bills[0].overdue);
 
-        day.set(date(2026, 9, 22));
+        day.set(Date::ymd(2026, 9, 22));
 
         assert!(presenter.view_model().bills[0].overdue);
     }
@@ -485,7 +481,7 @@ mod tests {
     fn a_month_turn_moves_the_budget_list_to_the_new_month() {
         let (day, presenter) = presenter(reads_with_bars(vec![bar("Dining", "0.00", "200.00")]));
 
-        day.set(date(2026, 10, 1));
+        day.set(Date::ymd(2026, 10, 1));
 
         let budgets = presenter.view_model().budgets;
         assert_eq!(budgets.period, "Oct 2026 · day 1/31 · 3% elapsed");
@@ -523,10 +519,16 @@ mod tests {
     fn the_view_model_reads_the_ports_once_until_a_change_or_a_new_day() {
         locale();
         let reads = Rc::new(CountingReads {
-            inner: reads_with_bills(vec![bill(1, "Rent", date(2026, 9, 24), "2400.00", "AUD")]),
+            inner: reads_with_bills(vec![bill(
+                1,
+                "Rent",
+                Date::ymd(2026, 9, 24),
+                "2400.00",
+                "AUD",
+            )]),
             asked: Cell::new(0),
         });
-        let (clock, day) = Clock::settable(date(2026, 9, 21));
+        let (clock, day) = Clock::settable(Date::ymd(2026, 9, 21));
         let mut presenter =
             DashboardPresenter::new(reads.clone(), clock, &KeyBindingConfig::default());
         let mut router = RecordingRouter::default();
@@ -545,7 +547,7 @@ mod tests {
         presenter.view_model();
         assert_eq!(reads.asked.get(), once * 3, "a Display change rebuilds");
 
-        day.set(date(2026, 9, 22));
+        day.set(Date::ymd(2026, 9, 22));
         presenter.view_model();
         assert_eq!(reads.asked.get(), once * 4, "a new day reads again");
         presenter.view_model();
@@ -557,7 +559,7 @@ mod tests {
         let (_, mut presenter) = presenter(reads_with_bills(vec![bill(
             1,
             "Netflix",
-            date(2026, 9, 18),
+            Date::ymd(2026, 9, 18),
             "22.99",
             "AUD",
         )]));
@@ -585,7 +587,7 @@ mod tests {
         let mut router = RecordingRouter::default();
         let id = DashboardEntryId {
             plan_id: BillPlanId::seed(1),
-            due: date(2026, 9, 18),
+            due: Date::ymd(2026, 9, 18),
         };
 
         presenter.handle(DashboardEvent::OpenBill(id), &mut router);

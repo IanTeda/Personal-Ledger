@@ -896,14 +896,10 @@ mod tests {
         use super::*;
         use crate::TransportOutcome;
 
-        fn day(y: i32, m: u8, d: u8) -> Date {
-            Date::ymd(y, m, d)
-        }
-
         #[test]
         fn the_ledger_opening_asks_each_units_past_weeks() {
             let mut client = client(vec![currency("EUR")]);
-            client.opened("EUR", day(2026, 9, 28));
+            client.opened("EUR", Date::ymd(2026, 9, 28));
 
             client.prices().check();
             client.prices().backfill();
@@ -924,7 +920,7 @@ mod tests {
         #[test]
         fn a_fetch_nows_priced_units_go_on_to_ask_their_past_weeks() {
             let mut client = client(vec![currency("EUR")]);
-            client.opened("EUR", day(2026, 9, 28));
+            client.opened("EUR", Date::ymd(2026, 9, 28));
             crate::interactor::FetchNow {
                 id: client.unit("EUR").id,
             }
@@ -954,7 +950,7 @@ mod tests {
         #[test]
         fn the_minute_check_asks_a_failed_history_again_once_its_wait_is_over() {
             let mut client = client(vec![currency("EUR")]);
-            client.opened("EUR", day(2026, 9, 28));
+            client.opened("EUR", Date::ymd(2026, 9, 28));
             // A fresh price this week, so the minute check sends no round of its own.
             client.edit_unit("EUR", |eur| {
                 eur.record_price("1.6".parse().expect("a decimal"), now().date_utc(), now());
@@ -982,7 +978,7 @@ mod tests {
         #[test]
         fn a_fetch_now_and_its_backfill_send_no_status_from_start_to_landing() {
             let mut client = client(vec![currency("EUR")]);
-            client.opened("EUR", day(2026, 9, 28));
+            client.opened("EUR", Date::ymd(2026, 9, 28));
             crate::interactor::FetchNow {
                 id: client.unit("EUR").id,
             }
