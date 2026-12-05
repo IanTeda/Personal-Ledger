@@ -48,8 +48,8 @@ impl crate::Payees {
 
         crate::payees::PayeesBuilder::new()
             .with_name(name)
-            .with_created_on_opt(Some(now))
-            .with_updated_on_opt(Some(now))
+            .with_created_on(now)
+            .with_updated_on(now)
             .build()?
             .insert(pool)
             .await
@@ -61,10 +61,7 @@ mod tests {
     use sqlx::SqlitePool;
 
     fn now() -> lib_core::Timestamp {
-        lib_core::Timestamp::at(
-            lib_core::Date::ymd(2026, 1, 1),
-            lib_core::TimeOfDay::MIDNIGHT,
-        )
+        crate::test_support::fixed_now()
     }
 
     #[sqlx::test(migrations = "migrations/client")]

@@ -86,8 +86,8 @@ impl ChangeSetBuilder {
     /// Provide the log-insertion timestamp, which [`build`](Self::build) requires: the caller
     /// reads it from its own Clock, so the builder never reads the real time (ADR-0066).
     #[must_use]
-    pub fn with_created_on_opt(mut self, created_on: Option<lib_core::Timestamp>) -> Self {
-        self.created_on = created_on;
+    pub fn with_created_on(mut self, created_on: lib_core::Timestamp) -> Self {
+        self.created_on = Some(created_on);
         self
     }
 

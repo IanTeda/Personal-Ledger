@@ -80,8 +80,8 @@ mod tests {
             .with_id(lib_core::RowID::new())
             .with_code(unit.code.clone())
             .with_name("Duplicate".to_string())
-            .with_created_on_opt(Some(crate::test_support::fixed_now()))
-            .with_updated_on_opt(Some(crate::test_support::fixed_now()))
+            .with_created_on(crate::test_support::fixed_now())
+            .with_updated_on(crate::test_support::fixed_now())
             .build()
             .unwrap();
 
@@ -101,8 +101,8 @@ mod tests {
             .with_price_source_id("coingecko")
             .with_price_symbol("bitcoin")
             .with_quote_unit_id(base.id)
-            .with_created_on_opt(Some(crate::test_support::fixed_now()))
-            .with_updated_on_opt(Some(crate::test_support::fixed_now()))
+            .with_created_on(crate::test_support::fixed_now())
+            .with_updated_on(crate::test_support::fixed_now())
             .build()
             .unwrap()
             .insert(&pool)
@@ -120,8 +120,8 @@ mod tests {
             .with_code("BTC")
             .with_name("Bitcoin")
             .with_quote_unit_id(lib_core::RowID::new())
-            .with_created_on_opt(Some(crate::test_support::fixed_now()))
-            .with_updated_on_opt(Some(crate::test_support::fixed_now()))
+            .with_created_on(crate::test_support::fixed_now())
+            .with_updated_on(crate::test_support::fixed_now())
             .build()
             .unwrap();
 

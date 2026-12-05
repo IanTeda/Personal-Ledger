@@ -124,7 +124,7 @@ mod tests {
             .with_value_opt(None)
             .with_hlc(lib_core::HybridLogicalClock::mock())
             .with_client_id(lib_core::RowID::mock())
-            .with_created_on_opt(Some(crate::test_support::fixed_now()))
+            .with_created_on(crate::test_support::fixed_now())
             .build()
             .unwrap();
 

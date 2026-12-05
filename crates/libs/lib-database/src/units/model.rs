@@ -66,8 +66,8 @@ impl Units {
             .with_name(Self::generate_mock_name())
             .with_unit_kind(lib_core::UnitKind::mock())
             .with_is_active_opt(Some(true))
-            .with_created_on_opt(Some(now))
-            .with_updated_on_opt(Some(now))
+            .with_created_on(now)
+            .with_updated_on(now)
             .build()
             .expect("Mock Units should always build successfully")
     }

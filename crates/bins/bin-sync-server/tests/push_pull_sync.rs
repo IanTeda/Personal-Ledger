@@ -44,20 +44,9 @@ use secrecy::SecretString;
 use sqlx::SqlitePool;
 use tonic::transport::Server;
 
-/// The instant every Clock in this test reads: fixed, so no part of the test reads the real
-/// time, and after it, since the auth interceptor's access-token expiry check still reads the
-/// real time through `jsonwebtoken`.
-fn test_now() -> lib_core::Timestamp {
-    lib_core::Timestamp::at(
-        lib_core::Date::ymd(2100, 1, 1),
-        lib_core::TimeOfDay::MIDNIGHT,
-    )
-}
+mod common;
 
-/// A Clock that always reads [`test_now`], in UTC.
-fn test_clock() -> lib_core::Clock {
-    lib_core::Clock::east_of_utc(test_now, 0)
-}
+use common::{test_clock, test_now};
 
 /// Start the Sync Server (both `SyncService` and `UtilitiesService`, matching
 /// `main.rs`) bound to an OS-assigned ephemeral port, backed by a fresh SQLite file at
@@ -155,7 +144,7 @@ fn categories_row_to_change_sets(
                 .with_value_opt(value)
                 .with_hlc(clock.tick())
                 .with_client_id(client_id)
-                .with_created_on_opt(Some(test_now()))
+                .with_created_on(test_now())
                 .build()
                 .expect("demo Change Set should always build")
         })

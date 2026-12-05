@@ -86,15 +86,15 @@ impl UnitsBuilder {
 
     /// Provide the creation timestamp, which the caller reads from its `Clock`.
     #[must_use]
-    pub fn with_created_on_opt(mut self, created_on: Option<lib_core::Timestamp>) -> Self {
-        self.created_on = created_on;
+    pub fn with_created_on(mut self, created_on: lib_core::Timestamp) -> Self {
+        self.created_on = Some(created_on);
         self
     }
 
     /// Provide the update timestamp, which the caller reads from its `Clock`.
     #[must_use]
-    pub fn with_updated_on_opt(mut self, updated_on: Option<lib_core::Timestamp>) -> Self {
-        self.updated_on = updated_on;
+    pub fn with_updated_on(mut self, updated_on: lib_core::Timestamp) -> Self {
+        self.updated_on = Some(updated_on);
         self
     }
 

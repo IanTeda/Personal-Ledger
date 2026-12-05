@@ -51,8 +51,8 @@ impl SyncUser {
             .with_username(username)
             .with_password_hash("$argon2id$v=19$m=19456,t=2,p=1$mock$mock".to_string())
             .with_refresh_token_hash_opt(None)
-            .with_created_on_opt(Some(now))
-            .with_updated_on_opt(Some(now))
+            .with_created_on(now)
+            .with_updated_on(now)
             .build()
             .expect("Mock SyncUser should always build successfully")
     }

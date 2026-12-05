@@ -36,20 +36,9 @@ use sha2::{Digest, Sha256};
 const TEST_USERNAME: &str = "auth-flow-test-user";
 const TEST_PASSWORD: &str = "correct horse battery staple";
 
-/// The instant every Clock in this test reads: fixed, so no part of the test reads the real
-/// time, and after it, since the auth interceptor's access-token expiry check still reads the
-/// real time through `jsonwebtoken`.
-fn test_now() -> lib_core::Timestamp {
-    lib_core::Timestamp::at(
-        lib_core::Date::ymd(2100, 1, 1),
-        lib_core::TimeOfDay::MIDNIGHT,
-    )
-}
+mod common;
 
-/// A Clock that always reads [`test_now`], in UTC.
-fn test_clock() -> lib_core::Clock {
-    lib_core::Clock::east_of_utc(test_now, 0)
-}
+use common::{test_clock, test_now};
 
 /// Start the merged gRPC + auth HTTP Sync Server (mirroring `main.rs`'s "one
 /// listener, not two" shape) bound to an ephemeral port, with one bootstrap sync user

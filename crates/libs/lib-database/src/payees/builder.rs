@@ -46,15 +46,15 @@ impl PayeesBuilder {
 
     /// Provide an optional creation timestamp, defaulting to now when unset.
     #[must_use]
-    pub fn with_created_on_opt(mut self, created_on: Option<lib_core::Timestamp>) -> Self {
-        self.created_on = created_on;
+    pub fn with_created_on(mut self, created_on: lib_core::Timestamp) -> Self {
+        self.created_on = Some(created_on);
         self
     }
 
     /// Provide an optional update timestamp, defaulting to now when unset.
     #[must_use]
-    pub fn with_updated_on_opt(mut self, updated_on: Option<lib_core::Timestamp>) -> Self {
-        self.updated_on = updated_on;
+    pub fn with_updated_on(mut self, updated_on: lib_core::Timestamp) -> Self {
+        self.updated_on = Some(updated_on);
         self
     }
 
@@ -93,17 +93,14 @@ mod tests {
     use super::*;
 
     fn at() -> lib_core::Timestamp {
-        lib_core::Timestamp::at(
-            lib_core::Date::ymd(2026, 1, 1),
-            lib_core::TimeOfDay::MIDNIGHT,
-        )
+        crate::test_support::fixed_now()
     }
 
     #[test]
     fn build_refuses_an_unset_created_on() {
         let result = PayeesBuilder::new()
             .with_name("Shop".to_string())
-            .with_updated_on_opt(Some(at()))
+            .with_updated_on(at())
             .build();
         assert!(matches!(result, Err(Error::PayeesBuilder(m)) if m.contains("created_on")));
     }
@@ -112,7 +109,7 @@ mod tests {
     fn build_refuses_an_unset_updated_on() {
         let result = PayeesBuilder::new()
             .with_name("Shop".to_string())
-            .with_created_on_opt(Some(at()))
+            .with_created_on(at())
             .build();
         assert!(matches!(result, Err(Error::PayeesBuilder(m)) if m.contains("updated_on")));
     }

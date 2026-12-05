@@ -122,10 +122,7 @@ mod tests {
     use std::io::Cursor;
 
     fn now() -> lib_core::Timestamp {
-        lib_core::Timestamp::at(
-            lib_core::Date::ymd(2026, 1, 1),
-            lib_core::TimeOfDay::MIDNIGHT,
-        )
+        crate::test_support::fixed_now()
     }
 
     async fn seed_account(pool: &SqlitePool) -> lib_core::RowID {

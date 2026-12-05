@@ -54,15 +54,15 @@ impl SyncUserBuilder {
     /// Provide the creation timestamp, which [`build`](Self::build) requires: the caller reads
     /// it from its own Clock, so the builder never reads the real time (ADR-0066).
     #[must_use]
-    pub fn with_created_on_opt(mut self, created_on: Option<lib_core::Timestamp>) -> Self {
-        self.created_on = created_on;
+    pub fn with_created_on(mut self, created_on: lib_core::Timestamp) -> Self {
+        self.created_on = Some(created_on);
         self
     }
 
     /// Provide the update timestamp, which [`build`](Self::build) requires, as `created_on`.
     #[must_use]
-    pub fn with_updated_on_opt(mut self, updated_on: Option<lib_core::Timestamp>) -> Self {
-        self.updated_on = updated_on;
+    pub fn with_updated_on(mut self, updated_on: lib_core::Timestamp) -> Self {
+        self.updated_on = Some(updated_on);
         self
     }
 
@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn build_refuses_an_unset_created_on() {
         let result = named()
-            .with_updated_on_opt(Some(crate::test_support::fixed_now()))
+            .with_updated_on(crate::test_support::fixed_now())
             .build();
 
         assert!(matches!(
@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn build_refuses_an_unset_updated_on() {
         let result = named()
-            .with_created_on_opt(Some(crate::test_support::fixed_now()))
+            .with_created_on(crate::test_support::fixed_now())
             .build();
 
         assert!(matches!(

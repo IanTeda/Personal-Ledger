@@ -46,8 +46,8 @@ impl BalanceChecks {
             .with_account_id(account_id)
             .with_date(now.date_utc())
             .with_asserted_balance(lib_core::Money::mock())
-            .with_created_on_opt(Some(now))
-            .with_updated_on_opt(Some(now))
+            .with_created_on(now)
+            .with_updated_on(now)
             .build()
             .expect("Mock BalanceChecks should always build successfully")
     }

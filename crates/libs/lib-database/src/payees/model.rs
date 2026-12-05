@@ -49,8 +49,8 @@ impl Payees {
                 lib_core::RowID::new()
             ))
             .with_is_active_opt(Some(true))
-            .with_created_on_opt(Some(now))
-            .with_updated_on_opt(Some(now))
+            .with_created_on(now)
+            .with_updated_on(now)
             .build()
             .expect("Mock Payees should always build successfully")
     }

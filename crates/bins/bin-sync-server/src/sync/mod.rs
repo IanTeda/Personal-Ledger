@@ -83,7 +83,7 @@ pub fn from_proto(
         .with_hlc(hlc)
         .with_client_id(client_id)
         .with_version_opt(Some(change_set.version))
-        .with_created_on_opt(Some(created_on))
+        .with_created_on(created_on)
         .build()?)
 }
 
