@@ -21,9 +21,9 @@ fn main() -> ExitCode {
                 clippy::disallowed_methods,
                 reason = "the dev seed's composition root builds its one Clock and dates its rows from it (ADR-0066)"
             )]
-            let now = Clock::system().now();
-            lib_database::seed::sample(&writer, now)?;
-            lib_database::seed::fake(&writer, now, FAKE_ROWS)
+            let clock = Clock::system();
+            lib_database::seed::sample(&writer, &clock)?;
+            lib_database::seed::fake(&writer, &clock, FAKE_ROWS)
         },
     );
     match result {

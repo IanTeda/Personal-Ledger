@@ -36,8 +36,8 @@ use fake::rand::{Rng, SeedableRng};
 use fake::{Fake, Faker};
 use lib_bills::{AmountKind, BillPlan, BillsSeed, Recurrence};
 use lib_core::{
-    AccountId, BillPlanId, CategoryId, Date, Money, PayeeId, TagId, Timestamp, TransactionId,
-    TransactionStatus, UnitId, UnitKind,
+    AccountId, BillPlanId, CategoryId, Clock, Date, Money, PayeeId, TagId, Timestamp,
+    TransactionId, TransactionStatus, UnitId, UnitKind,
 };
 use lib_ledger_creation::NewLedger;
 use lib_transactions::{Split, Transaction};
@@ -62,7 +62,7 @@ use crate::writer::Writer;
 /// The name the Sample Ledger's Personal Institution is made with, as `:new` makes it in en-US.
 const SAMPLE_PERSONAL: &str = "Personal";
 
-/// Writes the Sample Ledger as of `now`'s local day in one transaction, blocking until it lands:
+/// Writes the Sample Ledger as of `clock`'s day in one transaction, blocking until it lands:
 /// Units, Price Sources and the base Unit, the Institutions, which the Accounts name, the
 /// Accounts, which the Transactions and Bill Plans name, the Categories, which the Payees, Splits
 /// and Bill Plans name, the Tags, which the Splits name (#862), the Payees, which the Splits and
@@ -74,9 +74,14 @@ const SAMPLE_PERSONAL: &str = "Personal";
 ///
 /// # Errors
 /// Returns the error of a write; nothing is written then.
-#[tracing::instrument(name = "Seed the Sample Ledger", level = "debug", skip(writer), err)]
-pub fn sample(writer: &Writer, now: Timestamp) -> Result<()> {
-    write_sample(writer, local_day(now))
+#[tracing::instrument(
+    name = "Seed the Sample Ledger",
+    level = "debug",
+    skip(writer, clock),
+    err
+)]
+pub fn sample(writer: &Writer, clock: &Clock) -> Result<()> {
+    write_sample(writer, clock.today())
 }
 
 /// Creates a Ledger file at `path` as `:new` does, from the Sample Ledger's `NewLedger`, then
@@ -98,16 +103,11 @@ pub fn sample_ledger(path: &std::path::Path, today: Date) -> Result<()> {
     written
 }
 
-/// The day `now` is on where the person is, which the seed dates its rows from.
-fn local_day(now: Timestamp) -> Date {
-    lib_core::LocalDateTime::in_system_zone(now).date()
-}
-
 /// The moment the Sample Ledger's Units were last priced as of `today`: midday UTC, so the same
 /// day always gives the same Weekly Prices, in that day's week whatever the wall clock says.
 pub fn sample_priced_at(today: Date) -> Timestamp {
     // The moment a Clock set to `today` reads as now, so a test on that day sees fixed ages.
-    lib_core::Clock::fixed(today).now()
+    Clock::fixed(today).now()
 }
 
 /// `lib-units`' sample as of `today`: the sample Units, priced at [`sample_priced_at`], with aud
@@ -651,10 +651,20 @@ fn fake_bill_count(count: u32) -> u32 {
 ///
 /// # Errors
 /// Returns the error of a write; nothing of that domain's is written then.
-#[tracing::instrument(name = "Seed the generated rows", level = "debug", skip(writer), err)]
-pub fn fake(writer: &Writer, now: Timestamp, count: u32) -> Result<()> {
-    let today = local_day(now);
-    UnitsAdapter::seed(writer, fake_units(count, now), Vec::new(), UnitId::SEED_AUD)?;
+#[tracing::instrument(
+    name = "Seed the generated rows",
+    level = "debug",
+    skip(writer, clock),
+    err
+)]
+pub fn fake(writer: &Writer, clock: &Clock, count: u32) -> Result<()> {
+    let today = clock.today();
+    UnitsAdapter::seed(
+        writer,
+        fake_units(count, clock.now()),
+        Vec::new(),
+        UnitId::SEED_AUD,
+    )?;
     TransactionsAdapter::seed(writer, fake_transactions(count, today))?;
     let bills = fake_bills(fake_bill_count(count), today);
     BillsAdapter::seed(writer, bills.plans, bills.entries)
@@ -665,6 +675,7 @@ mod tests {
     use super::*;
     use crate::commit::{Commit, PendingWrites};
     use crate::test_support::fixed_now;
+    use lib_core::Clock;
 
     fn temp_writer() -> (tempfile::TempDir, Writer) {
         let dir = tempfile::tempdir().expect("a temporary directory");
@@ -681,6 +692,11 @@ mod tests {
 
     fn today() -> Date {
         Date::ymd(2026, 9, 19)
+    }
+
+    /// The Clock the seed tests date their rows from: a fixed day, the same on every machine.
+    fn clock() -> Clock {
+        Clock::fixed(today())
     }
 
     fn stored_bills(writer: &Writer) -> (Vec<BillPlan>, Vec<lib_bills::BillScheduleEntry>) {
@@ -707,10 +723,10 @@ mod tests {
         use lib_institutions::InstitutionRepository;
 
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
+        let clock = clock();
 
-        sample(&writer, now).expect("the first seed lands");
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the first seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
 
         let stored = InstitutionsAdapter::load(PendingWrites::new(writer.clone()))
             .expect("the Institutions load");
@@ -725,8 +741,8 @@ mod tests {
     #[test]
     fn seeding_again_keeps_a_renamed_personal_institution() {
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
-        sample(&writer, now).expect("the first seed lands");
+        let clock = clock();
+        sample(&writer, &clock).expect("the first seed lands");
         writer
             .run(|pool| async move {
                 sqlx::query("UPDATE institutions SET name = 'Persönlich' WHERE id = ?")
@@ -741,7 +757,7 @@ mod tests {
             })
             .expect("the rows are renamed");
 
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
 
         let stored = InstitutionsAdapter::load(PendingWrites::new(writer.clone()))
             .expect("the Institutions load");
@@ -758,10 +774,10 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_accounts_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
+        let clock = clock();
 
-        sample(&writer, now).expect("the first seed lands");
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the first seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
 
         let stored =
             AccountsAdapter::load(PendingWrites::new(writer.clone())).expect("the Accounts load");
@@ -775,10 +791,10 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_tags_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
+        let clock = clock();
 
-        sample(&writer, now).expect("the first seed lands");
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the first seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
 
         let stored = TagsAdapter::load(PendingWrites::new(writer.clone())).expect("the Tags load");
         assert_eq!(stored.tags().tags(), lib_tags::sample_tags());
@@ -789,14 +805,14 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_inventory_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
+        let clock = clock();
 
-        sample(&writer, now).expect("the first seed lands");
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the first seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
 
         let stored = InventoryAdapter::load(PendingWrites::new(writer.clone()))
             .expect("the Inventory loads");
-        let today = local_day(now);
+        let today = clock.today();
         assert_eq!(
             stored.inventory().inventory(),
             lib_inventory::sample_inventory(today)
@@ -810,14 +826,14 @@ mod tests {
         use lib_documents::DocumentRepository as _;
 
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
+        let clock = clock();
 
-        sample(&writer, now).expect("the first seed lands");
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the first seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
 
         let stored =
             DocumentsAdapter::load(PendingWrites::new(writer.clone())).expect("the Documents load");
-        let today = local_day(now);
+        let today = clock.today();
         assert_eq!(
             stored.document_types(),
             lib_documents::types::default_types()
@@ -1012,14 +1028,14 @@ mod tests {
         use lib_budgets::BudgetRepository as _;
 
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
+        let clock = clock();
 
-        sample(&writer, now).expect("the first seed lands");
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the first seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
 
         let stored =
             BudgetsAdapter::load(PendingWrites::new(writer.clone())).expect("the Budgets load");
-        let today = local_day(now);
+        let today = clock.today();
         assert_eq!(stored.budgets(), sample_budgets(today));
     }
 
@@ -1028,15 +1044,15 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_payees_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
+        let clock = clock();
         let mut expected = lib_payees::sample_payees();
         expected.sort_by_key(|payee| payee.id);
         for payee in &mut expected {
             payee.aliases.sort();
         }
 
-        sample(&writer, now).expect("the first seed lands");
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the first seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
 
         assert_eq!(stored_payees(&writer), expected);
     }
@@ -1044,12 +1060,12 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_bills_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
-        let expected = sample_bills(local_day(now));
+        let clock = clock();
+        let expected = sample_bills(clock.today());
 
-        sample(&writer, now).expect("the first seed lands");
+        sample(&writer, &clock).expect("the first seed lands");
         let first = stored_bills(&writer);
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
 
         assert_eq!(first.0.len(), expected.plans.len());
         assert_eq!(first.1.len(), expected.entries.len());
@@ -1059,14 +1075,14 @@ mod tests {
     #[test]
     fn seeding_generated_bills_twice_leaves_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
-        sample(&writer, now).expect("the sample lands");
-        fake(&writer, now, 20).expect("the first generated seed lands");
+        let clock = clock();
+        sample(&writer, &clock).expect("the sample lands");
+        fake(&writer, &clock, 20).expect("the first generated seed lands");
         let first = stored_bills(&writer);
 
-        fake(&writer, now, 20).expect("the second generated seed lands");
+        fake(&writer, &clock, 20).expect("the second generated seed lands");
 
-        let sample = sample_bills(local_day(now));
+        let sample = sample_bills(clock.today());
         assert_eq!(first.0.len(), sample.plans.len() + 4);
         assert!(first.1.len() > sample.entries.len());
         assert_eq!(stored_bills(&writer), first);
@@ -1095,12 +1111,12 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_transactions_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
-        let mut expected = sample_transactions(local_day(now));
+        let clock = clock();
+        let mut expected = sample_transactions(clock.today());
         expected.sort_by_key(|transaction| transaction.id);
 
-        sample(&writer, now).expect("the first seed lands");
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the first seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
 
         assert!(
             expected.len() > 700,
@@ -1129,13 +1145,13 @@ mod tests {
     #[test]
     fn seeding_twice_leaves_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
-        sample(&writer, now).expect("the first seed lands");
+        let clock = clock();
+        sample(&writer, &clock).expect("the first seed lands");
         let first = UnitsAdapter::load(PendingWrites::new(writer.clone())).expect("the seed loads");
         let units = first.units().units();
         let base = first.base_unit().base_unit();
 
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
         let second =
             UnitsAdapter::load(PendingWrites::new(writer.clone())).expect("the seed loads again");
 
@@ -1149,8 +1165,8 @@ mod tests {
     #[test]
     fn the_sample_ledgers_name_owner_and_financial_year_start_are_the_same_everywhere() {
         let (dir, writer) = temp_writer();
-        sample(&writer, fixed_now()).expect("the first seed lands");
-        sample(&writer, fixed_now()).expect("the second seed lands");
+        sample(&writer, &clock()).expect("the first seed lands");
+        sample(&writer, &clock()).expect("the second seed lands");
         let seeded = crate::LedgerAdapter::load(PendingWrites::new(writer.clone()))
             .expect("the row loads")
             .row()
@@ -1185,8 +1201,8 @@ mod tests {
         options: sqlx::sqlite::SqliteConnectOptions,
     ) {
         let (writer, _failures) = Writer::spawn(options).expect("the test database opens");
-        let now = fixed_now();
-        sample(&writer, now).expect("the first seed lands");
+        let clock = clock();
+        sample(&writer, &clock).expect("the first seed lands");
         let pending = PendingWrites::new(writer.clone());
         let mut adapter = UnitsAdapter::load(pending.clone()).expect("the seed loads");
         assert_eq!(adapter.base_unit().base_unit(), UnitId::SEED_AUD);
@@ -1201,7 +1217,7 @@ mod tests {
         adapter.split_mut(&usage).base_unit.set_base_unit(changed);
         pending.commit();
 
-        sample(&writer, now).expect("the second seed lands");
+        sample(&writer, &clock).expect("the second seed lands");
         let reseeded =
             UnitsAdapter::load(PendingWrites::new(writer.clone())).expect("the seed loads again");
 
@@ -1231,13 +1247,13 @@ mod tests {
     #[test]
     fn seeding_generated_units_twice_leaves_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
-        sample(&writer, now).expect("the sample lands");
-        fake(&writer, now, 20).expect("the first generated seed lands");
+        let clock = clock();
+        sample(&writer, &clock).expect("the sample lands");
+        fake(&writer, &clock, 20).expect("the first generated seed lands");
         let first = UnitsAdapter::load(PendingWrites::new(writer.clone())).expect("the seed loads");
         let units = first.units().units();
 
-        fake(&writer, now, 20).expect("the second generated seed lands");
+        fake(&writer, &clock, 20).expect("the second generated seed lands");
         let second =
             UnitsAdapter::load(PendingWrites::new(writer.clone())).expect("the seed loads again");
 
@@ -1265,18 +1281,20 @@ mod tests {
                 Date::ymd(2026, 11, day),
                 lib_core::TimeOfDay::hms(hour, minute, 0),
             );
+            // Local time is UTC, so the test reads the same day on every machine.
+            let clock = Clock::east_of_utc(move || now, 0);
             let (_dir, writer) = temp_writer();
-            sample(&writer, now).expect("the sample lands");
-            fake(&writer, now, 20).expect("the generated seed lands");
+            sample(&writer, &clock).expect("the sample lands");
+            fake(&writer, &clock, 20).expect("the generated seed lands");
             let units = UnitsAdapter::load(PendingWrites::new(writer.clone()))
                 .expect("the seed loads")
                 .units()
                 .units();
             // The sample's Units are priced from the seed's local day, the generated ones from
             // `now`, which can fall in the week either side of it.
-            let sample_week = lib_units::WeeklyPrice::week_of(local_day(now));
+            let sample_week = lib_units::WeeklyPrice::week_of(clock.today());
             let generated_week = lib_units::WeeklyPrice::week_of(now.date_utc());
-            let sample_ids: Vec<_> = sample_units(local_day(now))
+            let sample_ids: Vec<_> = sample_units(clock.today())
                 .units
                 .units
                 .iter()
@@ -1313,14 +1331,14 @@ mod tests {
     #[test]
     fn seeding_generated_transactions_twice_leaves_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now = fixed_now();
-        sample(&writer, now).expect("the sample lands");
-        fake(&writer, now, 20).expect("the first generated seed lands");
+        let clock = clock();
+        sample(&writer, &clock).expect("the sample lands");
+        fake(&writer, &clock, 20).expect("the first generated seed lands");
         let first = stored_transactions(&writer);
 
-        fake(&writer, now, 20).expect("the second generated seed lands");
+        fake(&writer, &clock, 20).expect("the second generated seed lands");
 
-        let sample = sample_transactions(local_day(now));
+        let sample = sample_transactions(clock.today());
         assert_eq!(first.len(), sample.len() + 20);
         assert_eq!(stored_transactions(&writer), first);
     }
