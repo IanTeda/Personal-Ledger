@@ -20,10 +20,10 @@ pub struct Payees {
     pub is_active: bool,
 
     /// UTC timestamp when the Payee was first created.
-    pub created_on: chrono::DateTime<chrono::Utc>,
+    pub created_on: lib_core::Timestamp,
 
     /// UTC timestamp when the Payee was last modified.
-    pub updated_on: chrono::DateTime<chrono::Utc>,
+    pub updated_on: lib_core::Timestamp,
 }
 
 impl Payees {
@@ -37,7 +37,11 @@ impl Payees {
         use fake::Fake;
         use fake::faker::company::en::CompanyName;
 
-        let now = chrono::Utc::now();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a mock or an import stamps rows with the real time, as the schema's default does (ADR-0066)"
+        )]
+        let now = lib_core::Timestamp::now();
         PayeesBuilder::new()
             .with_id(lib_core::RowID::mock())
             .with_name(format!(

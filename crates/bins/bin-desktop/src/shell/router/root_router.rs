@@ -10,7 +10,6 @@ use lib_core::configuration::KeyBindingConfig;
 use std::path::Path;
 use std::rc::Rc;
 
-use chrono::NaiveDate;
 use gpui::{App, AppContext as _, Context, Entity, ScrollHandle};
 use lib_core::Clock;
 use lib_database::{Storage, WriteFailure};
@@ -87,12 +86,11 @@ impl ShellRouter for RootRouter<'_, '_> {
     /// its old one on to the new, and the Documents page bands its Key Dates against the new day and
     /// drops a Financial Year scope that has left the rail. The Bills page catches up on its own next
     /// event too, which finds nothing left to generate. With no Ledger open there is nothing to move.
-    fn month_turned(&mut self, today: NaiveDate) {
+    fn month_turned(&mut self, today: lib_core::Date) {
         let Some(open) = self.open.as_ref() else {
             return;
         };
-        // The Shell's day is a `chrono` one until it moves (#1669).
-        crate::bills::new_month(&open.ports.bills(), today.into());
+        crate::bills::new_month(&open.ports.bills(), today);
         open.views.budgets.update(self.cx, |budgets, cx| {
             budgets.send(lib_budgets::presenter::BudgetsPageEvent::MonthTurned, cx);
         });
@@ -281,7 +279,7 @@ impl ShellRouter for RootRouter<'_, '_> {
     /// open, and an Error Toast says why. Never creates a file.
     fn open_ledger(&mut self, path: &Path) -> bool {
         self.flush();
-        match crate::open_ledger_file(path, self.clock.today().into()) {
+        match crate::open_ledger_file(path, self.clock.today()) {
             Ok(storage) => {
                 self.swap_in_ledger(path, storage);
                 self.notify(Notice::Toast(
@@ -387,7 +385,7 @@ impl RootRouter<'_, '_> {
     /// the failed create leaves no file.
     pub(super) fn open_created(&mut self, path: &Path) -> bool {
         self.flush();
-        match crate::open_created_ledger_file(path, self.clock.today().into()) {
+        match crate::open_created_ledger_file(path, self.clock.today()) {
             Ok(storage) => {
                 self.swap_in_ledger(path, storage);
                 self.notify(Notice::Toast(

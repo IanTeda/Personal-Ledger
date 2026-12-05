@@ -557,7 +557,7 @@ fn popup_rect(area: Rect) -> Rect {
     }
 }
 
-fn format_date(date: chrono::NaiveDate) -> String {
+fn format_date(date: lib_core::Date) -> String {
     crate::format::date(date)
 }
 

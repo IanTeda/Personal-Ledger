@@ -16,10 +16,9 @@
 
 use std::convert::Infallible;
 
-use chrono::NaiveDate;
 use lib_colour_theme::{ColourAppearance, ColourTheme};
 use lib_core::configuration::{ConfigKey, ConfigValue};
-use lib_core::{DateStyle, Money};
+use lib_core::{Date, DateStyle, Money};
 use lib_list_cursor::Step;
 use lib_locale::format::{AmountStyle, format_amount, format_date};
 use lib_toast::Notice;
@@ -879,8 +878,8 @@ const PREVIEW_ROWS: &[PreviewRow] = &[
 /// A day in the chosen date style, through the Locale formatting every View uses, so the PREVIEW
 /// can't disagree with them.
 pub fn format_preview_date(year: i32, month: u32, day: u32, style: Option<DateStyle>) -> String {
-    NaiveDate::from_ymd_opt(year, month, day)
-        .map(|date| format_date(date.into(), style))
+    Date::new(year, month as u8, day as u8)
+        .map(|date| format_date(date, style))
         .unwrap_or_else(|| "???".to_string())
 }
 

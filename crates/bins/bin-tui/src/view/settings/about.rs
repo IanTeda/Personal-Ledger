@@ -4,8 +4,8 @@
 //! one in the browser and `y` copies it, both through `Shell`'s [`crate::link::Outside`]. The
 //! copyright is pinned to the bottom.
 
-use chrono::NaiveDate;
 use crossterm::event::{KeyCode, KeyEvent};
+use lib_core::Date;
 use lib_locale::format::upper;
 use ratatui::{
     Frame,
@@ -24,7 +24,7 @@ use crate::view::Action;
 const AUTHOR: &str = "Ian Teda";
 
 /// wireframe: the release date, until a build stamps one.
-const RELEASED: Option<NaiveDate> = NaiveDate::from_ymd_opt(2026, 9, 8);
+const RELEASED: Option<Date> = Some(Date::ymd(2026, 9, 8));
 
 /// A link row: its label's Message, the text shown and the URL `enter` opens and `y` copies.
 struct Link {

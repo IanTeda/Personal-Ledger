@@ -241,8 +241,8 @@ mod tests {
     use crate::writer::WriteFailure;
     use crate::{PendingWrites, UnitsAdapter, Writer};
 
-    fn today() -> chrono::NaiveDate {
-        chrono::NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    fn today() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     /// The Sample Ledger's stores in memory, with the Units store swapped for `units`.

@@ -1,6 +1,6 @@
 //! The stored text (ADR-0066): `sqlx` `Type`/`Encode`/`Decode` on SQLite for [`Date`] and
 //! [`Timestamp`], following `Money`. A day is `YYYY-MM-DD`. An instant is written as
-//! `YYYY-MM-DDTHH:MM:SS.sssZ`, the schema's own default form, and read from that or `chrono`'s
+//! `YYYY-MM-DDTHH:MM:SS.sssZ`, the schema's own default form, and read from that or the previous library's
 //! `…+00:00` form with any fraction, so rows written before the move need no migration.
 
 use super::{Date, Timestamp};

@@ -904,7 +904,7 @@ fn record_field_line<'a>(label: &'a str, value: &'a str, c: &Colours) -> Paragra
     ]))
 }
 
-fn format_month(date: chrono::NaiveDate) -> String {
+fn format_month(date: lib_core::Date) -> String {
     crate::format::month_year(date)
 }
 
@@ -1069,7 +1069,7 @@ fn render_txn_row(frame: &mut Frame<'_>, area: Rect, row: &PayeeTransaction, c: 
     );
 }
 
-fn format_date(date: chrono::NaiveDate) -> String {
+fn format_date(date: lib_core::Date) -> String {
     crate::format::day_month(date)
 }
 

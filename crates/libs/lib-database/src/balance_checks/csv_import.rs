@@ -53,7 +53,11 @@ impl crate::BalanceChecks {
                 crate::Error::CsvImport("missing required \"balance\" column".to_string())
             })?;
 
-        let now = chrono::Utc::now();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a mock or an import stamps rows with the real time, as the schema's default does (ADR-0066)"
+        )]
+        let now = lib_core::Timestamp::now();
         let mut balance_checks = Vec::new();
         for (row_number, record) in csv_reader.records().enumerate() {
             // Row 1 is the first data row, right after the header.
@@ -64,7 +68,7 @@ impl crate::BalanceChecks {
             let date_field = record.get(date_index).ok_or_else(|| {
                 crate::Error::CsvImport(format!("row {row_number}: missing date field"))
             })?;
-            let date: chrono::NaiveDate = date_field.trim().parse().map_err(|_| {
+            let date: lib_core::Date = date_field.trim().parse().map_err(|_| {
                 crate::Error::CsvImport(format!(
                     "row {row_number}: invalid date {date_field:?} (expected YYYY-MM-DD)"
                 ))
@@ -152,10 +156,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(imported.len(), 1);
-        assert_eq!(
-            imported[0].date,
-            chrono::NaiveDate::from_ymd_opt(2026, 3, 15).unwrap()
-        );
+        assert_eq!(imported[0].date, lib_core::Date::ymd(2026, 3, 15));
         assert_eq!(imported[0].asserted_balance, "-42.00".parse().unwrap());
     }
 

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_toast::{Notice, Notify};
 
 use crate::explorer::{EntryKind, FolderEntry, LedgerFolders};
@@ -20,7 +20,7 @@ use crate::window_size::WindowSize;
 /// is open, the context rail's count, the folders) aren't calls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Routed {
-    MonthTurned(NaiveDate),
+    MonthTurned(Date),
     Notice(Notice),
     WriteFailed(String),
     NotAJump(String),
@@ -112,7 +112,7 @@ impl ShellRouter for RecordingRouter {
     /// A test's reversal is its name.
     type Reversal = &'static str;
 
-    fn month_turned(&mut self, today: NaiveDate) {
+    fn month_turned(&mut self, today: Date) {
         self.routed.push(Routed::MonthTurned(today));
     }
 
@@ -212,11 +212,11 @@ impl ShellRouter for RecordingRouter {
 #[derive(Debug, Default)]
 pub struct FakeRailCounts {
     pub counts: Cell<RailCounts>,
-    pub read_on: RefCell<Vec<NaiveDate>>,
+    pub read_on: RefCell<Vec<Date>>,
 }
 
 impl ShellRailCounts for FakeRailCounts {
-    fn rail_counts(&self, today: NaiveDate) -> RailCounts {
+    fn rail_counts(&self, today: Date) -> RailCounts {
         self.read_on.borrow_mut().push(today);
         self.counts.get()
     }

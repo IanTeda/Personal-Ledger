@@ -106,7 +106,7 @@ fn seeded() -> (World, Budgets) {
         &categories,
         &sample_payees(),
         &sample_tags(),
-        today().into(),
+        today(),
     );
     let budgets = sample_budgets(
         &account_refs(&accounts),
@@ -193,7 +193,7 @@ fn dining_steps_up_next_month_in_the_seed() {
 /// holds.
 #[test]
 fn the_budgets_fake_sample_is_the_ledgers() {
-    let sample = crate::FakeStores::sample(today().into());
+    let sample = crate::FakeStores::sample(today());
     assert_eq!(
         account_refs(&sample.accounts.accounts.accounts),
         lib_budgets::fake::sample_accounts()

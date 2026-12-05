@@ -1115,7 +1115,7 @@ mod tests {
 
         let import = ports
             .transaction_import(Rc::new(lib_transaction_import::SeededStatement::stub(
-                crate::ports::test_support::today().into(),
+                crate::ports::test_support::today(),
             )))
             .import;
         import
@@ -1228,7 +1228,7 @@ mod tests {
     fn a_bill_plan_added_is_undone_with_its_schedule_and_redone_under_the_same_ids() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let ports = crate::ports::test_support::file(dir.path());
-        let today = lib_core::Date::from(crate::ports::test_support::today());
+        let today = crate::ports::test_support::today();
         let (_, draft) = monthly_draft(&ports, "Water", today);
         let before = bills(&ports);
 
@@ -1295,7 +1295,7 @@ mod tests {
     fn undoing_a_bill_plan_edit_removes_the_entries_it_generated() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let ports = crate::ports::test_support::file(dir.path());
-        let today = lib_core::Date::from(crate::ports::test_support::today());
+        let today = crate::ports::test_support::today();
         let (id, mut draft) = monthly_draft(&ports, "Rescheduled", today);
         draft.recurrence = lib_bills::Recurrence::Weekly;
         draft.first_due = today.add_days(3);

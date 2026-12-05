@@ -10,8 +10,8 @@
 //! `selected` box: PAYEE, MATCH RULES and ACTIVITY. The fixture holds no transactions, so the pane
 //! leaves out the Desktop's totals and RECENT TRANSACTIONS.
 
-use chrono::NaiveDate;
 use crossterm::event::KeyEvent;
+use lib_core::Date;
 use ratatui::{Frame, layout::Constraint, layout::Rect};
 
 use super::keys::{self, Binding, Press};
@@ -32,7 +32,7 @@ struct FixturePayee {
     category: &'static str,
     rules: &'static [&'static str],
     /// A previous name and the day the Payee was renamed.
-    alias: Option<(&'static str, (i32, u32, u32))>,
+    alias: Option<(&'static str, (i32, u8, u8))>,
 }
 
 const fn payee(
@@ -193,7 +193,7 @@ impl Page for PayeesPage {
             },
         )];
         if let Some((alias, (year, month, day))) = payee.alias {
-            let renamed = NaiveDate::from_ymd_opt(year, month, day)
+            let renamed = Date::new(year, month, day)
                 .map(crate::format::date)
                 .unwrap_or_default();
             lines.push((
@@ -226,7 +226,7 @@ impl Page for PayeesPage {
             .title(payee.name)
             .fact(msg::tui_settings_payees_default_label(), payee.category);
         if let Some((alias, (year, month, day))) = payee.alias {
-            let renamed = NaiveDate::from_ymd_opt(year, month, day)
+            let renamed = Date::new(year, month, day)
                 .map(crate::format::date)
                 .unwrap_or_default();
             about = about.fact(

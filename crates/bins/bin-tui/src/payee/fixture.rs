@@ -26,7 +26,6 @@
 //! (exercises `za` and the one case `PayeeStore::delete` actually allows).
 
 use bigdecimal::{BigDecimal, FromPrimitive};
-use chrono::NaiveDate;
 
 use super::{
     AliasMode, AliasSource, Payee, PayeeAlias, PayeeCategoryShare, PayeeResolution, PayeeStore,
@@ -34,14 +33,14 @@ use super::{
 };
 use crate::category::{CategoryFixture, CategoryStore};
 use crate::{Error, Result};
-use lib_core::{Money, RowID};
+use lib_core::{Date, Money, RowID};
 
 use crate::fixture::{date, seed_from_id};
 
 /// The fixture's fixed "now" — matches `crate::account::fixture`'s/`crate::tag::fixture`'s own
 /// `2026-09-08`, so anything cross-referencing every screen (the shell's status line, "today")
 /// stays consistent.
-pub const FIXTURE_NOW: NaiveDate = date(2026, 9, 8);
+pub const FIXTURE_NOW: Date = date(2026, 9, 8);
 
 /// Builds an exact `Money` amount from a whole part and a fractional numerator over
 /// `10^scale` — avoids both `f64` rounding error and `unwrap`/`expect` on parsed string
@@ -147,7 +146,7 @@ pub(super) fn transactions_for(payee: &Payee) -> Vec<PayeeTransaction> {
         return Vec::new();
     }
 
-    let span_days = (last - first).num_days().max(0) as u64;
+    let span_days = first.days_until(last).max(0) as u64;
     let total_weight: f64 = payee
         .category_weights
         .iter()
@@ -173,7 +172,7 @@ pub(super) fn transactions_for(payee: &Payee) -> Vec<PayeeTransaction> {
             seed = xorshift(seed);
             seed % (span_days + 1)
         };
-        let date = first + chrono::Duration::days(offset_days as i64);
+        let date = first.add_days(offset_days as i32);
 
         seed = xorshift(seed);
         let category_path = weighted_pick(&payee.category_weights, total_weight, seed);

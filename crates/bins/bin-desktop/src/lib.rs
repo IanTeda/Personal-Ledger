@@ -138,12 +138,12 @@ pub fn start(config: &lib_config::Config) -> Started {
     let general = config.general_config();
     let (requested_locale, locale_source) = general.resolved_locale();
     locale::init(requested_locale, locale_source, general.system_locale());
-    start_on(config, chrono::Local::now().date_naive())
+    start_on(config, shell::router::wall_clock().today())
 }
 
 /// [`start`] as of `today`, on the Locale already set, so a smoke test generates on the date its
 /// Shell is built for.
-pub fn start_on(config: &lib_config::Config, today: chrono::NaiveDate) -> Started {
+pub fn start_on(config: &lib_config::Config, today: lib_core::Date) -> Started {
     start_with(config, &persistence::load(), today)
 }
 
@@ -151,7 +151,7 @@ pub fn start_on(config: &lib_config::Config, today: chrono::NaiveDate) -> Starte
 fn start_with(
     config: &lib_config::Config,
     persisted: &PersistedState,
-    today: chrono::NaiveDate,
+    today: lib_core::Date,
 ) -> Started {
     let Some(path) = ledger_path(config, persisted) else {
         return Started::NoLedger;
@@ -169,7 +169,7 @@ fn start_with(
 /// through the horizon and commits the new entries (ADR-0019). Never creates a Ledger file: a
 /// missing or empty file, a folder, or one that isn't a Ledger is an error whose variant the Toast
 /// that says so is worded from ([`open_failure_reason`]).
-pub fn open_ledger_file(path: &std::path::Path, today: chrono::NaiveDate) -> Result<Storage> {
+pub fn open_ledger_file(path: &std::path::Path, today: lib_core::Date) -> Result<Storage> {
     unopenable(path)?;
     match open_and_generate(path, today) {
         Ok(storage) => {
@@ -218,10 +218,9 @@ pub(crate) fn open_failure_reason(error: &Error) -> String {
 
 /// Opens the Ledger file at `path` through `open_storage`, then generates the Bill Schedule
 /// through the horizon and commits the new entries (ADR-0019).
-fn open_and_generate(path: &std::path::Path, today: chrono::NaiveDate) -> Result<Storage> {
+fn open_and_generate(path: &std::path::Path, today: lib_core::Date) -> Result<Storage> {
     let mut storage = open_storage(path)?;
-    // The Desktop's start day is a `chrono` one until it moves (#1669).
-    bills::generate(&mut storage.bills, today.into());
+    bills::generate(&mut storage.bills, today);
     lib_database::Commit::commit(&storage.pending);
     Ok(storage)
 }
@@ -229,10 +228,7 @@ fn open_and_generate(path: &std::path::Path, today: chrono::NaiveDate) -> Result
 /// Opens the Ledger file `:new` has just created at `path`, as [`open_ledger_file`] does, and
 /// removes the file again if it won't open, so a create that ends in an error leaves no file
 /// behind whichever step failed, and the name stays free for another try.
-pub fn open_created_ledger_file(
-    path: &std::path::Path,
-    today: chrono::NaiveDate,
-) -> Result<Storage> {
+pub fn open_created_ledger_file(path: &std::path::Path, today: lib_core::Date) -> Result<Storage> {
     open_ledger_file(path, today).inspect_err(|_| {
         tracing::warn!(path = %path.display(), "Removed a created Ledger file that wouldn't open");
         lib_database::remove_ledger_files(path);
@@ -592,8 +588,8 @@ mod tests {
         config
     }
 
-    fn today() -> chrono::NaiveDate {
-        chrono::NaiveDate::from_ymd_opt(2026, 11, 3).expect("a valid date")
+    fn today() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 11, 3)
     }
 
     fn entries(dir: &Path) -> usize {
@@ -752,7 +748,7 @@ mod tests {
         let (writer, _) = lib_database::Writer::open_ledger(&path).expect("a migrated file");
         writer.close().expect("the writer is running");
         drop(writer);
-        let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 7).expect("a date");
+        let today = lib_core::Date::ymd(2026, 11, 7);
 
         assert!(open_created_ledger_file(&path, today).is_err());
         assert!(

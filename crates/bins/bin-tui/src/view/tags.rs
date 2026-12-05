@@ -795,7 +795,7 @@ fn summary_field_line<'a>(label: &'a str, value: &'a str, c: &Colours) -> Paragr
 
 // `crate::format` is shared with the Views not yet on the date seam (#1669): convert at its door.
 fn format_date_full_year(date: Date) -> String {
-    crate::format::date(date.into())
+    crate::format::date(date)
 }
 
 /// A section heading row shared by every right-pane widget: the label flush left (dim), a
@@ -818,7 +818,7 @@ fn render_section_heading(frame: &mut Frame<'_>, area: Rect, label: &str, tag: &
 }
 
 fn format_date(date: Date) -> String {
-    crate::format::day_month(date.into())
+    crate::format::day_month(date)
 }
 
 /// "Tagged spend"'s fixed end-of-window month — `crate::tag::FIXTURE_NOW`'s own month, mirroring
@@ -834,7 +834,7 @@ fn spend_chart_month(index: usize) -> Date {
 }
 
 fn format_month(date: Date) -> String {
-    crate::format::month_year(date.into())
+    crate::format::month_year(date)
 }
 
 fn tagged_spend_window_tag() -> String {

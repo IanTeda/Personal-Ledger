@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "\n                SELECT\n                    id                AS \"id!: domain::RowID\",\n                    account_id        AS \"account_id!: domain::RowID\",\n                    date              AS \"date!: lib_core::Date\",\n                    asserted_balance  AS \"asserted_balance!: domain::Money\",\n                    created_on        AS \"created_on!: lib_core::Timestamp\",\n                    updated_on        AS \"updated_on!: lib_core::Timestamp\"\n                FROM balance_checks\n                WHERE id = ?\n            ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: domain::RowID",
+        "ordinal": 0,
+        "type_info": "Null"
+      },
+      {
+        "name": "account_id!: domain::RowID",
+        "ordinal": 1,
+        "type_info": "Null"
+      },
+      {
+        "name": "date!: lib_core::Date",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "asserted_balance!: domain::Money",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_on!: lib_core::Timestamp",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "updated_on!: lib_core::Timestamp",
+        "ordinal": 5,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "eae76f92c2523e7cc775b98fdacb08551ab56b31281332092a8ef99101f6346a"
+}

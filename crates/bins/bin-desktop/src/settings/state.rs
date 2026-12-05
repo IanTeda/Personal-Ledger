@@ -845,13 +845,13 @@ mod tests {
     #[gpui::test]
     fn page_returns_the_page_for_every_settings_page(cx: &mut TestAppContext) {
         crate::locale::init_for_tests();
-        let today = chrono::NaiveDate::from_ymd_opt(2026, 10, 30).expect("a valid date");
+        let today = lib_core::Date::ymd(2026, 10, 30);
         let (storage, _) = lib_database::LedgerPorts::new(
             lib_database::Stores::fake(lib_database::FakeStores::sample(today)).0,
-            lib_core::Clock::fixed(today.into()),
+            lib_core::Clock::fixed(today),
             lib_database::ApiKeySecret::in_memory(None),
         );
-        let clock = lib_core::Clock::fixed(today.into());
+        let clock = lib_core::Clock::fixed(today);
         let setup = SettingsSetup {
             units: crate::units::UnitsSetup::sample(&storage, &clock),
             institutions: crate::institutions::InstitutionsSetup::sample(&storage),

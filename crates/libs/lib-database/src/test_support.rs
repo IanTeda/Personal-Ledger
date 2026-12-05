@@ -78,7 +78,7 @@ pub(crate) fn store_sample_references(writer: &Writer) {
 /// Stores the whole Sample Ledger as of `today` but the Documents, which a Documents adapter test
 /// writes itself over the records its Links name (#963).
 pub(crate) fn store_sample_but_documents(writer: &Writer, today: lib_core::Date) {
-    crate::seed::write_sample_rows(writer, today.into(), false).expect("the sample is written");
+    crate::seed::write_sample_rows(writer, today, false).expect("the sample is written");
 }
 
 /// The records a Link may name, read from the stores loaded on `pending`'s file as the Desktop's

@@ -12,8 +12,8 @@ pub struct PayeesBuilder {
     id: Option<lib_core::RowID>,
     name: Option<String>,
     is_active: Option<bool>,
-    created_on: Option<chrono::DateTime<chrono::Utc>>,
-    updated_on: Option<chrono::DateTime<chrono::Utc>>,
+    created_on: Option<lib_core::Timestamp>,
+    updated_on: Option<lib_core::Timestamp>,
 }
 
 impl PayeesBuilder {
@@ -46,20 +46,14 @@ impl PayeesBuilder {
 
     /// Provide an optional creation timestamp, defaulting to now when unset.
     #[must_use]
-    pub fn with_created_on_opt(
-        mut self,
-        created_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
+    pub fn with_created_on_opt(mut self, created_on: Option<lib_core::Timestamp>) -> Self {
         self.created_on = created_on;
         self
     }
 
     /// Provide an optional update timestamp, defaulting to now when unset.
     #[must_use]
-    pub fn with_updated_on_opt(
-        mut self,
-        updated_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
+    pub fn with_updated_on_opt(mut self, updated_on: Option<lib_core::Timestamp>) -> Self {
         self.updated_on = updated_on;
         self
     }
@@ -69,6 +63,12 @@ impl PayeesBuilder {
         let name = self.name.ok_or(Error::PayeesBuilder(
             "name is required but was not set".to_string(),
         ))?;
+
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "an unset row timestamp defaults to the real time, as the schema's default does (ADR-0066)"
+        )]
+        let now = lib_core::Timestamp::now();
 
         Ok(Payees {
             // clippy's unwrap_or_default suggestion is WRONG here: RowID::default()
@@ -81,8 +81,8 @@ impl PayeesBuilder {
             id: self.id.unwrap_or_else(lib_core::RowID::new),
             name,
             is_active: self.is_active.unwrap_or(true),
-            created_on: self.created_on.unwrap_or_else(chrono::Utc::now),
-            updated_on: self.updated_on.unwrap_or_else(chrono::Utc::now),
+            created_on: self.created_on.unwrap_or(now),
+            updated_on: self.updated_on.unwrap_or(now),
         })
     }
 }

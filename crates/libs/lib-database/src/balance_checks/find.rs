@@ -23,10 +23,10 @@ impl crate::BalanceChecks {
                 SELECT
                     id                AS "id!: domain::RowID",
                     account_id        AS "account_id!: domain::RowID",
-                    date              AS "date!: chrono::NaiveDate",
+                    date              AS "date!: lib_core::Date",
                     asserted_balance  AS "asserted_balance!: domain::Money",
-                    created_on        AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on        AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on        AS "created_on!: lib_core::Timestamp",
+                    updated_on        AS "updated_on!: lib_core::Timestamp"
                 FROM balance_checks
                 WHERE id = ?
             "#,
@@ -50,10 +50,10 @@ impl crate::BalanceChecks {
                 SELECT
                     id                AS "id!: domain::RowID",
                     account_id        AS "account_id!: domain::RowID",
-                    date              AS "date!: chrono::NaiveDate",
+                    date              AS "date!: lib_core::Date",
                     asserted_balance  AS "asserted_balance!: domain::Money",
-                    created_on        AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on        AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on        AS "created_on!: lib_core::Timestamp",
+                    updated_on        AS "updated_on!: lib_core::Timestamp"
                 FROM balance_checks
                 ORDER BY date DESC, id DESC
             "#,
@@ -84,10 +84,10 @@ impl crate::BalanceChecks {
                 SELECT
                     id                AS "id!: domain::RowID",
                     account_id        AS "account_id!: domain::RowID",
-                    date              AS "date!: chrono::NaiveDate",
+                    date              AS "date!: lib_core::Date",
                     asserted_balance  AS "asserted_balance!: domain::Money",
-                    created_on        AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on        AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on        AS "created_on!: lib_core::Timestamp",
+                    updated_on        AS "updated_on!: lib_core::Timestamp"
                 FROM balance_checks
                 ORDER BY date DESC, id DESC
                 LIMIT ? OFFSET ?

@@ -1,4 +1,4 @@
-//! `serde` for [`Date`] and [`Timestamp`]: the same text `chrono` wrote, through each type's
+//! `serde` for [`Date`] and [`Timestamp`]: the same text the previous date library wrote, through each type's
 //! `Display` and `FromStr`, so anything persisted or sent keeps its shape across the move.
 
 use std::fmt;
@@ -108,29 +108,5 @@ mod tests {
         assert!(serde_json::from_str::<Date>(r#""2024-02-30""#).is_err());
         assert!(serde_json::from_str::<Timestamp>(r#""2024-02-03""#).is_err());
         assert!(serde_json::from_str::<Date>("20240203").is_err());
-    }
-
-    #[cfg(feature = "chrono-compat")]
-    #[test]
-    fn the_text_matches_chronos_own() {
-        for text in [
-            "2024-03-09T01:02:03Z",
-            "2024-03-09T01:02:03.120Z",
-            "2024-03-09T01:02:03.000001Z",
-            "2024-03-09T01:02:03.000000001Z",
-        ] {
-            let ours: Timestamp = text.parse().unwrap();
-            let theirs: chrono::DateTime<chrono::Utc> = ours.into();
-            assert_eq!(
-                serde_json::to_string(&ours).unwrap(),
-                serde_json::to_string(&theirs).unwrap()
-            );
-        }
-        let day = Date::ymd(2024, 3, 9);
-        let theirs: chrono::NaiveDate = day.into();
-        assert_eq!(
-            serde_json::to_string(&day).unwrap(),
-            serde_json::to_string(&theirs).unwrap()
-        );
     }
 }

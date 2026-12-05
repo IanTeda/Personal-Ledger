@@ -122,7 +122,7 @@ fn archive_a_budget(ui: &mut Harness<'_>) {
 
 /// Whether `text` is an ISO date, `2026-09-18`, whole.
 fn is_iso(text: Option<&str>) -> bool {
-    text.is_some_and(|text| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").is_ok())
+    text.is_some_and(|text| text.parse::<lib_core::Date>().is_ok())
 }
 
 fn assert_iso(dates: &DisplayDatesSnapshot) {

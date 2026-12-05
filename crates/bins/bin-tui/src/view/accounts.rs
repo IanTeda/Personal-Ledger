@@ -906,7 +906,7 @@ fn summary_field_line<'a>(c: &Colours, label: &'a str, value: &'a str) -> Paragr
 
 fn format_date(date: Date) -> String {
     // The shared format helpers are not on the date seam yet (#1669).
-    crate::format::day_month(date.into())
+    crate::format::day_month(date)
 }
 
 /// The handoff's own rule for the ledger's running `BALANCE` column — "it is only meaningful
@@ -1011,7 +1011,7 @@ fn chart_month(index: usize) -> Date {
 }
 
 fn format_month(date: Date) -> String {
-    crate::format::month_year(date.into())
+    crate::format::month_year(date)
 }
 
 /// Splits a ledger row (or its column header) into status-glyph(1) / `DATE` / `PAYEE`

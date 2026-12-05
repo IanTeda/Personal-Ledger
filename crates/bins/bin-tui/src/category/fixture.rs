@@ -45,14 +45,12 @@ fn money(dollars: i64, cents: i64) -> Money {
 /// A leaf's `first_posted`/`last_posted` derived from `transaction_count` alone (`None` for a
 /// parent's zero), so seed calls don't need two more positional dates threaded through every
 /// row — deterministic and plausible, not meant to be checked against specific values.
-fn posting_dates(transaction_count: u32) -> (Option<chrono::NaiveDate>, Option<chrono::NaiveDate>) {
-    use chrono::Months;
-
+fn posting_dates(transaction_count: u32) -> (Option<lib_core::Date>, Option<lib_core::Date>) {
     if transaction_count == 0 {
         return (None, None);
     }
     let last = crate::fixture::date(2026, 9, 8);
-    let first = last - Months::new(transaction_count.min(24));
+    let first = last.add_months(-(transaction_count.min(24) as i32));
     (Some(first), Some(last))
 }
 

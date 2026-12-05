@@ -8,8 +8,7 @@
 //! `str::len()`, since a Locale's month names vary in length.
 
 use bigdecimal::{BigDecimal, FromPrimitive};
-use chrono::{Datelike, NaiveDate};
-use lib_core::Money;
+use lib_core::{Date, Money};
 use lib_locale::format::{
     AmountStyle, format_amount, format_date, format_month_day, format_year_month,
 };
@@ -49,18 +48,18 @@ pub fn count(value: i64) -> String {
 }
 
 /// A full date in the Locale's medium form, lower case (`12 sept 2026`).
-pub fn date(date: NaiveDate) -> String {
-    format_date(date.into(), None).to_lowercase()
+pub fn date(date: Date) -> String {
+    format_date(date, None).to_lowercase()
 }
 
 /// A day and month for a narrow column, lower case (`12 sept`, `sep 12` in `en-US`).
-pub fn day_month(date: NaiveDate) -> String {
-    format_month_day(date.into()).to_lowercase()
+pub fn day_month(date: Date) -> String {
+    format_month_day(date).to_lowercase()
 }
 
 /// A month and year for a chart axis, lower case (`sept 2026`).
-pub fn month_year(date: NaiveDate) -> String {
-    format_year_month(date.year(), date.month()).to_lowercase()
+pub fn month_year(date: Date) -> String {
+    format_year_month(date.year(), u32::from(date.month())).to_lowercase()
 }
 
 /// `text` cut to `width` cells, ending in `…` when it doesn't fit: cells clip, they don't wrap.
@@ -85,8 +84,8 @@ mod tests {
         Money::from_str(text).expect("test amount parses")
     }
 
-    fn day(year: i32, month: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(year, month, day).expect("test date is valid")
+    fn day(year: i32, month: u8, day: u8) -> Date {
+        Date::new(year, month, day).expect("test date is valid")
     }
 
     #[test]

@@ -13,7 +13,7 @@
 
 use std::collections::VecDeque;
 
-use chrono::{DateTime, Utc};
+use lib_core::Timestamp;
 use lib_locale::msg;
 
 /// How many entries Undo reaches back through; a new entry past it drops the oldest.
@@ -39,7 +39,7 @@ pub struct Entry<R> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Stamped<R> {
     entry: Entry<R>,
-    at: DateTime<Utc>,
+    at: Timestamp,
 }
 
 /// What an Undo or Redo came to.
@@ -82,7 +82,7 @@ impl<R> Default for History<R> {
 impl<R> History<R> {
     /// Records a new change made `at`, the newest to undo. It clears Redo, and past [`DEPTH`]
     /// drops the oldest entry.
-    pub fn push(&mut self, entry: Entry<R>, at: DateTime<Utc>) {
+    pub fn push(&mut self, entry: Entry<R>, at: Timestamp) {
         self.redo.clear();
         self.undo.push_front(Stamped { entry, at });
         self.undo.truncate(DEPTH);
@@ -171,7 +171,7 @@ impl<R> History<R> {
     }
 
     /// What the header's dropdown draws, its relative times measured back from `now`.
-    pub fn view_model(&self, now: DateTime<Utc>) -> HistoryViewModel {
+    pub fn view_model(&self, now: Timestamp) -> HistoryViewModel {
         let row = |steps: usize, stamped: &Stamped<R>| HistoryRow {
             label: stamped.entry.label.clone(),
             when: relative_time(stamped.at, now),
@@ -237,28 +237,27 @@ pub struct HistoryRow {
 
 /// `at` as a time back from `now`, in the largest whole unit; a clock that reads earlier than `at`
 /// is "just now".
-fn relative_time(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    let ago = now.signed_duration_since(at);
-    if ago.num_minutes() < 1 {
+fn relative_time(at: Timestamp, now: Timestamp) -> String {
+    let ago = now.since(at);
+    if ago.minutes() < 1 {
         msg::history_just_now()
-    } else if ago.num_hours() < 1 {
-        msg::history_minutes_ago(ago.num_minutes())
-    } else if ago.num_days() < 1 {
-        msg::history_hours_ago(ago.num_hours())
+    } else if ago.hours() < 1 {
+        msg::history_minutes_ago(ago.minutes())
+    } else if ago.days() < 1 {
+        msg::history_hours_ago(ago.hours())
     } else {
-        msg::history_days_ago(ago.num_days())
+        msg::history_days_ago(ago.days())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lib_core::{Date, TimeOfDay};
+    use std::time::Duration;
 
-    fn at(minute: u32) -> DateTime<Utc> {
-        chrono::NaiveDate::from_ymd_opt(2026, 6, 15)
-            .and_then(|day| day.and_hms_opt(12, minute, 0))
-            .map(|moment| moment.and_utc())
-            .expect("a valid moment")
+    fn at(minute: u32) -> Timestamp {
+        Timestamp::at(Date::ymd(2026, 6, 15), TimeOfDay::hms(12, minute as u8, 0))
     }
 
     fn entry(label: &str) -> Entry<u32> {
@@ -507,7 +506,7 @@ mod tests {
         history.push(entry("second"), at(57));
         history.push(entry("third"), at(59));
 
-        let view = history.view_model(at(59) + chrono::Duration::seconds(30));
+        let view = history.view_model(at(59) + Duration::from_secs(30));
 
         assert_eq!(
             view,
@@ -526,11 +525,11 @@ mod tests {
     #[test]
     fn hours_and_days_back_read_in_whole_units() {
         assert_eq!(
-            relative_time(at(0), at(0) + chrono::Duration::minutes(130)),
+            relative_time(at(0), at(0) + Duration::from_secs(130 * 60)),
             "2 h ago"
         );
         assert_eq!(
-            relative_time(at(0), at(0) + chrono::Duration::hours(49)),
+            relative_time(at(0), at(0) + Duration::from_secs(49 * 3600)),
             "2 d ago"
         );
         assert_eq!(relative_time(at(5), at(0)), "just now", "a clock set back");

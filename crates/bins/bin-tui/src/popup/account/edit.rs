@@ -502,11 +502,11 @@ fn popup_rect(area: Rect) -> Rect {
 }
 
 fn format_date_full_year(date: lib_core::Date) -> String {
-    crate::format::date(date.into())
+    crate::format::date(date)
 }
 
 fn format_date_short_year(date: lib_core::Date) -> String {
-    crate::format::date(date.into())
+    crate::format::date(date)
 }
 
 #[cfg(test)]

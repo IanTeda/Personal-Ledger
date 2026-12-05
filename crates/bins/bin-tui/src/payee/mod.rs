@@ -34,8 +34,7 @@ mod fixture;
 
 pub use fixture::PayeeFixture;
 
-use chrono::NaiveDate;
-use lib_core::{Money, RowID};
+use lib_core::{Date, Money, RowID};
 
 use crate::Result;
 
@@ -89,16 +88,16 @@ pub struct Payee {
     /// A real Category leaf path (e.g. `"food/groceries"`), copied as a plain display string —
     /// see this module's own doc on why nothing here holds a `RowID` back to Category.
     pub default_category_path: Option<String>,
-    pub created_on: NaiveDate,
-    pub updated_on: NaiveDate,
+    pub created_on: Date,
+    pub updated_on: Date,
     /// How many Transactions reference this Payee — the record box's "seen N times".
     pub transaction_count: u32,
     /// How many of `transaction_count`'s generated rows are [`TransactionStatus::Open`] — the
     /// newest `open_count` rows, mirroring `crate::account::Account`'s own field.
     pub open_count: u32,
     /// `None` exactly when `transaction_count` is `0`.
-    pub first_posted: Option<NaiveDate>,
-    pub last_posted: Option<NaiveDate>,
+    pub first_posted: Option<Date>,
+    pub last_posted: Option<Date>,
     /// `Σ` of every generated transaction's signed amount, exact in `BigDecimal` — the
     /// Payee's own total (FR.36), in the base unit.
     pub transactions_sum: Money,
@@ -112,7 +111,7 @@ pub struct Payee {
 /// aren't stored.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PayeeTransaction {
-    pub date: NaiveDate,
+    pub date: Date,
     pub category_path: String,
     pub amount: Money,
     pub status: TransactionStatus,

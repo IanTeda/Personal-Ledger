@@ -30,8 +30,8 @@ fn today() -> Date {
 }
 
 /// The day as the seed's constructors still take it (#1669).
-fn seed_day() -> chrono::NaiveDate {
-    today().into()
+fn seed_day() -> Date {
+    today()
 }
 
 struct World {
@@ -713,7 +713,7 @@ fn the_bills_fake_sample_is_the_ledgers() {
 #[test]
 fn sample_entry_ids_follow_their_plan_and_due_date_whatever_the_day() {
     let a = sample_bills(seed_day());
-    let b = sample_bills(today().succ().into());
+    let b = sample_bills(today().succ());
     let shared: Vec<_> = a
         .entries
         .iter()

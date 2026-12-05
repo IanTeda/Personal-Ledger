@@ -642,7 +642,6 @@ impl Focusable for Root {
 #[cfg(test)]
 mod tests {
     use crate::transactions;
-    use chrono::Local;
     use lib_accounts::Account;
     use lib_categories::Category;
     use lib_settings::keymap::settings_plain_page_legend;
@@ -657,7 +656,7 @@ mod tests {
             &categories,
             &lib_payees::sample_payees(),
             &lib_tags::sample_tags(),
-            Local::now().date_naive(),
+            lib_core::Date::ymd(2026, 9, 19),
         );
         (accounts, categories, transactions)
     }

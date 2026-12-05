@@ -41,7 +41,6 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::mpsc;
 
-use chrono::NaiveDate;
 use lib_account_deletion::DeletionReads;
 use lib_accounts::{
     AccountInstitution, AccountInstitutions, AccountRepository, AccountUnits, AccountUsage,
@@ -2293,9 +2292,7 @@ fn named<T>(rows: Vec<T>, name: impl Fn(T) -> (String, RowID)) -> Vec<(String, R
 }
 
 impl ShellRailCounts for StoredShellReads {
-    fn rail_counts(&self, today: NaiveDate) -> RailCounts {
-        // The Shell's port still takes a `chrono` day until it moves (#1669).
-        let today = lib_core::Date::from(today);
+    fn rail_counts(&self, today: lib_core::Date) -> RailCounts {
         let bills_attention = bills_attention(&self.budget_reads.bills, today).ids.len();
         let budgets_over = default_budget_figures(&self.budgets, &self.budget_reads, today)
             .map_or(0, |figures| figures.over_count);
@@ -2856,7 +2853,7 @@ impl FakeStores {
     /// The Sample Ledger as of `today` (`crate::seed::SampleLedger`), the rows `crate::seed`
     /// writes to a Ledger file, with each Account's usage counted from its Transactions and
     /// Budgets. The one way a test or a Client that runs without a Ledger file reaches it (#1056).
-    pub fn sample(today: NaiveDate) -> Self {
+    pub fn sample(today: lib_core::Date) -> Self {
         let crate::seed::SampleLedger {
             ledger,
             units,
@@ -3063,7 +3060,7 @@ mod tests {
     /// its reload puts the stored rows back; a commit that wrote nothing reports nothing.
     #[test]
     fn a_failing_domains_write_is_reported_and_its_reload_puts_the_stored_rows_back() {
-        let mut fakes = FakeStores::sample(chrono::Local::now().date_naive());
+        let mut fakes = FakeStores::sample(lib_core::Date::ymd(2026, 9, 19));
         fakes.fails.writes = vec![Domain::Tags];
         let before = fakes.tags.tags.tags.len();
         let (mut stores, _) = Stores::fake(fakes);
@@ -3086,7 +3083,7 @@ mod tests {
     /// what the landed writes left.
     #[test]
     fn writes_land_until_the_failures_are_armed_and_a_reload_keeps_what_landed() {
-        let mut fakes = FakeStores::sample(chrono::Local::now().date_naive());
+        let mut fakes = FakeStores::sample(lib_core::Date::ymd(2026, 9, 19));
         let arm = crate::FailArm::disarmed();
         fakes.fails.writes = vec![Domain::Tags];
         fakes.fails.armed = arm.clone();
@@ -3114,7 +3111,7 @@ mod tests {
     /// A domain whose writes succeed reports nothing, and one arranged to fail its reload does.
     #[test]
     fn a_reload_arranged_to_fail_fails_and_a_working_domain_reports_nothing() {
-        let mut fakes = FakeStores::sample(chrono::Local::now().date_naive());
+        let mut fakes = FakeStores::sample(lib_core::Date::ymd(2026, 9, 19));
         fakes.fails.writes = vec![Domain::Units];
         fakes.fails.reloads = vec![Domain::Units];
         let (mut stores, _) = Stores::fake(fakes);
@@ -3131,7 +3128,7 @@ mod tests {
     /// Split written to the Transactions store after the reads were built included.
     #[test]
     fn stored_payee_reads_count_the_in_memory_stores_rows() {
-        let sample = FakeStores::sample(chrono::Local::now().date_naive());
+        let sample = FakeStores::sample(lib_core::Date::ymd(2026, 9, 19));
         let transactions: SharedTransactionsStore = Rc::new(RefCell::new(InMemoryTransactions {
             transactions: sample.transactions.transactions.clone(),
         }));
@@ -3165,7 +3162,7 @@ mod tests {
     }
 
     fn in_memory_sample_stores() -> (FakeStores, SharedTransactionsStore, SharedBillsStore) {
-        let sample = FakeStores::sample(chrono::Local::now().date_naive());
+        let sample = FakeStores::sample(lib_core::Date::ymd(2026, 9, 19));
         let transactions: SharedTransactionsStore = Rc::new(RefCell::new(InMemoryTransactions {
             transactions: sample.transactions.transactions.clone(),
         }));
@@ -3618,8 +3615,8 @@ mod dashboard_reads_tests {
     use super::*;
     use crate::{PendingWrites, Writer};
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    fn today() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     /// The same day on the seam, for the domains that have moved.
@@ -3628,7 +3625,7 @@ mod dashboard_reads_tests {
     }
 
     fn now() -> lib_core::Timestamp {
-        lib_core::Timestamp::at(today().into(), lib_core::TimeOfDay::hms(12, 0, 0))
+        lib_core::Timestamp::at(today(), lib_core::TimeOfDay::hms(12, 0, 0))
     }
 
     /// The Sample Ledger's rows in memory: the same rows the seed writes to the file.
@@ -3804,8 +3801,8 @@ mod shell_reads_tests {
     use super::*;
     use crate::{PendingWrites, Writer};
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    fn today() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     /// The same day on the seam, for the domains that have moved.
@@ -3814,7 +3811,7 @@ mod shell_reads_tests {
     }
 
     fn now() -> lib_core::Timestamp {
-        lib_core::Timestamp::at(today().into(), lib_core::TimeOfDay::hms(12, 0, 0))
+        lib_core::Timestamp::at(today(), lib_core::TimeOfDay::hms(12, 0, 0))
     }
 
     /// The Sample Ledger's rows in memory: the same rows the seed writes to the file.
@@ -3846,7 +3843,7 @@ mod shell_reads_tests {
             },
             institutions: Rc::new(RefCell::new(InMemoryInstitutions::sample())),
             tags: Rc::new(RefCell::new(lib_tags::fake::InMemoryPorts::sample())),
-            inventory: Rc::new(RefCell::new(InMemoryInventory::sample(today().into()))),
+            inventory: Rc::new(RefCell::new(InMemoryInventory::sample(today()))),
         }
     }
 
@@ -3908,13 +3905,9 @@ mod shell_reads_tests {
         let budget = budgets
             .default_budget()
             .expect("a sample Budget is the default");
-        let over = lib_budgets::period_figures(
-            budget,
-            &reads.budget_reads,
-            Period::of(day()),
-            today().into(),
-        )
-        .over_count;
+        let over =
+            lib_budgets::period_figures(budget, &reads.budget_reads, Period::of(day()), today())
+                .over_count;
         assert!(over > 0, "the sample's default Budget is over somewhere");
 
         assert_eq!(

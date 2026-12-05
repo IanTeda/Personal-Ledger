@@ -14,9 +14,8 @@
 //! At X-Large the page docks its detail pane (DESKTOP-148, [`super::pane`]) for the selected row of
 //! the block with focus: PROVIDER, or ASSISTANT, then ACTIVITY, from the same fixture.
 
-use chrono::NaiveDate;
-use chrono::NaiveTime;
 use crossterm::event::{KeyCode, KeyEvent};
+use lib_core::{Date, TimeOfDay};
 use lib_locale::format::format_time_minutes;
 use ratatui::{
     Frame,
@@ -96,8 +95,8 @@ const DEFAULT_PROVIDER: usize = 0;
 /// wireframe: when an assistant was last seen.
 #[derive(Clone, Copy)]
 enum Seen {
-    Today(NaiveTime),
-    On(NaiveDate),
+    Today(TimeOfDay),
+    On(Date),
 }
 
 // wireframe: TUI-034's two connected assistants.
@@ -110,18 +109,12 @@ struct FixtureAssistant {
 const ASSISTANTS: [FixtureAssistant; 2] = [
     FixtureAssistant {
         name: "Claude Desktop",
-        seen: match NaiveTime::from_hms_opt(14, 2, 0) {
-            Some(time) => Seen::Today(time),
-            None => unreachable!(),
-        },
+        seen: Seen::Today(TimeOfDay::hms(14, 2, 0)),
         status: Status::Connected,
     },
     FixtureAssistant {
         name: "Claude Code",
-        seen: match NaiveDate::from_ymd_opt(2026, 9, 12) {
-            Some(date) => Seen::On(date),
-            None => unreachable!(),
-        },
+        seen: Seen::On(Date::ymd(2026, 9, 12)),
         status: Status::Idle,
     },
 ];
@@ -508,7 +501,7 @@ fn relabel(keys: Vec<(String, String)>, remove: String) -> Vec<(String, String)>
 /// When an assistant was last seen, as its row says it.
 fn seen(seen: Seen) -> String {
     match seen {
-        Seen::Today(time) => msg::tui_settings_ai_seen_today(&format_time_minutes(time.into())),
+        Seen::Today(time) => msg::tui_settings_ai_seen_today(&format_time_minutes(time)),
         Seen::On(date) => crate::format::date(date),
     }
 }

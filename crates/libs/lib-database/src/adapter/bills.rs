@@ -713,9 +713,7 @@ mod tests {
 
     /// The Sample Ledger's Bills and the Splits their Paid entries name, as of a fixed day.
     fn sample() -> (Vec<BillSplit>, InMemoryBills) {
-        let sample = crate::FakeStores::sample(
-            chrono::NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date"),
-        );
+        let sample = crate::FakeStores::sample(lib_core::Date::ymd(2026, 9, 19));
         (
             crate::seed::bill_splits(&sample.transactions.transactions),
             sample.bills,

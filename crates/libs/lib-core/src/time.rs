@@ -12,8 +12,8 @@
 //! - [`Elapsed`]: the signed time between two instants.
 //!
 //! There is no zone type and no pattern `format`: local time comes from `Clock`, and every date a
-//! person reads is drawn through `lib-locale`. The stored text, `serde`, `fake::Dummy` and the
-//! temporary `chrono-compat` bridge live here too, so the library stays hidden behind them.
+//! person reads is drawn through `lib-locale`. The stored text, `serde` and `fake::Dummy`
+//! live here too, so the library stays hidden behind them.
 
 mod date;
 mod elapsed;
@@ -21,8 +21,6 @@ mod local;
 mod timestamp;
 mod weekday;
 
-#[cfg(feature = "chrono-compat")]
-mod chrono_compat;
 mod dummy;
 mod serde_text;
 #[cfg(feature = "sqlx")]

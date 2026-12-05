@@ -50,7 +50,9 @@ pub fn shell_on(
     commit: Rc<dyn Commit>,
 ) -> (Shell, mpsc::Sender<WriteFailure>) {
     let (report, failures) = mpsc::channel();
-    let (sample, _) = Stores::fake(FakeStores::sample(chrono::Local::now().date_naive()));
+    let (sample, _) = Stores::fake(FakeStores::sample(
+        bin_tui::wall_clock::wall_clock().today(),
+    ));
     let stores = Stores {
         // The test's own commit drains nothing these note, so a fresh set will do.
         units: Recorded::new(Domain::Units, Written::default(), units),
@@ -64,7 +66,8 @@ pub fn shell_on(
 
 /// The Sample Ledger in a file at `path` (`seed::sample_ledger`), then changed by `edit` and saved.
 pub fn ledger_file_with(path: &Path, edit: impl FnOnce(&mut lib_database::Storage)) {
-    let created = lib_database::seed::sample_ledger(path, chrono::Local::now().date_naive());
+    let created =
+        lib_database::seed::sample_ledger(path, bin_tui::wall_clock::wall_clock().today());
     assert!(created.is_ok(), "the Sample Ledger is created: {created:?}");
     let storage = lib_database::open_storage(path);
     assert!(storage.is_ok(), "a new Ledger opens");
@@ -219,7 +222,7 @@ pub fn fetching_shell_with(
     // The Shell's Ledger reads the wall clock, so the prices are written by it too.
     let clock = bin_tui::wall_clock::wall_clock();
     let today = clock.today();
-    let mut fakes = FakeStores::sample(today.into());
+    let mut fakes = FakeStores::sample(today);
     arrange(&mut fakes);
     fakes.units.units.units.push(lib_units::UnitRow::new(
         "EUR".into(),

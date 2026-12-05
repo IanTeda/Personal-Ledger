@@ -22,12 +22,12 @@ use bin_desktop::{
     },
     theme,
 };
-use chrono::NaiveDate;
 use gpui::{
     App, Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
     ScrollDelta, ScrollWheelEvent, Size, TestAppContext, VisualTestContext,
 };
 use lib_colour_theme::ThemeOverrides;
+use lib_core::Date;
 use lib_core::configuration::KeyBindingConfig;
 use lib_core::{AccountId, InstitutionId, UnitId};
 use lib_database::{
@@ -185,17 +185,22 @@ pub struct Device<'c> {
 }
 
 /// The date every test is anchored to, so scopes and seeded relative dates never drift.
-pub fn today() -> NaiveDate {
+pub fn today() -> Date {
     date(2026, 6, 15)
 }
 
 /// Midday UTC on `day`, the moment the Shell's clock reads as now on that day.
-fn midday(day: NaiveDate) -> chrono::DateTime<chrono::Utc> {
-    lib_core::Clock::fixed(day.into()).now().into()
+fn midday(day: Date) -> lib_core::Timestamp {
+    lib_core::Clock::fixed(day).now()
 }
 
-pub fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).expect("fixed test date is valid")
+pub fn date(y: i32, m: u32, d: u32) -> Date {
+    Date::new(
+        y,
+        u8::try_from(m).expect("a month"),
+        u8::try_from(d).expect("a day"),
+    )
+    .expect("fixed test date is valid")
 }
 
 /// A `Root` in a headless window, with helpers to drive and read it.
@@ -206,7 +211,7 @@ pub struct Harness<'a> {
     pub logs: lib_tracing::LogBuffer,
     /// The moment the Shell's clock reads as now, in UTC: midday on [`today`] until
     /// [`Harness::turn_date_to`] or [`Harness::advance_now`] moves it.
-    now: Rc<Cell<chrono::DateTime<chrono::Utc>>>,
+    now: Rc<Cell<lib_core::Timestamp>>,
     /// How many times the Shell has committed, once per input (`input::send`).
     commits: Rc<Cell<usize>>,
     /// A clone of the stores the Shell was built on, `None` with no Ledger open: what
@@ -547,7 +552,7 @@ impl<'a> Harness<'a> {
         let now = Rc::new(Cell::new(midday(today())));
         let clock = {
             let now = now.clone();
-            lib_core::Clock::new(move || now.get().into(), |at| at.to_local_with_offset(0))
+            lib_core::Clock::new(move || now.get(), |at| at.to_local_with_offset(0))
         };
         let (stores, shared) = ledger.unzip();
         let (shell, cx) = app.add_window_view(|window, cx| {
@@ -627,13 +632,13 @@ impl<'a> Harness<'a> {
 
     /// Moves the Shell's clock's now on by `by`, as time passing would, without running any
     /// timer: a test advances the executor after to let the Shell notice.
-    pub fn advance_now(&mut self, by: chrono::Duration) {
+    pub fn advance_now(&mut self, by: Duration) {
         self.now.set(self.now.get() + by);
     }
 
     /// Moves the Shell's clock to midday UTC on `day`, dropping any earlier
     /// [`Harness::advance_now`], then lets the Shell notice: past one poll of its clock.
-    pub fn turn_date_to(&mut self, day: NaiveDate) {
+    pub fn turn_date_to(&mut self, day: Date) {
         self.now.set(midday(day));
         self.advance_clock(router::DATE_POLL);
     }
@@ -1092,10 +1097,7 @@ pub fn log_entry(
 ) -> lib_tracing::LogEntry {
     lib_tracing::LogEntry {
         seq: 0,
-        time: lib_core::Timestamp::at(
-            lib_core::Date::ymd(2026, 9, 28),
-            lib_core::TimeOfDay::hms(15, 4, 5),
-        ),
+        time: lib_core::Timestamp::at(Date::ymd(2026, 9, 28), lib_core::TimeOfDay::hms(15, 4, 5)),
         level,
         target: std::borrow::Cow::Borrowed(target),
         message: message.to_string(),

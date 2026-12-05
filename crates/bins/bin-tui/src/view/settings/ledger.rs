@@ -11,7 +11,6 @@
 //!
 //! THIS LEDGER's counts are `lib-settings`' `LedgerSummaries::figures()`, read on each draw.
 
-use chrono::Local;
 use crossterm::event::{KeyCode, KeyEvent};
 use lib_list_cursor::Step;
 use lib_units::presenter::SetBaseUnitPresenter;
@@ -258,7 +257,7 @@ fn sub_rows(editor: &FieldEditor, context: &Context<'_>) -> Vec<(String, String)
             else {
                 return Vec::new();
             };
-            let today = Local::now().date_naive();
+            let today = crate::wall_clock::wall_clock().today();
             let month = month_from_key(&editor.value()).unwrap_or(stored);
             let range = |month| {
                 let (first, last) = financial_year(today, month);

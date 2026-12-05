@@ -188,7 +188,7 @@ impl AccountsPage {
         if let Some(last) = account.recent.first().and_then(|r| day(r.on)) {
             about = about.fact(
                 msg::tui_settings_pane_last_transaction(),
-                crate::format::date(last.into()),
+                crate::format::date(last),
             );
         }
         let about = about.keys(keys::named(
@@ -199,7 +199,7 @@ impl AccountsPage {
         let mut recent = Group::new(msg::tui_settings_pane_recent_transactions());
         for transaction in account.recent.iter().take(RECENT) {
             let on = day(transaction.on)
-                .map(|date| crate::format::day_month(date.into()))
+                .map(crate::format::day_month)
                 .unwrap_or_default();
             let amount = Money(bigdecimal::BigDecimal::new(
                 transaction.minor.into(),

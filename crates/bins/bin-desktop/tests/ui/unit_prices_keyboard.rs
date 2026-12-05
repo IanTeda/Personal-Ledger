@@ -155,14 +155,10 @@ fn a_unit_with_no_prices_shows_the_empty_state_and_p_sets_one(app: &mut TestAppC
 /// wait behind.
 #[expect(clippy::expect_used, reason = "the price is a literal decimal")]
 fn btc_priced_now(fakes: &mut lib_database::FakeStores) {
-    let opened = lib_core::Clock::fixed(common::today().into()).now();
+    let opened = lib_core::Clock::fixed(common::today()).now();
     for unit in &mut fakes.units.units.units {
         if unit.id == lib_core::UnitId::SEED_BTC {
-            unit.record_price(
-                "1".parse().expect("a decimal"),
-                common::today().into(),
-                opened,
-            );
+            unit.record_price("1".parse().expect("a decimal"), common::today(), opened);
         }
     }
 }
@@ -170,7 +166,7 @@ fn btc_priced_now(fakes: &mut lib_database::FakeStores) {
 /// CoinGecko's daily `[ms, price]` pairs for every day from 120 days before today to tomorrow,
 /// whichever of them the window holds.
 fn coingecko_days() -> String {
-    let today = lib_core::Date::from(common::today());
+    let today = common::today();
     let pairs: Vec<String> = (-120..=1)
         .map(|offset| {
             let day = today.add_days(offset);

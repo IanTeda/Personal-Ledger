@@ -29,9 +29,8 @@
 //! transactions list here is a static display, not yet its own navigable focus.
 
 use bigdecimal::{BigDecimal, FromPrimitive};
-use chrono::{Months, NaiveDate};
 use crossterm::event::{KeyCode, KeyEvent};
-use lib_core::{Money, RowID};
+use lib_core::{Date, Money, RowID};
 use lib_shell::WindowSize;
 use lib_toast::ToastKind;
 use ratatui::{
@@ -61,7 +60,7 @@ const CHART_MONTHS: usize = 24;
 /// trailing 24-month x-axis, per the handoff's "oct 24 – sep 26" being a screen-wide window,
 /// not a per-category one; a category's own series is just mostly zero outside where it has
 /// activity. Matches `CategoryFixture`'s own fixed "now" (`2026-09-08`).
-fn chart_end_month() -> NaiveDate {
+fn chart_end_month() -> Date {
     crate::fixture::date(2026, 9, 1)
 }
 
@@ -1160,7 +1159,7 @@ fn summary_section_height(merged: bool) -> u16 {
     content_rows + 2 // top/bottom border
 }
 
-fn format_date(date: NaiveDate) -> String {
+fn format_date(date: Date) -> String {
     crate::format::day_month(date)
 }
 
@@ -1237,11 +1236,11 @@ fn format_f64_whole(amount: f64) -> String {
 }
 
 /// The chart's x-axis month for `index` (`0` oldest, `CHART_MONTHS - 1` newest).
-fn chart_month(index: usize) -> NaiveDate {
-    chart_end_month() - Months::new((CHART_MONTHS - 1 - index) as u32)
+fn chart_month(index: usize) -> Date {
+    chart_end_month().add_months(-((CHART_MONTHS - 1 - index) as i32))
 }
 
-fn format_month(date: NaiveDate) -> String {
+fn format_month(date: Date) -> String {
     crate::format::month_year(date)
 }
 
@@ -1405,7 +1404,7 @@ fn render_transactions_footer(
 /// One generated fake transaction row — see the module doc on why these are generated on
 /// demand rather than stored on `CategoryNode`/`CategoryFixture`.
 struct TransactionRow {
-    date: NaiveDate,
+    date: Date,
     payee: &'static str,
     account: &'static str,
     amount: Money,
@@ -1468,7 +1467,7 @@ fn transactions_for_node(node: &CategoryNode) -> Vec<TransactionRow> {
         return Vec::new();
     }
 
-    let span_days = (last - first).num_days().max(0) as u64;
+    let span_days = first.days_until(last).max(0) as u64;
     let per_transaction = crate::format::money_to_f64(&node.direct) / count as f64;
     let mut seed = seed_from_id(node.id);
     let mut rows = Vec::with_capacity(count);
@@ -1476,7 +1475,7 @@ fn transactions_for_node(node: &CategoryNode) -> Vec<TransactionRow> {
     for _ in 0..count {
         seed = xorshift(seed);
         let offset_days = (seed % (span_days + 1)) as i64;
-        let date = first + chrono::Duration::days(offset_days);
+        let date = first.add_days(offset_days as i32);
 
         seed = xorshift(seed);
         let payee = FAKE_PAYEES[(seed as usize) % FAKE_PAYEES.len()];

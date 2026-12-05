@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n                SELECT\n                    id           AS \"id!: domain::RowID\",\n                    name,\n                    is_active,\n                    created_on   AS \"created_on!: chrono::DateTime<chrono::Utc>\",\n                    updated_on   AS \"updated_on!: chrono::DateTime<chrono::Utc>\"\n                FROM payees\n                WHERE id = ?\n            ",
+  "query": "\n                SELECT\n                    id           AS \"id!: domain::RowID\",\n                    name,\n                    is_active,\n                    created_on   AS \"created_on!: lib_core::Timestamp\",\n                    updated_on   AS \"updated_on!: lib_core::Timestamp\"\n                FROM payees\n                WHERE name = ?\n            ",
   "describe": {
     "columns": [
       {
@@ -19,12 +19,12 @@
         "type_info": "Bool"
       },
       {
-        "name": "created_on!: chrono::DateTime<chrono::Utc>",
+        "name": "created_on!: lib_core::Timestamp",
         "ordinal": 3,
         "type_info": "Text"
       },
       {
-        "name": "updated_on!: chrono::DateTime<chrono::Utc>",
+        "name": "updated_on!: lib_core::Timestamp",
         "ordinal": 4,
         "type_info": "Text"
       }
@@ -40,5 +40,5 @@
       false
     ]
   },
-  "hash": "08468ed264690a0d3fc0a430c1998db20c38e27c24dee540f297df3212a768c2"
+  "hash": "c03589a0ee091cb17efdd0663cc465abe10a92e2c05c085622ad9c4eac9dc89a"
 }

@@ -12,8 +12,8 @@
 //! `ctrl r` open the Shell's "not yet built" Dialog. `u` and `ctrl r` are not bound app-wide: undo needs
 //! its own design first, so they do something here only to say so.
 
-use chrono::NaiveTime;
 use crossterm::event::{KeyCode, KeyEvent};
+use lib_core::TimeOfDay;
 use lib_locale::format::format_time_minutes;
 use ratatui::{
     Frame,
@@ -101,19 +101,19 @@ impl Kind {
 
 // wireframe: one change of the stack.
 struct Change {
-    time: Option<NaiveTime>,
+    time: Option<TimeOfDay>,
     kind: Kind,
     what: &'static str,
     /// The device it was made on; `None` is this one.
     device: Option<&'static str>,
     /// When another device's change reached this one.
-    synced: Option<NaiveTime>,
+    synced: Option<TimeOfDay>,
     /// Each field it changed: its name, then its value before and after.
     fields: &'static [(&'static str, &'static str, &'static str)],
 }
 
 const fn change(
-    time: Option<NaiveTime>,
+    time: Option<TimeOfDay>,
     kind: Kind,
     what: &'static str,
     device: Option<&'static str>,
@@ -131,13 +131,13 @@ const fn change(
 /// The changes undone and still redoable, newest first, above the marker.
 const UNDONE: [Change; 2] = [
     change(
-        NaiveTime::from_hms_opt(14, 21, 0),
+        Some(TimeOfDay::hms(14, 21, 0)),
         Kind::Transactions,
         "Recategorised Woolworths −86.40 → Groceries",
         None,
     ),
     change(
-        NaiveTime::from_hms_opt(14, 19, 0),
+        Some(TimeOfDay::hms(14, 19, 0)),
         Kind::Budgets,
         "Dining limit 400.00 → 350.00",
         None,
@@ -147,7 +147,7 @@ const UNDONE: [Change; 2] = [
 /// The changes in force, newest first, below the marker.
 const APPLIED: [Change; 9] = [
     change(
-        NaiveTime::from_hms_opt(14, 12, 0),
+        Some(TimeOfDay::hms(14, 12, 0)),
         Kind::Transactions,
         "Added Camera House −4,380.00 · Everyday",
         None,
@@ -155,7 +155,7 @@ const APPLIED: [Change; 9] = [
     Change {
         fields: &[("name", "holiday", "travel")],
         ..change(
-            NaiveTime::from_hms_opt(14, 5, 0),
+            Some(TimeOfDay::hms(14, 5, 0)),
             Kind::Tags,
             "Renamed tag holiday → travel",
             None,
@@ -163,54 +163,54 @@ const APPLIED: [Change; 9] = [
     },
     // TUI-057's selected row.
     Change {
-        synced: NaiveTime::from_hms_opt(13, 59, 0),
+        synced: Some(TimeOfDay::hms(13, 59, 0)),
         fields: &[
             ("status", "due", "paid"),
             ("paid on", "—", "12 sep 2026"),
             ("transaction", "—", "Rates Q1 −612.00"),
         ],
         ..change(
-            NaiveTime::from_hms_opt(13, 58, 0),
+            Some(TimeOfDay::hms(13, 58, 0)),
             Kind::Bills,
             "Marked Rates Q1 paid · 612.00",
             Some("laptop"),
         )
     },
     change(
-        NaiveTime::from_hms_opt(13, 51, 0),
+        Some(TimeOfDay::hms(13, 51, 0)),
         Kind::Transactions,
         "Split Bunnings −142.75 three ways",
         None,
     ),
     change(
-        NaiveTime::from_hms_opt(13, 44, 0),
+        Some(TimeOfDay::hms(13, 44, 0)),
         Kind::Inventory,
         "Added room Garage · 12 Elm St",
         None,
     ),
     change(
-        NaiveTime::from_hms_opt(13, 30, 0),
+        Some(TimeOfDay::hms(13, 30, 0)),
         Kind::Transactions,
         "Imported 6 rows · anz-sep.qif",
         None,
     ),
     Change {
-        synced: NaiveTime::from_hms_opt(12, 4, 0),
+        synced: Some(TimeOfDay::hms(12, 4, 0)),
         ..change(
-            NaiveTime::from_hms_opt(12, 2, 0),
+            Some(TimeOfDay::hms(12, 2, 0)),
             Kind::Accounts,
             "Created ANZ Offset · AUD",
             Some("laptop"),
         )
     },
     change(
-        NaiveTime::from_hms_opt(11, 47, 0),
+        Some(TimeOfDay::hms(11, 47, 0)),
         Kind::Transactions,
         "Deleted duplicate Netflix −22.99",
         None,
     ),
     change(
-        NaiveTime::from_hms_opt(11, 40, 0),
+        Some(TimeOfDay::hms(11, 40, 0)),
         Kind::Budgets,
         "Rollover applied · September",
         None,
@@ -332,10 +332,7 @@ impl list::Page for HistoryPage {
 
         let (undone, applied) = self.visible();
         let row = |index: usize, change: &Change, undone: bool| {
-            let time = change
-                .time
-                .map(|time| format_time_minutes(time.into()))
-                .unwrap_or_default();
+            let time = change.time.map(format_time_minutes).unwrap_or_default();
             let device = change
                 .device
                 .map_or_else(msg::tui_settings_history_this_device, str::to_string);
@@ -420,10 +417,7 @@ impl list::Page for HistoryPage {
                 None => return Pane::default(),
             },
         };
-        let time = change
-            .time
-            .map(|time| format_time_minutes(time.into()))
-            .unwrap_or_default();
+        let time = change.time.map(format_time_minutes).unwrap_or_default();
         let device = change
             .device
             .map_or_else(msg::tui_settings_history_this_device, str::to_string);
@@ -440,10 +434,7 @@ impl list::Page for HistoryPage {
             .fact(msg::tui_settings_pane_area(), change.kind.label())
             .fact(msg::tui_settings_pane_device(), device);
         if let Some(synced) = change.synced {
-            about = about.fact(
-                msg::tui_settings_pane_synced(),
-                format_time_minutes(synced.into()),
-            );
+            about = about.fact(msg::tui_settings_pane_synced(), format_time_minutes(synced));
         }
         let mut restore = keys::named(KEYS, &[Command::Restore]);
         if is_undone {
@@ -482,10 +473,7 @@ impl list::Page for HistoryPage {
         };
         let mut effect = Group::new(heading);
         for change in &between {
-            let time = change
-                .time
-                .map(|time| format_time_minutes(time.into()))
-                .unwrap_or_default();
+            let time = change.time.map(format_time_minutes).unwrap_or_default();
             effect = effect.line(super::pane::Line::Text(Cell(vec![
                 (crate::view::detail_pane::time_column(&time), Tone::Muted),
                 (change.what.to_string(), Tone::Plain),

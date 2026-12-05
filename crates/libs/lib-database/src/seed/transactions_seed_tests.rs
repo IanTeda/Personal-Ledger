@@ -4,7 +4,6 @@
 //! since `lib-transactions` depends on no other domain (moved from `lib-ledger`, #1056).
 
 use bigdecimal::BigDecimal;
-use chrono::Duration;
 use lib_core::{Date, Money, TransactionStatus};
 use lib_transactions::Split;
 
@@ -20,13 +19,13 @@ fn cents_money(cents: i64) -> Money {
     Money(BigDecimal::new(cents.into(), 2))
 }
 
-fn today() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 9, 19).unwrap()
+fn today() -> lib_core::Date {
+    lib_core::Date::ymd(2026, 9, 19)
 }
 
 /// [`today`] as the Transactions hold their dates.
 fn day() -> Date {
-    today().into()
+    today()
 }
 
 /// `(accounts, categories, payees, tags, transactions)`, seeded as the app does.
@@ -106,7 +105,7 @@ fn the_seed_is_deterministic() {
 #[test]
 fn a_different_today_shifts_the_dates_but_not_the_shape() {
     let (accounts, categories, payees, tags, first) = seed();
-    let later = today() + Duration::days(10);
+    let later = today().add_days(10);
     let second = sample_transaction_history(&accounts, &categories, &payees, &tags, later);
     assert_eq!(first.len(), second.len());
     assert_eq!(first[0].date.add_days(10), second[0].date);

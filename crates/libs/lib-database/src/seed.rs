@@ -29,7 +29,6 @@ mod documents_seed_tests;
 mod transactions_seed_tests;
 
 use bigdecimal::BigDecimal;
-use chrono::{DateTime, Local, NaiveDate, Utc};
 use fake::faker::company::en::CompanyName;
 use fake::faker::currency::en::CurrencyCode;
 use fake::rand::rngs::StdRng;
@@ -37,7 +36,7 @@ use fake::rand::{Rng, SeedableRng};
 use fake::{Fake, Faker};
 use lib_bills::{AmountKind, BillPlan, BillsSeed, Recurrence};
 use lib_core::{
-    AccountId, BillPlanId, CategoryId, Money, PayeeId, TagId, Timestamp, TransactionId,
+    AccountId, BillPlanId, CategoryId, Date, Money, PayeeId, TagId, Timestamp, TransactionId,
     TransactionStatus, UnitId, UnitKind,
 };
 use lib_ledger_creation::NewLedger;
@@ -76,8 +75,8 @@ const SAMPLE_PERSONAL: &str = "Personal";
 /// # Errors
 /// Returns the error of a write; nothing is written then.
 #[tracing::instrument(name = "Seed the Sample Ledger", level = "debug", skip(writer), err)]
-pub fn sample(writer: &Writer, now: DateTime<Utc>) -> Result<()> {
-    write_sample(writer, now.with_timezone(&Local).date_naive())
+pub fn sample(writer: &Writer, now: Timestamp) -> Result<()> {
+    write_sample(writer, local_day(now))
 }
 
 /// Creates a Ledger file at `path` as `:new` does, from the Sample Ledger's `NewLedger`, then
@@ -89,7 +88,7 @@ pub fn sample(writer: &Writer, now: DateTime<Utc>) -> Result<()> {
 /// Returns [`crate::Error::LedgerCreation`] if the file can't be created, which leaves nothing at
 /// `path`, or the error of the sample's writes.
 #[tracing::instrument(name = "Create the Sample Ledger", level = "debug", err)]
-pub fn sample_ledger(path: &std::path::Path, today: NaiveDate) -> Result<()> {
+pub fn sample_ledger(path: &std::path::Path, today: Date) -> Result<()> {
     use lib_ledger_creation::LedgerCreation as _;
 
     crate::LedgerCreationAdapter::new().create_ledger(path, &sample_new_ledger(today))?;
@@ -99,17 +98,21 @@ pub fn sample_ledger(path: &std::path::Path, today: NaiveDate) -> Result<()> {
     written
 }
 
+/// The day `now` is on where the person is, which the seed dates its rows from.
+fn local_day(now: Timestamp) -> Date {
+    lib_core::LocalDateTime::in_system_zone(now).date()
+}
+
 /// The moment the Sample Ledger's Units were last priced as of `today`: midday UTC, so the same
 /// day always gives the same Weekly Prices, in that day's week whatever the wall clock says.
-pub fn sample_priced_at(today: NaiveDate) -> Timestamp {
+pub fn sample_priced_at(today: Date) -> Timestamp {
     // The moment a Clock set to `today` reads as now, so a test on that day sees fixed ages.
-    // Its caller's day is still a `chrono` one until the other domains move (#1669).
-    lib_core::Clock::fixed(today.into()).now()
+    lib_core::Clock::fixed(today).now()
 }
 
 /// `lib-units`' sample as of `today`: the sample Units, priced at [`sample_priced_at`], with aud
 /// as the base, and the ids the joined sample's Accounts, Bill Plans and Budgets name.
-pub fn sample_units(today: NaiveDate) -> InMemoryPorts {
+pub fn sample_units(today: Date) -> InMemoryPorts {
     InMemoryPorts::sample(sample_priced_at(today))
 }
 
@@ -134,7 +137,7 @@ pub fn sample_ledger_row() -> LedgerRow {
     clippy::expect_used,
     reason = "lib-units' sample holds its own base Unit, which the seed tests cover"
 )]
-pub fn sample_new_ledger(today: NaiveDate) -> NewLedger {
+pub fn sample_new_ledger(today: Date) -> NewLedger {
     let units = sample_units(today);
     let base = units.base_unit.0;
     let base_unit = units
@@ -177,7 +180,7 @@ pub struct SampleLedger {
 }
 
 impl SampleLedger {
-    pub fn new(today: NaiveDate) -> Self {
+    pub fn new(today: Date) -> Self {
         let new = sample_new_ledger(today);
         let mut units = sample_units(today);
         units.base_unit = lib_units::fake::InMemoryBaseUnit(new.base_unit.id);
@@ -225,13 +228,13 @@ fn replace_or_prepend<T, K: PartialEq>(rows: &mut Vec<T>, row: T, key: impl Fn(&
 ///
 /// # Errors
 /// Returns the error of a write; nothing is written then.
-pub(crate) fn write_sample(writer: &Writer, today: NaiveDate) -> Result<()> {
+pub(crate) fn write_sample(writer: &Writer, today: Date) -> Result<()> {
     write_sample_rows(writer, today, true)
 }
 
 /// [`write_sample`], with the Documents left out unless `documents`, for an adapter test that
 /// writes its own over the rest of the sample.
-pub(crate) fn write_sample_rows(writer: &Writer, today: NaiveDate, documents: bool) -> Result<()> {
+pub(crate) fn write_sample_rows(writer: &Writer, today: Date, documents: bool) -> Result<()> {
     let SampleLedger {
         ledger,
         units,
@@ -295,11 +298,11 @@ pub fn sample_categories() -> Vec<lib_categories::Category> {
 /// `lib-budgets`' sample as of `today`, the Sample Ledger's Budgets, fed the sample Accounts and
 /// Categories as Budgets reads them. Personal spending is `NewLedger`'s, with the sample's Accounts
 /// and Limits put on it, as a person would after `:new`.
-pub fn sample_budgets(today: NaiveDate) -> Vec<lib_budgets::Budget> {
+pub fn sample_budgets(today: Date) -> Vec<lib_budgets::Budget> {
     let accounts = crate::adapter::accounts::account_refs(&sample_accounts());
     let categories = crate::adapter::categories::category_refs(&sample_categories());
     let personal = sample_new_ledger(today).budget;
-    lib_budgets::sample_budgets(&accounts, &categories, today.into())
+    lib_budgets::sample_budgets(&accounts, &categories, today)
         .all()
         .iter()
         .map(|budget| {
@@ -323,9 +326,9 @@ pub fn sample_tags() -> Vec<lib_tags::Tag> {
 
 /// `lib-inventory`'s sample as of `today`, the Sample Ledger's Inventory, with the Item ids its
 /// Documents link.
-pub fn sample_inventory(today: NaiveDate) -> lib_inventory::Inventory {
+pub fn sample_inventory(today: Date) -> lib_inventory::Inventory {
     let lib_inventory::fake::InMemoryInventory { locations, items } =
-        lib_inventory::fake::InMemoryInventory::sample(today.into());
+        lib_inventory::fake::InMemoryInventory::sample(today);
     lib_inventory::Inventory { locations, items }
 }
 
@@ -364,7 +367,7 @@ pub fn sample_transaction_history(
     categories: &[lib_categories::Category],
     payees: &[lib_payees::Payee],
     tags: &[lib_tags::Tag],
-    today: NaiveDate,
+    today: Date,
 ) -> Vec<Transaction> {
     counted_transactions(
         accounts,
@@ -400,25 +403,21 @@ fn counted_transactions(
     categories: &[lib_categories::Category],
     payees: &[lib_payees::Payee],
     tags: &[lib_tags::Tag],
-    today: NaiveDate,
+    today: Date,
 ) -> Vec<Transaction> {
     let names = SampleNames {
         categories,
         payees,
         tags,
     };
-    lib_transactions::fake::sample_transactions(
-        &seed_accounts(accounts, count),
-        &names,
-        today.into(),
-    )
+    lib_transactions::fake::sample_transactions(&seed_accounts(accounts, count), &names, today)
 }
 
 /// `lib_transactions::fake`'s booked sample as of `today` over the per-domain samples: the generated
 /// history, then the rows the Bills and Documents samples name, numbered from
 /// [`lib_transactions::fake::FIRST_BOOKED`] and each placed newest first, after any already on its
 /// date.
-pub fn sample_transactions(today: NaiveDate) -> Vec<Transaction> {
+pub fn sample_transactions(today: Date) -> Vec<Transaction> {
     let (categories, payees, tags) = (sample_categories(), sample_payees(), sample_tags());
     let names = SampleNames {
         categories: &categories,
@@ -431,7 +430,7 @@ pub fn sample_transactions(today: NaiveDate) -> Vec<Transaction> {
             lib_transactions::fake::sample_transaction_count,
         ),
         &names,
-        today.into(),
+        today,
     )
 }
 
@@ -455,14 +454,13 @@ pub fn bill_splits(transactions: &[Transaction]) -> Vec<lib_bills::BillSplit> {
 
 /// `lib-bills`' sample Bill Plans and Bill Schedule as of `today`, fed the sample Accounts, Categories
 /// and Payees as Bills reads them, whose Paid entries name [`sample_transactions`]' payments.
-pub fn sample_bills(today: NaiveDate) -> BillsSeed {
+pub fn sample_bills(today: Date) -> BillsSeed {
     lib_bills::sample_bills(
         &crate::adapter::accounts::account_refs(&sample_accounts()),
         &crate::adapter::categories::category_refs(&sample_categories()),
         &crate::adapter::payees::payee_refs(&sample_payees()),
         lib_transactions::fake::FIRST_BOOKED,
-        // The seed's day is a `chrono` one until the seed moves off it (#1669).
-        today.into(),
+        today,
     )
     .seed
 }
@@ -470,7 +468,7 @@ pub fn sample_bills(today: NaiveDate) -> BillsSeed {
 /// The sample rows the Documents' Links name, as the stores answer Documents' read ports, the
 /// Accounts' Institutions from `institutions`, and [`sample_ledger_row`]'s Financial year start.
 pub fn sample_link_records(
-    today: NaiveDate,
+    today: Date,
     institutions: &[lib_institutions::Institution],
 ) -> lib_documents::LinkRecords {
     lib_documents::LinkRecords {
@@ -489,12 +487,12 @@ pub fn sample_link_records(
 /// ([`sample_link_records`]) and dated by [`sample_ledger_row`]'s Financial year start, so the
 /// rows and the Sample Ledger's Preference can't drift.
 pub fn sample_documents(
-    today: NaiveDate,
+    today: Date,
     institutions: &[lib_institutions::Institution],
 ) -> Vec<lib_documents::Document> {
     lib_documents::sample_documents(
         &sample_link_records(today, institutions),
-        today.into(), // the sample Ledger meets the seam at this edge until the other domains move (#1669)
+        today, // the sample Ledger meets the seam at this edge until the other domains move (#1669)
         sample_ledger_row().financial_year_start,
     )
     .documents
@@ -566,7 +564,7 @@ const FAKE_FIRST_TRANSACTION: u32 = 100_000;
 /// Account and one Split's Category, Payee and Tags from a sample Transaction, so it names rows the
 /// Sample Ledger has and keeps the sign its Category takes. The same `count` and `today` always give
 /// the same rows, so a second seed upserts over the first rather than adding rows.
-pub fn fake_transactions(count: u32, today: NaiveDate) -> Vec<Transaction> {
+pub fn fake_transactions(count: u32, today: Date) -> Vec<Transaction> {
     let sample = sample_transactions(today);
     let mut rng = StdRng::seed_from_u64(FAKE_RNG_SEED);
     (0..count)
@@ -582,7 +580,7 @@ pub fn fake_transactions(count: u32, today: NaiveDate) -> Vec<Transaction> {
             ];
             Some(Transaction {
                 id: TransactionId::seed(FAKE_FIRST_TRANSACTION + index),
-                date: lib_core::Date::from(today)
+                date: today
                     .add_days(-(rng.random_range(0..lib_transactions::fake::HISTORY_DAYS) as i32)),
                 account_id: model.account_id,
                 status: statuses[rng.random_range(0..statuses.len())].clone(),
@@ -605,14 +603,14 @@ const FAKE_FIRST_BILL_PLAN: u32 = 1_000;
 /// the Account, Unit, Category and Payee of a sample Bill Plan, so it names rows the Sample Ledger has.
 /// The same `count` and `today` always give the same rows, so a second seed upserts over the
 /// first rather than adding rows.
-pub fn fake_bills(count: u32, today: NaiveDate) -> BillsSeed {
+pub fn fake_bills(count: u32, today: Date) -> BillsSeed {
     let sample = sample_bills(today).plans;
     let mut rng = StdRng::seed_from_u64(FAKE_RNG_SEED);
     let plans: Vec<BillPlan> = (0..count)
         .filter_map(|index| {
             let model = sample.get(rng.random_range(0..sample.len()))?;
             let recurrence = Recurrence::ALL[rng.random_range(0..Recurrence::ALL.len())];
-            let first_due = lib_core::Date::from(today).add_days(-rng.random_range(0..60));
+            let first_due = today.add_days(-rng.random_range(0..60));
             Some(BillPlan {
                 id: BillPlanId::seed(FAKE_FIRST_BILL_PLAN + index),
                 name: CompanyName().fake_with_rng(&mut rng),
@@ -633,7 +631,7 @@ pub fn fake_bills(count: u32, today: NaiveDate) -> BillsSeed {
         })
         .collect();
     let mut entries = Vec::new();
-    lib_bills::populate(&plans, &mut entries, today.into());
+    lib_bills::populate(&plans, &mut entries, today);
     for entry in &mut entries {
         entry.row_id = lib_bills::seed_entry_id(entry.plan_id, entry.due);
     }
@@ -654,15 +652,9 @@ fn fake_bill_count(count: u32) -> u32 {
 /// # Errors
 /// Returns the error of a write; nothing of that domain's is written then.
 #[tracing::instrument(name = "Seed the generated rows", level = "debug", skip(writer), err)]
-pub fn fake(writer: &Writer, now: DateTime<Utc>, count: u32) -> Result<()> {
-    let today = now.with_timezone(&Local).date_naive();
-    // The other domains still take `chrono` values until they move (#1669).
-    UnitsAdapter::seed(
-        writer,
-        fake_units(count, now.into()),
-        Vec::new(),
-        UnitId::SEED_AUD,
-    )?;
+pub fn fake(writer: &Writer, now: Timestamp, count: u32) -> Result<()> {
+    let today = local_day(now);
+    UnitsAdapter::seed(writer, fake_units(count, now), Vec::new(), UnitId::SEED_AUD)?;
     TransactionsAdapter::seed(writer, fake_transactions(count, today))?;
     let bills = fake_bills(fake_bill_count(count), today);
     BillsAdapter::seed(writer, bills.plans, bills.entries)
@@ -673,7 +665,6 @@ mod tests {
     use super::*;
     use crate::commit::{Commit, PendingWrites};
     use crate::test_support::fixed_now;
-    use chrono::TimeZone;
 
     fn temp_writer() -> (tempfile::TempDir, Writer) {
         let dir = tempfile::tempdir().expect("a temporary directory");
@@ -688,8 +679,8 @@ mod tests {
         lib_transactions::contract::snapshot(&adapter)
     }
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    fn today() -> Date {
+        Date::ymd(2026, 9, 19)
     }
 
     fn stored_bills(writer: &Writer) -> (Vec<BillPlan>, Vec<lib_bills::BillScheduleEntry>) {
@@ -716,7 +707,7 @@ mod tests {
         use lib_institutions::InstitutionRepository;
 
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
 
         sample(&writer, now).expect("the first seed lands");
         sample(&writer, now).expect("the second seed lands");
@@ -734,7 +725,7 @@ mod tests {
     #[test]
     fn seeding_again_keeps_a_renamed_personal_institution() {
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
         sample(&writer, now).expect("the first seed lands");
         writer
             .run(|pool| async move {
@@ -767,7 +758,7 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_accounts_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
 
         sample(&writer, now).expect("the first seed lands");
         sample(&writer, now).expect("the second seed lands");
@@ -784,7 +775,7 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_tags_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
 
         sample(&writer, now).expect("the first seed lands");
         sample(&writer, now).expect("the second seed lands");
@@ -798,17 +789,17 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_inventory_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
 
         sample(&writer, now).expect("the first seed lands");
         sample(&writer, now).expect("the second seed lands");
 
         let stored = InventoryAdapter::load(PendingWrites::new(writer.clone()))
             .expect("the Inventory loads");
-        let today = now.with_timezone(&Local).date_naive();
+        let today = local_day(now);
         assert_eq!(
             stored.inventory().inventory(),
-            lib_inventory::sample_inventory(today.into())
+            lib_inventory::sample_inventory(today)
         );
     }
 
@@ -819,14 +810,14 @@ mod tests {
         use lib_documents::DocumentRepository as _;
 
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
 
         sample(&writer, now).expect("the first seed lands");
         sample(&writer, now).expect("the second seed lands");
 
         let stored =
             DocumentsAdapter::load(PendingWrites::new(writer.clone())).expect("the Documents load");
-        let today = now.with_timezone(&Local).date_naive();
+        let today = local_day(now);
         assert_eq!(
             stored.document_types(),
             lib_documents::types::default_types()
@@ -838,12 +829,8 @@ mod tests {
     }
 
     /// Days the Sample Ledger is checked on: a mid-month day, a month's end and a leap day.
-    fn sample_days() -> [NaiveDate; 3] {
-        [
-            today(),
-            NaiveDate::from_ymd_opt(2026, 1, 31).expect("a real date"),
-            NaiveDate::from_ymd_opt(2028, 2, 29).expect("a real date"),
-        ]
+    fn sample_days() -> [Date; 3] {
+        [today(), Date::ymd(2026, 1, 31), Date::ymd(2028, 2, 29)]
     }
 
     fn sorted_payees(mut payees: Vec<lib_payees::Payee>) -> Vec<lib_payees::Payee> {
@@ -1025,14 +1012,14 @@ mod tests {
         use lib_budgets::BudgetRepository as _;
 
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
 
         sample(&writer, now).expect("the first seed lands");
         sample(&writer, now).expect("the second seed lands");
 
         let stored =
             BudgetsAdapter::load(PendingWrites::new(writer.clone())).expect("the Budgets load");
-        let today = now.with_timezone(&Local).date_naive();
+        let today = local_day(now);
         assert_eq!(stored.budgets(), sample_budgets(today));
     }
 
@@ -1041,7 +1028,7 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_payees_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
         let mut expected = lib_payees::sample_payees();
         expected.sort_by_key(|payee| payee.id);
         for payee in &mut expected {
@@ -1057,8 +1044,8 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_bills_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
-        let expected = sample_bills(now.with_timezone(&Local).date_naive());
+        let now = fixed_now();
+        let expected = sample_bills(local_day(now));
 
         sample(&writer, now).expect("the first seed lands");
         let first = stored_bills(&writer);
@@ -1072,14 +1059,14 @@ mod tests {
     #[test]
     fn seeding_generated_bills_twice_leaves_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
         sample(&writer, now).expect("the sample lands");
         fake(&writer, now, 20).expect("the first generated seed lands");
         let first = stored_bills(&writer);
 
         fake(&writer, now, 20).expect("the second generated seed lands");
 
-        let sample = sample_bills(now.with_timezone(&Local).date_naive());
+        let sample = sample_bills(local_day(now));
         assert_eq!(first.0.len(), sample.plans.len() + 4);
         assert!(first.1.len() > sample.entries.len());
         assert_eq!(stored_bills(&writer), first);
@@ -1108,8 +1095,8 @@ mod tests {
     #[test]
     fn the_sample_seed_writes_the_sample_ledgers_transactions_twice_over_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
-        let mut expected = sample_transactions(now.with_timezone(&Local).date_naive());
+        let now = fixed_now();
+        let mut expected = sample_transactions(local_day(now));
         expected.sort_by_key(|transaction| transaction.id);
 
         sample(&writer, now).expect("the first seed lands");
@@ -1142,7 +1129,7 @@ mod tests {
     #[test]
     fn seeding_twice_leaves_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
         sample(&writer, now).expect("the first seed lands");
         let first = UnitsAdapter::load(PendingWrites::new(writer.clone())).expect("the seed loads");
         let units = first.units().units();
@@ -1162,8 +1149,8 @@ mod tests {
     #[test]
     fn the_sample_ledgers_name_owner_and_financial_year_start_are_the_same_everywhere() {
         let (dir, writer) = temp_writer();
-        sample(&writer, fixed_now().into()).expect("the first seed lands");
-        sample(&writer, fixed_now().into()).expect("the second seed lands");
+        sample(&writer, fixed_now()).expect("the first seed lands");
+        sample(&writer, fixed_now()).expect("the second seed lands");
         let seeded = crate::LedgerAdapter::load(PendingWrites::new(writer.clone()))
             .expect("the row loads")
             .row()
@@ -1198,7 +1185,7 @@ mod tests {
         options: sqlx::sqlite::SqliteConnectOptions,
     ) {
         let (writer, _failures) = Writer::spawn(options).expect("the test database opens");
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
         sample(&writer, now).expect("the first seed lands");
         let pending = PendingWrites::new(writer.clone());
         let mut adapter = UnitsAdapter::load(pending.clone()).expect("the seed loads");
@@ -1244,7 +1231,7 @@ mod tests {
     #[test]
     fn seeding_generated_units_twice_leaves_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
         sample(&writer, now).expect("the sample lands");
         fake(&writer, now, 20).expect("the first generated seed lands");
         let first = UnitsAdapter::load(PendingWrites::new(writer.clone())).expect("the seed loads");
@@ -1274,9 +1261,10 @@ mod tests {
             (8, 23, 59),
             (9, 0, 1),
         ] {
-            let now = Utc
-                .with_ymd_and_hms(2026, 11, day, hour, minute, 0)
-                .unwrap();
+            let now = Timestamp::at(
+                Date::ymd(2026, 11, day),
+                lib_core::TimeOfDay::hms(hour, minute, 0),
+            );
             let (_dir, writer) = temp_writer();
             sample(&writer, now).expect("the sample lands");
             fake(&writer, now, 20).expect("the generated seed lands");
@@ -1286,10 +1274,9 @@ mod tests {
                 .units();
             // The sample's Units are priced from the seed's local day, the generated ones from
             // `now`, which can fall in the week either side of it.
-            let sample_week =
-                lib_units::WeeklyPrice::week_of(now.with_timezone(&Local).date_naive().into());
-            let generated_week = lib_units::WeeklyPrice::week_of(now.date_naive().into());
-            let sample_ids: Vec<_> = sample_units(now.with_timezone(&Local).date_naive())
+            let sample_week = lib_units::WeeklyPrice::week_of(local_day(now));
+            let generated_week = lib_units::WeeklyPrice::week_of(now.date_utc());
+            let sample_ids: Vec<_> = sample_units(local_day(now))
                 .units
                 .units
                 .iter()
@@ -1326,14 +1313,14 @@ mod tests {
     #[test]
     fn seeding_generated_transactions_twice_leaves_the_same_rows() {
         let (_dir, writer) = temp_writer();
-        let now: DateTime<Utc> = fixed_now().into();
+        let now = fixed_now();
         sample(&writer, now).expect("the sample lands");
         fake(&writer, now, 20).expect("the first generated seed lands");
         let first = stored_transactions(&writer);
 
         fake(&writer, now, 20).expect("the second generated seed lands");
 
-        let sample = sample_transactions(now.with_timezone(&Local).date_naive());
+        let sample = sample_transactions(local_day(now));
         assert_eq!(first.len(), sample.len() + 20);
         assert_eq!(stored_transactions(&writer), first);
     }

@@ -60,7 +60,7 @@ mod tests {
             .await
             .unwrap();
         balance_check.asserted_balance = lib_core::Money::mock();
-        balance_check.date = chrono::Utc::now().date_naive();
+        balance_check.date = lib_core::Date::ymd(2026, 3, 15);
 
         let updated = balance_check.update(&pool).await.unwrap();
 

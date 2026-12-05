@@ -63,8 +63,8 @@ pub struct CategoryNode {
     pub active: bool,
     pub direct: Money,
     pub transaction_count: u32,
-    pub first_posted: Option<chrono::NaiveDate>,
-    pub last_posted: Option<chrono::NaiveDate>,
+    pub first_posted: Option<lib_core::Date>,
+    pub last_posted: Option<lib_core::Date>,
 }
 
 /// The seam a future backend ticket implements a second time against real `lib_database`

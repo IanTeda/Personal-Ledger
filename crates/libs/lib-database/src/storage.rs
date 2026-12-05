@@ -268,13 +268,11 @@ mod tests {
 
     use lib_institutions::InstitutionRepository as _;
 
-    use chrono::NaiveDate;
-
     use super::*;
     use crate::{Commit, seed};
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    fn today() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     /// The Sample Ledger created at `path` as of [`today`], opened.
@@ -690,7 +688,6 @@ mod tests {
 mod committed_tests {
     use std::rc::Rc;
 
-    use chrono::NaiveDate;
     use lib_category_deletion::CategoryDeletion as _;
     use lib_documents::DocumentLink;
 
@@ -700,8 +697,8 @@ mod committed_tests {
     };
     use crate::{Committed, Domain, FakeStores, seed};
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    fn today() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     /// The Sample Ledger in memory, as the UI tests build the Client on it.
@@ -785,7 +782,7 @@ mod committed_tests {
             let tags = shared.stores.tags.borrow().tags().tags();
             let (ledger, _) = crate::LedgerPorts::over(
                 shared,
-                lib_core::Clock::fixed(today().into()),
+                lib_core::Clock::fixed(today()),
                 crate::ports::test_support::secret(),
             );
             let ports = ledger.tag_removal();

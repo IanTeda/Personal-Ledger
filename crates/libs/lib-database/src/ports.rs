@@ -605,13 +605,12 @@ impl LedgerPorts {
 pub(crate) mod test_support {
     use std::path::Path;
 
-    use chrono::NaiveDate;
     use lib_core::Clock;
 
     use crate::{FakeStores, LedgerPorts, Stores, open_storage, seed};
 
-    pub(crate) fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    pub(crate) fn today() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     /// The API key secret a test Client holds: set, and kept in memory only.
@@ -623,7 +622,7 @@ pub(crate) mod test_support {
     pub fn fakes() -> LedgerPorts {
         LedgerPorts::new(
             Stores::fake(FakeStores::sample(today())).0,
-            Clock::fixed(today().into()),
+            Clock::fixed(today()),
             secret(),
         )
         .0
@@ -635,7 +634,7 @@ pub(crate) mod test_support {
         seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
         LedgerPorts::new(
             Stores::from(open_storage(&path).expect("the Ledger opens")),
-            Clock::fixed(today().into()),
+            Clock::fixed(today()),
             secret(),
         )
         .0

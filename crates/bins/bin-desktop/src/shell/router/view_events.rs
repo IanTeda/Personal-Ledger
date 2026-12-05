@@ -127,7 +127,7 @@ mod tests {
     #[gpui::test]
     fn every_hosted_page_lists_the_commands_its_module_page_keymaps_do(cx: &mut TestAppContext) {
         crate::locale::init_for_tests();
-        let today = chrono::NaiveDate::from_ymd_opt(2026, 10, 9).expect("a valid date");
+        let today = lib_core::Date::ymd(2026, 10, 9);
         let shell = sample_root(today, cx);
         let fixture = module_pages(&KeyBindingConfig::default());
         let hosted = shell.read_with(cx, |shell, cx| shell.hosted_page_keys(cx));
@@ -152,13 +152,13 @@ mod tests {
     }
 
     /// A `Root` on the in-memory fakes with the Sample Ledger open, so both tests start from one setup.
-    fn sample_root(today: chrono::NaiveDate, cx: &mut TestAppContext) -> Entity<Root> {
+    fn sample_root(today: lib_core::Date, cx: &mut TestAppContext) -> Entity<Root> {
         cx.new(|cx| {
             crate::input::install(cx.weak_entity(), cx);
             let mut shell = Root::with_clock(
                 NavState::new(),
                 cx.focus_handle(),
-                lib_core::Clock::fixed(today.into()),
+                lib_core::Clock::fixed(today),
                 lib_settings::DevicePorts::new(std::rc::Rc::new(
                     lib_settings::fake::InMemoryDeviceFile::default(),
                 )),
@@ -186,7 +186,7 @@ mod tests {
     #[gpui::test]
     fn each_view_event_reaches_shell(cx: &mut TestAppContext) {
         crate::locale::init_for_tests();
-        let today = chrono::NaiveDate::from_ymd_opt(2026, 10, 9).expect("a valid date");
+        let today = lib_core::Date::ymd(2026, 10, 9);
         let shell = sample_root(today, cx);
         let view = cx.new(|_| StandInView);
         // A Toast or status arrives as one input, which drains into the Shell through the door.
@@ -225,7 +225,7 @@ mod tests {
     #[gpui::test]
     fn a_reveal_makes_its_destination_active_and_shows_the_record(cx: &mut TestAppContext) {
         crate::locale::init_for_tests();
-        let today = chrono::NaiveDate::from_ymd_opt(2026, 10, 9).expect("a valid date");
+        let today = lib_core::Date::ymd(2026, 10, 9);
         let shell = sample_root(today, cx);
         let view = cx.new(|_| StandInView);
         // A Toast or status arrives as one input, which drains into the Shell through the door.

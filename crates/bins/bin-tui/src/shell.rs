@@ -3323,7 +3323,7 @@ mod tests {
     /// [`opened`], reading the global keys from `keybindings`.
     fn opened_with(keybindings: KeyBindingConfig) -> Shell {
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(
-            crate::wall_clock::wall_clock().today().into(),
+            crate::wall_clock::wall_clock().today(),
         ));
         Shell::with_keybindings(keybindings).with_open_ledger("test.pldb", stores)
     }
@@ -8339,7 +8339,7 @@ mod tests {
             let (transport, responses) = lib_units::fake::FakeTransport::channel();
             // The Shell's Ledger reads the wall clock, so btc is priced by it too.
             let clock = crate::wall_clock::wall_clock();
-            let mut fakes = lib_database::FakeStores::sample(clock.today().into());
+            let mut fakes = lib_database::FakeStores::sample(clock.today());
             for unit in &mut fakes.units.units.units {
                 if let Some(newest) = unit.prices.last_mut() {
                     newest.written_at = clock.now();

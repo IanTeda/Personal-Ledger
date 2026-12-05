@@ -5,8 +5,8 @@
 //! A wireframe: the Client can't call the Sync Server yet, so the facts are fixed values, `s` and
 //! the overlay's Save open the Shell's "not yet built" Dialog, and the overlay tests on a sample.
 
-use chrono::NaiveDate;
 use crossterm::event::KeyEvent;
+use lib_core::Date;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -25,7 +25,7 @@ use crate::view::Action;
 const SERVER_URL: &str = "https://sync.ledger.localhost";
 
 /// wireframe: when it last synced.
-const LAST_SYNC: Option<NaiveDate> = NaiveDate::from_ymd_opt(2026, 9, 14);
+const LAST_SYNC: Option<Date> = Some(Date::ymd(2026, 9, 14));
 
 /// What Sync Server's keys do, which `:sync now|edit` names (#898).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

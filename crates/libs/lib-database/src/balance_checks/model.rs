@@ -17,16 +17,16 @@ pub struct BalanceChecks {
     pub account_id: lib_core::RowID,
 
     /// The point in time this assertion is made as of.
-    pub date: chrono::NaiveDate,
+    pub date: lib_core::Date,
 
     /// The asserted Balance, in the linked Account's Unit.
     pub asserted_balance: lib_core::Money,
 
     /// UTC timestamp when the Balance Check was first created.
-    pub created_on: chrono::DateTime<chrono::Utc>,
+    pub created_on: lib_core::Timestamp,
 
     /// UTC timestamp when the Balance Check was last modified.
-    pub updated_on: chrono::DateTime<chrono::Utc>,
+    pub updated_on: lib_core::Timestamp,
 }
 
 impl BalanceChecks {
@@ -37,11 +37,15 @@ impl BalanceChecks {
     pub fn mock(account_id: lib_core::RowID) -> Self {
         use crate::balance_checks::BalanceChecksBuilder;
 
-        let now = chrono::Utc::now();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a mock or an import stamps rows with the real time, as the schema's default does (ADR-0066)"
+        )]
+        let now = lib_core::Timestamp::now();
         BalanceChecksBuilder::new()
             .with_id(lib_core::RowID::mock())
             .with_account_id(account_id)
-            .with_date(now.date_naive())
+            .with_date(now.date_utc())
             .with_asserted_balance(lib_core::Money::mock())
             .with_created_on_opt(Some(now))
             .with_updated_on_opt(Some(now))
@@ -57,7 +61,12 @@ mod tests {
     #[test]
     fn mock_generates_valid_balance_check() {
         let balance_check = BalanceChecks::mock(lib_core::RowID::new());
-        assert!(balance_check.created_on <= chrono::Utc::now());
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a test compares a mock's stamp with the real time"
+        )]
+        let now = lib_core::Timestamp::now();
+        assert!(balance_check.created_on <= now);
     }
 
     #[test]

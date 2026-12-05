@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use chrono::NaiveDate;
+use lib_core::Date;
 use lib_core::RowID;
 use lib_toast::Notify;
 use lib_viper::keymap::RecordKind;
@@ -49,7 +49,7 @@ pub trait ShellRouter: Notify {
 
     /// The Clock has crossed into a new calendar month, now `today`: generate its Bill Schedule
     /// and move every View dated by the month on to it.
-    fn month_turned(&mut self, today: NaiveDate);
+    fn month_turned(&mut self, today: Date);
 
     /// A write the Client committed failed: put what it named back as stored and tell the person
     /// at once, with an Error Toast (ADR-0046).
@@ -143,7 +143,7 @@ pub struct RailCounts {
 /// The rail's badge counts on `today`, read from the open Ledger. The Shell depends on no feature
 /// crate, so it receives each count through this port rather than reaching the rules itself.
 pub trait ShellRailCounts {
-    fn rail_counts(&self, today: NaiveDate) -> RailCounts;
+    fn rail_counts(&self, today: Date) -> RailCounts;
 }
 
 /// The records a record Argument names (`accounts delete Home Loan`), read from the open Ledger:

@@ -13,7 +13,7 @@ struct Opened {
 
 /// Opens the storage on the Ledger file in `dir`, the Sample Ledger as of `today` when there is
 /// none yet.
-fn storage_in(dir: &std::path::Path, today: chrono::NaiveDate) -> crate::Storage {
+fn storage_in(dir: &std::path::Path, today: lib_core::Date) -> crate::Storage {
     let path = dir.join("ledger.pldb");
     if !path.exists() {
         crate::seed::sample_ledger(&path, today).expect("the Sample Ledger is created");
@@ -52,7 +52,7 @@ fn on_storage_with_bills(storage: crate::Storage) -> OnStorage {
     let stores = shared.stores.clone();
     let (built, _) = LedgerPorts::over(
         shared,
-        lib_core::Clock::fixed(crate::ports::test_support::today().into()),
+        lib_core::Clock::fixed(crate::ports::test_support::today()),
         crate::ports::test_support::secret(),
     );
     let bills = built.bills();
@@ -232,14 +232,14 @@ fn restart(
     (store, pending): (Opened, PendingWrites),
     writer: crate::Writer,
     dir: &std::path::Path,
-    today: chrono::NaiveDate,
+    today: lib_core::Date,
 ) -> Opened {
     pending.commit();
     // Stands for the writes a quit commits: the writer thread dies with the process.
     writer.flush().expect("the writer is running");
     drop(store);
     drop(writer);
-    on_storage(storage_in(dir, today.succ_opt().expect("a date"))).0
+    on_storage(storage_in(dir, today.succ())).0
 }
 
 #[test]
@@ -295,7 +295,7 @@ fn paying_matching_skipping_and_editing_a_plan_survive_a_restart() {
     PayBill {
         entry: paid,
         amount: "42.50".parse().expect("a decimal"),
-        date: today.into(),
+        date: today,
     }
     .run(&mut *payments.borrow_mut())
     .expect("the entry is paid");
@@ -332,7 +332,7 @@ fn paying_matching_skipping_and_editing_a_plan_survive_a_restart() {
                 attention_lead: plan.attention_lead,
             },
             is_active: plan.is_active,
-            today: today.into(),
+            today,
         }
         .run(ports.bills, ports.accounts, ports.categories)
         .expect("the plan is edited");

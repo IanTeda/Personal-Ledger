@@ -10,9 +10,9 @@
 //!
 //! [`Action::SetSetting`]: crate::view::Action::SetSetting
 
-use chrono::NaiveDate;
 use lib_colour_theme::ColourAppearance;
 use lib_config::{ConfigKey, ConfigValue, ConfigWriter, Overrides, StatusGlyphs};
+use lib_core::Date;
 use lib_core::{DateStyle, OnStart, StartView};
 use lib_core::{FinancialYearStart, LedgerName, Owner};
 use lib_locale::Locale;
@@ -507,19 +507,16 @@ impl SettingsValues {
 
 /// The first and last day of the financial year holding `today`, when years start on the first
 /// of `start` (1–12).
-pub fn financial_year(today: NaiveDate, start: FinancialYearStart) -> (NaiveDate, NaiveDate) {
-    // The Financial Year start is on the date seam; this View's days are `chrono` until it moves
-    // (#1669).
-    let (first, last) = start.bounds(start.year_of(today.into()));
-    (first.into(), last.into())
+pub fn financial_year(today: Date, start: FinancialYearStart) -> (Date, Date) {
+    start.bounds(start.year_of(today))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn date(year: i32, month: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(year, month, day).expect("the test dates are real")
+    fn date(year: i32, month: u8, day: u8) -> Date {
+        Date::new(year, month, day).expect("the test dates are real")
     }
 
     #[test]

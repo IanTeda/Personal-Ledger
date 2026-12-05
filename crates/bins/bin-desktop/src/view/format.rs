@@ -5,12 +5,11 @@
 //! actually shows.
 //!
 //! The Settings preview has its own primitive-argument helpers (`lib_settings::presenter::display::format_preview_date` and
-//! `format_preview_amount`); these take the real types (`NaiveDate`, `Money`, `TransactionStatus`)
+//! `format_preview_amount`); these take the real types (`Date`, `Money`, `TransactionStatus`)
 //! and route through the same Locale formatting, so the two cannot disagree. The Transactions
 //! table's status glyphs and legend are its Presenter's, in `lib-transactions`.
 
-use chrono::NaiveDate;
-use lib_core::{DateStyle, Money};
+use lib_core::{Date, DateStyle, Money};
 use lib_locale::format::{AmountStyle, format_amount, format_date};
 
 use lib_viper::display::RowDensity;
@@ -20,8 +19,8 @@ pub const EMPTY_CELL: &str = lib_transactions::presenter::EMPTY_CELL;
 
 /// A date in the chosen style, or in the Locale's default form when there is none. `Iso` is
 /// always `2026-09-12`; the others follow the Locale (`12 Sept 2026` in `en-AU`).
-pub fn date(date: NaiveDate, style: Option<DateStyle>) -> String {
-    format_date(date.into(), style)
+pub fn date(date: Date, style: Option<DateStyle>) -> String {
+    format_date(date, style)
 }
 
 /// An amount as `(is_negative, text)` at the amount's **own** fractional digits (a fund's `0.4120`
@@ -66,8 +65,8 @@ mod tests {
         text.parse().unwrap()
     }
 
-    fn day(year: i32, month: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(year, month, day).unwrap()
+    fn day(year: i32, month: u8, day: u8) -> Date {
+        Date::new(year, month, day).unwrap()
     }
 
     use lib_locale::{Locale, with_locale};

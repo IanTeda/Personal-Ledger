@@ -61,7 +61,6 @@ fn world() -> World {
 
 fn world_on(today: Date) -> World {
     // The seed's constructors are not on the date seam yet (#1669): convert at this edge.
-    let today = chrono::NaiveDate::from(today);
     let institutions = sample_institutions();
     World {
         records: sample_link_records(today, &institutions),

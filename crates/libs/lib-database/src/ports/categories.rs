@@ -210,7 +210,6 @@ impl CategoryHandover for StoredCategoriesPorts {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
     use std::path::PathBuf;
     use std::rc::Rc;
 
@@ -265,7 +264,7 @@ mod tests {
             let storage = open_storage(&self.path).expect("the Ledger reopens");
             LedgerPorts::new(
                 Stores::from(storage),
-                Clock::fixed(today().into()),
+                Clock::fixed(today()),
                 crate::ports::test_support::secret(),
             )
             .0
@@ -281,7 +280,7 @@ mod tests {
             self.writer = Some(storage.writer.clone());
             let (ledger, _) = LedgerPorts::new(
                 Stores::from(storage),
-                Clock::fixed(today().into()),
+                Clock::fixed(today()),
                 crate::ports::test_support::secret(),
             );
             self.commit = Some(ledger.commit());
@@ -395,7 +394,7 @@ mod tests {
             contract::budget_months_list_the_records_oldest_first(
                 &*ledger.category_budget_months(),
                 &mut *save.borrow_mut(),
-                lib_core::Period::of(lib_core::Date::from(today())),
+                lib_core::Period::of(today()),
             );
 
             assert_eq!(ledger.commit().commit().wrote, [Domain::Budgets]);
@@ -426,8 +425,8 @@ mod tests {
         );
     }
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).expect("a real date")
+    fn today() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 9, 19)
     }
 
     fn groceries() -> CategoryId {
@@ -504,7 +503,7 @@ mod tests {
 
     #[test]
     fn a_save_after_the_month_turns_starts_in_the_new_month() {
-        let (clock, day) = Clock::settable(today().into());
+        let (clock, day) = Clock::settable(today());
         let (ledger, _) = LedgerPorts::new(
             Stores::fake(crate::FakeStores::sample(today())).0,
             clock,

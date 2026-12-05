@@ -83,8 +83,7 @@ impl UnitsSetup {
 
     /// The sample seed in memory as of [`SAMPLE_DAY`], for a `Shell` built without storage.
     pub fn sample(config: &KeyBindingConfig) -> Self {
-        // The other domains' sample still takes a `chrono` day until they move (#1669).
-        let (stores, _) = Stores::fake(FakeStores::sample(SAMPLE_DAY.into()));
+        let (stores, _) = Stores::fake(FakeStores::sample(SAMPLE_DAY));
         Self::on(
             stores,
             lib_core::Clock::fixed(SAMPLE_DAY),

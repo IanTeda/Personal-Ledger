@@ -570,7 +570,7 @@ mod tests {
             use std::rc::Rc;
 
             let template =
-                crate::seed::sample_documents(today().into(), &crate::seed::sample_institutions())
+                crate::seed::sample_documents(today(), &crate::seed::sample_institutions())
                     .into_iter()
                     .next()
                     .expect("the sample has a Document");

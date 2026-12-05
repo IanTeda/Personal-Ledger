@@ -1214,14 +1214,14 @@ fn render_keys(frame: &mut Frame<'_>, area: Rect, keys: &[(&str, String)]) {
 }
 
 /// A wireframe moment, `date` at `hour:minute`, as the pages show one: `14 sept 2026 · 14:22`.
-fn moment(date: Option<chrono::NaiveDate>, hour: u32, minute: u32) -> String {
-    let (Some(date), Some(time)) = (date, chrono::NaiveTime::from_hms_opt(hour, minute, 0)) else {
+fn moment(date: Option<lib_core::Date>, hour: u8, minute: u8) -> String {
+    let Some(date) = date else {
         return String::new();
     };
     format!(
         "{} · {}",
         crate::format::date(date),
-        lib_locale::format::format_time_minutes(time.into())
+        lib_locale::format::format_time_minutes(lib_core::TimeOfDay::hms(hour, minute, 0))
     )
 }
 

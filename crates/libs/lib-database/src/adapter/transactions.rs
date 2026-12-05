@@ -596,7 +596,7 @@ mod tests {
     }
 
     fn sample_transactions() -> Vec<Transaction> {
-        crate::seed::sample_transactions(Date::ymd(2026, 9, 19).into())
+        crate::seed::sample_transactions(Date::ymd(2026, 9, 19))
     }
 
     /// Bills reads the stored Splits flattened as the in-memory store flattens its own, after a

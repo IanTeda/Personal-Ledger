@@ -517,7 +517,7 @@ mod tests {
     ) {
         let factory = AdapterFactory::new(options);
         crate::test_support::store_sample_references(&factory.writer);
-        let mut plan = crate::seed::sample_bills(day().into()).plans[0].clone();
+        let mut plan = crate::seed::sample_bills(day()).plans[0].clone();
         plan.id = lib_core::BillPlanId::new();
         plan.payee_id = None;
         plan.category_id = CategoryId::new();

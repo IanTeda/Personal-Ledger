@@ -1,6 +1,6 @@
 //! Generated days and instants for tests: `fake::Dummy` for [`Date`] and [`Timestamp`] behind the
 //! `fake` feature, over 2000-01-01..=2040-12-31, so generated data stays deterministic from a seed
-//! without `fake`'s `chrono` feature. [`random_timestamp`] is always built, for `RowID::mock`.
+//! without `fake`'s date features. [`random_timestamp`] is always built, for `RowID::mock`.
 
 use fake::Rng;
 

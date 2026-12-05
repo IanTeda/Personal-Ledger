@@ -100,7 +100,7 @@ impl Timestamp {
     }
 }
 
-/// RFC 3339 in UTC, with 0, 3, 6 or 9 fraction digits as the instant needs: the text `chrono`
+/// RFC 3339 in UTC, with 0, 3, 6 or 9 fraction digits as the instant needs: the text the previous date library
 /// wrote, so anything persisted or sent keeps its shape.
 impl fmt::Display for Timestamp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

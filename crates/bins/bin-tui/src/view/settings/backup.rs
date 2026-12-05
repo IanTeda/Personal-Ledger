@@ -9,8 +9,8 @@
 //! `X`, `P` and the overlay's Save open the Shell's "not yet built" Dialog, and the overlay tests on a
 //! sample.
 
-use chrono::{NaiveDate, NaiveTime};
 use crossterm::event::KeyEvent;
+use lib_core::{Date, TimeOfDay};
 use lib_locale::format::{format_time_minutes, upper};
 use ratatui::{
     Frame,
@@ -33,14 +33,14 @@ pub(super) const SIZE: &str = "2.84 mb";
 
 /// wireframe: the store and its last snapshot.
 const STORE: &str = "~/.ledger/personal";
-const LAST_SNAPSHOT: Option<NaiveDate> = NaiveDate::from_ymd_opt(2026, 9, 12);
+const LAST_SNAPSHOT: Option<Date> = Some(Date::ymd(2026, 9, 12));
 
 /// wireframe: the Git Backup's Configuration and what it last saw.
 const REMOTE: &str = "git@github.com:teda/ledger-backup.git";
 const BRANCH: &str = "main";
 const SSH_KEY: &str = "~/.ssh/id_ed25519";
 const DOCUMENTS: i64 = 412;
-const CHECKED: Option<NaiveTime> = NaiveTime::from_hms_opt(14, 0, 0);
+const CHECKED: Option<TimeOfDay> = Some(TimeOfDay::hms(14, 0, 0));
 /// The commit-message prefix is the push's time in a fixed form, not the Locale's (ADR-0033).
 const LAST_PUSH: &str = "2026-09-14 14:00 ·";
 
@@ -165,9 +165,7 @@ impl BackupPage {
             Some(("e", msg::tui_settings_hint_edit())),
             c,
         );
-        let checked = CHECKED
-            .map(|time| format_time_minutes(time.into()))
-            .unwrap_or_default();
+        let checked = CHECKED.map(format_time_minutes).unwrap_or_default();
         let git: [(String, Line<'_>); 7] = [
             (msg::tui_settings_git_remote(), Line::from(REMOTE)),
             (msg::tui_settings_git_branch(), Line::from(BRANCH)),

@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 
-use chrono::Utc;
+use lib_core::Timestamp;
 use lib_database::Writer;
 use sqlx::sqlite::SqliteConnectOptions;
 
@@ -17,7 +17,11 @@ fn main() -> ExitCode {
     };
     let result = Writer::spawn(SqliteConnectOptions::new().filename(&path)).and_then(
         |(writer, _failures)| {
-            let now = Utc::now();
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the dev seed dates its rows from the real time, as a bin's wall_clock does (ADR-0066)"
+            )]
+            let now = Timestamp::now();
             lib_database::seed::sample(&writer, now)?;
             lib_database::seed::fake(&writer, now, FAKE_ROWS)
         },
