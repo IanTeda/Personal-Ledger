@@ -7,7 +7,6 @@
 use gpui::{AppContext as _, Entity};
 use lib_tags::presenter::{TagFormPresenter, TagsPagePresenter};
 use lib_tags::{TagsDialog as Which, TagsRouter};
-use lib_transactions::query::TransactionFilters;
 
 use super::{TagsPage, TagsSetup};
 use crate::announcer::Announcer;
@@ -58,8 +57,7 @@ impl TagsRouter for PageRouter<'_, '_, TagsPagePresenter> {
     /// Shows the Tag's Transactions through the Transactions entry point: the page
     /// filtered to it, from its first row.
     fn open_transactions(&mut self, id: lib_core::TagId) {
-        let filters = TransactionFilters::for_tag(self.setup.clock.today(), id);
-        crate::transactions::router::show_filtered(self.cx, filters);
+        crate::transactions::router::reveal_tag(self.cx, id);
     }
 }
 

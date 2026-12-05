@@ -17,7 +17,7 @@
 
 use gpui::{App, AppContext as _, Entity, Global, WeakEntity};
 use lib_core::configuration::KeyBindingConfig;
-use lib_core::{Clock, TransactionId};
+use lib_core::{AccountId, Clock, PayeeId, TagId, TransactionId};
 use lib_list_cursor::Step;
 use lib_transactions::SharedPorts;
 use lib_transactions::presenter::{TransactionsPageEvent, TransactionsPagePresenter};
@@ -62,6 +62,21 @@ pub fn show(cx: &mut App, id: TransactionId) {
 /// left over.
 pub fn show_filtered(cx: &mut App, filters: TransactionFilters) {
     hand_off(cx, TransactionsPageEvent::ShowFiltered(filters), true);
+}
+
+/// Shows the Transactions page filtered to Account `id`, on the page's own day.
+pub fn reveal_account(cx: &mut App, id: AccountId) {
+    hand_off(cx, TransactionsPageEvent::RevealAccount(id), true);
+}
+
+/// Shows the Transactions page filtered to Payee `id`, on the page's own day.
+pub fn reveal_payee(cx: &mut App, id: PayeeId) {
+    hand_off(cx, TransactionsPageEvent::RevealPayee(id), true);
+}
+
+/// Shows the Transactions page filtered to Tag `id`, on the page's own day.
+pub fn reveal_tag(cx: &mut App, id: TagId) {
+    hand_off(cx, TransactionsPageEvent::RevealTag(id), true);
 }
 
 /// Puts the Transactions page back on its first row, where an Import commit lands. The page is

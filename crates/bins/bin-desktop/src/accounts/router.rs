@@ -9,7 +9,6 @@ use lib_account_deletion::AccountDeleted;
 use lib_accounts::presenter::{AccountFormPresenter, AccountsPageEvent, AccountsPagePresenter};
 use lib_accounts::{AccountsDialog as Which, AccountsRouter};
 use lib_core::AccountId;
-use lib_transactions::query::TransactionFilters;
 
 use super::{AccountsPage, AccountsSetup};
 use crate::announcer::Announcer;
@@ -22,11 +21,11 @@ impl AccountsRouter for PageRouter<'_, '_, AccountsPagePresenter> {
     fn open_dialog(&mut self, dialog: Which) -> bool {
         let setup = self.setup;
         let (ports, keys) = (setup.ports.clone(), setup.dialog_keys.get());
-        let today = setup.clock.today();
+        let clock = setup.clock.clone();
         let form = match dialog {
-            Which::AddAccount { name } => AccountFormPresenter::add(ports, &name, today, keys),
+            Which::AddAccount { name } => AccountFormPresenter::add(ports, &name, clock, keys),
             Which::EditAccount(id) => {
-                let Some(form) = AccountFormPresenter::edit(ports, id, today, keys) else {
+                let Some(form) = AccountFormPresenter::edit(ports, id, clock, keys) else {
                     return false;
                 };
                 form
@@ -58,8 +57,7 @@ impl AccountsRouter for PageRouter<'_, '_, AccountsPagePresenter> {
     /// filtered to it, from their first row. The selection is untouched, so returning to Accounts
     /// finds the same row selected.
     fn open_ledger(&mut self, id: AccountId) {
-        let filters = TransactionFilters::for_account(self.setup.clock.today(), id);
-        crate::transactions::router::show_filtered(self.cx, filters);
+        crate::transactions::router::reveal_account(self.cx, id);
     }
 }
 

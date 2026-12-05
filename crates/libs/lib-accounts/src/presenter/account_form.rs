@@ -19,7 +19,7 @@
 //! it is modal and nothing changes them under it.
 
 use bigdecimal::BigDecimal;
-use lib_core::{AccountId, AccountType, Date, InstitutionId, Money, UnitId};
+use lib_core::{AccountId, AccountType, Clock, InstitutionId, Money, UnitId};
 use lib_locale::Label;
 use lib_locale::format::{AmountStyle, format_amount};
 use lib_toast::Notice;
@@ -130,7 +130,7 @@ struct Editing {
 pub struct AccountFormPresenter {
     ports: SharedPorts,
     keys: DialogKeys,
-    today: Date,
+    clock: Clock,
     editing: Option<Editing>,
     /// Nothing chosen when an Edit's Institution is no longer a choice.
     institution: Select<InstitutionId>,
@@ -156,8 +156,8 @@ pub struct AccountFormPresenter {
 impl AccountFormPresenter {
     /// A fresh Add form: Type on Bank (the common case), Institution on Bank's default, Unit on the
     /// base Unit when it is one of the options and the first option otherwise. The Account opens
-    /// `today`. `keys` are the Dialog keymap's chords, which its hints show.
-    pub fn add(ports: SharedPorts, name: &str, today: Date, keys: DialogKeys) -> Self {
+    /// the day `clock` reads when it is stored. `keys` are the Dialog keymap's chords, which its hints show.
+    pub fn add(ports: SharedPorts, name: &str, clock: Clock, keys: DialogKeys) -> Self {
         let (institutions, units, base) = {
             let ports = ports.borrow();
             (
@@ -191,7 +191,7 @@ impl AccountFormPresenter {
         let mut form = Self {
             ports,
             keys,
-            today,
+            clock,
             editing: None,
             institution: Select::new(institutions, None),
             institution_picked: false,
@@ -223,7 +223,7 @@ impl AccountFormPresenter {
     /// The Edit form pre-filled from Account `id`, or `None` when it is gone. Its Institution counts
     /// as picked, so a change of Type leaves it; one no longer among the choices falls back to the
     /// Type's default, so the form still saves.
-    pub fn edit(ports: SharedPorts, id: AccountId, today: Date, keys: DialogKeys) -> Option<Self> {
+    pub fn edit(ports: SharedPorts, id: AccountId, clock: Clock, keys: DialogKeys) -> Option<Self> {
         let (account, usage, unit) = {
             let ports = ports.borrow();
             let account = ports.accounts().account(id)?;
@@ -237,7 +237,7 @@ impl AccountFormPresenter {
         };
         let precision = unit.as_ref().map(|unit| unit.precision);
         let unit_code = unit.map(|unit| unit.code);
-        let mut form = Self::add(ports, &account.name, today, keys);
+        let mut form = Self::add(ports, &account.name, clock, keys);
         // A deactivated Unit takes no new Account, but the one already on it keeps showing.
         let mut units = form.unit.options().to_vec();
         if !units.iter().any(|choice| choice.value == account.unit)
@@ -714,7 +714,7 @@ impl AccountFormPresenter {
                     draft,
                     unit,
                     balance,
-                    opened_at: self.today,
+                    opened_at: self.clock.today(),
                 })
                 .run(ports.accounts_mut()))
             }
@@ -752,6 +752,7 @@ fn refusal_text(error: Error) -> String {
 mod tests {
     use super::super::test_support::sample;
     use super::*;
+    use lib_core::Date;
 
     /// One event or several, so a typed field and plain events share one list.
     trait Steps {
@@ -868,7 +869,7 @@ mod tests {
     }
 
     fn add(shared: SharedPorts) -> AccountFormPresenter {
-        AccountFormPresenter::add(shared, "", today(), DialogKeys::default())
+        AccountFormPresenter::add(shared, "", Clock::fixed(today()), DialogKeys::default())
     }
 
     #[test]
@@ -944,7 +945,12 @@ mod tests {
     #[test]
     fn a_typed_new_prefills_the_name() {
         let (_, shared) = sample();
-        let form = AccountFormPresenter::add(shared, " Rainy Day ", today(), DialogKeys::default());
+        let form = AccountFormPresenter::add(
+            shared,
+            " Rainy Day ",
+            Clock::fixed(today()),
+            DialogKeys::default(),
+        );
 
         assert_eq!(form.view_model().name.text, "Rainy Day");
         assert!(form.view_model().frame.can_confirm);
@@ -1378,9 +1384,13 @@ mod tests {
     fn edit_leaves_the_accounts_own_unit_alone() {
         let (ports, shared) = sample();
         give_usual_unit(&ports, InstitutionId::SEED_AMEX, UnitId::SEED_BTC);
-        let mut form =
-            AccountFormPresenter::edit(shared, AccountId::seed(6), today(), DialogKeys::default())
-                .expect("sample");
+        let mut form = AccountFormPresenter::edit(
+            shared,
+            AccountId::seed(6),
+            Clock::fixed(today()),
+            DialogKeys::default(),
+        )
+        .expect("sample");
         let before = form.view_model().unit.chosen;
 
         pick_institution(&mut form, InstitutionId::SEED_AMEX);
@@ -1532,7 +1542,7 @@ mod tests {
         let mut form = AccountFormPresenter::edit(
             shared.clone(),
             AccountId::seed(2),
-            today(),
+            Clock::fixed(today()),
             DialogKeys::default(),
         )
         .expect("sample");
@@ -1583,8 +1593,13 @@ mod tests {
         assert_eq!(saved.name, "Everyday");
         assert_eq!(saved.balance.to_string(), "4182.55");
         assert!(
-            AccountFormPresenter::edit(shared, AccountId::new(), today(), DialogKeys::default())
-                .is_none()
+            AccountFormPresenter::edit(
+                shared,
+                AccountId::new(),
+                Clock::fixed(today()),
+                DialogKeys::default()
+            )
+            .is_none()
         );
     }
 
@@ -1594,7 +1609,7 @@ mod tests {
         let bitcoin = AccountFormPresenter::edit(
             shared.clone(),
             AccountId::seed(7),
-            today(),
+            Clock::fixed(today()),
             DialogKeys::default(),
         )
         .expect("sample");
@@ -1608,9 +1623,13 @@ mod tests {
                 unit.precision = 0;
             }
         }
-        let everyday =
-            AccountFormPresenter::edit(shared, AccountId::seed(2), today(), DialogKeys::default())
-                .expect("sample");
+        let everyday = AccountFormPresenter::edit(
+            shared,
+            AccountId::seed(2),
+            Clock::fixed(today()),
+            DialogKeys::default(),
+        )
+        .expect("sample");
         assert_eq!(
             everyday.view_model().balance_read_only.as_deref(),
             Some("4,183")
@@ -1621,10 +1640,14 @@ mod tests {
     fn edit_keeps_an_accounts_deactivated_unit_among_the_choices() {
         let (ports, shared) = sample();
         ports.borrow_mut().units.units[1].is_active = false;
-        let view =
-            AccountFormPresenter::edit(shared, AccountId::seed(6), today(), DialogKeys::default())
-                .expect("sample")
-                .view_model();
+        let view = AccountFormPresenter::edit(
+            shared,
+            AccountId::seed(6),
+            Clock::fixed(today()),
+            DialogKeys::default(),
+        )
+        .expect("sample")
+        .view_model();
 
         assert_eq!(view.unit.chosen, Some(UnitId::SEED_VAS));
         assert!(view.unit.options.iter().any(|c| c.label == "VAS"));
@@ -1634,9 +1657,13 @@ mod tests {
     #[test]
     fn edit_of_a_cash_account_shows_its_institution_and_a_change_of_type_keeps_it() {
         let (_, shared) = sample();
-        let mut form =
-            AccountFormPresenter::edit(shared, AccountId::seed(1), today(), DialogKeys::default())
-                .expect("sample");
+        let mut form = AccountFormPresenter::edit(
+            shared,
+            AccountId::seed(1),
+            Clock::fixed(today()),
+            DialogKeys::default(),
+        )
+        .expect("sample");
         assert_eq!(
             form.view_model().institution.chosen,
             Some(InstitutionId::SEED_PERSONAL)
@@ -1657,10 +1684,14 @@ mod tests {
             .institutions
             .institutions
             .retain(|row| row.id != InstitutionId::SEED_PERSONAL);
-        let view =
-            AccountFormPresenter::edit(shared, AccountId::seed(1), today(), DialogKeys::default())
-                .expect("sample")
-                .view_model();
+        let view = AccountFormPresenter::edit(
+            shared,
+            AccountId::seed(1),
+            Clock::fixed(today()),
+            DialogKeys::default(),
+        )
+        .expect("sample")
+        .view_model();
 
         assert_eq!(view.institution.chosen, None);
         assert!(!view.frame.can_confirm, "an Institution is required");
@@ -1670,9 +1701,13 @@ mod tests {
             .institutions
             .institutions
             .retain(|row| row.id != InstitutionId::SEED_AMEX);
-        let mut form =
-            AccountFormPresenter::edit(shared, AccountId::seed(4), today(), DialogKeys::default())
-                .expect("sample");
+        let mut form = AccountFormPresenter::edit(
+            shared,
+            AccountId::seed(4),
+            Clock::fixed(today()),
+            DialogKeys::default(),
+        )
+        .expect("sample");
         let view = form.view_model();
         assert_eq!(view.institution.chosen, None, "not the Type's default");
         assert!(!view.frame.can_confirm);
@@ -1685,9 +1720,13 @@ mod tests {
     #[test]
     fn an_account_gone_under_the_edit_is_refused_onto_the_form() {
         let (ports, shared) = sample();
-        let mut form =
-            AccountFormPresenter::edit(shared, AccountId::seed(3), today(), DialogKeys::default())
-                .expect("sample");
+        let mut form = AccountFormPresenter::edit(
+            shared,
+            AccountId::seed(3),
+            Clock::fixed(today()),
+            DialogKeys::default(),
+        )
+        .expect("sample");
         ports
             .borrow_mut()
             .accounts
@@ -1721,7 +1760,7 @@ mod tests {
         let form = AccountFormPresenter::add(
             shared,
             "",
-            today(),
+            Clock::fixed(today()),
             super::super::test_support::dialog_keys(),
         );
 

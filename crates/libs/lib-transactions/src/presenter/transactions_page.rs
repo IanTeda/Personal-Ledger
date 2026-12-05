@@ -96,6 +96,10 @@ pub enum TransactionsPageEvent {
     RevealTransaction(TransactionId),
     /// A hand-off from an Account: its Transactions this year.
     RevealAccount(AccountId),
+    /// A hand-off from a Payee: its Transactions this year.
+    RevealPayee(PayeeId),
+    /// A hand-off from a Tag: its Transactions this year.
+    RevealTag(TagId),
     /// A hand-off with its own filters, from the first row.
     ShowFiltered(TransactionFilters),
     /// The page became the destination.
@@ -335,6 +339,8 @@ impl Presenter for TransactionsPagePresenter {
                 // A hand-off, or the page entered again, closes the popover, its draft discarded.
                 TransactionsPageEvent::RevealTransaction(_)
                 | TransactionsPageEvent::RevealAccount(_)
+                | TransactionsPageEvent::RevealPayee(_)
+                | TransactionsPageEvent::RevealTag(_)
                 | TransactionsPageEvent::ShowFiltered(_)
                 | TransactionsPageEvent::Entered => self.filter = None,
                 // The popover is modal: nothing else on the page is reached while it is open.
@@ -395,6 +401,12 @@ impl Presenter for TransactionsPagePresenter {
             TransactionsPageEvent::RevealTransaction(id) => self.reveal(id, today),
             TransactionsPageEvent::RevealAccount(id) => {
                 self.show_filtered(TransactionFilters::for_account(today, id));
+            }
+            TransactionsPageEvent::RevealPayee(id) => {
+                self.show_filtered(TransactionFilters::for_payee(today, id));
+            }
+            TransactionsPageEvent::RevealTag(id) => {
+                self.show_filtered(TransactionFilters::for_tag(today, id));
             }
             TransactionsPageEvent::ShowFiltered(filters) => self.show_filtered(filters),
             TransactionsPageEvent::Entered => self.searching = false,
@@ -1127,6 +1139,24 @@ mod tests {
         page.send(TransactionsPageEvent::RevealTransaction(LAST_YEAR));
 
         assert_eq!(page.view(), before);
+    }
+
+    #[test]
+    fn a_payee_or_tag_hand_off_filters_on_the_presenters_own_day() {
+        let mut page = Page::new();
+        let (payee, tag) = (PayeeId::new(), TagId::new());
+
+        page.send(TransactionsPageEvent::RevealPayee(payee));
+        assert_eq!(
+            page.presenter.filters,
+            TransactionFilters::for_payee(today(), payee)
+        );
+
+        page.send(TransactionsPageEvent::RevealTag(tag));
+        assert_eq!(
+            page.presenter.filters,
+            TransactionFilters::for_tag(today(), tag)
+        );
     }
 
     #[test]
