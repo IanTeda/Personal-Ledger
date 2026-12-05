@@ -105,7 +105,7 @@ impl Root {
             explorer
                 .entries
                 .into_iter()
-                .map(|entry| entry.name)
+                .map(|row| row.entry.name)
                 .collect()
         })
     }

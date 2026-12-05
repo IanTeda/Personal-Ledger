@@ -496,7 +496,8 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
 
     /// What the explorer draws, `None` while it is closed.
     pub fn explorer(&self) -> Option<ExplorerViewModel> {
-        self.explorer.view_model(&self.dialog_keymap)
+        self.explorer
+            .view_model(&self.dialog_keymap, self.clock.now())
     }
 
     /// A key while the explorer is open, as [`Self::palette_key`] takes one. Closing it leaves

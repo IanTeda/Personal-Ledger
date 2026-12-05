@@ -95,7 +95,9 @@ impl FolderPickerPopup {
     }
 
     fn view_model(&self) -> Option<ExplorerViewModel> {
-        self.presenter.view_model(&self.keymap)
+        // The picker draws no modified times, so the instant they would read back from is moot.
+        let now = lib_core::Timestamp::from_unix_seconds(0)?;
+        self.presenter.view_model(&self.keymap, now)
     }
 
     /// The picker takes every key while open. `u` stands in for the Desktop's `ctrl-enter`, which
@@ -200,7 +202,8 @@ impl FolderPickerPopup {
         if let Some(up) = up {
             lines.push((Line::from(Span::styled(up, c.muted())), false));
         }
-        for entry in &view.entries {
+        for row in &view.entries {
+            let entry = &row.entry;
             let name = if entry.kind == EntryKind::Folder {
                 format!("{}/", entry.name)
             } else {

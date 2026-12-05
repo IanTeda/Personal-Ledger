@@ -36,7 +36,7 @@ pub use ledger::{
     LedgerTextView, LedgerViewModel,
 };
 pub use logs::{
-    LogChange, LogListChange, LogScroll, LogsEvent, LogsPresenter, LogsSetup, LogsViewModel,
+    LogChange, LogListChange, LogRow, LogScroll, LogsEvent, LogsPresenter, LogsSetup, LogsViewModel,
 };
 pub use remove_api_keys::{
     RemoveApiKeysEvent, RemoveApiKeysOutcome, RemoveApiKeysPresenter, RemoveApiKeysViewModel,

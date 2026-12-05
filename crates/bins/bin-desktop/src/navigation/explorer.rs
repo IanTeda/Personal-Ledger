@@ -17,9 +17,8 @@ use std::{
 
 use gpui::{App, BoxShadow, SharedString, Window, div, point, prelude::*, px};
 use gpui_component::Sizable;
-use lib_core::Timestamp;
 use lib_shell::{
-    EntryKind, ExplorerFilter, ExplorerFilters, ExplorerMode, ExplorerViewModel, FolderEntry,
+    EntryKind, ExplorerFilter, ExplorerFilters, ExplorerMode, ExplorerRow, ExplorerViewModel,
 };
 
 use crate::form::text_box::{OnTextEdits, editable};
@@ -85,35 +84,6 @@ fn format_size(bytes: u64) -> String {
     }
 }
 
-/// `modified` relative to `now` as the mockup's own "10 minutes ago" / "3 weeks ago" style --
-/// `now` is the Shell's `Clock` reading, threaded through rather than read live (ADR-0066), so
-/// this stays a pure, unit-testable function.
-pub(crate) fn format_modified(modified: Timestamp, now: Timestamp) -> String {
-    let elapsed = u64::try_from(now.since(modified).seconds()).unwrap_or_default();
-    if elapsed < 60 {
-        return msg::desktop_explorer_modified_just_now();
-    }
-    if elapsed < 3_600 {
-        msg::desktop_explorer_modified_minutes(i64::try_from(elapsed / 60).unwrap_or(i64::MAX))
-    } else if elapsed < 86_400 {
-        msg::desktop_explorer_modified_hours(i64::try_from(elapsed / 3_600).unwrap_or(i64::MAX))
-    } else if elapsed < 7 * 86_400 {
-        msg::desktop_explorer_modified_days(i64::try_from(elapsed / 86_400).unwrap_or(i64::MAX))
-    } else if elapsed < 30 * 86_400 {
-        msg::desktop_explorer_modified_weeks(
-            i64::try_from(elapsed / (7 * 86_400)).unwrap_or(i64::MAX),
-        )
-    } else if elapsed < 365 * 86_400 {
-        msg::desktop_explorer_modified_months(
-            i64::try_from(elapsed / (30 * 86_400)).unwrap_or(i64::MAX),
-        )
-    } else {
-        msg::desktop_explorer_modified_years(
-            i64::try_from(elapsed / (365 * 86_400)).unwrap_or(i64::MAX),
-        )
-    }
-}
-
 /// A row click: the clicked entry's path and the platform's own click count (`2` for a real
 /// double-click) -- `Root::handle_explorer_entry_click` opens immediately on a double-click
 /// landing on an already-selected `.pldb` row (README: "double-click a `.pldb` row opens
@@ -142,7 +112,6 @@ pub fn render(
     on_cancel: OnCancel,
     on_open: OnOpen,
     on_file_name_edits: OnTextEdits,
-    now: &Timestamp,
     cx: &App,
 ) -> gpui::AnyElement {
     let entries = &explorer.entries;
@@ -187,7 +156,7 @@ pub fn render(
                         .children(entries.iter().enumerate().map(|(index, entry)| {
                             let is_last = index == entries.len() - 1;
                             let selected =
-                                explorer.selected.as_deref() == Some(entry.path.as_path());
+                                explorer.selected.as_deref() == Some(entry.entry.path.as_path());
                             row(
                                 entry,
                                 index,
@@ -195,7 +164,6 @@ pub fn render(
                                 selected,
                                 is_last,
                                 on_entry_click.clone(),
-                                *now,
                                 cx,
                             )
                         })),
@@ -350,20 +318,16 @@ fn column_header(cx: &App) -> impl IntoElement {
 
 /// One row. In the folder picker the folders are the targets, drawn in full, and the files are
 /// dimmed and inert.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the entry, its place and look, the click handler and now, as the render takes its handlers"
-)]
 fn row(
-    entry: &FolderEntry,
+    row: &ExplorerRow,
     index: usize,
     mode: ExplorerMode,
     selected: bool,
     is_last: bool,
     on_entry_click: OnEntryClick,
-    now: Timestamp,
     cx: &App,
 ) -> impl IntoElement {
+    let entry = &row.entry;
     let picking = mode == ExplorerMode::PickFolder;
     let clickable = if picking {
         entry.kind == EntryKind::Folder
@@ -393,9 +357,9 @@ fn row(
         .size
         .map(format_size)
         .unwrap_or_else(|| "\u{2014}".to_string());
-    let modified_text = entry
+    let modified_text = row
         .modified
-        .map(|modified| format_modified(modified, now))
+        .clone()
         .unwrap_or_else(|| "\u{2014}".to_string());
     let path = entry.path.clone();
 
@@ -679,37 +643,5 @@ mod tests {
     fn format_size_matches_the_mockups_kb_then_two_decimal_mb_style() {
         assert_eq!(format_size(184_000), "184 kb");
         assert_eq!(format_size(2_610_000), "2.61 mb");
-    }
-
-    #[test]
-    fn format_modified_buckets_elapsed_time_with_correct_pluralisation() {
-        let now = Timestamp::at(
-            lib_core::Date::ymd(2026, 6, 1),
-            lib_core::TimeOfDay::MIDNIGHT,
-        );
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(30), now),
-            "just now"
-        );
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(60), now),
-            "1 minute ago"
-        );
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(600), now),
-            "10 minutes ago"
-        );
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(6 * 86_400), now),
-            "6 days ago"
-        );
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(21 * 86_400), now),
-            "3 weeks ago"
-        );
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(400 * 86_400), now),
-            "1 year ago"
-        );
     }
 }

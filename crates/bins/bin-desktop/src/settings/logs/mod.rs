@@ -232,7 +232,7 @@ impl PageSnapshot for SettingsLogsSnapshot {
         SettingsLogsSnapshot {
             logs_level: format!("{:?}", view.level),
             log_line_count: view.entries.len(),
-            log_lines: view.entries.iter().map(|entry| entry.body()).collect(),
+            log_lines: view.entries.iter().map(|row| row.line.body()).collect(),
             log_hidden_count: view.hidden,
             log_scroll_top: page.widgets().0.logical_scroll_top().item_ix,
         }

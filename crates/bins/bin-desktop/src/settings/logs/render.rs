@@ -3,9 +3,8 @@ use gpui::{
     prelude::*, px,
 };
 use gpui_component::scroll::{Scrollbar, ScrollbarShow};
-use lib_core::Clock;
-use lib_settings::log::{LogLevel, LogLine};
-use lib_settings::{LogsEvent, LogsLevel, LogsViewModel};
+use lib_settings::log::LogLevel;
+use lib_settings::{LogRow, LogsEvent, LogsLevel, LogsViewModel};
 
 use crate::{
     dialog::OnClick, form::fields::radio_dot, settings::logs::LogsPage,
@@ -116,10 +115,9 @@ fn log_box(view: &LogsViewModel, list_state: ListState, cx: &App) -> impl IntoEl
     }
 
     let entries = view.entries.clone();
-    let clock = view.clock.clone();
     let rows = list(list_state.clone(), move |index, _window, cx| {
         match entries.get(index) {
-            Some(entry) => entry_row(index, entry, &clock, cx),
+            Some(entry) => entry_row(index, entry, cx),
             // The list's count can briefly lead the entries during a splice; draw nothing.
             None => div().into_any_element(),
         }
@@ -140,9 +138,10 @@ fn log_box(view: &LogsViewModel, list_state: ListState, cx: &App) -> impl IntoEl
     )
 }
 
-/// One entry: the time in a fixed column, read in local time through `clock`, then the level tag
+/// One entry: the time in a fixed column, as the Presenter formatted it, then the level tag
 /// (coloured) and body as one wrapping run, so continuation lines hang under the level tag.
-fn entry_row(index: usize, entry: &LogLine, clock: &Clock, cx: &App) -> AnyElement {
+fn entry_row(index: usize, row: &LogRow, cx: &App) -> AnyElement {
+    let entry = &row.line;
     let tag = entry.tag();
     let text = format!("{tag} {}", entry.body());
     let highlight = HighlightStyle {
@@ -159,7 +158,7 @@ fn entry_row(index: usize, entry: &LogLine, clock: &Clock, cx: &App) -> AnyEleme
             div()
                 .flex_none()
                 .text_color(color::faint_text(cx))
-                .child(entry.timestamp(clock)),
+                .child(row.time.clone()),
         )
         .child(
             div()

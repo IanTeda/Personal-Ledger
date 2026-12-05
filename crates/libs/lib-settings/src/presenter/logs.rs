@@ -74,8 +74,16 @@ pub struct LogsSetup {
     pub log: Rc<dyn TracingLog>,
     /// The radio the page opens on: the configured `log` level, clamped to the four offered.
     pub level: LogsLevel,
-    /// What each entry's time is read in local time through, as it is drawn.
+    /// What each entry's time is read in local time through, as the entry is taken in.
     pub clock: Clock,
+}
+
+/// One entry of the list: the captured line and its `[hh:mm:ss]` local time, formatted once as
+/// the Presenter took it in, so drawing a row formats nothing.
+#[derive(Debug)]
+pub struct LogRow {
+    pub line: Rc<LogLine>,
+    pub time: String,
 }
 
 /// Logs as the Client draws it.
@@ -85,10 +93,7 @@ pub struct LogsViewModel {
     pub level: LogsLevel,
     pub clear_label: String,
     /// The entries the filter shows, newest first.
-    pub entries: Rc<Vec<Rc<LogLine>>>,
-    /// What an entry's [`LogLine::timestamp`] reads local time through. The list draws only the
-    /// rows on screen, so each time is read as its row is drawn rather than for every entry kept.
-    pub clock: Clock,
+    pub entries: Rc<Vec<Rc<LogRow>>>,
     /// Captured entries the filter hides.
     pub hidden: usize,
     /// The log box's empty state, when it shows no entry.
@@ -102,16 +107,18 @@ struct Mirror {
     log: Rc<dyn TracingLog>,
     capacity: usize,
     /// Oldest first, as in the capture.
-    entries: VecDeque<Rc<LogLine>>,
+    entries: VecDeque<Rc<LogRow>>,
     /// The next `seq` to pull from the capture.
     cursor: u64,
     level: LogsLevel,
     /// The filtered entries, newest first.
-    visible: Rc<Vec<Rc<LogLine>>>,
+    visible: Rc<Vec<Rc<LogRow>>>,
+    /// What each entry's time is read in local time through; its zone is fixed for a run.
+    clock: Clock,
 }
 
 impl Mirror {
-    fn new(log: Rc<dyn TracingLog>, level: LogsLevel) -> Self {
+    fn new(log: Rc<dyn TracingLog>, level: LogsLevel, clock: Clock) -> Self {
         let mut mirror = Self {
             capacity: log.capacity(),
             log,
@@ -119,6 +126,7 @@ impl Mirror {
             cursor: 0,
             level,
             visible: Rc::default(),
+            clock,
         };
         mirror.pull();
         mirror
@@ -136,11 +144,17 @@ impl Mirror {
         };
         self.cursor = last.seq + 1;
         let added = new.iter().filter(|e| self.level.admits(e.level)).count();
-        self.entries.extend(new);
+        let clock = &self.clock;
+        self.entries.extend(new.into_iter().map(|line| {
+            Rc::new(LogRow {
+                time: line.timestamp(clock),
+                line,
+            })
+        }));
         let mut evicted = 0;
         while self.entries.len() > self.capacity {
             if let Some(gone) = self.entries.pop_front()
-                && self.level.admits(gone.level)
+                && self.level.admits(gone.line.level)
             {
                 evicted += 1;
             }
@@ -167,7 +181,7 @@ impl Mirror {
             self.entries
                 .iter()
                 .rev()
-                .filter(|entry| self.level.admits(entry.level))
+                .filter(|row| self.level.admits(row.line.level))
                 .cloned()
                 .collect(),
         );
@@ -181,19 +195,17 @@ pub struct LogsPresenter {
     keymap: Keymap<LogsEvent>,
     back_chord: String,
     dialog_keys: DialogKeys,
-    clock: Clock,
 }
 
 impl LogsPresenter {
     pub fn new(setup: LogsSetup, config: &KeyBindingConfig) -> Self {
         let (keymap, back_chord, dialog_keys) = Self::keys(config);
         Self {
-            mirror: Mirror::new(setup.log.clone(), setup.level),
+            mirror: Mirror::new(setup.log.clone(), setup.level, setup.clock.clone()),
             log: setup.log,
             keymap,
             back_chord,
             dialog_keys,
-            clock: setup.clock,
         }
     }
 
@@ -210,7 +222,7 @@ impl LogsPresenter {
     /// Reads `log` from now on, opening on `level`. The Client restarts its list at the top, at
     /// [`Self::visible_count`].
     pub fn configure(&mut self, log: Rc<dyn TracingLog>, level: LogsLevel) {
-        self.mirror = Mirror::new(log.clone(), level);
+        self.mirror = Mirror::new(log.clone(), level, self.mirror.clock.clone());
         self.log = log;
     }
 
@@ -300,7 +312,6 @@ impl Presenter for LogsPresenter {
             level: mirror.level,
             clear_label: msg::settings_logs_clear(),
             entries: mirror.visible.clone(),
-            clock: self.clock.clone(),
             hidden: mirror.hidden(),
             empty,
             hints: vec![
@@ -405,8 +416,57 @@ mod tests {
             .view_model()
             .entries
             .iter()
-            .map(|entry| entry.message.clone())
+            .map(|row| row.line.message.clone())
             .collect()
+    }
+
+    /// A capture holding the one line it is given.
+    struct OneLine(Rc<LogLine>);
+
+    impl TracingLog for OneLine {
+        fn capacity(&self) -> usize {
+            8
+        }
+
+        fn since(&self, from: u64) -> Vec<Rc<LogLine>> {
+            (self.0.seq >= from)
+                .then(|| self.0.clone())
+                .into_iter()
+                .collect()
+        }
+
+        fn next_seq(&self) -> u64 {
+            self.0.seq + 1
+        }
+
+        fn clear(&self) {}
+    }
+
+    #[test]
+    fn each_entry_carries_its_local_time_read_through_the_clock() {
+        let line = Rc::new(LogLine {
+            seq: 0,
+            time: lib_core::Timestamp::at(
+                lib_core::Date::ymd(2026, 9, 28),
+                lib_core::TimeOfDay::hms(15, 4, 5),
+            ),
+            level: LogLevel::Info,
+            target: "bin_desktop::shell".to_string(),
+            message: "first".to_string(),
+            fields: Vec::new(),
+        });
+        let now = line.time;
+        let presenter = LogsPresenter::new(
+            LogsSetup {
+                log: Rc::new(OneLine(line)),
+                level: LogsLevel::Info,
+                // 15:04:05 UTC is 01:04:05 the next morning ten hours east.
+                clock: Clock::east_of_utc(move || now, 10),
+            },
+            &KeyBindingConfig::default(),
+        );
+
+        assert_eq!(presenter.view_model().entries[0].time, "[01:04:05]");
     }
 
     #[test]

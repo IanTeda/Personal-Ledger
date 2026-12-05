@@ -83,3 +83,32 @@ history-days-ago = { $days ->
 ## which the placeholder View of a screen not yet built reads too.
 
 not-yet-built-body = This part of the ledger is not built yet.
+
+## The modified timestamp relative to now. `$value` is the time quantity and `$unit` is the unit.
+## Rules: "just now", then the bucket (minute/hour/day/week/month/year) with pluralisation.
+
+explorer-modified-just-now = just now
+explorer-modified-minutes = { $value ->
+    [one] { $value } minute ago
+   *[other] { $value } minutes ago
+}
+explorer-modified-hours = { $value ->
+    [one] { $value } hour ago
+   *[other] { $value } hours ago
+}
+explorer-modified-days = { $value ->
+    [one] { $value } day ago
+   *[other] { $value } days ago
+}
+explorer-modified-weeks = { $value ->
+    [one] { $value } week ago
+   *[other] { $value } weeks ago
+}
+explorer-modified-months = { $value ->
+    [one] { $value } month ago
+   *[other] { $value } months ago
+}
+explorer-modified-years = { $value ->
+    [one] { $value } year ago
+   *[other] { $value } years ago
+}

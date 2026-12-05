@@ -42,7 +42,7 @@ pub use crate::presenter::{
     DisplayField, DisplayOutput, DisplayPresenter, DisplaySettings, DisplaySetup, DisplayViewModel,
     GeneralEvent, GeneralField, GeneralPresenter, GeneralSettings, GeneralSetup, GeneralViewModel,
     IndexGroup, IndexRow, LedgerEvent, LedgerField, LedgerPresenter, LedgerSetup, LedgerViewModel,
-    LocaleLine, LogChange, LogListChange, LogScroll, LogsEvent, LogsPresenter, LogsSetup,
+    LocaleLine, LogChange, LogListChange, LogRow, LogScroll, LogsEvent, LogsPresenter, LogsSetup,
     LogsViewModel, PickerGroup, PickerRow, PickerView, RemoveApiKeysEvent, RemoveApiKeysOutcome,
     RemoveApiKeysPresenter, RemoveApiKeysViewModel, SettingsFocus, SettingsFrameEvent,
     SettingsFramePresenter, SettingsFrameSetup, SettingsFrameViewModel, SyncServerEvent,

@@ -29,6 +29,7 @@ use std::path::{Component, Path, PathBuf};
 
 use lib_core::Timestamp;
 use lib_list_cursor::Step;
+use lib_locale::msg;
 use lib_viper::keymap::{BACK, Keymap};
 use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::TextFieldView;
@@ -160,6 +161,16 @@ pub enum ExplorerOutcome {
     FolderPicked(PathBuf),
 }
 
+/// One row of the explorer: the entry and its modified time as text, which the Presenter formats
+/// so the View draws it as given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExplorerRow {
+    pub entry: FolderEntry,
+    /// How long ago the entry was modified ("3 weeks ago"); `None` when the file system gave no
+    /// modified time.
+    pub modified: Option<String>,
+}
+
 /// What the explorer draws.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExplorerViewModel {
@@ -167,7 +178,7 @@ pub struct ExplorerViewModel {
     /// The folder browsed.
     pub folder: PathBuf,
     /// Its entries after the filters, folders first, then files, each by name case-insensitively.
-    pub entries: Vec<FolderEntry>,
+    pub entries: Vec<ExplorerRow>,
     /// Open's selected Ledger file, or the folder under the folder picker's cursor.
     pub selected: Option<PathBuf>,
     pub filters: ExplorerFilters,
@@ -181,6 +192,30 @@ pub struct ExplorerViewModel {
     pub can_confirm: bool,
     /// The key that closes it, as bound now.
     pub close_key: String,
+}
+
+/// `modified` relative to `now` as the mockup's own "10 minutes ago" / "3 weeks ago" style.
+/// `now` is the Shell's Clock reading, passed in rather than read live (ADR-0066), so this stays
+/// a pure, unit-testable function.
+pub(crate) fn format_modified(modified: Timestamp, now: Timestamp) -> String {
+    let elapsed = u64::try_from(now.since(modified).seconds()).unwrap_or_default();
+    if elapsed < 60 {
+        return msg::explorer_modified_just_now();
+    }
+    let count = |unit: u64| i64::try_from(elapsed / unit).unwrap_or(i64::MAX);
+    if elapsed < 3_600 {
+        msg::explorer_modified_minutes(count(60))
+    } else if elapsed < 86_400 {
+        msg::explorer_modified_hours(count(3_600))
+    } else if elapsed < 7 * 86_400 {
+        msg::explorer_modified_days(count(86_400))
+    } else if elapsed < 30 * 86_400 {
+        msg::explorer_modified_weeks(count(7 * 86_400))
+    } else if elapsed < 365 * 86_400 {
+        msg::explorer_modified_months(count(30 * 86_400))
+    } else {
+        msg::explorer_modified_years(count(365 * 86_400))
+    }
 }
 
 /// One opening of the explorer.
@@ -449,13 +484,26 @@ impl ExplorerPresenter {
         }
     }
 
-    /// What the explorer draws, `None` while closed. `dialog_keymap` names the close key.
-    pub fn view_model(&self, dialog_keymap: &Keymap<DialogCommand>) -> Option<ExplorerViewModel> {
+    /// What the explorer draws, `None` while closed. `dialog_keymap` names the close key and each
+    /// row's modified time reads back from `now`.
+    pub fn view_model(
+        &self,
+        dialog_keymap: &Keymap<DialogCommand>,
+        now: Timestamp,
+    ) -> Option<ExplorerViewModel> {
         let session = self.session.as_ref()?;
         Some(ExplorerViewModel {
             mode: session.mode,
             folder: session.folder.clone(),
-            entries: session.entries(self.filters).cloned().collect(),
+            entries: session
+                .entries(self.filters)
+                .map(|entry| ExplorerRow {
+                    entry: entry.clone(),
+                    modified: entry
+                        .modified
+                        .map(|modified| format_modified(modified, now)),
+                })
+                .collect(),
             selected: session.selected.clone(),
             filters: self.filters,
             current: self.start.clone(),
@@ -692,7 +740,7 @@ mod tests {
 
     fn model(explorer: &ExplorerPresenter) -> ExplorerViewModel {
         explorer
-            .view_model(&dialog_keymap(&KeyBindingConfig::default()))
+            .view_model(&dialog_keymap(&KeyBindingConfig::default()), now())
             .expect("the explorer is open")
     }
 
@@ -700,8 +748,15 @@ mod tests {
         model(explorer)
             .entries
             .into_iter()
-            .map(|entry| entry.name)
+            .map(|row| row.entry.name)
             .collect()
+    }
+
+    fn now() -> Timestamp {
+        Timestamp::at(
+            lib_core::Date::ymd(2026, 6, 1),
+            lib_core::TimeOfDay::MIDNIGHT,
+        )
     }
 
     /// Presses `chord` as a Client routes it: `backspace` is the File name's edit, any other key
@@ -1390,5 +1445,63 @@ mod tests {
         );
         assert_eq!(under_home(Path::new("/srv/data"), Some(home)), "/srv/data");
         assert_eq!(under_home(Path::new("/srv/data"), None), "/srv/data");
+    }
+
+    #[test]
+    fn format_modified_buckets_elapsed_time_with_correct_pluralisation() {
+        let ago =
+            |seconds: u64| format_modified(now() - std::time::Duration::from_secs(seconds), now());
+        assert_eq!(ago(30), "just now");
+        assert_eq!(ago(60), "1 minute ago");
+        assert_eq!(ago(600), "10 minutes ago");
+        assert_eq!(ago(6 * 86_400), "6 days ago");
+        assert_eq!(ago(21 * 86_400), "3 weeks ago");
+        assert_eq!(ago(400 * 86_400), "1 year ago");
+    }
+
+    /// Lists one file modified 21 days before `now()` and one folder with no modified time.
+    struct Dated;
+
+    impl LedgerFolders for Dated {
+        fn read_folder(&self, folder: &Path) -> Result<Vec<FolderEntry>> {
+            let entry = |name: &str, kind, modified| FolderEntry {
+                name: name.to_string(),
+                path: folder.join(name),
+                kind,
+                size: None,
+                modified,
+            };
+            Ok(vec![
+                entry(
+                    "teda.pldb",
+                    EntryKind::Ledger,
+                    Some(now() - std::time::Duration::from_secs(21 * 86_400)),
+                ),
+                entry("2026", EntryKind::Folder, None),
+            ])
+        }
+
+        fn exists(&self, _: &Path) -> bool {
+            true
+        }
+
+        fn create_folder(&self, _: &Path) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn the_view_model_carries_each_rows_modified_text_and_none_without_a_time() {
+        let mut explorer = ExplorerPresenter::default();
+        explorer.set_start_folder(Some(root()));
+        explorer.open(ExplorerMode::Open, &Dated);
+        let rows = model(&explorer).entries;
+        let text = |name: &str| {
+            rows.iter()
+                .find(|row| row.entry.name == name)
+                .and_then(|row| row.modified.clone())
+        };
+        assert_eq!(text("teda.pldb").as_deref(), Some("3 weeks ago"));
+        assert_eq!(text("2026"), None);
     }
 }

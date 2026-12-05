@@ -23,35 +23,6 @@ desktop-explorer-item-count = { $count ->
    *[other] { $count } items
 }
 
-## The modified timestamp relative to now. `$value` is the time quantity and `$unit` is the unit.
-## Rules: "just now", then the bucket (minute/hour/day/week/month/year) with pluralisation.
-
-desktop-explorer-modified-just-now = just now
-desktop-explorer-modified-minutes = { $value ->
-    [one] { $value } minute ago
-   *[other] { $value } minutes ago
-}
-desktop-explorer-modified-hours = { $value ->
-    [one] { $value } hour ago
-   *[other] { $value } hours ago
-}
-desktop-explorer-modified-days = { $value ->
-    [one] { $value } day ago
-   *[other] { $value } days ago
-}
-desktop-explorer-modified-weeks = { $value ->
-    [one] { $value } week ago
-   *[other] { $value } weeks ago
-}
-desktop-explorer-modified-months = { $value ->
-    [one] { $value } month ago
-   *[other] { $value } months ago
-}
-desktop-explorer-modified-years = { $value ->
-    [one] { $value } year ago
-   *[other] { $value } years ago
-}
-
 ## The footer filter checkboxes. The second has a dimmer trailing clause.
 
 desktop-explorer-filter-pldb-only = show only .pldb files
