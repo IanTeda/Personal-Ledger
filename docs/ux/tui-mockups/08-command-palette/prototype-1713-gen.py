@@ -98,7 +98,7 @@ def draw(variant,w,h,state):
         y=max(h//6,1); maxh=max(h-y-2,1)
     else:
         y=2; maxh=h-4
-    chrome=5+(1 if bar else 0)
+    chrome=5+(2 if bar else 0)
     cap=max(maxh-2-chrome,1)
     rows,sel,typed,count,widest,keyw=rows_for(state)
     top=max(0,sel-cap+1) if sel>=cap else 0
@@ -144,10 +144,11 @@ def draw(variant,w,h,state):
         frac=cap/total_lines; tl=max(1,round(body*frac)); tp=round((body-tl)*(top/max(1,total_lines-cap)))
         for t in range(tl): g.put(ix+inner-1,iy+2+tp+t,'▐','pal mut')
     if anchor=='fixed':
-        ry=y+height-1-(3 if bar else 2)
+        ry=y+height-1-(4 if bar else 2)
     g.put(ix,ry,'─'*inner,'pal'); ry+=1
     if bar:
         g.put(ix,ry,clip(sel_desc,inner),'pal bar'); ry+=1
+        g.put(ix,ry,'─'*inner,'pal'); ry+=1
     cx=ix
     if selected_cut:
         g.put(cx,ry,clip(sel_sig,inner),'pal'); cx+=len(sel_sig)+2
@@ -173,7 +174,7 @@ nid=95
 sec=[]
 sec.append('''<section class="dv-turn {{ themeClass }}" id="t-size">
 <div class="dv-thd"><a class="dv-tid" href="#t-size">TUI-095–106</a><span class="dv-tname">PROTOTYPE — the palette's new fixed size (#1713)</span></div>
-<p class="dv-sub">Throwaway cards for the decision ticket <i>TUI: the Command palette's new fixed size</i>. Each is drawn cell for cell (one character per terminal cell) from <code>docs/commands.md</code> and <code>palette.rs</code>'s column rules: name column as wide as the widest listed signature up to half the row, then the key column, then the description cut with <code>…</code>. The description bar (B, C) is a stand-in row for <i>CORE: what the Command palette's description bar shows</i>: the selected Command's description, muted. Pick a row; the rest of this section goes when the mockup slice lands.</p>
+<p class="dv-sub">Throwaway cards for the decision ticket <i>TUI: the Command palette's new fixed size</i>. Each is drawn cell for cell (one character per terminal cell) from <code>docs/commands.md</code> and <code>palette.rs</code>'s column rules: name column as wide as the widest listed signature up to half the row, then the key column, then the description cut with <code>…</code>. The description bar (B, C) is a stand-in row, ruled off from the hints line below it, for <i>CORE: what the Command palette's description bar shows</i>: the selected Command's description, muted. Pick a row; the rest of this section goes when the mockup slice lands.</p>
 <style>
 .cg{font:400 9.5px/1.32 JetBrains Mono,ui-monospace,monospace;margin:0;padding:0;background:#fff;color:#201e1d;white-space:pre;letter-spacing:0}
 .cg .dim{color:#d2cece}.cg .tb{background:#201e1d;color:#f3f2f2}.cg .hb{background:#eae7e7;color:#605d5d}.cg .hk{background:#9b9797;color:#fff}
