@@ -64,7 +64,7 @@ DASH=["NET POSITION                     30 DAYS",
 
 def frame(w,h):
     g=Grid(w,h)
-    g.fill(0,0,w,' ','tb'); g.put(1,0,'Personal Ledger','tb b'); r='COMMAND  ·  ✓ Synced 14:02'; g.put(w-len(r)-1,0,r,'tb')
+    g.fill(0,0,w,' ','tb'); g.put(1,0,'Personal Ledger','tb xb'); r='COMMAND  ·  ✓ Synced 14:02'; g.put(w-len(r)-1,0,r,'tb')
     for i,l in enumerate(DASH[:h-3]): g.put(2,i+2,l[:w-4],'dim')
     g.fill(0,h-1,w,' ','hb'); g.put(1,h-1,'esc','hk'); g.put(5,h-1,'close command window','hb'); g.put(w-8,h-1,'COMMAND','hb')
     return g
@@ -115,7 +115,7 @@ def draw(variant,w,h,state):
     for yy in range(y+1,y+height-1): g.put(x,yy,'│','pal'); g.put(x+width-1,yy,'│','pal')
     ix=x+1; iy=y+1
     cnt=f'{count} of 128'
-    g.put(ix,iy,':'+typed,'pal b'); g.put(ix+1+len(typed),iy,'▌','pal acc'); g.put(ix+inner-len(cnt),iy,cnt,'pal mut')
+    g.put(ix,iy,':'+typed,'pal xb'); g.put(ix+1+len(typed),iy,'▌','pal xacc'); g.put(ix+inner-len(cnt),iy,cnt,'pal xmut')
     g.put(ix,iy+1,'─'*inner,'pal')
     rw=inner-(1 if overflow else 0)
     namec=min(widest,rw//2); gap=2
@@ -123,31 +123,31 @@ def draw(variant,w,h,state):
     for i,(kind,r) in enumerate(vis):
         yy=iy+2+i
         if kind=='H':
-            g.put(ix,yy,r.upper(),'pal mut b'); continue
+            g.put(ix,yy,r.upper(),'pal xmut xb'); continue
         n,p,k,d,m=r; selrow=(top+i==sel)
-        base='sel' if selrow else 'pal'
+        base='xsel' if selrow else 'pal'
         full=n+p; cut=len(full)>namec; shown=clip(full,namec)
         g.fill(ix,yy,rw,' ',base)
         nn=shown[:len(n)]; pp=shown[len(n):]
         if m: 
-            g.put(ix,yy,nn,base); g.put(ix+m[0],yy,nn[m[0]:m[1]],base+' acc b')
+            g.put(ix,yy,nn,base); g.put(ix+m[0],yy,nn[m[0]:m[1]],base+' xacc xb')
         else: g.put(ix,yy,nn,base)
-        g.put(ix+len(nn),yy,pp,base+' mut')
+        g.put(ix+len(nn),yy,pp,base+' xmut')
         g.put(ix+namec+gap,yy,k,base)
         room=rw-(namec+gap+keyw+gap)
         g.put(ix+namec+gap+keyw+gap,yy,clip(d,room),base)
         if selrow: selected_cut=cut; sel_desc=d; sel_sig=full
     ry=iy+2+body
-    if more: g.put(ix,ry,f'… {more} more below','pal mut'); ry+=1
+    if more: g.put(ix,ry,f'… {more} more below','pal xmut'); ry+=1
     if overflow:
         # thumb
         frac=cap/total_lines; tl=max(1,round(body*frac)); tp=round((body-tl)*(top/max(1,total_lines-cap)))
-        for t in range(tl): g.put(ix+inner-1,iy+2+tp+t,'▐','pal mut')
+        for t in range(tl): g.put(ix+inner-1,iy+2+tp+t,'▐','pal xmut')
     if anchor=='fixed':
         ry=y+height-1-(4 if bar else 2)
     g.put(ix,ry,'─'*inner,'pal'); ry+=1
     if bar:
-        g.put(ix,ry,clip(sel_desc,inner),'pal bar'); ry+=1
+        g.put(ix,ry,clip(sel_desc,inner),'pal xbar'); ry+=1
         g.put(ix,ry,'─'*inner,'pal'); ry+=1
     cx=ix
     if selected_cut:
@@ -156,7 +156,7 @@ def draw(variant,w,h,state):
     else: keys=KEYS
     for j,(k,l) in enumerate(keys):
         if cx+len(k)+len(l)+1>ix+inner: break
-        g.put(cx,ry,k,'pal b'); g.put(cx+len(k)+1,ry,l,'pal mut'); cx+=len(k)+len(l)+3
+        g.put(cx,ry,k,'pal xb'); g.put(cx+len(k)+1,ry,l,'pal xmut'); cx+=len(k)+len(l)+3
     info=dict(width=width,x=x,y=y,height=height,cap=cap,namec=namec,room=rw-(namec+gap+keyw+gap),cut=selected_cut)
     return g,info
 
@@ -178,10 +178,10 @@ sec.append('''<section class="dv-turn {{ themeClass }}" id="t-size">
 <style>
 .cg{font:400 9.5px/1.32 JetBrains Mono,ui-monospace,monospace;margin:0;padding:0;background:#fff;color:#201e1d;white-space:pre;letter-spacing:0}
 .cg .dim{color:#d2cece}.cg .tb{background:#201e1d;color:#f3f2f2}.cg .hb{background:#eae7e7;color:#605d5d}.cg .hk{background:#9b9797;color:#fff}
-.cg .pal{background:#fff;color:#201e1d}.cg .b{font-weight:700}.cg .mut{color:#9b9797}.cg .acc{color:#ec3013}
-.cg .sel{background:#201e1d;color:#f3f2f2}.cg .sel.mut{color:#bab6b6}.cg .sel.acc{color:#ff8a73}
-.cg .bar{color:#605d5d;font-style:italic}
-.dk .cg{background:#161413;color:#eae7e7}.dk .cg .pal{background:#161413;color:#eae7e7}.dk .cg .dim{color:#3a3736}.dk .cg .sel{background:#eae7e7;color:#161413}
+.cg .pal{background:#fff;color:#201e1d}.cg .xb{font-weight:700}.cg .xmut{color:#9b9797}.cg .xacc{color:#ec3013}
+.cg .xsel{background:#201e1d;color:#f3f2f2}.cg .xsel.xmut{color:#bab6b6}.cg .xsel.xacc{color:#ff8a73}
+.cg .xbar{color:#605d5d;font-style:italic}
+.dk .cg{background:#161413;color:#eae7e7}.dk .cg .pal{background:#161413;color:#eae7e7}.dk .cg .dim{color:#3a3736}.dk .cg .xsel{background:#eae7e7;color:#161413}
 .geo{font:400 10px/1.5 JetBrains Mono,monospace;color:#605d5d}
 </style>''')
 for vid,vname,v,vdesc in VARIANTS:
