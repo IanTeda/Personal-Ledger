@@ -4,9 +4,10 @@
 //! once the Clock reads a new one, and resolves each key the Client offers it through the global
 //! keymap, holding a `g` prefix until the next key or the Client's timer ends it.
 //!
-//! It never reads time itself: the Client's timers deliver [`ShellInput::DayTick`] and
-//! [`ShellInput::PrefixExpired`], and the Toast timer's time to [`ShellPresenter::tick_toasts`],
-//! and the Client stamps each Notice it shows.
+//! It keeps no timer: the Client's timers deliver [`ShellInput::DayTick`] and
+//! [`ShellInput::PrefixExpired`], and the Toast timer's time to [`ShellPresenter::tick_toasts`].
+//! It reads now and today from the Clock it was built with, to stamp each Notice it raises (a UTC
+//! `Timestamp`, shown in local time when drawn) and to work out the calendar month.
 //! A status message answers one key: every key clears it as it arrives ([`ShellPresenter::keypress`]),
 //! before the key is handled, so one the key sets survives; clicks and ticks leave it.
 
