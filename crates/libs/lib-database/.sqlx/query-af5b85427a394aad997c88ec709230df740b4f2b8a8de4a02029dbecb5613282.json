@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n                        SELECT\n                            id           AS \"id!: domain::RowID\",\n                            table_name,\n                            row_id       AS \"row_id!: domain::RowID\",\n                            field_name,\n                            value,\n                            hlc          AS \"hlc!: domain::HybridLogicalClock\",\n                            client_id    AS \"client_id!: domain::RowID\",\n                            version,\n                            created_on   AS \"created_on!: chrono::DateTime<chrono::Utc>\"\n                        FROM change_sets\n                        ORDER BY id ASC\n                        LIMIT ?\n                    ",
+  "query": "\n                SELECT\n                    id           AS \"id!: domain::RowID\",\n                    table_name,\n                    row_id       AS \"row_id!: domain::RowID\",\n                    field_name,\n                    value,\n                    hlc          AS \"hlc!: domain::HybridLogicalClock\",\n                    client_id    AS \"client_id!: domain::RowID\",\n                    version,\n                    created_on   AS \"created_on!: lib_core::Timestamp\"\n                FROM change_sets\n                WHERE id = ?\n            ",
   "describe": {
     "columns": [
       {
@@ -44,7 +44,7 @@
         "type_info": "Integer"
       },
       {
-        "name": "created_on!: chrono::DateTime<chrono::Utc>",
+        "name": "created_on!: lib_core::Timestamp",
         "ordinal": 8,
         "type_info": "Text"
       }
@@ -64,5 +64,5 @@
       false
     ]
   },
-  "hash": "0a490f5bed383c91db19fcb04fd91aeeda9acc6cf0ba489cf3fd00b7f1dbe646"
+  "hash": "af5b85427a394aad997c88ec709230df740b4f2b8a8de4a02029dbecb5613282"
 }

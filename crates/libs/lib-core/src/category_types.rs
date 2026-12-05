@@ -178,56 +178,6 @@ impl<'r> sqlx::Decode<'r, sqlx::Any> for CategoryTypes {
     }
 }
 
-/// Newtype wrapper for `chrono::DateTime<chrono::Utc>` to enable SQLx trait implementations.
-///
-/// This wrapper provides SQLx database integration for UTC timestamps, storing them
-/// as RFC 3339 formatted strings in the database for maximum compatibility across
-/// different database backends (SQLite and PostgreSQL).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct UtcDateTime(pub chrono::DateTime<chrono::Utc>);
-
-/// Implements SQLx `Type` trait for `UtcDateTime` to enable database storage.
-///
-/// Timestamps are stored as strings in RFC 3339 format for compatibility
-/// across different database backends.
-#[cfg(feature = "sqlx")]
-impl sqlx::Type<sqlx::Any> for UtcDateTime {
-    fn type_info() -> sqlx::any::AnyTypeInfo {
-        <String as sqlx::Type<sqlx::Any>>::type_info()
-    }
-}
-
-/// Implements SQLx `Decode` trait for `UtcDateTime` to enable reading from database.
-///
-/// This implementation reads RFC 3339 formatted strings from the database and
-/// converts them to UTC timestamps. Invalid datetime strings will result in
-/// a decoding error.
-#[cfg(feature = "sqlx")]
-impl<'r> sqlx::Decode<'r, sqlx::Any> for UtcDateTime {
-    fn decode(value: sqlx::any::AnyValueRef<'r>) -> Result<Self, sqlx::error::BoxDynError> {
-        let s = <String as sqlx::Decode<sqlx::Any>>::decode(value)?;
-        Ok(UtcDateTime(
-            chrono::DateTime::parse_from_rfc3339(&s)
-                .map_err(|e| format!("Invalid datetime in database: {}", e))?
-                .with_timezone(&chrono::Utc),
-        ))
-    }
-}
-
-/// Converts a `chrono::DateTime<Utc>` into a `UtcDateTime` wrapper.
-impl From<chrono::DateTime<chrono::Utc>> for UtcDateTime {
-    fn from(dt: chrono::DateTime<chrono::Utc>) -> Self {
-        UtcDateTime(dt)
-    }
-}
-
-/// Extracts the inner `chrono::DateTime<Utc>` from a `UtcDateTime` wrapper.
-impl From<UtcDateTime> for chrono::DateTime<chrono::Utc> {
-    fn from(udt: UtcDateTime) -> Self {
-        udt.0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

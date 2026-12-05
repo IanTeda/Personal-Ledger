@@ -19,13 +19,13 @@
 /// field), since a bare `HybridLogicalClock` doesn't know which Client produced it.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HybridLogicalClock {
-    physical: chrono::DateTime<chrono::Utc>,
+    physical: crate::Timestamp,
     logical: u32,
 }
 
 impl HybridLogicalClock {
     /// The physical-time component.
-    pub fn physical(&self) -> chrono::DateTime<chrono::Utc> {
+    pub fn physical(&self) -> crate::Timestamp {
         self.physical
     }
 
@@ -41,10 +41,15 @@ impl HybridLogicalClock {
     /// [`RowID::mock()`](../row_id/struct.RowID.html#method.mock).
     pub fn mock() -> Self {
         Self {
-            physical: chrono::Utc::now(),
+            physical: fixed_physical(),
             logical: 0,
         }
     }
+}
+
+/// The mock's instant: fixed, since nothing about a mock clock needs the real time.
+fn fixed_physical() -> crate::Timestamp {
+    crate::Timestamp::at(crate::Date::ymd(2026, 1, 1), crate::TimeOfDay::MIDNIGHT)
 }
 
 impl PartialOrd for HybridLogicalClock {
@@ -65,7 +70,7 @@ impl Ord for HybridLogicalClock {
 impl std::fmt::Display for HybridLogicalClock {
     /// Format as `<RFC 3339 timestamp>:<logical counter>`, the canonical wire/storage form.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}:{}", self.physical.to_rfc3339(), self.logical)
+        write!(f, "{}:{}", self.physical, self.logical)
     }
 }
 
@@ -78,9 +83,9 @@ impl std::str::FromStr for HybridLogicalClock {
             .rsplit_once(':')
             .ok_or_else(|| HybridLogicalClockError::InvalidFormat(s.to_string()))?;
 
-        let physical = chrono::DateTime::parse_from_rfc3339(physical_str)
-            .map_err(|e| HybridLogicalClockError::InvalidTimestamp(e.to_string()))?
-            .with_timezone(&chrono::Utc);
+        let physical = physical_str
+            .parse::<crate::Timestamp>()
+            .map_err(|e| HybridLogicalClockError::InvalidTimestamp(e.to_string()))?;
 
         let logical = logical_str
             .parse::<u32>()
@@ -155,7 +160,11 @@ impl HlcClock {
     /// (or has gone backwards -- clock skew), the physical component is held at the last
     /// known value and the logical counter is incremented, guaranteeing strict ordering.
     pub fn tick(&mut self) -> HybridLogicalClock {
-        let now = chrono::Utc::now();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the HLC's tick is one of the three places that read the real time (ADR-0066)"
+        )]
+        let now = crate::Timestamp::now();
         let next = match self.last {
             Some(last) if now > last.physical => HybridLogicalClock {
                 physical: now,
@@ -178,7 +187,11 @@ impl HlcClock {
     /// local event's own timestamp from the merge -- the receive-side half of the HLC
     /// algorithm, ensuring a Client's own clock never falls behind one it has seen.
     pub fn observe(&mut self, remote: HybridLogicalClock) -> HybridLogicalClock {
-        let now = chrono::Utc::now();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "observe merges the real time into the HLC as tick does (ADR-0066)"
+        )]
+        let now = crate::Timestamp::now();
         let last_physical = self.last.map(|l| l.physical);
         #[expect(
             clippy::expect_used,
@@ -243,7 +256,10 @@ mod tests {
     fn observe_advances_past_a_remote_timestamp_ahead_of_local_clock() {
         let mut clock = HlcClock::new();
         let remote = HybridLogicalClock {
-            physical: chrono::Utc::now() + chrono::Duration::days(1),
+            physical: crate::Timestamp::at(
+                crate::Date::ymd(2999, 1, 1),
+                crate::TimeOfDay::MIDNIGHT,
+            ),
             logical: 5,
         };
         let merged = clock.observe(remote);
@@ -255,7 +271,10 @@ mod tests {
         let mut clock = HlcClock::new();
         let local = clock.tick();
         let remote = HybridLogicalClock {
-            physical: chrono::Utc::now() - chrono::Duration::days(1),
+            physical: crate::Timestamp::at(
+                crate::Date::ymd(2000, 1, 1),
+                crate::TimeOfDay::MIDNIGHT,
+            ),
             logical: 99,
         };
         let merged = clock.observe(remote);
@@ -300,7 +319,7 @@ mod tests {
 
     #[test]
     fn ordering_compares_physical_then_logical() {
-        let base = chrono::Utc::now();
+        let base = fixed_physical();
         let earlier = HybridLogicalClock {
             physical: base,
             logical: 5,
@@ -310,7 +329,7 @@ mod tests {
             logical: 6,
         };
         let later_physical = HybridLogicalClock {
-            physical: base + chrono::Duration::seconds(1),
+            physical: base + std::time::Duration::from_secs(1),
             logical: 0,
         };
         assert!(earlier < later_logical);

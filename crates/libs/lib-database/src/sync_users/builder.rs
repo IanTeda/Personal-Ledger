@@ -12,8 +12,8 @@ pub struct SyncUserBuilder {
     username: Option<String>,
     password_hash: Option<String>,
     refresh_token_hash: Option<Option<String>>,
-    created_on: Option<chrono::DateTime<chrono::Utc>>,
-    updated_on: Option<chrono::DateTime<chrono::Utc>>,
+    created_on: Option<lib_core::Timestamp>,
+    updated_on: Option<lib_core::Timestamp>,
 }
 
 impl SyncUserBuilder {
@@ -53,20 +53,14 @@ impl SyncUserBuilder {
 
     /// Provide an optional creation timestamp, defaulting to now when unset.
     #[must_use]
-    pub fn with_created_on_opt(
-        mut self,
-        created_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
+    pub fn with_created_on_opt(mut self, created_on: Option<lib_core::Timestamp>) -> Self {
         self.created_on = created_on;
         self
     }
 
     /// Provide an optional update timestamp, defaulting to now when unset.
     #[must_use]
-    pub fn with_updated_on_opt(
-        mut self,
-        updated_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
+    pub fn with_updated_on_opt(mut self, updated_on: Option<lib_core::Timestamp>) -> Self {
         self.updated_on = updated_on;
         self
     }
@@ -80,6 +74,14 @@ impl SyncUserBuilder {
             "password_hash is required but was not set".to_string(),
         ))?;
 
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "an unset row timestamp defaults to the Sync Server's own real time, as the schema's default does (ADR-0066)"
+        )]
+        let now = lib_core::Timestamp::now();
+        let created_on = self.created_on.unwrap_or(now);
+        let updated_on = self.updated_on.unwrap_or(now);
+
         Ok(SyncUser {
             // clippy's unwrap_or_default suggestion is WRONG here: RowID::default()
             // is a nil (version 0) UUID, not a usable row id -- RowID's Decode requires
@@ -92,8 +94,8 @@ impl SyncUserBuilder {
             username,
             password_hash,
             refresh_token_hash: self.refresh_token_hash.unwrap_or(None),
-            created_on: self.created_on.unwrap_or_else(chrono::Utc::now),
-            updated_on: self.updated_on.unwrap_or_else(chrono::Utc::now),
+            created_on,
+            updated_on,
         })
     }
 }

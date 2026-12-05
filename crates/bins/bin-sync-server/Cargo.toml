@@ -27,7 +27,7 @@ doctest = false
 ## -- Internal Dependencies --
 lib_config = { path = "../../libs/lib-config" }
 lib_database = { path = "../../libs/lib-database" }
-lib_core = { path = "../../libs/lib-core", features = ["chrono-compat"] }
+lib_core = { path = "../../libs/lib-core" }
 lib_rpc = { path = "../../libs/lib-rpc" }
 lib_tracing = { path = "../../libs/lib-tracing" }
 
@@ -35,7 +35,6 @@ lib_tracing = { path = "../../libs/lib-tracing" }
 argon2 = { workspace = true }
 axum = { workspace = true }
 base64 = { workspace = true }
-chrono = { workspace = true }
 clap = { workspace = true }
 jsonwebtoken = { workspace = true }
 rand = { workspace = true }

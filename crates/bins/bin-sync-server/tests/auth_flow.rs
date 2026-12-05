@@ -52,13 +52,17 @@ async fn spawn_sync_server(db_path: &std::path::Path) -> std::net::SocketAddr {
     let password_hash =
         bin_sync_server::auth::hash_password(&SecretString::from(TEST_PASSWORD.to_string()))
             .expect("test password should hash");
+    let now = lib_core::Timestamp::at(
+        lib_core::Date::ymd(2026, 1, 1),
+        lib_core::TimeOfDay::MIDNIGHT,
+    );
     let sync_user = SyncUser {
         id: lib_core::RowID::new(),
         username: TEST_USERNAME.to_string(),
         password_hash,
         refresh_token_hash: None,
-        created_on: chrono::Utc::now(),
-        updated_on: chrono::Utc::now(),
+        created_on: now,
+        updated_on: now,
     };
     sync_user
         .insert(&pool)

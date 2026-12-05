@@ -18,12 +18,12 @@ pub struct AuthorizationCode {
     pub code_challenge: String,
     pub redirect_uri: String,
     pub sync_user_id: lib_core::RowID,
-    pub expires_at: chrono::DateTime<chrono::Utc>,
+    pub expires_at: lib_core::Timestamp,
 }
 
 /// Codes are valid for 2 minutes -- long enough for a human to submit the login form,
 /// short enough that a leaked-but-unused code is worthless almost immediately.
-const CODE_TTL_SECONDS: i64 = 2 * 60;
+const CODE_TTL: std::time::Duration = std::time::Duration::from_secs(2 * 60);
 
 /// The Sync Server's in-memory table of outstanding authorization codes.
 #[derive(Debug, Default)]
@@ -48,11 +48,16 @@ impl CodeStore {
         rand::thread_rng().fill_bytes(&mut bytes);
         let code = URL_SAFE_NO_PAD.encode(bytes);
 
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the Sync Server's auth reads the real time: Clock isn't Send (ADR-0066)"
+        )]
+        let now = lib_core::Timestamp::now();
         let entry = AuthorizationCode {
             code_challenge,
             redirect_uri,
             sync_user_id,
-            expires_at: chrono::Utc::now() + chrono::Duration::seconds(CODE_TTL_SECONDS),
+            expires_at: now + CODE_TTL,
         };
 
         self.codes
@@ -72,7 +77,12 @@ impl CodeStore {
             .unwrap_or_else(|e| e.into_inner())
             .remove(code)?;
 
-        if entry.expires_at < chrono::Utc::now() {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the Sync Server's auth reads the real time: Clock isn't Send (ADR-0066)"
+        )]
+        let now = lib_core::Timestamp::now();
+        if entry.expires_at < now {
             return None;
         }
 
@@ -132,7 +142,10 @@ mod tests {
                 code_challenge: "challenge".to_string(),
                 redirect_uri: "http://127.0.0.1:1234/callback".to_string(),
                 sync_user_id,
-                expires_at: chrono::Utc::now() - chrono::Duration::seconds(1),
+                expires_at: lib_core::Timestamp::at(
+                    lib_core::Date::ymd(2026, 1, 1),
+                    lib_core::TimeOfDay::MIDNIGHT,
+                ),
             },
         );
 

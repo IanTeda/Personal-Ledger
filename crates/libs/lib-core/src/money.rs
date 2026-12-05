@@ -5,8 +5,8 @@
 //! money is never handled as a float). `sqlx`'s own `bigdecimal` feature only maps
 //! `BigDecimal` to Postgres' native `NUMERIC` type; SQLite has no equivalent native decimal
 //! type (deliberately unsupported by `sqlx-sqlite`, see its `types` module docs), so `Money`
-//! provides its own SQLite storage as exact-round-tripping text, the same pattern `UtcDateTime`
-//! already uses in this crate for `chrono::DateTime<Utc>`.
+//! provides its own SQLite storage as exact-round-tripping text, the same pattern `Timestamp`
+//! uses in this crate.
 
 use bigdecimal::BigDecimal;
 

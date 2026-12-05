@@ -775,7 +775,6 @@ dependencies = [
  "argon2",
  "axum",
  "base64",
- "chrono",
  "clap",
  "jsonwebtoken",
  "lib_config",

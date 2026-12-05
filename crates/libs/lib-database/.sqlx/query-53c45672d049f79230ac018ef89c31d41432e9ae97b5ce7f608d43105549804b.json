@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "\n                        SELECT\n                            id           AS \"id!: domain::RowID\",\n                            table_name,\n                            row_id       AS \"row_id!: domain::RowID\",\n                            field_name,\n                            value,\n                            hlc          AS \"hlc!: domain::HybridLogicalClock\",\n                            client_id    AS \"client_id!: domain::RowID\",\n                            version,\n                            created_on   AS \"created_on!: chrono::DateTime<chrono::Utc>\"\n                        FROM change_sets\n                        WHERE id > ?\n                        ORDER BY id ASC\n                        LIMIT ?\n                    ",
+  "query": "\n                        SELECT\n                            id           AS \"id!: domain::RowID\",\n                            table_name,\n                            row_id       AS \"row_id!: domain::RowID\",\n                            field_name,\n                            value,\n                            hlc          AS \"hlc!: domain::HybridLogicalClock\",\n                            client_id    AS \"client_id!: domain::RowID\",\n                            version,\n                            created_on   AS \"created_on!: lib_core::Timestamp\"\n                        FROM change_sets\n                        ORDER BY id ASC\n                        LIMIT ?\n                    ",
   "describe": {
     "columns": [
       {
@@ -44,13 +44,13 @@
         "type_info": "Integer"
       },
       {
-        "name": "created_on!: chrono::DateTime<chrono::Utc>",
+        "name": "created_on!: lib_core::Timestamp",
         "ordinal": 8,
         "type_info": "Text"
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 1
     },
     "nullable": [
       true,
@@ -64,5 +64,5 @@
       false
     ]
   },
-  "hash": "27e1338619bc61f29ab5c893bd5f21acc74c224bed484d9b0995973c5a0185f3"
+  "hash": "53c45672d049f79230ac018ef89c31d41432e9ae97b5ce7f608d43105549804b"
 }

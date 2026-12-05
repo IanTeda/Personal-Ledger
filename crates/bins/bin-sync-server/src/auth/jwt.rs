@@ -32,7 +32,11 @@ pub fn issue_access_token(
     sync_user_id: lib_core::RowID,
     signing_key: &SecretString,
 ) -> Result<String> {
-    let now = chrono::Utc::now().timestamp();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the Sync Server's auth reads the real time: Clock isn't Send (ADR-0066)"
+    )]
+    let now = lib_core::Timestamp::now().unix_seconds();
     let claims = Claims {
         sub: sync_user_id.to_string(),
         iat: now,
@@ -94,10 +98,15 @@ mod tests {
     fn verify_rejects_an_expired_token() {
         let key = test_key();
         let sync_user_id = lib_core::RowID::new();
+        let now = lib_core::Timestamp::at(
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::TimeOfDay::MIDNIGHT,
+        )
+        .unix_seconds();
         let claims = Claims {
             sub: sync_user_id.to_string(),
-            iat: chrono::Utc::now().timestamp() - 600,
-            exp: chrono::Utc::now().timestamp() - 300,
+            iat: now - 600,
+            exp: now - 300,
         };
         let expired = encode(
             &Header::new(Algorithm::HS256),

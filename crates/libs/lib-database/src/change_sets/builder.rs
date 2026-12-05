@@ -17,7 +17,7 @@ pub struct ChangeSetBuilder {
     hlc: Option<lib_core::HybridLogicalClock>,
     client_id: Option<lib_core::RowID>,
     version: Option<i64>,
-    created_on: Option<chrono::DateTime<chrono::Utc>>,
+    created_on: Option<lib_core::Timestamp>,
 }
 
 impl ChangeSetBuilder {
@@ -85,10 +85,7 @@ impl ChangeSetBuilder {
 
     /// Provide an optional log-insertion timestamp, defaulting to now when unset.
     #[must_use]
-    pub fn with_created_on_opt(
-        mut self,
-        created_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
+    pub fn with_created_on_opt(mut self, created_on: Option<lib_core::Timestamp>) -> Self {
         self.created_on = created_on;
         self
     }
@@ -111,6 +108,13 @@ impl ChangeSetBuilder {
             "client_id is required but was not set".to_string(),
         ))?;
 
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "an unset row timestamp defaults to the Sync Server's own real time, as the schema's default does (ADR-0066)"
+        )]
+        let now = lib_core::Timestamp::now();
+        let created_on = self.created_on.unwrap_or(now);
+
         Ok(ChangeSet {
             // clippy's unwrap_or_default suggestion is WRONG here: RowID::default()
             // is a nil (version 0) UUID, not a usable row id -- RowID's Decode requires
@@ -127,7 +131,7 @@ impl ChangeSetBuilder {
             hlc,
             client_id,
             version: self.version.unwrap_or(0),
-            created_on: self.created_on.unwrap_or_else(chrono::Utc::now),
+            created_on,
         })
     }
 }

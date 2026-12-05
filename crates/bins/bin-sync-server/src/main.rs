@@ -113,13 +113,18 @@ async fn bootstrap_account(pool: &sqlx::SqlitePool) -> Result<()> {
     );
 
     let password_hash = auth::hash_password(&SecretString::from(BOOTSTRAP_PASSWORD.to_string()))?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the Sync Server's auth reads the real time: Clock isn't Send (ADR-0066)"
+    )]
+    let now = lib_core::Timestamp::now();
     let sync_user = lib_database::SyncUser {
         id: lib_core::RowID::new(),
         username: BOOTSTRAP_USERNAME.to_string(),
         password_hash,
         refresh_token_hash: None,
-        created_on: chrono::Utc::now(),
-        updated_on: chrono::Utc::now(),
+        created_on: now,
+        updated_on: now,
     };
     sync_user.insert(pool).await?;
 
