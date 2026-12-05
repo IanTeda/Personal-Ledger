@@ -11,6 +11,7 @@
 //! A formatting failure never panics or reaches the caller: it is logged and the value falls
 //! back to plain, unlocalised text.
 
+mod ago;
 mod amount;
 mod casing;
 mod currency;
@@ -19,6 +20,7 @@ mod input;
 mod number;
 mod time;
 
+pub use ago::ago;
 pub use amount::{Amount, AmountStyle, Places, format_amount, parse_positive_amount};
 pub use casing::upper;
 pub use currency::{Unit, format_money};

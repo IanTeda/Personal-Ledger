@@ -22,7 +22,7 @@ mod unit_prices;
 mod units_page;
 mod units_pane;
 
-use lib_core::{Date, PriceSourceId, Timestamp};
+use lib_core::{Date, PriceSourceId};
 use lib_list_cursor::Step;
 use lib_viper::dialog::DialogKeys;
 use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT, SELECT_NEXT, SELECT_PREVIOUS};
@@ -218,24 +218,6 @@ fn updates_choices() -> Vec<Choice<Updates>> {
         label: updates_label(value),
     })
     .collect()
-}
-
-/// How long before `now` something happened, in the largest whole unit: `5 minutes ago`.
-fn ago(at: Timestamp, now: Timestamp) -> String {
-    let elapsed = now.since(at).seconds().max(0);
-    let whole = |unit: i64| elapsed / unit;
-    const MINUTE: i64 = 60;
-    const HOUR: i64 = 60 * MINUTE;
-    const DAY: i64 = 24 * HOUR;
-    match elapsed {
-        _ if elapsed < MINUTE => msg::units_ago_just_now(),
-        _ if elapsed < HOUR => msg::units_ago_minutes(whole(MINUTE)),
-        _ if elapsed < DAY => msg::units_ago_hours(whole(HOUR)),
-        _ if elapsed < 7 * DAY => msg::units_ago_days(whole(DAY)),
-        _ if elapsed < 30 * DAY => msg::units_ago_weeks(whole(7 * DAY)),
-        _ if elapsed < 365 * DAY => msg::units_ago_months(whole(30 * DAY)),
-        _ => msg::units_ago_years(whole(365 * DAY)),
-    }
 }
 
 /// `parts` joined into one line through `units-joined`, `Currency · base · inactive`; empty for
@@ -435,7 +417,7 @@ mod tests {
             (Duration::from_hours(800 * 24), "2 years ago"),
         ];
         for (before, text) in cases {
-            assert_eq!(ago(now - before, now), text);
+            assert_eq!(lib_locale::format::ago(now.since(now - before)), text);
         }
     }
 

@@ -3,9 +3,9 @@
 //! fetched-prices Presenter so every place says the same thing.
 
 use lib_core::Timestamp;
+use lib_locale::format::ago;
 use lib_toast::{Notice, ToastKind};
 
-use super::ago;
 use crate::fetching::{FetchFailure, FetchOutcome, LastFetch, PriceFetching};
 use crate::msg;
 use crate::protocols::UnitsPorts;
@@ -132,9 +132,9 @@ pub(super) fn last_fetch_text(
     asked: Option<Asked<'_>>,
 ) -> String {
     match last.outcome {
-        FetchOutcome::Fetched => msg::units_last_fetch_fetched(&ago(last.at, now)),
+        FetchOutcome::Fetched => msg::units_last_fetch_fetched(&ago(now.since(last.at))),
         FetchOutcome::Failed { reason, retry_at } => msg::units_last_fetch_failed(
-            &ago(last.at, now),
+            &ago(now.since(last.at)),
             &failure_name(reason),
             &failure_detail(reason, source, asked),
             &retry_text(retry_at, now),

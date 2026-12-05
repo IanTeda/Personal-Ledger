@@ -4,14 +4,14 @@
 
 use lib_core::{Money, Timestamp, UnitId};
 use lib_locale::Label as _;
-use lib_locale::format::{AmountStyle, format_amount};
+use lib_locale::format::{AmountStyle, ago, format_amount};
 use lib_viper::view::count;
 
 use super::fetch_text::{Asked, last_fetch_text};
 use super::price_history::PriceHistory;
 use super::unit_prices::price_figures;
 use super::units_page::{ActivityLine, MenuAction, Row, SourceKind, UnitsPageEvent, UnitsRow};
-use super::{ago, joined, updates_label};
+use super::{joined, updates_label};
 use crate::fetching::PriceFetching;
 use crate::protocols::{KeyState, UnitsPorts};
 use crate::{MANUAL_ENTRY, PriceSource, PriceSourceAuth, SourceOrigin, UnitRow, last_fetched, msg};
@@ -330,8 +330,9 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
                 last_price,
                 Fact::plain(
                     msg::units_column_last_updated(),
-                    unit.last_price()
-                        .map_or_else(msg::units_none, |price| ago(price.written_at, input.now)),
+                    unit.last_price().map_or_else(msg::units_none, |price| {
+                        ago(input.now.since(price.written_at))
+                    }),
                 ),
             ],
             note: None,
@@ -359,7 +360,7 @@ fn linked_source(input: &PaneInput<'_>, unit: &UnitRow) -> SourceGroup {
         Fact::plain(
             msg::units_column_last_updated(),
             unit.last_price()
-                .map_or_else(not_fetched, |price| ago(price.written_at, input.now)),
+                .map_or_else(not_fetched, |price| ago(input.now.since(price.written_at))),
         ),
     ];
     if let Some(last) = input
@@ -476,7 +477,8 @@ fn source_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> SourceGroup 
     ));
     facts.push(Fact::plain(
         msg::units_column_last_updated(),
-        last_fetched(input.units, source.id).map_or_else(not_fetched, |at| ago(at, input.now)),
+        last_fetched(input.units, source.id)
+            .map_or_else(not_fetched, |at| ago(input.now.since(at))),
     ));
     if let Some(last) = input
         .fetching
@@ -540,7 +542,7 @@ fn values_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> ValuesGroup 
                     .last_price()
                     .map_or_else(msg::units_none, |price| amount(&price.close, quote)),
                 age: match unit.last_price() {
-                    Some(price) => Some(ago(price.written_at, input.now)),
+                    Some(price) => Some(ago(input.now.since(price.written_at))),
                     None if manual => None,
                     None => Some(not_fetched()),
                 },

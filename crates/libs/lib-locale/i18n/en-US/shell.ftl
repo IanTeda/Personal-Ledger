@@ -67,48 +67,8 @@ settings-device-shadowed = { $key } is set by { $source }, which outranks your p
 settings-device-no-file = { $key } can't be saved: there's no home folder to keep personal-ledger.conf in
 settings-device-write-failed = Couldn't save { $key } to personal-ledger.conf: the log says why
 
-## When a History entry was recorded, back from now, in the header's Undo list.
-history-just-now = just now
-history-minutes-ago = { $minutes ->
-   *[other] { $minutes } min ago
-}
-history-hours-ago = { $hours ->
-   *[other] { $hours } h ago
-}
-history-days-ago = { $days ->
-   *[other] { $days } d ago
-}
-
 ## A Command not yet built (`lib_shell::NotYetBuiltPresenter`): the "not yet built" Dialog's body,
 ## which the placeholder View of a screen not yet built reads too.
 
 not-yet-built-body = This part of the ledger is not built yet.
 
-## The modified timestamp relative to now. `$value` is the time quantity and `$unit` is the unit.
-## Rules: "just now", then the bucket (minute/hour/day/week/month/year) with pluralisation.
-
-explorer-modified-just-now = just now
-explorer-modified-minutes = { $value ->
-    [one] { $value } minute ago
-   *[other] { $value } minutes ago
-}
-explorer-modified-hours = { $value ->
-    [one] { $value } hour ago
-   *[other] { $value } hours ago
-}
-explorer-modified-days = { $value ->
-    [one] { $value } day ago
-   *[other] { $value } days ago
-}
-explorer-modified-weeks = { $value ->
-    [one] { $value } week ago
-   *[other] { $value } weeks ago
-}
-explorer-modified-months = { $value ->
-    [one] { $value } month ago
-   *[other] { $value } months ago
-}
-explorer-modified-years = { $value ->
-    [one] { $value } year ago
-   *[other] { $value } years ago
-}

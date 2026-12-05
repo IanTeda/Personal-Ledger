@@ -29,7 +29,7 @@ use std::path::{Component, Path, PathBuf};
 
 use lib_core::Timestamp;
 use lib_list_cursor::Step;
-use lib_locale::msg;
+use lib_locale::format::ago;
 use lib_viper::keymap::{BACK, Keymap};
 use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::TextFieldView;
@@ -192,30 +192,6 @@ pub struct ExplorerViewModel {
     pub can_confirm: bool,
     /// The key that closes it, as bound now.
     pub close_key: String,
-}
-
-/// `modified` relative to `now` as the mockup's own "10 minutes ago" / "3 weeks ago" style.
-/// `now` is the Shell's Clock reading, passed in rather than read live (ADR-0066), so this stays
-/// a pure, unit-testable function.
-pub(crate) fn format_modified(modified: Timestamp, now: Timestamp) -> String {
-    let elapsed = u64::try_from(now.since(modified).seconds()).unwrap_or_default();
-    if elapsed < 60 {
-        return msg::explorer_modified_just_now();
-    }
-    let count = |unit: u64| i64::try_from(elapsed / unit).unwrap_or(i64::MAX);
-    if elapsed < 3_600 {
-        msg::explorer_modified_minutes(count(60))
-    } else if elapsed < 86_400 {
-        msg::explorer_modified_hours(count(3_600))
-    } else if elapsed < 7 * 86_400 {
-        msg::explorer_modified_days(count(86_400))
-    } else if elapsed < 30 * 86_400 {
-        msg::explorer_modified_weeks(count(7 * 86_400))
-    } else if elapsed < 365 * 86_400 {
-        msg::explorer_modified_months(count(30 * 86_400))
-    } else {
-        msg::explorer_modified_years(count(365 * 86_400))
-    }
 }
 
 /// One opening of the explorer.
@@ -499,9 +475,7 @@ impl ExplorerPresenter {
                 .entries(self.filters)
                 .map(|entry| ExplorerRow {
                     entry: entry.clone(),
-                    modified: entry
-                        .modified
-                        .map(|modified| format_modified(modified, now)),
+                    modified: entry.modified.map(|modified| ago(now.since(modified))),
                 })
                 .collect(),
             selected: session.selected.clone(),
@@ -1448,15 +1422,14 @@ mod tests {
     }
 
     #[test]
-    fn format_modified_buckets_elapsed_time_with_correct_pluralisation() {
-        let ago =
-            |seconds: u64| format_modified(now() - std::time::Duration::from_secs(seconds), now());
-        assert_eq!(ago(30), "just now");
-        assert_eq!(ago(60), "1 minute ago");
-        assert_eq!(ago(600), "10 minutes ago");
-        assert_eq!(ago(6 * 86_400), "6 days ago");
-        assert_eq!(ago(21 * 86_400), "3 weeks ago");
-        assert_eq!(ago(400 * 86_400), "1 year ago");
+    fn modified_buckets_elapsed_time_with_correct_pluralisation() {
+        let back = |seconds: u64| ago(now().since(now() - std::time::Duration::from_secs(seconds)));
+        assert_eq!(back(30), "just now");
+        assert_eq!(back(60), "1 minute ago");
+        assert_eq!(back(600), "10 minutes ago");
+        assert_eq!(back(6 * 86_400), "6 days ago");
+        assert_eq!(back(21 * 86_400), "3 weeks ago");
+        assert_eq!(back(400 * 86_400), "1 year ago");
     }
 
     /// Lists one file modified 21 days before `now()` and one folder with no modified time.

@@ -5,7 +5,7 @@
 use lib_core::{Clock, PriceSourceId, Timestamp, UnitId};
 use lib_list_cursor::{Step, resolve, step_id};
 use lib_locale::Label as _;
-use lib_locale::format::format_time_minutes;
+use lib_locale::format::{ago, format_time_minutes};
 use lib_toast::{Notice, ToastKind};
 use lib_viper::keymap::{
     DELETE, EDIT, KeyBindingConfig, KeyBound, Keymap, MOVE_DOWN, MOVE_UP, NEW,
@@ -18,7 +18,7 @@ use super::price_history::{HistoryInput, PriceHistory, price_history};
 use super::price_source_test::PriceSourceTest;
 use super::unit_prices::{UnitPricesEvent, UnitPricesPresenter, UnitPricesViewModel};
 use super::units_pane::{DetailPane, PaneInput, amount, detail_pane};
-use super::{UnitChange, UnitsOutcome, ago, joined};
+use super::{UnitChange, UnitsOutcome, joined};
 use crate::fetching::{FetchFailure, PriceFetching, SharedFetching};
 use crate::interactor::{FetchAll, FetchNow, FetchSource, ReactivateUnit};
 use crate::keymap::{FETCH_NOW, NEXT_TABLE, OPEN, SET_PRICE, TEST_SOURCE, unit_prices_keymap};
@@ -653,7 +653,7 @@ impl UnitsPagePresenter {
                     last_age: if fetching.is_some_and(|fetching| fetching.unit_asked_for(unit.id)) {
                         Some(msg::units_fetching())
                     } else {
-                        last.map(|price| ago(price.written_at, now))
+                        last.map(|price| ago(now.since(price.written_at)))
                     },
                     out_of_date: out_of_date(unit),
                     is_base: unit.id == base,
@@ -689,7 +689,7 @@ impl UnitsPagePresenter {
                         _ if !fetches => msg::units_none(),
                         _ if asked => msg::units_fetching(),
                         (_, Some(reason)) => failure_name(reason),
-                        (Some(at), None) => ago(at, now),
+                        (Some(at), None) => ago(now.since(at)),
                         (None, None) => msg::units_not_fetched_yet(),
                     },
                     not_fetched: fetches && !asked && fetched.is_none() && round_failure.is_none(),

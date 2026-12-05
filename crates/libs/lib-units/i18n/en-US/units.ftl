@@ -131,34 +131,6 @@ units-toast-source-deleted = Deleted price source { $name }{ $moved ->
    *[other] {" · "}{ $moved } units moved to Manual entry
 }
 
-## How long ago a source last fetched, in LAST UPDATED. `$value` is a count of the unit named.
-
-units-ago-just-now = just now
-units-ago-minutes = { $value ->
-    [one] { $value } minute ago
-   *[other] { $value } minutes ago
-}
-units-ago-hours = { $value ->
-    [one] { $value } hour ago
-   *[other] { $value } hours ago
-}
-units-ago-days = { $value ->
-    [one] { $value } day ago
-   *[other] { $value } days ago
-}
-units-ago-weeks = { $value ->
-    [one] { $value } week ago
-   *[other] { $value } weeks ago
-}
-units-ago-months = { $value ->
-    [one] { $value } month ago
-   *[other] { $value } months ago
-}
-units-ago-years = { $value ->
-    [one] { $value } year ago
-   *[other] { $value } years ago
-}
-
 ## The Add and Edit unit Dialogs.
 
 units-add =

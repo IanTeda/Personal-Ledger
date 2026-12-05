@@ -14,7 +14,7 @@
 use std::collections::VecDeque;
 
 use lib_core::Timestamp;
-use lib_locale::msg;
+use lib_locale::format::ago;
 
 /// How many entries Undo reaches back through; a new entry past it drops the oldest.
 pub const DEPTH: usize = 50;
@@ -174,7 +174,7 @@ impl<R> History<R> {
     pub fn view_model(&self, now: Timestamp) -> HistoryViewModel {
         let row = |steps: usize, stamped: &Stamped<R>| HistoryRow {
             label: stamped.entry.label.clone(),
-            when: relative_time(stamped.at, now),
+            when: ago(now.since(stamped.at)),
             steps,
         };
         let mut redo: Vec<HistoryRow> = self
@@ -229,25 +229,10 @@ pub struct HistoryViewModel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryRow {
     pub label: String,
-    /// When it was recorded, relative to now ("just now", "3 min ago").
+    /// When it was recorded, relative to now ("just now", "3 minutes ago").
     pub when: String,
     /// How many entries a click on the row steps through, it included.
     pub steps: usize,
-}
-
-/// `at` as a time back from `now`, in the largest whole unit; a clock that reads earlier than `at`
-/// is "just now".
-fn relative_time(at: Timestamp, now: Timestamp) -> String {
-    let ago = now.since(at);
-    if ago.minutes() < 1 {
-        msg::history_just_now()
-    } else if ago.hours() < 1 {
-        msg::history_minutes_ago(ago.minutes())
-    } else if ago.days() < 1 {
-        msg::history_hours_ago(ago.hours())
-    } else {
-        msg::history_days_ago(ago.days())
-    }
 }
 
 #[cfg(test)]
@@ -514,8 +499,8 @@ mod tests {
                 redo: Vec::new(),
                 undo: vec![
                     row("third", "just now", 1),
-                    row("second", "2 min ago", 2),
-                    row("first", "59 min ago", 3),
+                    row("second", "2 minutes ago", 2),
+                    row("first", "59 minutes ago", 3),
                 ],
                 can_undo: true,
             }
@@ -523,16 +508,22 @@ mod tests {
     }
 
     #[test]
-    fn hours_and_days_back_read_in_whole_units() {
+    fn hours_days_and_weeks_back_read_in_whole_units() {
+        let when = |then: Timestamp, now: Timestamp| ago(now.since(then));
         assert_eq!(
-            relative_time(at(0), at(0) + Duration::from_secs(130 * 60)),
-            "2 h ago"
+            when(at(0), at(0) + Duration::from_secs(130 * 60)),
+            "2 hours ago"
         );
         assert_eq!(
-            relative_time(at(0), at(0) + Duration::from_secs(49 * 3600)),
-            "2 d ago"
+            when(at(0), at(0) + Duration::from_secs(49 * 3600)),
+            "2 days ago"
         );
-        assert_eq!(relative_time(at(5), at(0)), "just now", "a clock set back");
+        assert_eq!(
+            when(at(0), at(0) + Duration::from_secs(7 * 86_400)),
+            "1 week ago",
+            "a week back reads in weeks, as everywhere else"
+        );
+        assert_eq!(when(at(5), at(0)), "just now", "a clock set back");
     }
 
     #[test]

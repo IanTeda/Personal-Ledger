@@ -14,14 +14,13 @@ use bigdecimal::{BigDecimal, Signed as _, ToPrimitive as _, Zero as _};
 use lib_core::{Clock, Date, LocalDateTime, Money, TimeOfDay, Timestamp, UnitId};
 use lib_list_cursor::{Step, resolve, step_id};
 use lib_locale::format::{
-    AmountStyle, format_amount, format_date, format_month_day, format_time_minutes,
+    AmountStyle, ago, format_amount, format_date, format_month_day, format_time_minutes,
 };
 use lib_toast::Notice;
 use lib_viper::keymap::{Keymap, MOVE_DOWN, MOVE_UP};
 use lib_viper::presenter::Presenter;
 use lib_viper::view::Hint;
 
-use super::ago;
 use super::fetch_text::{Asked, failure_detail};
 use super::units_pane::{Fact, amount};
 use crate::fetching::{FinePrice, FineState, SharedFetching, window as fine_window};
@@ -636,7 +635,7 @@ pub(super) fn price_figures(unit: &UnitRow, quote: Option<&UnitRow>, now: Timest
     let last_price = last.map_or_else(msg::units_none, |price| {
         msg::units_prices_last_price_value(
             &amount(&price.close, quote),
-            &ago(price.written_at, now),
+            &ago(now.since(price.written_at)),
         )
     });
     let week_change = last
