@@ -19,7 +19,7 @@
 
 use std::collections::BTreeMap;
 
-use lib_core::{CategoryId, CategoryTypes, Money};
+use lib_core::{CategoryId, CategoryTypes, Clock, Date, Money};
 use lib_locale::format::format_month;
 use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
@@ -139,6 +139,8 @@ pub struct CategoryFormPresenter {
     /// What the form reads when it opens and the confirm writes through.
     ports: SharedSavePorts,
     keys: DialogKeys,
+    /// The day each read and the confirm's save are made as of, read when they run.
+    clock: Clock,
     editing: Option<Editing>,
     /// Where each offered parent is budgeted, read when the Dialog opened.
     stops: BTreeMap<CategoryId, ParentStop>,
@@ -172,8 +174,10 @@ impl CategoryFormPresenter {
         categories: SharedCategories,
         ports: SharedSavePorts,
         parent: Option<CategoryId>,
+        clock: Clock,
         keys: DialogKeys,
     ) -> Self {
+        let today = clock.today();
         let guard = ports.borrow();
         let budget = &*guard;
         let rows = categories.borrow().categories();
@@ -188,11 +192,11 @@ impl CategoryFormPresenter {
             .and_then(|id| get(&rows, id))
             .map_or(CategoryTypes::Expense, |p| p.category_type.clone());
         let lock = budget
-            .monthly_budget(&rows, None)
+            .monthly_budget(&rows, None, today)
             .archived
             .map(BudgetLock::Archived);
         let (stops, holdings) = (
-            parent_stops(budget, &parents),
+            parent_stops(budget, &parents, today),
             parent_holdings(budget, &parents),
         );
         Self {
@@ -201,6 +205,7 @@ impl CategoryFormPresenter {
             categories,
             ports: ports.clone(),
             keys,
+            clock,
             editing: None,
             name: TextField::single_line(""),
             parent: Select::new(parents, Some(parent)),
@@ -218,8 +223,10 @@ impl CategoryFormPresenter {
         categories: SharedCategories,
         ports: SharedSavePorts,
         id: CategoryId,
+        clock: Clock,
         keys: DialogKeys,
     ) -> Option<Self> {
+        let today = clock.today();
         let guard = ports.borrow();
         let budget = &*guard;
         let usage = budget;
@@ -234,7 +241,7 @@ impl CategoryFormPresenter {
                     && !is_uncategorised(c)
             })
             .collect();
-        let monthly = budget.monthly_budget(&rows, Some(id));
+        let monthly = budget.monthly_budget(&rows, Some(id), today);
         let is_parent = !is_leaf(&rows, id);
         let lock = if is_parent {
             Some(BudgetLock::Parent)
@@ -243,7 +250,7 @@ impl CategoryFormPresenter {
         };
         let parents = choices(&rows, offered);
         let (stops, holdings) = (
-            parent_stops(budget, &parents),
+            parent_stops(budget, &parents, today),
             parent_holdings(budget, &parents),
         );
         Some(Self {
@@ -251,6 +258,7 @@ impl CategoryFormPresenter {
             holdings,
             ports: ports.clone(),
             keys,
+            clock,
             editing: Some(Editing {
                 id,
                 splits: subtree
@@ -262,7 +270,7 @@ impl CategoryFormPresenter {
                 fixed: is_uncategorised(&category),
                 original_type: category.category_type.clone(),
                 name_on_open: category.name.clone(),
-                blockers: usage.type_change_blockers(&subtree),
+                blockers: usage.type_change_blockers(&subtree, today),
             }),
             categories,
             name: TextField::single_line(category.name),
@@ -472,6 +480,7 @@ impl CategoryFormPresenter {
         let budget = &mut *ports;
         let name = self.name.text().trim().to_string();
         let monthly = self.budget_change();
+        let today = self.clock.today();
         let saved = {
             let mut categories = self.categories.borrow_mut();
             match &self.editing {
@@ -481,6 +490,7 @@ impl CategoryFormPresenter {
                     parent_id: self.parent(),
                     category_type: Some(self.category_type.clone()),
                     monthly,
+                    today,
                 }
                 .run(&mut *categories, budget),
                 None => AddCategory {
@@ -488,6 +498,7 @@ impl CategoryFormPresenter {
                     parent_id: self.parent(),
                     category_type: self.category_type.clone(),
                     monthly,
+                    today,
                 }
                 .run(&mut *categories, budget),
             }
@@ -727,11 +738,12 @@ impl CategoryFormPresenter {
 fn parent_stops(
     budget: &dyn CategorySavePorts,
     parents: &[Choice<Option<CategoryId>>],
+    today: Date,
 ) -> BTreeMap<CategoryId, ParentStop> {
     parents
         .iter()
         .filter_map(|choice| choice.value)
-        .filter_map(|id| Some((id, budget.parent_stop(id)?)))
+        .filter_map(|id| Some((id, budget.parent_stop(id, today)?)))
         .collect()
 }
 
@@ -776,6 +788,11 @@ mod tests {
     use super::super::test_support::sample;
     use super::*;
 
+    /// A Clock on a day inside a month a Budget Amount can start in.
+    fn clock() -> Clock {
+        Clock::fixed(Date::ymd(2026, 11, 14))
+    }
+
     /// One event or several, so a typed field and plain events share one list.
     trait Steps {
         fn steps(self) -> Vec<CategoryFormEvent>;
@@ -803,7 +820,7 @@ mod tests {
     use crate::CategoryRepository as _;
     use crate::Error;
     use crate::fake::{InMemoryCategoryBudget, RecordingRouter, RouterCall};
-    use crate::protocols::{CategoryBudget as _, CategoryUse};
+    use crate::protocols::{CategoryBudget, CategoryHandover, CategoryUsage, CategoryUse};
     use lib_viper::text_field::TextEdit;
 
     const HOUSING: CategoryId = CategoryId::seed(1);
@@ -897,8 +914,13 @@ mod tests {
     fn add_needs_a_name_unique_among_its_siblings_then_saves_and_closes() {
         let (categories, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), Some(FOOD), DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            Some(FOOD),
+            clock(),
+            DialogKeys::default(),
+        );
         assert!(!form.view_model().frame.can_confirm);
 
         send(&mut form, events![name("groceries")]);
@@ -937,8 +959,13 @@ mod tests {
     fn a_parent_sets_and_locks_the_type_and_says_so() {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
         let view = form.view_model();
         assert!(!view.type_locked);
         assert_eq!(
@@ -971,8 +998,13 @@ mod tests {
     fn tab_walks_the_fields_and_the_budget_keeps_only_an_amonts_characters() {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
 
         press(&mut form, &[DialogInput::NextField]);
         assert_eq!(form.view_model().focused, CategoryField::Parent);
@@ -995,8 +1027,13 @@ mod tests {
 
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
         for _ in 0..3 {
             press(&mut form, &[DialogInput::NextField]);
         }
@@ -1022,8 +1059,13 @@ mod tests {
 
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
         let text = |edit| DialogInput::Text(edit);
 
         press(&mut form, &[text(TextEdit::Paste("Pets\n".into()))]);
@@ -1059,8 +1101,13 @@ mod tests {
     fn typing_edits_name_and_budget_and_goes_nowhere_on_parent_or_type() {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
 
         press(&mut form, &keys("Petx"));
         press(&mut form, &[DialogInput::Text(TextEdit::Backspace)]);
@@ -1085,8 +1132,13 @@ mod tests {
     fn the_arrows_switch_an_unlocked_type_and_leave_a_locked_one() {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::add(shared.clone(), budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared.clone(),
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
         form.handle(
             CategoryFormEvent::Focus(CategoryField::Type),
             &mut RecordingRouter::default(),
@@ -1103,8 +1155,13 @@ mod tests {
             Some(CategoryTypes::Expense)
         );
 
-        let mut child =
-            CategoryFormPresenter::add(shared, budget.clone(), Some(SALARY), DialogKeys::default());
+        let mut child = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            Some(SALARY),
+            clock(),
+            DialogKeys::default(),
+        );
         child.handle(
             CategoryFormEvent::Focus(CategoryField::Type),
             &mut RecordingRouter::default(),
@@ -1120,8 +1177,13 @@ mod tests {
     fn the_parent_select_opens_moves_and_picks_and_leaving_it_commits_the_highlight() {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
         press(&mut form, &[DialogInput::NextField]);
 
         assert_eq!(press(&mut form, &[DialogInput::Select]), []);
@@ -1160,8 +1222,13 @@ mod tests {
     fn a_click_toggles_the_parent_list_and_back_or_a_focus_click_closes_it() {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
 
         send(
             &mut form,
@@ -1204,8 +1271,13 @@ mod tests {
     fn select_confirms_off_the_select_and_submit_confirms_from_it() {
         let (categories, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
         assert_eq!(press(&mut form, &[DialogInput::Select]), [], "no name");
 
         press(&mut form, &keys("Pets"));
@@ -1225,8 +1297,13 @@ mod tests {
         );
 
         let (_, shared) = sample();
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
         press(&mut form, &keys("Gifts"));
         let calls = press(&mut form, &[DialogInput::Select]);
         assert!(matches!(
@@ -1244,6 +1321,7 @@ mod tests {
             shared.clone(),
             budget.clone(),
             HOUSING,
+            clock(),
             DialogKeys::default(),
         )
         .expect("seeded");
@@ -1258,6 +1336,7 @@ mod tests {
             shared.clone(),
             budget.clone(),
             UTILITIES,
+            clock(),
             DialogKeys::default(),
         )
         .expect("seeded");
@@ -1267,6 +1346,7 @@ mod tests {
                 shared,
                 budget.clone(),
                 CategoryId::new(),
+                clock(),
                 DialogKeys::default()
             )
             .is_none()
@@ -1284,9 +1364,14 @@ mod tests {
                 budgets: 0,
             },
         );
-        let mut form =
-            CategoryFormPresenter::edit(shared, budget.clone(), FOOD, DialogKeys::default())
-                .expect("seeded");
+        let mut form = CategoryFormPresenter::edit(
+            shared,
+            budget.clone(),
+            FOOD,
+            clock(),
+            DialogKeys::default(),
+        )
+        .expect("seeded");
         assert_eq!(
             form.view_model().notice,
             "This category has 3 transactions. Changing its type will affect these transactions."
@@ -1325,9 +1410,14 @@ mod tests {
                 bill_plans: 1,
             },
         );
-        let mut form =
-            CategoryFormPresenter::edit(shared, budget.clone(), FOOD, DialogKeys::default())
-                .expect("seeded");
+        let mut form = CategoryFormPresenter::edit(
+            shared,
+            budget.clone(),
+            FOOD,
+            clock(),
+            DialogKeys::default(),
+        )
+        .expect("seeded");
 
         send(
             &mut form,
@@ -1352,9 +1442,14 @@ mod tests {
         // Client lends one set of ports as both, so both hold the same blockers.
         budget.borrow_mut().blockers.insert(GROCERIES, used);
         budget.borrow_mut().blockers.insert(GROCERIES, used);
-        let mut form =
-            CategoryFormPresenter::edit(shared, budget.clone(), FOOD, DialogKeys::default())
-                .expect("seeded");
+        let mut form = CategoryFormPresenter::edit(
+            shared,
+            budget.clone(),
+            FOOD,
+            clock(),
+            DialogKeys::default(),
+        )
+        .expect("seeded");
         assert!(!form.view_model().notice.contains("can't become"));
 
         send(
@@ -1383,9 +1478,14 @@ mod tests {
     fn an_unused_subtree_shows_no_type_notice() {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::edit(shared, budget.clone(), FOOD, DialogKeys::default())
-                .expect("seeded");
+        let mut form = CategoryFormPresenter::edit(
+            shared,
+            budget.clone(),
+            FOOD,
+            clock(),
+            DialogKeys::default(),
+        )
+        .expect("seeded");
 
         send(
             &mut form,
@@ -1402,6 +1502,7 @@ mod tests {
             shared,
             ports(InMemoryCategoryBudget::default()),
             GROCERIES,
+            clock(),
             DialogKeys::default(),
         )
         .expect("seeded");
@@ -1424,6 +1525,7 @@ mod tests {
             shared.clone(),
             budget.clone(),
             GROCERIES,
+            clock(),
             DialogKeys::default(),
         )
         .expect("seeded");
@@ -1435,6 +1537,7 @@ mod tests {
             shared.clone(),
             budget.clone(),
             FOOD,
+            clock(),
             DialogKeys::default(),
         )
         .expect("seeded");
@@ -1442,9 +1545,14 @@ mod tests {
             food.view_model().budget.read_only.as_deref(),
             Some("750 \u{b7} rollup of children's budgets")
         );
-        let transport =
-            CategoryFormPresenter::edit(shared, budget.clone(), TRANSPORT, DialogKeys::default())
-                .expect("seeded");
+        let transport = CategoryFormPresenter::edit(
+            shared,
+            budget.clone(),
+            TRANSPORT,
+            clock(),
+            DialogKeys::default(),
+        )
+        .expect("seeded");
         assert_eq!(transport.view_model().budget.read_only, None);
     }
 
@@ -1455,8 +1563,13 @@ mod tests {
             archived: Some("Personal spending".into()),
             ..Default::default()
         });
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
         assert_eq!(
             form.view_model().budget.read_only.as_deref(),
             Some("\u{2014} \u{b7} Personal spending is archived, so its amounts are read-only")
@@ -1476,8 +1589,13 @@ mod tests {
         let (categories, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
         let before = categories.borrow().clone();
-        let mut form =
-            CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
 
         send(
             &mut form,
@@ -1497,7 +1615,7 @@ mod tests {
         assert_eq!(
             budget
                 .borrow()
-                .check_monthly_budget(&[], SALARY, Some(&money("1"))),
+                .check_monthly_budget(&[], SALARY, Some(&money("1")), clock().today()),
             Err(Error::NotAnExpenseLeaf)
         );
     }
@@ -1507,9 +1625,14 @@ mod tests {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
         budget.borrow_mut().amounts.insert(GROCERIES, money("600"));
-        let mut form =
-            CategoryFormPresenter::edit(shared, budget.clone(), GROCERIES, DialogKeys::default())
-                .expect("seeded");
+        let mut form = CategoryFormPresenter::edit(
+            shared,
+            budget.clone(),
+            GROCERIES,
+            clock(),
+            DialogKeys::default(),
+        )
+        .expect("seeded");
 
         send(&mut form, events![budget_text("")]);
         confirm(&mut form);
@@ -1526,8 +1649,13 @@ mod tests {
         });
         budget.borrow_mut().amounts.insert(TRANSPORT, money("600"));
         budget.borrow_mut().amounts.insert(FOOD, money("1"));
-        let mut form =
-            CategoryFormPresenter::add(shared.clone(), budget.clone(), None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared.clone(),
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
         assert_eq!(
             form.view_model().notice,
             "Picking a parent will lock the type control to the parent's type."
@@ -1556,9 +1684,14 @@ mod tests {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
         budget.borrow_mut().amounts.insert(TRANSPORT, money("600"));
-        let mut form =
-            CategoryFormPresenter::edit(shared, budget.clone(), GROCERIES, DialogKeys::default())
-                .expect("seeded");
+        let mut form = CategoryFormPresenter::edit(
+            shared,
+            budget.clone(),
+            GROCERIES,
+            clock(),
+            DialogKeys::default(),
+        )
+        .expect("seeded");
 
         pick_parent(&mut form, Some(TRANSPORT));
 
@@ -1586,6 +1719,7 @@ mod tests {
             shared,
             budget.clone(),
             Some(TRANSPORT),
+            clock(),
             DialogKeys::default(),
         );
         send(&mut form, events![name("Fuel")]);
@@ -1606,6 +1740,7 @@ mod tests {
             shared,
             budget.clone(),
             Some(TRANSPORT),
+            clock(),
             DialogKeys::default(),
         );
 
@@ -1627,15 +1762,23 @@ mod tests {
             shared.clone(),
             budget.clone(),
             Some(TRANSPORT),
+            clock(),
             DialogKeys::default(),
         );
         let parent = CategoryFormPresenter::add(
             shared.clone(),
             budget.clone(),
             Some(FOOD),
+            clock(),
             DialogKeys::default(),
         );
-        let top = CategoryFormPresenter::add(shared, budget.clone(), None, DialogKeys::default());
+        let top = CategoryFormPresenter::add(
+            shared,
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
 
         for form in [empty, parent, top] {
             assert!(!form.view_model().notice.contains("move to"));
@@ -1647,9 +1790,14 @@ mod tests {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
         budget.borrow_mut().held.insert(TRANSPORT, held(0, 0, 2));
-        let mut form =
-            CategoryFormPresenter::edit(shared, budget.clone(), GROCERIES, DialogKeys::default())
-                .expect("seeded");
+        let mut form = CategoryFormPresenter::edit(
+            shared,
+            budget.clone(),
+            GROCERIES,
+            clock(),
+            DialogKeys::default(),
+        )
+        .expect("seeded");
 
         pick_parent(&mut form, Some(TRANSPORT));
 
@@ -1674,8 +1822,13 @@ mod tests {
         let (uncategorised, shared) = sample_with_uncategorised();
         let budget = ports(InMemoryCategoryBudget::default());
 
-        let form =
-            CategoryFormPresenter::add(shared.clone(), budget.clone(), None, DialogKeys::default());
+        let form = CategoryFormPresenter::add(
+            shared.clone(),
+            budget.clone(),
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
         assert!(
             !labels(&form.view_model().parent).contains(&"Uncategorised".to_string()),
             "not in Parent"
@@ -1685,6 +1838,7 @@ mod tests {
             shared,
             budget.clone(),
             Some(uncategorised),
+            clock(),
             DialogKeys::default(),
         );
         assert_eq!(asked_under_it.view_model().parent.chosen, Some(None));
@@ -1695,9 +1849,14 @@ mod tests {
         let (_, shared) = sample_with_uncategorised();
         let budget = ports(InMemoryCategoryBudget::default());
 
-        let form =
-            CategoryFormPresenter::edit(shared, budget.clone(), TRANSPORT, DialogKeys::default())
-                .expect("seeded");
+        let form = CategoryFormPresenter::edit(
+            shared,
+            budget.clone(),
+            TRANSPORT,
+            clock(),
+            DialogKeys::default(),
+        )
+        .expect("seeded");
 
         assert!(!labels(&form.view_model().parent).contains(&"Uncategorised".to_string()));
     }
@@ -1706,8 +1865,13 @@ mod tests {
     fn its_text_field_follows_the_focus_and_skips_a_read_only_name_or_budget() {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
-        let mut form =
-            CategoryFormPresenter::add(shared.clone(), budget, None, DialogKeys::default());
+        let mut form = CategoryFormPresenter::add(
+            shared.clone(),
+            budget,
+            None,
+            clock(),
+            DialogKeys::default(),
+        );
         let label = |form: &CategoryFormPresenter| form.text_field().map(|field| field.label);
         send(&mut form, events![name("Pets")]);
         assert_eq!(label(&form).as_deref(), Some("Name"));
@@ -1732,7 +1896,8 @@ mod tests {
             archived: Some("Personal spending".into()),
             ..Default::default()
         });
-        let mut locked = CategoryFormPresenter::add(shared, archived, None, DialogKeys::default());
+        let mut locked =
+            CategoryFormPresenter::add(shared, archived, None, clock(), DialogKeys::default());
         send(
             &mut locked,
             events![CategoryFormEvent::Focus(CategoryField::Budget)],
@@ -1744,6 +1909,7 @@ mod tests {
             shared,
             ports(InMemoryCategoryBudget::default()),
             uncategorised,
+            clock(),
             DialogKeys::default(),
         )
         .expect("added");
@@ -1758,6 +1924,7 @@ mod tests {
             shared.clone(),
             budget.clone(),
             uncategorised,
+            clock(),
             DialogKeys::default(),
         )
         .expect("added");
@@ -1806,9 +1973,14 @@ mod tests {
         let (_, shared) = sample();
         let budget = ports(InMemoryCategoryBudget::default());
         budget.borrow_mut().held.insert(TRANSPORT, held(2, 1, 0));
-        let mut form =
-            CategoryFormPresenter::edit(shared, budget.clone(), FOOD, DialogKeys::default())
-                .expect("seeded");
+        let mut form = CategoryFormPresenter::edit(
+            shared,
+            budget.clone(),
+            FOOD,
+            clock(),
+            DialogKeys::default(),
+        )
+        .expect("seeded");
         pick_parent(&mut form, Some(TRANSPORT));
 
         let calls = confirm(&mut form);
@@ -1830,6 +2002,7 @@ mod tests {
             shared,
             ports(InMemoryCategoryBudget::default()),
             None,
+            clock(),
             keys,
         );
 
@@ -1849,5 +2022,92 @@ mod tests {
             save_refusal_text(&Error::UncategorisedFixed),
             "Uncategorised is fixed: it can't be renamed, moved, retyped or given subcategories."
         );
+    }
+    /// The fake budget, noting the day each Monthly budget write was made as of.
+    #[derive(Default)]
+    struct Dated {
+        inner: InMemoryCategoryBudget,
+        written_on: Vec<Date>,
+    }
+
+    impl CategoryUsage for Dated {
+        fn category_usage(&self, id: CategoryId) -> CategoryUse {
+            self.inner.category_usage(id)
+        }
+
+        fn type_change_blockers(&self, subtree: &[CategoryId], today: Date) -> TypeChangeBlockers {
+            self.inner.type_change_blockers(subtree, today)
+        }
+    }
+
+    impl CategoryHandover for Dated {
+        fn holdings(&self, category: CategoryId) -> Holdings {
+            self.inner.holdings(category)
+        }
+
+        fn hand_over(&mut self, from: CategoryId, to: CategoryId) {
+            self.inner.hand_over(from, to);
+        }
+    }
+
+    impl CategoryBudget for Dated {
+        fn monthly_budget(
+            &self,
+            categories: &[Category],
+            category: Option<CategoryId>,
+            today: Date,
+        ) -> crate::MonthlyBudget {
+            self.inner.monthly_budget(categories, category, today)
+        }
+
+        fn check_monthly_budget(
+            &self,
+            categories: &[Category],
+            category: CategoryId,
+            amount: Option<&Money>,
+            today: Date,
+        ) -> crate::Result<()> {
+            self.inner
+                .check_monthly_budget(categories, category, amount, today)
+        }
+
+        fn set_monthly_budget(
+            &mut self,
+            category: CategoryId,
+            amount: Option<Money>,
+            today: Date,
+        ) -> crate::Result<()> {
+            self.written_on.push(today);
+            self.inner.set_monthly_budget(category, amount, today)
+        }
+
+        fn parent_stop(&self, category: CategoryId, today: Date) -> Option<ParentStop> {
+            self.inner.parent_stop(category, today)
+        }
+
+        fn stop_new_parent(&mut self, parent: CategoryId, today: Date) {
+            self.inner.stop_new_parent(parent, today);
+        }
+    }
+
+    #[test]
+    fn a_confirm_after_a_month_turn_saves_as_of_the_new_day() {
+        let (_, shared) = sample();
+        let dated = Rc::new(RefCell::new(Dated::default()));
+        let (clock, day) = Clock::settable(Date::ymd(2026, 11, 30));
+        let mut form = CategoryFormPresenter::edit(
+            shared,
+            dated.clone(),
+            GROCERIES,
+            clock,
+            DialogKeys::default(),
+        )
+        .expect("seeded");
+        send(&mut form, typed_in(CategoryField::Budget, "700"));
+
+        day.set(Date::ymd(2026, 12, 1));
+        confirm(&mut form);
+
+        assert_eq!(dated.borrow().written_on, [Date::ymd(2026, 12, 1)]);
     }
 }

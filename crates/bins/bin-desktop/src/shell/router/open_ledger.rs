@@ -137,10 +137,10 @@ impl OpenLedger {
         } = file;
         let (ports, failures) = match stores {
             LedgerStores::Unshared(stores) => {
-                lib_database::LedgerPorts::new(stores, clock.clone(), api_key_secret.clone())
+                lib_database::LedgerPorts::new(stores, api_key_secret.clone())
             }
             LedgerStores::Shared(shared) => {
-                lib_database::LedgerPorts::over(shared, clock.clone(), api_key_secret.clone())
+                lib_database::LedgerPorts::over(shared, api_key_secret.clone())
             }
         };
         // The stores are the truth: the input door announces what each input wrote through the
@@ -215,6 +215,7 @@ impl OpenLedger {
             ports.category_budget_months(),
             ports.category_deletion(),
             dialog_keys.clone(),
+            clock.clone(),
             keybindings,
         );
         let inventory_setup = crate::inventory::InventorySetup::new(

@@ -66,7 +66,7 @@ impl UnitsSetup {
     ) -> (Self, mpsc::Receiver<WriteFailure>) {
         let shared = stores.share();
         let stores = shared.stores.clone();
-        let (ledger, failures) = LedgerPorts::over(shared, clock.clone(), api_key_secret);
+        let (ledger, failures) = LedgerPorts::over(shared, api_key_secret);
         let setup = Self {
             ports: ledger.units(),
             stores,

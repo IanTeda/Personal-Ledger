@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use lib_core::{CategoryId, CategoryTypes, Money, Period};
+use lib_core::{CategoryId, CategoryTypes, Date, Money, Period};
 
 use crate::fake::{InMemoryCategories, InMemoryCategoryBudget};
 use crate::interactor::{AddCategory, BudgetChange, MoveCategory, RenameCategory};
@@ -107,6 +107,7 @@ fn add(name: &str, parent_id: Option<CategoryId>, category_type: CategoryTypes) 
         parent_id,
         category_type,
         monthly: BudgetChange::Keep,
+        today: Date::ymd(2026, 11, 14),
     }
 }
 
@@ -372,6 +373,9 @@ pub trait SaveFactory {
 
     fn create(&mut self) -> Self::Ports;
 
+    /// The day the Ledger is seeded around and every Monthly budget call is made as of.
+    fn today(&self) -> Date;
+
     /// Ends one input's writes, as `send` does.
     fn commit(&mut self, ports: &mut Self::Ports);
 
@@ -410,6 +414,10 @@ pub struct InMemorySaveFactory {
 
 impl SaveFactory for InMemorySaveFactory {
     type Ports = InMemorySavePorts;
+
+    fn today(&self) -> Date {
+        Date::ymd(2026, 11, 14)
+    }
 
     fn create(&mut self) -> InMemorySavePorts {
         let ports = InMemorySavePorts {
@@ -455,6 +463,7 @@ impl SaveFactory for InMemorySaveFactory {
             &self.committed.budget,
             &self.committed.categories.categories,
             Some(category),
+            self.today(),
         )
         .amount
     }
@@ -518,6 +527,7 @@ pub fn a_refused_monthly_budget_writes_nothing<F: SaveFactory>(factory: &mut F) 
         parent_id: None,
         category_type: CategoryTypes::Income,
         monthly: BudgetChange::Set(amount("50")),
+        today: factory.today(),
     }
     .run(categories, save);
     assert!(refused.is_err(), "an Income Category takes no budget");
@@ -536,13 +546,14 @@ pub fn a_set_budget_lands_this_month_and_a_passing_check_means_the_set_passes<F:
 ) {
     let mut ports = factory.create();
     let tree = loaded(&mut ports);
+    let today = factory.today();
     let new = amount("612");
 
     assert!(
         ports
             .parts()
             .1
-            .check_monthly_budget(&tree, FOOD, Some(&new))
+            .check_monthly_budget(&tree, FOOD, Some(&new), today)
             .is_err(),
         "a parent takes no budget"
     );
@@ -550,14 +561,14 @@ pub fn a_set_budget_lands_this_month_and_a_passing_check_means_the_set_passes<F:
         ports
             .parts()
             .1
-            .check_monthly_budget(&tree, DINING, Some(&new)),
+            .check_monthly_budget(&tree, DINING, Some(&new), today),
         Ok(())
     );
     assert_eq!(
         ports
             .parts()
             .1
-            .set_monthly_budget(DINING, Some(new.clone())),
+            .set_monthly_budget(DINING, Some(new.clone()), today),
         Ok(()),
         "the set a check passed passes"
     );
@@ -565,7 +576,11 @@ pub fn a_set_budget_lands_this_month_and_a_passing_check_means_the_set_passes<F:
 
     assert_eq!(factory.stored_amount(DINING), Some(new.clone()));
     assert_eq!(
-        ports.parts().1.monthly_budget(&tree, Some(DINING)).amount,
+        ports
+            .parts()
+            .1
+            .monthly_budget(&tree, Some(DINING), today)
+            .amount,
         Some(new)
     );
 }
@@ -597,22 +612,23 @@ pub fn a_first_child_takes_the_leafs_rows<F: SaveFactory>(factory: &mut F) {
 pub fn a_new_parents_budget_is_stopped_in_every_active_budget<F: SaveFactory>(factory: &mut F) {
     let mut ports = factory.create();
     let tree = loaded(&mut ports);
+    let today = factory.today();
     let stop = ports
         .parts()
         .1
-        .parent_stop(GROCERIES)
+        .parent_stop(GROCERIES, today)
         .expect("budgeted in the seed");
     assert!(stop.budgets >= 1);
 
-    ports.parts().1.stop_new_parent(GROCERIES);
+    ports.parts().1.stop_new_parent(GROCERIES, today);
     factory.commit(&mut ports);
 
-    assert_eq!(ports.parts().1.parent_stop(GROCERIES), None);
+    assert_eq!(ports.parts().1.parent_stop(GROCERIES, today), None);
     assert_eq!(
         ports
             .parts()
             .1
-            .monthly_budget(&tree, Some(GROCERIES))
+            .monthly_budget(&tree, Some(GROCERIES), today)
             .amount,
         None
     );
@@ -633,6 +649,7 @@ pub fn the_writes_wait_for_the_one_commit<F: SaveFactory>(factory: &mut F) {
         parent_id: Some(GROCERIES),
         category_type: CategoryTypes::Expense,
         monthly: BudgetChange::Set(amount("75")),
+        today: factory.today(),
     }
     .run(categories, save)
     .expect("Groceries takes a child");
@@ -659,6 +676,7 @@ pub fn budget_months_list_the_records_oldest_first(
     reads: &dyn CategoryBudgetMonths,
     save: &mut dyn CategorySavePorts,
     this_month: Period,
+    today: Date,
 ) {
     let groceries = reads.budget_months(GROCERIES);
     assert!(!groceries.is_empty(), "Groceries is budgeted");
@@ -670,7 +688,7 @@ pub fn budget_months_list_the_records_oldest_first(
         .into_iter()
         .filter(|month| *month < this_month)
         .collect();
-    save.set_monthly_budget(DINING, Some(amount("613.27")))
+    save.set_monthly_budget(DINING, Some(amount("613.27")), today)
         .expect("Dining is a leaf Expense");
 
     let after = reads.budget_months(DINING);

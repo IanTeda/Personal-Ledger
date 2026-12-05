@@ -59,6 +59,8 @@ pub struct CategoriesSetup {
     /// Category delete's port and reads, over the Categories store and the stores it re-points.
     pub deletion: lib_category_deletion::CategoryDeletionPorts,
     pub dialog_keys: crate::dialog_keys::LiveDialogKeys,
+    /// What each form reads the day from, when it opens and when it confirms.
+    pub clock: lib_core::Clock,
 }
 
 impl CategoriesSetup {
@@ -70,6 +72,7 @@ impl CategoriesSetup {
         budget_months: lib_categories::SharedBudgetMonths,
         deletion: lib_category_deletion::CategoryDeletionPorts,
         dialog_keys: crate::dialog_keys::LiveDialogKeys,
+        clock: lib_core::Clock,
         config: &KeyBindingConfig,
     ) -> (CategoriesPagePresenter, Self) {
         let presenter = CategoriesPagePresenter::new(categories.clone(), config);
@@ -79,6 +82,7 @@ impl CategoriesSetup {
             budget_months,
             deletion,
             dialog_keys,
+            clock,
         };
         (presenter, setup)
     }
@@ -86,7 +90,10 @@ impl CategoriesSetup {
     /// `ports`' Categories store under the default keys, for a test that builds `Root`
     /// directly.
     #[cfg(test)]
-    pub fn sample(ports: &lib_database::LedgerPorts) -> (CategoriesPagePresenter, Self) {
+    pub fn sample(
+        ports: &lib_database::LedgerPorts,
+        clock: &lib_core::Clock,
+    ) -> (CategoriesPagePresenter, Self) {
         let config = KeyBindingConfig::default();
         Self::new(
             ports.categories(),
@@ -96,6 +103,7 @@ impl CategoriesSetup {
             crate::dialog_keys::LiveDialogKeys::new(lib_viper::dialog::DialogKeys::of(
                 &lib_shell::dialog_keymap(&config),
             )),
+            clock.clone(),
             &config,
         )
     }

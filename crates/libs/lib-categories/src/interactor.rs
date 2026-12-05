@@ -13,7 +13,7 @@ pub use edit_category::EditCategory;
 pub use move_category::MoveCategory;
 pub use rename_category::RenameCategory;
 
-use lib_core::{CategoryId, Money};
+use lib_core::{CategoryId, Date, Money};
 
 use crate::protocols::CategoryBudget;
 use crate::{Category, Result};
@@ -41,9 +41,15 @@ impl BudgetChange {
     }
 
     /// Whether the change would save for `id` in `rows`, the tree as the save leaves it.
-    fn check(&self, budget: &dyn CategoryBudget, rows: &[Category], id: CategoryId) -> Result<()> {
+    fn check(
+        &self,
+        budget: &dyn CategoryBudget,
+        rows: &[Category],
+        id: CategoryId,
+        today: Date,
+    ) -> Result<()> {
         match self.amount() {
-            Some(amount) => budget.check_monthly_budget(rows, id, amount),
+            Some(amount) => budget.check_monthly_budget(rows, id, amount, today),
             None => Ok(()),
         }
     }
@@ -51,9 +57,9 @@ impl BudgetChange {
     /// Saves the change for `id`, once the Category is written. It was checked first, so a refusal
     /// here is the Budget changing under the save, which is logged rather than undoing the
     /// Category.
-    fn save(&self, budget: &mut dyn CategoryBudget, id: CategoryId) {
+    fn save(&self, budget: &mut dyn CategoryBudget, id: CategoryId, today: Date) {
         if let Some(amount) = self.amount()
-            && let Err(refusal) = budget.set_monthly_budget(id, amount.cloned())
+            && let Err(refusal) = budget.set_monthly_budget(id, amount.cloned(), today)
         {
             tracing::warn!(category_id = %id, %refusal, "A checked Monthly budget was refused");
         }

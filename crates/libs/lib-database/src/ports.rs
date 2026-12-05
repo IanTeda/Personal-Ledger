@@ -60,8 +60,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
 
-use lib_core::Clock;
-
 use crate::adapter::store::{
     SharedStores, StoredAccountReads, StoredBillReads, StoredBudgetReads,
     StoredCategoryBudgetMonths, StoredCategoryDeletionReads, StoredDashboardReads,
@@ -161,16 +159,14 @@ pub struct LedgerPorts {
 
 impl LedgerPorts {
     /// Shares out each of `stores` once and builds every domain's ports and the cross-domain
-    /// adapters over them. `clock` is what the Categories ports read the day from on each call and
-    /// the Units ports date a new Unit by, and `secret` the device's API key secret the Price
+    /// adapters over them. `secret` is the device's API key secret the Price
     /// Source keys are opened with (ADR-0043). Returns them with the writer's failed writes, for
     /// the Client to reload and announce.
     pub fn new(
         stores: Stores,
-        clock: Clock,
         secret: crate::ApiKeySecret,
     ) -> (Self, mpsc::Receiver<WriteFailure>) {
-        Self::over(stores.share(), clock, secret)
+        Self::over(stores.share(), secret)
     }
 
     /// Builds every domain's ports and the cross-domain adapters over `shared`, the stores a
@@ -179,7 +175,6 @@ impl LedgerPorts {
     /// Returns them with the writer's failed writes, for the Client to reload and announce.
     pub fn over(
         shared: SharedLedger,
-        clock: Clock,
         secret: crate::ApiKeySecret,
     ) -> (Self, mpsc::Receiver<WriteFailure>) {
         let SharedLedger {
@@ -205,7 +200,6 @@ impl LedgerPorts {
                 bills: stores.bills.clone(),
                 payees: stores.payees.clone(),
             },
-            clock.clone(),
         );
         let transaction_import = Rc::new(RefCell::new(TransactionImportAdapter::new(
             stores.payees.clone(),
@@ -505,7 +499,7 @@ impl LedgerPorts {
 
     /// What the Import step writes and reads through, as `lib-transaction-import`'s own bundle: the
     /// import port and its Payees read over the one adapter, and the Accounts and Categories reads.
-    /// The caller dates `statement` (the seeded one, from the Clock).
+    /// The caller dates `statement` (the seeded one).
     #[must_use]
     pub fn transaction_import(
         &self,
@@ -604,8 +598,6 @@ impl LedgerPorts {
 pub(crate) mod test_support {
     use std::path::Path;
 
-    use lib_core::Clock;
-
     use crate::{FakeStores, LedgerPorts, Stores, open_storage, seed};
 
     pub(crate) fn today() -> lib_core::Date {
@@ -619,12 +611,7 @@ pub(crate) mod test_support {
 
     /// The Sample Ledger in memory, as the UI tests build the Client on it.
     pub fn fakes() -> LedgerPorts {
-        LedgerPorts::new(
-            Stores::fake(FakeStores::sample(today())).0,
-            Clock::fixed(today()),
-            secret(),
-        )
-        .0
+        LedgerPorts::new(Stores::fake(FakeStores::sample(today())).0, secret()).0
     }
 
     /// The Sample Ledger created as a Ledger file in `dir`, opened as a Client opens it.
@@ -633,7 +620,6 @@ pub(crate) mod test_support {
         seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
         LedgerPorts::new(
             Stores::from(open_storage(&path).expect("the Ledger opens")),
-            Clock::fixed(today()),
             secret(),
         )
         .0

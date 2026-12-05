@@ -2,16 +2,16 @@
 //! names a Category and the handover of a leaf's rows from [`StoredCategoryRows`], and the Monthly
 //! budget in the Personal spending Budget from the Budgets store (#858, #859, #1083).
 //!
-//! The Monthly budget and the type-change blockers are read as of the day the Clock reads when each
-//! call runs, so a Client left running past a month turn writes into the new month, never a
-//! closed one (#783).
+//! The Monthly budget and the type-change blockers are read as of the `today` each call is given,
+//! so a Client left running past a month turn writes into the new month, never a closed one (#783).
+//! The ports hold no day of their own: the Presenter or Interactor calling them supplies it.
 
 use lib_budgets::{Budgets, Error, PERSONAL_SPENDING_ID};
 use lib_categories::{
     Category, CategoryBudget, CategoryHandover, CategoryRepository, CategoryUsage, CategoryUse,
     Holdings, MonthlyBudget, ParentStop, TypeChangeBlockers,
 };
-use lib_core::{CategoryId, Clock, Money};
+use lib_core::{CategoryId, Date, Money};
 
 use crate::StoredCategoryRows;
 use crate::adapter::categories::category_refs;
@@ -30,7 +30,6 @@ pub(crate) struct StoredCategoriesPorts {
     budgets: SharedBudgetsStore,
     tree: StoredBudgetReads,
     rows: StoredCategoryRows,
-    clock: Clock,
 }
 
 impl StoredCategoriesPorts {
@@ -39,14 +38,12 @@ impl StoredCategoriesPorts {
         budgets: SharedBudgetsStore,
         tree: StoredBudgetReads,
         rows: StoredCategoryRows,
-        clock: Clock,
     ) -> Self {
         Self {
             categories,
             budgets,
             tree,
             rows,
-            clock,
         }
     }
 
@@ -85,9 +82,9 @@ impl CategoryUsage for StoredCategoriesPorts {
     }
 
     /// The active Budgets using the subtree this month or later, and every Bill Plan naming it.
-    fn type_change_blockers(&self, subtree: &[CategoryId]) -> TypeChangeBlockers {
+    fn type_change_blockers(&self, subtree: &[CategoryId], today: Date) -> TypeChangeBlockers {
         TypeChangeBlockers {
-            budgets: self.stored_budgets().using(subtree, self.clock.today()),
+            budgets: self.stored_budgets().using(subtree, today),
             bill_plans: self.rows.bill_plans_naming(subtree),
         }
     }
@@ -118,16 +115,12 @@ impl CategoryBudget for StoredCategoriesPorts {
         &self,
         categories: &[Category],
         category: Option<CategoryId>,
+        today: Date,
     ) -> MonthlyBudget {
         let budgets = self.stored_budgets();
         MonthlyBudget {
             amount: category.and_then(|id| {
-                budgets.monthly_limit(
-                    PERSONAL_SPENDING_ID,
-                    &category_refs(categories),
-                    id,
-                    self.clock.today(),
-                )
+                budgets.monthly_limit(PERSONAL_SPENDING_ID, &category_refs(categories), id, today)
             }),
             archived: budgets
                 .get(PERSONAL_SPENDING_ID)
@@ -142,6 +135,7 @@ impl CategoryBudget for StoredCategoriesPorts {
         categories: &[Category],
         category: CategoryId,
         amount: Option<&Money>,
+        today: Date,
     ) -> lib_categories::Result<()> {
         let mut budgets = self.stored_budgets();
         budgets
@@ -150,7 +144,7 @@ impl CategoryBudget for StoredCategoriesPorts {
                 &category_refs(categories),
                 category,
                 amount.cloned(),
-                self.clock.today(),
+                today,
             )
             .map(|_| ())
             .map_err(budget_refusal)
@@ -162,9 +156,9 @@ impl CategoryBudget for StoredCategoriesPorts {
         &mut self,
         category: CategoryId,
         amount: Option<Money>,
+        today: Date,
     ) -> lib_categories::Result<()> {
         let tree = self.tree();
-        let today = self.clock.today();
         let mut budgets = self.budgets.borrow_mut();
         lib_budgets::SetMonthlyLimit {
             id: PERSONAL_SPENDING_ID,
@@ -177,8 +171,7 @@ impl CategoryBudget for StoredCategoriesPorts {
         .map_err(budget_refusal)
     }
 
-    fn parent_stop(&self, category: CategoryId) -> Option<ParentStop> {
-        let today = self.clock.today();
+    fn parent_stop(&self, category: CategoryId, today: Date) -> Option<ParentStop> {
         let budgets = self.stored_budgets().budgeting(category, today);
         (budgets > 0).then_some(ParentStop {
             budgets,
@@ -188,10 +181,10 @@ impl CategoryBudget for StoredCategoriesPorts {
 
     /// Stops the parent in every active Budget in the Budgets store, in the input's one commit, as
     /// `lib-budgets`' `StopNewParent` Interactor writes it.
-    fn stop_new_parent(&mut self, parent: CategoryId) {
+    fn stop_new_parent(&mut self, parent: CategoryId, today: Date) {
         lib_budgets::StopNewParent {
             category_id: parent,
-            today: self.clock.today(),
+            today,
         }
         .run(self.budgets.borrow_mut().budgets_mut());
     }
@@ -262,27 +255,24 @@ mod tests {
                 .flush()
                 .expect("the writer is running");
             let storage = open_storage(&self.path).expect("the Ledger reopens");
-            LedgerPorts::new(
-                Stores::from(storage),
-                Clock::fixed(today()),
-                crate::ports::test_support::secret(),
-            )
-            .0
-            .category_save
+            LedgerPorts::new(Stores::from(storage), crate::ports::test_support::secret())
+                .0
+                .category_save
         }
     }
 
     impl SaveFactory for FileFactory {
         type Ports = FileSavePorts;
 
+        fn today(&self) -> Date {
+            today()
+        }
+
         fn create(&mut self) -> FileSavePorts {
             let storage = open_storage(&self.path).expect("the Ledger opens");
             self.writer = Some(storage.writer.clone());
-            let (ledger, _) = LedgerPorts::new(
-                Stores::from(storage),
-                Clock::fixed(today()),
-                crate::ports::test_support::secret(),
-            );
+            let (ledger, _) =
+                LedgerPorts::new(Stores::from(storage), crate::ports::test_support::secret());
             self.commit = Some(ledger.commit());
             self.transactions = Some(ledger.stores.transactions.clone());
             FileSavePorts {
@@ -302,7 +292,7 @@ mod tests {
         fn stored_amount(&mut self, category: CategoryId) -> Option<Money> {
             let fresh = self.fresh();
             fresh
-                .monthly_budget(&fresh.categories(), Some(category))
+                .monthly_budget(&fresh.categories(), Some(category), today())
                 .amount
         }
 
@@ -395,6 +385,7 @@ mod tests {
                 &*ledger.category_budget_months(),
                 &mut *save.borrow_mut(),
                 lib_core::Period::of(today()),
+                today(),
             );
 
             assert_eq!(ledger.commit().commit().wrote, [Domain::Budgets]);
@@ -412,21 +403,21 @@ mod tests {
 
         first
             .borrow_mut()
-            .set_monthly_budget(groceries(), Some(amount.clone()))
+            .set_monthly_budget(groceries(), Some(amount.clone()), today())
             .expect("a leaf Expense");
 
         assert_eq!(
             second
                 .borrow()
-                .monthly_budget(&categories.categories(), Some(groceries()))
+                .monthly_budget(&categories.categories(), Some(groceries()), today())
                 .amount,
             Some(amount),
             "written while the repository is borrowed, and read through the other value"
         );
     }
 
-    fn today() -> lib_core::Date {
-        lib_core::Date::ymd(2026, 9, 19)
+    fn today() -> Date {
+        Date::ymd(2026, 9, 19)
     }
 
     fn groceries() -> CategoryId {
@@ -467,7 +458,11 @@ mod tests {
             let mut ports = category_save;
 
             ports
-                .set_monthly_budget(groceries(), Some("612".parse().expect("an amount")))
+                .set_monthly_budget(
+                    groceries(),
+                    Some("612".parse().expect("an amount")),
+                    today(),
+                )
                 .expect("a leaf Expense");
 
             assert_eq!(commit.commit().wrote, [Domain::Budgets]);
@@ -502,48 +497,45 @@ mod tests {
     }
 
     #[test]
-    fn a_save_after_the_month_turns_starts_in_the_new_month() {
-        let (clock, day) = Clock::settable(today());
+    fn the_monthly_budget_reads_as_of_the_day_it_is_given() {
         let (ledger, _) = LedgerPorts::new(
             Stores::fake(crate::FakeStores::sample(today())).0,
-            clock,
             crate::ports::test_support::secret(),
         );
         let mut ports = ledger.category_save.clone();
-        let months = || -> Vec<(i32, u8)> {
-            ledger
-                .stores
-                .budgets
-                .borrow()
-                .budgets()
-                .budget(PERSONAL_SPENDING_ID)
-                .expect("the Personal spending Budget")
-                .limits
-                .get(&groceries())
-                .map(|records| {
-                    records
-                        .iter()
-                        .map(|record| (record.month.year, record.month.month))
-                        .collect()
-                })
-                .unwrap_or_default()
+        let categories = lib_categories::sample_categories();
+        let october = Date::ymd(2026, 10, 2);
+        let amount = |ports: &StoredCategoriesPorts, day| {
+            ports
+                .monthly_budget(&categories, Some(groceries()), day)
+                .amount
         };
-        let before = months();
+        let september = amount(&ports, today());
+        let new: Money = "612".parse().expect("an amount");
+        assert_ne!(
+            september,
+            Some(new.clone()),
+            "the seed isn't the new amount"
+        );
 
-        day.set(lib_core::Date::ymd(2026, 10, 2));
         ports
-            .set_monthly_budget(groceries(), Some("612".parse().expect("an amount")))
+            .set_monthly_budget(groceries(), Some(new.clone()), october)
             .expect("a leaf Expense");
 
-        let after = months();
-        assert!(
-            after.contains(&(2026, 10)),
-            "October starts a record: {after:?}"
+        assert_eq!(
+            amount(&ports, october),
+            Some(new.clone()),
+            "the month it starts"
         );
         assert_eq!(
-            after.iter().filter(|&&month| month < (2026, 10)).count(),
-            before.len(),
-            "earlier records are untouched: {after:?}"
+            amount(&ports, Date::ymd(2026, 11, 3)),
+            Some(new),
+            "the month after carries it on"
+        );
+        assert_eq!(
+            amount(&ports, today()),
+            september,
+            "the month before keeps its own"
         );
     }
 
@@ -553,15 +545,17 @@ mod tests {
         let mut ports = ledger.category_save.clone();
         let categories = lib_categories::sample_categories();
         assert!(
-            ports.parent_stop(groceries()).is_some(),
+            ports.parent_stop(groceries(), today()).is_some(),
             "budgeted in the seed"
         );
 
-        ports.stop_new_parent(groceries());
+        ports.stop_new_parent(groceries(), today());
 
-        assert_eq!(ports.parent_stop(groceries()), None);
+        assert_eq!(ports.parent_stop(groceries(), today()), None);
         assert_eq!(
-            ports.monthly_budget(&categories, Some(groceries())).amount,
+            ports
+                .monthly_budget(&categories, Some(groceries()), today())
+                .amount,
             None
         );
     }

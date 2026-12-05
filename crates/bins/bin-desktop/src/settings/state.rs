@@ -848,7 +848,6 @@ mod tests {
         let today = lib_core::Date::ymd(2026, 10, 30);
         let (storage, _) = lib_database::LedgerPorts::new(
             lib_database::Stores::fake(lib_database::FakeStores::sample(today)).0,
-            lib_core::Clock::fixed(today),
             lib_database::ApiKeySecret::in_memory(None),
         );
         let clock = lib_core::Clock::fixed(today);
@@ -858,7 +857,7 @@ mod tests {
             payees: crate::payees::PayeesSetup::sample(&storage, &clock),
             document_types: crate::document_types::DocumentTypesSetup::sample(&storage),
             accounts: crate::accounts::AccountsSetup::sample(&storage, &clock),
-            categories: crate::categories::CategoriesSetup::sample(&storage),
+            categories: crate::categories::CategoriesSetup::sample(&storage, &clock),
             tags: crate::tags::TagsSetup::sample(&storage, &clock),
             inventory: crate::inventory::InventorySetup::sample(&storage),
             ledger: storage.settings_ledger(),

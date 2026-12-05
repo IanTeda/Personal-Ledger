@@ -1,4 +1,4 @@
-use lib_core::{CategoryId, CategoryTypes};
+use lib_core::{CategoryId, CategoryTypes, Date};
 
 use super::{BudgetChange, gains_first_child};
 use crate::protocols::{CategoryRepository, CategorySavePorts};
@@ -13,6 +13,8 @@ pub struct AddCategory {
     pub parent_id: Option<CategoryId>,
     pub category_type: CategoryTypes,
     pub monthly: BudgetChange,
+    /// The day the save is made as of, read from the Clock when the Dialog is confirmed.
+    pub today: Date,
 }
 
 impl AddCategory {
@@ -27,15 +29,15 @@ impl AddCategory {
         let outcome = insert_category(&mut rows, self.name, self.parent_id, self.category_type)
             .and_then(|id| get(&rows, id).cloned().ok_or(Error::NotFound))
             .and_then(|category| {
-                self.monthly.check(budget, &rows, category.id)?;
+                self.monthly.check(budget, &rows, category.id, self.today)?;
                 Ok(category)
             });
         match &outcome {
             Ok(category) => {
                 categories.upsert_category(category.clone());
-                self.monthly.save(budget, category.id);
+                self.monthly.save(budget, category.id, self.today);
                 if let Some(parent) = gains_first_child(&before, self.parent_id) {
-                    budget.stop_new_parent(parent);
+                    budget.stop_new_parent(parent, self.today);
                     budget.hand_over(parent, category.id);
                 }
                 tracing::info!(category_id = %category.id, "Added a Category");
@@ -59,6 +61,7 @@ mod tests {
             parent_id,
             category_type,
             monthly: BudgetChange::Keep,
+            today: Date::ymd(2026, 11, 14),
         }
     }
 
@@ -116,6 +119,7 @@ mod tests {
 
         let added = AddCategory {
             monthly: BudgetChange::Set(money("40")),
+            today: Date::ymd(2026, 11, 14),
             ..add("Pets", None, CategoryTypes::Expense)
         }
         .run(&mut categories, &mut budget)
@@ -133,6 +137,7 @@ mod tests {
         assert_eq!(
             AddCategory {
                 monthly: BudgetChange::Set(money("40")),
+                today: Date::ymd(2026, 11, 14),
                 ..add("Bonus", None, CategoryTypes::Income)
             }
             .run(&mut categories, &mut budget),
@@ -184,6 +189,7 @@ mod tests {
 
         let refused = AddCategory {
             monthly: BudgetChange::Set(money("40")),
+            today: Date::ymd(2026, 11, 14),
             ..add("Bonus", Some(salary), CategoryTypes::Income)
         }
         .run(&mut categories, &mut budget);

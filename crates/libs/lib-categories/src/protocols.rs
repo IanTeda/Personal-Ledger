@@ -15,7 +15,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use lib_core::{CategoryId, Money, Period};
+use lib_core::{CategoryId, Date, Money, Period};
 use lib_toast::Notify;
 
 use crate::{Category, Result};
@@ -58,7 +58,7 @@ pub trait CategoryUsage {
 
     /// What stops a top-level Category's type changing: the Budgets and Bill Plans using any
     /// Category in `subtree` (the Category and everything nested under it).
-    fn type_change_blockers(&self, subtree: &[CategoryId]) -> TypeChangeBlockers;
+    fn type_change_blockers(&self, subtree: &[CategoryId], today: Date) -> TypeChangeBlockers;
 }
 
 /// The rows that keep a Category's subtree from changing type. A Budget counts when it is active
@@ -98,8 +98,8 @@ pub struct ParentStop {
 /// Desktop's Personal spending Budget), held by the Budgets domain. A save checks before it
 /// writes, so a refused budget leaves the Category unwritten too.
 ///
-/// The port answers as of the day it is called. A Dialog reads its field when it opens and saves
-/// as of the day it is confirmed, so one left open across a month turn may show the month before
+/// The port answers as of `today`, which its caller supplies. A Dialog reads its field when it opens
+/// and saves as of the day it is confirmed, so one left open across a month turn may show the month before
 /// while its save still starts in the new month, never in a closed one (ADR-0028).
 pub trait CategoryBudget {
     /// The field for `category` (`None` while adding) in `categories`: a parent's is the sum of its
@@ -108,6 +108,7 @@ pub trait CategoryBudget {
         &self,
         categories: &[Category],
         category: Option<CategoryId>,
+        today: Date,
     ) -> MonthlyBudget;
 
     /// Whether `amount` (`None` stops the budget) would save for `category` in `categories`, the
@@ -117,20 +118,26 @@ pub trait CategoryBudget {
         categories: &[Category],
         category: CategoryId,
         amount: Option<&Money>,
+        today: Date,
     ) -> Result<()>;
 
     /// Saves `amount` for `category`, once its Category is written. An unchanged amount writes
     /// nothing.
-    fn set_monthly_budget(&mut self, category: CategoryId, amount: Option<Money>) -> Result<()>;
+    fn set_monthly_budget(
+        &mut self,
+        category: CategoryId,
+        amount: Option<Money>,
+        today: Date,
+    ) -> Result<()>;
 
     /// Where `category` is budgeted this month, in every active Budget, or `None` when nowhere.
     /// The Dialogs ask it of a chosen parent to warn that a child will Stop its budget.
-    fn parent_stop(&self, category: CategoryId) -> Option<ParentStop>;
+    fn parent_stop(&self, category: CategoryId, today: Date) -> Option<ParentStop>;
 
     /// Stops `parent`'s budget from this month in every active Budget, once it has gained its first
     /// child (a parent only rolls up). Closed months keep their amounts, and a Category budgeted
     /// nowhere writes nothing.
-    fn stop_new_parent(&mut self, parent: CategoryId);
+    fn stop_new_parent(&mut self, parent: CategoryId, today: Date);
 }
 
 /// What a leaf Category holds that moves to its first child: the Splits filed under it, the Bill

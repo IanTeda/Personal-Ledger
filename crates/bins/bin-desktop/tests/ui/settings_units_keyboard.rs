@@ -668,7 +668,6 @@ fn a_key_another_devices_secret_saved_reads_unreadable_and_its_field_is_off(
     let writer = storage.writer.clone();
     let (elsewhere, _) = lib_database::LedgerPorts::new(
         lib_database::Stores::from(storage),
-        lib_core::Clock::fixed(common::today()),
         lib_database::ApiKeySecret::in_memory(Some("another device's secret".into())),
     );
     elsewhere

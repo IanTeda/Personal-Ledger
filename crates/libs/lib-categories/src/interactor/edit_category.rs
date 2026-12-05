@@ -1,4 +1,4 @@
-use lib_core::{CategoryId, CategoryTypes};
+use lib_core::{CategoryId, CategoryTypes, Date};
 
 use super::{BudgetChange, gains_first_child};
 use crate::protocols::{CategoryRepository, CategorySavePorts};
@@ -16,6 +16,8 @@ pub struct EditCategory {
     pub parent_id: Option<CategoryId>,
     pub category_type: Option<CategoryTypes>,
     pub monthly: BudgetChange,
+    /// The day the save is made as of, read from the Clock when the Dialog is confirmed.
+    pub today: Date,
 }
 
 impl EditCategory {
@@ -30,7 +32,7 @@ impl EditCategory {
         let outcome = self.edit(&mut rows).and_then(|category| {
             self.check_leaf_holds_nothing(&before, budget)?;
             self.check_type_change_unused(&before, &category, budget)?;
-            self.monthly.check(budget, &rows, self.id)?;
+            self.monthly.check(budget, &rows, self.id, self.today)?;
             Ok(category)
         });
         match &outcome {
@@ -39,9 +41,9 @@ impl EditCategory {
                 for row in rows.iter().filter(|row| !before.contains(row)) {
                     categories.upsert_category(row.clone());
                 }
-                self.monthly.save(budget, self.id);
+                self.monthly.save(budget, self.id, self.today);
                 if let Some(parent) = gains_first_child(&before, self.parent_id) {
-                    budget.stop_new_parent(parent);
+                    budget.stop_new_parent(parent, self.today);
                     budget.hand_over(parent, self.id);
                 }
                 tracing::info!(category_id = %category.id, "Edited a Category");
@@ -91,7 +93,8 @@ impl EditCategory {
         if unchanged {
             return Ok(());
         }
-        let blockers = ports.type_change_blockers(&crate::descendants_inclusive(before, self.id));
+        let blockers =
+            ports.type_change_blockers(&crate::descendants_inclusive(before, self.id), self.today);
         if blockers.is_empty() {
             return Ok(());
         }
@@ -136,6 +139,7 @@ mod tests {
             parent_id,
             category_type: None,
             monthly: BudgetChange::Keep,
+            today: Date::ymd(2026, 11, 14),
         }
     }
 
@@ -233,6 +237,7 @@ mod tests {
         assert_eq!(
             EditCategory {
                 monthly: BudgetChange::Set(forty.clone()),
+                today: Date::ymd(2026, 11, 14),
                 ..edit(FOOD, "Eating", None)
             }
             .run(&mut categories, &mut budget),
@@ -243,6 +248,7 @@ mod tests {
         budget.amounts.insert(GROCERIES, forty);
         EditCategory {
             monthly: BudgetChange::Stop,
+            today: Date::ymd(2026, 11, 14),
             ..edit(GROCERIES, "Groceries", Some(FOOD))
         }
         .run(&mut categories, &mut budget)

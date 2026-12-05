@@ -25,11 +25,19 @@ impl CategoriesRouter for PageRouter<'_, '_, CategoriesPagePresenter> {
         let categories = setup.categories.clone();
         match dialog {
             Which::AddCategory { parent } => {
-                self.open(CategoryFormPresenter::add(categories, save, parent, keys));
+                self.open(CategoryFormPresenter::add(
+                    categories,
+                    save,
+                    parent,
+                    setup.clock.clone(),
+                    keys,
+                ));
                 true
             }
             Which::EditCategory(id) => {
-                let Some(form) = CategoryFormPresenter::edit(categories, save, id, keys) else {
+                let Some(form) =
+                    CategoryFormPresenter::edit(categories, save, id, setup.clock.clone(), keys)
+                else {
                     return false;
                 };
                 self.open(form);

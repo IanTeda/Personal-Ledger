@@ -780,11 +780,8 @@ mod committed_tests {
         for stores in [fakes(), file(dir.path()).0] {
             let shared = stores.share();
             let tags = shared.stores.tags.borrow().tags().tags();
-            let (ledger, _) = crate::LedgerPorts::over(
-                shared,
-                lib_core::Clock::fixed(today()),
-                crate::ports::test_support::secret(),
-            );
+            let (ledger, _) =
+                crate::LedgerPorts::over(shared, crate::ports::test_support::secret());
             let ports = ledger.tag_removal();
             let mut removal = ports.removal.borrow_mut();
             let source = tags

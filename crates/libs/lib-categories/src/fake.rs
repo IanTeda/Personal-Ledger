@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use lib_core::{CategoryId, CategoryTypes, Money};
+use lib_core::{CategoryId, CategoryTypes, Date, Money};
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogRouter;
 
@@ -72,7 +72,7 @@ impl CategoryUsage for InMemoryCategoryUsage {
     }
 
     /// The sum over the subtree's Categories.
-    fn type_change_blockers(&self, subtree: &[CategoryId]) -> TypeChangeBlockers {
+    fn type_change_blockers(&self, subtree: &[CategoryId], _today: Date) -> TypeChangeBlockers {
         sum_blockers(&self.blockers, subtree)
     }
 }
@@ -106,7 +106,7 @@ impl CategoryUsage for InMemoryCategoryBudget {
     }
 
     /// The sum over the subtree's Categories.
-    fn type_change_blockers(&self, subtree: &[CategoryId]) -> TypeChangeBlockers {
+    fn type_change_blockers(&self, subtree: &[CategoryId], _today: Date) -> TypeChangeBlockers {
         sum_blockers(&self.blockers, subtree)
     }
 }
@@ -130,6 +130,7 @@ impl CategoryBudget for InMemoryCategoryBudget {
         &self,
         categories: &[Category],
         category: Option<CategoryId>,
+        _today: Date,
     ) -> MonthlyBudget {
         let amounts: Vec<&Money> = category
             .map(|id| descendants_inclusive(categories, id))
@@ -150,6 +151,7 @@ impl CategoryBudget for InMemoryCategoryBudget {
         categories: &[Category],
         category: CategoryId,
         amount: Option<&Money>,
+        _today: Date,
     ) -> Result<()> {
         if self.archived.is_some() {
             return Err(Error::BudgetReadOnly);
@@ -168,7 +170,12 @@ impl CategoryBudget for InMemoryCategoryBudget {
     }
 
     /// Takes the check as made: a test's Category is written before its budget, as a Client's is.
-    fn set_monthly_budget(&mut self, category: CategoryId, amount: Option<Money>) -> Result<()> {
+    fn set_monthly_budget(
+        &mut self,
+        category: CategoryId,
+        amount: Option<Money>,
+        _today: Date,
+    ) -> Result<()> {
         if self.archived.is_some() {
             return Err(Error::BudgetReadOnly);
         }
@@ -179,14 +186,14 @@ impl CategoryBudget for InMemoryCategoryBudget {
         Ok(())
     }
 
-    fn parent_stop(&self, category: CategoryId) -> Option<ParentStop> {
+    fn parent_stop(&self, category: CategoryId, _today: Date) -> Option<ParentStop> {
         (self.archived.is_none() && self.amounts.contains_key(&category)).then_some(ParentStop {
             budgets: 1 + self.other_budgets,
             month: 11,
         })
     }
 
-    fn stop_new_parent(&mut self, parent: CategoryId) {
+    fn stop_new_parent(&mut self, parent: CategoryId, _today: Date) {
         self.stopped.push(parent);
         self.amounts.remove(&parent);
     }
