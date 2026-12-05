@@ -33,8 +33,7 @@ fn a_unit_added_on_a_new_ledger_is_there_after_a_restart(app: &mut TestAppContex
     let config = new_ledger(&dir.path().join("ledger.pldb"));
 
     {
-        let storage = bin_desktop::start(&config)
-            .0
+        let storage = bin_desktop::start(&config, lib_core::Clock::fixed(common::today()))
             .storage()
             .expect("a new Ledger starts");
         let writer = storage.writer.clone();
@@ -51,8 +50,7 @@ fn a_unit_added_on_a_new_ledger_is_there_after_a_restart(app: &mut TestAppContex
         bin_desktop::quit(&writer);
     }
 
-    let storage = bin_desktop::start(&config)
-        .0
+    let storage = bin_desktop::start(&config, lib_core::Clock::fixed(common::today()))
         .storage()
         .expect("the Ledger starts again");
     let mut ui = Harness::with_storage(app, storage);

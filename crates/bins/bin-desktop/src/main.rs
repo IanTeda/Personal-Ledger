@@ -35,7 +35,7 @@ async fn main() -> Result<()> {
     )?;
     // The Ledger On start names opens before any window; with none named, or one that won't open,
     // the Desktop starts with no Ledger open.
-    let started = bin_desktop::start_with_clock(&config, clock.clone());
+    let started = bin_desktop::start(&config, clock.clone());
     bin_desktop::run(&config, logs, started, clock);
     Ok(())
 }
