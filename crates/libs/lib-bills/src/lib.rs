@@ -58,8 +58,8 @@ pub mod seed;
 pub use seed::*;
 
 use lib_core::{
-    AccountId, BillPlanId, BillScheduleEntryId, CategoryId, Date, Money, PayeeId, TransactionId,
-    UnitId,
+    AccountId, BillPlanId, BillScheduleEntryId, CategoryId, Date, Money, PayeeId, Period,
+    TransactionId, UnitId,
 };
 
 /// How often a Bill Plan falls due.
@@ -230,7 +230,7 @@ pub fn status(entry: &BillScheduleEntry, today: Date) -> BillStatus {
         Resolution::Paid(_) => BillStatus::Paid,
         Resolution::Skipped { .. } => BillStatus::Skipped,
         Resolution::Unresolved if entry.due < today => BillStatus::Overdue,
-        Resolution::Unresolved if month_of(entry.due) > month_of(today) => BillStatus::Upcoming,
+        Resolution::Unresolved if Period::of(entry.due) > Period::of(today) => BillStatus::Upcoming,
         Resolution::Unresolved => BillStatus::Due,
     }
 }
@@ -273,11 +273,6 @@ pub fn entry_mut(entries: &mut [BillScheduleEntry], id: EntryId) -> Option<&mut 
 /// The last date generation reaches: the end of next calendar month.
 pub fn horizon(today: Date) -> Date {
     today.first_of_month().add_months(2).pred()
-}
-
-/// A calendar month as an ordered `(year, month)` pair, so months compare without a date range.
-fn month_of(date: Date) -> (i32, u8) {
-    (date.year(), date.month())
 }
 
 /// Brings `plan`'s entries up to the horizon: adds missing due dates, revives superseded rows an

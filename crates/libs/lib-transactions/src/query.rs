@@ -86,7 +86,7 @@ pub struct TransactionFilters {
 
 /// 1 January of `today`'s year through `today` -- the `this year` range.
 pub fn this_year(today: Date) -> (Date, Date) {
-    let start = Date::new(today.year(), 1, 1).unwrap_or(today);
+    let start = Date::ymd(today.year(), 1, 1);
     (start, today)
 }
 
