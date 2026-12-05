@@ -323,6 +323,7 @@ impl Render for Root {
                     on_explorer_cancel,
                     on_explorer_open,
                     on_shell_text_edits,
+                    &self.presenter.clock().now(),
                     cx,
                 )
             }))

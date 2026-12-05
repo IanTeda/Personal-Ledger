@@ -22,10 +22,20 @@ async fn main() -> Result<()> {
     // flushes buffered log lines to `log_file_path` (when configured).
     // The Logs page's live view of this run's events.
     let logs = lib_tracing::LogBuffer::new(lib_tracing::LOG_CAPACITY);
-    let _log_guard = lib_tracing::init(telemetry_level, log_file_path, Some(logs.clone()))?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the Desktop's composition root builds its one Clock and hands it on (ADR-0066)"
+    )]
+    let clock = lib_core::Clock::system();
+    let _log_guard = lib_tracing::init(
+        telemetry_level,
+        log_file_path,
+        Some(logs.clone()),
+        clock.clone(),
+    )?;
     // The Ledger On start names opens before any window; with none named, or one that won't open,
     // the Desktop starts with no Ledger open.
-    let (started, clock) = bin_desktop::start(&config);
+    let started = bin_desktop::start_with_clock(&config, clock.clone());
     bin_desktop::run(&config, logs, started, clock);
     Ok(())
 }

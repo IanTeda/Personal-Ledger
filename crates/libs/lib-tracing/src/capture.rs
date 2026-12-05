@@ -16,10 +16,9 @@ use std::{
     collections::VecDeque,
     fmt::{self, Write as _},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
-use lib_core::{Date, TimeOfDay, Timestamp};
+use lib_core::{Clock, Timestamp};
 
 use tracing::{
     Event, Level, Subscriber,
@@ -184,11 +183,12 @@ impl LogBuffer {
 /// The layer that feeds a [`LogBuffer`], wrapped in its own [`capture_filter`].
 pub(crate) struct CaptureLayer {
     buffer: LogBuffer,
+    clock: Clock,
 }
 
 impl CaptureLayer {
-    pub(crate) fn new(buffer: LogBuffer) -> Self {
-        Self { buffer }
+    pub(crate) fn new(buffer: LogBuffer, clock: Clock) -> Self {
+        Self { buffer, clock }
     }
 }
 
@@ -215,23 +215,12 @@ impl<S: Subscriber> Layer<S> for CaptureLayer {
         };
         self.buffer.push(LogEntry {
             seq: 0,
-            time: instant(SystemTime::now()),
+            time: self.clock.now(),
             level: *metadata.level(),
             target,
             message: visitor.message,
             fields: visitor.fields,
         });
-    }
-}
-
-/// `at` as the seam's instant. The layer reads the system time rather than a `Clock`, since it
-/// records from whichever thread logged and a `Clock` stays on its own; it never names `now` on
-/// the seam (ADR-0066).
-fn instant(at: SystemTime) -> Timestamp {
-    let epoch = Timestamp::at(Date::ymd(1970, 1, 1), TimeOfDay::MIDNIGHT);
-    match at.duration_since(UNIX_EPOCH) {
-        Ok(after) => epoch + after,
-        Err(before) => epoch - before.duration(),
     }
 }
 
@@ -275,7 +264,7 @@ mod tests {
     fn entry(message: &str) -> LogEntry {
         LogEntry {
             seq: 0,
-            time: Timestamp::at(Date::ymd(1970, 1, 1), TimeOfDay::MIDNIGHT),
+            time: Timestamp::from_unix_seconds(0).expect("the epoch is a timestamp"),
             level: Level::INFO,
             target: Cow::Borrowed("bin_desktop::shell"),
             message: message.to_string(),
@@ -292,7 +281,11 @@ mod tests {
     fn captured_at(console: &str, body: impl FnOnce()) -> Vec<Arc<LogEntry>> {
         let buffer = LogBuffer::new(LOG_CAPACITY);
         let subscriber = tracing_subscriber::registry().with(
-            CaptureLayer::new(buffer.clone()).with_filter(capture_filter(EnvFilter::new(console))),
+            CaptureLayer::new(
+                buffer.clone(),
+                Clock::fixed(lib_core::Date::ymd(2026, 1, 1)),
+            )
+            .with_filter(capture_filter(EnvFilter::new(console))),
         );
         tracing::subscriber::with_default(subscriber, body);
         buffer.snapshot()
@@ -451,14 +444,5 @@ mod tests {
         assert_eq!(entries[0].target, "zbus::connection");
         assert_eq!(entries[0].message, "socket closed");
         assert!(entries[0].fields.is_empty(), "log.* fields are skipped");
-    }
-
-    #[test]
-    fn a_system_time_becomes_the_same_instant_to_the_nanosecond_either_side_of_the_epoch() {
-        let after = UNIX_EPOCH + std::time::Duration::new(1_789_819_200, 123_456_789);
-        let before = UNIX_EPOCH - std::time::Duration::from_secs(90);
-
-        assert_eq!(instant(after).to_string(), "2026-09-19T12:00:00.123456789Z");
-        assert_eq!(instant(before).to_string(), "1969-12-31T23:58:30Z");
     }
 }

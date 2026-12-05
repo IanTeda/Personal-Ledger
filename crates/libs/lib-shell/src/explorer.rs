@@ -26,8 +26,8 @@
 //! goes into the one under it, `h` or `backspace` goes up, and submit picks the folder browsed.
 
 use std::path::{Component, Path, PathBuf};
-use std::time::SystemTime;
 
+use lib_core::Timestamp;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{BACK, Keymap};
 use lib_viper::text_field::{TextEdit, TextField};
@@ -91,7 +91,7 @@ pub struct FolderEntry {
     pub kind: EntryKind,
     /// `None` for a folder, whose size column shows none.
     pub size: Option<u64>,
-    pub modified: Option<SystemTime>,
+    pub modified: Option<Timestamp>,
 }
 
 /// The folders the explorer browses, which the Client reads from its file system.

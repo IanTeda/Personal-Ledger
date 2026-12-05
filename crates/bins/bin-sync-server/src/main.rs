@@ -35,7 +35,7 @@ async fn main() -> Result<()> {
         clippy::disallowed_methods,
         reason = "the Sync Server's composition root builds its one Clock (ADR-0066)"
     )]
-    let _clock = lib_core::Clock::system();
+    let clock = lib_core::Clock::system();
     // `parse_for_sync_server`, not `parse` -- ADR-0014's reduced defaults -> explicit path ->
     // env chain, skipping the Client-only system/user/executable-directory/working-directory
     // search tiers (they don't correspond to anything meaningful inside a Docker container).
@@ -46,7 +46,7 @@ async fn main() -> Result<()> {
     let log_file_path = config.logs_config().log_file_path();
     // Held for the lifetime of `main` -- dropping it stops the background worker that
     // flushes buffered log lines to `log_file_path` (when configured).
-    let _log_guard = telemetry::init(telemetry_level, log_file_path, None)?;
+    let _log_guard = telemetry::init(telemetry_level, log_file_path, None, clock.clone())?;
     tracing::info!("Starting Sync Server with config: {:#?}", config);
 
     // The Sync Server's own durable Change Set log (ADR-0009) -- reuses lib-database's

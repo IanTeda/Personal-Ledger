@@ -4,9 +4,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
-use lib_core::Date;
+use lib_core::{Date, Timestamp};
 use lib_toast::{Notice, Notify};
 
 use crate::explorer::{EntryKind, FolderEntry, LedgerFolders};
@@ -275,7 +274,7 @@ impl LedgerFolders for FakeLedgerFolders {
                 path: path.clone(),
                 kind: EntryKind::of(path, is_folder),
                 size: (!is_folder).then_some(1_000),
-                modified: Some(SystemTime::UNIX_EPOCH),
+                modified: Timestamp::from_unix_seconds(0),
             })
             .collect())
     }

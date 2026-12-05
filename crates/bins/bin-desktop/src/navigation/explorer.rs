@@ -13,11 +13,11 @@
 use std::{
     path::{Path, PathBuf},
     rc::Rc,
-    time::SystemTime,
 };
 
 use gpui::{App, BoxShadow, SharedString, Window, div, point, prelude::*, px};
 use gpui_component::Sizable;
+use lib_core::Timestamp;
 use lib_shell::{
     EntryKind, ExplorerFilter, ExplorerFilters, ExplorerMode, ExplorerViewModel, FolderEntry,
 };
@@ -86,10 +86,10 @@ fn format_size(bytes: u64) -> String {
 }
 
 /// `modified` relative to `now` as the mockup's own "10 minutes ago" / "3 weeks ago" style --
-/// `now` is threaded through rather than read live so this stays a pure, unit-testable
-/// function; [`row`] calls it with `SystemTime::now()`.
-pub(crate) fn format_modified(modified: SystemTime, now: SystemTime) -> String {
-    let elapsed = now.duration_since(modified).unwrap_or_default().as_secs();
+/// `now` is the Shell's `Clock` reading, threaded through rather than read live (ADR-0066), so
+/// this stays a pure, unit-testable function.
+pub(crate) fn format_modified(modified: Timestamp, now: Timestamp) -> String {
+    let elapsed = u64::try_from(now.since(modified).seconds()).unwrap_or_default();
     if elapsed < 60 {
         return msg::desktop_explorer_modified_just_now();
     }
@@ -142,6 +142,7 @@ pub fn render(
     on_cancel: OnCancel,
     on_open: OnOpen,
     on_file_name_edits: OnTextEdits,
+    now: &Timestamp,
     cx: &App,
 ) -> gpui::AnyElement {
     let entries = &explorer.entries;
@@ -194,6 +195,7 @@ pub fn render(
                                 selected,
                                 is_last,
                                 on_entry_click.clone(),
+                                *now,
                                 cx,
                             )
                         })),
@@ -348,6 +350,10 @@ fn column_header(cx: &App) -> impl IntoElement {
 
 /// One row. In the folder picker the folders are the targets, drawn in full, and the files are
 /// dimmed and inert.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the entry, its place and look, the click handler and now, as the render takes its handlers"
+)]
 fn row(
     entry: &FolderEntry,
     index: usize,
@@ -355,6 +361,7 @@ fn row(
     selected: bool,
     is_last: bool,
     on_entry_click: OnEntryClick,
+    now: Timestamp,
     cx: &App,
 ) -> impl IntoElement {
     let picking = mode == ExplorerMode::PickFolder;
@@ -388,7 +395,7 @@ fn row(
         .unwrap_or_else(|| "\u{2014}".to_string());
     let modified_text = entry
         .modified
-        .map(|modified| format_modified(modified, SystemTime::now()))
+        .map(|modified| format_modified(modified, now))
         .unwrap_or_else(|| "\u{2014}".to_string());
     let path = entry.path.clone();
 
@@ -676,7 +683,10 @@ mod tests {
 
     #[test]
     fn format_modified_buckets_elapsed_time_with_correct_pluralisation() {
-        let now = SystemTime::now();
+        let now = Timestamp::at(
+            lib_core::Date::ymd(2026, 6, 1),
+            lib_core::TimeOfDay::MIDNIGHT,
+        );
         assert_eq!(
             format_modified(now - std::time::Duration::from_secs(30), now),
             "just now"

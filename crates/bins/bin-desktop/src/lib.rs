@@ -136,15 +136,21 @@ impl Started {
 /// written in it. The Desktop's one [`lib_core::Clock`] is built here, on the real time, and
 /// returned beside what start-up made, for [`run`] to hand the Shell.
 pub fn start(config: &lib_config::Config) -> (Started, lib_core::Clock) {
-    let general = config.general_config();
-    let (requested_locale, locale_source) = general.resolved_locale();
-    locale::init(requested_locale, locale_source, general.system_locale());
     #[expect(
         clippy::disallowed_methods,
         reason = "the Desktop's composition root builds its one Clock and hands it on (ADR-0066)"
     )]
     let clock = lib_core::Clock::system();
-    (start_on(config, clock.today()), clock)
+    (start_with_clock(config, clock.clone()), clock)
+}
+
+/// [`start`] on the `clock` the caller built, which `main` also hands `lib_tracing::init`, so the
+/// Desktop has one Clock from before the log starts.
+pub fn start_with_clock(config: &lib_config::Config, clock: lib_core::Clock) -> Started {
+    let general = config.general_config();
+    let (requested_locale, locale_source) = general.resolved_locale();
+    locale::init(requested_locale, locale_source, general.system_locale());
+    start_on(config, clock.today())
 }
 
 /// [`start`] as of `today`, on the Locale already set, so a smoke test generates on the date its

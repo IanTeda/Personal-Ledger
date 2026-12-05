@@ -31,7 +31,7 @@ impl LedgerFolders for FsLedgerFolders {
                     name: entry.file_name().to_string_lossy().into_owned(),
                     kind: EntryKind::of(&path, is_folder),
                     size: (!is_folder).then_some(metadata.len()),
-                    modified: metadata.modified().ok(),
+                    modified: metadata.modified().ok().map(lib_core::Timestamp::from),
                     path,
                 })
             })

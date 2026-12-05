@@ -138,6 +138,20 @@ impl FromStr for Timestamp {
     }
 }
 
+/// A file's modified time or any other `SystemTime` as the seam's instant, so no crate rebuilds
+/// one by hand. A time past the seam's range is held at its bound.
+impl From<std::time::SystemTime> for Timestamp {
+    fn from(at: std::time::SystemTime) -> Self {
+        Self(
+            jiff::Timestamp::try_from(at).unwrap_or(if at < std::time::UNIX_EPOCH {
+                jiff::Timestamp::MIN
+            } else {
+                jiff::Timestamp::MAX
+            }),
+        )
+    }
+}
+
 /// Moves the instant on. Panics past the seam's range, as `std::time::Instant` does.
 impl Add<Duration> for Timestamp {
     type Output = Self;
@@ -158,6 +172,23 @@ impl Sub<Duration> for Timestamp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn from_system_time_reads_either_side_of_the_epoch() {
+        use std::time::{Duration, UNIX_EPOCH};
+        assert_eq!(
+            Timestamp::from(UNIX_EPOCH + Duration::from_secs(86_400)).unix_seconds(),
+            86_400
+        );
+        assert_eq!(
+            Timestamp::from(UNIX_EPOCH + Duration::new(1_789_819_200, 123_456_789)).to_string(),
+            "2026-09-19T12:00:00.123456789Z"
+        );
+        assert_eq!(
+            Timestamp::from(UNIX_EPOCH - Duration::from_secs(60)).unix_seconds(),
+            -60
+        );
+    }
+
     use super::*;
 
     fn at(text: &str) -> Timestamp {

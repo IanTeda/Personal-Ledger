@@ -32,7 +32,12 @@ async fn main() -> Result<()> {
     // Settings › Logs reads this; the capture only fills the buffer, never the terminal the TUI
     // owns in raw mode.
     let logs = lib_tracing::LogBuffer::new(lib_tracing::LOG_CAPACITY);
-    let _log_guard = lib_tracing::init(telemetry_level, log_file_path, Some(logs.clone()))?;
+    let _log_guard = lib_tracing::init(
+        telemetry_level,
+        log_file_path,
+        Some(logs.clone()),
+        bin_tui::wall_clock::wall_clock(),
+    )?;
     config.theme_config().warn_invalid();
 
     // Resolved once, before the terminal enters raw mode; the Locale never changes at runtime.
