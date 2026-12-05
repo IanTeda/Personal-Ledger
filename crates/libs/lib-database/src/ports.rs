@@ -267,7 +267,6 @@ impl LedgerPorts {
                 },
                 stores.price_source_keys.clone(),
                 secret,
-                clock,
             ))),
             unit_deletion: Rc::new(RefCell::new(UnitDeletionAdapter::new(
                 stores.units.clone(),

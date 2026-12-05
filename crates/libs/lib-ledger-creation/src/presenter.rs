@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use lib_core::{FinancialYearStart, LedgerName, Owner, UnitId};
+use lib_core::{Date, FinancialYearStart, LedgerName, Owner, UnitId};
 use lib_locale::Currency;
 use lib_locale::Label as _;
 use lib_units::interactor::AddUnit;
@@ -176,6 +176,8 @@ pub struct CreateLedgerPresenter {
     path: PathBuf,
     personal: String,
     stage: LedgerStage,
+    /// The day the base Unit is created, the Clock's today when the Dialog opened.
+    created_on: Date,
     /// The Ledger name as typed, prefilled once from the file, which is fixed for the Dialog's life.
     ledger_name: TextField,
     owner: TextField,
@@ -195,21 +197,27 @@ impl CreateLedgerPresenter {
     /// The Dialog for the Ledger file at `path`, prefilled with `currency`, the Locale's, and the
     /// Personal Institution named `personal`, its Ledger stage prefilled with `ledger_name`,
     /// `owner` and `financial_year_start`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is one prefill of the Dialog, handed over by the composition root"
+    )]
     pub fn new(
         creation: SharedLedgerCreation,
         path: PathBuf,
         currency: Currency,
+        created_on: Date,
         personal: String,
         ledger_name: LedgerName,
         owner: Option<Owner>,
         financial_year_start: FinancialYearStart,
     ) -> Self {
-        let base = base_unit_for(currency);
+        let base = base_unit_for(currency, created_on);
         Self {
             creation,
             path,
             personal,
             stage: LedgerStage::default(),
+            created_on,
             ledger_name: TextField::single_line(ledger_name.as_str()),
             owner: TextField::single_line(
                 owner
@@ -414,6 +422,7 @@ impl CreateLedgerPresenter {
                 kind,
                 precision,
                 link: PriceLink::manual(self.id),
+                created_on: self.created_on,
             },
             personal: self.personal.clone(),
             name,
@@ -706,6 +715,7 @@ mod tests {
                     creation,
                     PathBuf::from("/ledgers/teda.pldb"),
                     currency,
+                    Date::ymd(2026, 9, 19),
                     "Personal".into(),
                     crate::interactor::name_for(Path::new("/ledgers/teda.pldb")),
                     None,

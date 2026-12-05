@@ -303,6 +303,7 @@ impl ShellRouter for RootRouter<'_, '_> {
         let dialog = crate::ledger_creation::open(
             path.to_path_buf(),
             self.creation.clone(),
+            self.clock.today(),
             move |created, cx| {
                 // The Dialog is mid-input, inside the Shell's own update: the Shell opens the new
                 // Ledger once that update ends.

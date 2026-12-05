@@ -271,6 +271,7 @@ mod tests {
                 kind: UnitKind::Currency,
                 precision: Precision::of_kind(UnitKind::Currency),
                 link: PriceLink::manual(UnitId::SEED_AUD),
+                created_on: lib_core::Date::ymd(2026, 9, 19),
             }
             .run(ports.units, ports.price_sources)
             .expect("Manual entry exists");

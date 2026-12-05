@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lib_core::{FinancialYearStart, LedgerName, Owner, UnitId};
+use lib_core::{Date, FinancialYearStart, LedgerName, Owner, UnitId};
 use lib_locale::Currency;
 use lib_toast::{Notice, Notify, ToastKind};
 use lib_units::interactor::AddUnit;
@@ -96,7 +96,7 @@ impl CreateLedger {
 
 /// The base Unit a new Ledger is prefilled with: `currency`, the Locale's (`Locale::currency`), on
 /// Manual entry and quoted in itself, named in the Locale in effect.
-pub fn base_unit_for(currency: Currency) -> AddUnit {
+pub fn base_unit_for(currency: Currency, created_on: Date) -> AddUnit {
     let id = UnitId::new();
     AddUnit {
         id,
@@ -105,6 +105,7 @@ pub fn base_unit_for(currency: Currency) -> AddUnit {
         kind: UnitKind::Currency,
         precision: Precision::of_kind(UnitKind::Currency),
         link: PriceLink::manual(id),
+        created_on,
     }
 }
 
@@ -142,6 +143,7 @@ fn checked(draft: AddUnit) -> Result<UnitRow> {
     }
     Ok(UnitRow {
         id: draft.id,
+        created_on: Some(draft.created_on),
         ..UnitRow::new(
             code.to_string(),
             name.to_string(),
@@ -198,6 +200,7 @@ mod tests {
             kind: UnitKind::Currency,
             precision: Precision::of_kind(UnitKind::Currency),
             link: PriceLink::manual(id),
+            created_on: Date::ymd(2026, 9, 19),
         }
     }
 
@@ -418,7 +421,7 @@ mod tests {
             (lib_locale::Locale::EnAu, "AUD", "Australian Dollar"),
             (lib_locale::Locale::EnXa, "USD", "US Dollar"),
         ] {
-            let base = base_unit_for(locale.currency());
+            let base = base_unit_for(locale.currency(), Date::ymd(2026, 9, 19));
             assert_eq!(
                 (base.code.as_str(), base.name.as_str(), base.kind),
                 (code, name, UnitKind::Currency),

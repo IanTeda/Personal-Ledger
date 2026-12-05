@@ -1,4 +1,4 @@
-use lib_core::UnitId;
+use lib_core::{Date, UnitId};
 
 use crate::protocols::{PriceSourceRepository, UnitRepository};
 use crate::{Error, Precision, PriceLink, Result, UnitKind, UnitRow, price_source_exists};
@@ -13,6 +13,9 @@ pub struct AddUnit {
     pub kind: UnitKind,
     pub precision: Precision,
     pub link: PriceLink,
+    /// The day the Unit is first stored, which its price history's floor reads (ADR-0043's
+    /// backfill amendment).
+    pub created_on: Date,
 }
 
 impl AddUnit {
@@ -44,6 +47,7 @@ impl AddUnit {
         }
         let unit = UnitRow {
             id: self.id,
+            created_on: Some(self.created_on),
             ..UnitRow::new(self.code, self.name, self.kind, self.precision, self.link)
         };
         units.upsert_unit(unit.clone());
@@ -68,6 +72,7 @@ mod tests {
             kind: UnitKind::Crypto,
             precision: Precision::of_kind(UnitKind::Crypto),
             link,
+            created_on: Date::ymd(2026, 9, 19),
         }
     }
 
@@ -93,6 +98,21 @@ mod tests {
         assert!(added.is_active);
         assert_eq!(ports.units.unit(added.id), Some(added));
         assert_eq!(ports.units.units.len(), 4);
+    }
+
+    #[test]
+    fn adding_a_unit_stores_the_day_it_was_given_as_created_on() {
+        let mut ports = InMemoryPorts::sample(test_support::now());
+
+        let added = add(PriceLink::manual(UnitId::SEED_AUD))
+            .run(&mut ports.units, &ports.price_sources)
+            .unwrap();
+
+        assert_eq!(added.created_on, Some(Date::ymd(2026, 9, 19)));
+        assert_eq!(
+            ports.units.unit(added.id).and_then(|u| u.created_on),
+            Some(Date::ymd(2026, 9, 19))
+        );
     }
 
     #[test]

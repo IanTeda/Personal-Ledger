@@ -94,10 +94,15 @@ impl Dialog {
         // The TUI's footer reads its own hints from the keymap, so the Presenters' stay empty.
         let keys = DialogKeys::default();
         Some(match which {
-            Which::AddUnit => Self::UnitForm(Box::new(UnitFormPresenter::add(ports, keys))),
-            Which::EditUnit(id) => {
-                Self::UnitForm(Box::new(UnitFormPresenter::edit(ports, id, keys)?))
+            Which::AddUnit => {
+                Self::UnitForm(Box::new(UnitFormPresenter::add(ports, clock.clone(), keys)))
             }
+            Which::EditUnit(id) => Self::UnitForm(Box::new(UnitFormPresenter::edit(
+                ports,
+                clock.clone(),
+                id,
+                keys,
+            )?)),
             Which::DeleteUnit(id) => Self::DeleteUnit(DeleteUnitPresenter::new(ports, id, keys)?),
             Which::SetBaseUnit(chosen) => {
                 let dialog = SetBaseUnitPresenter::new(ports, keys);

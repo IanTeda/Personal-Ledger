@@ -24,6 +24,7 @@ use crate::shell::view::dialog_entity::ModuleDialog;
 pub(crate) fn open(
     path: PathBuf,
     creation: SharedLedgerCreation,
+    today: lib_core::Date,
     created: impl Fn(LedgerCreated, &mut App) + 'static,
     cx: &mut App,
 ) -> Entity<ModuleDialog<CreateLedgerPresenter>> {
@@ -32,6 +33,7 @@ pub(crate) fn open(
         creation,
         path,
         lib_locale::locale().currency(),
+        today,
         lib_locale::msg::institution_personal(),
         name,
         None,

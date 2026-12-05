@@ -5,7 +5,7 @@
 //! floor (#1394). The Price Source API keys are opened from their sealed rows with the device's
 //! API key secret ([`StoredPriceSourceKeys`]).
 
-use lib_core::{Clock, PriceSourceId, UnitId};
+use lib_core::{PriceSourceId, UnitId};
 use lib_units::{
     BaseUnitRepository, KeyState, PortsMut, PriceSourceKeys, PriceSourceRecord,
     PriceSourceRepository, UnitHoldings, UnitOpenings, UnitRepository, UnitRow, UnitUsage,
@@ -18,12 +18,11 @@ use crate::{ApiKeySecret, SealedKey};
 
 /// The shared Units store with the usage its writes are lent beside, borrowed for each call: the
 /// store's guard can't be lent out of its `RefCell`, so each of the three repositories borrows it
-/// for the one read or write. `clock` dates a Unit as it is first stored.
+/// for the one read or write.
 #[derive(Clone)]
 struct Rows {
     store: SharedUnitsStore,
     usage: StoredUnitReads,
-    clock: Clock,
 }
 
 impl Rows {
@@ -50,12 +49,7 @@ impl UnitRepository for Units {
         self.0.store.borrow().units().unit(id)
     }
 
-    /// A Unit first stored, with no day of its own, is stamped with the Clock's UTC day, the
-    /// `created_on` its history's floor reads (ADR-0043's backfill amendment).
-    fn upsert_unit(&mut self, mut unit: UnitRow) {
-        if unit.created_on.is_none() && self.unit(unit.id).is_none() {
-            unit.created_on = Some(self.0.clock.now().date_utc());
-        }
+    fn upsert_unit(&mut self, unit: UnitRow) {
         self.0.write(|ports| ports.units.upsert_unit(unit));
     }
 
@@ -200,12 +194,10 @@ impl StoredUnitsPorts {
         reads: StoredUnitReads,
         keys: SharedPriceSourceKeysStore,
         secret: ApiKeySecret,
-        clock: Clock,
     ) -> Self {
         let rows = Rows {
             store: units,
             usage: reads.clone(),
-            clock,
         };
         Self {
             units: Units(rows.clone()),
@@ -262,7 +254,7 @@ impl UnitsPorts for StoredUnitsPorts {
 
 #[cfg(test)]
 mod tests {
-    use lib_core::{Clock, UnitId};
+    use lib_core::UnitId;
     use lib_unit_deletion::interactor::DeleteUnit;
 
     use crate::ports::test_support::{fakes, file};
@@ -302,7 +294,6 @@ mod tests {
                 },
                 stores.price_source_keys.clone(),
                 crate::ports::test_support::secret(),
-                Clock::fixed(lib_core::Date::ymd(2026, 9, 19)),
             );
             self.ledger = Some(ledger);
             ports

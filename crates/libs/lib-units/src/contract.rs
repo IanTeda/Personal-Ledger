@@ -273,6 +273,7 @@ fn add_unit(ports: PortsMut<'_>, code: &str, kind: UnitKind, link: PriceLink) ->
         kind,
         precision: Precision::of_kind(kind),
         link,
+        created_on: sample_now().date_utc(),
     }
     .run(ports.units, ports.price_sources)
     .expect("the unit's price source exists")
@@ -411,6 +412,7 @@ pub fn a_gone_quote_unit_is_refused_and_writes_nothing<F: PortsFactory>(factory:
         kind: UnitKind::Crypto,
         precision: Precision::of_kind(UnitKind::Crypto),
         link: gone.clone(),
+        created_on: sample_now().date_utc(),
     }
     .run(split.units, split.price_sources)
     .expect_err("the quote names no Unit");
@@ -448,6 +450,7 @@ pub fn a_gone_quote_unit_is_refused_and_writes_nothing<F: PortsFactory>(factory:
         kind: UnitKind::Crypto,
         precision: Precision::of_kind(UnitKind::Crypto),
         link: PriceLink::manual(id),
+        created_on: sample_now().date_utc(),
     }
     .run(split.units, split.price_sources)
     .expect("a Unit may quote itself");

@@ -195,7 +195,7 @@ impl UnitRepository for StoredUnits {
     }
 
     /// A stored Unit keeps its own `created_on`. A new one keeps the day its caller stamped it
-    /// with (the Units ports stamp it from the Clock); one with none is stamped by the column's
+    /// with (`AddUnit` stamps it from its caller's Clock); one with none is stamped by the column's
     /// default as it is written, and reads that day back on the next load.
     fn upsert_unit(&mut self, mut unit: UnitRow) {
         match self.rows.iter_mut().find(|row| row.id == unit.id) {
@@ -1003,6 +1003,7 @@ mod tests {
                 kind: UnitKind::Currency,
                 precision: Precision::of_kind(UnitKind::Currency),
                 link: PriceLink::manual(UnitId::SEED_AUD),
+                created_on: lib_core::Date::ymd(2026, 9, 19),
             }
             .run(ports.units, ports.price_sources)
             .expect("Manual entry exists");

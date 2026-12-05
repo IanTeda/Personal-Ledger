@@ -546,6 +546,7 @@ impl Shell {
             path: path.clone(),
             base_unit: lib_ledger_creation::interactor::base_unit_for(
                 lib_locale::locale().currency(),
+                self.clock.today(),
             ),
             personal: lib_locale::msg::institution_personal(),
             name: lib_ledger_creation::interactor::name_for(&path),

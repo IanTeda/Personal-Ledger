@@ -24,9 +24,10 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
         let setup = self.setup;
         let (ports, keys) = (setup.ports.clone(), setup.dialog_keys.get());
         match dialog {
-            Which::AddUnit => self.open(UnitFormPresenter::add(ports, keys)),
+            Which::AddUnit => self.open(UnitFormPresenter::add(ports, setup.clock.clone(), keys)),
             Which::EditUnit(id) => {
-                let Some(form) = UnitFormPresenter::edit(ports, id, keys) else {
+                let Some(form) = UnitFormPresenter::edit(ports, setup.clock.clone(), id, keys)
+                else {
                     return false;
                 };
                 self.open(form);
