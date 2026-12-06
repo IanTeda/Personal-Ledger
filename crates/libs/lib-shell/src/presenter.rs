@@ -360,9 +360,25 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
     }
 
     /// A click on the open palette's visible row `row`, group headers counted from the first in
-    /// view: selects that Command as stepping onto it would. A header, or a row out of view, does
-    /// nothing. Whether the palette changed.
-    pub fn palette_select_row(&mut self, row: usize) -> bool {
+    /// view: selects that Command as stepping onto it would, and a double-click (`click_count`
+    /// `2` or more) then runs it as [`Self::palette_submit`] does, so it runs exactly what enter
+    /// runs and an Unavailable row is refused with the same reason. A header, or a row out of
+    /// view, does nothing. Whether the palette changed.
+    pub fn palette_click<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
+        &mut self,
+        row: usize,
+        click_count: usize,
+        router: &mut R,
+    ) -> bool {
+        let selected = self.palette_select_row(row);
+        if click_count < 2 {
+            return selected;
+        }
+        self.palette_submit(router)
+    }
+
+    /// A single click's selection of visible row `row`, [`Self::palette_click`]'s first step.
+    fn palette_select_row(&mut self, row: usize) -> bool {
         !matches!(self.palette.select_row(row), PaletteOutcome::Ignored)
     }
 
@@ -373,10 +389,12 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         self.palette.hover(row)
     }
 
-    /// One row forward or back in the open palette, as the Dialog keymap's steps move it (the
-    /// wheel's input). Clears the hover. Whether the palette changed.
-    pub fn palette_step(&mut self, step: Step) -> bool {
-        !matches!(self.palette.step(step), PaletteOutcome::Ignored)
+    /// The wheel over the open palette, `rows` rows towards the end of the list (negative back
+    /// towards the top): a notch is one row, a trackpad's delta its share of a row. It steps the
+    /// selection once per whole row, carrying the rest to the next turn the same way within this
+    /// opening, and clears the hover once it steps. Whether the palette changed.
+    pub fn palette_scroll(&mut self, rows: f32) -> bool {
+        !matches!(self.palette.scroll(rows), PaletteOutcome::Ignored)
     }
 
     /// The Shell's focused text field: the open palette's input, else the `:new` explorer's File
@@ -3320,7 +3338,7 @@ mod tests {
     }
 
     #[test]
-    fn the_palette_click_hover_and_step_entry_points_reach_the_palette_and_report_a_change() {
+    fn the_palette_click_hover_and_scroll_entry_points_reach_the_palette_and_report_a_change() {
         let mut shell = palette_over_two();
         assert_eq!(selected_name(&shell), Some("run"));
 
@@ -3329,11 +3347,22 @@ mod tests {
         assert!(!shell.palette_hover(Some(1)), "already there");
         assert_eq!(selected_name(&shell), Some("run"), "hover never selects");
 
-        assert!(!shell.palette_select_row(0), "a group header is ignored");
-        assert!(shell.palette_select_row(2), "a click selects stop");
+        let mut router = RecordingRouter::default();
+        assert!(
+            !shell.palette_click(0, 1, &mut router),
+            "a group header is ignored"
+        );
+        assert!(
+            shell.palette_click(2, 1, &mut router),
+            "a click selects stop"
+        );
         assert_eq!(selected_name(&shell), Some("stop"));
 
-        assert!(shell.palette_step(Step::Prev), "a wheel step back");
+        assert!(
+            !shell.palette_scroll(-0.5),
+            "half a row back steps nothing yet"
+        );
+        assert!(shell.palette_scroll(-0.5), "the other half steps back");
         assert_eq!(selected_name(&shell), Some("run"));
     }
 
@@ -3343,7 +3372,7 @@ mod tests {
         shell.close_palette();
 
         assert!(!shell.palette_hover(Some(1)));
-        assert!(!shell.palette_select_row(1));
-        assert!(!shell.palette_step(Step::Next));
+        assert!(!shell.palette_click(1, 1, &mut RecordingRouter::default()));
+        assert!(!shell.palette_scroll(1.0));
     }
 }

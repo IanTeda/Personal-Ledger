@@ -354,13 +354,11 @@ impl Colours {
     /// The command palette's description bar: `muted` italic on the `palette_description` shade,
     /// or `DIM | ITALIC` with no fill in terminal colours.
     pub fn palette_description(&self) -> Style {
+        let muted = self.muted().add_modifier(Modifier::ITALIC);
         if self.terminal() {
-            Style::default().add_modifier(Modifier::DIM | Modifier::ITALIC)
+            muted
         } else {
-            Style::default()
-                .fg(self.colour(self.resolved.roles.muted))
-                .bg(self.colour(self.resolved.palette_description))
-                .add_modifier(Modifier::ITALIC)
+            muted.bg(self.colour(self.resolved.palette_description))
         }
     }
 

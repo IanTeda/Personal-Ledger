@@ -557,8 +557,6 @@ pub struct PaletteViewModel {
     /// placeholder with the value typed for it, or its preview where none is typed yet
     /// (`[category] dining · [amount] 300.00`). `None` while the input is still the query.
     pub argument: Option<String>,
-    /// The hovered entry's index in `rows`, `None` while the pointer rests on no row.
-    hovered_row: Option<usize>,
 }
 
 impl PaletteViewModel {
@@ -580,21 +578,18 @@ impl PaletteViewModel {
         }
     }
 
-    /// The hovered Command's row, `None` while the pointer rests on no row.
-    fn hovered_entry(&self) -> Option<&PaletteEntryRow> {
-        match self.rows.get(self.hovered_row?)? {
-            PaletteRow::Entry(entry) => Some(entry),
-            PaletteRow::Header(_) => None,
-        }
-    }
-
     /// The description bar's text: the hovered row's description, else the selected row's, in
     /// full, whatever the row is (an Unavailable one's own too, its reason being on the status
     /// line). `None` with neither, which leaves the bar blank. It never carries the signature, the
     /// resolved Argument or a reason, those stay on [`Self::status`]. Hover never moves the
     /// selection, so [`Self::status`] and [`Self::hints`] still follow the selected row.
     pub fn description(&self) -> Option<&str> {
-        self.hovered_entry()
+        self.rows
+            .iter()
+            .find_map(|row| match row {
+                PaletteRow::Entry(entry) if entry.hovered => Some(entry),
+                _ => None,
+            })
             .or_else(|| self.selected_entry())
             .map(|entry| entry.description.as_str())
     }
@@ -722,10 +717,12 @@ struct Session {
     history_cursor: Option<usize>,
     /// The first row in view, which follows the selection.
     top: usize,
-    /// The visible row the pointer rests on, an entry's row and never a group header; `None`
-    /// while it rests nowhere. Hover never moves the selection, and any key, text edit or step
-    /// clears it.
+    /// The match position of the Command the pointer rests on, never a group header; `None` while
+    /// it rests nowhere. Hover never moves the selection, and any key, text edit or step clears it.
     hovered: Option<usize>,
+    /// The wheel's part of a row not yet stepped, signed as [`PalettePresenter::scroll`] takes it,
+    /// so a trackpad's small deltas add up to a step. A fresh session starts it at nothing.
+    wheel: f32,
     /// The entries the input matches, as indices into them in ranked order. Matched afresh only
     /// when the input's text or the entries change ([`PalettePresenter::rematch`]), so moving the
     /// selection and rendering read them rather than matching again.
@@ -743,6 +740,7 @@ impl Default for Session {
             history_cursor: None,
             top: 0,
             hovered: None,
+            wheel: 0.0,
             matches: Vec::new(),
             #[cfg(test)]
             rematched: 0,
@@ -782,6 +780,18 @@ impl Indexed {
                 .collect(),
         }
     }
+}
+
+/// [`PalettePresenter::layout`]'s answer.
+struct Layout<'a> {
+    /// The query, the input before any Argument.
+    head: &'a str,
+    /// The selected match, clamped to the matches.
+    selected: usize,
+    /// How many rows every match takes, headers counted.
+    len: usize,
+    window: Range<usize>,
+    thumb: Option<Thumb>,
 }
 
 /// The palette's Presenter.
@@ -886,9 +896,7 @@ impl<E: Clone> PalettePresenter<E> {
             return;
         }
         self.capacity = capacity;
-        if let Some(session) = self.session.as_mut() {
-            session.hovered = None;
-        }
+        self.unhover();
         self.follow_selection();
     }
 
@@ -1018,34 +1026,22 @@ impl<E: Clone> PalettePresenter<E> {
         if self.session.is_none() {
             return PaletteOutcome::Ignored;
         }
-        let outcome = self.key_taken(chord, keymap, dialog_keymap);
-        if !matches!(outcome, PaletteOutcome::Ignored) {
-            self.unhover();
-        }
-        outcome
-    }
-
-    /// The key's answer, [`Self::key`] clearing the hover on any it takes.
-    fn key_taken(
-        &mut self,
-        chord: &str,
-        keymap: &Keymap<PaletteCommand>,
-        dialog_keymap: &Keymap<DialogCommand>,
-    ) -> PaletteOutcome<E> {
-        if keymap.event(chord) == Some(PaletteCommand::HistoryBack) {
-            return self.history_back();
-        }
-        match dialog_keymap.event(chord) {
-            Some(DialogCommand::Back) => {
-                self.close();
-                PaletteOutcome::Closed
+        let outcome = if keymap.event(chord) == Some(PaletteCommand::HistoryBack) {
+            self.history_back()
+        } else {
+            match dialog_keymap.event(chord) {
+                Some(DialogCommand::Back) => {
+                    self.close();
+                    PaletteOutcome::Closed
+                }
+                Some(DialogCommand::Select) => self.select(),
+                Some(DialogCommand::SelectNext) => self.move_selection(Step::Next),
+                Some(DialogCommand::SelectPrevious) => self.move_selection(Step::Prev),
+                Some(DialogCommand::NextField) => self.complete(),
+                _ => PaletteOutcome::Ignored,
             }
-            Some(DialogCommand::Select) => self.select(),
-            Some(DialogCommand::SelectNext) => self.move_selection(Step::Next),
-            Some(DialogCommand::SelectPrevious) => self.move_selection(Step::Prev),
-            Some(DialogCommand::NextField) => self.complete(),
-            _ => PaletteOutcome::Ignored,
-        }
+        };
+        self.took(outcome)
     }
 
     /// What the palette draws, `None` while closed. `keymap` and `dialog_keymap` word the footer.
@@ -1078,29 +1074,17 @@ impl<E: Clone> PalettePresenter<E> {
         every_row: bool,
     ) -> Option<PaletteViewModel> {
         let session = self.session.as_ref()?;
-        let (head, _) = self.split(session.input.text());
+        let Layout {
+            head,
+            selected,
+            len,
+            window,
+            thumb,
+        } = self.layout(session);
         let matches = &session.matches;
-        let selected = session.selected.min(matches.len().saturating_sub(1));
-        let (len, _, _) = row_layout(&self.entries, matches, selected, head.is_empty());
-        let (window, thumb) = self.window(session.top, len);
         let built = if every_row { 0..len } else { window.clone() };
-        let (mut rows, selected_row, more_below) =
-            self.rows(matches, selected, head, built, window.end);
-        // The hovered visible row as an index into `rows`, which holds the window alone unless
-        // every row is built.
-        let hovered_row = session
-            .hovered
-            .map(|visible| {
-                if every_row {
-                    window.start + visible
-                } else {
-                    visible
-                }
-            })
-            .filter(|&index| matches!(rows.get(index), Some(PaletteRow::Entry(_))));
-        if let Some(PaletteRow::Entry(entry)) = hovered_row.and_then(|index| rows.get_mut(index)) {
-            entry.hovered = true;
-        }
+        let (rows, selected_row, more_below) =
+            self.rows(matches, selected, session.hovered, head, built, window.end);
         let window = if every_row { window } else { 0..rows.len() };
 
         let argument = matches
@@ -1126,7 +1110,6 @@ impl<E: Clone> PalettePresenter<E> {
                 history: keymap.hint_chord(HISTORY_BACK).to_string(),
                 close: chord(BACK),
             },
-            hovered_row,
         })
     }
 
@@ -1155,12 +1138,14 @@ impl<E: Clone> PalettePresenter<E> {
     }
 
     /// The rows in `built` of `matches` as listed under the query `head`, each group headed at
-    /// rest (an empty `head`, which only an empty input splits into); the `selected` match's row,
-    /// counted from `built`'s start; and how many Commands are listed from row `below` on.
+    /// rest (an empty `head`, which only an empty input splits into), the `hovered` match's row
+    /// flagged; the `selected` match's row, counted from `built`'s start; and how many Commands
+    /// are listed from row `below` on.
     fn rows(
         &self,
         matches: &[usize],
         selected: usize,
+        hovered: Option<usize>,
         head: &str,
         built: Range<usize>,
         below: usize,
@@ -1169,19 +1154,15 @@ impl<E: Clone> PalettePresenter<E> {
         let mut rows = Vec::with_capacity(built.len());
         let mut selected_row = None;
         let mut more_below = 0;
-        let mut row = 0;
         walk_rows(
             &self.entries,
             matches,
             head.is_empty(),
-            |position, headed| {
-                if headed {
-                    if built.contains(&row) {
-                        rows.push(PaletteRow::Header(
-                            self.indexed[matches[position]].group_header.clone(),
-                        ));
-                    }
-                    row += 1;
+            |position, headed, row| {
+                if headed && built.contains(&(row - 1)) {
+                    rows.push(PaletteRow::Header(
+                        self.indexed[matches[position]].group_header.clone(),
+                    ));
                 }
                 if row >= below {
                     more_below += 1;
@@ -1199,11 +1180,10 @@ impl<E: Clone> PalettePresenter<E> {
                         key: entry.key.clone().unwrap_or_else(|| "\u{2014}".to_string()),
                         description: text.description.clone(),
                         selected: position == selected,
-                        hovered: false,
+                        hovered: hovered == Some(position),
                         unavailable: entry.unavailable,
                     }));
                 }
-                row += 1;
             },
         );
         (rows, selected_row, more_below)
@@ -1498,7 +1478,7 @@ impl<E: Clone> PalettePresenter<E> {
         let Some(session) = self.session.as_ref() else {
             return false;
         };
-        let hovered = row.filter(|&row| self.position_in_view(session, row).is_some());
+        let hovered = row.and_then(|row| self.position_in_view(session, row));
         if session.hovered == hovered {
             return false;
         }
@@ -1508,64 +1488,94 @@ impl<E: Clone> PalettePresenter<E> {
         true
     }
 
-    /// Moves the selection one row (or a half page) as the Dialog keymap's steps do, clearing the
-    /// hover as a key would.
-    pub(crate) fn step(&mut self, step: Step) -> PaletteOutcome<E> {
-        let outcome = self.move_selection(step);
-        self.unhover();
+    /// The wheel moving `rows` rows, positive towards the end of the list: added to the part of a
+    /// row carried from the last turn the same way, it steps the selection once per whole row and
+    /// carries the rest, so a notch (one row) steps one and a trackpad's small deltas add up. A
+    /// turn the other way drops what was carried. Clears the hover once it steps.
+    pub(crate) fn scroll(&mut self, rows: f32) -> PaletteOutcome<E> {
+        let Some(session) = self.session.as_mut() else {
+            return PaletteOutcome::Ignored;
+        };
+        let carried = if (session.wheel > 0.0) == (rows > 0.0) {
+            session.wheel
+        } else {
+            0.0
+        };
+        let total = carried + rows;
+        let whole = total.trunc();
+        session.wheel = total - whole;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "one wheel event spans a handful of rows, and abs makes it positive"
+        )]
+        let steps = whole.abs() as usize;
+        if steps == 0 {
+            return PaletteOutcome::Ignored;
+        }
+        let step = if whole > 0.0 { Step::Next } else { Step::Prev };
+        let len = session.matches.len();
+        session.selected = (0..steps).fold(session.selected, |selected, _| {
+            lib_list_cursor::step(selected, len, step)
+        });
+        self.follow_selection();
+        self.took(PaletteOutcome::Changed)
+    }
+
+    /// `outcome`, clearing the hover first unless the palette ignored the input: any key, step or
+    /// run it takes moves the pointer's row out from under it.
+    fn took(&mut self, outcome: PaletteOutcome<E>) -> PaletteOutcome<E> {
+        if !matches!(outcome, PaletteOutcome::Ignored) {
+            self.unhover();
+        }
         outcome
     }
 
-    /// Clears the hover, once the palette takes an input.
+    /// Clears the hover.
     fn unhover(&mut self) {
         if let Some(session) = self.session.as_mut() {
             session.hovered = None;
         }
     }
 
-    /// The rows the window shows, as a range of the rows of every match, headers counted.
-    fn in_view(&self, session: &Session) -> Range<usize> {
+    /// Where both drawing and the pointer start from: the query, the selection clamped to the
+    /// matches, the row count and the window, so a click lands on the row drawn.
+    fn layout<'a>(&self, session: &'a Session) -> Layout<'a> {
         let (head, _) = self.split(session.input.text());
         let selected = session
             .selected
             .min(session.matches.len().saturating_sub(1));
         let (len, _, _) = row_layout(&self.entries, &session.matches, selected, head.is_empty());
-        self.window(session.top, len).0
-    }
-
-    /// The match position of the Command listed at row `row` of every match, headers counted,
-    /// `None` for a group header or no row there.
-    fn position_at_row(&self, session: &Session, row: usize) -> Option<usize> {
-        // One counter over every row: a group header takes a row of its own, so a header at `row`
-        // moves the count past it and no Command lands there.
-        let mut at = 0;
-        let mut found = None;
-        let (head, _) = self.split(session.input.text());
-        walk_rows(
-            &self.entries,
-            &session.matches,
-            head.is_empty(),
-            |position, headed| {
-                if headed {
-                    at += 1;
-                }
-                if at == row {
-                    found = Some(position);
-                }
-                at += 1;
-            },
-        );
-        found
+        let (window, thumb) = self.window(session.top, len);
+        Layout {
+            head,
+            selected,
+            len,
+            window,
+            thumb,
+        }
     }
 
     /// The match position of the Command on visible row `visible`, `None` for a group header or a
     /// row out of view.
     fn position_in_view(&self, session: &Session, visible: usize) -> Option<usize> {
-        let view = self.in_view(session);
-        if visible >= view.len() {
+        let Layout { head, window, .. } = self.layout(session);
+        let row = window.start + visible;
+        if !window.contains(&row) {
             return None;
         }
-        self.position_at_row(session, view.start + visible)
+        let mut found = None;
+        walk_rows(
+            &self.entries,
+            &session.matches,
+            head.is_empty(),
+            |position, _, at| {
+                if at == row {
+                    found = Some(position);
+                }
+            },
+        );
+        found
     }
 
     /// Moves the selection by `step` (one row or a half page, through `lib_list_cursor::step`),
@@ -1635,10 +1645,7 @@ impl<E: Clone> PalettePresenter<E> {
             return PaletteOutcome::Ignored;
         }
         let outcome = self.select();
-        if !matches!(outcome, PaletteOutcome::Ignored) {
-            self.unhover();
-        }
-        outcome
+        self.took(outcome)
     }
 
     /// Closes the palette, returning the selected Command to run and recording it in the history
@@ -1710,24 +1717,29 @@ fn names<E>(entry: &PaletteEntry<E>, head: &str) -> bool {
 }
 
 /// Walks `matches`, indices into `entries`, as the list draws them, calling `row` with each
-/// match's position in `matches` and whether a group header sits right above it: at rest, the
-/// first of its group. Where a header sits is decided here alone, so [`PalettePresenter::rows`]
-/// and [`row_layout`] can't disagree.
+/// match's position in `matches`, whether a group header sits right above it (at rest, the first
+/// of its group) and the match's own row, headers counted. Returns the row count. Where a header
+/// sits and which row each takes are decided here alone, so [`PalettePresenter::rows`],
+/// [`row_layout`] and the pointer can't disagree.
 fn walk_rows<E>(
     entries: &[PaletteEntry<E>],
     matches: &[usize],
     at_rest: bool,
-    mut row: impl FnMut(usize, bool),
-) {
+    mut row: impl FnMut(usize, bool, usize),
+) -> usize {
     let mut last_group: Option<CommandGroup> = None;
+    let mut at = 0;
     for (position, &index) in matches.iter().enumerate() {
         let group = entries[index].group;
         let headed = at_rest && last_group != Some(group);
         if headed {
             last_group = Some(group);
+            at += 1;
         }
-        row(position, headed);
+        row(position, headed, at);
+        at += 1;
     }
+    at
 }
 
 /// The row count every one of `matches` takes as listed, the `selected` match's row and whether a
@@ -1738,18 +1750,13 @@ fn row_layout<E>(
     selected: usize,
     at_rest: bool,
 ) -> (usize, Option<usize>, bool) {
-    let mut len = 0;
     let mut selected_row = None;
     let mut headed_selected = false;
-    walk_rows(entries, matches, at_rest, |index, headed| {
-        if headed {
-            len += 1;
-        }
+    let len = walk_rows(entries, matches, at_rest, |index, headed, row| {
         if index == selected {
-            selected_row = Some(len);
+            selected_row = Some(row);
             headed_selected = headed;
         }
-        len += 1;
     });
     (len, selected_row, headed_selected)
 }
@@ -4254,7 +4261,7 @@ mod tests {
             .unwrap_or_else(|| panic!("{name} is in view"))
     }
 
-    /// The hovered visible row the session holds, `None` while it rests on none.
+    /// The hovered match position the session holds, `None` while it rests on none.
     fn hovered(palette: &TestPalette) -> Option<usize> {
         palette.session.as_ref().and_then(|session| session.hovered)
     }
@@ -4330,7 +4337,7 @@ mod tests {
         assert_eq!(hovered(&palette), None, "a text edit clears the hover");
 
         palette.hover(Some(visible_row_of(&palette, "budgets")));
-        palette.step(Step::Next);
+        palette.scroll(1.0);
         assert_eq!(hovered(&palette), None, "a step clears the hover");
     }
 
@@ -4372,7 +4379,7 @@ mod tests {
         );
 
         palette.hover(Some(visible_row_of(&palette, "budgets")));
-        palette.step(Step::Next);
+        palette.scroll(1.0);
         assert!(hovered_rows(&palette).is_empty(), "a step clears the flag");
     }
 
@@ -4382,7 +4389,7 @@ mod tests {
         let mut clicked = opened();
         let budgets = visible_row_of(&clicked, "budgets");
         while selected(&stepped) != Some("budgets") {
-            stepped.step(Step::Next);
+            stepped.scroll(1.0);
         }
 
         assert_eq!(clicked.select_row(budgets), PaletteOutcome::Changed);
@@ -4425,19 +4432,115 @@ mod tests {
     }
 
     #[test]
-    fn a_step_moves_the_selection_as_the_dialog_steps_do() {
+    fn a_wheel_row_moves_the_selection_as_the_dialog_steps_do() {
         let mut by_key = opened();
         let mut by_step = opened();
 
         press(&mut by_key, "down");
-        by_step.step(Step::Next);
+        by_step.scroll(1.0);
         assert_eq!(selected(&by_step), selected(&by_key));
         assert_ne!(selected(&by_step), selected(&opened()));
 
         press(&mut by_key, "up");
-        by_step.step(Step::Prev);
+        by_step.scroll(-1.0);
         assert_eq!(selected(&by_step), selected(&by_key));
         assert_eq!(selected(&by_step), selected(&opened()));
+    }
+
+    /// A palette over `twelve_rows` four rows high, b4 selected so the window is b1 to b4 with
+    /// Budgets' header just above it.
+    fn b1_first_in_view() -> TestPalette {
+        let mut palette = windowed(4);
+        press(&mut palette, "down down down down down down down down");
+        assert_eq!(selected(&palette), Some("b4"));
+        assert_eq!(every_row(&palette).window, 7..11, "b1 to b4 in view");
+        palette
+    }
+
+    #[test]
+    fn clicking_the_row_under_a_header_out_of_view_keeps_its_hover_as_the_header_scrolls_in() {
+        let mut palette = b1_first_in_view();
+        palette.hover(Some(0));
+        assert_eq!(hovered_rows(&palette), vec!["b1"]);
+
+        assert_eq!(palette.select_row(0), PaletteOutcome::Changed);
+
+        assert_eq!(every_row(&palette).window, 6..10, "its header scrolls in");
+        assert_eq!(selected(&palette), Some("b1"));
+        assert_eq!(
+            hovered_rows(&palette),
+            vec!["b1"],
+            "the hover stays on the Command under the pointer"
+        );
+    }
+
+    #[test]
+    fn every_row_built_flags_the_same_hovered_command_as_the_window() {
+        let mut palette = b1_first_in_view();
+        palette.hover(Some(1));
+
+        let flagged: Vec<_> = every_row(&palette)
+            .rows
+            .into_iter()
+            .filter_map(|row| match row {
+                PaletteRow::Entry(entry) if entry.hovered => Some(entry.name),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(flagged, vec!["b2"]);
+        assert_eq!(hovered_rows(&palette), flagged);
+    }
+
+    #[test]
+    fn new_listings_or_a_new_capacity_clear_the_hover() {
+        let mut palette = b1_first_in_view();
+        palette.hover(Some(0));
+        palette.set_listings(&twelve_rows(), true);
+        assert_eq!(hovered(&palette), None, "new listings clear the hover");
+
+        let mut palette = b1_first_in_view();
+        palette.hover(Some(0));
+        palette.set_capacity(4);
+        assert_eq!(
+            hovered(&palette),
+            Some(5),
+            "the same capacity changes nothing"
+        );
+        palette.set_capacity(6);
+        assert_eq!(hovered(&palette), None, "a new capacity clears the hover");
+    }
+
+    #[test]
+    fn the_wheel_steps_a_row_per_whole_row_and_carries_the_rest_within_one_opening() {
+        let mut palette = opened();
+        let first = selected(&palette);
+
+        assert_eq!(palette.scroll(0.5), PaletteOutcome::Ignored, "half a row");
+        assert_eq!(
+            palette.scroll(0.5),
+            PaletteOutcome::Changed,
+            "adds up to one"
+        );
+        let second = selected(&palette);
+        assert_ne!(second, first);
+
+        palette.scroll(0.9);
+        assert_eq!(
+            palette.scroll(-0.5),
+            PaletteOutcome::Ignored,
+            "a turn the other way drops what was carried"
+        );
+        assert_eq!(selected(&palette), second);
+
+        palette.scroll(-0.9);
+        palette.close();
+        palette.open();
+        assert_eq!(
+            palette.scroll(-0.5),
+            PaletteOutcome::Ignored,
+            "nothing carries into a fresh opening"
+        );
     }
 
     #[test]
@@ -4446,6 +4549,6 @@ mod tests {
 
         assert!(!palette.hover(Some(1)));
         assert_eq!(palette.select_row(1), PaletteOutcome::Ignored);
-        assert_eq!(palette.step(Step::Next), PaletteOutcome::Ignored);
+        assert_eq!(palette.scroll(1.0), PaletteOutcome::Ignored);
     }
 }

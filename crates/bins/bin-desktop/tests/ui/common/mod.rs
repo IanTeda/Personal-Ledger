@@ -745,9 +745,15 @@ impl<'a> Harness<'a> {
 
     /// Scrolls the wheel by `delta` over `position`, then lets the window redraw.
     pub fn scroll_at(&mut self, position: Point<Pixels>, delta: Point<Pixels>) {
+        self.wheel_at(position, ScrollDelta::Pixels(delta));
+    }
+
+    /// Turns the wheel by `delta`, a notch's lines or a trackpad's pixels, over `position`, then
+    /// lets the window redraw.
+    pub fn wheel_at(&mut self, position: Point<Pixels>, delta: ScrollDelta) {
         self.cx.simulate_event(ScrollWheelEvent {
             position,
-            delta: ScrollDelta::Pixels(delta),
+            delta,
             ..Default::default()
         });
         self.cx.run_until_parked();

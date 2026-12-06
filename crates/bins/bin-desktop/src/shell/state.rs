@@ -38,7 +38,4 @@ pub(crate) struct ShellState {
     pub(crate) undo_menu_open: bool,
     /// The History row the pointer is over, if the list is open.
     pub(crate) undo_hover: Option<HistoryPick>,
-    /// A trackpad's smooth scroll over the palette's rows not yet a whole row's height, carried
-    /// to the next delta so the deltas add up to one step per row.
-    pub(crate) palette_wheel: gpui::Pixels,
 }

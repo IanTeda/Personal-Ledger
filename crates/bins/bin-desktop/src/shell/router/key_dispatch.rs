@@ -76,9 +76,6 @@ impl Root {
             self.close_undo_menu();
             return true;
         }
-        // A key starts the wheel's carry afresh, so a partial trackpad delta from one opening of
-        // the palette never counts towards a step in the next.
-        self.state.palette_wheel = gpui::px(0.0);
         let redraw = input::route_key(&mut Keys {
             shell: self,
             keystroke,

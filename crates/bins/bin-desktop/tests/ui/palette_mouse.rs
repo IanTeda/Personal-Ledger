@@ -613,12 +613,7 @@ fn a_step_key_after_hovering_a_row_leaves_no_row_hovered(app: &mut TestAppContex
 /// The wheel turned over the palette's first row by `delta`.
 fn wheel(ui: &mut Harness<'_>, delta: gpui::ScrollDelta) {
     let position = ui.bounds("palette-row-0").center();
-    ui.cx.simulate_event(gpui::ScrollWheelEvent {
-        position,
-        delta,
-        ..Default::default()
-    });
-    ui.cx.run_until_parked();
+    ui.wheel_at(position, delta);
 }
 
 fn selected(ui: &mut Harness<'_>) -> Option<&'static str> {
