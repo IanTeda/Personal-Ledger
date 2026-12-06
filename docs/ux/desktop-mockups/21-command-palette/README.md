@@ -25,10 +25,13 @@
 | DESKTOP-207 | Ledger | a mixed group, no Ledger open: `:close` muted and selected among available rows |
 | DESKTOP-208 | Accounts | `:accounts` with no Ledger open: every match muted |
 | DESKTOP-209 | Balance checks | `:balance-checks`, a signature too long for the name column cut with `…` and given whole in the status line |
+| DESKTOP-217 | Settings | the mouse: `:settings ` typed, `settings general` selected and the pointer over `settings logs`, on the hover shade, its description on the bar |
 
 Each domain card is the Command reference, `docs/commands.md`, as it stands: every row that names a Command, with its name, Argument placeholder, key and description, in the reference's group order. A module's rows are listed only while its page is hosted, so with a Ledger open. A filtered list has no headers, so a typed noun shows its own rows first and any other match dimmed below; a group with no shared noun is drawn at rest, scrolled to its header. When a keymap lists a new binding, add its row to the card for its domain.
 
 A Command that can't run right now (DESKTOP-206–208) stays listed but muted: name, description and key fainter than a dimmed other-group match. With no Ledger open that is every Command the reference marks as needing one, listed rather than left out, and `:close`; a screen the Desktop hasn't built (`:notifications`, `:cash`, `:credit-cards`, `:investments`, `:loans`, `:inventory`, DESKTOP-191 and DESKTOP-203) is muted whether or not a Ledger is open. The cursor still lands on a muted row, and the palette's status line, the bottom row below the description bar, then reads `unavailable — <reason>` (`No Ledger open` or `not yet built`) in place of `tab complete` and `enter run`; enter does nothing.
+
+The rows take the mouse: a click selects a row and the input keeps focus, so typing goes on filtering; a double-click runs it as enter does (an Unavailable row refused with its reason); hovering a row (DESKTOP-217) draws it on the hover shade, under the selection's highlight, and shows its description on the bar without moving the selection, which leaving the rows gives back; and the wheel moves the selection one row a notch, a trackpad one row per row height.
 
 ## Recent
 

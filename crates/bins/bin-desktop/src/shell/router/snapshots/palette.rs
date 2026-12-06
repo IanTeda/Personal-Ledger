@@ -28,6 +28,8 @@ pub struct PaletteSnapshot {
     pub more_below: usize,
     /// Whether the scroll bar's thumb is drawn: only while the rows overflow.
     pub thumb: bool,
+    /// What the description bar reads: the hovered row's description, else the selected row's.
+    pub description: Option<String>,
 }
 
 /// What an open palette draws at the window's width: each match in view's signature as drawn,
@@ -49,6 +51,7 @@ impl Root {
     pub fn palette_snapshot(&self) -> Option<PaletteSnapshot> {
         // Every match, in view or not, so a test can find a Command scrolled out of view.
         let model = self.presenter.palette_every_row()?;
+        let description = model.description().map(str::to_owned);
         let entries: Vec<_> = model
             .rows
             .into_iter()
@@ -75,6 +78,7 @@ impl Root {
             more_below: model.more_below,
             thumb: model.thumb.is_some(),
             argument: model.argument,
+            description,
         })
     }
 

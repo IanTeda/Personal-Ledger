@@ -307,3 +307,4 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | DESKTOP-214 | — | `desktop-mockups/22-new-ledger/New Ledger.dc.html` |
 | DESKTOP-215 | — | `desktop-mockups/22-new-ledger/New Ledger.dc.html` |
 | DESKTOP-216 | — | `desktop-mockups/22-new-ledger/New Ledger.dc.html` |
+| DESKTOP-217 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |

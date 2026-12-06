@@ -49,6 +49,8 @@ Every Command is listed in [Commands](commands.md), with its key in each app.
 
 At the bottom of the box, just above the keys you can press, a line gives the selected Command's description in full, even when the list has cut it short.
 
+In the desktop app the box takes the mouse too: a click selects a row and you can keep typing, a double-click runs it as `Enter` does, hovering a row shows its description on that line without moving the selection, and the mouse wheel moves the selection a row at a time.
+
 A Command that can't run right now is still listed, drawn muted: it is **Unavailable**. Move onto it and the status line says why: `unavailable — No Ledger open` for one that needs an Open Ledger, where `Enter` does nothing, or `unavailable — not yet built` for one that app hasn't built yet.
 
 Running a Command not yet built, by its key or by `Enter` on its row, shows you where it will be instead. One for a screen that isn't built yet shows that screen's "not yet built" page. One for an action on a screen that is built opens a small "not yet built" box over the screen you're on, titled with the Command; `Enter` or `Esc` closes it. Nothing is changed either way.

@@ -40,6 +40,7 @@ mod history;
 mod key_dispatch;
 mod log_feed;
 mod open_ledger;
+mod palette;
 mod price_responses;
 mod rail;
 mod render;
@@ -312,6 +313,7 @@ impl Root {
                 hosted: None,
                 undo_menu_open: false,
                 undo_hover: None,
+                palette_wheel: gpui::px(0.0),
             },
             #[cfg(debug_assertions)]
             debug_toast_kind: 0,

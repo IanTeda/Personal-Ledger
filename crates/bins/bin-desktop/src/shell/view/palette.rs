@@ -4,7 +4,9 @@
 //! window onto the rows that follows the selection. What is left here is gpui's: the layout, the
 //! muted Unavailable rows, the scroll bar's thumb and the "N more below" line.
 
-use gpui::{App, BoxShadow, Pixels, Rgba, Window, div, point, prelude::*, px};
+use std::rc::Rc;
+
+use gpui::{App, BoxShadow, Pixels, Rgba, ScrollDelta, Window, div, point, prelude::*, px};
 use lib_shell::{
     PaletteEntryRow, PaletteHint, PaletteRow, PaletteViewModel, Thumb, fit_name_column,
 };
@@ -48,7 +50,7 @@ pub const VISIBLE_ROWS: usize = 12;
 
 /// A Command row's height and a group header's, fixed so the scroll bar's thumb can be placed in
 /// pixels.
-const ROW_HEIGHT: Pixels = px(36.0);
+pub(crate) const ROW_HEIGHT: Pixels = px(36.0);
 const HEADER_HEIGHT: Pixels = px(26.0);
 
 /// The scroll bar (#1574): a thin thumb with no track, inset from the panel's inner edge and from
@@ -59,15 +61,32 @@ const THUMB_END_INSET: Pixels = px(4.0);
 const THUMB_MIN: Pixels = px(16.0);
 const THUMB_OPACITY: f32 = 0.7;
 
+/// A click on the visible row (group headers counted), with its click count, `2` for a
+/// double-click.
+pub type OnRowClick = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
+/// The pointer entering a visible row, or leaving the rows with `None`.
+pub type OnRowHover = Rc<dyn Fn(Option<usize>, &mut Window, &mut App)>;
+/// The wheel turned over the rows.
+pub type OnWheel = Rc<dyn Fn(ScrollDelta, &mut Window, &mut App)>;
+
+/// What the palette's rows send the mouse to (#1723): the root Router's handlers.
+#[derive(Clone)]
+pub struct PaletteMouse {
+    pub on_row_click: OnRowClick,
+    pub on_row_hover: OnRowHover,
+    pub on_wheel: OnWheel,
+}
+
 /// The floating overlay: `position: absolute`, centred at [`TOP_OFFSET`] from the window's top
 /// edge (the "1d" spec's `left: 50%; transform: translateX(-50%)`, achieved here with a full-width
 /// absolute row that centres its one child, since `gpui` has no transform to recentre).
 /// Only the rows in the Presenter's window are drawn; `on_edits` takes the mouse's edits to the
-/// input (`form::text_box`).
+/// input (`form::text_box`), and `mouse` the rows' clicks, hover and wheel.
 pub fn render(
     model: &PaletteViewModel,
     viewport_width: Pixels,
     on_edits: OnTextEdits,
+    mouse: &PaletteMouse,
     window: &Window,
     cx: &App,
 ) -> gpui::AnyElement {
@@ -81,19 +100,44 @@ pub fn render(
             PaletteRow::Entry(_) => ROW_HEIGHT,
         })
         .fold(px(0.0), |height, row| height + row);
-    let rendered_rows = visible
-        .iter()
-        .zip(&layout.signatures)
-        .map(|(row, drawn)| match row {
-            PaletteRow::Header(domain) => domain_header(domain, cx).into_any_element(),
-            PaletteRow::Entry(entry) => {
-                let drawn = drawn.clone().unwrap_or_else(|| DrawnSignature {
-                    text: entry.typed(),
-                    cut: false,
-                });
-                result_row(entry, &drawn, layout.name_column, cx).into_any_element()
-            }
-        });
+    let rendered_rows =
+        visible
+            .iter()
+            .zip(&layout.signatures)
+            .enumerate()
+            .map(|(index, (row, drawn))| match row {
+                PaletteRow::Header(domain) => domain_header(domain, cx).into_any_element(),
+                PaletteRow::Entry(entry) => {
+                    let drawn = drawn.clone().unwrap_or_else(|| DrawnSignature {
+                        text: entry.typed(),
+                        cut: false,
+                    });
+                    result_row(entry, &drawn, layout.name_column, cx)
+                        .id(("palette-row", index))
+                        .debug_selector(move || format!("palette-row-{index}"))
+                        .cursor_pointer()
+                        .when(!entry.selected, |this| {
+                            let hover = color::hover(cx);
+                            this.hover(move |style| style.bg(hover))
+                        })
+                        .on_click({
+                            let on_row_click = mouse.on_row_click.clone();
+                            move |event, window, cx| {
+                                on_row_click(index, event.click_count(), window, cx);
+                            }
+                        })
+                        .on_hover({
+                            let on_row_hover = mouse.on_row_hover.clone();
+                            move |entered, window, cx| {
+                                // Leaving a row is the next row's entering, or the rows' leaving.
+                                if *entered {
+                                    on_row_hover(Some(index), window, cx);
+                                }
+                            }
+                        })
+                        .into_any_element()
+                }
+            });
 
     div()
         .absolute()
@@ -134,6 +178,18 @@ pub fn render(
                     div()
                         .id("palette-rows")
                         .relative()
+                        .on_hover({
+                            let on_row_hover = mouse.on_row_hover.clone();
+                            move |entered, window, cx| {
+                                if !*entered {
+                                    on_row_hover(None, window, cx);
+                                }
+                            }
+                        })
+                        .on_scroll_wheel({
+                            let on_wheel = mouse.on_wheel.clone();
+                            move |event, window, cx| on_wheel(event.delta, window, cx)
+                        })
                         .flex()
                         .flex_col()
                         .children(rendered_rows)
@@ -331,7 +387,7 @@ fn result_row(
     drawn: &DrawnSignature,
     name_column: Pixels,
     cx: &App,
-) -> impl IntoElement {
+) -> gpui::Div {
     let (bg, text, matched, description_color, binding_color) = if entry.unavailable.is_some() {
         let faint = if entry.selected {
             color::selection_muted(cx)

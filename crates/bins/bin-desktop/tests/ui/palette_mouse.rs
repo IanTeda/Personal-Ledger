@@ -1,6 +1,8 @@
-//! The command palette opened with the mouse. Palette result rows have no click handler, so the
-//! only mouse entry is the status line's `:` hint; running a result is a keyboard flow. The input
-//! takes the mouse as every text box does: a click places the caret and a drag selects.
+//! The command palette opened and driven with the mouse. The status line's `:` hint opens it; a
+//! click on a result row selects it, a double-click runs it as enter does, hovering a row shows its
+//! description on the bar without moving the selection, and the wheel steps the selection a row a
+//! notch (#1723). The input takes the mouse as every text box does: a click places the caret and a
+//! drag selects.
 
 use super::common;
 use lib_core::configuration::KeyBindingConfig;
@@ -418,4 +420,168 @@ fn a_transactions_import_from_a_palette_opened_by_click(app: &mut TestAppContext
 
     assert_eq!(ui.noun(), Noun::Transactions);
     assert!(ui.import().is_some());
+}
+
+/// The open palette's match list, which, filtered, has no group headers, so a match's index is
+/// its visible row's.
+fn matches(ui: &mut Harness<'_>) -> Vec<&'static str> {
+    ui.read(|s| s.palette_snapshot())
+        .map(|palette| palette.matches)
+        .unwrap_or_default()
+}
+
+/// The visible row of the listed Command `name`, in a filtered palette whose rows all fit.
+#[expect(
+    clippy::panic,
+    reason = "a test helper: a Command not listed fails the test"
+)]
+fn row_of(ui: &mut Harness<'_>, name: &str) -> String {
+    let row = matches(ui)
+        .iter()
+        .position(|matched| *matched == name)
+        .unwrap_or_else(|| panic!("{name} is listed"));
+    format!("palette-row-{row}")
+}
+
+#[gpui::test]
+fn a_click_on_a_row_selects_it_and_typing_still_filters(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(": s e t t i n g s space");
+    let before = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(before.selected, Some("settings general"));
+    assert_eq!(ui.palette_drawn().expect("open").status, None);
+
+    let row = row_of(&mut ui, "settings ai-connections");
+    ui.click(&row);
+
+    assert_eq!(
+        ui.read(|s| s.palette_snapshot()).and_then(|p| p.selected),
+        Some("settings ai-connections")
+    );
+    assert_eq!(
+        ui.palette_drawn().expect("open").status.as_deref(),
+        Some("unavailable \u{2014} not yet built"),
+        "the status line follows the selection"
+    );
+
+    ui.press("a i");
+    let typed = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(typed.input, "settings ai", "the input kept the keys");
+    assert!(
+        typed.matches.len() < before.matches.len(),
+        "typing still filters"
+    );
+    assert_eq!(typed.matches.first(), Some(&"settings ai-connections"));
+}
+
+#[gpui::test]
+fn a_double_click_on_a_row_runs_its_command(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(": h e l");
+
+    let row = row_of(&mut ui, "help");
+    ui.double_click(&row);
+
+    assert_eq!(ui.read(|s| s.palette_snapshot()), None, "it ran");
+    assert!(ui.read(|s| s.help_open()));
+}
+
+#[gpui::test]
+fn a_double_click_on_an_unavailable_row_is_refused_with_its_reason(app: &mut TestAppContext) {
+    let mut ui = Harness::without_ledger(app);
+    ui.press(": c l o");
+
+    let row = row_of(&mut ui, "close");
+    ui.double_click(&row);
+
+    let palette = ui.read(|s| s.palette_snapshot()).expect("still open");
+    assert_eq!(palette.selected, Some("close"));
+    assert_eq!(
+        ui.palette_drawn().expect("open").status.as_deref(),
+        Some("unavailable \u{2014} No Ledger open")
+    );
+}
+
+#[gpui::test]
+fn hovering_a_row_shows_its_description_and_leaving_gives_the_bar_back(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(": s e t t i n g s space");
+    let before = ui.read(|s| s.palette_snapshot()).expect("open");
+    let selected = before.selected.expect("a Command is selected");
+    let other = *before
+        .matches
+        .iter()
+        .find(|name| **name != selected)
+        .expect("a second match");
+
+    let row = row_of(&mut ui, other);
+    ui.hover(&row);
+
+    let hovered = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(
+        hovered.selected,
+        Some(selected),
+        "hover leaves the selection"
+    );
+    assert_ne!(hovered.description, before.description);
+    assert!(hovered.description.is_some());
+
+    ui.hover("palette-input");
+
+    let left = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(
+        left.description, before.description,
+        "the bar is given back"
+    );
+    assert_eq!(left.selected, Some(selected));
+}
+
+/// The wheel turned over the palette's first row by `delta`.
+fn wheel(ui: &mut Harness<'_>, delta: gpui::ScrollDelta) {
+    let position = ui.bounds("palette-row-0").center();
+    ui.cx.simulate_event(gpui::ScrollWheelEvent {
+        position,
+        delta,
+        ..Default::default()
+    });
+    ui.cx.run_until_parked();
+}
+
+fn selected(ui: &mut Harness<'_>) -> Option<&'static str> {
+    ui.read(|s| s.palette_snapshot()).and_then(|p| p.selected)
+}
+
+#[gpui::test]
+fn a_wheel_notch_moves_the_selection_one_row_down_then_up(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(": s e t t i n g s space");
+    let rows = matches(&mut ui);
+    assert_eq!(selected(&mut ui), Some(rows[0]));
+
+    wheel(&mut ui, gpui::ScrollDelta::Lines(gpui::point(0.0, -3.0)));
+    assert_eq!(selected(&mut ui), Some(rows[1]), "a notch down");
+
+    wheel(&mut ui, gpui::ScrollDelta::Lines(gpui::point(0.0, -3.0)));
+    assert_eq!(selected(&mut ui), Some(rows[2]), "another notch down");
+
+    wheel(&mut ui, gpui::ScrollDelta::Lines(gpui::point(0.0, 3.0)));
+    assert_eq!(selected(&mut ui), Some(rows[1]), "a notch up");
+}
+
+#[gpui::test]
+fn a_trackpads_smooth_deltas_add_up_to_a_row_a_step(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(": s e t t i n g s space");
+    let rows = matches(&mut ui);
+    let half = gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-18.0)));
+
+    wheel(&mut ui, half);
+    assert_eq!(selected(&mut ui), Some(rows[0]), "half a row moves nothing");
+
+    wheel(&mut ui, half);
+    assert_eq!(
+        selected(&mut ui),
+        Some(rows[1]),
+        "a row's height steps once"
+    );
 }

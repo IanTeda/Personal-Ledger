@@ -176,6 +176,29 @@ impl Render for Root {
                 });
             })
         };
+        let palette_mouse = crate::shell::view::palette::PaletteMouse {
+            on_row_click: {
+                let entity = entity.clone();
+                Rc::new(move |row, click_count, window, cx| {
+                    let window_size = WindowSize::of(window);
+                    entity.update(cx, |shell, cx| {
+                        shell.handle_palette_row_click(row, click_count, window_size, cx);
+                    });
+                })
+            },
+            on_row_hover: {
+                let entity = entity.clone();
+                Rc::new(move |row, _window, cx| {
+                    entity.update(cx, |shell, cx| shell.handle_palette_hover(row, cx));
+                })
+            },
+            on_wheel: {
+                let entity = entity.clone();
+                Rc::new(move |delta, _window, cx| {
+                    entity.update(cx, |shell, cx| shell.handle_palette_wheel(delta, cx));
+                })
+            },
+        };
         // The rail's badges, as the Shell's Presenter last read them; with no Ledger open it holds
         // none, so the rail has no badges.
         let rail_counts = self.presenter.view_model().rail_counts.unwrap_or_default();
@@ -309,6 +332,7 @@ impl Render for Root {
                     &palette,
                     window.viewport_size().width,
                     on_shell_text_edits.clone(),
+                    &palette_mouse,
                     window,
                     cx,
                 )
