@@ -5,7 +5,7 @@
 | ID | Domain | Drawn as |
 | --- | --- | --- |
 | TUI-082 | — | the empty state: just opened, nothing typed, the recent group (`:budgets set-amount dining 300` selected, `:transactions import`, `:settings display`), then every Command at rest under its group header, 128 in all |
-| TUI-095 | — | the empty state at the 96 × 24 minimum: 88 cells wide, 11 list rows, the description bar and "… 122 more below" |
+| TUI-095 | — | the empty state at the 96 × 24 minimum: 88 cells wide, 11 list rows, the description bar and "… 123 more below" |
 | TUI-005 | Budgets | the original design card: `:bud`, the argument preview in the status line |
 | TUI-067 | Ledger | at rest, no Ledger open: `open` selected, `new`, `close`, `exit` |
 | TUI-068 | Ledger | at rest, no Ledger open: `exit` (`ctrl+w`) selected, `close` muted |
