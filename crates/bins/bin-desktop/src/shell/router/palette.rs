@@ -4,7 +4,6 @@
 
 use gpui::{Context, Pixels, ScrollDelta, px};
 use lib_list_cursor::Step;
-use lib_viper::keymap::SELECT;
 
 use super::Root;
 use crate::shell::view::{palette::ROW_HEIGHT, window_size::WindowSize};
@@ -25,8 +24,7 @@ impl Root {
             if click_count < 2 {
                 return selected;
             }
-            let submit = presenter.dialog_keymap().hint_chord(SELECT).to_owned();
-            presenter.palette_key(&submit, router)
+            presenter.palette_submit(router)
         });
         cx.notify();
     }

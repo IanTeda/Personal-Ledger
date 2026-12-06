@@ -320,10 +320,32 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         chord: &str,
         router: &mut R,
     ) -> bool {
-        match self
+        let outcome = self
             .palette
-            .key(chord, &self.palette_keymap, &self.dialog_keymap)
-        {
+            .key(chord, &self.palette_keymap, &self.dialog_keymap);
+        self.palette_outcome(outcome, router)
+    }
+
+    /// The open palette's selected Command run as enter runs it, without a chord: a double-click
+    /// on a row, so a Select the keymap leaves unbound still runs it. A Command refused is refused
+    /// with enter's reason and the palette left open. Whether the palette changed: a closed
+    /// palette answers `false`.
+    pub fn palette_submit<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
+        &mut self,
+        router: &mut R,
+    ) -> bool {
+        let outcome = self.palette.submit();
+        self.palette_outcome(outcome, router)
+    }
+
+    /// What the palette's outcome does to the Shell: the mode left on a close, the Command run on
+    /// a run. Whether anything changed.
+    fn palette_outcome<R: ShellRouter<Effect = E, Reversal = H> + ?Sized>(
+        &mut self,
+        outcome: PaletteOutcome<PaletteEffect<P, E>>,
+        router: &mut R,
+    ) -> bool {
+        match outcome {
             PaletteOutcome::Ignored => false,
             PaletteOutcome::Changed => true,
             PaletteOutcome::Closed => {
@@ -2270,6 +2292,54 @@ mod tests {
             ]
         );
         assert_eq!(shell.nav().noun(), Noun::Settings);
+        assert_eq!(shell.nav().mode(), InputMode::Normal);
+    }
+
+    #[test]
+    fn a_submit_runs_the_selected_command_as_enter_does() {
+        let mut shell = palette_on(PaletteEffect::Shell(ShellCommand::Help));
+        let mut router = RecordingRouter::default();
+
+        assert!(shell.palette_submit(&mut router));
+
+        assert!(!shell.palette_open());
+        assert_ne!(shell.nav().mode(), InputMode::Command, "the Command ran");
+        assert_eq!(shell.palette_history(), ["run"]);
+    }
+
+    #[test]
+    fn a_submit_on_an_unavailable_command_is_refused_as_enter_is() {
+        let mut shell = shell_refusing_close();
+        shell.set_palette_listings(
+            &[listing(
+                "close",
+                crate::CommandGroup::Ledger,
+                "",
+                PaletteEffect::Shell(ShellCommand::Close),
+            )],
+            false,
+        );
+        shell.command(ShellCommand::Command, &mut RecordingRouter::default());
+        let mut router = RecordingRouter {
+            ledger_open: false,
+            ..RecordingRouter::default()
+        };
+
+        assert!(!shell.palette_submit(&mut router));
+
+        assert!(router.routed.is_empty());
+        assert!(shell.palette_open());
+        assert_eq!(shell.nav().mode(), InputMode::Command);
+    }
+
+    #[test]
+    fn a_submit_on_a_closed_palette_changes_nothing() {
+        let mut shell = shell();
+        let mut router = RecordingRouter::default();
+
+        assert!(!shell.palette_submit(&mut router));
+
+        assert!(router.routed.is_empty());
         assert_eq!(shell.nav().mode(), InputMode::Normal);
     }
 

@@ -37,7 +37,11 @@ impl Root {
             self.send_shell(lib_shell::ShellInput::PrefixExpired, cx);
         }
         let command = match action {
-            HintAction::Command => ShellCommand::Command,
+            HintAction::Command => {
+                // Opening the palette starts the wheel's carry afresh, as a key does.
+                self.state.palette_wheel = gpui::px(0.0);
+                ShellCommand::Command
+            }
             HintAction::Help => ShellCommand::Help,
             HintAction::ToggleRail => ShellCommand::ToggleRail,
         };

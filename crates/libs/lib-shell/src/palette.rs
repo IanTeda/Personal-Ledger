@@ -1629,6 +1629,20 @@ impl<E: Clone> PalettePresenter<E> {
         PaletteOutcome::Changed
     }
 
+    /// The submit key's answer without its chord, for a double-click on a row: what enter does
+    /// through [`Self::key`], so a Select left unbound still runs it. Clears the hover as `key`
+    /// does on a key it takes.
+    pub(crate) fn submit(&mut self) -> PaletteOutcome<E> {
+        if self.session.is_none() {
+            return PaletteOutcome::Ignored;
+        }
+        let outcome = self.select();
+        if !matches!(outcome, PaletteOutcome::Ignored) {
+            self.unhover();
+        }
+        outcome
+    }
+
     /// Closes the palette, returning the selected Command to run and recording it in the history
     /// as typed, argument and all. With nothing matching it just closes. On a Command needing a
     /// Ledger with none open it does nothing, the palette left open; one not yet built is returned

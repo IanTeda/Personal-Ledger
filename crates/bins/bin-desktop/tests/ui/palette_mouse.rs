@@ -490,6 +490,18 @@ fn a_double_click_on_a_row_runs_its_command(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_double_click_runs_its_command_with_select_unbound(app: &mut TestAppContext) {
+    let mut ui = Harness::with_keybindings(app, KeyBindingConfig::overriding("select", ""));
+    ui.press(": h e l");
+
+    let row = row_of(&mut ui, "help");
+    ui.double_click(&row);
+
+    assert_eq!(ui.read(|s| s.palette_snapshot()), None, "it ran");
+    assert!(ui.read(|s| s.help_open()));
+}
+
+#[gpui::test]
 fn a_double_click_on_an_unavailable_row_is_refused_with_its_reason(app: &mut TestAppContext) {
     let mut ui = Harness::without_ledger(app);
     ui.press(": c l o");
@@ -646,4 +658,27 @@ fn a_trackpads_smooth_deltas_add_up_to_a_row_a_step(app: &mut TestAppContext) {
         Some(rows[1]),
         "a row's height steps once"
     );
+}
+
+#[gpui::test]
+fn a_partial_trackpad_delta_does_not_carry_into_a_reopened_palette(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(": s e t t i n g s space");
+    let rows = matches(&mut ui);
+    let half = gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-18.0)));
+    wheel(&mut ui, half);
+    assert_eq!(selected(&mut ui), Some(rows[0]), "half a row moves nothing");
+
+    ui.press("esc");
+    ui.press(": s e t t i n g s space");
+    let rows = matches(&mut ui);
+    let reopened = selected(&mut ui);
+
+    wheel(&mut ui, half);
+    assert_eq!(
+        selected(&mut ui),
+        reopened,
+        "the first delta's half row is not carried"
+    );
+    assert_eq!(reopened, Some(rows[0]));
 }
