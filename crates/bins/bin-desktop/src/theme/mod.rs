@@ -58,6 +58,8 @@ pub mod color {
         /// A dialog's full-viewport dimmer.
         scrim => |c| c.scrim;
         palette_shadow => |c| c.palette_shadow;
+        /// The Command palette's description bar, a shade between `background` and `chrome`.
+        palette_description => |c| c.palette_description;
         dialog_shadow => |c| c.dialog_shadow;
         /// Panel bands, status line, disabled fields.
         chrome => |c| c.chrome;

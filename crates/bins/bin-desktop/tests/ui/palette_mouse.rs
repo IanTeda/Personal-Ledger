@@ -463,6 +463,9 @@ fn a_click_on_a_row_selects_it_and_typing_still_filters(app: &mut TestAppContext
         Some("unavailable \u{2014} not yet built"),
         "the status line follows the selection"
     );
+    let clicked = ui.palette_drawn().expect("open").description;
+    assert!(clicked.is_some(), "the bar follows the selection");
+    assert_ne!(clicked, before.description);
 
     ui.press("a i");
     let typed = ui.read(|s| s.palette_snapshot()).expect("open");
@@ -525,6 +528,11 @@ fn hovering_a_row_shows_its_description_and_leaving_gives_the_bar_back(app: &mut
     );
     assert_ne!(hovered.description, before.description);
     assert!(hovered.description.is_some());
+    assert_eq!(
+        ui.palette_drawn().expect("open").description,
+        hovered.description,
+        "the bar draws the hovered row's description"
+    );
 
     ui.hover("palette-input");
 

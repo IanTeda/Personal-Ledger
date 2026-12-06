@@ -2069,3 +2069,80 @@ fn the_name_column_holds_still_while_the_at_rest_list_scrolls(app: &mut TestAppC
         "the name column changed as the list scrolled"
     );
 }
+
+// The description bar (#1718) reads the selected row's description, whatever the row's group.
+
+fn bar(ui: &mut Harness<'_>) -> Option<String> {
+    ui.palette_drawn().and_then(|drawn| drawn.description)
+}
+
+#[gpui::test]
+fn moving_the_selection_changes_the_description_bar(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(": s e t t i n g s space");
+    let first = bar(&mut ui);
+    assert!(first.is_some(), "a selected Command has a description");
+
+    ui.press("down");
+
+    let second = bar(&mut ui);
+    assert!(second.is_some());
+    assert_ne!(first, second);
+    assert_eq!(second, palette(&mut ui).expect("open").description);
+}
+
+#[gpui::test]
+fn a_recent_row_shows_its_description_on_the_bar(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+    ui.press("b i l l s enter");
+
+    open_palette(&mut ui);
+    ui.press("ctrl-r");
+
+    let open = palette(&mut ui).expect("open");
+    assert_eq!(
+        open.selected,
+        Some("bills"),
+        "the recalled Command is selected"
+    );
+    assert!(bar(&mut ui).is_some_and(|text| !text.is_empty()));
+}
+
+#[gpui::test]
+fn an_unavailable_row_shows_its_description_and_the_reason_stays_on_the_status_line(
+    app: &mut TestAppContext,
+) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+    type_text(&mut ui, "cash");
+
+    let drawn = ui.palette_drawn().expect("open");
+    assert!(drawn.description.is_some_and(|text| !text.is_empty()));
+    assert_eq!(
+        drawn.status.as_deref(),
+        Some("unavailable \u{2014} not yet built")
+    );
+}
+
+#[gpui::test]
+fn typing_an_argument_keeps_the_description(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+    type_text(&mut ui, "accounts delete");
+    let before = bar(&mut ui);
+    assert!(before.is_some());
+
+    type_text(&mut ui, " Everyday");
+
+    assert_eq!(bar(&mut ui), before);
+}
+
+#[gpui::test]
+fn no_match_leaves_the_description_bar_blank(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    open_palette(&mut ui);
+    type_text(&mut ui, "zzzzzz");
+
+    assert_eq!(bar(&mut ui), None);
+}

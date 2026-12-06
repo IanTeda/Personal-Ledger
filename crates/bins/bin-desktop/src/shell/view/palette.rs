@@ -203,6 +203,8 @@ pub fn render(
                     this.child(more_below(model.more_below, cx))
                 })
                 .child(div().h(px(1.0)).bg(color::hairline(cx)))
+                .child(description_bar(model.description(), cx))
+                .child(div().h(px(1.0)).bg(color::hairline(cx)))
                 .child(footer_row(footer, cx)),
         )
         .into_any_element()
@@ -464,6 +466,31 @@ fn result_row(
         )
 }
 
+/// The description bar between the list's rule and the status line: the selected row's
+/// description, 12px muted italic on the `palette_description` shade, cut with `…` on one line,
+/// blank with nothing selected. Its height holds with no text so the panel never resizes.
+fn description_bar(description: Option<&str>, cx: &App) -> impl IntoElement {
+    div()
+        .debug_selector(|| "palette-description".to_string())
+        .flex()
+        .px(ROW_PADDING)
+        .py(px(8.0))
+        .h(px(34.0))
+        .bg(color::palette_description(cx))
+        .text_size(px(12.0))
+        .italic()
+        .text_color(color::muted(cx))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(description.unwrap_or_default().to_string()),
+        )
+}
+
 /// The "1d" spec's footer, the palette's status line, below the rule under the result list: the
 /// status, when there is one, then the hints, right-aligned beside it.
 fn footer_row(footer: PaletteFooter, cx: &App) -> impl IntoElement {
@@ -473,6 +500,7 @@ fn footer_row(footer: PaletteFooter, cx: &App) -> impl IntoElement {
         .gap(COLUMN_GAP)
         .px(ROW_PADDING)
         .py(px(8.0))
+        .bg(color::chrome(cx))
         .text_size(px(11.5))
         .text_color(color::muted(cx))
         .when_some(footer.status, |this, status| {

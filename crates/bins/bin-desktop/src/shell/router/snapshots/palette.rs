@@ -43,6 +43,8 @@ pub struct PaletteDrawnSnapshot {
     /// What the status line shows in place of the keys, `None` while it shows the keys.
     pub status: Option<String>,
     pub hints: String,
+    /// What the description bar reads, `None` while it is blank.
+    pub description: Option<String>,
 }
 
 impl Root {
@@ -99,6 +101,7 @@ impl Root {
                 .collect(),
             status: footer.status,
             hints: footer.hints,
+            description: model.description().map(str::to_string),
         })
     }
 }
