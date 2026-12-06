@@ -108,6 +108,17 @@ description = "Check dependencies for advisories, licences, bans and sources (de
 # buries the result line; hiding them keeps the warnings and the summary.
 run = "cargo deny check --hide-inclusion-graph"
 
+# The monthly dependency refresh, done as a ticket on `concept` rather than through Dependabot pull
+# requests, which always target `main` and arrive without CI. Semver-compatible bumps only: a major
+# bump (gpui, sqlx, jsonwebtoken) is its own ticket. Review `git diff Cargo.lock` before committing.
+[tasks.deps-update]
+description = "Update Cargo.lock within semver, then check advisories and lint"
+run = [
+  "cargo update",
+  "cargo deny check --hide-inclusion-graph",
+  "mise run lint",
+]
+
 # The mechanical label rules of docs/agents/ticket-labels.md and flow-labels.md, over every open
 # issue on GitHub. Run by the skills that create tickets (/viper-review, /review-parent) after they
 # write, and by hand; never in CI or pre-push, since it reads the live tracker, not the commit.
