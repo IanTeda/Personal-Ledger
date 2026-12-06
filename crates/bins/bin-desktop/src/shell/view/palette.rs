@@ -53,6 +53,11 @@ pub const VISIBLE_ROWS: usize = 12;
 pub(crate) const ROW_HEIGHT: Pixels = px(36.0);
 const HEADER_HEIGHT: Pixels = px(26.0);
 
+/// The description bar under the list: its height, its vertical padding and its text size.
+const DESCRIPTION_HEIGHT: Pixels = px(34.0);
+const DESCRIPTION_PADDING_Y: Pixels = px(8.0);
+const DESCRIPTION_TEXT_SIZE: Pixels = px(12.0);
+
 /// The scroll bar (#1574): a thin thumb with no track, inset from the panel's inner edge and from
 /// the list's top and bottom, never shorter than [`THUMB_MIN`].
 const THUMB_WIDTH: Pixels = px(3.0);
@@ -487,10 +492,10 @@ fn description_bar(description: Option<&str>, cx: &App) -> impl IntoElement {
         .debug_selector(|| "palette-description".to_string())
         .flex()
         .px(ROW_PADDING)
-        .py(px(8.0))
-        .h(px(34.0))
+        .py(DESCRIPTION_PADDING_Y)
+        .h(DESCRIPTION_HEIGHT)
         .bg(color::palette_description(cx))
-        .text_size(px(12.0))
+        .text_size(DESCRIPTION_TEXT_SIZE)
         .italic()
         .text_color(color::muted(cx))
         .child(

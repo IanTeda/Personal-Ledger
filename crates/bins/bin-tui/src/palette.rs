@@ -753,19 +753,24 @@ mod tests {
             .collect()
     }
 
+    /// The palette's own rows as drawn on a `width` by `height` terminal, its top border first.
+    fn palette_lines(presenter: &mut Presenter, width: u16, height: u16) -> Vec<String> {
+        let lines = drawn(presenter, width, height);
+        let (_, y, _, palette_height) = placement(Rect::new(0, 0, width, height));
+        lines[usize::from(y)..usize::from(y + palette_height)].to_vec()
+    }
+
     /// The description bar's text inside the border, trimmed: the row two above the bottom
     /// border's status line and rule.
     fn bar(presenter: &mut Presenter, width: u16, height: u16) -> String {
-        let lines = drawn(presenter, width, height);
-        let (_, y, _, palette_height) = placement(Rect::new(0, 0, width, height));
-        inside(&lines[usize::from(y + palette_height - 4)])
+        let lines = palette_lines(presenter, width, height);
+        inside(&lines[lines.len() - 4])
     }
 
     /// The status line inside the border, trimmed.
     fn status(presenter: &mut Presenter, width: u16, height: u16) -> String {
-        let lines = drawn(presenter, width, height);
-        let (_, y, _, palette_height) = placement(Rect::new(0, 0, width, height));
-        inside(&lines[usize::from(y + palette_height - 2)])
+        let lines = palette_lines(presenter, width, height);
+        inside(&lines[lines.len() - 2])
     }
 
     fn inside(line: &str) -> String {
@@ -807,10 +812,10 @@ mod tests {
     fn the_bar_shows_an_unavailable_rows_description_with_its_reason_on_the_status_line() {
         let mut presenter = typed("close", false);
         assert_eq!(bar(&mut presenter, 128, 30), listed_description("close"));
+        let status = status(&mut presenter, 128, 30);
         assert!(
-            status(&mut presenter, 128, 30).contains(&Unavailable::NoOpenLedger.reason()),
-            "{}",
-            status(&mut presenter, 128, 30)
+            status.contains(&Unavailable::NoOpenLedger.reason()),
+            "{status}"
         );
     }
 
@@ -846,7 +851,11 @@ mod tests {
             full.starts_with(shown.trim_end_matches('\u{2026}')),
             "{shown}"
         );
-        assert_eq!(shown.chars().count(), 30 - 8 - 2, "{shown}");
+        assert_eq!(
+            shown.chars().count(),
+            usize::from(30 - 2 * SIDE_MARGIN - 2),
+            "{shown}"
+        );
     }
 
     #[test]

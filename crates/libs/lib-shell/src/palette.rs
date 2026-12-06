@@ -1499,13 +1499,12 @@ impl<E: Clone> PalettePresenter<E> {
             return false;
         };
         let hovered = row.filter(|&row| self.position_in_view(session, row).is_some());
-        let Some(session) = self.session.as_mut() else {
-            return false;
-        };
         if session.hovered == hovered {
             return false;
         }
-        session.hovered = hovered;
+        if let Some(session) = self.session.as_mut() {
+            session.hovered = hovered;
+        }
         true
     }
 
@@ -1537,6 +1536,8 @@ impl<E: Clone> PalettePresenter<E> {
     /// The match position of the Command listed at row `row` of every match, headers counted,
     /// `None` for a group header or no row there.
     fn position_at_row(&self, session: &Session, row: usize) -> Option<usize> {
+        // One counter over every row: a group header takes a row of its own, so a header at `row`
+        // moves the count past it and no Command lands there.
         let mut at = 0;
         let mut found = None;
         let (head, _) = self.split(session.input.text());
@@ -1546,18 +1547,15 @@ impl<E: Clone> PalettePresenter<E> {
             head.is_empty(),
             |position, headed| {
                 if headed {
-                    if at == row {
-                        found = Some(None);
-                    }
                     at += 1;
                 }
-                if at == row && found.is_none() {
-                    found = Some(Some(position));
+                if at == row {
+                    found = Some(position);
                 }
                 at += 1;
             },
         );
-        found.flatten()
+        found
     }
 
     /// The match position of the Command on visible row `visible`, `None` for a group header or a
