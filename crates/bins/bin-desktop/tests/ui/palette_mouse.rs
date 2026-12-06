@@ -544,6 +544,60 @@ fn hovering_a_row_shows_its_description_and_leaving_gives_the_bar_back(app: &mut
     assert_eq!(left.selected, Some(selected));
 }
 
+#[gpui::test]
+fn moving_from_a_row_onto_a_group_header_gives_the_bar_back(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(":");
+    ui.press("down");
+    let before = ui.read(|s| s.palette_snapshot()).expect("open");
+    let selected = before.selected.expect("a Command is selected");
+    let other = *before
+        .matches
+        .iter()
+        .find(|name| **name != selected)
+        .expect("a second match");
+    let selected_description = before.description.clone();
+
+    // At rest the first visible row is the first group's header, the row below it its first match.
+    ui.hover("palette-row-1");
+    let hovered = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(hovered.hovered, Some(other), "the first match is hovered");
+    assert_ne!(hovered.description, selected_description);
+
+    ui.hover("palette-header-0");
+
+    let header = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(header.hovered, None, "a header rests the hover on no row");
+    assert_eq!(
+        header.description, selected_description,
+        "the bar gives back the selected row's description"
+    );
+    assert_eq!(
+        ui.palette_drawn().expect("open").description,
+        selected_description
+    );
+}
+
+#[gpui::test]
+fn a_step_key_after_hovering_a_row_leaves_no_row_hovered(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(":");
+    ui.press("down");
+    ui.hover("palette-row-1");
+    assert!(
+        ui.read(|s| s.palette_snapshot())
+            .expect("open")
+            .hovered
+            .is_some()
+    );
+
+    ui.press("down");
+
+    let stepped = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(stepped.hovered, None, "the step clears the hover");
+    assert!(stepped.selected.is_some());
+}
+
 /// The wheel turned over the palette's first row by `delta`.
 fn wheel(ui: &mut Harness<'_>, delta: gpui::ScrollDelta) {
     let position = ui.bounds("palette-row-0").center();

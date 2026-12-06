@@ -455,6 +455,9 @@ pub struct PaletteEntryRow {
     pub key: String,
     pub description: String,
     pub selected: bool,
+    /// Whether the pointer rests on it: true on the one entry row the hover names, false on every
+    /// other row, headers and the selected row included.
+    pub hovered: bool,
     /// Why it can't run now, for the Client to draw it muted.
     pub unavailable: Option<Unavailable>,
 }
@@ -1081,7 +1084,7 @@ impl<E: Clone> PalettePresenter<E> {
         let (len, _, _) = row_layout(&self.entries, matches, selected, head.is_empty());
         let (window, thumb) = self.window(session.top, len);
         let built = if every_row { 0..len } else { window.clone() };
-        let (rows, selected_row, more_below) =
+        let (mut rows, selected_row, more_below) =
             self.rows(matches, selected, head, built, window.end);
         // The hovered visible row as an index into `rows`, which holds the window alone unless
         // every row is built.
@@ -1095,6 +1098,9 @@ impl<E: Clone> PalettePresenter<E> {
                 }
             })
             .filter(|&index| matches!(rows.get(index), Some(PaletteRow::Entry(_))));
+        if let Some(PaletteRow::Entry(entry)) = hovered_row.and_then(|index| rows.get_mut(index)) {
+            entry.hovered = true;
+        }
         let window = if every_row { window } else { 0..rows.len() };
 
         let argument = matches
@@ -1193,6 +1199,7 @@ impl<E: Clone> PalettePresenter<E> {
                         key: entry.key.clone().unwrap_or_else(|| "\u{2014}".to_string()),
                         description: text.description.clone(),
                         selected: position == selected,
+                        hovered: false,
                         unavailable: entry.unavailable,
                     }));
                 }
@@ -3595,6 +3602,7 @@ mod tests {
             key: "\u{2014}".to_string(),
             description: String::new(),
             selected: false,
+            hovered: false,
             unavailable,
         }
     }
@@ -4312,6 +4320,48 @@ mod tests {
         palette.hover(Some(visible_row_of(&palette, "budgets")));
         palette.step(Step::Next);
         assert_eq!(hovered(&palette), None, "a step clears the hover");
+    }
+
+    /// The listed rows flagged as hovered, by name.
+    fn hovered_rows(palette: &TestPalette) -> Vec<&'static str> {
+        model(palette)
+            .rows
+            .into_iter()
+            .filter_map(|row| match row {
+                PaletteRow::Entry(entry) if entry.hovered => Some(entry.name),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_the_hovered_entry_row_is_flagged_and_a_key_or_a_step_unflags_it() {
+        let mut palette = opened();
+        assert!(hovered_rows(&palette).is_empty(), "nothing hovered at rest");
+
+        palette.hover(Some(visible_row_of(&palette, "budgets")));
+        assert_eq!(hovered_rows(&palette), vec!["budgets"]);
+
+        palette.hover(Some(visible_header(&palette)));
+        assert!(
+            hovered_rows(&palette).is_empty(),
+            "a header rests on no row"
+        );
+
+        palette.hover(Some(visible_row_of(&palette, "budgets")));
+        press(&mut palette, "down");
+        assert!(hovered_rows(&palette).is_empty(), "a key clears the flag");
+
+        palette.hover(Some(visible_row_of(&palette, "budgets")));
+        type_text(&mut palette, "b");
+        assert!(
+            hovered_rows(&palette).is_empty(),
+            "a text edit clears the flag"
+        );
+
+        palette.hover(Some(visible_row_of(&palette, "budgets")));
+        palette.step(Step::Next);
+        assert!(hovered_rows(&palette).is_empty(), "a step clears the flag");
     }
 
     #[test]

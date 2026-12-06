@@ -106,7 +106,20 @@ pub fn render(
             .zip(&layout.signatures)
             .enumerate()
             .map(|(index, (row, drawn))| match row {
-                PaletteRow::Header(domain) => domain_header(domain, cx).into_any_element(),
+                PaletteRow::Header(domain) => {
+                    // A header rests the hover on no row, so the bar gives back the selection's.
+                    let on_row_hover = mouse.on_row_hover.clone();
+                    div()
+                        .id(("palette-header", index))
+                        .debug_selector(move || format!("palette-header-{index}"))
+                        .on_hover(move |entered, window, cx| {
+                            if *entered {
+                                on_row_hover(None, window, cx);
+                            }
+                        })
+                        .child(domain_header(domain, cx))
+                        .into_any_element()
+                }
                 PaletteRow::Entry(entry) => {
                     let drawn = drawn.clone().unwrap_or_else(|| DrawnSignature {
                         text: entry.typed(),
@@ -116,9 +129,9 @@ pub fn render(
                         .id(("palette-row", index))
                         .debug_selector(move || format!("palette-row-{index}"))
                         .cursor_pointer()
-                        .when(!entry.selected, |this| {
-                            let hover = color::hover(cx);
-                            this.hover(move |style| style.bg(hover))
+                        // The shade follows the Presenter's hover, the bar's row, not the pointer.
+                        .when(entry.hovered && !entry.selected, |this| {
+                            this.bg(color::hover(cx))
                         })
                         .on_click({
                             let on_row_click = mouse.on_row_click.clone();

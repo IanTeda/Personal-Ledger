@@ -18,6 +18,9 @@ pub struct PaletteSnapshot {
     /// Each match's key column, as drawn (`—` while unbound).
     pub keys: Vec<String>,
     pub selected: Option<&'static str>,
+    /// The row the pointer rests on, `None` while it rests on none; the bar's description and the
+    /// row's shade both follow it.
+    pub hovered: Option<&'static str>,
     /// Each match's signature in full, its name then its Arguments' placeholders.
     pub signatures: Vec<String>,
     /// The resolved Argument, while the input names a Command taking any.
@@ -71,6 +74,10 @@ impl Root {
             selected: entries
                 .iter()
                 .find(|entry| entry.selected)
+                .map(|entry| entry.name),
+            hovered: entries
+                .iter()
+                .find(|entry| entry.hovered)
                 .map(|entry| entry.name),
             signatures: entries
                 .iter()
