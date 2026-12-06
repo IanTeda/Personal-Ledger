@@ -48,6 +48,9 @@ pub struct PaletteDrawnSnapshot {
     pub hints: String,
     /// What the description bar reads, `None` while it is blank.
     pub description: Option<String>,
+    /// The drawn signature of the visible entry row the pointer rests on, `None` while it rests
+    /// on none: read from the rows drawn, so a test sees the shade a user sees.
+    pub hovered: Option<String>,
 }
 
 impl Root {
@@ -98,6 +101,16 @@ impl Root {
         let model = self.presenter.palette()?;
         let layout = layout(&model, window.viewport_size().width, window);
         let footer = footer(&model, &layout);
+        let hovered = model
+            .visible_rows()
+            .iter()
+            .zip(&layout.signatures)
+            .find_map(|(row, drawn)| match row {
+                PaletteRow::Entry(entry) if entry.hovered => {
+                    drawn.as_ref().map(|drawn| drawn.text.clone())
+                }
+                _ => None,
+            });
         Some(PaletteDrawnSnapshot {
             name_column: f32::from(layout.name_column),
             signatures: layout
@@ -109,6 +122,7 @@ impl Root {
             status: footer.status,
             hints: footer.hints,
             description: model.description().map(str::to_string),
+            hovered,
         })
     }
 }

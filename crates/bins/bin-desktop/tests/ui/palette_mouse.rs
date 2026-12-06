@@ -579,7 +579,6 @@ fn moving_from_a_row_onto_a_group_header_gives_the_bar_back(app: &mut TestAppCon
     ui.hover("palette-header-0");
 
     let header = ui.read(|s| s.palette_snapshot()).expect("open");
-    assert_eq!(header.hovered, None, "a header rests the hover on no row");
     assert_eq!(
         header.description, selected_description,
         "the bar gives back the selected row's description"
@@ -587,6 +586,11 @@ fn moving_from_a_row_onto_a_group_header_gives_the_bar_back(app: &mut TestAppCon
     assert_eq!(
         ui.palette_drawn().expect("open").description,
         selected_description
+    );
+    assert_eq!(
+        ui.palette_drawn().expect("open").hovered,
+        None,
+        "a header rests the hover on no row"
     );
 }
 
@@ -597,16 +601,18 @@ fn a_step_key_after_hovering_a_row_leaves_no_row_hovered(app: &mut TestAppContex
     ui.press("down");
     ui.hover("palette-row-1");
     assert!(
-        ui.read(|s| s.palette_snapshot())
-            .expect("open")
-            .hovered
-            .is_some()
+        ui.palette_drawn().expect("open").hovered.is_some(),
+        "the hovered row is drawn as hovered"
     );
 
     ui.press("down");
 
     let stepped = ui.read(|s| s.palette_snapshot()).expect("open");
-    assert_eq!(stepped.hovered, None, "the step clears the hover");
+    assert_eq!(
+        ui.palette_drawn().expect("open").hovered,
+        None,
+        "the step clears the hover on the rows drawn"
+    );
     assert!(stepped.selected.is_some());
 }
 
