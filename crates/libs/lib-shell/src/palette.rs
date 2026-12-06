@@ -575,6 +575,15 @@ impl PaletteViewModel {
         }
     }
 
+    /// The description bar's text: the selected row's description in full, whatever the row is
+    /// (an Unavailable one's own too, its reason being on the status line). `None` with nothing
+    /// selected, which leaves the bar blank. It never carries the signature, the resolved
+    /// Argument or a reason, those stay on [`Self::status`].
+    pub fn description(&self) -> Option<&str> {
+        self.selected_entry()
+            .map(|entry| entry.description.as_str())
+    }
+
     /// What the status line shows in place of the keys, `None` for the keys: an Unavailable
     /// row's reason, else the resolved Argument, else the selected row's signature in full when
     /// `selected_cut` says the Client cut it to fit its name column.
@@ -2296,6 +2305,56 @@ mod tests {
 
         assert_eq!(press(&mut palette, "tab"), PaletteOutcome::Ignored);
         assert_eq!(input(&palette), "zzzq");
+    }
+
+    #[test]
+    fn the_description_bar_gives_the_selected_rows_description_in_full() {
+        let palette = typed("settings");
+        assert_eq!(model(&palette).description(), Some(preferences().as_str()));
+    }
+
+    #[test]
+    fn the_description_bar_gives_a_recalled_commands_description() {
+        let mut palette = palette();
+        run(&mut palette, "settings");
+        palette.open();
+        press(&mut palette, "ctrl+r");
+
+        assert_eq!(input(&palette), "settings");
+        assert_eq!(model(&palette).description(), Some(preferences().as_str()));
+    }
+
+    #[test]
+    fn an_unavailable_row_gives_its_own_description_on_the_bar() {
+        let palette = with_close_unavailable("cl");
+        let model = model(&palette);
+
+        assert_eq!(model.description(), Some(plain().as_str()));
+        assert!(
+            model
+                .status(false)
+                .is_some_and(|status| status.contains(&Unavailable::NoOpenLedger.reason())),
+            "the reason stays on the status line"
+        );
+    }
+
+    #[test]
+    fn the_description_bar_keeps_the_description_while_an_argument_is_typed() {
+        let palette = with_arguments("budgets budget-category dining");
+        let model = model(&palette);
+
+        assert_eq!(model.description(), Some(plain().as_str()));
+        assert_eq!(
+            model.status(false),
+            Some("<category> dining \u{b7} [amount] 300.00".to_string()),
+            "the resolved Argument stays on the status line"
+        );
+    }
+
+    #[test]
+    fn the_description_bar_is_empty_with_no_match() {
+        let palette = typed("zzz");
+        assert_eq!(model(&palette).description(), None);
     }
 
     #[test]

@@ -153,6 +153,9 @@ pub struct ResolvedColours {
 
     /// Panel bands, status line, disabled fields.
     pub chrome: Rgba,
+    /// The command palette's description bar: `background` a step toward `foreground`, half as far
+    /// as `chrome`, so it sits between the two.
+    pub palette_description: Rgba,
     pub inset_track: Rgba,
     /// Placeholders, jump keys, meta.
     pub faint_text: Rgba,
@@ -249,6 +252,7 @@ fn calculate(
         .unwrap_or(bg);
 
     let chrome = mix(bg, fg, CHROME_STEP);
+    let palette_description = mix(bg, fg, CHROME_STEP / 2.0);
     let accent_tint = accent.with_opacity(ACCENT_TINT_OPACITY).over(bg);
 
     ResolvedColours {
@@ -265,6 +269,7 @@ fn calculate(
         palette_shadow: fg.with_opacity(PALETTE_SHADOW_OPACITY),
         dialog_shadow: fg.with_opacity(DIALOG_SHADOW_OPACITY),
         chrome,
+        palette_description,
         inset_track: mix(bg, fg, INSET_TRACK_STEP),
         faint_text: mix(muted, bg, FAINT_TEXT_STEP),
         text_shades: shades_on(bg),
@@ -347,6 +352,13 @@ fn check_contrast(c: &ResolvedColours, text: f32) -> Vec<ContrastFailure> {
     let mut pairs: Vec<(&'static str, Rgba, &'static str, Rgba, f32)> = vec![
         ("foreground", foreground, "background", background, text),
         ("muted", muted, "background", background, text),
+        (
+            "muted",
+            muted,
+            "palette description",
+            c.palette_description,
+            text,
+        ),
         (
             "accent text",
             c.text_shades.accent,
@@ -620,6 +632,34 @@ mod tests {
     }
 
     #[test]
+    fn palette_description_sits_between_background_and_chrome() {
+        let none = ThemeOverrides::default();
+        for theme in ColourTheme::built_in() {
+            for appearance in [ColourAppearance::Light, ColourAppearance::Dark] {
+                let (c, _) = resolve(inputs(theme.id, appearance, &none));
+                let (bg, chrome, shade) = (c.roles.background, c.chrome, c.palette_description);
+                let between = |v: u8, a: u8, b: u8| v >= a.min(b) && v <= a.max(b);
+                assert!(
+                    between(shade.r, bg.r, chrome.r)
+                        && between(shade.g, bg.g, chrome.g)
+                        && between(shade.b, bg.b, chrome.b),
+                    "{} {appearance:?}: {shade:?} not between {bg:?} and {chrome:?}",
+                    theme.id
+                );
+                assert_ne!(shade, bg, "{} {appearance:?}", theme.id);
+                assert_ne!(shade, chrome, "{} {appearance:?}", theme.id);
+                if matches!(appearance, ColourAppearance::Light) {
+                    assert!(
+                        shade.relative_luminance() > chrome.relative_luminance(),
+                        "{} Light: {shade:?} should be lighter than {chrome:?}",
+                        theme.id
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn calculated_colours_follow_their_rules() {
         let none = ThemeOverrides::default();
         let (c, _) = resolve(inputs("modernist", ColourAppearance::Light, &none));
@@ -634,6 +674,7 @@ mod tests {
         assert_eq!(c.border, Rgba { a: 77, ..fg });
         assert_eq!(c.hover, Rgba { a: 15, ..fg });
         assert_eq!(c.chrome, mix(bg, fg, CHROME_STEP));
+        assert_eq!(c.palette_description, mix(bg, fg, CHROME_STEP / 2.0));
         assert_eq!(c.faint_text, mix(muted, bg, 0.5));
         assert_eq!((c.selection.background, c.selection.text), (fg, bg));
         assert_eq!(c.info_toast.border, muted);
