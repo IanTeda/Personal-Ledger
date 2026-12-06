@@ -169,6 +169,55 @@ a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
 </div>
 </section>
 
+<section class="dv-turn {{ themeClass }}" id="t5">
+<div class="dv-thd"><a class="dv-tid" href="#t5">TUI-095</a><span class="dv-tname">Command palette — at the 96 × 24 minimum</span></div>
+<p class="dv-sub">The palette at rest on the smallest terminal the TUI runs on, 96 × 24.</p>
+<div class="dv-opts">
+<div class="dv-opt" id="TUI-095">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-095">TUI-095</a><span><b>At the minimum.</b> The same empty state at 96 × 24: the palette 88 cells wide with a 4-cell margin each side, from row 2 to two rows above the hint bar, 11 list rows (the recent group, <code>ledger</code> and part of <code>navigation and help</code>), the description bar showing the selected row's description and the &quot;… 122 more below&quot; line. Every other card draws 128 × 30.</span></div>
+<div class="dv-card" style="width:525px">
+<div class="t" style="height:392px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>COMMAND &nbsp;·&nbsp; ✓ Synced 14:02</span></div>
+  <div class="pane" style="padding:10px 14px;opacity:.3">
+    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:3px">
+      <div><div class="lab">net position</div><div class="big" style="font-size:26px">$ 245 824.10</div></div>
+      <div style="padding-bottom:4px"><div class="lab">30 days</div><div style="font-weight:700">+ 1 268</div></div>
+    </div>
+    <div class="hd" style="margin-top:8px">net worth &nbsp;·&nbsp; 18 months</div>
+    <div class="lc" style="height:80px"><i class="lcb" style="height:30%"></i><i class="lcb" style="height:35%"></i><i class="lcb" style="height:33%"></i><i class="lcb" style="height:40%"></i><i class="lcb" style="height:46%"></i><i class="lcb" style="height:44%"></i><i class="lcb" style="height:50%"></i><i class="lcb" style="height:57%"></i><i class="lcb" style="height:53%"></i><i class="lcb" style="height:61%"></i><i class="lcb" style="height:67%"></i><i class="lcb" style="height:65%"></i><i class="lcb" style="height:73%"></i><i class="lcb" style="height:79%"></i><i class="lcb" style="height:76%"></i><i class="lcb" style="height:82%"></i><i class="lcb" style="height:88%"></i><i class="lcb" style="height:91%"></i></div>
+    <div class="hd tight">budgets this period <span>day 21/30</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span>groceries</span><span class="bt"><i class="btf" style="width:76%"></i><i class="btm" style="left:70%"></i></span><span class="n mut">918 / 1 200</span></div>
+    <div class="row" style="grid-template-columns:68px 1fr 88px;align-items:center"><span class="neg">dining</span><span class="bt"><i class="btf ov" style="width:100%"></i><i class="btm" style="left:70%"></i></span><span class="n neg">412 / 300</span></div>
+  </div>
+  <div class="ovl" style="position:absolute;left:4.167%;right:4.167%;top:37.5px;bottom:38.5px;padding:0;display:flex;flex-direction:column">
+    <div style="display:flex;justify-content:space-between;gap:12px;padding:4px 9px;border-bottom:2px solid #201e1d"><span>:<span class="neg">▌</span></span><span class="mut">128 of 128</span></div>
+    <div class="plist" style="padding:4px 0;position:relative">
+      <div class="hd" style="margin:2px 9px 2px">recent</div>
+      <div class="row sel" style="grid-template-columns:1fr 190px 44px;margin:0;padding:1px 9px"><span>:budgets set-amount dining 300</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">set a Category's Budget Amount for the month, the selected one by default</span><span class="n">e</span></div>
+      <div class="row" style="grid-template-columns:1fr 190px 44px;padding:1px 9px"><span>:transactions import</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">bring a bank statement's lines in as Transactions</span><span class="n mut">i</span></div>
+      <div class="row" style="grid-template-columns:1fr 190px 44px;padding:1px 9px"><span>:settings display</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">date format, row density, glyphs and colours</span><span class="n mut">—</span></div>
+      <div class="hd" style="margin:4px 9px 2px">ledger</div>
+      <div class="row" style="grid-template-columns:1fr 190px 44px;padding:1px 9px"><span>:open <span class="ph">[path]</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">open a Ledger file</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 190px 44px;padding:1px 9px"><span>:new <span class="ph">[path]</span></span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">create a Ledger file and open it</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 190px 44px;padding:1px 9px"><span>:close</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">close the Open Ledger</span><span class="n mut">—</span></div>
+      <div class="row" style="grid-template-columns:1fr 190px 44px;padding:1px 9px"><span>:exit</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">quit the app</span><span class="n mut">ctrl+w</span></div>
+      <div class="hd" style="margin:4px 9px 2px">navigation and help</div>
+      <div class="row" style="grid-template-columns:1fr 190px 44px;padding:1px 9px"><span>:help</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show every key and Command on this View</span><span class="n mut">?</span></div>
+      <div class="row" style="grid-template-columns:1fr 190px 44px;padding:1px 9px"><span>:sidebar toggle</span><span class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">show or hide the sidebar</span><span class="n mut">b</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:1px 9px"><span class="mut">… 122 more below</span></div>
+      <div class="sb-thumb-track" style="position:absolute;right:3px;top:4px;bottom:23px;width:3.5px;pointer-events:none"><div class="sb-thumb" style="position:absolute;left:0;right:0;top:calc((100% - max(16px, 11.3%)) * 0.0);height:max(16px, 11.3%)"></div></div>
+    </div>
+    <div class="pdesc">set a Category's Budget Amount for the month, the selected one by default</div>
+    <div class="tk" style="margin:0;padding:3px 9px;font-size:9.5px;border-top:0"><span><span class="k">↑↓</span>select</span><span><span class="k">tab</span>complete</span><span><span class="k">enter</span>run</span><span><span class="k">^r</span>history</span><span><span class="k">esc</span>close</span></div>
+  </div>
+  <div class="tk"><span class="mut"><span class="k" style="background:#9b9797">esc</span>close command window</span><span style="margin-left:auto">COMMAND</span></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+
 <section class="dv-turn {{ themeClass }}" id="t1">
 <div class="dv-thd"><a class="dv-tid" href="#t1">TUI-005</a><span class="dv-tname">Command palette</span></div>
 <p class="dv-sub">A centred floating fuzzy-find window over the dimmed view — with no menus and no persistent nav, this is the whole navigation model. Matches anywhere in the string, shows action → effect → binding, and previews the resolved argument before you commit.</p>

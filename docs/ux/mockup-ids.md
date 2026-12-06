@@ -98,6 +98,7 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | TUI-092 | — | `tui-mockups/09-new-ledger/Ledger TUI New Ledger.dc.html` |
 | TUI-093 | — | `tui-mockups/09-new-ledger/Ledger TUI New Ledger.dc.html` |
 | TUI-094 | — | `tui-mockups/09-new-ledger/Ledger TUI New Ledger.dc.html` |
+| TUI-095 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
 | DESKTOP-001 | 1a | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-002 | 1b | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-003 | 1c | `desktop-mockups/01-shell/Shell.dc.html` |

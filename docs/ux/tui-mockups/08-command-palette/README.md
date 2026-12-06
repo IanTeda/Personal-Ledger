@@ -5,6 +5,7 @@
 | ID | Domain | Drawn as |
 | --- | --- | --- |
 | TUI-082 | — | the empty state: just opened, nothing typed, the recent group (`:budgets set-amount dining 300` selected, `:transactions import`, `:settings display`), then every Command at rest under its group header, 128 in all |
+| TUI-095 | — | the empty state at the 96 × 24 minimum: 88 cells wide, 11 list rows, the description bar and "… 122 more below" |
 | TUI-005 | Budgets | the original design card: `:bud`, the argument preview in the status line |
 | TUI-067 | Ledger | at rest, no Ledger open: `open` selected, `new`, `close`, `exit` |
 | TUI-068 | Ledger | at rest, no Ledger open: `exit` (`ctrl+w`) selected, `close` muted |
@@ -48,6 +49,6 @@ It is muted italic on its own shade, lighter than the status line's chrome and d
 
 ## Scroll bar
 
-The palette is a fixed 120 cells wide, centred: the 128-column Medium frame less a 4-cell margin each side, and the same margin on a narrower terminal (88 cells at the 96-column minimum). It no longer mirrors the Desktop's width. Its height is fixed too, from row 2 (under the title bar and one blank row) to two rows above the hint bar, `height − 4` rows (26 at 30 rows, 20 at 24), so it never jumps as typing filters the list: a short list leaves blank rows above the bottom rule, and the rule, the description bar and the status line stay pinned to the bottom. Every card draws it at 128 × 30.
+The palette is a fixed 120 cells wide, centred: the 128-column Medium frame less a 4-cell margin each side, and the same margin on a narrower terminal (88 cells at the 96-column minimum). It no longer mirrors the Desktop's width. Its height is fixed too, from row 2 (under the title bar and one blank row) to two rows above the hint bar, `height − 4` rows (26 at 30 rows, 20 at 24), so it never jumps as typing filters the list: a short list leaves blank rows above the bottom rule, and the rule, the description bar and the status line stay pinned to the bottom. Every card draws it at 128 × 30 except TUI-095, which draws it at the 96 × 24 minimum.
 
 A row list taller than the palette draws a thin scroll bar one column in from the overlay's right border: a ratatui `Scrollbar` (`VerticalRight`) whose thumb is `▐` in the muted role, with no track and no begin or end symbol (`track_symbol(None)`, `begin_symbol(None)`, `end_symbol(None)`). It spans the row list only, from the input's rule to the "… N more below" line, which stays as it is, full width below the list and gone once the last row is in view. The thumb is sized to the share of the list's lines in view (domain headers count) and moves as the list scrolls. It draws whenever the list overflows, at rest or filtering, and a list that fits draws none, giving its column back to the rows (TUI-071). The deck draws it on every card whose list overflows at the fixed height: TUI-082, 067, 068, 077, 081, 083 and 084.
