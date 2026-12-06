@@ -84,17 +84,18 @@ Marker contrast matters: fill is dim, the marker is full-strength ink, so it sta
 
 ## 3a — Command palette
 
-`:` opens a **centred floating overlay** — `Clear` + bordered `Block`, a fixed 85 cells (the Desktop's two thirds of its Medium frame, as the TUI's 128 columns), narrower only in a terminal under 85 columns, anchored in the top third. It is a window, not an inline dropdown, and it is the primary navigation affordance.
+`:` opens a **centred floating overlay** — `Clear` + bordered `Block`, a fixed 120 cells wide (the 128-column Medium frame less 4 cells each side, the same margin on a narrower terminal: 88 at the 96-column minimum) and a fixed height, from row 2 to two rows above the hint bar, so it never jumps as the list filters. The current design is the Command Palette deck (`../08-command-palette/README.md`); this section is the original handoff. It is a window, not an inline dropdown, and it is the primary navigation affordance.
 
 Contents, top to bottom:
 
 1. **Prompt row** — `> bud▌` flush left, match count right-aligned (`7 of 62`), separated from the results by a strong rule. Block cursor in the accent.
-2. **Results** — up to 7 rows, each `action → effect → binding`:
+2. **Results** — as many rows as the fixed height leaves (17 at 128 × 30, 11 at 96 × 24), each `action → effect → binding`:
    - the matched substring is emphasised **anywhere in the string**, not just as a prefix — `bud` also surfaces `report budget variance` and `category set budget…`
    - direct-noun matches rank above incidental ones; the selected row is a full-width reversed block
    - the binding column shows the shortcut where one exists, `—` where none does
-3. **Argument preview** — one row above the footer, naming the next expected argument and resolving it against real data: `arg 1 <category> — dining · limit 300.00 · actual 412.00` with `over by 112.00` right-aligned in the accent. **Show this before the command runs.** In a UI with no menus it is the only confirmation the user gets that they are about to act on the right record.
-4. **Window footer** — its own dim hint row inside the border: `↑↓ select · tab complete · enter run · ^r history · esc close`.
+3. **Argument preview** — on the footer row, below the description bar, naming the next expected argument and resolving it against real data: `arg 1 <category> — dining · limit 300.00 · actual 412.00` with `over by 112.00` right-aligned in the accent. **Show this before the command runs.** In a UI with no menus it is the only confirmation the user gets that they are about to act on the right record.
+4. **Description bar** — one muted italic row on its own lighter shade, ruled off above and below, giving the selected Command's description in full and nothing else.
+5. **Window footer** — its own dim hint row inside the border: `↑↓ select · tab complete · enter run · ^r history · esc close`.
 
 While the window is open:
 - the view behind it stays **visible and heavily dimmed** (`Modifier::DIM`), never hidden or cleared — context is the point

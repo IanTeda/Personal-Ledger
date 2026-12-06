@@ -28,7 +28,7 @@
 
 Each domain card is the Command reference, `docs/commands.md`, as it stands: every row that names a Command, with its name, Argument placeholder, key and description, in the reference's group order. A module's rows are listed only while its page is hosted, so with a Ledger open. A filtered list has no headers, so a typed noun shows its own rows first and any other match dimmed below; a group with no shared noun is drawn at rest, scrolled to its header. When a keymap lists a new binding, add its row to the card for its domain.
 
-A Command that can't run right now (DESKTOP-206–208) stays listed but muted: name, description and key fainter than a dimmed other-group match. With no Ledger open that is every Command the reference marks as needing one, listed rather than left out, and `:close`; a screen the Desktop hasn't built (`:notifications`, `:cash`, `:credit-cards`, `:investments`, `:loans`, `:inventory`, DESKTOP-191 and DESKTOP-203) is muted whether or not a Ledger is open. The cursor still lands on a muted row, and the palette's status line then reads `unavailable — <reason>` (`No Ledger open` or `not yet built`) in place of `tab complete` and `enter run`; enter does nothing.
+A Command that can't run right now (DESKTOP-206–208) stays listed but muted: name, description and key fainter than a dimmed other-group match. With no Ledger open that is every Command the reference marks as needing one, listed rather than left out, and `:close`; a screen the Desktop hasn't built (`:notifications`, `:cash`, `:credit-cards`, `:investments`, `:loans`, `:inventory`, DESKTOP-191 and DESKTOP-203) is muted whether or not a Ledger is open. The cursor still lands on a muted row, and the palette's status line, the bottom row below the description bar, then reads `unavailable — <reason>` (`No Ledger open` or `not yet built`) in place of `tab complete` and `enter run`; enter does nothing.
 
 ## Recent
 
@@ -37,6 +37,12 @@ At rest, above the first group, a Recent group lists the last three Commands run
 ## Argument placeholders
 
 A Command's Argument placeholder (DESKTOP-209) is drawn after its name in the name column, muted, and never in the description: `<required>` and `[optional]`, one bracket per Argument, as the Command is typed (`:balance-checks new <account> <date> <balance>`). On a dimmed other-group match it is fainter again, and on a muted row it is muted with the rest. The name column is as wide as the widest signature in view, up to half the row; the description takes what is left, cut with `…`. A signature longer than half the row is cut with `…` too, and while its row is selected the status line gives it whole, in place of `↑↓ select` and `^r history`. As an Argument is typed it replaces its placeholder in the input, and the status line shows what the selected Command's Argument resolves to (DESKTOP-004: `arg 1 <category> dining · limit 300.00 · …`), with `tab complete · enter run · esc close` beside it. The status line shows one thing: an Unavailable row's reason first, then the resolved Argument, then a cut signature, else the keys.
+
+## Description bar
+
+Between the list's rule and the status line, one row gives the selected Command's description from `docs/commands.md` in full (every card), since a row's description column is cut with `…` when the name column takes the room. It carries the description and nothing else: never the signature, the resolved Argument or an Unavailable reason, which stay on the status line below it. A Recent row shows its Command's description, an Unavailable row its own (DESKTOP-206–208), and while an Argument is typed the bar keeps the description (DESKTOP-004). With no match the row is blank but keeps its shade and rules. It is always drawn, one row, and a description wider than the bar is cut with `…`, never wrapped.
+
+It is padded `8px 16px`, 12px italic in the muted ink on its own shade (`palette_description`, `#eeeded` in Light), lighter than the status line, which now sits on the chrome shade (`#eae9e9`), and darker than the panel, with a 1px `#d7d3d3` rule on each side. The palette's size is unchanged: the bar adds one row to its chrome, so from the top the palette is the input, its rule, the list, "… N more below", a rule, the description bar, a rule and the status line.
 
 ## Scroll bar
 

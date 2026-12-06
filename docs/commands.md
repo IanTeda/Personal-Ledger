@@ -6,7 +6,7 @@ Press `:` in either app to open the command palette, type a Command and press `E
 
 - **Command**: the Command as you type it, with its Argument placeholder where it takes one: `<required>` or `[optional]`. `Tab` completes an Argument that names a record, and `Enter` needs the record's whole name, in any case: a name that matches none is refused on the palette's status line and nothing runs. A name with spaces is quoted when another Argument follows it (`tags merge "Work trip" Travel`). An optional Argument left out acts on the selected row or is asked for in a form. `—` means a key with no Command: you press it, and it isn't in the palette.
 - **Shortcut key**: the key that does the same thing without the palette, on the screen the Command belongs to. `—` means no key.
-- **Description**: the text the palette shows beside the Command.
+- **Description**: the text the palette shows beside the Command, and in full on its description bar, above the keys, while the Command is selected.
 - **Ledger**: whether the Command needs an Open Ledger.
 
 A Command that can't run right now is still listed, drawn muted, and is **Unavailable**: selecting it shows `unavailable — <reason>` on the status line, and `Enter` does nothing. The reason is "No Ledger open" for a Command that needs one, or "not yet built" for one that app hasn't built yet.
