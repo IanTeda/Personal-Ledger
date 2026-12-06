@@ -3375,6 +3375,7 @@ mod tests {
 
         assert_eq!(selected_name(&shell), Some("run"));
         assert!(shell.palette_open(), "the palette stays open");
+        assert!(router.routed.is_empty(), "{:?}", router.routed);
     }
 
     #[test]

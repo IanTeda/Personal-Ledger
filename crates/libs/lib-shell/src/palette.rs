@@ -1035,8 +1035,14 @@ impl<E: Clone> PalettePresenter<E> {
                     PaletteOutcome::Closed
                 }
                 Some(DialogCommand::Select) => self.select(),
-                Some(DialogCommand::SelectNext) => self.move_selection(Step::Next),
-                Some(DialogCommand::SelectPrevious) => self.move_selection(Step::Prev),
+                Some(DialogCommand::SelectNext) => {
+                    self.move_selection(Step::Next, 1);
+                    PaletteOutcome::Changed
+                }
+                Some(DialogCommand::SelectPrevious) => {
+                    self.move_selection(Step::Prev, 1);
+                    PaletteOutcome::Changed
+                }
                 Some(DialogCommand::NextField) => self.complete(),
                 _ => PaletteOutcome::Ignored,
             }
@@ -1507,16 +1513,17 @@ impl<E: Clone> PalettePresenter<E> {
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
-            reason = "one wheel event spans a handful of rows, and abs makes it positive"
+            reason = "abs makes the whole rows positive, and the fold clamps the count at the list's end, so any wheel delta stays in range"
         )]
         let steps = whole.abs() as usize;
         if steps == 0 {
             return PaletteOutcome::Ignored;
         }
         let step = if whole > 0.0 { Step::Next } else { Step::Prev };
-        match self.move_selection_by(step, steps) {
-            PaletteOutcome::Ignored => PaletteOutcome::Ignored,
-            moved => self.took(moved),
+        if self.move_selection(step, steps) {
+            self.took(PaletteOutcome::Changed)
+        } else {
+            PaletteOutcome::Ignored
         }
     }
 
@@ -1576,29 +1583,11 @@ impl<E: Clone> PalettePresenter<E> {
         found
     }
 
-    /// Moves the selection by `step` (one row or a half page, through `lib_list_cursor::step`),
-    /// clamped to the matches.
-    fn move_selection(&mut self, step: Step) -> PaletteOutcome<E> {
-        self.move_selection_to(step, 1, true)
-    }
-
-    /// Moves the selection by `count` whole rows of `step`, answering `Ignored` when it didn't
-    /// move (the wheel at the end of the list).
-    fn move_selection_by(&mut self, step: Step, count: usize) -> PaletteOutcome<E> {
-        self.move_selection_to(step, count, false)
-    }
-
-    /// The one path the selection moves along: `count` applications of `step`, clamped to the
-    /// matches. A step key always answers `Changed`; `always_changed` false answers `Ignored` instead
-    /// when the selection stayed.
-    fn move_selection_to(
-        &mut self,
-        step: Step,
-        count: usize,
-        always_changed: bool,
-    ) -> PaletteOutcome<E> {
+    /// Moves the selection by `count` applications of `step` (one row or a half page, through
+    /// `lib_list_cursor::step`), clamped to the matches, and follows it. Answers whether it moved.
+    fn move_selection(&mut self, step: Step, count: usize) -> bool {
         let Some(session) = self.session.as_mut() else {
-            return PaletteOutcome::Ignored;
+            return false;
         };
         let len = session.matches.len();
         let before = session.selected;
@@ -1607,11 +1596,7 @@ impl<E: Clone> PalettePresenter<E> {
         });
         let moved = session.selected != before;
         self.follow_selection();
-        if moved || always_changed {
-            PaletteOutcome::Changed
-        } else {
-            PaletteOutcome::Ignored
-        }
+        moved
     }
 
     /// Completes the Argument being typed to the first of its values it begins; else fills the
