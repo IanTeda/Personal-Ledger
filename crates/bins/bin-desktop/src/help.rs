@@ -34,8 +34,8 @@ pub const LINKS: [Link; 3] = [
     Link {
         id: "documentation",
         label: crate::msg::desktop_help_link_documentation,
-        text: "ianteda.github.io/personal-ledger",
-        url: "https://ianteda.github.io/personal-ledger",
+        text: "ianteda.github.io/Personal-Ledger",
+        url: "https://ianteda.github.io/Personal-Ledger",
     },
     Link {
         id: "issues",

@@ -42,8 +42,8 @@ const LINKS: [Link; 4] = [
     },
     Link {
         label: msg::tui_settings_about_documentation,
-        text: || "ianteda.github.io/personal-ledger".into(),
-        url: "https://ianteda.github.io/personal-ledger",
+        text: || "ianteda.github.io/Personal-Ledger".into(),
+        url: "https://ianteda.github.io/Personal-Ledger",
     },
     Link {
         label: msg::tui_settings_about_issues,

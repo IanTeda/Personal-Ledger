@@ -25,7 +25,7 @@
     <p align="center">
         Keep track of your spending, investments and assets, so you know where you stand and can make better decisions.
     <br />
-    <a href="https://ianteda.github.io/personal-ledger/">Read the Docs</a>
+    <a href="https://ianteda.github.io/Personal-Ledger/">Read the Docs</a>
     ·
     <a href="https://github.com/IanTeda/Personal-Ledger/issues">Report a Bug</a>
     ·
