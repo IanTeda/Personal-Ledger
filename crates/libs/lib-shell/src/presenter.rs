@@ -337,6 +337,26 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         }
     }
 
+    /// A click on the open palette's visible row `row`, group headers counted from the first in
+    /// view: selects that Command as stepping onto it would. A header, or a row out of view, does
+    /// nothing. Whether the palette changed.
+    pub fn palette_select_row(&mut self, row: usize) -> bool {
+        !matches!(self.palette.select_row(row), PaletteOutcome::Ignored)
+    }
+
+    /// The pointer entering the open palette's visible row `row`, or leaving the rows with
+    /// `None`: the description bar shows the hovered row's description. Hover never moves the
+    /// selection. Whether the palette changed.
+    pub fn palette_hover(&mut self, row: Option<usize>) -> bool {
+        self.palette.hover(row)
+    }
+
+    /// One row forward or back in the open palette, as the Dialog keymap's steps move it (the
+    /// wheel's input). Clears the hover. Whether the palette changed.
+    pub fn palette_step(&mut self, step: Step) -> bool {
+        !matches!(self.palette.step(step), PaletteOutcome::Ignored)
+    }
+
     /// The Shell's focused text field: the open palette's input, else the `:new` explorer's File
     /// name, `None` with neither open. The Client sends it the clipboard, the caret keys and
     /// typing as [`Self::text_edit`]s before it offers the palette or explorer the key.
@@ -3195,5 +3215,65 @@ mod tests {
             ],
             "a rebound key, and an unbound command drops"
         );
+    }
+
+    /// The Shell with the palette open over two Commands in one group, `run` then `stop`.
+    fn palette_over_two() -> Shell {
+        let mut shell = shell();
+        shell.set_palette_listings(
+            &[
+                listing(
+                    "run",
+                    crate::CommandGroup::Navigation,
+                    "",
+                    PaletteEffect::Shell(ShellCommand::Help),
+                ),
+                listing(
+                    "stop",
+                    crate::CommandGroup::Navigation,
+                    "",
+                    PaletteEffect::Shell(ShellCommand::Close),
+                ),
+            ],
+            true,
+        );
+        shell.command(ShellCommand::Command, &mut RecordingRouter::default());
+        shell
+    }
+
+    /// The name of the palette's selected Command, `None` with none selected or the palette closed.
+    fn selected_name(shell: &Shell) -> Option<&'static str> {
+        shell.palette()?.rows.into_iter().find_map(|row| match row {
+            crate::palette::PaletteRow::Entry(entry) if entry.selected => Some(entry.name),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn the_palette_click_hover_and_step_entry_points_reach_the_palette_and_report_a_change() {
+        let mut shell = palette_over_two();
+        assert_eq!(selected_name(&shell), Some("run"));
+
+        // Rows: the Navigation header, then run, then stop.
+        assert!(shell.palette_hover(Some(1)), "the pointer enters run");
+        assert!(!shell.palette_hover(Some(1)), "already there");
+        assert_eq!(selected_name(&shell), Some("run"), "hover never selects");
+
+        assert!(!shell.palette_select_row(0), "a group header is ignored");
+        assert!(shell.palette_select_row(2), "a click selects stop");
+        assert_eq!(selected_name(&shell), Some("stop"));
+
+        assert!(shell.palette_step(Step::Prev), "a wheel step back");
+        assert_eq!(selected_name(&shell), Some("run"));
+    }
+
+    #[test]
+    fn the_palette_entry_points_do_nothing_with_the_palette_closed() {
+        let mut shell = palette_over_two();
+        shell.close_palette();
+
+        assert!(!shell.palette_hover(Some(1)));
+        assert!(!shell.palette_select_row(1));
+        assert!(!shell.palette_step(Step::Next));
     }
 }

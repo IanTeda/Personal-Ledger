@@ -554,6 +554,8 @@ pub struct PaletteViewModel {
     /// placeholder with the value typed for it, or its preview where none is typed yet
     /// (`[category] dining · [amount] 300.00`). `None` while the input is still the query.
     pub argument: Option<String>,
+    /// The hovered entry's index in `rows`, `None` while the pointer rests on no row.
+    hovered_row: Option<usize>,
 }
 
 impl PaletteViewModel {
@@ -575,12 +577,22 @@ impl PaletteViewModel {
         }
     }
 
-    /// The description bar's text: the selected row's description in full, whatever the row is
-    /// (an Unavailable one's own too, its reason being on the status line). `None` with nothing
-    /// selected, which leaves the bar blank. It never carries the signature, the resolved
-    /// Argument or a reason, those stay on [`Self::status`].
+    /// The hovered Command's row, `None` while the pointer rests on no row.
+    fn hovered_entry(&self) -> Option<&PaletteEntryRow> {
+        match self.rows.get(self.hovered_row?)? {
+            PaletteRow::Entry(entry) => Some(entry),
+            PaletteRow::Header(_) => None,
+        }
+    }
+
+    /// The description bar's text: the hovered row's description, else the selected row's, in
+    /// full, whatever the row is (an Unavailable one's own too, its reason being on the status
+    /// line). `None` with neither, which leaves the bar blank. It never carries the signature, the
+    /// resolved Argument or a reason, those stay on [`Self::status`]. Hover never moves the
+    /// selection, so [`Self::status`] and [`Self::hints`] still follow the selected row.
     pub fn description(&self) -> Option<&str> {
-        self.selected_entry()
+        self.hovered_entry()
+            .or_else(|| self.selected_entry())
             .map(|entry| entry.description.as_str())
     }
 
@@ -707,6 +719,10 @@ struct Session {
     history_cursor: Option<usize>,
     /// The first row in view, which follows the selection.
     top: usize,
+    /// The visible row the pointer rests on, an entry's row and never a group header; `None`
+    /// while it rests nowhere. Hover never moves the selection, and any key, text edit or step
+    /// clears it.
+    hovered: Option<usize>,
     /// The entries the input matches, as indices into them in ranked order. Matched afresh only
     /// when the input's text or the entries change ([`PalettePresenter::rematch`]), so moving the
     /// selection and rendering read them rather than matching again.
@@ -723,6 +739,7 @@ impl Default for Session {
             selected: 0,
             history_cursor: None,
             top: 0,
+            hovered: None,
             matches: Vec::new(),
             #[cfg(test)]
             rematched: 0,
@@ -847,6 +864,7 @@ impl<E: Clone> PalettePresenter<E> {
         self.entries = entries;
         if let Some(session) = self.session.as_mut() {
             session.selected = 0;
+            session.hovered = None;
         }
         self.rematch();
         self.follow_selection();
@@ -865,6 +883,9 @@ impl<E: Clone> PalettePresenter<E> {
             return;
         }
         self.capacity = capacity;
+        if let Some(session) = self.session.as_mut() {
+            session.hovered = None;
+        }
         self.follow_selection();
     }
 
@@ -970,6 +991,7 @@ impl<E: Clone> PalettePresenter<E> {
         let Some(session) = self.session.as_mut() else {
             return PaletteOutcome::Ignored;
         };
+        session.hovered = None;
         let before = session.input.text().to_owned();
         session.input.edit(edit);
         if session.input.text() != before {
@@ -993,6 +1015,20 @@ impl<E: Clone> PalettePresenter<E> {
         if self.session.is_none() {
             return PaletteOutcome::Ignored;
         }
+        let outcome = self.key_taken(chord, keymap, dialog_keymap);
+        if !matches!(outcome, PaletteOutcome::Ignored) {
+            self.unhover();
+        }
+        outcome
+    }
+
+    /// The key's answer, [`Self::key`] clearing the hover on any it takes.
+    fn key_taken(
+        &mut self,
+        chord: &str,
+        keymap: &Keymap<PaletteCommand>,
+        dialog_keymap: &Keymap<DialogCommand>,
+    ) -> PaletteOutcome<E> {
         if keymap.event(chord) == Some(PaletteCommand::HistoryBack) {
             return self.history_back();
         }
@@ -1047,6 +1083,18 @@ impl<E: Clone> PalettePresenter<E> {
         let built = if every_row { 0..len } else { window.clone() };
         let (rows, selected_row, more_below) =
             self.rows(matches, selected, head, built, window.end);
+        // The hovered visible row as an index into `rows`, which holds the window alone unless
+        // every row is built.
+        let hovered_row = session
+            .hovered
+            .map(|visible| {
+                if every_row {
+                    window.start + visible
+                } else {
+                    visible
+                }
+            })
+            .filter(|&index| matches!(rows.get(index), Some(PaletteRow::Entry(_))));
         let window = if every_row { window } else { 0..rows.len() };
 
         let argument = matches
@@ -1072,6 +1120,7 @@ impl<E: Clone> PalettePresenter<E> {
                 history: keymap.hint_chord(HISTORY_BACK).to_string(),
                 close: chord(BACK),
             },
+            hovered_row,
         })
     }
 
@@ -1417,6 +1466,101 @@ impl<E: Clone> PalettePresenter<E> {
         self.rematch();
         self.follow_selection();
         PaletteOutcome::Changed
+    }
+
+    /// Selects the Command on visible row `row` (group headers counted), as stepping onto it
+    /// would: the status line, the resolved Argument and an Unavailable row's reason follow. A
+    /// group header, or a row out of view, is ignored. The input keeps its text and caret.
+    pub(crate) fn select_row(&mut self, row: usize) -> PaletteOutcome<E> {
+        let Some(session) = self.session.as_ref() else {
+            return PaletteOutcome::Ignored;
+        };
+        let Some(position) = self.position_in_view(session, row) else {
+            return PaletteOutcome::Ignored;
+        };
+        if let Some(session) = self.session.as_mut() {
+            session.selected = position;
+        }
+        self.follow_selection();
+        PaletteOutcome::Changed
+    }
+
+    /// Rests the hover on visible row `row`, or on none. A group header, or a row out of view,
+    /// rests on none. Whether the hover changed.
+    pub(crate) fn hover(&mut self, row: Option<usize>) -> bool {
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        let hovered = row.filter(|&row| self.position_in_view(session, row).is_some());
+        let Some(session) = self.session.as_mut() else {
+            return false;
+        };
+        if session.hovered == hovered {
+            return false;
+        }
+        session.hovered = hovered;
+        true
+    }
+
+    /// Moves the selection one row (or a half page) as the Dialog keymap's steps do, clearing the
+    /// hover as a key would.
+    pub(crate) fn step(&mut self, step: Step) -> PaletteOutcome<E> {
+        let outcome = self.move_selection(step);
+        self.unhover();
+        outcome
+    }
+
+    /// Clears the hover, once the palette takes an input.
+    fn unhover(&mut self) {
+        if let Some(session) = self.session.as_mut() {
+            session.hovered = None;
+        }
+    }
+
+    /// The rows the window shows, as a range of the rows of every match, headers counted.
+    fn in_view(&self, session: &Session) -> Range<usize> {
+        let (head, _) = self.split(session.input.text());
+        let selected = session
+            .selected
+            .min(session.matches.len().saturating_sub(1));
+        let (len, _, _) = row_layout(&self.entries, &session.matches, selected, head.is_empty());
+        self.window(session.top, len).0
+    }
+
+    /// The match position of the Command listed at row `row` of every match, headers counted,
+    /// `None` for a group header or no row there.
+    fn position_at_row(&self, session: &Session, row: usize) -> Option<usize> {
+        let mut at = 0;
+        let mut found = None;
+        let (head, _) = self.split(session.input.text());
+        walk_rows(
+            &self.entries,
+            &session.matches,
+            head.is_empty(),
+            |position, headed| {
+                if headed {
+                    if at == row {
+                        found = Some(None);
+                    }
+                    at += 1;
+                }
+                if at == row && found.is_none() {
+                    found = Some(Some(position));
+                }
+                at += 1;
+            },
+        );
+        found.flatten()
+    }
+
+    /// The match position of the Command on visible row `visible`, `None` for a group header or a
+    /// row out of view.
+    fn position_in_view(&self, session: &Session, visible: usize) -> Option<usize> {
+        let view = self.in_view(session);
+        if visible >= view.len() {
+            return None;
+        }
+        self.position_at_row(session, view.start + visible)
     }
 
     /// Moves the selection by `step` (one row or a half page, through `lib_list_cursor::step`),
@@ -4079,5 +4223,167 @@ mod tests {
         );
         let help: Effect = PaletteEffect::Shell(ShellCommand::Help);
         assert_eq!(help.noun(), None);
+    }
+
+    /// The visible row of the listed Command `name`, its entry's row.
+    fn visible_row_of(palette: &TestPalette, name: &str) -> usize {
+        model(palette)
+            .visible_rows()
+            .iter()
+            .position(|row| matches!(row, PaletteRow::Entry(entry) if entry.name == name))
+            .unwrap_or_else(|| panic!("{name} is in view"))
+    }
+
+    /// The hovered visible row the session holds, `None` while it rests on none.
+    fn hovered(palette: &TestPalette) -> Option<usize> {
+        palette.session.as_ref().and_then(|session| session.hovered)
+    }
+
+    /// The visible row that is a group header, the first one in view.
+    fn visible_header(palette: &TestPalette) -> usize {
+        model(palette)
+            .visible_rows()
+            .iter()
+            .position(|row| matches!(row, PaletteRow::Header(_)))
+            .expect("a header is in view")
+    }
+
+    #[test]
+    fn hovering_a_row_shows_its_description_and_the_selection_stays_put() {
+        let mut palette = opened();
+        let first = selected(&palette).expect("a Command is selected");
+        let before = model(&palette);
+        let budgets = visible_row_of(&palette, "budgets");
+
+        assert!(palette.hover(Some(budgets)));
+
+        assert_eq!(selected(&palette), Some(first));
+        assert_eq!(model(&palette).status(false), before.status(false));
+        assert_eq!(
+            model(&palette).description(),
+            Some(row_named(&palette, "budgets").description.as_str())
+        );
+    }
+
+    #[test]
+    fn leaving_the_rows_gives_back_the_selected_rows_description() {
+        let mut palette = opened();
+        let first = selected(&palette).expect("a Command is selected");
+        palette.hover(Some(visible_row_of(&palette, "budgets")));
+
+        assert!(palette.hover(None));
+
+        assert_eq!(
+            model(&palette).description(),
+            Some(row_named(&palette, first).description.as_str())
+        );
+        assert!(
+            !palette.hover(None),
+            "leaving the rows twice changes nothing"
+        );
+    }
+
+    #[test]
+    fn hovering_a_group_header_or_a_row_out_of_view_rests_on_none() {
+        let mut palette = opened();
+        let first = selected(&palette).expect("a Command is selected");
+
+        assert!(!palette.hover(Some(visible_header(&palette))));
+        assert!(!palette.hover(Some(999)));
+        assert_eq!(
+            model(&palette).description(),
+            Some(row_named(&palette, first).description.as_str())
+        );
+    }
+
+    #[test]
+    fn a_key_a_text_edit_and_a_step_each_clear_the_hover() {
+        let mut palette = opened();
+        let budgets = visible_row_of(&palette, "budgets");
+
+        palette.hover(Some(budgets));
+        press(&mut palette, "down");
+        assert_eq!(hovered(&palette), None, "a key clears the hover");
+
+        palette.hover(Some(budgets));
+        type_text(&mut palette, "b");
+        assert_eq!(hovered(&palette), None, "a text edit clears the hover");
+
+        palette.hover(Some(visible_row_of(&palette, "budgets")));
+        palette.step(Step::Next);
+        assert_eq!(hovered(&palette), None, "a step clears the hover");
+    }
+
+    #[test]
+    fn selecting_a_row_moves_the_selection_as_stepping_onto_it_does() {
+        let mut stepped = opened();
+        let mut clicked = opened();
+        let budgets = visible_row_of(&clicked, "budgets");
+        while selected(&stepped) != Some("budgets") {
+            stepped.step(Step::Next);
+        }
+
+        assert_eq!(clicked.select_row(budgets), PaletteOutcome::Changed);
+
+        assert_eq!(selected(&clicked), Some("budgets"));
+        assert_eq!(model(&clicked).status(false), model(&stepped).status(false));
+    }
+
+    #[test]
+    fn selecting_an_unavailable_row_shows_its_reason_on_the_status_line() {
+        let mut palette = listing_under(&listings(), false);
+        palette.open();
+
+        assert_eq!(
+            palette.select_row(visible_row_of(&palette, "close")),
+            PaletteOutcome::Changed
+        );
+
+        assert_eq!(selected(&palette), Some("close"));
+        assert_eq!(
+            model(&palette).status(false),
+            Some(msg::palette_unavailable(
+                &Unavailable::NoOpenLedger.reason()
+            ))
+        );
+    }
+
+    #[test]
+    fn selecting_a_group_header_or_an_out_of_range_row_changes_nothing() {
+        let mut palette = opened();
+        let before = model(&palette);
+
+        assert_eq!(
+            palette.select_row(visible_header(&palette)),
+            PaletteOutcome::Ignored
+        );
+        assert_eq!(palette.select_row(999), PaletteOutcome::Ignored);
+
+        assert_eq!(model(&palette), before);
+    }
+
+    #[test]
+    fn a_step_moves_the_selection_as_the_dialog_steps_do() {
+        let mut by_key = opened();
+        let mut by_step = opened();
+
+        press(&mut by_key, "down");
+        by_step.step(Step::Next);
+        assert_eq!(selected(&by_step), selected(&by_key));
+        assert_ne!(selected(&by_step), selected(&opened()));
+
+        press(&mut by_key, "up");
+        by_step.step(Step::Prev);
+        assert_eq!(selected(&by_step), selected(&by_key));
+        assert_eq!(selected(&by_step), selected(&opened()));
+    }
+
+    #[test]
+    fn the_hover_and_the_selection_hold_on_a_closed_palette() {
+        let mut palette = palette();
+
+        assert!(!palette.hover(Some(1)));
+        assert_eq!(palette.select_row(1), PaletteOutcome::Ignored);
+        assert_eq!(palette.step(Step::Next), PaletteOutcome::Ignored);
     }
 }
