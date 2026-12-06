@@ -1514,12 +1514,10 @@ impl<E: Clone> PalettePresenter<E> {
             return PaletteOutcome::Ignored;
         }
         let step = if whole > 0.0 { Step::Next } else { Step::Prev };
-        let len = session.matches.len();
-        session.selected = (0..steps).fold(session.selected, |selected, _| {
-            lib_list_cursor::step(selected, len, step)
-        });
-        self.follow_selection();
-        self.took(PaletteOutcome::Changed)
+        match self.move_selection_by(step, steps) {
+            PaletteOutcome::Ignored => PaletteOutcome::Ignored,
+            moved => self.took(moved),
+        }
     }
 
     /// `outcome`, clearing the hover first unless the palette ignored the input: any key, step or
@@ -1581,12 +1579,39 @@ impl<E: Clone> PalettePresenter<E> {
     /// Moves the selection by `step` (one row or a half page, through `lib_list_cursor::step`),
     /// clamped to the matches.
     fn move_selection(&mut self, step: Step) -> PaletteOutcome<E> {
+        self.move_selection_to(step, 1, true)
+    }
+
+    /// Moves the selection by `count` whole rows of `step`, answering `Ignored` when it didn't
+    /// move (the wheel at the end of the list).
+    fn move_selection_by(&mut self, step: Step, count: usize) -> PaletteOutcome<E> {
+        self.move_selection_to(step, count, false)
+    }
+
+    /// The one path the selection moves along: `count` applications of `step`, clamped to the
+    /// matches. A step key always answers `Changed`; `always_changed` false answers `Ignored` instead
+    /// when the selection stayed.
+    fn move_selection_to(
+        &mut self,
+        step: Step,
+        count: usize,
+        always_changed: bool,
+    ) -> PaletteOutcome<E> {
         let Some(session) = self.session.as_mut() else {
             return PaletteOutcome::Ignored;
         };
-        session.selected = lib_list_cursor::step(session.selected, session.matches.len(), step);
+        let len = session.matches.len();
+        let before = session.selected;
+        session.selected = (0..count).fold(before, |selected, _| {
+            lib_list_cursor::step(selected, len, step)
+        });
+        let moved = session.selected != before;
         self.follow_selection();
-        PaletteOutcome::Changed
+        if moved || always_changed {
+            PaletteOutcome::Changed
+        } else {
+            PaletteOutcome::Ignored
+        }
     }
 
     /// Completes the Argument being typed to the first of its values it begins; else fills the
@@ -4381,6 +4406,21 @@ mod tests {
         palette.hover(Some(visible_row_of(&palette, "budgets")));
         palette.scroll(1.0);
         assert!(hovered_rows(&palette).is_empty(), "a step clears the flag");
+    }
+
+    #[test]
+    fn the_wheel_at_the_end_of_the_list_is_ignored_and_keeps_the_hover() {
+        let mut palette = opened();
+        palette.scroll(1000.0);
+        let last = selected(&palette);
+        palette.hover(Some(visible_row_of(&palette, "budgets")));
+        let hover = hovered(&palette);
+        assert!(hover.is_some());
+
+        assert_eq!(palette.scroll(1.0), PaletteOutcome::Ignored);
+
+        assert_eq!(selected(&palette), last);
+        assert_eq!(hovered(&palette), hover, "an ignored wheel keeps the hover");
     }
 
     #[test]

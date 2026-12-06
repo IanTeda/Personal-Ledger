@@ -371,7 +371,7 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         router: &mut R,
     ) -> bool {
         let selected = self.palette_select_row(row);
-        if click_count < 2 {
+        if !selected || click_count < 2 {
             return selected;
         }
         self.palette_submit(router)
@@ -3364,6 +3364,17 @@ mod tests {
         );
         assert!(shell.palette_scroll(-0.5), "the other half steps back");
         assert_eq!(selected_name(&shell), Some("run"));
+    }
+
+    #[test]
+    fn a_double_click_on_a_header_runs_nothing() {
+        let mut shell = palette_over_two();
+        let mut router = RecordingRouter::default();
+
+        assert!(!shell.palette_click(0, 2, &mut router));
+
+        assert_eq!(selected_name(&shell), Some("run"));
+        assert!(shell.palette_open(), "the palette stays open");
     }
 
     #[test]
