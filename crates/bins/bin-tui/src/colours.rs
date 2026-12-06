@@ -351,6 +351,19 @@ impl Colours {
         }
     }
 
+    /// The command palette's description bar: `muted` italic on the `palette_description` shade,
+    /// or `DIM | ITALIC` with no fill in terminal colours.
+    pub fn palette_description(&self) -> Style {
+        if self.terminal() {
+            Style::default().add_modifier(Modifier::DIM | Modifier::ITALIC)
+        } else {
+            Style::default()
+                .fg(self.colour(self.resolved.roles.muted))
+                .bg(self.colour(self.resolved.palette_description))
+                .add_modifier(Modifier::ITALIC)
+        }
+    }
+
     /// The status line bar: `chrome` behind `foreground`, or `REVERSED` in terminal colours.
     pub fn status_bar(&self) -> Style {
         if self.terminal() {

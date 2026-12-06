@@ -98,20 +98,30 @@ fn pages_as_drawn(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBinding
     pages
 }
 
-/// The palette's width in cells, fixed so only a narrower terminal shrinks it ([`placement`]). The
-/// Desktop's palette is 640px of its 960px Medium reference frame, two thirds; the same share of the
-/// TUI's 128-column Medium frame is 85 cells, so the two Clients' palettes hold the same proportion.
-const WIDTH: u16 = 85;
+/// The palette's width in cells: a narrower terminal shrinks it to keep [`SIDE_MARGIN`] a side
+/// ([`placement`], #1713).
+const WIDTH: u16 = 120;
 
-/// Rows inside the border that are not Command rows: the prompt, its rule, the status line's rule,
-/// the status line and the "N more below" line's place.
-const CHROME_ROWS: u16 = 5;
+/// Cells kept clear on each side of a terminal too narrow for [`WIDTH`].
+const SIDE_MARGIN: u16 = 4;
+
+/// The frame row the palette's top border sits on.
+const TOP: u16 = 2;
+
+/// Rows kept clear under the palette's bottom border: the blank row and the hint bar.
+const BOTTOM_MARGIN: u16 = 2;
+
+/// Rows inside the border that are not Command rows: the prompt, its rule, the "N more below"
+/// line's place, a rule, the description bar, a rule and the status line.
+const CHROME_ROWS: u16 = 7;
 
 /// Cells between the name, key and description columns.
 const COLUMN_GAP: usize = 2;
 
 /// Draws the open palette over `area`, the whole frame, telling the Presenter how many rows fit
-/// first so the window it returns is the one drawn. Nothing while it is closed.
+/// first so the window it returns is the one drawn. Nothing while it is closed. Its height is
+/// fixed by the frame, not the rows, so filtering never grows or shrinks it; a short list leaves
+/// blank rows.
 pub(crate) fn render(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -120,17 +130,12 @@ pub(crate) fn render(
     dialog_keymap: &Keymap<DialogCommand>,
     c: &Colours,
 ) {
-    let (x, y, width, max_height) = placement(area);
-    presenter.set_capacity(usize::from(
-        max_height.saturating_sub(2 + CHROME_ROWS).max(1),
-    ));
+    let (x, y, width, height) = placement(area);
+    let body_height = height.saturating_sub(2 + CHROME_ROWS).max(1);
+    presenter.set_capacity(usize::from(body_height));
     let Some(model) = presenter.view_model(keymap, dialog_keymap) else {
         return;
     };
-    let visible = model.visible_rows();
-    let more = u16::from(model.more_below > 0);
-    let body_height = u16::try_from(visible.len()).unwrap_or(u16::MAX);
-    let height = (2 + CHROME_ROWS - 1 + more + body_height).min(max_height);
     let popup = Rect {
         x,
         y,
@@ -149,7 +154,9 @@ pub(crate) fn render(
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(body_height),
-            Constraint::Length(more),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(1),
         ])
@@ -182,17 +189,40 @@ pub(crate) fn render(
         );
     }
     frame.render_widget(rule(), layout[4]);
-    frame.render_widget(status_line(&model, selected_cut, c), layout[5]);
+    frame.render_widget(
+        Paragraph::new(description_bar(&model, inner.width)).style(c.palette_description()),
+        layout[5],
+    );
+    frame.render_widget(rule(), layout[6]);
+    frame.render_widget(
+        Paragraph::new(status_line(&model, selected_cut, c)).style(c.status_bar()),
+        layout[7],
+    );
 }
 
-/// The palette's left edge, top, width and tallest height: centred, anchored a sixth of the way
-/// down, and never over the hint bar.
+/// The palette's left edge, top, width and height: centred, [`WIDTH`] wide or the frame less
+/// [`SIDE_MARGIN`] a side, its top on row [`TOP`] and its bottom [`BOTTOM_MARGIN`] rows above
+/// the hint bar, the frame's last row.
 fn placement(area: Rect) -> (u16, u16, u16, u16) {
-    let width = WIDTH.min(area.width);
+    let width = WIDTH
+        .min(area.width.saturating_sub(2 * SIDE_MARGIN))
+        .max(1)
+        .min(area.width);
     let x = area.x + area.width.saturating_sub(width) / 2;
-    let y = area.y + (area.height / 6).max(1);
-    let available = area.height.saturating_sub(y - area.y);
-    (x, y, width, available.saturating_sub(2).max(1))
+    let top = TOP.min(area.height.saturating_sub(1));
+    let height = area.height.saturating_sub(top + BOTTOM_MARGIN).max(1);
+    (x, area.y + top, width, height)
+}
+
+/// The description bar: the selected row's description, cut with `…` to `width` and never
+/// wrapped; blank with nothing selected.
+fn description_bar(model: &PaletteViewModel, width: u16) -> Line<'static> {
+    Line::from(
+        model
+            .description()
+            .map(|description| clip(description, usize::from(width)))
+            .unwrap_or_default(),
+    )
 }
 
 /// `:` and the input with its caret, the match count flush right.
@@ -662,10 +692,195 @@ mod tests {
         );
     }
 
+    /// `(x, y, width, height)` is what [`placement`] answers.
     #[test]
-    fn the_palette_is_85_cells_wide_and_fills_a_narrower_terminal() {
-        assert_eq!(placement(Rect::new(0, 0, 128, 40)).2, 85);
-        assert_eq!(placement(Rect::new(0, 0, 128, 40)).0, 21, "centred");
-        assert_eq!(placement(Rect::new(0, 0, 70, 40)).2, 70);
+    fn the_palette_is_120_cells_wide_from_row_2_to_two_rows_above_the_hint_bar() {
+        assert_eq!(placement(Rect::new(0, 0, 128, 30)), (4, 2, 120, 26));
+    }
+
+    #[test]
+    fn a_96_column_terminal_keeps_4_cells_a_side() {
+        assert_eq!(placement(Rect::new(0, 0, 96, 24)), (4, 2, 88, 20));
+    }
+
+    #[test]
+    fn a_terminal_narrower_than_96_columns_still_keeps_4_cells_a_side() {
+        assert_eq!(placement(Rect::new(0, 0, 70, 24)), (4, 2, 62, 20));
+    }
+
+    #[test]
+    fn the_command_rows_are_the_height_less_the_border_and_chrome() {
+        let rows = |width, height| placement(Rect::new(0, 0, width, height)).3 - 2 - CHROME_ROWS;
+        assert_eq!(rows(128, 30), 17);
+        assert_eq!(rows(96, 24), 11);
+    }
+
+    /// The palette under the default keys with a Ledger open or not, open and typed into.
+    fn typed(text: &str, ledger_open: bool) -> Presenter {
+        crate::locale::init_for_tests();
+        let mut presenter = palette(&KeyBindingConfig::default(), ledger_open);
+        presenter.open();
+        for edit in lib_viper::typed(text) {
+            presenter.edit(edit);
+        }
+        presenter
+    }
+
+    /// The frame's rows as text, after drawing `presenter` on a `width` by `height` terminal.
+    fn drawn(presenter: &mut Presenter, width: u16, height: u16) -> Vec<String> {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        crate::locale::init_for_tests();
+        let config = KeyBindingConfig::default();
+        let keymap = lib_shell::palette::palette_keymap(&config);
+        let dialog_keymap = lib_shell::dialog_keymap(&config);
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a test backend");
+        terminal
+            .draw(|frame| {
+                render(
+                    frame,
+                    frame.area(),
+                    presenter,
+                    &keymap,
+                    &dialog_keymap,
+                    &Colours::default(),
+                );
+            })
+            .expect("the palette draws");
+        let buffer = terminal.backend().buffer();
+        (0..height)
+            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
+            .collect()
+    }
+
+    /// The description bar's text inside the border, trimmed: the row two above the bottom
+    /// border's status line and rule.
+    fn bar(presenter: &mut Presenter, width: u16, height: u16) -> String {
+        let lines = drawn(presenter, width, height);
+        let (_, y, _, palette_height) = placement(Rect::new(0, 0, width, height));
+        inside(&lines[usize::from(y + palette_height - 4)])
+    }
+
+    /// The status line inside the border, trimmed.
+    fn status(presenter: &mut Presenter, width: u16, height: u16) -> String {
+        let lines = drawn(presenter, width, height);
+        let (_, y, _, palette_height) = placement(Rect::new(0, 0, width, height));
+        inside(&lines[usize::from(y + palette_height - 2)])
+    }
+
+    fn inside(line: &str) -> String {
+        line.trim().trim_matches('\u{2502}').trim().to_string()
+    }
+
+    /// The description `name`'s listing carries.
+    fn listed_description(name: &str) -> String {
+        crate::locale::init_for_tests();
+        (named(name, true).expect("listed").description)()
+    }
+
+    #[test]
+    fn the_bar_shows_an_available_rows_description() {
+        let mut presenter = typed("settings general", true);
+        assert_eq!(
+            bar(&mut presenter, 128, 30),
+            listed_description("settings general")
+        );
+    }
+
+    #[test]
+    fn the_bar_shows_a_recent_rows_description() {
+        let config = KeyBindingConfig::default();
+        let keymap = lib_shell::palette::palette_keymap(&config);
+        let dialog_keymap = lib_shell::dialog_keymap(&config);
+        let mut presenter = typed("settings general", true);
+        presenter.key("enter", &keymap, &dialog_keymap);
+        presenter.open();
+        presenter.key("ctrl+r", &keymap, &dialog_keymap);
+
+        assert_eq!(
+            bar(&mut presenter, 128, 30),
+            listed_description("settings general")
+        );
+    }
+
+    #[test]
+    fn the_bar_shows_an_unavailable_rows_description_with_its_reason_on_the_status_line() {
+        let mut presenter = typed("close", false);
+        assert_eq!(bar(&mut presenter, 128, 30), listed_description("close"));
+        assert!(
+            status(&mut presenter, 128, 30).contains(&Unavailable::NoOpenLedger.reason()),
+            "{}",
+            status(&mut presenter, 128, 30)
+        );
+    }
+
+    #[test]
+    fn the_bar_keeps_the_description_while_an_argument_is_typed_and_the_status_line_shows_it() {
+        let mut presenter = typed("units delete VAS", true);
+        assert_eq!(
+            bar(&mut presenter, 128, 30),
+            listed_description("units delete")
+        );
+        // The test palette holds no Units, so the Argument resolves to its refusal, still on the
+        // status line rather than the bar.
+        let status = status(&mut presenter, 128, 30);
+        assert!(
+            status.starts_with("[unit]") && status.contains("VAS"),
+            "{status}"
+        );
+    }
+
+    #[test]
+    fn the_bar_is_blank_when_nothing_matches() {
+        let mut presenter = typed("zzzq", true);
+        assert_eq!(bar(&mut presenter, 128, 30), "");
+    }
+
+    #[test]
+    fn a_description_wider_than_the_bar_is_cut_with_an_ellipsis() {
+        let mut presenter = typed("settings general", true);
+        let shown = bar(&mut presenter, 30, 24);
+        let full = listed_description("settings general");
+        assert!(shown.ends_with('\u{2026}'), "{shown}");
+        assert!(
+            full.starts_with(shown.trim_end_matches('\u{2026}')),
+            "{shown}"
+        );
+        assert_eq!(shown.chars().count(), 30 - 8 - 2, "{shown}");
+    }
+
+    #[test]
+    fn the_palette_holds_its_height_as_the_input_filters_to_one_row() {
+        /// The row of the palette's bottom border, its `└` at the left edge.
+        fn bottom(lines: &[String]) -> usize {
+            lines
+                .iter()
+                .rposition(|line| line.chars().nth(4) == Some('\u{2514}'))
+                .expect("the bottom border is drawn")
+        }
+        let config = KeyBindingConfig::default();
+        let mut presenter = typed("", true);
+        let total = presenter
+            .view_model(
+                &lib_shell::palette::palette_keymap(&config),
+                &lib_shell::dialog_keymap(&config),
+            )
+            .expect("open")
+            .match_count;
+        assert!(total >= 128, "{total}");
+        let at_rest = bottom(&drawn(&mut presenter, 128, 30));
+
+        let mut presenter = typed("settings general", true);
+        let one_row = presenter
+            .view_model(
+                &lib_shell::palette::palette_keymap(&config),
+                &lib_shell::dialog_keymap(&config),
+            )
+            .expect("open")
+            .match_count;
+        assert_eq!(one_row, 1);
+        let one = bottom(&drawn(&mut presenter, 128, 30));
+
+        assert_eq!((at_rest, one), (27, 27));
     }
 }
