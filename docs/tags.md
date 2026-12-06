@@ -2,6 +2,8 @@
 
 Tags are little labels you stick on transactions, for things that don't fit neatly into a category. Think "Japan trip", "tax deductible", or "shared". They let you find and add up spending across your whole ledger for a particular theme.
 
+> **Heads up:** in the desktop app, the tags you add, edit, deactivate, reactivate, remove and merge are saved, so they are still there when you reopen it. The terminal app's Tags screen still works on sample data, and nothing you change there is saved. The desktop app has no transaction form yet, so you can't add a tag to a transaction there.
+
 ## What you can do
 
 - Add as many tags as you like to a transaction
@@ -11,6 +13,7 @@ Tags are little labels you stick on transactions, for things that don't fit neat
 - Filter and report by tags alongside categories and payees
 - See every tag on one screen, with how many transactions use it, their total and when it was last used
 - Rename, recolour, deactivate or remove a tag, and merge two tags into one
+- Keep your tags after you close the desktop app
 
 ## Terminology
 
@@ -26,7 +29,7 @@ Every transaction has exactly one category, but real life is messier. A trip to 
 
 Add tags to a transaction as you record it, or edit them later. Type the tag name and Personal Ledger creates it if it's new — it remembers tags you've used before so you can reuse them without retyping. To find transactions by tag, press `f` to open the filter box and type into the Tag field. A chip at the top shows the filter is active. Combine tags with other filters (account, category, date range) in one go. The totals update to show spending for that tag over your current date range.
 
-In the desktop app, the Tags page in Settings (press `g` `s` and pick Tags, or run `:tags`) is where you look after the tags themselves. Press `n` to add one, `e` to edit the selected tag, `x` to remove it and `m` to merge it into another. Press `enter` to see the transactions that carry it. Renaming or recolouring a tag changes it everywhere at once, because transactions refer to the tag rather than copying its name. If two tags look like duplicates (which can happen when data comes in from elsewhere), the screen flags them and offers to merge them.
+In the desktop app, the Tags page in Settings (press `g` `s` and pick Tags, or run `:tags settings`) is where you look after the tags themselves. Press `n` to add one, `e` to edit the selected tag, `x` to remove it and `m` to merge it into another. `a` and `r` deactivate and reactivate a tag, which isn't built yet. Press `enter` to see the transactions that carry it. Renaming or recolouring a tag changes it everywhere at once, because transactions refer to the tag rather than copying its name. If two tags look like duplicates (which can happen when data comes in from elsewhere), the screen flags them and offers to merge them.
 
 ## Worked example
 
@@ -44,8 +47,8 @@ The Add and Edit dialogs ask for a name and an optional colour: pick none, one o
 
 - A transaction can have as many tags as you like, or none at all.
 - Tags are case-insensitive ("Japan-trip" and "japan-trip" are the same tag), and spaces and punctuation don't count either: "work trip" is refused while "work-trip" exists.
-- Removing a tag takes it off every transaction and deletes it. The transactions themselves keep their amount, category and payee. It can't be undone.
-- Merging moves every transaction from one tag to the other, then deletes the first. The tag you keep keeps its own name, colour and active setting. It can't be undone.
+- Removing a tag takes it off every transaction and deletes it. The transactions themselves keep their amount, category and payee. Press `u` to undo it while the app stays open (see [Undo and redo](getting-around.md#undo-and-redo)).
+- Merging moves every transaction from one tag to the other, then deletes the first. The tag you keep keeps its own name, colour and active setting. Press `u` to undo it while the app stays open (see [Undo and redo](getting-around.md#undo-and-redo)).
 - An inactive tag isn't offered when you tag a transaction, but its name is still taken and it still shows on transactions that already carry it.
 - A transaction counts once for a tag even if several of its splits carry it.
 - The running total when filtering by tag shows only if everything on screen is in the same currency — mixed units displays "mixed units" instead.
@@ -56,7 +59,7 @@ The Add and Edit dialogs ask for a name and an optional colour: pick none, one o
 - Nested tags (tags inside tags) are not supported — keep them flat.
 - The dedicated Tags screen is in the desktop app only; the terminal app's Tags screen doesn't manage tags yet. It does show and set a tag's colour: in its new and edit popups, press `space` on the colour field to step through the presets (and back to none), or type a hex colour.
 - The desktop app has no transaction form yet, so you can't add a tag to a transaction there.
-- Everything is sample data for now; changes aren't saved.
+- The terminal app's Tags screen is sample data; changes there aren't saved.
 
 ## Related
 
@@ -75,7 +78,7 @@ The Add and Edit dialogs ask for a name and an optional colour: pick none, one o
 
 | Go to | Terminal app | Desktop app |
 | --- | --- | --- |
-| Tags | `g` `g` | Settings › Tags (`:tags`) |
+| Tags | `g` `g` | Settings › Tags (`:tags settings`) |
 
 For the full set of keys, see [Getting around](getting-around.md).
 
@@ -94,6 +97,7 @@ Intended features for Tags. Ticked means built in at least one app; the tag says
 - [x] TAG-009 (desktop): Remove a tag, untagging every transaction that carries it
 - [x] TAG-010 (desktop): Deactivate and reactivate a tag
 - [x] TAG-011 (desktop): Flag likely duplicate tags and offer to merge them
+- [x] TAG-012 (desktop): Keep your tags after you close the app
 
 ## For developers
 

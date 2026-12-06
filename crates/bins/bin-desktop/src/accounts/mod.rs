@@ -1,154 +1,115 @@
-//! Pure Accounts-surface domain types (`docs/ux/desktop-mockups/17-accounts/README.md`, section 3) --
-//! `gpui`-free, the same "pure state, chrome renders it" split `settings.rs` uses. `view::accounts`
-//! and its dialogs are the chrome; this module only knows what an account row holds, the fixed
-//! order the page groups them in, and the stub rows the page is seeded with.
+//! The Accounts module's Desktop half (`docs/development/viper-architecture.md`): the Views for
+//! the Accounts Settings page and its Add and Edit Dialogs, and `impl AccountsRouter`. Every rule,
+//! every piece of text and the keymap are `lib-accounts`'; this folder turns gpui keys and clicks
+//! into Presenter events and draws the view models.
 //!
-//! All data is stubbed and in-memory (the Desktop Accounts Surface map's Destination): nothing
-//! here reads `lib_database`.
+//! - `view/page.rs` is the page Presenter's `PageView`: the generic `ModulePage` hosts it
+//!   ([`AccountsPage`]), which the Settings View hosts as any other page (ADR-0056).
+//! - `view/dialog.rs` and `view/dialog/` are the form Presenter's `DialogView`, hosted in a
+//!   `ModuleDialog`.
+//! - `router.rs` is the Router and the module's entry point ([`accounts_page`]). It opens
+//!   `lib-account-deletion`'s Delete Dialog through that module's entry point.
+//!
+//! The ports are `lib_accounts::SharedPorts`, which `LedgerPorts::accounts()` hands the page and
+//! its Dialogs (#1084).
 
-pub(crate) mod form;
+pub(crate) mod router;
+mod view;
 
-pub use lib_accounts::*;
+pub use router::accounts_page;
 
-use lib_locale::Label;
+use lib_accounts::presenter::AccountsPagePresenter;
+use lib_core::InstitutionId;
+use lib_core::configuration::KeyBindingConfig;
+use lib_institutions::Institution;
 
-/// What to show for an account's `institution`: the placeholder's Message in the Locale in
-/// effect, or a user-managed Institution's name unchanged (Ledger data, not a Message).
-pub fn institution_label(institution: &str) -> String {
-    if institution == NO_INSTITUTION {
-        lib_locale::msg::institution_none()
-    } else {
-        institution.to_string()
+use crate::shell::view::module_page::ModulePage;
+
+/// The Accounts Settings page: the page Presenter in the generic page Entity.
+pub type AccountsPage = ModulePage<AccountsPagePresenter>;
+
+/// What to show for an account's `institution`: the name of the one of `institutions` it names,
+/// unchanged (Ledger data, not a Message). An id `institutions` doesn't hold shows nothing.
+pub fn institution_label(institution: InstitutionId, institutions: &[Institution]) -> String {
+    lib_institutions::get(institutions, institution)
+        .map_or_else(String::new, |institution| institution.name.clone())
+}
+
+/// The Accounts page: names in the order the page lists them, and the selected row's name
+/// (ADR-0030).
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsAccountsSnapshot {
+    pub account_names: Vec<String>,
+    pub selected_account: Option<String>,
+}
+
+/// What the Accounts page's Router is built from for each call (its `PageView::Setup`): the ports,
+/// what its Delete Dialog reads and writes through, the Dialog keys every Accounts Dialog's hints
+/// read, and the Clock an Added Account's opening date and the Transactions hand-off read.
+pub struct AccountsSetup {
+    pub ports: lib_accounts::SharedPorts,
+    pub deletion: lib_account_deletion::DeletionPorts,
+    pub dialog_keys: crate::dialog_keys::LiveDialogKeys,
+    pub clock: lib_core::Clock,
+}
+
+impl AccountsSetup {
+    /// The page's Presenter, which owns the Accounts keymap under `[keybindings]`, and its Setup.
+    pub fn new(
+        ports: lib_accounts::SharedPorts,
+        deletion: lib_account_deletion::DeletionPorts,
+        dialog_keys: crate::dialog_keys::LiveDialogKeys,
+        clock: lib_core::Clock,
+        config: &KeyBindingConfig,
+    ) -> (AccountsPagePresenter, Self) {
+        let presenter = AccountsPagePresenter::new(ports.clone(), config);
+        let setup = Self {
+            ports,
+            deletion,
+            dialog_keys,
+            clock,
+        };
+        (presenter, setup)
     }
-}
 
-/// `"7 accounts"`, or `"1 account"`.
-pub fn count_text(net: &NetWorth) -> String {
-    crate::msg::desktop_accounts_count(i64::try_from(net.account_count).unwrap_or(i64::MAX))
-}
-
-/// `"vas, btc held separately"`, or `None` when every account is in the base Unit.
-pub fn held_separately_text(net: &NetWorth) -> Option<String> {
-    (!net.held_separately.is_empty())
-        .then(|| crate::msg::desktop_accounts_held_separately(&net.held_separately.join(", ")))
-}
-
-/// The Accounts group labels as Messages, in [`GROUP_ORDER`]'s order.
-pub fn group_labels() -> Vec<String> {
-    GROUP_ORDER.iter().map(Label::label).collect()
+    /// `ports`' Accounts ports under the default keys, dated by `clock`, for a test that builds
+    /// `Root` directly.
+    #[cfg(test)]
+    pub fn sample(
+        ports: &lib_database::LedgerPorts,
+        clock: &lib_core::Clock,
+    ) -> (AccountsPagePresenter, Self) {
+        let config = KeyBindingConfig::default();
+        Self::new(
+            ports.accounts(),
+            ports.account_deletion(),
+            crate::dialog_keys::LiveDialogKeys::new(lib_viper::dialog::DialogKeys::of(
+                &lib_shell::dialog_keymap(&config),
+            )),
+            clock.clone(),
+            &config,
+        )
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
-    use lib_core::{AccountType, Money};
-
     use super::*;
 
-    fn date(year: i32, month: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(year, month, 1).expect("test dates are valid")
-    }
-
-    fn account(id: u32, name: &str, account_type: AccountType) -> Account {
-        Account {
-            id,
-            name: name.to_string(),
-            institution: NO_INSTITUTION.to_string(),
-            account_type,
-            unit: "aud".to_string(),
-            balance: money("0"),
-            account_number: None,
-            opened_at: date(2024, 1),
-            transaction_count: 0,
-            budget_count: 0,
-        }
-    }
-
-    fn money(text: &str) -> Money {
-        text.parse().expect("test amounts are valid decimals")
-    }
-
     #[test]
-    fn group_order_puts_loan_before_investment() {
-        let labels = group_labels();
-        assert_eq!(
-            labels,
-            vec!["Cash", "Bank", "Credit card", "Loan", "Investment"]
-        );
-    }
-
-    #[test]
-    fn seeded_net_worth_text_names_the_held_separately_units() {
-        crate::locale::init_for_tests();
-        let net = net_worth(&default_accounts(), Some("aud"));
-        assert_eq!(count_text(&net), "7 accounts");
-        assert_eq!(
-            held_separately_text(&net).as_deref(),
-            Some("vas, btc held separately")
-        );
-    }
-
-    #[test]
-    fn account_type_is_still_in_scope_for_the_group_labels() {
-        assert_eq!(GROUP_ORDER[0], AccountType::Cash);
-    }
-
-    #[test]
-    fn institution_label_renders_the_placeholder_and_passes_names_through() {
+    fn institution_label_names_an_institution_by_its_id() {
         lib_locale::with_locale(lib_locale::Locale::EnUs, || {
-            assert_eq!(institution_label(NO_INSTITUTION), "No institution");
-            assert_eq!(institution_label("ANZ Banking Group"), "ANZ Banking Group");
+            let institutions = lib_institutions::sample_institutions();
+            assert_eq!(
+                institution_label(InstitutionId::SEED_PERSONAL, &institutions),
+                "Personal"
+            );
+            assert_eq!(
+                institution_label(InstitutionId::SEED_ANZ, &institutions),
+                "ANZ Banking Group"
+            );
+            assert_eq!(institution_label(InstitutionId::new(), &institutions), "");
         });
-    }
-
-    #[test]
-    fn net_worth_count_text_is_singular_for_one_account() {
-        crate::locale::init_for_tests();
-        let net = net_worth(&[account(1, "Only", AccountType::Cash)], Some("aud"));
-        assert_eq!(count_text(&net), "1 account");
-        assert_eq!(held_separately_text(&net), None);
-    }
-
-    #[test]
-    fn seed_rows_parse_and_link() {
-        let accounts = default_accounts();
-        assert_eq!(accounts.len(), 7);
-
-        let mut ids: Vec<_> = accounts.iter().map(|a| a.id).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        assert_eq!(ids.len(), accounts.len(), "ids must be unique");
-
-        let units = crate::units::default_units();
-        let institutions = crate::institutions::default_institutions();
-        for account in &accounts {
-            assert!(
-                units.iter().any(|unit| unit.code == account.unit),
-                "{} names an unknown unit {}",
-                account.name,
-                account.unit
-            );
-            assert!(
-                account.institution == NO_INSTITUTION
-                    || institutions.iter().any(|i| i.name == account.institution),
-                "{} names an unknown institution {}",
-                account.name,
-                account.institution
-            );
-        }
-    }
-
-    #[test]
-    fn seeded_base_unit_rows_sum_to_the_mockups_net_worth() {
-        let base = crate::units::default_units()
-            .into_iter()
-            .find(|unit| unit.is_base)
-            .map(|unit| unit.code)
-            .unwrap_or_default();
-        let net = default_accounts()
-            .into_iter()
-            .filter(|account| account.unit == base)
-            .fold(money("0"), |sum, account| Money(sum.0 + account.balance.0));
-        assert_eq!(net, money("83995.87"));
     }
 }

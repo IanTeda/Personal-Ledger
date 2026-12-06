@@ -11,21 +11,34 @@ license.workspace = true
 # Usage is specified by unit tests, not doctests (see CLAUDE.md Conventions).
 doctest = false
 
+[features]
+# The sqlx `Type`/`Encode`/`Decode` impls for the value types and ids. Only `lib-database` enables
+# it, so the domain crates (and so both Clients) don't pull in sqlx (ADR-0040).
+sqlx = ["dep:sqlx"]
+# `KeyBindingConfig::overriding`, for a dependent crate's tests.
+test-support = []
+
 [dependencies]
 ## -- Internal Dependencies --
 # lib_rpc = { path = "../../../crates/libs/lib-rpc" }
 
 ## -- Workspace Shared Dependencies --
 bigdecimal = { workspace = true }
-chrono = { workspace = true }
 serde = { workspace = true }
-sqlx = { workspace = true }
+sqlx = { workspace = true, optional = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
 
 ## -- Library Dependencies --
+# Only `lib-core` names it: the `time` seam hides it from every other crate (ADR-0066).
+jiff = { version = "1.1" }
 fake = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+# Itself with every feature on, so `cargo test --package lib_core` runs the stored-text
+# tests too.
+lib_core = { path = ".", features = ["sqlx"] }
 
 [lints]
 workspace = true

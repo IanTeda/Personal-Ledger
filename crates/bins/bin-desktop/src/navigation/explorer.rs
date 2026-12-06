@@ -1,26 +1,31 @@
-//! The floating "1e" file explorer behind `:open`
-//! (`docs/ux/desktop-mockups/01-shell/README.md`) -- browsing real directories to a `.pldb`
-//! ledger file. `Shell` owns `Option<FileExplorer>`, `Some` only while the dialog is open,
-//! mirroring `crate::chrome::palette::Palette`'s own split: pure, `gpui`-free state and unit tests
-//! here, `render` the one method that touches `gpui`.
+//! The floating "1e" file explorer behind `:open` and `:new`, and "1e·pick" behind `:data`
+//! (`docs/ux/desktop-mockups/01-shell/README.md`), drawn from `lib-shell`'s explorer Presenter
+//! ([`lib_shell::explorer`]), which the Shell's Presenter holds, and `lib_database::FsLedgerFolders`, the
+//! `LedgerFolders` port it reads the disk through. `render` draws the Presenter's view model; the
+//! row list's scroll handle is the Desktop's own.
 //!
-//! Unlike `Dashboard`'s dummy data, the handoff's own Implementation note 11 is explicit that
-//! row eligibility must be "type-driven, not name-driven... gate selectability on the actual
-//! file extension read from the filesystem" -- so [`FileExplorer`] walks the real filesystem
-//! (`std::fs::read_dir`), not fixture data. "Opening" the selection itself stays a stand-in
-//! (`crate::navigation::nav::NavState::open_ledger`, from issue #164): real `.pldb` parsing is separate
-//! future work, out of scope for this map (issue #144).
+//! The handoff's Implementation note 11 asks for row eligibility to be "type-driven, not
+//! name-driven... gate selectability on the actual file extension read from the filesystem", so
+//! the adapter reads the real folder (`std::fs::read_dir`) and each entry's kind is its real
+//! extension ([`lib_shell::EntryKind::of`]). `Root` acts on the file the Presenter chooses:
+//! opening it, or creating the one `:new`'s File name names (#980).
 
 use std::{
     path::{Path, PathBuf},
     rc::Rc,
-    time::SystemTime,
 };
 
 use gpui::{App, BoxShadow, SharedString, Window, div, point, prelude::*, px};
 use gpui_component::Sizable;
+use lib_shell::{
+    EntryKind, ExplorerFilter, ExplorerFilters, ExplorerMode, ExplorerRow, ExplorerViewModel,
+};
 
+use crate::form::text_box::{OnTextEdits, editable};
 use crate::{assets::icon::DesktopIcon, msg, theme::color};
+use lib_viper::view::TextFieldView;
+
+pub use lib_shell::explorer::{display_name, under_home};
 
 /// Dialog width: the "1e" spec's own `640px`.
 pub const WIDTH: gpui::Pixels = px(640.0);
@@ -33,238 +38,8 @@ pub const TOP_OFFSET: gpui::Pixels = px(80.0);
 /// more than that, but a real directory can hold far more entries than fit the dialog.
 const MAX_ROWS_HEIGHT: gpui::Pixels = px(6.0 * 31.0);
 
-/// What kind of thing a row represents -- drives both its icon/dimming and whether a click on
-/// it selects, navigates, or does nothing (README's "Row click selects it; only `.pldb` rows
-/// are selectable as the open target -- folders navigate in, other extensions are inert").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EntryKind {
-    Folder,
-    /// A real `.pldb` file -- the only kind [`FileExplorer::click_entry`] will select.
-    Ledger,
-    /// Any other file: visible (so the mockup's own decoys read at a glance), never selectable.
-    Other,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct DirEntry {
-    pub name: String,
-    pub path: PathBuf,
-    pub kind: EntryKind,
-    /// `None` for a folder -- the mockup's own SIZE column renders `—` for one.
-    pub size: Option<u64>,
-    pub modified: Option<SystemTime>,
-}
-
-/// Which command opened the dialog (issue #167): `:open` and `:new` share the exact same
-/// browse-an-existing-`.pldb` dialog today, differing only in title/button text -- `:new`'s own
-/// eventual "create a fresh `.pldb`" workflow is still fog (the user's own words: "we still
-/// need to plan out the new file workflow"), not this. `Shell::confirm_explorer_open` also
-/// reads this: only `Open` actually flips `NavState::ledger_open` on confirm, so picking an
-/// existing file in `New` mode does nothing beyond closing the dialog -- copying an existing
-/// ledger's data isn't what "new" means, even as a stand-in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExplorerMode {
-    Open,
-    New,
-}
-
-/// The two footer checkboxes (frame 1e). Persisted by `crate::persistence` so the choice
-/// survives a restart, hence `Serialize`/`Deserialize` and a hand-written `Default`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub struct ExplorerFilters {
-    /// Show only folders and real `.pldb` files. Folders stay so navigation still works.
-    pub pldb_only: bool,
-    /// Hide entries whose name begins with `.`.
-    pub hide_hidden: bool,
-}
-
-impl Default for ExplorerFilters {
-    fn default() -> Self {
-        Self {
-            pldb_only: true,
-            hide_hidden: true,
-        }
-    }
-}
-
-/// Which footer checkbox a click toggled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExplorerFilter {
-    PldbOnly,
-    HideHidden,
-}
-
-/// State for the floating file explorer: the directory currently being browsed, its entries,
-/// and the current `.pldb` selection (if any). Re-reads the filesystem on every navigation
-/// (`reload`) rather than caching -- a directory listing is cheap enough that staleness isn't
-/// worth guarding against here.
-pub struct FileExplorer {
-    mode: ExplorerMode,
-    current_path: PathBuf,
-    /// Everything `read_dir` returned for `current_path`, unfiltered, so toggling a filter
-    /// re-filters live without touching the filesystem again.
-    listing: Vec<DirEntry>,
-    /// `listing` after `filters`: what the rows and the item count show.
-    entries: Vec<DirEntry>,
-    filters: ExplorerFilters,
-    selected: Option<PathBuf>,
-    /// The row list's own scroll, unlike `Palette`'s fixed, small registry -- a real directory
-    /// (the mockup's own illustrative 6 rows aside) can hold far more entries than fit the
-    /// dialog's [`MAX_ROWS_HEIGHT`], discovered by browsing a real home directory (50 entries)
-    /// during this ticket's own verification.
-    scroll_handle: gpui::ScrollHandle,
-}
-
-impl FileExplorer {
-    /// Opens browsing `start` -- callers pass `dirs::home_dir()` (falling back to the current
-    /// directory), since the handoff names no default starting directory of its own.
-    pub fn open_at(mode: ExplorerMode, start: PathBuf, filters: ExplorerFilters) -> Self {
-        let mut explorer = Self {
-            mode,
-            current_path: start,
-            listing: Vec::new(),
-            entries: Vec::new(),
-            filters,
-            selected: None,
-            scroll_handle: gpui::ScrollHandle::new(),
-        };
-        explorer.reload();
-        explorer
-    }
-
-    pub fn mode(&self) -> ExplorerMode {
-        self.mode
-    }
-
-    pub fn current_path(&self) -> &Path {
-        &self.current_path
-    }
-
-    pub fn entries(&self) -> &[DirEntry] {
-        &self.entries
-    }
-
-    pub fn filters(&self) -> ExplorerFilters {
-        self.filters
-    }
-
-    /// Flips one footer checkbox and re-filters the loaded listing. A selection the new filters
-    /// hide is dropped, so Open can never act on a row the user can no longer see.
-    pub fn toggle_filter(&mut self, filter: ExplorerFilter) {
-        match filter {
-            ExplorerFilter::PldbOnly => self.filters.pldb_only = !self.filters.pldb_only,
-            ExplorerFilter::HideHidden => self.filters.hide_hidden = !self.filters.hide_hidden,
-        }
-        self.apply_filters();
-        if let Some(selected) = &self.selected
-            && !self.entries.iter().any(|entry| &entry.path == selected)
-        {
-            self.selected = None;
-        }
-    }
-
-    fn apply_filters(&mut self) {
-        let filters = self.filters;
-        self.entries = self
-            .listing
-            .iter()
-            .filter(|entry| !(filters.hide_hidden && entry.name.starts_with('.')))
-            .filter(|entry| !(filters.pldb_only && entry.kind == EntryKind::Other))
-            .cloned()
-            .collect();
-    }
-
-    pub fn selected(&self) -> Option<&Path> {
-        self.selected.as_deref()
-    }
-
-    /// README's "Open is disabled until a `.pldb` row is selected".
-    pub fn can_open(&self) -> bool {
-        self.selected.is_some()
-    }
-
-    /// Re-reads `current_path` from the real filesystem: folders first, then every other entry,
-    /// both ordered case-insensitively by name -- a directory a user can actually read never
-    /// depends on the mockup's own illustrative (non-alphabetical) row order. An unreadable
-    /// directory (permissions, a race with deletion) yields an empty listing rather than an
-    /// error -- there's nothing actionable a user could do about it from this dialog beyond
-    /// navigating elsewhere.
-    fn reload(&mut self) {
-        self.selected = None;
-        self.scroll_handle.set_offset(gpui::Point::default());
-        let mut entries = Vec::new();
-        if let Ok(read_dir) = std::fs::read_dir(&self.current_path) {
-            for entry in read_dir.flatten() {
-                let path = entry.path();
-                let Ok(metadata) = entry.metadata() else {
-                    continue;
-                };
-                let is_dir = metadata.is_dir();
-                let kind = if is_dir {
-                    EntryKind::Folder
-                } else if is_pldb(&path) {
-                    EntryKind::Ledger
-                } else {
-                    EntryKind::Other
-                };
-                entries.push(DirEntry {
-                    name: entry.file_name().to_string_lossy().into_owned(),
-                    path,
-                    kind,
-                    size: (!is_dir).then_some(metadata.len()),
-                    modified: metadata.modified().ok(),
-                });
-            }
-        }
-        entries.sort_by(|a, b| {
-            let a_is_folder = a.kind == EntryKind::Folder;
-            let b_is_folder = b.kind == EntryKind::Folder;
-            b_is_folder
-                .cmp(&a_is_folder)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-        });
-        self.listing = entries;
-        self.apply_filters();
-    }
-
-    /// A row click (README: "Row click selects it; only `.pldb` rows are selectable as the open
-    /// target -- folders navigate in, other extensions are inert"). A `path` that no longer
-    /// matches any current entry (stale after a concurrent filesystem change) is a no-op.
-    pub fn click_entry(&mut self, path: &Path) {
-        let Some(entry) = self.entries.iter().find(|entry| entry.path == path) else {
-            return;
-        };
-        match entry.kind {
-            EntryKind::Folder => {
-                self.current_path = entry.path.clone();
-                self.reload();
-            }
-            EntryKind::Ledger => self.selected = Some(entry.path.clone()),
-            EntryKind::Other => {}
-        }
-    }
-
-    /// A breadcrumb segment click (README: "Breadcrumb segments are clickable to jump up the
-    /// path"): jumps straight to `path`, one of [`breadcrumb_segments`]'s own ancestor paths.
-    pub fn navigate_to(&mut self, path: PathBuf) {
-        self.current_path = path;
-        self.reload();
-    }
-}
-
-/// The literal, case-insensitive `.pldb` extension check the handoff's Implementation note 11
-/// calls for ("gate selectability on the actual file extension... not name-driven") --
-/// `Path::extension()`, never a filename substring match, so `old-ledger.pldb.bak` (the
-/// mockup's own decoy) reads as extension `bak`, not a match.
-fn is_pldb(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("pldb"))
-}
-
 /// Breadcrumb segments for `path`, oldest first: a display label paired with the real ancestor
-/// path a click on it should jump to (`FileExplorer::navigate_to`). A path under the home
+/// path a click on it should jump to (the Presenter's `explorer_browse`). A path under the home
 /// directory collapses its home prefix to a leading `~` segment, matching the mockup's own
 /// `~ / documents / **ledgers**`; anything else walks every component from the filesystem root.
 pub fn breadcrumb_segments(path: &Path) -> Vec<(String, PathBuf)> {
@@ -309,129 +84,152 @@ fn format_size(bytes: u64) -> String {
     }
 }
 
-/// `modified` relative to `now` as the mockup's own "10 minutes ago" / "3 weeks ago" style --
-/// `now` is threaded through rather than read live so this stays a pure, unit-testable
-/// function; [`row`] calls it with `SystemTime::now()`.
-fn format_modified(modified: SystemTime, now: SystemTime) -> String {
-    let elapsed = now.duration_since(modified).unwrap_or_default().as_secs();
-    if elapsed < 60 {
-        return msg::desktop_explorer_modified_just_now();
-    }
-    if elapsed < 3_600 {
-        msg::desktop_explorer_modified_minutes(i64::try_from(elapsed / 60).unwrap_or(i64::MAX))
-    } else if elapsed < 86_400 {
-        msg::desktop_explorer_modified_hours(i64::try_from(elapsed / 3_600).unwrap_or(i64::MAX))
-    } else if elapsed < 7 * 86_400 {
-        msg::desktop_explorer_modified_days(i64::try_from(elapsed / 86_400).unwrap_or(i64::MAX))
-    } else if elapsed < 30 * 86_400 {
-        msg::desktop_explorer_modified_weeks(
-            i64::try_from(elapsed / (7 * 86_400)).unwrap_or(i64::MAX),
-        )
-    } else if elapsed < 365 * 86_400 {
-        msg::desktop_explorer_modified_months(
-            i64::try_from(elapsed / (30 * 86_400)).unwrap_or(i64::MAX),
-        )
-    } else {
-        msg::desktop_explorer_modified_years(
-            i64::try_from(elapsed / (365 * 86_400)).unwrap_or(i64::MAX),
-        )
-    }
-}
-
 /// A row click: the clicked entry's path and the platform's own click count (`2` for a real
-/// double-click) -- `Shell::handle_explorer_entry_click` opens immediately on a double-click
+/// double-click) -- `Root::handle_explorer_entry_click` opens immediately on a double-click
 /// landing on an already-selected `.pldb` row (README: "double-click a `.pldb` row opens
-/// immediately"), mirroring `chrome::rail::primary::OnRowClick`'s own `Rc`-shared-closure shape.
+/// immediately"), mirroring `shell::view::rail::primary::OnRowClick`'s own `Rc`-shared-closure shape.
 pub type OnEntryClick = Rc<dyn Fn(PathBuf, usize, &mut Window, &mut App)>;
 pub type OnBreadcrumbClick = Rc<dyn Fn(PathBuf, &mut Window, &mut App)>;
 pub type OnFilterToggle = Rc<dyn Fn(ExplorerFilter, &mut Window, &mut App)>;
 pub type OnCancel = Rc<dyn Fn(&mut Window, &mut App)>;
 pub type OnOpen = Rc<dyn Fn(&mut Window, &mut App)>;
 
-impl FileExplorer {
-    /// The floating dialog itself: `position: absolute`, centred at [`TOP_OFFSET`] from the
-    /// window's top edge -- the same centring technique as `Palette::render`'s own doc explains
-    /// (`gpui` has no CSS-style transform to recentre a percentage position). Borrows `self`
-    /// rather than consuming it, since `Shell` keeps this state past the render call that draws
-    /// it.
-    pub fn render(
-        &self,
-        on_entry_click: OnEntryClick,
-        on_breadcrumb_click: OnBreadcrumbClick,
-        on_filter_toggle: OnFilterToggle,
-        on_cancel: OnCancel,
-        on_open: OnOpen,
-        cx: &App,
-    ) -> gpui::AnyElement {
-        div()
-            .absolute()
-            .top(TOP_OFFSET)
-            .left(px(0.0))
-            .right(px(0.0))
-            .flex()
-            .justify_center()
-            .child(
-                div()
-                    .w(WIDTH)
-                    .flex()
-                    .flex_col()
-                    .bg(color::background(cx))
-                    .border(px(2.0))
-                    .border_color(color::foreground(cx))
-                    .shadow(vec![BoxShadow {
-                        color: color::dialog_shadow(cx).into(),
-                        offset: point(px(0.0), px(16.0)),
-                        blur_radius: px(48.0),
-                        spread_radius: px(0.0),
-                    }])
-                    .child(header(self.mode, cx))
-                    .child(path_bar(
-                        &self.current_path,
-                        self.entries.len(),
-                        on_breadcrumb_click,
+/// The floating dialog itself: `position: absolute`, centred at [`TOP_OFFSET`] from the window's
+/// top edge -- the same centring technique as `shell::view::palette::render`'s own doc explains
+/// (`gpui` has no CSS-style transform to recentre a percentage position). `scroll_handle` keeps
+/// the row list's scroll, which `Root` puts back at the top on each new folder. `on_file_name_edits`
+/// takes the mouse's edits to `:new`'s File name (`form::text_box`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one handler per affordance, as the palette and rails take theirs"
+)]
+pub fn render(
+    explorer: &ExplorerViewModel,
+    scroll_handle: &gpui::ScrollHandle,
+    on_entry_click: OnEntryClick,
+    on_breadcrumb_click: OnBreadcrumbClick,
+    on_filter_toggle: OnFilterToggle,
+    on_cancel: OnCancel,
+    on_open: OnOpen,
+    on_file_name_edits: OnTextEdits,
+    cx: &App,
+) -> gpui::AnyElement {
+    let entries = &explorer.entries;
+    div()
+        .absolute()
+        .top(TOP_OFFSET)
+        .left(px(0.0))
+        .right(px(0.0))
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                // A click on the explorer is the explorer's alone: it never reaches the page
+                // beneath, where it would press a control nobody can see (#1530).
+                .occlude()
+                .w(WIDTH)
+                .flex()
+                .flex_col()
+                .bg(color::background(cx))
+                .border(px(2.0))
+                .border_color(color::foreground(cx))
+                .shadow(vec![BoxShadow {
+                    color: color::dialog_shadow(cx).into(),
+                    offset: point(px(0.0), px(16.0)),
+                    blur_radius: px(48.0),
+                    spread_radius: px(0.0),
+                }])
+                .child(header(explorer.mode, explorer.current.as_deref(), cx))
+                .child(path_bar(
+                    &explorer.folder,
+                    entries.len(),
+                    on_breadcrumb_click,
+                    cx,
+                ))
+                .child(column_header(cx))
+                .child(
+                    div()
+                        .id("explorer-rows")
+                        .max_h(MAX_ROWS_HEIGHT)
+                        .overflow_y_scroll()
+                        .track_scroll(scroll_handle)
+                        .children(entries.iter().enumerate().map(|(index, entry)| {
+                            let is_last = index == entries.len() - 1;
+                            let selected =
+                                explorer.selected.as_deref() == Some(entry.entry.path.as_path());
+                            row(
+                                entry,
+                                index,
+                                explorer.mode,
+                                selected,
+                                is_last,
+                                on_entry_click.clone(),
+                                cx,
+                            )
+                        })),
+                )
+                .when(explorer.mode == ExplorerMode::New, |this| {
+                    this.child(file_name_field(
+                        &explorer.file_name,
+                        explorer.name_taken.clone(),
+                        &explorer.folder,
+                        on_file_name_edits,
                         cx,
                     ))
-                    .child(column_header(cx))
-                    .child(
-                        div()
-                            .id("explorer-rows")
-                            .max_h(MAX_ROWS_HEIGHT)
-                            .overflow_y_scroll()
-                            .track_scroll(&self.scroll_handle)
-                            .children(self.entries.iter().enumerate().map(|(index, entry)| {
-                                let is_last = index == self.entries.len() - 1;
-                                let selected =
-                                    self.selected.as_deref() == Some(entry.path.as_path());
-                                row(entry, index, selected, is_last, on_entry_click.clone(), cx)
-                            })),
-                    )
-                    .child(footer(
-                        self.mode,
-                        self.filters,
-                        self.can_open(),
-                        on_filter_toggle,
-                        on_cancel,
-                        on_open,
-                        cx,
-                    )),
-            )
-            .into_any_element()
-    }
+                })
+                .child(footer(
+                    explorer.mode,
+                    &explorer.folder,
+                    explorer.filters,
+                    explorer.can_confirm,
+                    on_filter_toggle,
+                    on_cancel,
+                    on_open,
+                    cx,
+                )),
+        )
+        .into_any_element()
 }
 
-fn header(mode: ExplorerMode, cx: &App) -> impl IntoElement {
+/// The title, and in the folder picker the Data folder now on its right.
+fn header(mode: ExplorerMode, current: Option<&Path>, cx: &App) -> impl IntoElement {
     let title = match mode {
         ExplorerMode::Open => msg::desktop_explorer_open(),
         ExplorerMode::New => msg::desktop_explorer_new(),
+        ExplorerMode::PickFolder => msg::desktop_explorer_pick(),
     };
+    let now = current
+        .filter(|_| mode == ExplorerMode::PickFolder)
+        .map(|folder| {
+            let home = dirs::home_dir();
+            msg::desktop_explorer_pick_now(&under_home(folder, home.as_deref()))
+        });
     div()
+        .flex()
+        .items_center()
+        .gap(px(12.0))
         .px(px(20.0))
         .py(px(16.0))
         .border_b(px(2.0))
         .border_color(color::border(cx))
-        .font_weight(gpui::FontWeight::EXTRA_BOLD)
-        .text_size(px(16.0))
-        .child(title)
+        .child(
+            div()
+                .debug_selector(|| "explorer-title".to_string())
+                .flex_1()
+                .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                .text_size(px(16.0))
+                .child(title),
+        )
+        .children(now.map(|now| {
+            div()
+                .debug_selector(|| "explorer-current".to_string())
+                .min_w(px(0.0))
+                .truncate()
+                .font_family("monospace")
+                .text_size(px(12.0))
+                .text_color(color::muted(cx))
+                .child(now)
+        }))
 }
 
 fn path_bar(
@@ -518,15 +316,24 @@ fn column_header(cx: &App) -> impl IntoElement {
         )
 }
 
+/// One row. In the folder picker the folders are the targets, drawn in full, and the files are
+/// dimmed and inert.
 fn row(
-    entry: &DirEntry,
+    row: &ExplorerRow,
     index: usize,
+    mode: ExplorerMode,
     selected: bool,
     is_last: bool,
     on_entry_click: OnEntryClick,
     cx: &App,
 ) -> impl IntoElement {
-    let clickable = entry.kind != EntryKind::Other;
+    let entry = &row.entry;
+    let picking = mode == ExplorerMode::PickFolder;
+    let clickable = if picking {
+        entry.kind == EntryKind::Folder
+    } else {
+        entry.kind != EntryKind::Other
+    };
     let (bg, text_color) = if selected {
         (
             Some(color::selection_background(cx)),
@@ -535,9 +342,10 @@ fn row(
     } else {
         (
             None,
-            match entry.kind {
-                EntryKind::Folder => color::faint_text(cx),
-                EntryKind::Ledger | EntryKind::Other => color::muted(cx),
+            match (picking, entry.kind) {
+                (true, EntryKind::Folder) => color::foreground(cx),
+                (true, _) | (false, EntryKind::Folder) => color::faint_text(cx),
+                (false, EntryKind::Ledger | EntryKind::Other) => color::muted(cx),
             },
         )
     };
@@ -549,14 +357,15 @@ fn row(
         .size
         .map(format_size)
         .unwrap_or_else(|| "\u{2014}".to_string());
-    let modified_text = entry
+    let modified_text = row
         .modified
-        .map(|modified| format_modified(modified, SystemTime::now()))
+        .clone()
         .unwrap_or_else(|| "\u{2014}".to_string());
     let path = entry.path.clone();
 
     div()
         .id(SharedString::from(format!("explorer-row-{index}")))
+        .debug_selector(move || format!("explorer-row-{index}"))
         .when(clickable, |this| this.cursor_pointer())
         .when(!is_last, |this| {
             this.border_b(px(1.0)).border_color(color::hairline(cx))
@@ -588,8 +397,93 @@ fn row(
         .child(div().w(px(120.0)).child(modified_text))
 }
 
+/// 1e·new's File name field under the listing, focused: the typed name, the caret and the
+/// `.pldb` Create adds, and under it the inline refusal when `taken` names a file already in
+/// `folder`, with the field's border in the refusal's colour.
+/// `:new`'s File name: its label, the box with its caret and selection, which the mouse edits
+/// (`explorer-file-name-input`), the `.pldb` Create adds, and a clash refused inline.
+fn file_name_field(
+    file_name: &TextFieldView,
+    taken: Option<String>,
+    folder: &Path,
+    on_edits: OnTextEdits,
+    cx: &App,
+) -> impl IntoElement {
+    let input = div()
+        .id("explorer-file-name-input")
+        .debug_selector(|| "explorer-file-name-input".to_string())
+        .flex_1()
+        .min_w(px(0.0));
+    let refused = taken.is_some();
+    let border = if refused {
+        color::negative_text(cx)
+    } else {
+        color::foreground(cx)
+    };
+    let folder_name = display_name(folder);
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .pt(px(14.0))
+        .pb(px(4.0))
+        .px(px(20.0))
+        .border_t(px(1.0))
+        .border_color(color::hairline(cx))
+        .child(
+            div()
+                .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                .text_size(px(12.0))
+                .text_color(color::foreground(cx))
+                .child(msg::desktop_explorer_file_name()),
+        )
+        .child(
+            div()
+                .debug_selector(|| "explorer-file-name".to_string())
+                .flex()
+                .items_center()
+                .px(px(10.0))
+                .py(px(8.0))
+                .border(px(2.0))
+                .border_color(border)
+                .text_color(color::foreground(cx))
+                .child(editable(
+                    input,
+                    "explorer-file-name-input",
+                    file_name,
+                    on_edits,
+                    cx,
+                ))
+                // The extension Create adds, as the file is named: not prose, so not a Message.
+                .child(div().text_color(color::faint_text(cx)).child(".pldb")),
+        )
+        .children(taken.map(|name| {
+            div()
+                .debug_selector(|| "explorer-name-taken".to_string())
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .text_size(px(11.5))
+                .text_color(color::negative_text(cx))
+                .child(
+                    div()
+                        .w(px(8.0))
+                        .h(px(8.0))
+                        .flex_none()
+                        .bg(color::negative_text(cx)),
+                )
+                .child(msg::desktop_explorer_name_taken(&name, &folder_name))
+        }))
+        .when(!refused, |this| this.pb(px(4.0)))
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the mode and folder it names its button for, its filters, and one handler per affordance"
+)]
 fn footer(
     mode: ExplorerMode,
+    folder: &Path,
     filters: ExplorerFilters,
     can_open: bool,
     on_filter_toggle: OnFilterToggle,
@@ -597,9 +491,11 @@ fn footer(
     on_open: OnOpen,
     cx: &App,
 ) -> impl IntoElement {
+    let picking = mode == ExplorerMode::PickFolder;
     let confirm_label = match mode {
         ExplorerMode::Open => msg::desktop_explorer_open_button(),
         ExplorerMode::New => msg::desktop_explorer_new_button(),
+        ExplorerMode::PickFolder => msg::desktop_explorer_use_button(&display_name(folder)),
     };
     div()
         .flex()
@@ -616,14 +512,17 @@ fn footer(
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .child(filter_checkbox(
-                    "explorer-filter-pldb-only",
-                    filters.pldb_only,
-                    div().child(msg::desktop_explorer_filter_pldb_only()),
-                    ExplorerFilter::PldbOnly,
-                    on_filter_toggle.clone(),
-                    cx,
-                ))
+                // Files are never the folder picker's targets, so it hides only dot entries.
+                .when(!picking, |this| {
+                    this.child(filter_checkbox(
+                        "explorer-filter-pldb-only",
+                        filters.pldb_only,
+                        div().child(msg::desktop_explorer_filter_pldb_only()),
+                        ExplorerFilter::PldbOnly,
+                        on_filter_toggle.clone(),
+                        cx,
+                    ))
+                })
                 .child(filter_checkbox(
                     "explorer-filter-hide-hidden",
                     filters.hide_hidden,
@@ -639,12 +538,20 @@ fn footer(
                     ExplorerFilter::HideHidden,
                     on_filter_toggle,
                     cx,
-                )),
+                ))
+                .when(picking, |this| {
+                    this.child(
+                        div()
+                            .debug_selector(|| "explorer-pick-note".to_string())
+                            .child(msg::desktop_explorer_pick_note()),
+                    )
+                }),
         )
         .child(div().flex_1())
         .child(
             div()
                 .id("explorer-cancel")
+                .debug_selector(|| "explorer-cancel".to_string())
                 .cursor_pointer()
                 .py(px(8.0))
                 .px(px(16.0))
@@ -658,6 +565,7 @@ fn footer(
         .child(
             div()
                 .id("explorer-open")
+                .debug_selector(|| "explorer-open".to_string())
                 .when(can_open, |this| this.cursor_pointer())
                 .py(px(8.0))
                 .px(px(16.0))
@@ -716,232 +624,6 @@ fn filter_checkbox(
 mod tests {
     use super::*;
 
-    /// Every file kind visible, so tests of listing, sorting and clicking see all fixtures.
-    fn all_files() -> ExplorerFilters {
-        ExplorerFilters {
-            pldb_only: false,
-            hide_hidden: true,
-        }
-    }
-
-    fn touch(path: &Path) {
-        std::fs::write(path, b"stub").expect("write should succeed");
-    }
-
-    #[test]
-    fn open_at_records_its_mode() {
-        let dir = tempfile::tempdir().expect("tempdir should be creatable");
-
-        let explorer =
-            FileExplorer::open_at(ExplorerMode::New, dir.path().to_path_buf(), all_files());
-
-        assert_eq!(explorer.mode(), ExplorerMode::New);
-    }
-
-    #[test]
-    fn lists_folders_before_files_case_insensitively() {
-        let dir = tempfile::tempdir().expect("tempdir should be creatable");
-        std::fs::create_dir(dir.path().join("Zeta")).unwrap();
-        std::fs::create_dir(dir.path().join("archive")).unwrap();
-        touch(&dir.path().join("beta.pldb"));
-        touch(&dir.path().join("Alpha.csv"));
-
-        let explorer =
-            FileExplorer::open_at(ExplorerMode::Open, dir.path().to_path_buf(), all_files());
-
-        let names: Vec<_> = explorer.entries().iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, vec!["archive", "Zeta", "Alpha.csv", "beta.pldb"]);
-    }
-
-    #[test]
-    fn only_a_real_pldb_extension_is_a_ledger() {
-        let dir = tempfile::tempdir().expect("tempdir should be creatable");
-        touch(&dir.path().join("real.pldb"));
-        // A distinct base name, not just a different case of "real.pldb" -- macOS (APFS) and
-        // Windows (NTFS) are case-insensitive-but-preserving by default, so two paths differing
-        // only by case silently collide onto the one directory entry there (CI caught this: it
-        // passed on Linux, panicked on both macOS and Windows).
-        touch(&dir.path().join("second.PLDB"));
-        touch(&dir.path().join("decoy.pldb.bak"));
-        touch(&dir.path().join("plain.csv"));
-
-        let explorer =
-            FileExplorer::open_at(ExplorerMode::Open, dir.path().to_path_buf(), all_files());
-
-        let kind_of = |name: &str| {
-            explorer
-                .entries()
-                .iter()
-                .find(|e| e.name == name)
-                .map(|e| e.kind)
-                .unwrap()
-        };
-        assert_eq!(kind_of("real.pldb"), EntryKind::Ledger);
-        assert_eq!(
-            kind_of("second.PLDB"),
-            EntryKind::Ledger,
-            "extension check is case-insensitive"
-        );
-        assert_eq!(
-            kind_of("decoy.pldb.bak"),
-            EntryKind::Other,
-            "a `.pldb.bak` file's real extension is `bak`, not `pldb`"
-        );
-        assert_eq!(kind_of("plain.csv"), EntryKind::Other);
-    }
-
-    fn names(explorer: &FileExplorer) -> Vec<&str> {
-        explorer.entries().iter().map(|e| e.name.as_str()).collect()
-    }
-
-    fn filtered_fixture() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().expect("tempdir should be creatable");
-        std::fs::create_dir(dir.path().join("archive")).unwrap();
-        std::fs::create_dir(dir.path().join(".cache")).unwrap();
-        touch(&dir.path().join("teda.pldb"));
-        touch(&dir.path().join(".hidden.pldb"));
-        touch(&dir.path().join("old-ledger.pldb.bak"));
-        touch(&dir.path().join("expenses.csv"));
-        dir
-    }
-
-    #[test]
-    fn default_filters_hide_dot_entries_but_show_every_other_file() {
-        let dir = filtered_fixture();
-
-        let explorer =
-            FileExplorer::open_at(ExplorerMode::Open, dir.path().to_path_buf(), all_files());
-
-        assert_eq!(
-            names(&explorer),
-            vec![
-                "archive",
-                "expenses.csv",
-                "old-ledger.pldb.bak",
-                "teda.pldb"
-            ]
-        );
-    }
-
-    #[test]
-    fn pldb_only_keeps_folders_and_real_pldb_files_but_not_the_bak_decoy() {
-        let dir = filtered_fixture();
-        let mut explorer =
-            FileExplorer::open_at(ExplorerMode::Open, dir.path().to_path_buf(), all_files());
-
-        explorer.toggle_filter(ExplorerFilter::PldbOnly);
-
-        assert_eq!(names(&explorer), vec!["archive", "teda.pldb"]);
-    }
-
-    #[test]
-    fn showing_hidden_files_reveals_dot_entries_and_counts_them() {
-        let dir = filtered_fixture();
-        let mut explorer =
-            FileExplorer::open_at(ExplorerMode::Open, dir.path().to_path_buf(), all_files());
-
-        explorer.toggle_filter(ExplorerFilter::HideHidden);
-
-        assert_eq!(explorer.entries().len(), 6);
-        assert!(names(&explorer).contains(&".cache"));
-    }
-
-    #[test]
-    fn a_filter_that_hides_the_selection_clears_it() {
-        let dir = filtered_fixture();
-        let hidden = dir.path().join(".hidden.pldb");
-        let mut explorer = FileExplorer::open_at(
-            ExplorerMode::Open,
-            dir.path().to_path_buf(),
-            ExplorerFilters {
-                pldb_only: false,
-                hide_hidden: false,
-            },
-        );
-        explorer.click_entry(&hidden);
-        assert!(explorer.can_open());
-
-        explorer.toggle_filter(ExplorerFilter::HideHidden);
-
-        assert!(!explorer.can_open());
-    }
-
-    #[test]
-    fn clicking_a_folder_navigates_into_it() {
-        let dir = tempfile::tempdir().expect("tempdir should be creatable");
-        let sub = dir.path().join("ledgers");
-        std::fs::create_dir(&sub).unwrap();
-        touch(&sub.join("inner.pldb"));
-
-        let mut explorer =
-            FileExplorer::open_at(ExplorerMode::Open, dir.path().to_path_buf(), all_files());
-        explorer.click_entry(&sub);
-
-        assert_eq!(explorer.current_path(), sub);
-        assert_eq!(explorer.entries().len(), 1);
-        assert_eq!(explorer.entries()[0].name, "inner.pldb");
-    }
-
-    #[test]
-    fn clicking_a_pldb_file_selects_it_but_does_not_open_it() {
-        let dir = tempfile::tempdir().expect("tempdir should be creatable");
-        let pldb = dir.path().join("real.pldb");
-        touch(&pldb);
-
-        let mut explorer =
-            FileExplorer::open_at(ExplorerMode::Open, dir.path().to_path_buf(), all_files());
-        assert!(!explorer.can_open());
-
-        explorer.click_entry(&pldb);
-
-        assert_eq!(explorer.selected(), Some(pldb.as_path()));
-        assert!(explorer.can_open());
-    }
-
-    #[test]
-    fn clicking_a_non_pldb_file_does_nothing() {
-        let dir = tempfile::tempdir().expect("tempdir should be creatable");
-        let csv = dir.path().join("plain.csv");
-        touch(&csv);
-
-        let mut explorer =
-            FileExplorer::open_at(ExplorerMode::Open, dir.path().to_path_buf(), all_files());
-        explorer.click_entry(&csv);
-
-        assert_eq!(explorer.selected(), None);
-        assert!(!explorer.can_open());
-    }
-
-    #[test]
-    fn navigating_into_a_folder_clears_any_prior_selection() {
-        let dir = tempfile::tempdir().expect("tempdir should be creatable");
-        let pldb = dir.path().join("real.pldb");
-        touch(&pldb);
-        let sub = dir.path().join("ledgers");
-        std::fs::create_dir(&sub).unwrap();
-
-        let mut explorer =
-            FileExplorer::open_at(ExplorerMode::Open, dir.path().to_path_buf(), all_files());
-        explorer.click_entry(&pldb);
-        assert!(explorer.can_open());
-
-        explorer.click_entry(&sub);
-
-        assert!(!explorer.can_open());
-    }
-
-    #[test]
-    fn navigate_to_jumps_straight_to_an_ancestor() {
-        let dir = tempfile::tempdir().expect("tempdir should be creatable");
-        let sub = dir.path().join("ledgers");
-        std::fs::create_dir(&sub).unwrap();
-
-        let mut explorer = FileExplorer::open_at(ExplorerMode::Open, sub.clone(), all_files());
-        explorer.navigate_to(dir.path().to_path_buf());
-
-        assert_eq!(explorer.current_path(), dir.path());
-    }
-
     #[test]
     fn breadcrumb_segments_collapse_the_home_directory_to_a_tilde() {
         let Some(home) = dirs::home_dir() else {
@@ -961,34 +643,5 @@ mod tests {
     fn format_size_matches_the_mockups_kb_then_two_decimal_mb_style() {
         assert_eq!(format_size(184_000), "184 kb");
         assert_eq!(format_size(2_610_000), "2.61 mb");
-    }
-
-    #[test]
-    fn format_modified_buckets_elapsed_time_with_correct_pluralisation() {
-        let now = SystemTime::now();
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(30), now),
-            "just now"
-        );
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(60), now),
-            "1 minute ago"
-        );
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(600), now),
-            "10 minutes ago"
-        );
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(6 * 86_400), now),
-            "6 days ago"
-        );
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(21 * 86_400), now),
-            "3 weeks ago"
-        );
-        assert_eq!(
-            format_modified(now - std::time::Duration::from_secs(400 * 86_400), now),
-            "1 year ago"
-        );
     }
 }

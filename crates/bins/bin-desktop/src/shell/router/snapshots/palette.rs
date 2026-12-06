@@ -1,0 +1,100 @@
+//! What the integration tests read back of the command palette, kept apart from `shell.rs` so
+//! the snapshot shape and its accessor sit together.
+
+use lib_shell::{PaletteRow, Unavailable};
+
+use crate::shell::router::Root;
+
+/// What a test can see of an open command palette.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaletteSnapshot {
+    pub input: String,
+    /// The input's caret, a byte offset into it.
+    pub input_caret: usize,
+    /// The input's selected range, `None` with nothing selected.
+    pub input_selection: Option<std::ops::Range<usize>>,
+    pub matches: Vec<&'static str>,
+    /// Each match's key column, as drawn (`—` while unbound).
+    pub keys: Vec<String>,
+    pub selected: Option<&'static str>,
+    /// Each match's signature in full, its name then its Arguments' placeholders.
+    pub signatures: Vec<String>,
+    /// The resolved Argument, while the input names a Command taking any.
+    pub argument: Option<String>,
+    /// Each match's reason it can't run now, `None` while it can.
+    pub unavailable: Vec<Option<Unavailable>>,
+    /// How many Commands are below the rows in view.
+    pub more_below: usize,
+    /// Whether the scroll bar's thumb is drawn: only while the rows overflow.
+    pub thumb: bool,
+}
+
+/// What an open palette draws at the window's width: each match in view's signature as drawn,
+/// its `:` first and cut with `…` where wider than the name column, and the status line.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct PaletteDrawnSnapshot {
+    /// The name column's width in pixels.
+    pub name_column: f32,
+    pub signatures: Vec<String>,
+    /// What the status line shows in place of the keys, `None` while it shows the keys.
+    pub status: Option<String>,
+    pub hints: String,
+}
+
+impl Root {
+    /// The command palette's state for a test: `None` while it is closed.
+    #[doc(hidden)]
+    pub fn palette_snapshot(&self) -> Option<PaletteSnapshot> {
+        // Every match, in view or not, so a test can find a Command scrolled out of view.
+        let model = self.presenter.palette_every_row()?;
+        let entries: Vec<_> = model
+            .rows
+            .into_iter()
+            .filter_map(|row| match row {
+                PaletteRow::Entry(entry) => Some(entry),
+                PaletteRow::Header(_) => None,
+            })
+            .collect();
+        Some(PaletteSnapshot {
+            input_caret: model.input.caret,
+            input_selection: model.input.selection(),
+            input: model.input.text,
+            matches: entries.iter().map(|entry| entry.name).collect(),
+            keys: entries.iter().map(|entry| entry.key.clone()).collect(),
+            selected: entries
+                .iter()
+                .find(|entry| entry.selected)
+                .map(|entry| entry.name),
+            signatures: entries
+                .iter()
+                .map(|entry| entry.signature.clone())
+                .collect(),
+            unavailable: entries.iter().map(|entry| entry.unavailable).collect(),
+            more_below: model.more_below,
+            thumb: model.thumb.is_some(),
+            argument: model.argument,
+        })
+    }
+
+    /// The palette as `window` draws it: `None` while it is closed.
+    #[doc(hidden)]
+    pub fn palette_drawn_snapshot(&self, window: &gpui::Window) -> Option<PaletteDrawnSnapshot> {
+        use crate::shell::view::palette::{footer, layout};
+        let model = self.presenter.palette()?;
+        let layout = layout(&model, window.viewport_size().width, window);
+        let footer = footer(&model, &layout);
+        Some(PaletteDrawnSnapshot {
+            name_column: f32::from(layout.name_column),
+            signatures: layout
+                .signatures
+                .into_iter()
+                .flatten()
+                .map(|drawn| drawn.text)
+                .collect(),
+            status: footer.status,
+            hints: footer.hints,
+        })
+    }
+}

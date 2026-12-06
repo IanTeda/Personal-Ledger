@@ -43,7 +43,7 @@ _The Desktop Client_
 
 _The TUI Client_
 
-Personal Ledger is a personal finance app. The goal is simple: show you clearly where your money goes and what you own, so you can keep an eye on your finances and plan ahead.
+Personal Ledger is a personal finance app. It's goal is to show you clearly where your money goes and what you own, so you can keep an eye on and understand your finances and plan ahead.
 
 Why build another one?
 
@@ -103,10 +103,12 @@ mise run db
 
 ```sh
 cargo build                          # build everything
-mise run watch-desktop               # run the desktop app, reloading on save
-mise run watch-tui                   # run the terminal app, reloading on save
+mise run watch-desktop               # run the desktop app, reloading on save (bacon desktop)
+mise run watch-tui                   # run the terminal app, reloading on save (watchexec)
 cargo run --package bin_sync_server  # run the Sync Server
 ```
+
+[bacon](https://dings.org/bacon) is the file watcher for the inner loop. `mise run watch` (or plain `bacon`) runs clippy on each save, and `bacon ui -- settings_inventory` runs one View's UI tests.
 
 ### Test and lint
 
@@ -123,6 +125,8 @@ Run `mise tasks` to see every available task, including docs (`docs-serve`) and 
 ### Working with AI agents
 
 The repo is set up for AI coding agents like [Claude Code](https://claude.com/claude-code). Agent conventions live in [`CLAUDE.md`](CLAUDE.md) and project skills in [`.claude/skills/`](.claude/skills/). The workflow (idea → spec → tickets → TDD → review) follows [Matt Pocock's skills](https://github.com/mattpocock/skills).
+
+Every issue carries a `category:` label naming its intent (`enhancement`, `bug`, `architecture`, `tooling`, `docs`), every open issue a `priority:` rank (`10-now`, `20-next`, `99-backlog`) and a [`flow:` label](docs/agents/flow-labels.md) naming the skills it goes through next (`grilling`, `wayfinding`, `implementation`, `triage`), an `agent:` label naming who actions it (a model and effort, or `human`) and, while something is happening to it, a `state:` label (`waiting`, `needs-review`), so the [issue list](https://github.com/IanTeda/Personal-Ledger/issues) shows what to do next. How they are chosen, and when they change, is in [Ticket labels](docs/agents/ticket-labels.md).
 
 ## Roadmap
 

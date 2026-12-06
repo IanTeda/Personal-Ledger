@@ -49,11 +49,7 @@ mod tests {
 
     async fn seed_account(pool: &SqlitePool) -> lib_core::RowID {
         let unit = crate::Units::mock().insert(pool).await.unwrap();
-        crate::Accounts::mock(unit.id)
-            .insert(pool)
-            .await
-            .unwrap()
-            .id
+        crate::test_support::insert_account(pool, unit.id).await
     }
 
     #[sqlx::test(migrations = "migrations/client")]
@@ -64,7 +60,7 @@ mod tests {
             .await
             .unwrap();
         balance_check.asserted_balance = lib_core::Money::mock();
-        balance_check.date = chrono::Utc::now().date_naive();
+        balance_check.date = lib_core::Date::ymd(2026, 3, 15);
 
         let updated = balance_check.update(&pool).await.unwrap();
 

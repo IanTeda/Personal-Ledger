@@ -17,16 +17,16 @@ pub struct BalanceChecks {
     pub account_id: lib_core::RowID,
 
     /// The point in time this assertion is made as of.
-    pub date: chrono::NaiveDate,
+    pub date: lib_core::Date,
 
     /// The asserted Balance, in the linked Account's Unit.
     pub asserted_balance: lib_core::Money,
 
     /// UTC timestamp when the Balance Check was first created.
-    pub created_on: chrono::DateTime<chrono::Utc>,
+    pub created_on: lib_core::Timestamp,
 
     /// UTC timestamp when the Balance Check was last modified.
-    pub updated_on: chrono::DateTime<chrono::Utc>,
+    pub updated_on: lib_core::Timestamp,
 }
 
 impl BalanceChecks {
@@ -37,14 +37,17 @@ impl BalanceChecks {
     pub fn mock(account_id: lib_core::RowID) -> Self {
         use crate::balance_checks::BalanceChecksBuilder;
 
-        let now = chrono::Utc::now();
+        let now = lib_core::Timestamp::at(
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::TimeOfDay::MIDNIGHT,
+        );
         BalanceChecksBuilder::new()
             .with_id(lib_core::RowID::mock())
             .with_account_id(account_id)
-            .with_date(now.date_naive())
+            .with_date(now.date_utc())
             .with_asserted_balance(lib_core::Money::mock())
-            .with_created_on_opt(Some(now))
-            .with_updated_on_opt(Some(now))
+            .with_created_on(now)
+            .with_updated_on(now)
             .build()
             .expect("Mock BalanceChecks should always build successfully")
     }
@@ -57,7 +60,13 @@ mod tests {
     #[test]
     fn mock_generates_valid_balance_check() {
         let balance_check = BalanceChecks::mock(lib_core::RowID::new());
-        assert!(balance_check.created_on <= chrono::Utc::now());
+        assert_eq!(
+            balance_check.created_on,
+            lib_core::Timestamp::at(
+                lib_core::Date::ymd(2026, 1, 1),
+                lib_core::TimeOfDay::MIDNIGHT
+            )
+        );
     }
 
     #[test]

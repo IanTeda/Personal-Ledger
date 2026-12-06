@@ -23,24 +23,43 @@ lib_config = { path = "../../libs/lib-config" }
 lib_database = { path = "../../libs/lib-database" }
 lib_core = { path = "../../libs/lib-core" }
 lib_colour_theme = { path = "../../libs/lib-colour-theme" }
+lib_list_cursor = { path = "../../libs/lib-list-cursor" }
+lib_ledger_creation = { path = "../../libs/lib-ledger-creation" }
+# The Command set both Clients' palettes list, hosted or not (ADR-0065, #1656).
+lib_commands = { path = "../../libs/lib-commands" }
+# The module keymaps whose default keys the Shell's tests read.
+lib_bills = { path = "../../libs/lib-bills" }
+lib_budgets = { path = "../../libs/lib-budgets" }
+lib_payees = { path = "../../libs/lib-payees" }
 lib_locale = { path = "../../libs/lib-locale" }
+# The Window Size and its Breakpoints, shared with the Desktop (ADR-0050).
+lib_shell = { path = "../../libs/lib-shell" }
+# Settings › Ledger reads and writes the Ledger's Preferences through its ports (#1359).
+lib_settings = { path = "../../libs/lib-settings" }
 lib_toast = { path = "../../libs/lib-toast" }
 lib_tracing = { path = "../../libs/lib-tracing" }
+lib_units = { path = "../../libs/lib-units" }
+lib_price_feed = { path = "../../libs/lib-price-feed" }
+lib_viper = { path = "../../libs/lib-viper" }
 
 ## -- Workspace Dependencies --
+# OSC 52 carries clipboard text base64-encoded (`link`).
+base64 = { workspace = true }
 bigdecimal = { workspace = true }
-chrono = { workspace = true }
 clap = { workspace = true }
+# The state directory `tui-state.json` lives in (`state`).
+dirs = { workspace = true }
 futures-util = { workspace = true }
 regex = { workspace = true }
-sqlx = { workspace = true }
+secrecy = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
 
 ## -- Crate Dependencies --
-chandelier = { version = "0.4.0" }
 crossterm = { version = "0.29.0", features = ["event-stream"] }
 ratatui = { version = "0.30.2" }
 tui-box-text = { version = "0.3.4" }
@@ -49,6 +68,14 @@ tui-piechart = { version = "1.0.2" }
 # Polls stdin with a timeout for the start-up terminal colour probe (`detect.rs`), safely.
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.4", features = ["event"] }
+
+[dev-dependencies]
+# `reference`, the `docs/commands.md` rows the palette test counts.
+lib_commands = { path = "../../libs/lib-commands", features = ["test-support"] }
+# The folder picker and footer-hint tests rebind keys through `KeyBindingConfig::overriding`.
+lib_core = { path = "../../libs/lib-core", features = ["test-support"] }
+# The Units persistence test opens a real Ledger file in a throwaway directory.
+tempfile = { workspace = true }
 
 [build-dependencies]
 lib_locale_build = { path = "../../libs/lib-locale-build" }

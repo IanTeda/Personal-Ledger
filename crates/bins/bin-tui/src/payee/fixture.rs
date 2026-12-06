@@ -26,21 +26,21 @@
 //! (exercises `za` and the one case `PayeeStore::delete` actually allows).
 
 use bigdecimal::{BigDecimal, FromPrimitive};
-use chrono::NaiveDate;
 
 use super::{
-    AliasMode, AliasSource, Payee, PayeeAlias, PayeeCategoryShare, PayeeError, PayeeResolution,
-    PayeeStore, PayeeTransaction, TransactionStatus,
+    AliasMode, AliasSource, Payee, PayeeAlias, PayeeCategoryShare, PayeeResolution, PayeeStore,
+    PayeeTransaction, TransactionStatus,
 };
 use crate::category::{CategoryFixture, CategoryStore};
-use lib_core::{Money, RowID};
+use crate::{Error, Result};
+use lib_core::{Date, Money, RowID};
 
-use crate::fixture::{date, seed_from_id};
+use crate::fixture::seed_from_id;
 
 /// The fixture's fixed "now" — matches `crate::account::fixture`'s/`crate::tag::fixture`'s own
 /// `2026-09-08`, so anything cross-referencing every screen (the shell's status line, "today")
 /// stays consistent.
-pub const FIXTURE_NOW: NaiveDate = date(2026, 9, 8);
+pub const FIXTURE_NOW: Date = Date::ymd(2026, 9, 8);
 
 /// Builds an exact `Money` amount from a whole part and a fractional numerator over
 /// `10^scale` — avoids both `f64` rounding error and `unwrap`/`expect` on parsed string
@@ -146,7 +146,7 @@ pub(super) fn transactions_for(payee: &Payee) -> Vec<PayeeTransaction> {
         return Vec::new();
     }
 
-    let span_days = (last - first).num_days().max(0) as u64;
+    let span_days = first.days_until(last).max(0) as u64;
     let total_weight: f64 = payee
         .category_weights
         .iter()
@@ -172,7 +172,7 @@ pub(super) fn transactions_for(payee: &Payee) -> Vec<PayeeTransaction> {
             seed = xorshift(seed);
             seed % (span_days + 1)
         };
-        let date = first + chrono::Duration::days(offset_days as i64);
+        let date = first.add_days(offset_days as i32);
 
         seed = xorshift(seed);
         let category_path = weighted_pick(&payee.category_weights, total_weight, seed);
@@ -308,12 +308,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: Some(salary.clone()),
-                created_on: date(2024, 10, 15),
+                created_on: Date::ymd(2024, 10, 15),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 24,
                 open_count: 0,
-                first_posted: Some(date(2024, 10, 31)),
-                last_posted: Some(date(2026, 9, 5)),
+                first_posted: Some(Date::ymd(2024, 10, 31)),
+                last_posted: Some(Date::ymd(2026, 9, 5)),
                 transactions_sum: money(165_360, 0, 2),
                 category_weights: vec![(salary, 1.0)],
             },
@@ -325,12 +325,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: Some(mortgage_principal.clone()),
-                created_on: date(2023, 9, 20),
+                created_on: Date::ymd(2023, 9, 20),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 36,
                 open_count: 0,
-                first_posted: Some(date(2023, 10, 8)),
-                last_posted: Some(date(2026, 9, 1)),
+                first_posted: Some(Date::ymd(2023, 10, 8)),
+                last_posted: Some(Date::ymd(2026, 9, 1)),
                 transactions_sum: money(-42_180, 0, 2),
                 category_weights: vec![(mortgage_principal, 0.75), (mortgage_interest, 0.25)],
             },
@@ -342,12 +342,12 @@ impl PayeeFixture {
                 icon_url: Some("woolworths.com.au/favicon.ico".to_string()),
                 icon_derived: true,
                 default_category_path: Some(groceries.clone()),
-                created_on: date(2024, 10, 3),
+                created_on: Date::ymd(2024, 10, 3),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 184,
                 open_count: 1,
-                first_posted: Some(date(2024, 10, 5)),
-                last_posted: Some(date(2026, 9, 6)),
+                first_posted: Some(Date::ymd(2024, 10, 5)),
+                last_posted: Some(Date::ymd(2026, 9, 6)),
                 transactions_sum: money(-18_402, 55, 2),
                 category_weights: vec![
                     (groceries.clone(), 0.84),
@@ -363,12 +363,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: None,
-                created_on: date(2024, 6, 1),
+                created_on: Date::ymd(2024, 6, 1),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 96,
                 open_count: 0,
-                first_posted: Some(date(2024, 6, 10)),
-                last_posted: Some(date(2026, 8, 29)),
+                first_posted: Some(Date::ymd(2024, 6, 10)),
+                last_posted: Some(Date::ymd(2026, 8, 29)),
                 transactions_sum: money(-9_118, 40, 2),
                 // Deliberately no dominant category — the "spread evenly, no default" case.
                 category_weights: vec![
@@ -385,12 +385,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: Some(insurance.clone()),
-                created_on: date(2022, 3, 1),
+                created_on: Date::ymd(2022, 3, 1),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 24,
                 open_count: 0,
-                first_posted: Some(date(2022, 4, 1)),
-                last_posted: Some(date(2026, 8, 20)),
+                first_posted: Some(Date::ymd(2022, 4, 1)),
+                last_posted: Some(Date::ymd(2026, 8, 20)),
                 transactions_sum: money(-5_784, 60, 2),
                 category_weights: vec![(insurance.clone(), 1.0)],
             },
@@ -402,12 +402,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: None,
-                created_on: date(2023, 1, 1),
+                created_on: Date::ymd(2023, 1, 1),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 36,
                 open_count: 0,
-                first_posted: Some(date(2023, 2, 1)),
-                last_posted: Some(date(2026, 8, 15)),
+                first_posted: Some(Date::ymd(2023, 2, 1)),
+                last_posted: Some(Date::ymd(2026, 8, 15)),
                 transactions_sum: money(-3_204, 0, 2),
                 // Deliberately even — the "spread evenly, no default" case, a second time.
                 category_weights: vec![(insurance.clone(), 0.5), (fuel.clone(), 0.5)],
@@ -420,12 +420,12 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: None,
-                created_on: date(2025, 6, 1),
+                created_on: Date::ymd(2025, 6, 1),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 6,
                 open_count: 0,
-                first_posted: Some(date(2025, 6, 10)),
-                last_posted: Some(date(2026, 7, 1)),
+                first_posted: Some(Date::ymd(2025, 6, 10)),
+                last_posted: Some(Date::ymd(2026, 7, 1)),
                 transactions_sum: money(-920, 10, 2),
                 category_weights: vec![(groceries.clone(), 1.0)],
             },
@@ -439,12 +439,12 @@ impl PayeeFixture {
                 // Deliberately stale/wrong — exercises the "default disagrees with the mix"
                 // callout (README §*Right pane*).
                 default_category_path: Some(groceries),
-                created_on: date(2023, 5, 1),
+                created_on: Date::ymd(2023, 5, 1),
                 updated_on: FIXTURE_NOW,
                 transaction_count: 40,
                 open_count: 0,
-                first_posted: Some(date(2023, 5, 20)),
-                last_posted: Some(date(2026, 8, 10)),
+                first_posted: Some(Date::ymd(2023, 5, 20)),
+                last_posted: Some(Date::ymd(2026, 8, 10)),
                 transactions_sum: money(-6_250, 0, 2),
                 category_weights: vec![(insurance.clone(), 0.9), (fuel, 0.1)],
             },
@@ -456,8 +456,8 @@ impl PayeeFixture {
                 icon_url: None,
                 icon_derived: false,
                 default_category_path: None,
-                created_on: date(2021, 1, 1),
-                updated_on: date(2021, 1, 1),
+                created_on: Date::ymd(2021, 1, 1),
+                updated_on: Date::ymd(2021, 1, 1),
                 transaction_count: 0,
                 open_count: 0,
                 first_posted: None,
@@ -593,9 +593,9 @@ impl PayeeStore for PayeeFixture {
         icon_derived: bool,
         default_category_path: Option<String>,
         active: bool,
-    ) -> Result<RowID, PayeeError> {
+    ) -> Result<RowID> {
         if let Some(holder) = self.find_holder(&name, None) {
-            return Err(PayeeError::DuplicateName {
+            return Err(Error::PayeeDuplicateName {
                 holder: holder.name.clone(),
             });
         }
@@ -620,13 +620,13 @@ impl PayeeStore for PayeeFixture {
         Ok(id)
     }
 
-    fn rename(&mut self, id: RowID, new_name: String) -> Result<(), PayeeError> {
-        let current_name = self.find(id).ok_or(PayeeError::NotFound)?.name.clone();
+    fn rename(&mut self, id: RowID, new_name: String) -> Result<()> {
+        let current_name = self.find(id).ok_or(Error::PayeeNotFound)?.name.clone();
         if new_name.eq_ignore_ascii_case(&current_name) {
             return Ok(());
         }
         if let Some(holder) = self.find_holder(&new_name, Some(id)) {
-            return Err(PayeeError::DuplicateName {
+            return Err(Error::PayeeDuplicateName {
                 holder: holder.name.clone(),
             });
         }
@@ -643,7 +643,7 @@ impl PayeeStore for PayeeFixture {
             .payees
             .iter_mut()
             .find(|payee| payee.id == id)
-            .ok_or(PayeeError::NotFound)?;
+            .ok_or(Error::PayeeNotFound)?;
         payee.name = new_name;
         payee.updated_on = FIXTURE_NOW;
         Ok(())
@@ -656,12 +656,12 @@ impl PayeeStore for PayeeFixture {
         icon_url: Option<String>,
         icon_derived: bool,
         default_category_path: Option<String>,
-    ) -> Result<(), PayeeError> {
+    ) -> Result<()> {
         let payee = self
             .payees
             .iter_mut()
             .find(|payee| payee.id == id)
-            .ok_or(PayeeError::NotFound)?;
+            .ok_or(Error::PayeeNotFound)?;
         payee.website = website;
         payee.icon_url = icon_url;
         payee.icon_derived = icon_derived;
@@ -670,22 +670,22 @@ impl PayeeStore for PayeeFixture {
         Ok(())
     }
 
-    fn set_active(&mut self, id: RowID, active: bool) -> Result<(), PayeeError> {
+    fn set_active(&mut self, id: RowID, active: bool) -> Result<()> {
         let payee = self
             .payees
             .iter_mut()
             .find(|payee| payee.id == id)
-            .ok_or(PayeeError::NotFound)?;
+            .ok_or(Error::PayeeNotFound)?;
         payee.is_active = active;
         payee.updated_on = FIXTURE_NOW;
         Ok(())
     }
 
-    fn delete(&mut self, id: RowID) -> Result<(), PayeeError> {
-        let payee = self.find(id).ok_or(PayeeError::NotFound)?;
+    fn delete(&mut self, id: RowID) -> Result<()> {
+        let payee = self.find(id).ok_or(Error::PayeeNotFound)?;
         let alias_count = self.aliases(id).len();
         if payee.transaction_count > 0 || alias_count > 0 {
-            return Err(PayeeError::ReferencesExist {
+            return Err(Error::PayeeReferencesExist {
                 transaction_count: payee.transaction_count,
                 alias_count,
             });
@@ -709,20 +709,15 @@ impl PayeeStore for PayeeFixture {
             })
     }
 
-    fn add_alias(
-        &mut self,
-        payee_id: RowID,
-        typed: &str,
-        mode: AliasMode,
-    ) -> Result<RowID, PayeeError> {
-        self.find(payee_id).ok_or(PayeeError::NotFound)?;
+    fn add_alias(&mut self, payee_id: RowID, typed: &str, mode: AliasMode) -> Result<RowID> {
+        self.find(payee_id).ok_or(Error::PayeeNotFound)?;
         let pattern = match mode {
             AliasMode::ExactText => format!("(?i)^{}$", regex::escape(typed)),
             AliasMode::Regex => typed.to_string(),
         };
 
         if let Some(other) = self.conflicting_holder(payee_id, &pattern) {
-            return Err(PayeeError::PatternCollision { pattern, other });
+            return Err(Error::PayeePatternCollision { pattern, other });
         }
 
         let id = RowID::new();
@@ -736,14 +731,14 @@ impl PayeeStore for PayeeFixture {
         Ok(id)
     }
 
-    fn remove_alias(&mut self, alias_id: RowID) -> Result<(), PayeeError> {
+    fn remove_alias(&mut self, alias_id: RowID) -> Result<()> {
         let alias = self
             .aliases
             .iter()
             .find(|alias| alias.id == alias_id)
-            .ok_or(PayeeError::AliasNotFound)?;
+            .ok_or(Error::PayeeAliasNotFound)?;
         if alias.source == AliasSource::Rename {
-            return Err(PayeeError::RenameProtectedAlias);
+            return Err(Error::PayeeRenameProtectedAlias);
         }
         self.aliases.retain(|alias| alias.id != alias_id);
         Ok(())
@@ -931,10 +926,10 @@ mod tests {
             .expect("the prior name should be stored as the new alias's pattern");
         assert_eq!(new_alias.source, AliasSource::Rename);
 
-        assert_eq!(
+        assert!(matches!(
             store.remove_alias(new_alias.id),
-            Err(PayeeError::RenameProtectedAlias)
-        );
+            Err(Error::PayeeRenameProtectedAlias)
+        ));
     }
 
     #[test]
@@ -942,11 +937,8 @@ mod tests {
         let mut store = PayeeFixture::new();
         let coles_central = find_by_name(&store, "Coles Central").id;
 
-        assert_eq!(
-            store.rename(coles_central, "woolworths".to_string()),
-            Err(PayeeError::DuplicateName {
-                holder: "Woolworths".to_string()
-            })
+        assert!(
+            matches!(store.rename(coles_central, "woolworths".to_string()), Err(Error::PayeeDuplicateName { holder }) if holder == "Woolworths")
         );
     }
 
@@ -954,12 +946,8 @@ mod tests {
     fn delete_refuses_a_payee_with_transactions_or_aliases() {
         let mut store = PayeeFixture::new();
         let woolworths = find_by_name(&store, "Woolworths").id;
-        assert_eq!(
-            store.delete(woolworths),
-            Err(PayeeError::ReferencesExist {
-                transaction_count: 184,
-                alias_count: 2,
-            })
+        assert!(
+            matches!(store.delete(woolworths), Err(Error::PayeeReferencesExist { transaction_count, alias_count }) if transaction_count == 184 && alias_count == 2)
         );
     }
 
@@ -978,12 +966,8 @@ mod tests {
         let mut store = PayeeFixture::new();
         let coles_central = find_by_name(&store, "Coles Central").id;
 
-        assert_eq!(
-            store.add_alias(coles_central, "Woolworths", AliasMode::ExactText),
-            Err(PayeeError::PatternCollision {
-                pattern: "(?i)^Woolworths$".to_string(),
-                other: "Woolworths".to_string(),
-            })
+        assert!(
+            matches!(store.add_alias(coles_central, "Woolworths", AliasMode::ExactText), Err(Error::PayeePatternCollision { pattern, other }) if pattern == "(?i)^Woolworths$" && other == "Woolworths")
         );
     }
 

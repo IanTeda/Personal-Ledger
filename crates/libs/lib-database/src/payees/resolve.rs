@@ -13,9 +13,10 @@ impl crate::Payees {
     /// # Errors
     /// Returns [`crate::DatabaseError::Validation`] if `name` is empty after trimming, or an
     /// error if the underlying queries fail.
-    #[tracing::instrument(name = "Resolve or create Payee: ", level = "debug", skip(pool))]
+    #[tracing::instrument(name = "Resolve or create Payee: ", level = "debug", skip(now, pool))]
     pub async fn resolve_or_create(
         name: &str,
+        now: lib_core::Timestamp,
         pool: &sqlx::Pool<sqlx::Sqlite>,
     ) -> crate::Result<Self> {
         let name = name.trim();
@@ -47,6 +48,8 @@ impl crate::Payees {
 
         crate::payees::PayeesBuilder::new()
             .with_name(name)
+            .with_created_on(now)
+            .with_updated_on(now)
             .build()?
             .insert(pool)
             .await
@@ -57,13 +60,17 @@ impl crate::Payees {
 mod tests {
     use sqlx::SqlitePool;
 
+    fn now() -> lib_core::Timestamp {
+        crate::test_support::fixed_now()
+    }
+
     #[sqlx::test(migrations = "migrations/client")]
     async fn resolve_or_create_reuses_an_exact_case_insensitive_match(pool: SqlitePool) {
         let mut payee = crate::Payees::mock();
         payee.name = "Woolworths".to_string();
         let payee = payee.insert(&pool).await.unwrap();
 
-        let resolved = crate::Payees::resolve_or_create("woolworths", &pool)
+        let resolved = crate::Payees::resolve_or_create("woolworths", now(), &pool)
             .await
             .unwrap();
 
@@ -79,7 +86,7 @@ mod tests {
             .await
             .unwrap();
 
-        let resolved = crate::Payees::resolve_or_create("kmart", &pool)
+        let resolved = crate::Payees::resolve_or_create("kmart", now(), &pool)
             .await
             .unwrap();
 
@@ -89,7 +96,7 @@ mod tests {
 
     #[sqlx::test(migrations = "migrations/client")]
     async fn resolve_or_create_creates_a_new_payee_when_nothing_matches(pool: SqlitePool) {
-        let resolved = crate::Payees::resolve_or_create("Brand New Payee", &pool)
+        let resolved = crate::Payees::resolve_or_create("Brand New Payee", now(), &pool)
             .await
             .unwrap();
 
@@ -104,7 +111,7 @@ mod tests {
 
     #[sqlx::test(migrations = "migrations/client")]
     async fn resolve_or_create_rejects_a_blank_name(pool: SqlitePool) {
-        let result = crate::Payees::resolve_or_create("   ", &pool).await;
+        let result = crate::Payees::resolve_or_create("   ", now(), &pool).await;
         assert!(matches!(result, Err(crate::Error::Validation(_))));
     }
 }

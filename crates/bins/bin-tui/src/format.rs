@@ -8,8 +8,7 @@
 //! `str::len()`, since a Locale's month names vary in length.
 
 use bigdecimal::{BigDecimal, FromPrimitive};
-use chrono::{Datelike, NaiveDate};
-use lib_core::Money;
+use lib_core::{Date, Money};
 use lib_locale::format::{
     AmountStyle, format_amount, format_date, format_month_day, format_year_month,
 };
@@ -49,18 +48,28 @@ pub fn count(value: i64) -> String {
 }
 
 /// A full date in the Locale's medium form, lower case (`12 sept 2026`).
-pub fn date(date: NaiveDate) -> String {
+pub fn date(date: Date) -> String {
     format_date(date, None).to_lowercase()
 }
 
 /// A day and month for a narrow column, lower case (`12 sept`, `sep 12` in `en-US`).
-pub fn day_month(date: NaiveDate) -> String {
+pub fn day_month(date: Date) -> String {
     format_month_day(date).to_lowercase()
 }
 
 /// A month and year for a chart axis, lower case (`sept 2026`).
-pub fn month_year(date: NaiveDate) -> String {
+pub fn month_year(date: Date) -> String {
     format_year_month(date.year(), date.month()).to_lowercase()
+}
+
+/// `text` cut to `width` cells, ending in `…` when it doesn't fit: cells clip, they don't wrap.
+pub fn clip(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    let mut clipped: String = text.chars().take(width.saturating_sub(1)).collect();
+    clipped.push('…');
+    clipped
 }
 
 #[cfg(test)]
@@ -73,10 +82,6 @@ mod tests {
 
     fn amount(text: &str) -> Money {
         Money::from_str(text).expect("test amount parses")
-    }
-
-    fn day(year: i32, month: u32, day: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(year, month, day).expect("test date is valid")
     }
 
     #[test]
@@ -110,7 +115,7 @@ mod tests {
 
     #[test]
     fn dates_are_lower_case_and_follow_the_locale() {
-        let d = day(2026, 9, 12);
+        let d = Date::ymd(2026, 9, 12);
         with_locale(Locale::EnAu, || {
             assert_eq!(date(d), "12 sept 2026");
             assert_eq!(day_month(d), "12 sept");
@@ -120,5 +125,11 @@ mod tests {
             assert_eq!(date(d), "sep 12, 2026");
             assert_eq!(day_month(d), "sep 12");
         });
+    }
+
+    #[test]
+    fn clip_ends_in_an_ellipsis_only_when_it_cuts() {
+        assert_eq!(clip("units", 5), "units");
+        assert_eq!(clip("units and prices", 6), "units…");
     }
 }

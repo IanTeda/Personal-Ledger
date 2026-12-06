@@ -1,7 +1,6 @@
 //! # Change Set Builder
 //!
-//! Provides a fluent API for constructing [`ChangeSet`] records, mirroring
-//! [`crate::categories::CategoriesBuilder`]'s shape. Useful for tests, fixtures, and
+//! Provides a fluent API for constructing [`ChangeSet`] records. Useful for tests, fixtures, and
 //! Client-side code assembling Change Sets from a local edit before pushing them.
 
 use super::ChangeSet;
@@ -18,7 +17,7 @@ pub struct ChangeSetBuilder {
     hlc: Option<lib_core::HybridLogicalClock>,
     client_id: Option<lib_core::RowID>,
     version: Option<i64>,
-    created_on: Option<chrono::DateTime<chrono::Utc>>,
+    created_on: Option<lib_core::Timestamp>,
 }
 
 impl ChangeSetBuilder {
@@ -84,13 +83,11 @@ impl ChangeSetBuilder {
         self
     }
 
-    /// Provide an optional log-insertion timestamp, defaulting to now when unset.
+    /// Provide the log-insertion timestamp, which [`build`](Self::build) requires: the caller
+    /// reads it from its own Clock, so the builder never reads the real time (ADR-0066).
     #[must_use]
-    pub fn with_created_on_opt(
-        mut self,
-        created_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
-        self.created_on = created_on;
+    pub fn with_created_on(mut self, created_on: lib_core::Timestamp) -> Self {
+        self.created_on = Some(created_on);
         self
     }
 
@@ -111,6 +108,9 @@ impl ChangeSetBuilder {
         let client_id = self.client_id.ok_or(Error::ChangeSetBuilder(
             "client_id is required but was not set".to_string(),
         ))?;
+        let created_on = self.created_on.ok_or(Error::ChangeSetBuilder(
+            "created_on is required but was not set".to_string(),
+        ))?;
 
         Ok(ChangeSet {
             // clippy's unwrap_or_default suggestion is WRONG here: RowID::default()
@@ -128,7 +128,28 @@ impl ChangeSetBuilder {
             hlc,
             client_id,
             version: self.version.unwrap_or(0),
-            created_on: self.created_on.unwrap_or_else(chrono::Utc::now),
+            created_on,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_refuses_an_unset_created_on() {
+        let result = ChangeSetBuilder::new()
+            .with_table_name("categories")
+            .with_row_id(lib_core::RowID::mock())
+            .with_field_name("description")
+            .with_hlc(lib_core::HybridLogicalClock::mock())
+            .with_client_id(lib_core::RowID::mock())
+            .build();
+
+        assert!(matches!(
+            result,
+            Err(Error::ChangeSetBuilder(message)) if message.contains("created_on")
+        ));
     }
 }

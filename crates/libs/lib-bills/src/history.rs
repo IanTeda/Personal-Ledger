@@ -7,8 +7,8 @@
 //!
 //! - Status chips are multi-select (all five on by default); Bill Plan, Category and Account are
 //!   single-select scopes over the rows [`crate::schedule_rows`] gives for the viewed month or All.
-//! - The financial year starts in [`FINANCIAL_YEAR_START_MONTH`] until Settings' "Financial year
-//!   starts" is wired to a real Preference.
+//! - The financial year starts in the Ledger's Financial year start, which the caller reads through
+//!   [`crate::BillFinancialYear`] (#1342).
 //! - The stat callout reads only its one Bill Plan, never the other filters: Last paid is the Paid
 //!   entry with the latest Matched-Transaction date (a later due date breaks a tie); Average is the
 //!   mean of the previous complete financial year's Paid entries (by due date), Skipped ones left
@@ -16,15 +16,11 @@
 //!   date, by the Plan's Recurrence.
 
 use bigdecimal::{BigDecimal, RoundingMode};
-use chrono::{Datelike, Months, NaiveDate};
-use lib_core::{Money, Period};
-use lib_transactions::Transaction;
+use lib_core::{AccountId, BillPlanId, CategoryId, Date, FinancialYearStart, Money, Period};
 
-use crate::{BillPlan, BillScheduleEntry, BillStatus, Recurrence, Resolution, ScheduleRow, bills};
-
-/// The month the financial year starts in: July, the Australian year, until Settings' "Financial
-/// year starts" becomes a real Preference.
-pub const FINANCIAL_YEAR_START_MONTH: u32 = 7;
+use crate::{
+    BillPlan, BillScheduleEntry, BillSplit, BillStatus, Recurrence, Resolution, ScheduleRow, bills,
+};
 
 /// The status chips, in the filter row's order.
 pub const STATUS_CHIPS: [BillStatus; 5] = [
@@ -35,38 +31,15 @@ pub const STATUS_CHIPS: [BillStatus; 5] = [
     BillStatus::Upcoming,
 ];
 
-/// The calendar year the financial year holding `date` starts in.
-pub fn financial_year_start(date: NaiveDate) -> i32 {
-    if date.month() >= FINANCIAL_YEAR_START_MONTH {
-        date.year()
-    } else {
-        date.year() - 1
-    }
-}
-
-/// The inclusive bounds of the financial year starting in `start_year`.
-pub fn financial_year(start_year: i32) -> (NaiveDate, NaiveDate) {
-    let first = Period {
-        year: start_year,
-        month: FINANCIAL_YEAR_START_MONTH,
-    };
-    let last = Period {
-        year: start_year + 1,
-        month: FINANCIAL_YEAR_START_MONTH,
-    }
-    .prev();
-    (first.first_day(), last.last_day())
-}
-
 /// The Schedule tab's filters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BillFilters {
     /// The toggled-on status chips.
     pub statuses: Vec<BillStatus>,
     /// Scoped to one Bill Plan: the stat callout shows.
-    pub plan_id: Option<u32>,
-    pub category_id: Option<u32>,
-    pub account_id: Option<u32>,
+    pub plan_id: Option<BillPlanId>,
+    pub category_id: Option<CategoryId>,
+    pub account_id: Option<AccountId>,
 }
 
 impl Default for BillFilters {
@@ -132,7 +105,7 @@ pub enum SamePeriod {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanStats {
     /// The latest payment's amount and Matched-Transaction date.
-    pub last_paid: Option<(Money, NaiveDate)>,
+    pub last_paid: Option<(Money, Date)>,
     /// The mean over the previous complete financial year, rounded to the cent.
     pub average: Option<Money>,
     /// The calendar year that financial year starts in, for the Average's label.
@@ -144,8 +117,8 @@ pub struct PlanStats {
 
 /// One Paid entry of the Plan: due date, paid date and amount.
 struct Payment {
-    due: NaiveDate,
-    paid_on: NaiveDate,
+    due: Date,
+    paid_on: Date,
     amount: Money,
 }
 
@@ -153,8 +126,9 @@ pub fn plan_stats(
     plan: &BillPlan,
     plans: &[BillPlan],
     entries: &[BillScheduleEntry],
-    transactions: &[Transaction],
-    today: NaiveDate,
+    splits: &[BillSplit],
+    today: Date,
+    financial_year_start: FinancialYearStart,
 ) -> PlanStats {
     let payments: Vec<Payment> = entries
         .iter()
@@ -163,16 +137,16 @@ pub fn plan_stats(
         .filter_map(|e| {
             Some(Payment {
                 due: e.due,
-                paid_on: bills::paid_on(e, transactions)?,
-                amount: bills::amount(e, plans, transactions)?,
+                paid_on: bills::paid_on(e, splits)?,
+                amount: bills::amount(e, plans, splits)?,
             })
         })
         .collect();
 
     let last = payments.iter().max_by_key(|p| (p.paid_on, p.due));
 
-    let average_year = financial_year_start(today) - 1;
-    let (from, to) = financial_year(average_year);
+    let average_year = financial_year_start.year_of(today) - 1;
+    let (from, to) = financial_year_start.bounds(average_year);
     let in_year: Vec<&Payment> = payments
         .iter()
         .filter(|p| (from..=to).contains(&p.due))
@@ -188,12 +162,7 @@ pub fn plan_stats(
     let same_period = match (plan.recurrence, last) {
         (Recurrence::OneShot, _) => SamePeriod::Hidden,
         (_, None) => SamePeriod::None,
-        (recurrence, Some(last)) => last
-            .due
-            .checked_sub_months(Months::new(12))
-            .map_or(SamePeriod::None, |anchor| {
-                same_period(recurrence, anchor, &payments)
-            }),
+        (recurrence, Some(last)) => same_period(recurrence, last.due.add_months(-12), &payments),
     };
 
     PlanStats {
@@ -205,7 +174,7 @@ pub fn plan_stats(
     }
 }
 
-fn same_period(recurrence: Recurrence, anchor: NaiveDate, payments: &[Payment]) -> SamePeriod {
+fn same_period(recurrence: Recurrence, anchor: Date, payments: &[Payment]) -> SamePeriod {
     let month = Period::of(anchor);
     match recurrence {
         Recurrence::Weekly | Recurrence::Fortnightly => {
@@ -235,19 +204,8 @@ fn same_period(recurrence: Recurrence, anchor: NaiveDate, payments: &[Payment]) 
 mod tests {
     use super::*;
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
-    }
-
     fn cents(value: i64) -> Money {
         Money(BigDecimal::new(value.into(), 2))
-    }
-
-    #[test]
-    fn financial_years_start_in_july() {
-        assert_eq!(financial_year_start(date(2026, 6, 30)), 2025);
-        assert_eq!(financial_year_start(date(2026, 7, 1)), 2026);
-        assert_eq!(financial_year(2025), (date(2025, 7, 1), date(2026, 6, 30)));
     }
 
     #[test]
@@ -269,23 +227,23 @@ mod tests {
             amount: cents(amount),
         };
         let payments = vec![
-            pay(date(2025, 9, 3), 1_000),
-            pay(date(2025, 9, 10), 1_200),
-            pay(date(2025, 10, 1), 900),
+            pay(Date::ymd(2025, 9, 3), 1_000),
+            pay(Date::ymd(2025, 9, 10), 1_200),
+            pay(Date::ymd(2025, 10, 1), 900),
         ];
         assert_eq!(
-            same_period(Recurrence::Weekly, date(2025, 9, 24), &payments),
+            same_period(Recurrence::Weekly, Date::ymd(2025, 9, 24), &payments),
             SamePeriod::Month {
                 total: cents(2_200),
                 count: 2
             }
         );
         assert_eq!(
-            same_period(Recurrence::Annually, date(2025, 1, 1), &payments),
+            same_period(Recurrence::Annually, Date::ymd(2025, 1, 1), &payments),
             SamePeriod::Payment(cents(900))
         );
         assert_eq!(
-            same_period(Recurrence::Monthly, date(2025, 8, 1), &payments),
+            same_period(Recurrence::Monthly, Date::ymd(2025, 8, 1), &payments),
             SamePeriod::None
         );
     }

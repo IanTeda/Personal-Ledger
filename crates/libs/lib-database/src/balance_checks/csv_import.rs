@@ -24,12 +24,13 @@ impl crate::BalanceChecks {
     #[tracing::instrument(
         name = "Import Balance Checks from CSV: ",
         level = "debug",
-        skip(reader, pool),
+        skip(reader, now, pool),
         fields(account_id = %account_id),
     )]
     pub async fn import_csv<R: std::io::Read>(
         account_id: lib_core::RowID,
         reader: R,
+        now: lib_core::Timestamp,
         pool: &sqlx::Pool<sqlx::Sqlite>,
     ) -> crate::Result<Vec<Self>> {
         let mut csv_reader = csv::ReaderBuilder::new()
@@ -53,7 +54,6 @@ impl crate::BalanceChecks {
                 crate::Error::CsvImport("missing required \"balance\" column".to_string())
             })?;
 
-        let now = chrono::Utc::now();
         let mut balance_checks = Vec::new();
         for (row_number, record) in csv_reader.records().enumerate() {
             // Row 1 is the first data row, right after the header.
@@ -64,7 +64,7 @@ impl crate::BalanceChecks {
             let date_field = record.get(date_index).ok_or_else(|| {
                 crate::Error::CsvImport(format!("row {row_number}: missing date field"))
             })?;
-            let date: chrono::NaiveDate = date_field.trim().parse().map_err(|_| {
+            let date: lib_core::Date = date_field.trim().parse().map_err(|_| {
                 crate::Error::CsvImport(format!(
                     "row {row_number}: invalid date {date_field:?} (expected YYYY-MM-DD)"
                 ))
@@ -121,13 +121,13 @@ mod tests {
     use sqlx::SqlitePool;
     use std::io::Cursor;
 
+    fn now() -> lib_core::Timestamp {
+        crate::test_support::fixed_now()
+    }
+
     async fn seed_account(pool: &SqlitePool) -> lib_core::RowID {
         let unit = crate::Units::mock().insert(pool).await.unwrap();
-        crate::Accounts::mock(unit.id)
-            .insert(pool)
-            .await
-            .unwrap()
-            .id
+        crate::test_support::insert_account(pool, unit.id).await
     }
 
     #[sqlx::test(migrations = "migrations/client")]
@@ -135,7 +135,7 @@ mod tests {
         let account_id = seed_account(&pool).await;
         let csv = "date,balance\n2026-01-01,100.00\n2026-02-01,150.50\n";
 
-        let imported = crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), &pool)
+        let imported = crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), now(), &pool)
             .await
             .unwrap();
 
@@ -151,15 +151,12 @@ mod tests {
         let account_id = seed_account(&pool).await;
         let csv = "balance,date\n-42.00,2026-03-15\n";
 
-        let imported = crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), &pool)
+        let imported = crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), now(), &pool)
             .await
             .unwrap();
 
         assert_eq!(imported.len(), 1);
-        assert_eq!(
-            imported[0].date,
-            chrono::NaiveDate::from_ymd_opt(2026, 3, 15).unwrap()
-        );
+        assert_eq!(imported[0].date, lib_core::Date::ymd(2026, 3, 15));
         assert_eq!(imported[0].asserted_balance, "-42.00".parse().unwrap());
     }
 
@@ -168,7 +165,8 @@ mod tests {
         let account_id = seed_account(&pool).await;
         let csv = "balance\n100.00\n";
 
-        let result = crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), &pool).await;
+        let result =
+            crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), now(), &pool).await;
 
         assert!(matches!(result, Err(crate::Error::CsvImport(_))));
     }
@@ -178,7 +176,8 @@ mod tests {
         let account_id = seed_account(&pool).await;
         let csv = "date,balance\n2026-01-01,100.00\nnot-a-date,50.00\n";
 
-        let result = crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), &pool).await;
+        let result =
+            crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), now(), &pool).await;
 
         assert!(matches!(result, Err(crate::Error::CsvImport(_))));
         let (_, total) = crate::BalanceChecks::find_all_with_pagination(0, 10, &pool)
@@ -195,7 +194,8 @@ mod tests {
         let account_id = seed_account(&pool).await;
         let csv = "date,balance\n2026-01-01,not-a-number\n";
 
-        let result = crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), &pool).await;
+        let result =
+            crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), now(), &pool).await;
 
         assert!(matches!(result, Err(crate::Error::CsvImport(_))));
     }
@@ -205,7 +205,7 @@ mod tests {
         let account_id = seed_account(&pool).await;
         let csv = "date,balance\n";
 
-        let imported = crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), &pool)
+        let imported = crate::BalanceChecks::import_csv(account_id, Cursor::new(csv), now(), &pool)
             .await
             .unwrap();
 
@@ -216,8 +216,13 @@ mod tests {
     async fn rejects_an_unknown_account_id(pool: SqlitePool) {
         let csv = "date,balance\n2026-01-01,100.00\n";
 
-        let result =
-            crate::BalanceChecks::import_csv(lib_core::RowID::new(), Cursor::new(csv), &pool).await;
+        let result = crate::BalanceChecks::import_csv(
+            lib_core::RowID::new(),
+            Cursor::new(csv),
+            now(),
+            &pool,
+        )
+        .await;
 
         assert!(
             result.is_err(),

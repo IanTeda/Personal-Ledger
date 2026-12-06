@@ -19,8 +19,8 @@ impl crate::Payees {
                     id           AS "id!: domain::RowID",
                     name,
                     is_active,
-                    created_on   AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on   AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on   AS "created_on!: lib_core::Timestamp",
+                    updated_on   AS "updated_on!: lib_core::Timestamp"
                 FROM payees
                 WHERE id = ?
             "#,
@@ -49,8 +49,8 @@ impl crate::Payees {
                     id           AS "id!: domain::RowID",
                     name,
                     is_active,
-                    created_on   AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on   AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on   AS "created_on!: lib_core::Timestamp",
+                    updated_on   AS "updated_on!: lib_core::Timestamp"
                 FROM payees
                 WHERE name = ?
             "#,
@@ -75,8 +75,8 @@ impl crate::Payees {
                     id           AS "id!: domain::RowID",
                     name,
                     is_active,
-                    created_on   AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on   AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on   AS "created_on!: lib_core::Timestamp",
+                    updated_on   AS "updated_on!: lib_core::Timestamp"
                 FROM payees
                 ORDER BY name ASC
             "#,
@@ -100,8 +100,8 @@ impl crate::Payees {
                     id           AS "id!: domain::RowID",
                     name,
                     is_active,
-                    created_on   AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on   AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on   AS "created_on!: lib_core::Timestamp",
+                    updated_on   AS "updated_on!: lib_core::Timestamp"
                 FROM payees
                 WHERE is_active = TRUE
                 ORDER BY name ASC
@@ -130,8 +130,8 @@ impl crate::Payees {
                     id           AS "id!: domain::RowID",
                     name,
                     is_active,
-                    created_on   AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on   AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on   AS "created_on!: lib_core::Timestamp",
+                    updated_on   AS "updated_on!: lib_core::Timestamp"
                 FROM payees
                 ORDER BY name ASC
                 LIMIT ? OFFSET ?

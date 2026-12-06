@@ -1,81 +1,25 @@
-## Settings, Display: the date style control and the read-only Locale.
+## Settings, Display: the date style control. The read-only Locale is on General.
 
-desktop-display-date-style-label = Date format
-desktop-display-date-style-default = Locale
-desktop-display-date-style-short = Short
-desktop-display-date-style-medium = Medium
-desktop-display-date-style-long = Long
-desktop-display-date-style-iso = ISO
+desktop-settings-general-locale-from-system = { $locale }, from your system
+desktop-settings-general-locale-from-config = { $locale }, from config
+desktop-settings-general-locale-from-default = { $locale }, the default
+desktop-settings-general-locale-fallback = { $requested } is not supported, so { $locale } is used.
 
-desktop-display-locale-label = Language and region
-desktop-display-locale-from-system = { $locale }, from your system
-desktop-display-locale-from-config = { $locale }, from config
-desktop-display-locale-from-default = { $locale }, the default
-desktop-display-locale-fallback = { $requested } is not supported, so { $locale } is used.
-desktop-display-locale-hint = Set with the locale setting or the --locale flag, then restart.
+## Settings' pages. The frame, its index and each page's name, description and scope note are
+## `lib-settings`' Messages. Terms such as Configuration, Preferences and Change Sets are the ones
+## `GLOSSARY.md` defines.
 
-## Settings: the page, its index rail and the section headings. Terms such as Configuration,
-## Preferences and Change Sets are the ones `GLOSSARY.md` defines.
+## General (DESKTOP-178): On start, Start view, the Data folder and the THIS DEVICE box, whose
+## rows are the Ledger On start reopens and the config file Settings writes to.
 
-desktop-settings-index-footer = preferences sync · configuration local
+## Start view: the View the Desktop lands on as it starts. The nouns' own names are the rail's.
+desktop-settings-general-start-view-last = Last view
+## `$view` is the start_view value the configuration file holds, which isn't one of the choices.
 
-desktop-settings-section-general = General
-desktop-settings-section-display = Display
-desktop-settings-section-units = Units
-desktop-settings-section-institutions = Institutions
-desktop-settings-section-inventory = Inventory
-desktop-settings-section-sync-server = Sync server
-desktop-settings-section-data-backup = Data & backup
-desktop-settings-section-tracing = Tracing (Logs)
-desktop-settings-section-about = About
-
-## Each section's scope note. `$unit` and `$size` are the backup's Unit code and store size.
-
-desktop-settings-scope-general = ledger identity
-desktop-settings-scope-synced-change-sets = synced · change sets
-desktop-settings-scope-ledger-data = ledger data · synced
-desktop-settings-scope-display = client-scoped · never synced
-desktop-settings-scope-sync-server = synced · every { $seconds ->
-    [one] { $seconds } second
-   *[other] { $seconds } seconds
-}
-desktop-settings-scope-data-backup = local files · { $unit } · { $size }
-desktop-settings-scope-tracing = this device · diagnostic · last { $entries ->
-    [one] { $entries } entry
-   *[other] { $entries } entries
-}
-desktop-settings-scope-about = version info
-desktop-settings-scope-units = { $count ->
-    [one] { $count } unit
-   *[other] { $count } units
-} · synced
-desktop-settings-scope-institutions = { $count ->
-    [one] { $count } institution
-   *[other] { $count } institutions
-} · synced
-
-## General. The summary labels name what the ledger holds.
-
-desktop-settings-general-name = Ledger name
-desktop-settings-general-owner = Owner
-desktop-settings-general-financial-year = Financial year starts
-desktop-settings-general-base-unit = Base unit
-desktop-settings-general-summary-title = This ledger
-desktop-settings-general-summary-accounts = accounts
-desktop-settings-general-summary-transactions = transactions
-desktop-settings-general-summary-units = units
-desktop-settings-general-summary-institutions = institutions
-desktop-settings-general-note = General settings are ledger-scoped Preferences — they travel with the ledger as Change Sets. Client-only Configuration lives under Display.
+## A device's settings in personal-ledger.conf (ADR-0053). `$key` is the setting's key in the file,
+## such as on_start; `$source` is the environment variable or configuration file that sets it.
 
 ## Display. `$glyphs` is the run of status glyphs the option draws.
-
-desktop-settings-display-row-density = Row density
-desktop-settings-display-status-glyphs = Status glyphs
-desktop-settings-display-start-minimised = Start Sidebar minimised
-desktop-settings-display-preview = Preview
-desktop-settings-display-note = Display settings are Configuration, not Preferences — they are read from personal-ledger.conf at start-up and written back here. Ledger-scoped Preferences (like the default Unit for new entries) live under Units and sync as Change Sets.
-desktop-settings-display-colour-theme = Colour theme
-desktop-settings-display-colour-appearance = Appearance
 
 ## `$roles` is the overridden Colour Role keys, comma-separated.
 
@@ -85,110 +29,17 @@ desktop-settings-display-colour-overrides = { $roles } overridden by [theme] in 
 ## calculated colour keys; `$ratio` and `$required` are contrast ratios.
 
 desktop-settings-display-colour-contrast = { $subject } on { $surface } is { $ratio }:1, needs { $required }:1
-desktop-settings-density-compact = compact
-desktop-settings-density-regular = regular
-desktop-settings-density-roomy = roomy
-desktop-settings-glyphs-unicode = unicode — { $glyphs }
-desktop-settings-glyphs-ascii = ascii fallback — { $glyphs }
 
-## Units and price sources. `$glyph` is the plus sign on an add button.
+## The X-Large Settings index's detail pane (DESKTOP-182): its two group headings, drawn in caps,
+## and the button that opens the page under the cursor.
 
-desktop-settings-units-add =
-    .button = { $glyph } Add unit
-    .title = Add unit
-    .submit = Add
-
-desktop-settings-units-edit =
-    .title = Edit unit — { $code }
-    .submit = Save
-
-desktop-settings-units-delete =
-    .title = Delete unit — { $code }
-    .submit = Delete unit
-
-desktop-settings-price-sources-heading = Price sources
-desktop-settings-price-sources-add = { $glyph } Add price source
-desktop-settings-units-code-placeholder = e.g. usd
-desktop-settings-units-name-placeholder = e.g. US Dollar
-desktop-settings-units-column-flags = Flags
-desktop-settings-units-column-source = Source
-desktop-settings-units-column-last-updated = Last updated
-desktop-settings-units-flag-base = base
-desktop-settings-units-flag-default = default
-desktop-settings-units-test = test
-desktop-settings-unit-kind-currency = currency
-desktop-settings-unit-kind-cryptocurrency = cryptocurrency
-desktop-settings-unit-kind-custom = custom
-
-desktop-settings-units-usage-notice = Used by { $accounts ->
-    [one] { $accounts } account
-   *[other] { $accounts } accounts
-} · { $transactions ->
-    [one] { $transactions } transaction
-   *[other] { $transactions } transactions
-}. Renaming is safe; changing the code rewrites references.
-
-desktop-settings-units-delete-warning = This unit is referenced by { $accounts ->
-    [one] { $accounts } account
-   *[other] { $accounts } accounts
-} and { $transactions ->
-    [one] { $transactions } transaction
-   *[other] { $transactions } transactions
-}. Deleting it cannot be undone.
-
-desktop-settings-units-delete-held = { $name } · { $quantity } held in { $name } account
-desktop-settings-units-delete-confirm-label = Type { $code } to confirm
-
-## Institutions. `$glyph` is the plus sign on the add button.
-
-desktop-settings-institutions-add =
-    .button = { $glyph } Add institution
-    .title = Add institution
-    .submit = Add institution
-
-desktop-settings-institutions-column-account-types = Account type
-desktop-settings-institutions-name-label = Institution name
-desktop-settings-institutions-name-placeholder = e.g. Commonwealth Bank
-desktop-settings-institutions-account-types = Account types
-desktop-settings-institutions-default-unit = Default unit
-desktop-settings-institutions-no-units = No units available
-desktop-settings-account-type-savings = savings
-desktop-settings-account-type-offset = offset
-
-## Sync server, Data & backup and Tracing.
-
-desktop-settings-sync-url = Server URL
-desktop-settings-sync-last = Last sync
-desktop-settings-sync-status = Status
-desktop-settings-sync-connected = connected
-desktop-settings-sync-now = Sync now
-desktop-settings-backup-location = Store location
-desktop-settings-backup-last = Last backup
-desktop-settings-backup-now = Backup now
-desktop-settings-backup-export = Export ledger (CSV)
-desktop-settings-tracing-level-error = error
-desktop-settings-tracing-level-warn = warn
-desktop-settings-tracing-level-info = info
-desktop-settings-tracing-level-debug = debug
-desktop-settings-tracing-clear = Clear logs
-desktop-settings-tracing-empty = No log entries yet.
-desktop-settings-tracing-all-hidden = No entries at { $level } or above. Choose a lower level to see { $hidden ->
-    [one] { $hidden } hidden entry
-   *[other] { $hidden } hidden entries
-}.
-desktop-settings-tracing-clear-title = Clear logs
-desktop-settings-tracing-clear-warning = Remove every captured log entry from this page? New entries keep arriving, and the console and log file keep their own copies.
-desktop-settings-tracing-toast-cleared = Logs cleared
-
-## About.
-
-desktop-settings-about-version = Personal Ledger v{ $version }
-desktop-settings-about-built-with = Built with Rust + GPUI + SQLite
+desktop-settings-pane-page = Page
+desktop-settings-pane-scope = This device or This Ledger
+desktop-settings-pane-open = Open
 
 ## The pages that moved in from the primary rail, until each is rebuilt to the handoff.
 
 desktop-settings-page-placeholder = Not yet rebuilt as a Settings page.
 
-## The Accounts page's kicker over its tables, uppercased where drawn.
+## The status-line legend's fold key on a tree page (Inventory).
 
-desktop-settings-accounts-kicker = by type

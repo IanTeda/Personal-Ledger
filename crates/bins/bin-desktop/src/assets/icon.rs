@@ -35,10 +35,36 @@ pub enum DesktopIcon {
     WindowMaximize,
     /// TopBar window controls (issue #162) -- quits the app.
     WindowClose,
+    /// The top bar's Back, before the wordmark.
+    NavBack,
+    /// The top bar's Forward, beside Back.
+    NavForward,
+    /// The top bar's Undo, after the wordmark.
+    Undo,
+    /// The caret opening the top bar's recent-actions list beside Undo.
+    UndoMenu,
+    /// A closed select's caret, a filter chip's and a number field's down arrow.
+    ChevronDown,
+    /// An open select's caret and a number field's up arrow.
+    ChevronUp,
     /// The "1e" file explorer's row icon for a folder (issue #165).
     Folder,
     /// The "1e" file explorer's row icon for any non-folder entry, openable or not.
     File,
+    /// The Settings pages with no rail noun of their own, on the Medium index page's rows
+    /// (DESKTOP-119).
+    SettingsGeneral,
+    SettingsDisplay,
+    /// The Ledger page, which acts on the Ledger file, so it shares the explorer's file.
+    SettingsLedger,
+    SettingsUnits,
+    SettingsSyncServer,
+    SettingsBackups,
+    SettingsLogs,
+    SettingsAbout,
+    /// The API key box's eye while the key is hidden, and while shown.
+    ShowSecret,
+    HideSecret,
 }
 
 impl DesktopIcon {
@@ -68,8 +94,23 @@ impl DesktopIcon {
             Self::WindowMinimize => "icons/minus.svg",
             Self::WindowMaximize => "icons/square.svg",
             Self::WindowClose => "icons/x.svg",
+            Self::NavBack => "icons/chevron-left.svg",
+            Self::NavForward => "icons/chevron-right.svg",
+            Self::Undo => "icons/undo-2.svg",
+            Self::UndoMenu | Self::ChevronDown => "icons/chevron-down.svg",
+            Self::ChevronUp => "icons/chevron-up.svg",
             Self::Folder => "icons/folder.svg",
             Self::File => "icons/file.svg",
+            Self::SettingsGeneral => "icons/sliders-horizontal.svg",
+            Self::SettingsDisplay => "icons/monitor.svg",
+            Self::SettingsLedger => "icons/file.svg",
+            Self::SettingsUnits => "icons/circle-dollar-sign.svg",
+            Self::SettingsSyncServer => "icons/refresh-cw.svg",
+            Self::SettingsBackups => "icons/database.svg",
+            Self::SettingsLogs => "icons/square-terminal.svg",
+            Self::SettingsAbout => "icons/info.svg",
+            Self::ShowSecret => "icons/eye.svg",
+            Self::HideSecret => "icons/eye-off.svg",
         }
     }
 
@@ -99,6 +140,12 @@ impl From<Noun> for DesktopIcon {
             Noun::Budgets => DesktopIcon::Budgets,
             Noun::Reports => DesktopIcon::Reports,
             Noun::Settings => DesktopIcon::Settings,
+            Noun::Accounts => DesktopIcon::Accounts,
+            Noun::Categories => DesktopIcon::Categories,
+            Noun::Tags => DesktopIcon::Tags,
+            Noun::Payees => DesktopIcon::Payees,
+            // A Balance Check belongs to an Account, and the screen is off the rail until built.
+            Noun::BalanceChecks => DesktopIcon::Accounts,
         }
     }
 }

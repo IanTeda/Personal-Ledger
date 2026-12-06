@@ -13,10 +13,27 @@ doctest = false
 [dependencies]
 ## -- Internal Dependencies --
 lib_core = { path = "../lib-core" }
+lib_list_cursor = { path = "../lib-list-cursor" }
+lib_locale = { path = "../lib-locale" }
+lib_toast = { path = "../lib-toast" }
+lib_viper = { path = "../lib-viper" }
 
 ## -- Workspace Dependencies --
 bigdecimal = { workspace = true }
-chrono = { workspace = true }
+thiserror = { workspace = true }
+
+[features]
+# The port contract suite (`contract`), for `lib-database` to run against its adapter.
+contract-tests = []
+
+[build-dependencies]
+lib_locale_build = { path = "../lib-locale-build" }
+
+[dev-dependencies]
+# `each_marked`, the drift tests over the keymap's marked bindings (#1634).
+lib_viper = { path = "../lib-viper", features = ["test-support"] }
+# `KeyBindingConfig::overriding`, for the keymap tests' rebinds.
+lib_core = { path = "../lib-core", features = ["test-support"] }
 
 [lints]
 workspace = true

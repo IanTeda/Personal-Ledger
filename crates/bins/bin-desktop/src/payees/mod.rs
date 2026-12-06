@@ -1,93 +1,82 @@
-pub(crate) mod form;
+//! The Payees module's Desktop half (`docs/development/viper-architecture.md`): the Views for the
+//! Payees Settings page and its Dialogs, and `impl PayeesRouter`. Every rule, every piece of text
+//! and the keymap are `lib-payees`'; this folder turns gpui keys and clicks into Presenter events
+//! and draws the view models.
+//!
+//! - `view/page.rs` is the page Presenter's `PageView`: the generic `ModulePage` hosts it
+//!   ([`PayeesPage`]), which the Settings View hosts as any other page (ADR-0056).
+//! - `view/dialog.rs` and `view/dialog/` are each Dialog Presenter's `DialogView`, hosted in a
+//!   `ModuleDialog`.
+//! - `router.rs` is the Router and the module's entry point ([`payees_page`]).
+//!
+//! The ports are `lib_payees::SharedPorts`, which `LedgerPorts::payees()` hands the page and its
+//! Dialogs (#1084).
 
-pub use lib_payees::*;
+mod router;
+mod view;
 
-#[cfg(test)]
-mod tests {
-    use bigdecimal::BigDecimal;
-    use chrono::NaiveDate;
-    use lib_core::Money;
+pub use router::payees_page;
 
-    use super::*;
-    use crate::{
-        accounts::default_accounts, categories::default_categories, tags::default_tags,
-        transactions::default_transactions,
-    };
-    use form::DeleteAction;
-    use lib_transactions::Transaction;
+use lib_core::configuration::KeyBindingConfig;
+use lib_payees::presenter::PayeesPagePresenter;
 
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 9, 19).unwrap()
+use crate::shell::view::module_page::ModulePage;
+
+/// The Payees Settings page: the page Presenter in the generic page Entity.
+pub type PayeesPage = ModulePage<PayeesPagePresenter>;
+
+/// The Payees page as the UI tests read it: names A–Z, each row's match-rule count as drawn, and
+/// the selected row's name (ADR-0030).
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsPayeesSnapshot {
+    pub payee_names: Vec<String>,
+    /// `1 rule`, parallel to `payee_names`.
+    pub payee_rules: Vec<String>,
+    pub selected_payee: Option<String>,
+}
+
+/// What the Payees page's Router is built from for each call (its `PageView::Setup`): its ports,
+/// shared with the Ledger and the Bills reads, the Dialog keys every Payees Dialog's hints read,
+/// and the Clock its Transactions hand-off dates its filter by.
+pub struct PayeesSetup {
+    pub ports: lib_payees::SharedPorts,
+    pub dialog_keys: crate::dialog_keys::LiveDialogKeys,
+    pub clock: lib_core::Clock,
+}
+
+impl PayeesSetup {
+    /// The page's Presenter, which owns the Payees keymap under `[keybindings]`, and its Setup.
+    pub fn new(
+        ports: lib_payees::SharedPorts,
+        dialog_keys: crate::dialog_keys::LiveDialogKeys,
+        clock: lib_core::Clock,
+        config: &KeyBindingConfig,
+    ) -> (PayeesPagePresenter, Self) {
+        let presenter = PayeesPagePresenter::new(ports.clone(), config);
+        let setup = Self {
+            ports,
+            dialog_keys,
+            clock,
+        };
+        (presenter, setup)
     }
 
-    fn seeded_transactions(payees: &[Payee]) -> Vec<Transaction> {
-        default_transactions(
-            &default_accounts(),
-            &default_categories(),
-            payees,
-            &default_tags(),
-            today(),
+    /// `ports`' Payees ports under the default keys, dated by `clock`, for a test that builds
+    /// `Root` directly.
+    #[cfg(test)]
+    pub fn sample(
+        ports: &lib_database::LedgerPorts,
+        clock: &lib_core::Clock,
+    ) -> (PayeesPagePresenter, Self) {
+        let config = KeyBindingConfig::default();
+        Self::new(
+            ports.payees(),
+            crate::dialog_keys::LiveDialogKeys::new(lib_viper::dialog::DialogKeys::of(
+                &lib_shell::dialog_keymap(&config),
+            )),
+            clock.clone(),
+            &config,
         )
-    }
-
-    fn id_of(payees: &[Payee], name: &str) -> u32 {
-        find_by_name(payees, name).unwrap()
-    }
-
-    #[test]
-    fn an_unreferenced_payee_hard_deletes_and_a_referenced_one_is_in_use() {
-        let mut payees = default_payees();
-        let transactions = seeded_transactions(&payees);
-        let netflix = id_of(&payees, "Netflix");
-        let j_smith = id_of(&payees, "J Smith");
-        assert!(!is_referenced(&transactions, netflix));
-        assert_eq!(
-            delete_payee(&mut payees, &transactions, j_smith),
-            Err(PayeeError::InUse)
-        );
-        delete_payee(&mut payees, &transactions, netflix).unwrap();
-        assert_eq!(get(&payees, netflix), None);
-        assert_eq!(
-            delete_payee(&mut payees, &transactions, netflix),
-            Err(PayeeError::NotFound)
-        );
-    }
-
-    #[test]
-    fn the_delete_action_follows_references_and_activity() {
-        let mut payees = default_payees();
-        let transactions = seeded_transactions(&payees);
-        let netflix = id_of(&payees, "Netflix");
-        let j_smith = id_of(&payees, "J Smith");
-        let action =
-            |payees: &[Payee], id| DeleteAction::for_payee(get(payees, id).unwrap(), &transactions);
-
-        assert_eq!(action(&payees, netflix), DeleteAction::Delete);
-        assert_eq!(action(&payees, j_smith), DeleteAction::Deactivate);
-        set_active(&mut payees, j_smith, false).unwrap();
-        assert!(!get(&payees, j_smith).unwrap().is_active);
-        assert_eq!(action(&payees, j_smith), DeleteAction::Reactivate);
-        set_active(&mut payees, j_smith, true).unwrap();
-        assert!(get(&payees, j_smith).unwrap().is_active);
-        delete_payee(&mut payees, &transactions, netflix).unwrap();
-        assert_eq!(get(&payees, netflix), None);
-    }
-
-    #[test]
-    fn usage_counts_every_split_and_totals_base_unit_ones() {
-        let payees = default_payees();
-        let accounts = default_accounts();
-        let transactions = seeded_transactions(&payees);
-        let j_smith = id_of(&payees, "J Smith");
-        let j_smith_usage = usage(&transactions, &accounts, Some("aud"), j_smith);
-        assert_eq!(j_smith_usage.splits, 4);
-        assert_eq!(
-            j_smith_usage.total,
-            Money(BigDecimal::new((-64_000).into(), 2))
-        );
-
-        let other_unit = usage(&transactions, &accounts, Some("xyz"), j_smith);
-        assert_eq!(other_unit.splits, 4);
-        assert_eq!(other_unit.total, Money(BigDecimal::new(0.into(), 2)));
     }
 }

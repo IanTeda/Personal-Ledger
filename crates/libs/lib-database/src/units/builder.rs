@@ -1,7 +1,6 @@
 //! # Units Builder
 //!
-//! Provides a fluent API for constructing [`Units`] records, mirroring
-//! [`crate::categories::CategoriesBuilder`]'s shape.
+//! Provides a fluent API for constructing [`Units`] records.
 
 use super::Units;
 use crate::Error;
@@ -13,10 +12,12 @@ pub struct UnitsBuilder {
     code: Option<String>,
     name: Option<String>,
     unit_kind: Option<lib_core::UnitKind>,
-    decimal_places: Option<i64>,
+    price_source_id: Option<String>,
+    price_symbol: Option<String>,
+    quote_unit_id: Option<lib_core::RowID>,
     is_active: Option<bool>,
-    created_on: Option<chrono::DateTime<chrono::Utc>>,
-    updated_on: Option<chrono::DateTime<chrono::Utc>>,
+    created_on: Option<lib_core::Timestamp>,
+    updated_on: Option<lib_core::Timestamp>,
 }
 
 impl UnitsBuilder {
@@ -54,10 +55,25 @@ impl UnitsBuilder {
         self
     }
 
-    /// Set the number of decimal places this Unit displays with.
+    /// Set the id of the Price Source that prices the Unit, defaulting to `manual` when unset.
     #[must_use]
-    pub fn with_decimal_places(mut self, decimal_places: i64) -> Self {
-        self.decimal_places = Some(decimal_places);
+    pub fn with_price_source_id(mut self, price_source_id: impl Into<String>) -> Self {
+        self.price_source_id = Some(price_source_id.into());
+        self
+    }
+
+    /// Set what the Price Source calls the Unit, defaulting to empty when unset.
+    #[must_use]
+    pub fn with_price_symbol(mut self, price_symbol: impl Into<String>) -> Self {
+        self.price_symbol = Some(price_symbol.into());
+        self
+    }
+
+    /// Set the Unit the price is quoted in, defaulting to the Unit itself (the base Unit)
+    /// when unset.
+    #[must_use]
+    pub fn with_quote_unit_id(mut self, quote_unit_id: lib_core::RowID) -> Self {
+        self.quote_unit_id = Some(quote_unit_id);
         self
     }
 
@@ -68,23 +84,17 @@ impl UnitsBuilder {
         self
     }
 
-    /// Provide an optional creation timestamp, defaulting to now when unset.
+    /// Provide the creation timestamp, which the caller reads from its `Clock`.
     #[must_use]
-    pub fn with_created_on_opt(
-        mut self,
-        created_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
-        self.created_on = created_on;
+    pub fn with_created_on(mut self, created_on: lib_core::Timestamp) -> Self {
+        self.created_on = Some(created_on);
         self
     }
 
-    /// Provide an optional update timestamp, defaulting to now when unset.
+    /// Provide the update timestamp, which the caller reads from its `Clock`.
     #[must_use]
-    pub fn with_updated_on_opt(
-        mut self,
-        updated_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
-        self.updated_on = updated_on;
+    pub fn with_updated_on(mut self, updated_on: lib_core::Timestamp) -> Self {
+        self.updated_on = Some(updated_on);
         self
     }
 
@@ -96,23 +106,33 @@ impl UnitsBuilder {
         let name = self.name.ok_or(Error::UnitsBuilder(
             "name is required but was not set".to_string(),
         ))?;
+        // No default of now: the time comes from the caller's `Clock` (ADR-0066).
+        let created_on = self.created_on.ok_or(Error::UnitsBuilder(
+            "created_on is required but was not set".to_string(),
+        ))?;
+        let updated_on = self.updated_on.ok_or(Error::UnitsBuilder(
+            "updated_on is required but was not set".to_string(),
+        ))?;
+
+        // clippy's unwrap_or_default suggestion is WRONG here: RowID::default() is a nil
+        // (version 0) UUID, not a usable row id -- RowID's Decode requires version 7.
+        #[expect(
+            clippy::unwrap_or_default,
+            reason = "RowID::default() is a nil UUID, not a usable row id"
+        )]
+        let id = self.id.unwrap_or_else(lib_core::RowID::new);
 
         Ok(Units {
-            // clippy's unwrap_or_default suggestion is WRONG here: RowID::default()
-            // is a nil (version 0) UUID, not a usable row id -- RowID's Decode requires
-            // version 7. RowID::new() must run whenever no id was explicitly provided.
-            #[expect(
-                clippy::unwrap_or_default,
-                reason = "RowID::default() is a nil UUID, not a usable row id"
-            )]
-            id: self.id.unwrap_or_else(lib_core::RowID::new),
+            id,
             code,
             name,
             unit_kind: self.unit_kind.unwrap_or_default(),
-            decimal_places: self.decimal_places.unwrap_or(2),
+            price_source_id: self.price_source_id.unwrap_or_else(|| "manual".to_string()),
+            price_symbol: self.price_symbol.unwrap_or_default(),
+            quote_unit_id: self.quote_unit_id.unwrap_or(id),
             is_active: self.is_active.unwrap_or(true),
-            created_on: self.created_on.unwrap_or_else(chrono::Utc::now),
-            updated_on: self.updated_on.unwrap_or_else(chrono::Utc::now),
+            created_on,
+            updated_on,
         })
     }
 }

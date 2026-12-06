@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT\n               budget_id   AS \"budget_id!: BudgetId\",\n               category_id AS \"category_id!: CategoryId\",\n               month       AS \"month!: lib_core::Date\",\n               kind,\n               amount      AS \"amount?: Money\",\n               rollover\n           FROM budget_limit_records\n           ORDER BY month",
+  "describe": {
+    "columns": [
+      {
+        "name": "budget_id!: BudgetId",
+        "ordinal": 0,
+        "type_info": "Null"
+      },
+      {
+        "name": "category_id!: CategoryId",
+        "ordinal": 1,
+        "type_info": "Null"
+      },
+      {
+        "name": "month!: lib_core::Date",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "kind",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "amount?: Money",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "rollover",
+        "ordinal": 5,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "86bbfd04253d6924afb725e0c48d0f2e0b9c7fd95dfb14ade8c6a5896bf6a49e"
+}

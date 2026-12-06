@@ -9,12 +9,20 @@
 //!
 //! - [`error`] - Configuration error types
 //! - [`ledger`] - Top-level application configuration, shared by all three consumers
-//! - [`personal_ledger`] - `[Personal-Ledger]` section: data dir, database file, log
-//!   level/file, shared by all three consumers (superseded `[tracing]`/`TracingConfig`)
+//! - [`general`] - `[General]` section: Settings › General's keys (On start, Start view,
+//!   Toasts, the Locale, the data dir and the Ledger file), ADR-0057
+//! - [`display`] - `[Display]` section: Settings › Display's keys
+//! - [`logs`] - `[Logs]` section: the log level and file, read by all three binaries
+//! - [`secrets`] - `[Secrets]` section: the device's API key secret, never printed
 //! - [`sync_server`] - Sync-Server-only configuration (bind address, database URI), not
 //!   read by Clients
 //! - [`theme`] - `[theme]`/`[theme.light]`/`[theme.dark]` Colour Role overrides, read by
 //!   the TUI/Desktop Clients
+//! - [`keys`] - The key catalogue's file side: every key parsed, and for each key Settings
+//!   writes (`lib_core::configuration`), its environment variable and how its typed
+//!   [`ConfigValue`] is spelt and read
+//! - [`writer`] - Writes one key back to its section of the user's file, for Settings
+//! - [`overrides`] - The overrides report: each key a source above the user's file sets
 //! - [`keybindings`] - Keyboard shortcut configuration, read by the TUI/Desktop Clients
 //! - [`cli`] - Shared `--config`/`-c`/`--data`/`-d`/`--file`/`-f`/`--log`/`-l`/`--locale` CLI
 //!   arguments, flattened into each binary's own parser
@@ -29,30 +37,56 @@
 //! inside a Docker container.
 
 mod cli;
+mod display;
 mod error;
-mod keybindings;
+mod general;
+pub mod keybindings;
+mod keys;
 mod ledger;
-mod personal_ledger;
+mod logs;
+mod overrides;
+mod secrets;
 mod sync_server;
 mod theme;
+mod writer;
 
 /// Re-export settings [`Error`] type.
-pub use error::Error;
-
-/// Re-export [`Result`] type alias used across configuration module.
-pub(crate) type Result<T> = std::result::Result<T, Error>;
+pub use error::{Error, Result};
 
 /// The top-level application configuration type, shared by all three consumers.
 pub use ledger::LedgerConfig as Config;
 
-/// Personal Ledger configuration.
-pub use personal_ledger::{DEFAULT_LOCALE, LocaleSource, PersonalLedgerConfig};
+/// The `[General]`, `[Display]` and `[Logs]` sections, one per Settings page (ADR-0057).
+pub use display::{
+    DATE_STYLE_DEFAULT, DATE_STYLES, DisplayConfig, date_style_from_key, date_style_key,
+};
+pub use general::{
+    DEFAULT_LOCALE, GeneralConfig, LocaleSource, ON_STARTS, on_start_from_key, on_start_key,
+};
+pub use logs::LogsConfig;
+
+/// The `status_glyphs` and `row_density` values, `lib_core`'s so the Presenters draw with the same
+/// type the file is read into.
+pub use lib_core::{RowDensity, StatusGlyphs};
+
+/// The key catalogue: each key Settings writes, its section and typed value, `lib-core`'s so
+/// `lib-settings` names the same keys (ADR-0058); and here, each key's environment variable and
+/// the value a parsed Configuration holds for it.
+pub use keys::{env_var, read_value};
+pub use lib_core::configuration::{ConfigKey, ConfigValue, Section};
+
+/// Writes Configuration back to the user's `personal-ledger.conf`, for Settings.
+pub use writer::ConfigWriter;
+
+/// Each key a source above the user's file sets, recorded as the parse and the flags apply
+/// precedence, and the source that does.
+pub use overrides::{Overrides, Shadow};
+
+/// `[Secrets]`: the device's API key secret, which encrypts the Ledger's Price Source API keys.
+pub use secrets::SecretsConfig;
 
 /// Sync-Server-only configuration (bind address and database URI).
 pub use sync_server::SyncServerConfig;
-
-/// Keyboard shortcut configuration, read by the TUI/Desktop Clients.
-pub use keybindings::KeyBindingConfig;
 
 /// Shared `--config`/`-c` CLI argument, flattened into each binary's own `clap::Parser`.
 pub use cli::ConfigArgs;

@@ -1,7 +1,7 @@
 //! # Balance Checks Builder
 //!
 //! Provides a fluent API for constructing [`BalanceChecks`] records, mirroring
-//! [`crate::accounts::AccountsBuilder`]'s shape.
+//! the builder shape the other legacy entity modules share.
 
 use super::BalanceChecks;
 use crate::Error;
@@ -11,10 +11,10 @@ use crate::Error;
 pub struct BalanceChecksBuilder {
     id: Option<lib_core::RowID>,
     account_id: Option<lib_core::RowID>,
-    date: Option<chrono::NaiveDate>,
+    date: Option<lib_core::Date>,
     asserted_balance: Option<lib_core::Money>,
-    created_on: Option<chrono::DateTime<chrono::Utc>>,
-    updated_on: Option<chrono::DateTime<chrono::Utc>>,
+    created_on: Option<lib_core::Timestamp>,
+    updated_on: Option<lib_core::Timestamp>,
 }
 
 impl BalanceChecksBuilder {
@@ -40,7 +40,7 @@ impl BalanceChecksBuilder {
 
     /// Set the point in time this assertion is made as of.
     #[must_use]
-    pub fn with_date(mut self, date: chrono::NaiveDate) -> Self {
+    pub fn with_date(mut self, date: lib_core::Date) -> Self {
         self.date = Some(date);
         self
     }
@@ -54,21 +54,15 @@ impl BalanceChecksBuilder {
 
     /// Provide an optional creation timestamp, defaulting to now when unset.
     #[must_use]
-    pub fn with_created_on_opt(
-        mut self,
-        created_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
-        self.created_on = created_on;
+    pub fn with_created_on(mut self, created_on: lib_core::Timestamp) -> Self {
+        self.created_on = Some(created_on);
         self
     }
 
     /// Provide an optional update timestamp, defaulting to now when unset.
     #[must_use]
-    pub fn with_updated_on_opt(
-        mut self,
-        updated_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
-        self.updated_on = updated_on;
+    pub fn with_updated_on(mut self, updated_on: lib_core::Timestamp) -> Self {
+        self.updated_on = Some(updated_on);
         self
     }
 
@@ -84,6 +78,13 @@ impl BalanceChecksBuilder {
             "asserted_balance is required but was not set".to_string(),
         ))?;
 
+        let created_on = self.created_on.ok_or(Error::BalanceChecksBuilder(
+            "created_on is required but was not set".to_string(),
+        ))?;
+        let updated_on = self.updated_on.ok_or(Error::BalanceChecksBuilder(
+            "updated_on is required but was not set".to_string(),
+        ))?;
+
         Ok(BalanceChecks {
             // clippy's unwrap_or_default suggestion is WRONG here: RowID::default()
             // is a nil (version 0) UUID, not a usable row id -- RowID's Decode requires
@@ -96,8 +97,33 @@ impl BalanceChecksBuilder {
             account_id,
             date,
             asserted_balance,
-            created_on: self.created_on.unwrap_or_else(chrono::Utc::now),
-            updated_on: self.updated_on.unwrap_or_else(chrono::Utc::now),
+            created_on,
+            updated_on,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::fixed_now;
+
+    fn complete() -> BalanceChecksBuilder {
+        BalanceChecksBuilder::new()
+            .with_account_id(lib_core::RowID::new())
+            .with_date(lib_core::Date::ymd(2026, 1, 1))
+            .with_asserted_balance(lib_core::Money::mock())
+    }
+
+    #[test]
+    fn build_refuses_an_unset_created_on() {
+        let result = complete().with_updated_on(fixed_now()).build();
+        assert!(matches!(result, Err(Error::BalanceChecksBuilder(m)) if m.contains("created_on")));
+    }
+
+    #[test]
+    fn build_refuses_an_unset_updated_on() {
+        let result = complete().with_created_on(fixed_now()).build();
+        assert!(matches!(result, Err(Error::BalanceChecksBuilder(m)) if m.contains("updated_on")));
     }
 }

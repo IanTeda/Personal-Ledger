@@ -17,58 +17,91 @@ tracked locally, without a cloud dependency or subscription.
 
 **Unit**:
 The fixed thing a balance, principal, or holding quantity is denominated in — either fiat money (e.g. AUD) or a tradeable non-currency instrument (e.g. a stock ticker like AAPL, or bitcoin). Every Account, of any Account Kind (see below), has exactly one Unit, fixed at creation. Personal Ledger does not convert between Units in V1: a Transaction Account or Credit Card Account only ever holds Transactions in its own Unit, and a Transaction may only move to another Transaction Account or Credit Card Account sharing that same Unit (see `docs/product-requirements.md`, Constraints) — Trade (see below) is the deliberate exception, crossing from a Transaction Account into a differently-Unit-denominated Investment Account by design, not by relaxing this rule; a Repayment still crosses from Transaction Account into Loan Account as a different Account Kind, but typically stays within one Unit since a Loan Account and the Transaction Account repaying it are usually the same currency.
-_Avoid_: Commodity, Currency, asset class, exchange rate, conversion.
+_Avoid_: asset class, exchange rate, conversion; Currency and Commodity name a Unit Kind (see below), never the Unit itself.
+
+**Unit Kind**:
+The fixed, descriptive grouping a Unit carries, one of six: **Currency** (fiat money, e.g. AUD), **Crypto** (coins and tokens, stablecoins included, e.g. BTC, ETH, USDC), **Equity** (shares, ETFs, LICs, REITs, managed funds and employee shares or options, e.g. BHP, VAS), **Fixed Income** (bonds and other market-priced debt; a term deposit is AUD held in an Account, not a Unit), **Commodity** (precious metals and other raw goods, e.g. XAU) and **Custom** (the catch-all for anything else a person tracks, e.g. loyalty points, store credit, collectibles). It also matches a Unit to the Price Sources able to price it.
+_Avoid_: Fiat, Stock, Share, ETF, Precious metal, Other, asset class.
+
+**Price Source**:
+Where a Unit's prices come from, listed under the Units on the Units Settings page: a built-in source (CoinGecko, Yahoo Finance, Frankfurter), a Custom source a person adds, or Manual entry, the fallback that never fetches. A built-in can be renamed and retimed but never deleted; a Custom source can be added, edited and deleted. Each Unit links to one source with its own symbol and quote Unit, and keeps its prices as Weekly Prices (see below). Pricing never converts between Units. A fetching source asks for prices on its Updates schedule; to **fetch now** is a person asking it straight away, for one Unit, every Unit on one source or every Unit, whatever the schedule says, and it is the only way a source set to Manual only fetches. A fetching source also **backfills** a Unit: it fills the past weeks the Unit has no Weekly Price for, back to the earliest Opened date of the Unit's Accounts (or the Unit's creation, when it has none), from the source's history request, never replacing a week the Unit already has; a Custom source with no history request never backfills. To **test** a source is to ask it for one symbol's price and show the answer, writing nothing: no price, no Weekly Price and no fetch failure. A Custom source is tested with the form's values, saved or not.
+_Avoid_: feed, provider, exchange; refresh or update for fetch now (Updates is the schedule); import or sync for backfill; check or preview for test (a test never prices a Unit).
+
+**Weekly Price**:
+A Unit's price for one ISO week (Monday to Sunday, the same in every Locale), named by that week's Monday and stated in the Unit's quote Unit: a close, with an optional open, high and low. A Unit holds at most one per week and keeps every one it has had. The current week's Weekly Price is provisional: each new price for the Unit overwrites its close and widens its high and low, and it becomes final when the week ends. A Unit's last price is the close of its newest Weekly Price. Changing a Unit's quote Unit clears its Weekly Prices, since they were stated in the old one; changing its Price Source, Manual entry included, keeps them.
+_Avoid_: price history, quote, candle, tick.
+
+**Out of date**:
+A Unit's last price is out of date when it was written more than twice its Price Source's Updates interval ago: a fetch was due and has visibly not landed. Worked out from the Ledger each time it is shown, so every Client agrees. A Unit on Manual entry or on a source set to Manual only is never out of date, since the person decides when it is priced, and neither is a Unit with no price yet.
+_Avoid_: stale (a Documents term), expired, old.
+
+**Daily Price**, **Hourly Price**:
+A Unit's prices at a grain finer than a week, one per day or per hour, asked of its Price Source when a View wants to show them. A day is the source's own day (a trading day, a UTC day or a rate's date), so a day it has no price for simply has none; an hour is shown in the device's local time. Not every source offers both, and Manual entry offers neither. Unlike a Weekly Price, they are never kept in the Ledger and never sync: they are shown and then forgotten, and asking for them neither writes a Weekly Price nor counts as the Unit being priced.
+_Avoid_: intraday price, price history, tick.
+
+**API key secret**:
+The secret string in each device's configuration that encrypts the API keys a Ledger keeps for its Price Sources. The encrypted keys sync with the Ledger, the secret never does, so every device on a Ledger needs the same one to use them; a device without it reads every key as missing. Only its fingerprint is ever shown.
+_Avoid_: password, master key, hash (a key is encrypted, not hashed: it has to be sent as typed).
+
+**Precision**:
+The number of decimal places a Unit's amounts are shown and entered to (AUD 2, BTC 8). A price shows at its quote Unit's Precision, since it is an amount in that Unit.
+_Avoid_: decimals, scale, places.
 
 **Ledger**:
 The complete set of Accounts, Institutions, Units, Categories, Payees, Tags,
 Transactions, Bills, Budgets, Documents, and Inventory owned by one self-hoster — a
-logical whole, physically replicated as a full local SQLite database on each Client
-and synced between them by the Sync Server. A change that crosses these (paying a
+logical whole, physically replicated as a Ledger file on each Client and synced
+between them by the Sync Server. A self-hoster may keep more than one Ledger (say,
+household and business), each wholly separate. A change that crosses these (paying a
 Bill, deleting a Payee) is a change to the Ledger, not to one of its parts.
 _Avoid_: Book, journal.
 
+**Ledger file**:
+The local SQLite database a Client keeps its copy of one Ledger in; what opening, creating and closing a Ledger act on. Creating a Ledger is the only way a Ledger file comes to be, and writes, all or nothing, what every new Ledger starts with: the Personal Institution, a base Unit the person chooses as they create it, an empty Personal spending Budget in that Unit, and the default Document Types. Opening a Ledger never creates or completes one: a file without these is refused, not a new Ledger.
+_Avoid_: database, book file.
+
+**Sample Ledger**:
+A fixed, known Ledger used only to develop and test Personal Ledger: a new Ledger with sample rows of every kind on top, the same rows whether written to a Ledger file or held in memory. No person using Personal Ledger is ever offered it.
+_Avoid_: stub Ledger, stub seed, demo Ledger, fixture.
+
+**Open Ledger**:
+The Ledger a Client currently has open, at most one at a time. With no Open Ledger the Shell offers only opening a Ledger, creating one, help, and the Settings pages for this device; everything else is shown but refused. "No Ledger open" names that state, not "empty state", which means a View with no rows. A Client with no Ledger open needs nothing from any Ledger file: it runs on its Configuration and built-in defaults alone. Starting never creates a Ledger file; only creating a Ledger does. Which Ledger, if any, a Client opens as it starts is its On start Configuration.
+_Avoid_: loaded ledger, active ledger, current ledger; load (as the verb).
+
 **Client**:
-An app instance that holds its own full local copy of the Ledger and can create, read,
+An app instance that holds its own full local copy of a Ledger and can create, read,
 update, and delete against it entirely offline — Desktop or TUI.
 _Avoid_: Device, backend — "device" conflates the physical machine with the app
 instance running on it; "backend" implied a single authoritative server, which no
 longer describes the architecture.
 
+**Ledger name**:
+The name a person gives a Ledger to recognise it, such as "Household"; a Preference, required, starting as the Ledger file's name without its extension. Renaming the Ledger never renames or moves its Ledger file, and renaming the file never renames the Ledger.
+_Avoid_: file name, title.
+
+**Owner**:
+Free text naming the person who keeps the Ledger, a Preference that is optional and only identifies the Ledger. It is not the Personal Institution, which is renamed on its own, and not a SyncUser.
+_Avoid_: user, account holder.
+
 **Preference**:
-A user-editable runtime setting that changes how a Client behaves, edited from inside a
-running Client — distinct from Configuration (see below), which is deployment-time and
-edited outside the running app. Each Preference is individually either Ledger-scoped
-(stored in `lib-database`, synced via Change Sets like other Ledger data) or
-Client-scoped (stored locally, never synced); which kind a given Preference is gets
-decided as it's defined, in CC-TUI-001/CC-DESKTOP-001 (`docs/product-requirements.md`).
-As of [ADR-0014](docs/adr/0014-preferences-table-and-leaner-sync-server-config.md) and
-[ADR-0021](docs/adr/0021-locale-owns-formatting-and-replaces-number-and-date-preferences.md),
-the Preferences are the default Unit for new Accounts, Colour Theme, Colour Appearance and date style — all four Ledger-scoped, so they sync across a user's own Clients rather than being set separately on each one. The Colour Theme and Colour Appearance are nullable like the date style ([ADR-0023](docs/adr/0023-colour-theme-preferences-and-theme-role-overrides.md)). The date style is nullable: no value means "use the Locale's
-default", and only an explicit choice is stored and synced. The Locale is not a Preference
-(see Locale, below). The first Client-scoped Preference is Toasts on/off, default on
-([ADR-0027](docs/adr/0027-toasts-off-is-a-client-scoped-preference-and-errors-always-toast.md)),
-because whether Toasts are welcome depends on the device, not the Ledger.
-_Avoid_: Configuration, setting — "Configuration" is reserved for `lib-config`'s layered,
-deployment-time config (files/env vars, see `docs/settings.md`); a Preference is
-edited by the user from inside a running Client instead.
+A user-editable setting stored in the Ledger and synced with it, so every Client that opens the Ledger shares it, edited from a This Ledger Settings page. The Preferences are the base Unit (which new Accounts default to; there is no separate default Unit), the Ledger name, the Owner and the Financial year start; the person sets each as they create the Ledger and may change it later. A setting that belongs to the device rather than the Ledger is Configuration, not a Preference. Settings groups its pages by scope: This device (Configuration) and This Ledger (Preferences and other Ledger data).
+_Avoid_: Client-scoped Preference (now Configuration), setting.
+
+**Data folder**:
+The folder on a device where Personal Ledger looks for Ledger files (`.pldb`) and keeps Documents' files; `:open` and `:new` start there. Configuration (the `data` key), chosen on Settings › General; changing it moves no files.
+_Avoid_: Ledger folder, data directory.
 
 **Configuration**:
-Deployment-time settings loaded by `lib-config` before or as a Client/the Sync Server
-starts — defaults, an explicit path, or environment variables, plus a file-location
-search in between (the full system/user/executable-directory/working-directory search
-for a Client; a single configured file path for the Sync Server, per
-[ADR-0014](docs/adr/0014-preferences-table-and-leaner-sync-server-config.md)) — in that
-precedence order (see `docs/settings.md`). Not user-editable from inside a running
-app — see Preference, above, for that. Covers only settings needed before the app (or
-its database) can run — the database connection/pool settings and the telemetry level —
-not display-level settings, which are Preferences instead (see above). The Locale is the one
-display-level exception, because it is per-Client, needed before the interface can be drawn, and
-only changed by editing the file and restarting (see Locale, below).
+The settings that belong to one device and never sync, read as a Client or the Sync Server starts: built-in defaults, then the configuration files a Client finds, then environment variables, then an explicit file or flag, each outranking the one before (see `docs/settings.md`); a source above the user's configuration file that sets a key is an Override. A Client needs nothing else to run with no Ledger open. The user edits it by hand, or from a This device Settings page, which writes the user's configuration file. For a Client it covers the Locale, the Data folder, `file`, Toasts on/off (default on), Colour Theme and Colour Appearance, date style, Row density (how tightly the Desktop spaces a table's rows, Regular by default), Status glyphs (Unicode, the default, or an ASCII fallback, one value both Clients share), On start (Reopen last Ledger, the default, or Start with no Ledger open), Start view (the View a Client lands on as it starts, the Dashboard by default, or the Dashboard's no Ledger open content when the View needs a Ledger), Colour Role overrides, keybindings and the log level. Colour Theme, Colour Appearance and date style may be unset, meaning the built-in default or, for date style, the Locale's. What a Client remembers for itself between runs (the last Ledger, its window size, the last Settings page) is neither Configuration nor a Preference: it is never a choice the user makes, and a Client starts as well without it.
 _Avoid_: Preference, setting.
+
+**Override**:
+A Configuration source above the user's configuration file (a flag, an environment variable or a higher configuration file) that sets a key, so the value in force isn't the file's. A This device Settings page refuses to change an overridden setting and names the Override, except the Locale and the Data folder: the choice is still written to the file, kept for when the Override is gone. Both Clients follow the one rule.
+_Avoid_: shadow (the code's word for it).
 
 **Locale**:
 The language-and-region choice (e.g. `en-AU`, `en-US`, `en-GB`) a Client presents its interface in. It decides both which translated Messages are shown and how numbers, dates and currency amounts are formatted, so the two never disagree. The source Locale, in which every Message is first written and which is the only complete one, is `en-US`; `en-GB` and `en-AU` hold only the Messages that differ, falling back `en-AU` → `en-GB` → `en-US`. A pseudo-Locale (`en-XA`) is a deliberately distorted stand-in used to spot untranslated text and layout overflow, never offered to the user.
-The Locale is Configuration, not a Preference: a Client takes it from the operating system, unless a static `lib-config` setting (file, environment variable or command-line flag) overrides it, falling back to `en-US` when the system value is unsupported or unreadable. It is per-Client, is never synced, and changes only by editing that setting and restarting the Client — there is no in-app switch.
+The Locale is Configuration, not a Preference: a Client takes it from the operating system, unless a static `lib-config` setting (file, environment variable or command-line flag) overrides it, falling back to `en-US` when the system value is unsupported or unreadable. It is per-device, is never synced, and is chosen on Settings › General (System or a supported Locale) or by editing that setting; a change applies at the Client's next start.
 _Avoid_: language, region, culture.
 
 **Message**:
@@ -87,20 +120,60 @@ _Avoid_: notification (reserved for anything operating-system level), snackbar, 
 The severity a Toast carries, one of Info, Success, Warning or Error. Each Toast Kind is drawn in its own calculated colours.
 _Avoid_: level, type, severity (alone).
 
+**Notice**:
+A Toast or a status-line message that a View asks the Shell to show. The Shell decides how and where it appears; the View only says what to tell the person.
+_Avoid_: notification (reserved for anything operating-system level), alert, message (a Message is translatable interface text).
+
 **Dialog**:
-A blocking panel a Client opens over the current view to add, edit, remove or confirm something. While it is open it takes every key; it ends by being confirmed, which applies it, or cancelled, which discards whatever was typed. `Enter` confirms only once the form is valid. The first `Esc` closes an open select inside it; the next cancels the Dialog. Only one Dialog is open at a time. Distinct from a Toast, which never blocks, and from the command palette, which navigates rather than edits.
+A blocking panel a Client opens over the current view to add, edit, remove or confirm something. While it is open it takes every key; it ends by being confirmed, which applies it, or cancelled, which discards whatever was typed. `Enter` confirms only once the form is valid. The first `Esc` closes an open select inside it; the next cancels the Dialog. Only one Dialog is open at a time. A Dialog may be drawn as a popover anchored to the control that opened it, as the Transactions filter popover is; it is still a Dialog. Distinct from a Toast, which never blocks, and from the command palette, which navigates rather than edits.
 _Avoid_: modal (as a noun), popup, window.
 
-**Chrome**:
-The always-present frame the Desktop Client draws around the current view: the top bar, the rails, the status line, the command palette, Toasts and the host that opens Dialogs. It stays the same whichever view is showing; the view's own content is never Chrome.
-_Avoid_: shell (the whole application, not just its frame), frame, layout.
+**Typed-back confirmation**:
+A guard in a Dialog that destroys something: the person types the thing's name (or a Unit's code) back, and the Dialog can be confirmed only once what they typed matches it exactly. A Dialog may ask for it always, or only when the delete would lose something, such as a Location that still holds Items.
+_Avoid_: type-to-confirm, confirm text, name check.
+
+**Command**:
+A named action the user can run. Every Command is reachable by its typed name in the command palette, and it can also be bound to a key, which the user can change.
+_Avoid_: action, shortcut (a shortcut is the key, not the Command).
+
+**Argument**:
+Text typed after a Command's name in the command palette that names a record or value the Command acts on, as in `accounts delete Home Loan`, `colour-theme nord` or `categories merge Takeaway Dining out`. A Command takes none, one or several, each shown as a placeholder, `<required>` or `[optional]`, in order. A Command that takes none reads that text as more of its search. Run with an optional Argument left out, a Command does what its key does, on the selected row where it needs one. A name with spaces is quoted when another Argument follows it, as in `tags merge "Work trip" Travel`.
+_Avoid_: parameter, query.
+
+**Command alias**:
+Another name the command palette matches for a Command, as `tags settings` is for `settings tags`. It runs the same Command and is never listed as a row of its own, so the list shows each Command once, under its own name.
+_Avoid_: alias on its own (a Payee Alias is a different thing), shortcut.
+
+**Unavailable**:
+A Command that can't run in the current state, such as one that needs an Open Ledger while none is open. The command palette still lists it, drawn muted, and says why when it is selected. Running it does nothing, except a Command not yet built, which shows where it will be: its screen's placeholder, or a notice over the screen you're on.
+_Avoid_: disabled (reads as a setting), muted (the look, not the state), hidden.
+
+**Refusal**:
+The Ledger declining a request because a rule forbids it, such as deleting the only Unit or deactivating the base Unit, or a Command declining when it runs because of the state it finds, such as editing with no row selected. A Command that can't run for want of an Open Ledger, or because that app hasn't built it yet, is Unavailable instead, not refused. The person is told why, in the Dialog or on the status line, and nothing changes. Distinct from a failure the person didn't cause, such as a write that didn't save, which always raises an Error Toast.
+_Avoid_: validation error, rejection.
+
+**Shell**:
+The always-present frame a Client draws around the current View: the top bar, the rails, the status line, the command palette, Toasts and the host that opens Dialogs. It stays the same whichever View is showing; the View's own content is never the Shell. On the Desktop it is the `lib-shell` module, whose Router is the root Router ([ADR-0045](docs/adr/0045-the-frame-is-the-shell-not-the-chrome.md)).
+_Avoid_: Chrome (a web-browser term), frame, layout. The whole application is the Client, not the Shell.
 
 **View**:
-The content the Desktop Client shows inside the Chrome for where the user is: one destination's page, or one Settings page. A destination can have more than one View: Transactions shows either the list or an Import.
+The content the Desktop Client shows inside the Shell for where the user is: one destination's page, or one Settings page. A destination can have more than one View: Transactions shows either the list or an Import.
 _Avoid_: screen, page (alone), tab.
 
+**Window Size**:
+Which of Medium, Large or X-Large a Client's width falls in; the Shell and each View arrange themselves by it. The Desktop reads its window's width in logical pixels; the TUI reads its terminal's width in columns, at 7.5px a column, against the same Breakpoints (ADR-0050). It is the window that counts, not the monitor, so a tiled window on a large monitor can be Medium. Height never changes the Window Size. The Desktop's window cannot be made narrower than Medium; a terminal narrower than Medium shows a "terminal too small" screen instead of a View.
+_Avoid_: screen size, device size, size class.
+
+**Breakpoint**:
+The width at which one Window Size gives way to the next.
+_Avoid_: using it for the Window Size itself ("the Medium breakpoint").
+
+**Settings page**:
+One entry in the Desktop Client's Settings index, Settings' resting view, and the View it opens, such as Units or Display. Each Settings page owns its rendering, keys, Dialogs and commands.
+_Avoid_: section, tab, settings screen.
+
 **Colour Theme**:
-A named set of colours a Client draws its interface in, holding a value for every Colour Role in each of its two Colour Variants (light and dark). A handful ship built into the Clients. The user's chosen Colour Theme and Colour Appearance are Ledger-scoped Preferences, so they sync across the user's own Clients, but a `[theme]` section in a Client's static Configuration overrides individual Colour Roles on that one Client (it cannot choose the Colour Theme or Colour Appearance itself).
+A named set of colours a Client draws its interface in, holding a value for every Colour Role in each of its two Colour Variants (light and dark). A handful ship built into the Clients, and they are the only Colour Themes: the user cannot add one of their own, and overriding every Colour Role in `[theme]` changes how that Client looks without making a new Colour Theme. The user's chosen Colour Theme and Colour Appearance are Configuration, so each device keeps its own, and a `[theme]` section in a Client's static Configuration overrides individual Colour Roles on that one Client (it cannot choose the Colour Theme or Colour Appearance itself).
 _Avoid_: theme (alone), palette — "palette" already names the command palette; "theme" alone is ambiguous with typography and spacing.
 
 **Colour Role**:
@@ -159,9 +232,25 @@ timestamp, tie-broken by Client ID — see
 _Avoid_: Diff, patch, delta — those are implementation-neutral synonyms; Change Set is
 this glossary's canonical term.
 
+**History**:
+The list of changes a person can step back through with Undo and forward again with Redo, newest first, kept by a Client for the session and capped at a fixed depth, the oldest falling off. An entry is one action's change, Configuration or Ledger data alike, undone whole. A new change after an Undo discards what could be redone, and a Ledger's entries leave History when that Ledger closes. Undo puts the earlier value back by the same rules as any other change, so an override still wins. History is not yet kept past quitting or shared between devices; see [ADR-0059](docs/adr/0059-history-starts-in-memory-client-local-and-session-only.md).
+_Avoid_: Undo stack, undo history, change log, Change Set (the sync unit, not what Undo steps through).
+
 **Institution**:
-The financial institution (e.g. a bank or broker) that an Account is held with — a first-class entity as of [ADR-0017](docs/adr/0017-loan-and-investment-as-entities-not-account-types.md), not a free-text field: every Account, of any Account Kind (see below), carries a mandatory link to exactly one Institution. A Cash-type Transaction Account (physical, on-hand cash — see Transaction Account, below) has no real-world institution, so it links to a system-seeded placeholder Institution rather than leaving the field empty; the link itself stays mandatory at the data-model level even where it's meaningless in the real world. See `docs/accounts.md`.
+The financial institution (e.g. a bank or broker) that an Account is held with — a first-class entity as of [ADR-0017](docs/adr/0017-loan-and-investment-as-entities-not-account-types.md), not a free-text field: every Account, of any Account Kind (see below), carries a mandatory link to exactly one Institution. A Cash-type Transaction Account (physical, on-hand cash — see Transaction Account, below) has no bank, so it names the Personal Institution (see below) rather than leaving the link empty. See `docs/accounts.md`.
 _Avoid_: Company, organization.
+
+**Personal Institution**:
+The Institution that stands for the person keeping the Ledger, which their Cash Accounts name by default. Every new Ledger starts with one, named "Personal" until the person renames it; beyond that it is an ordinary Institution, listed, edited and deleted under the same rules as any other, and a Cash Account may name a different Institution.
+_Avoid_: No institution, placeholder Institution, Self.
+
+**Usual unit**:
+The Unit an Institution's Accounts are normally held in, optional on each Institution. It only prefills the Unit on a new Account with that Institution, until the person picks a Unit themselves; it never changes an existing Account, and with none (or while its Unit is deactivated) the new Account's Unit starts on the base Unit. It is not a second default: the base Unit stays the Ledger's one default. Deleting a Unit that Institutions name asks which Unit replaces it for each, or none.
+_Avoid_: Default unit — the base Unit is the default Unit, and there is no separate one.
+
+**Products**:
+What an Institution offers, as a free-form label of one or more parts (e.g. savings · offset, credit card, crypto). Descriptive only: it never limits which Accounts may name the Institution.
+_Avoid_: Account type, offerings.
 
 **Account**:
 A place where value is held or owed. An umbrella term over four Account Kinds (see below) — Transaction Account, Credit Card Account, Loan Account, Investment Account — each with its own record shape, workflow, and view (see [ADR-0017](docs/adr/0017-loan-and-investment-as-entities-not-account-types.md), [ADR-0018](docs/adr/0018-account-kind-umbrella-and-credit-card-account.md)); the app may still group all four under one "Accounts" navigation area for browsing, but underneath they are not rows in one shared table with a type column. Every Account, regardless of Kind, is denominated in exactly one Unit and linked to exactly one Institution (see above). See `docs/accounts.md`.
@@ -176,7 +265,7 @@ An everyday place where spending money is held: Cash or Bank (its Transaction Ac
 _Avoid_: Wallet, plain "Account" once the Kind matters. Not to be confused with Category: a Transaction Account is *where* money sits, a Category is *what* it's classified as.
 
 **Transaction Account Type**:
-Cash or Bank — the classification within Transaction Account itself (see above), distinct from Account Kind (see above), which is the broader Transaction/Credit Card/Loan/Investment split. Kept as an explicit field rather than inferred from whether the Transaction Account links to the placeholder Institution (Cash) or a real one (Bank), so classification and Institution-linking stay independent concepts.
+Cash or Bank — the classification within Transaction Account itself (see above), distinct from Account Kind (see above), which is the broader Transaction/Credit Card/Loan/Investment split. Kept as an explicit field rather than inferred from whether the Transaction Account names the Personal Institution (Cash) or a bank (Bank), so classification and Institution-linking stay independent concepts.
 _Avoid_: Account Type — see Account Kind, above, for why the two axes are named differently.
 
 **Credit Card Account**:
@@ -207,8 +296,12 @@ _Avoid_: Balance — a Transaction Account's or Credit Card Account's Balance is
 computed total from its Transactions; a Balance Check is a separate assertion compared
 against that total, not the total itself.
 
+**Event**:
+A notable moment on the Ledger's timeline, one of four kinds: a Milestone (a single day that changes the money, such as a pay rise), an Occasion (a dated span with an optional spend target, such as a trip), an Incident (a single day with consequences, such as a car accident) or a Balance Check. It links the Transactions and Documents that belong to it, by Tag or by hand, as a second way to total them.
+_Avoid_: event for a key, click or other input a Client handles, or for a signal one part of a Client sends another.
+
 **Category**:
-A user-defined label (e.g. "Groceries", "Salary") used to classify a Split (see below) — the unit a Transaction is actually broken into — carrying exactly one Category Type. Categories nest up to three levels deep (e.g. Housing › Utilities › Electricity): a sub-category always carries its parent's Category Type, only a leaf (a Category with nothing nested under it) is assigned to a Split, and a parent's totals roll up its descendants'.
+A user-defined label (e.g. "Groceries", "Salary") used to classify a Split (see below) — the unit a Transaction is actually broken into — carrying exactly one Category Type. Categories nest up to three levels deep (e.g. Housing › Utilities › Electricity): a sub-category always carries its parent's Category Type, only a leaf (a Category with nothing nested under it) is assigned to a Split, and a parent's totals roll up its descendants'. A leaf that gains its first child hands that child its Splits, the Bill Plans naming it and the Payees defaulting to it. A top-level Category's Category Type can be changed, cascading to everything nested under it, only while no Category in it is named by a Bill Plan or budgeted in an active Budget.
 _Avoid_: Group. Tag was once considered a synonym for Category and rejected on those
 grounds; Tag is now its own independent entity (see below), not a revival of that
 rejected idea.
@@ -217,8 +310,11 @@ rejected idea.
 One of the two fixed classifications a Category carries: Expense (money going out) or Income (money coming in). Assets and liabilities are held by Accounts, not classified by Category, so the asset, liability and equity types once listed here were dropped.
 _Avoid_: Account type.
 
+**Tree order**:
+The order Categories are listed in: Expense before Income, each parent before its children, and siblings A–Z by name, ignoring case. One definition, `lib_core::tree_order`, used by every crate that lists Categories.
+
 **Uncategorised**:
-The system-provided leaf Category, one per Category Type, that a deleted Category's Splits are re-pointed to, so deleting a Category never deletes a Split. Created the first time it is needed.
+The system-provided leaf Category, one per Category Type, that a deleted Category's Splits are re-pointed to, so deleting a Category never deletes a Split. Created the first time it is needed. Fixed once made: it cannot be renamed, moved, given another Category Type or have a Category nested under it.
 _Avoid_: Unknown, Other — those read as user-made Categories.
 
 **Payee**:
@@ -227,7 +323,7 @@ _Avoid_: Vendor, merchant, contact — those imply money only ever flows outward
 
 **Payee Alias**:
 A string recorded on a Payee that resolves raw text — a bank-statement description on import, or a name typed on a Split — to that Payee: either a former name preserved automatically when the Payee is renamed, or a **match rule** the user adds by hand (e.g. `WOOLWORTHS`, `WW SUPERMARKET`), one per format the Payee appears in. Both kinds behave identically: stored trimmed and upper-cased, unique across all Payees, matched as a case-insensitive *contains* against the raw text, the longest matching alias winning (then Payee name alphabetically), and removable by hand without changing past Splits, which link to the Payee by identity. Aliases are not a search key for Transactions. See [ADR-0012](docs/adr/0012-payee-entity-with-rename-aliases.md) and its amendment.
-_Avoid_: Rename, history — a Payee Alias is the *record* a rename leaves behind (or a hand-authored rule), not the act of renaming itself. "Match rule" is the UI name for a Payee Alias, not a separate concept.
+_Avoid_: Rename, history — a Payee Alias is the *record* a rename leaves behind (or a hand-authored rule), not the act of renaming itself. "Match rule" is the UI name for a Payee Alias, not a separate concept. Not a Command alias, which is another name for a Command in the command palette.
 
 **Tag**:
 A user-defined, freeform label attached to any number of Splits (see below), independent of their Category and Payee — for cross-cutting totals a fixed, exactly-one classification can't express (e.g. "Japan Trip 2026" spanning several Categories and Payees). Globally unique ignoring case, spaces and punctuation (`work trip`, `Work-Trip` and `work_trip` are the same name), with an optional user-chosen colour (a hex value that is the user's data, not a Colour Theme role), and retired via `is_active` like Unit/Category/Account/Payee (an inactive Tag keeps its history and stays findable in filters, but is not offered for new Splits) — yet, unlike those, always hard-deletable, used or not: removing a Tag untags its Splits and deletes it, never touching their Amounts, Categories or Payees. Two Tags can be merged: every Split carrying the source carries the target instead, and the source is deleted. It has no rename-alias history (unlike Payee) — nothing auto-creates a Tag from parsed import text that would later need reconciling under a rename, so an in-place rename is enough. A Tag's total sums cleanly only when every Split carrying it shares one Unit; a Tag spanning mixed Units reports per-Unit subtotals rather than a summed cross-Unit figure (the Tags page, with one TOTAL cell, reads "mixed units"), the same rule Accounts' type-grouped subtotals already follow (see `docs/ux/tui-mockups/02-accounts/README.md`). See [ADR-0015](docs/adr/0015-tag-as-independent-transaction-label.md).
@@ -240,6 +336,18 @@ _Avoid_: Transaction Line — Split is this glossary's canonical term (shorter, 
 **Transaction**:
 A single-entry record of an amount moving against exactly one Transaction Account or Credit Card Account — the two Account Kinds that accept Transactions directly (see Account Kind, above) — on a date, carrying a Transaction Status and, independently, a Flagged marker. Composed of one or more Splits (see above), which carry the Category, optional Payee, and Tags — a plain Transaction (one Category, one Payee) is just the one-Split case, not a distinct shape. Personal Ledger is deliberately single-entry, not double-entry (see [ADR-0001](docs/adr/0001-single-entry-not-double-entry.md)) — a Transaction, and each of its Splits, is one row, not a balanced pair; splitting a Transaction's amount across several Categories is not the same thing as double-entry bookkeeping's balanced debit/credit pairs across Accounts.
 _Avoid_: Posting, entry, ledger entry — these imply the balanced debit/credit pairs of double-entry bookkeeping, which Personal Ledger does not use.
+
+**Import**:
+The step in the Transactions destination where the lines of a bank statement are given a Payee and a Category and then committed as Transactions in one action. Each line is an Import row; the commit creates any new Payees, remembers their match rules when the user asks, and adds the Transactions, or writes nothing if it is refused. It brings statement lines into the Ledger, never a file into the Documents Inbox.
+_Avoid_: Filing (see **File**), upload, sync.
+
+**Import row**:
+One statement line in an Import: its raw description, its amount and date, the Payee it resolves to (or a new Payee's cleaned name) and its Category. It has one Row status.
+_Avoid_: line item, entry, Split (a Split belongs to a Transaction; an Import row only becomes one on commit).
+
+**Row status**:
+Where an Import row stands: **rule match** (its Payee came from a Payee Alias), **new payee** (the commit creates its Payee), **matched** (the user picked a Payee by hand), or **needs review** (its Payee or Category is unresolved). The Import cannot be committed while any row needs review.
+_Avoid_: Transaction Status (that is the reconciliation state of a saved Transaction).
 
 **Transaction Status**:
 Where a Transaction sits in the reconciliation workflow — one of:
@@ -273,7 +381,7 @@ The mechanism for paying down a Loan Account (see above): moves cash out of a Tr
 _Avoid_: Transaction — a Repayment crosses from a Transaction Account into a Loan Account, which a same-Account Transaction structurally cannot do; it uses Splits internally for its principal/interest breakdown but is its own mechanism, not a plain Transaction. Credit Card repayment — deliberately not called a Repayment; see Credit Card Account, above.
 
 **Budget**:
-A named view over the one Ledger that tracks spending against a plan (e.g. "Personal spending", "Kitchen reno"), with a Method (see below), exactly one Unit locked at creation (every figure in it is in that Unit), and a set of on-budget Accounts in that Unit. A Budget never owns or copies Transactions: a Split counts in every Budget whose on-budget Accounts and Categories cover it, so Budgets may overlap. Exactly one Budget is the default (a field of the Budget, synced with the Ledger), read by the Dashboard, the Budgets rail badge and first launch; the Budget last opened is a Client-scoped Preference. A Budget is archived, never deleted: an archived Budget keeps its records and computed figures and can be viewed and restored, but is read-only and feeds nothing outside its own screens (no rail badge, no Dashboard); the default Budget cannot be archived until another is made default. A new Account joins no Budget until it is added. Since the default cannot be archived, there is always at least one active Budget; on first run it is Personal spending. A new Budget starts **Empty**, as a **Copy** of another Budget's current-month effective Budget Amounts and Rollover, or from **Last 3 months' spending** (the Fill 3-month average, below, on its chosen Accounts; Categories averaging 0 stay Unbudgeted), each written as Onward Budget Amounts from the current month. Duplicating a Budget copies its Unit, Method, Accounts and full Budget Amount chains and Rollover, under the name "<name> copy", and never as the default. The Ledger's original per-Category limits migrate to a Category limits Budget named **Personal spending** (on all Accounts in its Unit), which the Categories Monthly budget field (5c) reads and writes by its id, whatever it is later renamed; while it is archived, 5c shows its value read-only. See [ADR-0029](docs/adr/0029-budgets-are-named-overlapping-views-over-one-ledger.md).
+A named view over the one Ledger that tracks spending against a plan (e.g. "Personal spending", "Kitchen reno"), with a Method (see below), exactly one Unit locked at creation (every figure in it is in that Unit), and a set of on-budget Accounts in that Unit. A Budget never owns or copies Transactions: a Split counts in every Budget whose on-budget Accounts and Categories cover it, so Budgets may overlap. Exactly one Budget is the default (a field of the Budget, synced with the Ledger), read by the Dashboard, the Budgets rail badge and first launch; the Client remembers the Budget last opened. A Budget is archived, never deleted: an archived Budget keeps its records and computed figures and can be viewed and restored, but is read-only and feeds nothing outside its own screens (no rail badge, no Dashboard); the default Budget cannot be archived until another is made default. A new Account joins no Budget until it is added. Since the default cannot be archived, there is always at least one active Budget; on first run it is Personal spending. A new Budget starts **Empty**, as a **Copy** of another Budget's current-month effective Budget Amounts and Rollover, or from **Last 3 months' spending** (the Fill 3-month average, below, on its chosen Accounts; Categories averaging 0 stay Unbudgeted), each written as Onward Budget Amounts from the current month. Duplicating a Budget copies its Unit, Method, Accounts and full Budget Amount chains and Rollover, under the name "<name> copy", and never as the default. The Ledger's original per-Category limits migrate to a Category limits Budget named **Personal spending** (on all Accounts in its Unit), which the Categories Monthly budget field (5c) reads and writes by its id, whatever it is later renamed; while it is archived, 5c shows its value read-only. See [ADR-0029](docs/adr/0029-budgets-are-named-overlapping-views-over-one-ledger.md).
 _Avoid_: Plan (that is a Bill Plan), account group — a Budget is a view, not a partition of the Ledger.
 
 **Method**:
@@ -289,7 +397,7 @@ The figure a Category Limit (see above) holds for one month, set by effective-da
 _Avoid_: Override, category default, limit — a month's figure is simply its Budget Amount, whether set in that month or carried forward.
 
 **Stop**:
-A record that ends a Category Limit's Budget Amounts, in one Budget, from a chosen month (the current month or later): from then on the Category has no Budget Amount and its spending is Unbudgeted, until a later Onward Budget Amount resumes it. Nothing is deleted, and closed months keep their Budget Amounts. The act is "stop budgeting".
+A record that ends a Category Limit's Budget Amounts, in one Budget, from a chosen month (the current month or later): from then on the Category has no Budget Amount and its spending is Unbudgeted, until a later Onward Budget Amount resumes it. Nothing is deleted, and closed months keep their Budget Amounts. The act is "stop budgeting". A budgeted leaf Category that gains a child is Stopped automatically from the current month in every active Budget, since only a leaf holds a Category Limit.
 _Avoid_: Deactivate, inactive, delete — a Stop is dated and non-destructive.
 
 **Unbudgeted**:
@@ -340,20 +448,20 @@ _Avoid_: To-Do, Reminder — Task is this glossary's canonical term. Attention I
 The always-current list of everything wanting a user's action right now, computed fresh on every view rather than stored anywhere — every open Task (see above), every currently Flagged Transaction, every Transaction that's Cleared but not yet Reconciled, and every unresolved (not Paid or Skipped) Bill Schedule entry whose due date is on or before today plus that Bill Plan's own Attention Lead (see Bill Plan, above) — a date rule, not a status one, so an Upcoming entry due early next month still counts once inside its lead, and one with no lead counts from its due day. Beyond Task, nothing here is a separately stored fact: each is read directly off the Transaction Status, Flagged marker, or Bill Schedule status a row already carries, so an entry disappears the moment its underlying state resolves (a Transaction gets Reconciled, a Bill Schedule entry gets Paid) with nothing to separately dismiss. See `docs/needs-attention.md` and [ADR-0020](docs/adr/0020-needs-attention-as-derived-view.md).
 _Avoid_: Attention Item, To-Do List — Needs Attention names the computed list as a whole; Task (see above) is the only thing actually stored inside it.
 
-**Property**:
-A place whose contents are kept as one Inventory register (e.g. a house, a storage unit), holding any number of Rooms. Property names are unique. A user may keep several Properties, each managed under Settings › Inventory and switched between on the Inventory surface. Every Property has exactly one fiat Unit, fixed when it is added, in which its insurance cover and every value of its Inventory Items are denominated. A Property may carry the details of its own insurance cover (insurer, policy number, renewal date, sum insured, single-item limit) or none; the cover is a detail of the Property, not a record of its own, so two Properties under one policy each record it separately. Removing a Property deletes its Rooms and Inventory Items and drops their Document Links, but never a Document or a Transaction; the last Property may be removed. In this glossary Property always means a contents location, never real estate as an Asset.
-_Avoid_: Inventory (for the place rather than the feature), Register — the Inventory surface's view of one Property, not a separate thing. Premises, Location.
+**Location**:
+Anything whose contents are kept as one Inventory register (e.g. a house, a storage unit, a car, a boat), holding any number of Areas. Location names are unique. A user may keep several Locations, each set up under Settings › Inventory (name and Unit only) and switched between on the Inventory surface. Every Location has exactly one fiat Unit, fixed when it is added, in which its insurance cover and every value of its Inventory Items are denominated. A Location may carry an address (for a vehicle, its registration) and the details of its own insurance cover (insurer, policy number, renewal date, sum insured, single-item limit) or none; both are edited on the Inventory surface, not in Settings, and the cover is a detail of the Location, not a record of its own, so two Locations under one policy each record it separately. Removing a Location deletes its Areas and Inventory Items and drops their Document Links, but never a Document or a Transaction; the last Location may be removed. A Location is never real estate or a vehicle as an Asset: it names the contents register, and a car with no contents of its own can instead be an Inventory Item in another Location's Area.
+_Avoid_: Property — reads as real estate and doesn't fit a car or a boat. Inventory (for the place rather than the feature), Register — the Inventory surface's view of one Location, not a separate thing. Premises, Asset.
 
-**Room**:
-A named area within exactly one Property (e.g. Kitchen, Garage, Outdoor & shed), in a user-set order that is the order of that Property's room tabs on the Inventory surface: one tab per Room, never grouped. Every Inventory Item sits in one Room. A Room never changes Property. Names are unique within a Property ignoring case; two Properties may each have a Room of the same name. A Property starts with no Rooms and may have none, but then holds no Items. There is no fallback Room: removing a Room that holds Items moves them to another Room of the same Property, so a Property's last Room cannot be removed while it holds Items.
-_Avoid_: Unassigned, Other — there is no catch-all Room.
+**Area**:
+A named part of exactly one Location (e.g. Kitchen, Garage, Outdoor & shed; a ute's Cab, Tray, Toolbox), in a user-set order that is the order of that Location's area tabs on the Inventory surface: one tab per Area, never grouped and never nested. Every Inventory Item sits in one Area. An Area never changes Location. Names are unique within a Location ignoring case; two Locations may each have an Area of the same name. A Location starts with no Areas and may have none, but then holds no Items. There is no fallback Area: removing an Area that holds Items moves them to another Area of the same Location, so a Location's last Area cannot be removed while it holds Items.
+_Avoid_: Room — doesn't fit a car or a boat. Unassigned, Other — there is no catch-all Area.
 
 **Inventory Item**:
-A physical possession recorded for its value and as something a Document can prove ownership of (e.g. a camera, a ring, a household's contents), belonging to one Property and sitting in one of its Rooms.
+A physical possession recorded for its value and as something a Document can prove ownership of (e.g. a camera, a ring, a household's contents), belonging to one Location and sitting in one of its Areas.
 _Avoid_: Asset — too broad, and it collides with the Assets Category Type.
 
 **Document**:
-A reference to one file kept beside the Ledger, plus its metadata: a Title (defaulting to the file name without its extension, editable), exactly one Document Type, a document date, an optional Key Date and any number of Document Links. The file itself is never renamed or moved; the Ledger holds only the reference. A Document is either **Unfiled** (in the Inbox, carrying the Extracted Facts read from it and the source it arrived from) or **Filed**; it becomes Filed only by the user filing it, never by gaining a Link, so a Filed Document with no Links ("not linked") is valid.
+A reference to one file kept beside the Ledger, plus its metadata: a Title (defaulting to the file name without its extension, editable), exactly one Document Type, a document date, an optional Key Date and any number of Document Links. The file itself is never renamed or moved; the Ledger holds only the reference. A Document is either **Unfiled** (in the Inbox, carrying the Extracted Facts read from it and the source it arrived from) or **Filed**; it becomes Filed only by the user filing it, never by gaining a Link, so a Filed Document with no Links ("not linked") is valid. Deleting a Document drops its Document Links and never touches the file or the records it linked; the same file may then be added again.
 _Avoid_: Attachment, File (for the Ledger record rather than the bytes on disk), Inbox Item — an Inbox entry is just an Unfiled Document, not a separate thing.
 
 **Document Type**:
@@ -361,7 +469,7 @@ A user-managed kind of Document, kept as Ledger data in an order the user sets; 
 _Avoid_: Category — Category classifies Splits, not Documents. Unsorted, Uncategorised — clash with Unfiled and Category. Tag — a Document Type is exactly one per Document, not a free label.
 
 **Financial Year**:
-The twelve-month year a date falls in, beginning on the month set as the Financial year start (1 July by default, the Australian financial year), labelled by both calendar years it spans (e.g. FY 2025–26). A Document's Financial Year is always derived from its document date, never stored, so every Document has one, whatever its Document Type. A Document Type's **Financial year** flag decides whether the type is treated as year-bound in the UI: the Financial year filter matches only flag-on types, the detail pane shows the Financial Year fact only for them, and the Inbox names a year only when the extracted type has the flag. Toggling the flag changes what is shown, never the derived value.
+The twelve-month year a date falls in, beginning on the 1st of the month set as the Financial year start, a Preference that may be any month and starts from the Locale as the Ledger is created (July for Australia, April for the United Kingdom, January for the United States), labelled by the calendar year it ends in (e.g. FY 2026 for July 2025 to June 2026, and for January to December 2026). A Document's Financial Year is always derived from its document date, never stored, so every Document has one, whatever its Document Type. A Document Type's **Financial year** flag decides whether the type is treated as year-bound in the UI: the Financial year filter matches only flag-on types, the detail pane shows the Financial Year fact only for them, and the Inbox names a year only when the extracted type has the flag. Toggling the flag changes what is shown, never the derived value; changing the Financial year start moves every date's Financial Year at once.
 _Avoid_: Tax year — the same period under another name; Financial Year is canonical, including for the Document Type flag, the Documents filter and the Settings column.
 
 **Key Date**:
@@ -373,7 +481,7 @@ A Filed Document whose Key Date falls within 60 days either side of today, inclu
 _Avoid_: Needs Attention — that is the Ledger-wide list, which Documents do not join. Expiring — the name of the sort, not of the state.
 
 **Document Link**:
-A Document's reference to one record it proves: a Transaction (the whole Transaction, never a single Split), an Inventory Item, an Account, a Payee or a Bill Plan (never a Bill Schedule entry; proof for one paid instance links to the Transaction that paid it). Many-to-many: a Document has any number of Document Links and a record may be linked from any number of Documents.
+A Document's reference to one record it proves: a Transaction (the whole Transaction, never a single Split), an Inventory Item, an Account, a Payee or a Bill Plan (never a Bill Schedule entry; proof for one paid instance links to the Transaction that paid it). Many-to-many: a Document has any number of Document Links and a record may be linked from any number of Documents. Deleting the linked record drops its Document Links, never a Document.
 _Avoid_: Attachment, Match — Match is the Bills term for settling a Bill Schedule entry against a Split.
 
 **Inbox**:

@@ -47,7 +47,7 @@ pub struct ChangeSet {
 
     /// UTC timestamp the Sync Server inserted this Change Set into its log. Distinct
     /// from `hlc`: this is the log's own bookkeeping time, not the edit's logical time.
-    pub created_on: chrono::DateTime<chrono::Utc>,
+    pub created_on: lib_core::Timestamp,
 }
 
 impl ChangeSet {
@@ -67,7 +67,7 @@ impl ChangeSet {
             .with_hlc(lib_core::HybridLogicalClock::mock())
             .with_client_id(lib_core::RowID::mock())
             .with_version_opt(Some(0))
-            .with_created_on_opt(Some(chrono::Utc::now()))
+            .with_created_on(crate::test_support::fixed_now())
             .build()
             .expect("Mock Change Set should always build successfully")
     }
@@ -110,7 +110,7 @@ mod tests {
         let change_set = ChangeSet::mock();
         assert!(!change_set.table_name.is_empty());
         assert!(!change_set.field_name.is_empty());
-        assert!(change_set.created_on <= chrono::Utc::now());
+        assert!(change_set.created_on == crate::test_support::fixed_now());
     }
 
     #[test]

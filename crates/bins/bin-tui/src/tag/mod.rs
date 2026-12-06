@@ -34,8 +34,9 @@ mod fixture;
 
 pub use fixture::{FIXTURE_NOW, TagFixture};
 
-use chrono::NaiveDate;
-use lib_core::{HexColor, Money, RowID};
+use lib_core::{Date, HexColor, Money, RowID};
+
+use crate::Result;
 
 /// One Tag — a freeform, globally-unique label a user can attach to any number of
 /// Transactions, independent of their Category and Payee (`GLOSSARY.md`, ADR-0015).
@@ -47,8 +48,8 @@ pub struct Tag {
     /// Tag's default) draws no swatch.
     pub color: Option<HexColor>,
     pub is_active: bool,
-    pub created_on: NaiveDate,
-    pub updated_on: NaiveDate,
+    pub created_on: Date,
+    pub updated_on: Date,
     /// How many Transactions this Tag is attached to — fixture-simulated, see this module's
     /// own doc. Shown in the summary box and in the delete confirm line ("N transactions will
     /// lose this tag"); never gates deletion, per the map's own "delete is never refused"
@@ -67,7 +68,7 @@ pub struct Tag {
 /// own "generate, don't store" precedent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TagTransaction {
-    pub date: NaiveDate,
+    pub date: Date,
     pub payee: &'static str,
     /// A real leaf category path, copied as plain display text — see this module's own doc.
     pub category_path: String,
@@ -75,16 +76,6 @@ pub struct TagTransaction {
     /// `view::tags`'s own footer statement ("N of M carry another tag") is about.
     pub other_tags: u32,
     pub amount: Money,
-}
-
-/// Everything [`TagStore::create`]/[`TagStore::update`] can refuse — just the one rule, per
-/// ADR-0015's global (not sibling-scoped, Tag has no hierarchy) case-insensitive uniqueness.
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-pub enum TagError {
-    #[error("tag not found")]
-    NotFound,
-    #[error("a tag named \"{name}\" already exists")]
-    DuplicateName { name: String },
 }
 
 /// The seam a future backend ticket implements a second time against real `lib_database`
@@ -98,15 +89,10 @@ pub trait TagStore {
 
     fn find(&self, id: RowID) -> Option<&Tag>;
 
-    /// Creates a new Tag, or `Err(TagError::DuplicateName)` if `name` clashes
+    /// Creates a new Tag, or `Err(Error::TagDuplicateName)` if `name` clashes
     /// case-insensitively with an existing Tag (active or not — a deactivated Tag's name is
     /// still taken, nothing here frees it back up).
-    fn create(
-        &mut self,
-        name: String,
-        color: Option<HexColor>,
-        active: bool,
-    ) -> Result<RowID, TagError>;
+    fn create(&mut self, name: String, color: Option<HexColor>, active: bool) -> Result<RowID>;
 
     /// Updates `name`/`color`/`active`. The same case-insensitive uniqueness check as `create`
     /// applies, except against the Tag's own current name (renaming a Tag to the name it
@@ -117,15 +103,15 @@ pub trait TagStore {
         name: String,
         color: Option<HexColor>,
         active: bool,
-    ) -> Result<(), TagError>;
+    ) -> Result<()>;
 
-    fn set_active(&mut self, id: RowID, active: bool) -> Result<(), TagError>;
+    fn set_active(&mut self, id: RowID, active: bool) -> Result<()>;
 
     /// Deletes a Tag unconditionally — never refused, regardless of
     /// `tagged_transaction_count`. Removing a Tag just means those (simulated) Transactions
     /// lose a label; unlike deleting an Account, nothing is orphaned or destroyed, per the
     /// map's own decision.
-    fn delete(&mut self, id: RowID) -> Result<(), TagError>;
+    fn delete(&mut self, id: RowID) -> Result<()>;
 
     /// The Tag's fixture-simulated transaction rows, newest first — generated on demand,
     /// deterministically seeded from the Tag's own id (mirroring `AccountStore::ledger`), not
@@ -144,5 +130,5 @@ pub trait TagStore {
     /// Oldest month first, for "Tagged spend"'s sparkline. Every entry is `0` for a Tag with no
     /// transactions in that month (or none at all), rather than a gap — the flat run before a
     /// Tag's first use is the point, per the design doc this widget is drawn from.
-    fn monthly_spend(&self, id: RowID, months: usize, as_of: NaiveDate) -> Vec<Money>;
+    fn monthly_spend(&self, id: RowID, months: usize, as_of: Date) -> Vec<Money>;
 }

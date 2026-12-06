@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: InstitutionId\", name, products,\n                  usual_unit_id AS \"usual_unit_id: UnitId\"\n           FROM institutions\n           ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: InstitutionId",
+        "ordinal": 0,
+        "type_info": "Null"
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "products",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "usual_unit_id: UnitId",
+        "ordinal": 3,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "8aaf746f557cf1c4cb4fb5043f1b78366794d61ab2a79f1d54dc3b3c0005d6b8"
+}

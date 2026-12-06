@@ -87,7 +87,7 @@ jobs:
       - name: Build image (${{ matrix.platform }})
         run: |
           docker buildx build \
-            --file Dockerfile.sync-server \
+            --file docker/Dockerfile.sync-server \
             --platform ${{ matrix.platform }} \
             --tag sync-server:test \
             --load \
@@ -168,7 +168,7 @@ jobs:
         if: github.event_name == 'release'
         run: |
           docker buildx build \
-            --file Dockerfile.sync-server \
+            --file docker/Dockerfile.sync-server \
             --platform ${{ matrix.platform }} \
             --tag "$IMAGE_NAME:${{ github.event.release.tag_name }}-${{ matrix.arch }}" \
             --push \
@@ -207,12 +207,11 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    # example/compose.sync-server.yaml lives in example/, not the repo root (it reads
-    # as a deployment example, not the canonical way to run the workspace) --
+    # docker/compose.sync-server.yaml lives in docker/, not the repo root --
     # COMPOSE_FILE lets every bare `docker compose ...` call below find it without
     # repeating `-f` on each step.
     env:
-      COMPOSE_FILE: example/compose.sync-server.yaml
+      COMPOSE_FILE: docker/compose.sync-server.yaml
     steps:
       # https://github.com/actions/checkout
       - name: Checkout repository
@@ -232,7 +231,7 @@ jobs:
       - name: Build image, tagged to match the compose file's image reference
         run: |
           docker buildx build \
-            --file Dockerfile.sync-server \
+            --file docker/Dockerfile.sync-server \
             --tag "$IMAGE_NAME:latest" \
             --load \
             .
@@ -245,14 +244,14 @@ jobs:
           sleep 3
 
       # First start on a fresh named volume: the account doesn't exist yet, so
-      # main.rs's bootstrap_account logs its "No account provisioned yet" warning
+      # main.rs's bootstrap_account logs its "No sync user provisioned yet" warning
       # (see crates/bins/bin-sync-server/src/main.rs) -- captured here as the
       # baseline this ticket's actual persistence proof (below) needs to contrast
       # against.
       - name: Show initial logs
         run: |
           docker compose logs sync-server
-          docker compose logs sync-server | grep -q "No account provisioned yet"
+          docker compose logs sync-server | grep -q "No sync user provisioned yet"
           docker compose logs sync-server | grep -q "listening on"
 
       # Same `docker top` approach the build-verify job above uses (and the same
@@ -304,7 +303,7 @@ jobs:
           set -euo pipefail
           docker compose logs --since "$RESTART_TIME" sync-server
           docker compose logs --since "$RESTART_TIME" sync-server | grep -q "listening on"
-          if docker compose logs --since "$RESTART_TIME" sync-server | grep -q "No account provisioned yet"; then
+          if docker compose logs --since "$RESTART_TIME" sync-server | grep -q "No sync user provisioned yet"; then
             echo "::error::Account was re-bootstrapped after restart -- the persistent volume did not survive"
             exit 1
           fi

@@ -29,9 +29,9 @@
 //! transactions list here is a static display, not yet its own navigable focus.
 
 use bigdecimal::{BigDecimal, FromPrimitive};
-use chrono::{Months, NaiveDate};
 use crossterm::event::{KeyCode, KeyEvent};
-use lib_core::{Money, RowID};
+use lib_core::{Date, Money, RowID};
+use lib_shell::WindowSize;
 use lib_toast::ToastKind;
 use ratatui::{
     Frame,
@@ -60,11 +60,11 @@ const CHART_MONTHS: usize = 24;
 /// trailing 24-month x-axis, per the handoff's "oct 24 – sep 26" being a screen-wide window,
 /// not a per-category one; a category's own series is just mostly zero outside where it has
 /// activity. Matches `CategoryFixture`'s own fixed "now" (`2026-09-08`).
-fn chart_end_month() -> NaiveDate {
-    crate::fixture::date(2026, 9, 1)
+fn chart_end_month() -> Date {
+    Date::ymd(2026, 9, 1)
 }
 
-/// Width of the left pane (tree + summary) — matches `view::units`'s own `LEFT_COLUMN_WIDTH`,
+/// Width of the left pane (tree + summary) — matches `units::view::units`'s own `LEFT_COLUMN_WIDTH`,
 /// so the two screens' left columns line up rather than each picking their own width.
 const LEFT_PANE_WIDTH: u16 = 46;
 
@@ -78,7 +78,7 @@ const TREE_ROLLUP_WIDTH: u16 = 8;
 const SUMMARY_LABEL_WIDTH: usize = 22;
 
 /// Height of the right pane's spend-chart section: heading, rule, the plot itself, then the
-/// first/avg/last labels beneath it — matches `view::units`'s own `WEEKLY_CLOSE_HEIGHT`, the
+/// first/avg/last labels beneath it — matches `units::view::units`'s own `WEEKLY_CLOSE_HEIGHT`, the
 /// closest existing chart section, so the two screens' charts read at the same scale.
 const SPEND_CHART_HEIGHT: u16 = 12;
 
@@ -162,7 +162,7 @@ impl Default for CategoriesView {
 
 impl CategoriesView {
     /// Queues the `toast-save-failed` Error for a write the store refused.
-    fn push_if_refused(&mut self, result: Result<(), crate::category::CategoryError>) {
+    fn push_if_refused(&mut self, result: crate::Result<()>) {
         if let Err(error) = result {
             let entity = lib_locale::msg::toast_entity_category();
             self.toasts.push(save_failed(&entity, &error));
@@ -549,13 +549,13 @@ impl View for CategoriesView {
         }
     }
 
-    fn view(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours) {
+    fn view(&self, frame: &mut Frame<'_>, area: Rect, _size: WindowSize, c: &Colours) {
         let rows = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Length(1), Constraint::Min(0)])
             .split(area);
         // rows[0] is left blank — breathing space between the shell's title bar and the tree/
-        // summary and spend-chart/transactions boxes, matching `view::units`/`view::dashboard`'s
+        // summary and spend-chart/transactions boxes, matching `units::view::units`/`view::dashboard`'s
         // own leading spacer row.
 
         let columns = Layout::default()
@@ -582,10 +582,6 @@ impl View for CategoriesView {
 
     fn category_store(&self) -> Option<&dyn CategoryStore> {
         Some(&self.store)
-    }
-
-    fn category_selection(&self) -> Option<RowID> {
-        Some(self.selected)
     }
 }
 
@@ -1145,7 +1141,7 @@ fn tree_row_columns(area: Rect) -> [Rect; 3] {
 }
 
 /// One `label   value` summary row, the label padded to [`SUMMARY_LABEL_WIDTH`] and dimmed —
-/// mirrors `view::units`'s own `summary_field_line`.
+/// mirrors `units::view::units`'s own `summary_field_line`.
 fn summary_field_line<'a>(c: &Colours, label: &'a str, value: &'a str) -> Paragraph<'a> {
     let dim = c.muted();
     Paragraph::new(Line::from(vec![
@@ -1163,7 +1159,7 @@ fn summary_section_height(merged: bool) -> u16 {
     content_rows + 2 // top/bottom border
 }
 
-fn format_date(date: NaiveDate) -> String {
+fn format_date(date: Date) -> String {
     crate::format::day_month(date)
 }
 
@@ -1240,11 +1236,11 @@ fn format_f64_whole(amount: f64) -> String {
 }
 
 /// The chart's x-axis month for `index` (`0` oldest, `CHART_MONTHS - 1` newest).
-fn chart_month(index: usize) -> NaiveDate {
-    chart_end_month() - Months::new((CHART_MONTHS - 1 - index) as u32)
+fn chart_month(index: usize) -> Date {
+    chart_end_month().add_months(-((CHART_MONTHS - 1 - index) as i32))
 }
 
-fn format_month(date: NaiveDate) -> String {
+fn format_month(date: Date) -> String {
     crate::format::month_year(date)
 }
 
@@ -1408,7 +1404,7 @@ fn render_transactions_footer(
 /// One generated fake transaction row — see the module doc on why these are generated on
 /// demand rather than stored on `CategoryNode`/`CategoryFixture`.
 struct TransactionRow {
-    date: NaiveDate,
+    date: Date,
     payee: &'static str,
     account: &'static str,
     amount: Money,
@@ -1471,7 +1467,7 @@ fn transactions_for_node(node: &CategoryNode) -> Vec<TransactionRow> {
         return Vec::new();
     }
 
-    let span_days = (last - first).num_days().max(0) as u64;
+    let span_days = first.days_until(last).max(0) as u64;
     let per_transaction = crate::format::money_to_f64(&node.direct) / count as f64;
     let mut seed = seed_from_id(node.id);
     let mut rows = Vec::with_capacity(count);
@@ -1479,7 +1475,7 @@ fn transactions_for_node(node: &CategoryNode) -> Vec<TransactionRow> {
     for _ in 0..count {
         seed = xorshift(seed);
         let offset_days = (seed % (span_days + 1)) as i64;
-        let date = first + chrono::Duration::days(offset_days);
+        let date = first.add_days(offset_days as i32);
 
         seed = xorshift(seed);
         let payee = FAKE_PAYEES[(seed as usize) % FAKE_PAYEES.len()];
@@ -1516,7 +1512,7 @@ mod tests {
         let backend = TestBackend::new(96, 30);
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");
         terminal
-            .draw(|frame| view.view(frame, frame.area(), c))
+            .draw(|frame| view.view(frame, frame.area(), WindowSize::Medium, c))
             .expect("rendering the Categories view should not error");
 
         let buffer = terminal.backend().buffer();
@@ -1552,7 +1548,7 @@ mod tests {
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");
         let view = CategoriesView::new();
         terminal
-            .draw(|frame| view.view(frame, frame.area(), c))
+            .draw(|frame| view.view(frame, frame.area(), WindowSize::Medium, c))
             .expect("rendering should not error");
 
         let buffer = terminal.backend().buffer();
@@ -1561,7 +1557,7 @@ mod tests {
         };
         assert!(
             row_is_blank(0),
-            "row 0 should be a blank spacer, matching view::units/view::dashboard's own \
+            "row 0 should be a blank spacer, matching units::view::units/view::dashboard's own \
              leading breathing-space row"
         );
         assert!(
@@ -1577,7 +1573,7 @@ mod tests {
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");
         let view = CategoriesView::new();
         terminal
-            .draw(|frame| view.view(frame, frame.area(), c))
+            .draw(|frame| view.view(frame, frame.area(), WindowSize::Medium, c))
             .expect("rendering should not error");
 
         let buffer = terminal.backend().buffer();
@@ -1903,7 +1899,7 @@ mod tests {
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");
         let view = CategoriesView::new();
         terminal
-            .draw(|frame| view.view(frame, frame.area(), c))
+            .draw(|frame| view.view(frame, frame.area(), WindowSize::Medium, c))
             .expect("rendering should not error");
 
         let buffer = terminal.backend().buffer();

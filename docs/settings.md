@@ -1,6 +1,6 @@
 # Settings
 
-Personal Ledger has two types of configurations: static and dynamic. Static configurations are needed to bootstrap or start the application, are not intended to change often, or are system-space or user-space configurations applied across different ledger files. Static configurations live in configuration files. Dynamic configurations aren't needed to bootstrap the application, change often, and can be set and updated within the application itself.
+Personal Ledger has two types of configurations: static and dynamic. Static configurations are needed to bootstrap or start the application, are not intended to change often, or are system-space or user-space configurations applied across different ledger files. Static configurations live in configuration files. Dynamic configurations aren't needed to bootstrap the application, change often, and can be set and updated within the application itself. They are also synced with the Personal Ledger file `.pldb`.
 
 ## Static Configuration Files
 
@@ -18,28 +18,30 @@ Personal Ledger uses the following order of precedence, from lowest to highest.
   * Linux: /etc/personal-ledger/personal-ledger.conf
   * macOS: /Library/Preferences/personal-ledger/personal-ledger.conf
   * Windows: %ALLUSERSPROFILE%\personal-ledger\personal-ledger.conf
-3. Executable Directory
-  * Configuration file in the same directory as the binary
-  * Useful for portable applications
-4. Current Working Directory
-  * File: config/personal-ledger.conf
-  * Allows project-specific overrides when running from a directory
-5. User Configuration
+3. User Configuration
   * Platform-specific user config directory
   * Linux/macOS: ~/.config/personal-ledger/personal-ledger.conf
   * Windows: %APPDATA%\personal-ledger\personal-ledger.conf
+  * The file Settings writes; every source below this one outranks it
+4. Executable Directory
+  * Configuration file in the same directory as the binary
+  * Useful for portable applications
+5. Current Working Directory
+  * File: config/personal-ledger.conf, read only when --config/-c isn't given
+  * Allows project-specific overrides when running from a directory
 6. Explicit Configuration File
   * The file pointed to by --config/-c, if given (still layered in below Environment
     Variables, same as every other file source above)
 7. Environment Variables
   * Prefix: PERSONAL_LEDGER_
-  * Example: PERSONAL_LEDGER_PERSONAL_LEDGER__LOG=debug
+  * Named PERSONAL_LEDGER_<SECTION>__<KEY>, after the key's section
+  * Example: PERSONAL_LEDGER_LOGS__LOG=debug
+  * Example: PERSONAL_LEDGER_GENERAL__TOASTS=false
   * Example: PERSONAL_LEDGER_SYNC_SERVER__DATABASE_URI=sqlite:/tmp/test.db
   * Use double underscores (__) to separate nested keys
 8. Explicit Command Line Flags (highest precedence)
-  * --data/-d, --file/-f, --log/-l, --locale -- override the `[Personal-Ledger]` section's
-    corresponding setting directly, applied after every source above (including
-    Environment Variables)
+  * --data/-d, --file/-f and --locale override their `[General]` key, and --log/-l the
+    `[Logs]` key, applied after every source above (including Environment Variables)
 
 ## INI Configuration Format
 
@@ -47,10 +49,10 @@ Personal Ledger uses the INI (Initialisation) file format for static configurati
 
 ### Basic Syntax
 
-* Sections: Enclosed in square brackets [], e.g., [Personal-Ledger]
+* Sections: Enclosed in square brackets [], e.g., [General]
 * Keys and Values: key = value, e.g., log = "debug"
 * Comments: Lines starting with # or ; are comments.
-* Case Sensitivity: Section names are case-insensitive (e.g., [Personal-Ledger] and [personal-ledger] are equivalent)
+* Case Sensitivity: Section names are case-insensitive, and `-` and `_` are interchangeable (e.g., [Sync-Server], [sync-server] and [sync_server] are equivalent)
 
 Example Structure
 
@@ -72,72 +74,216 @@ key3 = true
 
 Configuration sections group related settings together. The application currently supports:
 
-* [Personal-Ledger]: Bootstrap and startup configurations.
+* [General]: the keys Settings › General shows: on_start, start_view, toasts, locale, data and file.
+* [Display]: the keys Settings › Display shows: colour_theme, colour_appearance, date_style, row_density, status_glyphs, start_sidebar_minimised, hint_bar and terminal_colours.
+* [Logs]: the keys Settings › Logs shows: log and log_file_path. Read by all three binaries, the Sync Server included.
+* [Secrets]: the API key secret, api_key_secret, which the Clients encrypt a ledger's Price Source API keys with. No Settings page shows it.
 * [Keybindings]: Navigation and action keybindings.
 * [Theme]: Colour Role overrides laid over the chosen Colour Theme, with [Theme.Light] and [Theme.Dark] for one Colour Variant. Read by bin-tui and bin-desktop.
-* [Sync-Server]: Sync Server-specific settings (bind address). Only bin-sync-server uses the configuration settings. Both bin-tui and bin-desktop Sync Server settings are dynamic and thus use settings pulled from the database.
+* [Sync-Server]: Sync Server-specific settings (bind address). This is the Sync Server binary's own section, not Settings › Sync server, which is kept in the Ledger. Only bin-sync-server uses the configuration settings. Both bin-tui and bin-desktop Sync Server settings are dynamic and thus use settings pulled from the database.
 
-### Personal Ledger Section
+### General Section
 
-The [Personal-Ledger] section includes settings applied across Personal Ledger files and the client on a given system, but they are not intended to sync across computer systems.
-
-__config:__
-
-Points to a configuration directory not in the predefined hierarchy discussed above
-
-* Type: String (Optional)
-* CLI Flag: --config/-c
-* Default: Refer to above ‘Configuration Hierarchy’
-
-Example:
-
-```ini
-[Personal-Ledger]
-config = "~/.config/personal_ledger.conf"
-```
+The [General] section holds the keys Settings › General shows (ADR-0057). They belong to the computer you are on and never sync. The configuration file itself is chosen only with `--config/-c`; a `config` key in a file is ignored, since a file that names another file is circular.
 
 ```bash
 personal_ledger --config/-c '~/.config/personal_ledger.conf'
 ```
 
+__on_start:__
+
+Which Ledger the app opens as it starts: `reopen` opens the one open when you last quit, or none if none was, and `none` starts with no Ledger open. A file named by `file` or `--file` opens instead. Settings › General in the TUI writes it.
+
+* Type: String, `reopen` or `none`
+* Default: reopen
+* Environment Variable: PERSONAL_LEDGER_GENERAL__ON_START
+
+__start_view:__
+
+The View the app lands on as it starts: `dashboard`, `last` (the View showing when you last quit), `settings`, or a noun such as `bills` or `tags`. A View that needs a Ledger lands on the Dashboard's no Ledger open content when none is open, and a noun the app doesn't have (the TUI's `units` in the Desktop app, the Desktop's `bills` in the TUI) lands on the Dashboard. Settings › General writes it in both apps.
+
+* Type: String, `dashboard`, `last`, `settings` or a noun
+* Default: dashboard
+* Environment Variable: PERSONAL_LEDGER_GENERAL__START_VIEW
+
+__toasts:__
+
+Whether Toasts show (see Toasts below). Errors show either way. Settings › General in the TUI writes it.
+
+* Type: Boolean
+* Default: true
+* Environment Variable: PERSONAL_LEDGER_GENERAL__TOASTS
+
+__locale:__
+
+The Locale the Client uses for its text, numbers, dates and currency amounts, as a BCP-47 language tag. Per Client and never synced; a change applies at the next start. The Desktop's Settings › General writes it, and its **System** removes the key so the operating system's Locale applies. `lib-config` only resolves the request and reports where it came from -- `lib-locale` decides which Locale is actually used, so a well-formed tag it doesn't support (for example `fr-FR`) is passed through unchanged and negotiated there.
+
+* Type: String (Optional)
+* CLI Flag: --locale (long form only)
+* Environment Variable: PERSONAL_LEDGER_GENERAL__LOCALE
+* Valid Values: any well-formed BCP-47 tag, stored in canonical casing (`en-gb` becomes `en-GB`). A malformed value is a startup error. There is no `system` keyword: leave the key unset to follow the operating system.
+* Default, in order:
+  1. The value from the configuration files, environment variable or `--locale`
+  2. The operating system's Locale, when it is a usable tag (`C` and `POSIX` are ignored)
+  3. "en-US"
+
+Example:
+
+```ini
+[General]
+locale = "en-GB"
+```
+
+```bash
+personal_ledger --locale 'en-GB'
+```
+
+The Sync Server ignores this setting.
+
 __data:__
 
-Use a specific directory as the default location for Personal Ledger database files.
+The folder `:open` and `:new` start in, where you keep your Ledger files. Give a full path, such as `/home/ian/Documents/Personal Ledger`, or one relative to the folder the app starts in, such as `./data`. A leading `~` is not expanded, since it is a shell shorthand and not something every operating system has: `~/Documents` names a folder called `~` in the folder the app starts in. The same holds for `file`. If the folder isn't there, `:new` makes it, with any missing folders above it, before it creates the Ledger file.
 
 * Type: String
 * CLI Flags: --data/-d 
+* Environment Variable: PERSONAL_LEDGER_GENERAL__DATA
 * Default:
   * Defaults to the users `document` folder
 
 Example:
 
 ```ini
-[Personal-Ledger]
-data = "~/Documents/Personal-Ledger"
+[General]
+data = "/home/ian/Documents/Personal Ledger"
 ```
 
 ```bash
-personal_ledger --data/-d '~/Documents/Personal-Ledger/'
+personal_ledger --data/-d '/home/ian/Documents/Personal Ledger/'
 ```
 
 __file:__
 
-Open to a specific Personal Ledger database file if no file is provided.
+An explicit override: open this Ledger file at start, whatever `on_start` says. Leave it unset to let On start decide, which by default reopens the Ledger that was open when you last quit, or starts with no Ledger open if none was. Set it with `--file/-f` for a one-off run on another Ledger.
 
 * Type: String (Optional)
 * CLI Flags: --file/-f 
-* Default: <data-dir>/My-Personal-Ledger.pldb 
+* Environment Variable: PERSONAL_LEDGER_GENERAL__FILE
+* Default: none
 
 Example:
 
 ```ini
-[Personal-Ledger]
-file = "~/Documents/My-Personal-Ledger.pldb"
+[General]
+file = "/home/ian/Documents/Personal Ledger/My-Personal-Ledger.pldb"
 ```
 
 ```bash
-personal_ledger --file/-f '~/Documents/My-Personal-Ledger.pldb'
+personal_ledger --file/-f '/home/ian/Documents/Personal Ledger/My-Personal-Ledger.pldb'
 ```
+
+The TUI and the Desktop app both read on_start, start_view, toasts and the Colour Theme, Appearance and date style below, and both write them from Settings, so a change in one is the other's the next time it starts. A value a key doesn't take, such as `on_start = sometimes`, stops the app starting with an error naming it.
+
+Example:
+
+```ini
+[General]
+toasts = false
+on_start = none
+start_view = last
+
+[Display]
+colour_theme = nord
+colour_appearance = dark
+date_style = iso
+```
+
+### Display Section
+
+The [Display] section holds the keys Settings › Display shows. `hint_bar` and `terminal_colours` are read only by the TUI, `row_density` only by the Desktop app.
+
+__colour_theme:__
+
+The Colour Theme to draw in, by its id: `modernist`, `high_contrast`, `catppuccin`, `gruvbox` or `nord` (see Colour Theme and Colour Appearance below). Leave it unset for Modernist. An id this release doesn't know draws Modernist and is kept, so a newer release's Colour Theme survives. Settings › Display in the TUI writes it.
+
+* Type: String (Optional)
+* Default: unset (Modernist)
+* Environment Variable: PERSONAL_LEDGER_DISPLAY__COLOUR_THEME
+
+__colour_appearance:__
+
+Which version of the Colour Theme to draw: `light`, `dark` or `system`, which follows your computer or terminal. Settings › Display in the TUI writes it.
+
+* Type: String, `light`, `dark` or `system`
+* Default: system
+* Environment Variable: PERSONAL_LEDGER_DISPLAY__COLOUR_APPEARANCE
+
+__date_style:__
+
+How dates show: `short`, `medium` or `long` pick one of your Locale's date forms, `iso` shows `2026-07-01` whatever the Locale, and `default` uses the Locale's usual form. Settings › Display in the TUI writes it.
+
+* Type: String, `default`, `short`, `medium`, `long` or `iso`
+* Default: default
+* Environment Variable: PERSONAL_LEDGER_DISPLAY__DATE_STYLE
+
+__row_density:__
+
+Desktop only. How tightly the Desktop spaces the rows of its tables, such as Transactions: `compact`, `regular` or `roomy`. Settings › Display in the Desktop app writes it. The TUI ignores it.
+
+* Type: String, `compact`, `regular` or `roomy`
+* Default: regular
+* Environment Variable: PERSONAL_LEDGER_DISPLAY__ROW_DENSITY
+
+__status_glyphs:__
+
+`unicode` draws status glyphs such as `●`, `◐` and `⚑`; `ascii` draws plain stand-ins such as `x`, `o` and `!`, for a font that lacks them. Settings › Display writes it in both apps, so a choice in one is the other's the next time it starts. The Desktop draws with it; the TUI saves it but doesn't draw with it yet (see Heads up under The Settings screen in the TUI).
+
+* Type: String, `unicode` or `ascii`
+* Default: unicode
+* Environment Variable: PERSONAL_LEDGER_DISPLAY__STATUS_GLYPHS
+
+__start_sidebar_minimised:__
+
+Desktop only. When true, the Desktop starts with the primary rail collapsed at Large and X-Large window sizes, where it is otherwise expanded. Settings › Display in the Desktop app writes it, and it applies the next time the app starts: changing it, or undoing the change, leaves the rail as it is now. `b` still opens or collapses the rail for the current window size. The TUI ignores it.
+
+* Type: Boolean
+* Default: false
+* Environment Variable: PERSONAL_LEDGER_DISPLAY__START_SIDEBAR_MINIMISED
+
+__hint_bar:__
+
+TUI only. When false, the footer shows only the mode (`NORMAL`, `INSERT` …) and not the keys the screen takes. Settings › Display in the TUI changes it at once and writes it. The Desktop ignores it.
+
+* Type: Boolean
+* Default: true
+* Environment Variable: PERSONAL_LEDGER_DISPLAY__HINT_BAR
+
+__terminal_colours:__
+
+TUI only. When true, the TUI ignores the Colour Theme and any `[theme]` overrides and draws in the terminal's own ANSI colours, so your terminal theme wins. Per Client and never synced. Settings › Display in the TUI changes it at once and writes it to your own file (see The Settings screen in the TUI). The Desktop ignores it.
+
+* Type: Boolean
+* Default: false
+* Environment Variable: PERSONAL_LEDGER_DISPLAY__TERMINAL_COLOURS
+
+Example:
+
+```ini
+[Display]
+terminal_colours = true
+```
+
+Example:
+
+```ini
+[Display]
+status_glyphs = ascii
+row_density = compact
+hint_bar = false
+```
+
+### Logs Section
+
+The [Logs] section holds the keys Settings › Logs shows. All three binaries read it, the Sync Server included.
 
 __log:__
 
@@ -145,6 +291,7 @@ Controls the verbosity of logging output.
 
 * Type: String
 * CLI Flags:  --log/-l 
+* Environment Variable: PERSONAL_LEDGER_LOGS__LOG
 * Valid Values:
   * "trace": Most verbose, includes all internal debugging information
   * "debug": Detailed debugging information
@@ -157,53 +304,12 @@ Controls the verbosity of logging output.
 Example:
 
 ```ini
-[Personal-Ledger]
+[Logs]
 log = "debug"
 ```
 
 ```bash
 personal_ledger --log/-l 'debug'
-```
-
-__locale:__
-
-The Locale the Client uses for its text, numbers, dates and currency amounts, as a BCP-47 language tag. Per Client and never synced; changing it needs a restart. `lib-config` only resolves the request and reports where it came from -- `lib-locale` decides which Locale is actually used, so a well-formed tag it doesn't support (for example `fr-FR`) is passed through unchanged and negotiated there.
-
-* Type: String (Optional)
-* CLI Flag: --locale (long form only)
-* Environment Variable: PERSONAL_LEDGER_PERSONAL_LEDGER__LOCALE
-* Valid Values: any well-formed BCP-47 tag, stored in canonical casing (`en-gb` becomes `en-GB`). A malformed value is a startup error. There is no `system` keyword: leave the key unset to follow the operating system.
-* Default, in order:
-  1. The value from the configuration files, environment variable or `--locale`
-  2. The operating system's Locale, when it is a usable tag (`C` and `POSIX` are ignored)
-  3. "en-US"
-
-Example:
-
-```ini
-[Personal-Ledger]
-locale = "en-GB"
-```
-
-```bash
-personal_ledger --locale 'en-GB'
-```
-
-The Sync Server ignores this setting.
-
-__terminal_colours:__
-
-TUI only. When true, the TUI ignores the Colour Theme and any `[theme]` overrides and draws in the terminal's own ANSI colours, so your terminal theme wins. Per Client and never synced; changing it needs a restart. The Desktop ignores it.
-
-* Type: Boolean
-* Default: false
-* Environment Variable: PERSONAL_LEDGER_PERSONAL_LEDGER__TERMINAL_COLOURS
-
-Example:
-
-```ini
-[Personal-Ledger]
-terminal_colours = true
 ```
 
 __log_file_path:__
@@ -212,24 +318,83 @@ Optional path to a file that log output should also be written to, in addition t
 
 * Type: String (Optional)
 * Default: unset (console output only)
+* Environment Variable: PERSONAL_LEDGER_LOGS__LOG_FILE_PATH
 
 Example:
 
 ```ini
-[Personal-Ledger]
+[Logs]
 log_file_path = "/var/log/personal-ledger/personal-ledger.log"
 ```
 
+### Secrets Section
+
+The [Secrets] section holds this device's **API key secret**, which bin-tui and bin-desktop encrypt and read a ledger's Price Source API keys with ([Units](units.md)). The keys sync with the ledger; the secret never does, so every device that should read them needs the same secret in its own file. No Settings page shows or changes it, and the app never prints it, in a log or anywhere else. Settings › Backups shows only its fingerprint, *Encryption key · 3F9A-21C0* or *Not set*, so you can check two devices share the same secret; there is no Copy. If the secret is lost, **Remove all API keys** on that page, after a confirm, deletes every saved key from the ledger, on every device that syncs it, and you enter them again.
+
+__api_key_secret:__
+
+* Type: String (Optional)
+* Default: unset. The first time an API key is saved on a ledger with none, a Client with no secret makes one, 256 random bits written as 43 base64url characters, and writes it here.
+* Environment Variable: PERSONAL_LEDGER_SECRETS__API_KEY_SECRET
+
+Example:
+
+```ini
+[Secrets]
+api_key_secret = "copy-the-same-secret-onto-each-device"
+```
+
+Keep it as you would a password: anyone with it and a copy of the ledger can read its API keys. Changing it on a device that saved keys leaves those keys unreadable there, until they are saved again with the new one.
+
 ## The Settings screen in the Desktop app
 
-Settings in the Desktop app is paged: a list of pages down the left (the index) and one page open beside it. Choosing an entry swaps the page; nothing scrolls from one section into the next. The pages are General, Display, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server, Data and backup, Tracing and About.
+Settings in the Desktop app is paged, and the Settings index, the list of its pages, is where it rests at every window size. Opening Settings shows the index, and choosing an entry opens that page; nothing scrolls from one section into the next. In a narrow (Medium) window the index and each page take the View in turn. In a wider (Large or X-Large) window the index is also docked down the left: while the index shows, nothing is selected in the docked list and the row under the index's cursor is tinted, and while a page shows, its entry is selected there. The index lists its pages in two groups:
 
-Accounts, Categories, Tags and Payees live here rather than on the main rail. You reach them from the index, with `:settings accounts` (and likewise `categories`, `tags`, `payees`, `documents`, `inventory`), or with the older `:accounts`, `:categories`, `:tags` and `:payees` commands, which still work.
+- **This device:** General, Display, Logs and About. These belong to the computer you are on and never sync.
+- **This ledger:** Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server and Backups. These are stored in the open Ledger, or act on its file.
 
-- Press `g` `s` to open Settings with the index focused. `j` and `k` move through the index and the page follows. `/` searches the index.
-- Press `l` to move into the open page and `h` to come back to the index. Page keys such as `e` (edit), `d` (delete), `n` (new), `x` (remove) and `m` (merge) only act while the page has focus.
-- `Esc` backs out one step at a time: a dialog or search first, then the page back to the index.
-- The page you last had open is remembered, so Settings reopens where you left it.
+`j`, `k`, `[` and `]` run from the end of This device straight into This ledger, and the page picker lists the pages under the same two headings. The Desktop has no AI connections page yet, and its History is the header's Undo list, not a Settings page (see History below).
+
+With no Ledger open, `g` `s` and `settings` still open Settings on the index, its cursor on the page you last left if it is a This device page, otherwise on General. The This ledger pages are drawn dim. Choosing one says "No Ledger open: :open or :new first" and leaves you where you were. If the Ledger closes while a This ledger page is showing, Settings goes back to the index with the cursor on General. That covers `j`, `k`, `G`, `[`, `]`, a click, the picker and `settings units`.
+
+Accounts, Categories, Tags and Payees live here rather than on the main rail. You reach them from the index, with `:settings accounts` (and likewise `categories`, `tags`, `payees`, `documents`, `inventory`), or with the Command alias `:<domain> settings` (`:accounts settings`, `:categories settings`, `:tags settings` and `:payees settings`), which runs the same Command. `:units settings` and `:institutions settings` open their pages the same way.
+
+- Press `g` `s`, type `:settings` or click Settings on the main rail to open Settings on the index, even when a page is already showing. `j` and `k` move the index's cursor; no page opens until you choose one.
+- Press `enter` or `l`, or click an entry in either list, to open the page under the cursor with the keyboard in it. `:settings <page>` (such as `:settings units`), the page picker and a jump from another View to one of a page's records open that page straight away. Page keys such as `e` (edit), `d` (delete), `n` (new), `x` (remove) and `m` (merge) act on the open page. The pages' own actions are Commands too, each opening its page first: `:sync-server sync` (`s`) and `:sync-server edit` (`e`) on Sync server, `:backups create` (`B`), `:backups export` (`X`), `:backups edit-git` (`e`) and `:backups remove-api-keys` (`x`) on Backups, and `:logs clear` (`c`) on Logs. Editing the Sync Server and Git backup aren't built yet, so those two say so. `:settings ai-connections` and `:settings history` are listed too, but not yet built.
+- `Esc`, `h` and the left arrow on a page go back to the index, at every window size. `Esc` backs out one step at a time: a dialog or search first, then the page back to the index.
+- In a wider window, clicking an entry in the docked list while a page is showing opens that page and leaves the keyboard on the docked list, its entry selected. `j` and `k` then show each page in turn, `enter`, `l` or the right arrow move the keyboard into the page, and `Esc` goes back to the index. A narrow window docks no list, so there the page takes the keyboard.
+- In the widest (X-Large) window the index also docks a detail pane at the right, which follows the index's cursor. Its **Page** block names the page under the cursor, says whether it belongs to this device or the Ledger, what it is for and its current values, read-only (a list page shows a count and one headline figure, such as the Accounts' net worth), with an **Open** button that opens the page as `enter` does. Its **This device or This Ledger** block says where each kind of setting is kept and whether it syncs. With no Ledger open, a This ledger page's pane shows no values, says "No Ledger open: :open or :new first" and its **Open** does nothing. The pane never takes the keyboard, and no pane shows while a page is open or in a narrower window.
+- Back and Forward step between the pages you opened, showing each page itself; the index is not a step of its own.
+- The page you last had open is remembered as the index's cursor, so Settings reopens on the index with that page under the cursor, starting the app on Settings included. Resizing the window keeps whatever is showing, the index or a page.
+
+### General page
+
+General holds what belongs to this device:
+
+- **On start** chooses which Ledger the app opens as it starts: **Reopen last Ledger** (the default) opens the one open when you last quit, or none if none was, and **Start with no Ledger open** opens none. A file named by `--file` or `file` always wins. Starting never creates a Ledger file: if the file named is missing or won't open, an error Toast says so and the app starts with no Ledger open. It still remembers that Ledger, so the next start tries it again.
+- **Start view** chooses the View the app lands on as it starts, after On start has opened a Ledger or none: **Dashboard** (the default), **Last view** (the View showing when you last quit), **Settings** (on the index, with the page you last had open under the cursor), or **Transactions**, **Documents**, **Bills** or **Budgets**. Every View but the Dashboard and Settings needs a Ledger, so with none open the app lands on the Dashboard's no Ledger open content instead, and Settings puts its cursor on General if the page you last had open is a This Ledger page. A `start_view` in `personal-ledger.conf` that isn't one of these, such as `cash` or the TUI's `units`, is named under the dropdown, which shows nothing chosen; `cash` still lands on its View, and a noun the Desktop doesn't have lands on the Dashboard.
+- **Toasts** turns Toasts on or off (see Toasts below).
+- **Language and region** chooses the Locale: **System** (the operating system's, named after it as `now en-AU`), **English (Australia)**, **English (United Kingdom)** or **English (United States)**. It is written to `personal-ledger.conf` at once, and **System** removes the `locale` key, but the Locale applies only when the app next starts, so until then a note names the one you chose and the one it still reads. When `--locale`, `PERSONAL_LEDGER_GENERAL__LOCALE` or a higher configuration file sets the Locale, your choice is still written to your file, kept for when the override is gone, and a note names the override and the Locale it reads.
+- **Data folder** is where Personal Ledger looks for Ledger files (`.pldb`) and keeps Documents; `:open` and `:new` start there. **Change…** (or `enter` while it is focused) opens the file explorer to choose it: it opens in the current Data folder, `j` and `k` move between folders, `l` or `enter` goes into one, `h` or `backspace` goes up, and files are listed dimmed for what's there but can't be picked. **Use …** (named for the folder) (`ctrl-enter`) picks the folder you are in: it is written to `[General] data` at once, a Toast says "Data folder is now …", and the next `:open` or `:new` starts there. Nothing is moved, and an open Ledger stays open. `Esc` or **Cancel** changes nothing, and picking the folder already set writes nothing. When `--data`, `PERSONAL_LEDGER_GENERAL__DATA` or a higher configuration file sets the Data folder, your choice is still written to your file, kept for when the override is gone, and a note names the override and the folder `:open` and `:new` start in meanwhile.
+
+Press `l` to move onto On start, `j` and `k` to move between On start, Start view, Toasts, Language and region and Data folder, and `h` and `l` to change the one you are on. Start view and Language and region are dropdowns: on either, `enter` (or a click on the field) opens its list on the current choice, `j` and `k` move through it, `enter` (or a click on an option) picks one and closes the list, and `esc` closes it without changing anything, leaving you on the page. `h` and `l` still step the choice with the list closed. In Language and region each option shows its code after its name, such as `English (Australia) · en-AU`. Beside the fields, the THIS DEVICE box shows the Ledger On start would reopen and the config file Settings writes to.
+
+The Ledger page holds the Ledger's four Preferences: the Ledger name, the Owner, the month the Financial year starts and the Base unit. They are stored in the Ledger, so every device that opens it shares them. Beside the fields, the THIS LEDGER box shows the Ledger's real counts of accounts, transactions, units and institutions.
+
+Press `l` to move onto Ledger name, and `j` and `k` to move between Ledger name, Owner, Financial year starts and Base unit. Ledger name and Owner are edited where they are: press `enter`, click the field or just start typing, and the status line says INSERT. `enter` saves, `tab` saves and moves to the next field, and `esc` throws your typing away; moving off the field any other way (a click elsewhere, another page, another View) saves it too. Spaces round the text are dropped, and saving what is already there changes nothing. A Ledger needs a name of at most 60 characters: a blank or longer name isn't saved and the field stays open for you to fix it, and leaving a blank name keeps the one it had. An empty Owner clears it. Financial year starts and Base unit are dropdowns: `enter` (or a click) opens the list, `j` and `k` move through it, and `enter` or a click on an option saves the one highlighted; `esc` or a click anywhere outside the list closes it without changing anything. The list opens over the page rather than pushing the fields below it down. Each save is one entry in History, so `u` undoes it. Changing the Financial year start moves every Financial Year derived from it (Bills' and Documents' years) at once, and is still that one History entry.
+
+### History
+
+A change you make on General or Display is one entry in History, and so is every change to the Ledger except Balance Checks (see Getting around). Press `u` to undo the newest entry, or `ctrl`+`r` to redo what you undid; the header's Undo list does the same for several entries at once. Undoing a General or Display change writes the earlier value back to `personal-ledger.conf` at once, by the same rules as any other change, so a value set by `--locale`, an environment variable or a higher configuration file still wins, and the Locale still applies only when the app next starts. History is in memory and keeps the last 50 entries: it is lost when you quit, and a Ledger's entries go when that Ledger closes. See [Getting around](getting-around.md#undo-and-redo).
+
+### What the Desktop's Settings write to personal-ledger.conf
+
+On start, Start view, Toasts, Language and region and Data folder on General, and Date format, Row density, Status glyphs, Start Sidebar minimised, Appearance and Colour Theme on Display, belong to this device, so the Desktop saves each to your `personal-ledger.conf` as you choose it, as `on_start`, `start_view`, `toasts`, `locale`, `data`, `date_style`, `row_density`, `status_glyphs`, `start_sidebar_minimised`, `colour_appearance` and `colour_theme` (see the Personal Ledger Section), and starts on them next time. The `toasts`, `theme` and `appearance` commands save too. It is the same file and the same keys the TUI writes, so a change in either app is the other's the next time it starts. Only the TUI ignores `row_density`, since it has no row spacing to choose, and `start_sidebar_minimised`, since it has no collapsible rail.
+
+- The change applies at once, and the status line names the file it saved to: the one the THIS DEVICE box names. A save changes only that key's line and leaves the rest of the file as you wrote it.
+- An environment variable, or a file that comes after yours in the Configuration Hierarchy, wins over your file. When one sets a key, the control says `Set by` and names it, and choosing another option changes nothing: the status line says what sets it, so change it there. Language and region and Data folder are the exceptions: they still write your file, and a note names the override.
+- With no home folder to keep the file in, these settings can't be changed, and trying says so on the status line.
+- Start Sidebar minimised is the exception to "applies at once": it saves and undoes at once, but the rail changes only the next time the app starts.
 
 ### Documents page
 
@@ -247,26 +412,27 @@ A reminder only does something when the type tracks a date, and reminders don't 
 
 ### Inventory page
 
-The Inventory page is where you set up the places whose contents you keep a register of. A **Property** is one such place, such as a house or a storage unit, and each Property holds any number of **Rooms**. Each Property is one Inventory register, so its Rooms become that register's room tabs, in the order shown here. Like the rest of Inventory, it runs on sample data for now, so nothing you change is saved.
+The Inventory page is where you set up the things whose contents you keep a register of. A **Location** is one such thing, such as a house, a storage unit, a car or a boat, and each Location holds any number of **Areas**: a house's Kitchen and Garage, a ute's Cab, Tray and Toolbox. Each Location is one Inventory register, so its Areas become that register's area tabs, in the order shown here. Areas are one level deep: an Area never holds other Areas. The Locations and Areas you set up here are saved, so they are still there when you reopen the app. See [Inventory](inventory.md).
 
-The page is a table with a row per Property: its name and address, its insurance policy (insurer and policy number), its sum insured, its single-item limit and how many items it holds. Properties are listed in the order you added them. They all start collapsed. Expanding one shows its Rooms in the order of the room tabs, each with its item count and value, and a clickable **+ Add room** row at the end. A line under the table counts what you have, for example "2 properties · 11 rooms · 232 items". With no Properties the table is replaced by "No properties yet. Press n to add one."
+Settings sets up only a Location's name, its Unit and its Areas. A Location's address (for a vehicle, its registration) and its insurance cover are kept on its register in Inventory, and are edited there.
 
-- Press `j` and `k` to move through the visible rows, Properties and the Rooms of expanded Properties alike. `e` and `x` act on whichever row is selected.
-- Press `→` to expand a collapsed Property, or to move to the first Room of an expanded one. Press `←` to collapse an expanded Property, or to move from a Room to its Property.
-- Press `n` to add a Property. A dialog asks for a name (unique across your Properties, ignoring capitals), an address and a fiat Unit. The Unit is fixed once the Property is added, because every value in it is in that Unit. The new Property opens expanded.
-- Insurance cover is optional. Fill in the insurer, the sum insured and, if you like, a policy number, a renewal date and a single-item limit. Leave the insurer empty for no cover, which clears the other cover fields. The renewal date is for display and changes nothing when it passes. The single-item limit can't be more than the sum insured.
-- Press `r` to add a Room to the selected Property, or to the Property of the selected Room. A collapsed Property expands so you see the new Room. Room names must be different within a Property, ignoring capitals, but two Properties can each have a Kitchen.
-- Press `e` to edit the selected Property or Room. Renaming a Room keeps its items.
-- Press `shift`+`j` or `shift`+`k` to move the selected Room down or up within its Property. They do nothing on a Property row or at the ends of the list.
+The page is one LOCATIONS list with a single NAME column, drawn like the Categories page. Each Location shows its name in bold and a short note of how many Areas and items it holds, for example "10 areas · 214 items". Locations are listed in the order you added them, and they all start collapsed. Expanding one shows its Areas indented under it, by name, in the order of the area tabs. The heading counts what you have, for example "3 locations · 14 areas · 241 items". With no Locations the list is replaced by "No locations yet. Press n to add one."
+
+Rows have no buttons. Double-click a row to edit it, and right-click it for its menu: a Location's menu has **Add area…**, **Edit location…** and **Remove location…**; an Area's has **Edit area…**, **Move up**, **Move down** and **Remove area…**. `Esc` or a click elsewhere closes the menu. The **+** beside LOCATIONS adds a Location.
+
+- Press `j` and `k` to move through the visible rows, Locations and the Areas of expanded Locations alike. `e` and `x` act on whichever row is selected.
+- Press `→` to expand a collapsed Location, or to move to the first Area of an expanded one. Press `←` to collapse an expanded Location, or to move from an Area to its Location. Clicking the ▸/▾ beside a Location does the same; double-clicking a row doesn't expand it.
+- Press `n` to add a Location. A dialog asks only for a name (unique across your Locations, ignoring capitals) and a fiat Unit. The Unit is fixed once the Location is added, because every value in it is in that Unit. The new Location opens expanded.
+- Press `a` to add an Area to the selected Location, or to the Location of the selected Area. A collapsed Location expands so you see the new Area. Area names must be different within a Location, ignoring capitals, but two Locations can each have a Kitchen.
+- Press `e` to edit the selected Location or Area. Editing a Location changes only its name, and keeps its address and cover. Renaming an Area keeps its items.
+- Press `shift`+`j` or `shift`+`k` to move the selected Area down or up within its Location. They do nothing on a Location row or at the ends of the list.
 - Press `x` to remove the selected row.
-  - A Room with items asks which Room of the same Property takes them, with the one above pre-selected. A Property's only Room can't be removed while it holds items; the dialog tells you to add another Room first or remove the Property.
-  - A Property that holds Rooms or items asks you to type its name to confirm. Its Rooms and items are removed with it, and any Document that linked to those items loses that link. The Documents and the transactions that bought the items are kept. You can remove your last Property.
+  - An Area with items asks which Area of the same Location takes them, with the one above pre-selected. A Location's only Area can't be removed while it holds items; the dialog tells you to add another Area first or remove the Location.
+  - A Location that holds Areas or items asks you to type its name to confirm. Its Areas and items are removed with it, and any Document that linked to those items loses that link. The Documents and the transactions that bought the items are kept. You can remove your last Location.
 
-Sum insured and Item limit are what the Inventory register uses for its cover check and its over-limit flag. The register itself isn't built yet.
+### Logs page
 
-### Tracing page
-
-The Tracing page shows the Desktop's log as it is written, newest at the top: the last 1000 entries from this run, kept in memory on this device. It holds everything the terminal you launched from shows, including messages from the libraries the app is built on, plus the app's own `debug` entries. Nothing is read from or written to the log file here, and the list starts empty each time the app starts.
+The Logs page shows the Desktop's log as it is written, newest at the top: the last 1000 entries from this run, kept in memory on this device. It holds everything the terminal you launched from shows, including messages from the libraries the app is built on, plus the app's own `debug` entries. Nothing is read from or written to the log file here, and the list starts empty each time the app starts.
 
 Each entry reads `[14:02:11] WARN  sync: retrying push attempt=2`: the local time, the level, the part of the app it came from, the message and any extra details. Long entries wrap. Errors and warnings are coloured.
 
@@ -278,22 +444,92 @@ The radios above the list choose how much to show: `error`, `warn`, `info` or `d
 
 With nothing captured yet the list says "No log entries yet." When entries exist but the level hides them all, it says how many are hidden and suggests a more detailed level.
 
+## The Settings screen in the TUI
+
+Settings in the TUI has the same two places as the Desktop: an index of pages and one page open. The index lists its seventeen pages in two groups:
+
+- **This device:** General, Display, AI connections, Logs and About. These belong to the computer you are on, never sync, and work with no Ledger open.
+- **This Ledger:** Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server, Backups and History. These are stored in the open Ledger, or act on its file.
+
+With no Ledger open, `g` `s` and `settings` still open Settings, on the page you last left if it is a This device page, otherwise on General. The This Ledger pages are drawn dim, and opening one, by `Enter`, `[` or `]`, the picker or `settings units`, says "No Ledger open: :open or :new first" and leaves you where you were.
+
+- Press `g` `s`, or run `settings`, to open the index with the page you last left selected. `j` and `k` move through it, and `Enter` or `l` opens the page.
+- Run `settings <page>` to open one page directly, for example `settings sync-server`. `Tab` completes the page's name.
+- On a page, `[` and `]` step to the page before or after it. `Esc` goes back to the index with that page still selected, and `Esc` again leaves Settings.
+- The hint bar at the bottom names every key the page takes, and only those.
+
+How much shows at once depends on how wide your terminal is:
+
+- **Under 160 columns**, the index and a page show one at a time. On a page, `p` opens a picker of every page over it.
+- **160 columns and wider**, the index stays docked on the left beside the open page. `Esc` on the page moves you back to the index, and `p` does nothing, because every page is already in view.
+
+Resizing keeps the page you are on, its selected row and where you were.
+
+### Editing a field
+
+General, Ledger and Display are lists of fields. Move to a field and press `Enter` to open it where it sits. `←` and `→` choose between its options, `j` and `k` move through a list such as the financial year's months, typing changes a text field, `Enter` saves, `Tab` saves and moves to the next field, and `Esc` keeps the old value. While a field is open the status line shows `INSERT`.
+
+The **data folder** row (`data`) opens a folder picker with `enter` or its **[ change… ]** chip. The picker opens in the current Data folder: `j` and `k` move, `l` or `enter` goes into a folder, `h` or `backspace` goes up, files are dim and inert, `u` uses the folder shown (written to `[General] data` at once, with a Toast saying "Data folder is now …"), and `esc` closes it with nothing changed. Picking the folder already set writes nothing, and `--data` or `PERSONAL_LEDGER_GENERAL__DATA` still lets the file be written, with a note naming the override. `:open` and `:new` keep their typed paths. The **locale** row chooses `system` (which reads the operating system's Locale, shown as `now en-AU`) or one of the supported Locales, and `Enter` writes `[General] locale` at once, `system` removing the key. A Locale applies when Personal Ledger next starts, so a note says which one is in effect until then. `--locale` or `PERSONAL_LEDGER_GENERAL__LOCALE` outranks the file but the row still writes it, and its note names the override.
+
+### On start
+
+Settings › General's **on start** row chooses which Ledger the TUI opens as it starts: **reopen last ledger** (the default) opens the one that was open when you last quit, or none if none was, and **start with no ledger open** always starts with none. A file named by `--file` or `file` always opens instead. If the file won't open, an error Toast says so and the TUI starts with no Ledger open. Quitting after `close` forgets the last Ledger, so the next start has none to reopen.
+
+Below the fields, the THIS DEVICE box shows the Ledger On start would reopen and the config file Settings writes to.
+
+### Start view
+
+Settings › General's **start view** row chooses the View the TUI lands on as it starts, after On start has opened a Ledger or none: **dashboard** (the default), **last view** (the View showing when you last quit), **settings** (the Settings index), or **units**, **accounts**, **categories**, **payees** or **tags**. Every View but the Dashboard and Settings needs a Ledger, so with none open it lands on the Dashboard's no Ledger open note instead. `last` remembers only those Views, so quitting from Help or a View not built yet starts on the Dashboard next time.
+
+### What Settings writes to personal-ledger.conf
+
+Every field on General and Display that you can change belongs to this device, so Settings saves it to `personal-ledger.conf` rather than the Ledger: On start, Start view and Toasts on General, and Appearance, Colour Theme, Date style, Terminal colours, Status glyphs and Hint bar on Display. Each saves as you choose it: `Enter` in an open field, `Enter` in the Colour Theme or Appearance list (`Esc` there saves nothing), `Enter` or `Space` on Toasts or Hint bar, or the `:toasts toggle` Command. Your choice is the TUI's on its next start; nothing else is kept for it.
+
+- Settings writes only your own file: `~/.config/personal-ledger/personal-ledger.conf` on Linux, `~/Library/Preferences/personal-ledger/personal-ledger.conf` on macOS and `%APPDATA%\personal-ledger\personal-ledger.conf` on Windows. It creates the file and its folder if they don't exist. The note under Display's rows names the file.
+- A save changes only that key's line in its section (`[General]` or `[Display]`), or adds one line if the key isn't there, adding the section too if the file has none. Your comments, the order of your keys and every other section are left as you wrote them.
+- Every one applies as soon as you save, except Status glyphs (see Heads up). The status line names the file it saved to.
+- With no user config folder to write to, these fields can't be changed here, and trying says so.
+- An environment variable, or a file that comes after yours in the Configuration Hierarchy (beside the executable, `config/personal-ledger.conf` in the working directory, or `--config`), wins over your file. When one sets a key, its row says `set by` and names it, and Settings won't save the key, because the change would do nothing until that variable or file goes.
+
+### Commands
+
+Every Settings page and action can also be run by name from the command popup. The full list is the [Command reference](commands.md); these are the Settings ones:
+
+| Command | What it does |
+| --- | --- |
+| `settings` | Opens the index. |
+| `settings <page>` | Opens one page (`settings general`, `settings display`, `settings logs`, `settings backups`, `settings sync-server`, …). |
+| `sync-server sync` | Syncs with the Sync Server now (not built yet). |
+| `sync-server edit` | Opens the Sync Server's Edit dialog. |
+| `backups create` | Backs up the Ledger now (not built yet). |
+| `backups export` | Exports the Ledger as CSV (not built yet). |
+| `backups edit-git` | Opens Set up Git backup. |
+| `colour-theme <name>` | Uses a Colour Theme. |
+| `colour-appearance <choice>` | Uses the Light, Dark or System appearance. |
+
+A Settings field is edited on its page: there is no command that sets one by name. `sync-server` and `backups` open their page first, so `Esc` afterwards takes you back to the index with that page selected.
+
+### Heads up
+
+- Status glyphs is saved and shown on its row, but the TUI still draws Unicode glyphs either way: it doesn't read the setting yet.
+- Turning Terminal colours off again while the app runs draws the Colour Theme, but System appearance can't follow your terminal's background until a restart: the TUI checks the background only at start-up, and skips the check while Terminal colours is on.
+- The TUI has no History yet: `u` and `ctrl`+`r` on its History page say they are not built yet. Undo and Redo work in the Desktop app (see History below).
+
 ## Toasts
 
-A Toast is a short message in the bottom-right corner that tells you how something turned out, for example "Deleted tag Food". You can turn Toasts off from Settings: go to Display, where the Toasts row sits above the Colour Theme settings. In the Desktop app it's an On / Off switch; in the TUI, move to the row and press `Enter` to flip it. From the command box you can also run `toasts on` or `toasts off`.
+A Toast is a short message in the bottom-right corner that tells you how something turned out, for example "Deleted tag Food". You can turn Toasts off from Settings. In the Desktop app go to General, where an On / Off switch sits under On start; in the TUI go to General, move to the Toasts row and press `Enter` or `Space` to flip it. From the command box you can also run `toasts toggle`, which flips it.
 
 With Toasts off, the message shows on the status line at the bottom instead, for as long as the Toast would have shown. Errors still appear as Toasts either way, so you never miss one; the note beside the row says so.
 
-Two keys go with Toasts, both set in the Keybindings Section below:
+To see what each kind of Toast looks like, in the Desktop app click **Test** beside the On / Off switch, or press `t` while the Toasts row is selected, or run `toasts test` from the command box anywhere. One Toast of each kind appears a second apart: Success, Info, Warning, then Error. At most three show at once, so the Error pushes out the Success; the Toast history keeps all four. With Toasts off, the first three show on the status line in turn and only the Error appears as a Toast.
 
-- `dismiss_toasts` (`Ctrl+L` by default) clears every Toast on screen.
-- `toast_history` has no key by default. The `toasts` command (or `messages`) opens the list of this session's Toasts; set this key if you'd like a shortcut too.
+One key goes with Toasts, set in the Keybindings Section below: `toast_history`, which has no key by default. The `toasts` command opens the list of this session's Toasts; set this key if you'd like a shortcut too.
 
 See [Getting around](getting-around.md#toasts) for reading and dismissing Toasts.
 
 ### Heads up
 
-- Whether Toasts are on is remembered only until you close the app, and only on this device.
+- Whether Toasts are on belongs to this device. Both apps save it to `personal-ledger.conf` as `toasts`.
 
 ## Colour Theme and Colour Appearance
 
@@ -302,7 +538,7 @@ You choose how Personal Ledger looks from Settings, not from a configuration fil
 - **Colour Theme**: the set of colours the app draws in. Five are built in: Modernist (the default), High Contrast, Catppuccin, Gruvbox and Nord. Each one has a light and a dark version.
 - **Colour Appearance**: which version you see. Light and Dark always use that version. System follows your computer's light or dark setting, and the picker tells you which one it found, for example "System (currently Dark)". If it can't find out, it uses Dark and says so: "System (not detected, using Dark)".
 
-A change applies straight away, with no Apply button. Both are meant to be Preferences that sync across your own devices.
+A change applies straight away, with no Apply button. Both belong to this device, like the date style, whichever Ledger is open or none, and they don't sync to your other devices. Both apps save them to `personal-ledger.conf` as `colour_theme` and `colour_appearance` (see the Personal Ledger Section).
 
 ### In the Desktop app
 
@@ -310,14 +546,15 @@ Open Settings and go to Display. Below the other display settings is a Colour Th
 
 - Appearance is a Light / Dark / System switch.
 - Colour Theme is a grid of preview cards, each showing a small ledger drawn in that Colour Theme. The card you've chosen has a border in the accent colour and a bold name.
-- With the keyboard, press `Tab` to move onto the grid, use the arrow keys or `h` `j` `k` `l` to move between cards, and press `Enter` to choose one. Moving between cards doesn't change anything until you press `Enter`.
-- From the command palette you can also run `theme modernist`, `theme high-contrast`, `theme catppuccin`, `theme gruvbox` or `theme nord`, and `appearance light`, `appearance dark` or `appearance system`.
+- With the keyboard, press `j` past the last setting to move onto the grid, use the arrow keys or `h` `j` `k` `l` to move between cards, and press `Enter` to choose one. Moving between cards doesn't change anything until you press `Enter`.
+- To leave the grid, press `Esc` to go back up to the settings above it. `Tab` and `Shift+Tab` leave the grid and move to the next or previous part of the window, and `Ctrl+d` and `Ctrl+u` leave it and scroll the page. Other keys leave you on the grid.
+- From the command palette you can also run `colour-theme modernist`, `colour-theme high-contrast`, `colour-theme catppuccin`, `colour-theme gruvbox` or `colour-theme nord`, and `colour-appearance light`, `colour-appearance dark` or `colour-appearance system`. Each opens Settings › Display, and with no value (or one it doesn't know) only that. `Tab` completes the value.
 
 When your computer switches between light and dark, the Desktop follows it straight away if Appearance is System.
 
 ### In the TUI
 
-Open Settings and press `Tab` to reach the Display group, where you'll find the colour theme and appearance rows. Press `Enter` on a row to open a list. Each Colour Theme in the list shows seven colour swatches. As you move with `j` and `k`, the screen previews that choice; press `Enter` to keep it or `Esc` to go back to what you had.
+Open Settings › Display (`settings display`), where you'll find the colour theme and appearance rows. Press `Enter` on a row to open a list. Each Colour Theme in the list shows seven colour swatches. As you move with `j` and `k`, the screen previews that choice; press `Enter` to keep it or `Esc` to go back to what you had.
 
 The TUI draws the Colour Theme's exact colours by default. If your terminal only supports 256 colours, it uses the closest ones it has. If it only supports 16 colours, or you set `terminal_colours = true` (see the Personal Ledger Section), it uses your terminal's own colours instead. You can still change the rows while `terminal_colours` is on, and a note under them explains why this TUI isn't using them.
 
@@ -329,11 +566,11 @@ If a built-in Colour Theme is nearly right, you can change individual colours on
 
 ### Heads up
 
-- Your Colour Theme and Colour Appearance are remembered only until you close the app. Saving them to your ledger, and syncing them to your other devices, isn't built yet.
+- Your Colour Theme and Colour Appearance don't follow you to your other devices. On one computer the TUI and the Desktop app share them: a change in one is the other's the next time it starts.
 
 ## Theme Section
 
-The `[theme]` section overrides the colours of the Colour Theme you picked in Settings, on this Client only. It holds only the seven Colour Role keys; it can't choose a Colour Theme or Colour Appearance, which are Preferences and sync. Every other colour (borders, hover, selection, chart series) is calculated from these roles, so it follows your overrides. Changing `[theme]` needs a restart.
+The `[theme]` section overrides the colours of the Colour Theme you picked in Settings, on this Client only. It holds only the seven Colour Role keys; it can't choose a Colour Theme or Colour Appearance, which are the `colour_theme` and `colour_appearance` keys of the Personal Ledger Section. Every other colour (borders, hover, selection, chart series) is calculated from these roles, so it follows your overrides. Changing `[theme]` needs a restart.
 
 A key in `[theme]` applies to both the light and dark Colour Variants. A key in `[theme.light]` or `[theme.dark]` applies to that Colour Variant only and wins over the same key in `[theme]`. Name only the roles you want to change; the rest come from the Colour Theme.
 
@@ -355,6 +592,32 @@ accent = "#1F6FEB"
 accent = "#58A6FF"
 ```
 
+### Making your own look
+
+To give this Client its own look, override all seven Colour Roles. Set the same keys under `[Theme.Light]` and `[Theme.Dark]`, so each Colour Variant has its own colours:
+
+```ini
+[Theme.Light]
+foreground = "#1F2328"
+background = "#FFFFFF"
+accent = "#1F6FEB"
+cursor = "#1F6FEB"
+muted = "#656D76"
+positive = "#1A7F37"
+negative = "#CF222E"
+
+[Theme.Dark]
+foreground = "#E6EDF3"
+background = "#0D1117"
+accent = "#58A6FF"
+cursor = "#58A6FF"
+muted = "#8B949E"
+positive = "#3FB950"
+negative = "#F85149"
+```
+
+Your overrides change the colours of the Colour Theme you picked, and the Colour Theme picker still lists the built-in themes. Overriding every role doesn't add a new Colour Theme, and the look stays on this Client.
+
 ## Keybindings Section
 
 The `[Keybindings]` section defines the keyboard navigation keys and key combinations. Refer to [Navigation and keyboard grammar](navigation-design.md) for Personal Ledger's philosophy and approach to keyboard navigation.
@@ -375,12 +638,70 @@ The built-in defaults are:
 | `delete`             | `d`         |
 | `confirm`            | `y`         |
 | `cancel`             | `x`         |
-| `dismiss_toasts`     | `ctrl+l`    |
 | `toast_history`      | unbound     |
 
-`quit` is deliberately **not** configurable: `bin-tui` has three separate, hardcoded quit mechanisms (`Ctrl+C` hard-quit, `Q`/`q` graceful quit, and the `:quit` command), none of which read this section.
+While a Dialog is open, its keys are the Dialog keymap, which takes `select` and `back` from the table above and adds these:
 
-`dismiss_toasts` dismisses every showing Toast, in `Normal` mode only; it is deliberately not `esc`, so a sticky Error Toast doesn't vanish on the key that backs out of a dialog. `toast_history` has no default key because the `toasts` command (alias `messages`) opens the Toast history; set it to bind one. See [Toasts design](toasts-design.md).
+| Command           | Default key                                         |
+| ----------------- | --------------------------------------------------- |
+| `next_field`      | `tab`                                               |
+| `previous_field`  | `shift+tab`                                         |
+| `select_next`     | `down`, `ctrl+n`                                    |
+| `select_previous` | `up`, `ctrl+p`                                      |
+| `submit`          | `ctrl+enter`                                        |
+| `list_next`       | `j`                                                 |
+| `list_previous`   | `k`                                                 |
+| `go_into`         | `l`                                                 |
+| `go_up`           | `h`, `backspace`                                    |
+| `paste`           | `ctrl+v`, `ctrl+shift+v`, `shift+insert`, `super+v` |
+| `copy`            | `ctrl+c`, `ctrl+insert`, `super+c`                  |
+| `cut`             | `ctrl+x`, `shift+delete`, `super+x`                 |
+| `select_all`      | `ctrl+a`, `super+a`                                 |
+
+`select` opens a closed list, picks from an open one, and otherwise confirms the Dialog once its form is valid; `submit` confirms a valid form from any field; `back` closes an open list first, otherwise cancels the Dialog. On the Desktop the module Dialogs read this keymap, and so does the Transactions filter popover; a Dialog not yet on a module keeps its fixed keys until it moves. Rebinding `select_next` or `select_previous` replaces both of its keys with the one you give. `list_next` and `list_previous` step a list only in a Dialog that is showing one right then (the Pay Dialog's Match list, and the Budgets Switcher, Manage, Detail, Fill and Stop Dialogs); in any other Dialog or field the key types, and those Dialogs' legends show the chords in effect. Rebind them to a key those Dialogs don't use for an action of their own: on `n`, say, the Budgets Switcher's New no longer opens. The popover has one command of its own, `transactions.reset_filters` (`F`, paired with `f` to open it), which puts its draft back to the defaults, and its status-line legend shows the chords in effect.
+
+`go_into` and `go_up` are the folder picker's own steps (the Data folder picker, in both Clients): into the folder under the cursor, and up to its parent. In every other Dialog, field and the palette the keys type. Rebinding `go_up` replaces both of its keys with the one you give.
+
+`paste`, `copy`, `cut` and `select_all` work in a Desktop text box that has focus; with none focused each key does what it did before. `super+` is the platform key, Cmd on macOS; on Omarchy, Super+V and its kin arrive as their Ctrl chords. Rebinding one of them replaces all of its keys with the one you give. A paste into a one-line box drops line breaks and tabs and trims spaces from both ends. Copy and cut with nothing selected do nothing, and while the Price source API key is hidden they leave the clipboard alone and say so on the status line. Every Desktop text box takes them. A focused text box also takes fixed keys, which can't be rebound: `left` and `right` move the caret, `home` and `end` go to the start and end, `shift` with any of them selects, `backspace` and `delete` delete behind and ahead, and `ctrl+left`, `ctrl+right`, `ctrl+backspace` and `ctrl+delete` move or delete a word (`alt` in place of `ctrl` on macOS), `shift` with the word moves selecting. In the multi-line import paths box, `up` and `down` move a line (`shift` selects by line), and `ctrl+home` and `ctrl+end` go to the start and end of the whole text (`cmd+up` and `cmd+down` on macOS). The `?` Help card lists them.
+
+The Desktop's command palette reads the Dialog keymap too, though it isn't a Dialog: `select_next` and `select_previous` move the selection, `next_field` completes the selected command's name, `select` runs it and `back` closes the palette, and any other key types into it. It adds one command of its own, `history_back` (`ctrl+r`), which recalls the commands run before, newest first, and its footer shows the chords in effect.
+
+On the Desktop, the keys that work on every screen are the global keymap, which takes `back`, `help`, `open_command_popup`, `move_up`, `move_down`, `select` and `toast_history` from the first table and adds these:
+
+| Command              | Default key |
+| -------------------- | ----------- |
+| `sidebar_toggle`     | `b`         |
+| `focus_next`         | `tab`       |
+| `focus_previous`     | `shift+tab` |
+| `insert`             | `a`         |
+| `undo`               | `u`         |
+| `redo`               | `ctrl+r`    |
+| `move_first`         | `g g`       |
+| `move_last`          | `G`         |
+| `half_page_down`     | `ctrl+d`    |
+| `half_page_up`       | `ctrl+u`    |
+| `arrow_down`         | `down`      |
+| `arrow_up`           | `up`        |
+| `home`               | `home`      |
+| `end`                | `end`       |
+| `page_down`          | `pagedown`  |
+| `page_up`            | `pageup`    |
+| `jump_dashboard`     | `g d`       |
+| `jump_transactions`  | `g t`       |
+| `jump_documents`     | `g f`       |
+| `jump_bills`         | `g w`       |
+| `jump_budgets`       | `g b`       |
+| `jump_settings`      | `g s`       |
+
+Cash, Credit cards, Inventory, Investments, Loans, Notifications and Reports have no jump until their screens are built.
+
+A key written with a space is a sequence: press `g`, let go, then the letter, within a second. The movement keys move whichever list or rail has focus, so an override of `move_down` or `home` moves the Units and Bills lists as well as the rails. `focus_next`, `insert`, the movement keys and `select` give way to a screen that uses the same key for something of its own, such as Bills' `tab`, which switches tab.
+
+`quit` is deliberately **not** configurable: `ctrl+w` and the `:exit` command quit both apps, and neither reads this section.
+
+`undo` and `redo` step back and forward through what you've changed, on every screen; with nothing to undo or redo they say so on the status line. A Dialog, the palette, a text field or the Transactions filter takes the key first, so there `u` types and `ctrl+r` does that surface's own thing (the Transactions filter resets on `F`).
+
+`toast_history` has no default key because the `toasts` command opens the Toast history; set it to bind one. See [Toasts design](toasts-design.md).
 
 Individual bindings can be overridden by environment variable with the `PERSONAL_LEDGER_KEYBINDINGS__` prefix, e.g. `PERSONAL_LEDGER_KEYBINDINGS__BACK=ctrl+h` or `PERSONAL_LEDGER_KEYBINDINGS__SUPER_KEY=alt`.
 
@@ -401,7 +722,6 @@ new = "n"
 delete = "d"
 confirm = "y"
 cancel = "x"
-dismiss_toasts = "ctrl+l"
 ```
 
 ## Sync Server Section
@@ -419,7 +739,7 @@ The socket address the Sync Server’s gRPC/HTTP listener binds to.
 
 database_uri
 
-The URI of the Sync Server’s own database (its durable Change Set log, per ADR-0009) — not a Client’s local `[Personal-Ledger] file`; the Sync Server’s database is server-side storage, unrelated to any Client’s local Ledger file. Connection-pool settings (max/min connections, timeouts) are fixed in code, not configurable.
+The URI of the Sync Server’s own database (its durable Change Set log, per ADR-0009) — not a Client’s local `[General] file`; the Sync Server’s database is server-side storage, unrelated to any Client’s local Ledger file. Connection-pool settings (max/min connections, timeouts) are fixed in code, not configurable. A relative path resolves against the Sync Server's working directory (`/data` in the Docker image), and a missing database file is created on start.
 
 * Type: String
 * Default: "sqlite:./sync-server.sqlite"
@@ -444,35 +764,53 @@ Example Configuration File
 # This file contains configuration settings for the Personal Ledger.
 # It uses INI format with sections and key-value pairs.
 #
-# Section names are case-insensitive (e.g., [Personal-Ledger] or [personal-ledger] both work).
+# Section names are case-insensitive, and `-` and `_` are interchangeable (e.g., [Sync-Server]
+# or [sync_server] both work).
 # Values should be quoted strings where appropriate.
 #
 # For more information, see the documentation at docs/settings.md
 
 
 
-# Settings applied across Personal Ledger files and the client on a given system, but 
-# they are not intended to sync across computer systems.
-[Personal-Ledger]
-
-# Points to a configuration file outside the normal search hierarchy. Usually left unset.
-# config = "~/.config/personal-ledger/personal-ledger.conf"
-
-# Client data directory
-data = "~/Documents/Personal-Ledger"
-
-# Personal Ledger database file to open with
-file = "~/Documents/Personal-Ledger/My-Personal-Ledger.pldb"
-
-# Client tracing log level
-log = "debug"
-
-# Optional: also write log output to this file, in addition to the console
-# log_file_path = "/var/log/personal-ledger/personal-ledger.log"
+# Settings › General. The file itself is chosen only with --config.
+[General]
+# on_start = reopen
+# start_view = dashboard
+# toasts = true
 
 # Optional: the interface Locale, as a BCP-47 tag -- "en-US", "en-GB" or "en-AU".
 # When absent, the operating system's locale is used, falling back to "en-US".
 # locale = "en-AU"
+
+# Client data directory: the folder `:open` and `:new` start in. Give a full path, such as
+# "/home/ian/Documents/Personal Ledger", or one relative to the folder the Client starts in, such
+# as "./data". A leading `~` is not expanded: it is a shell shorthand, not something every
+# operating system has, so "~/Documents" names a folder called `~` in the working directory.
+data = "/home/ian/Documents/Personal Ledger"
+
+# Optional: a Ledger file to open at start, overriding on_start. Usually left unset, so the
+# Client reopens the last Ledger, or none, as on_start says.
+# file = "/home/ian/Documents/Personal Ledger/My-Personal-Ledger.pldb"
+
+
+# Settings › Display. Each shows its default.
+[Display]
+# colour_theme = modernist
+# colour_appearance = system
+# date_style = default
+# row_density = regular
+# status_glyphs = unicode
+# start_sidebar_minimised = false
+# hint_bar = true
+# terminal_colours = false
+
+
+# Settings › Logs, read by all three binaries.
+[Logs]
+log = "debug"
+
+# Optional: also write log output to this file, in addition to the console
+# log_file_path = "/var/log/personal-ledger/personal-ledger.log"
 
 
 
@@ -492,10 +830,32 @@ confirm = "y"
 cancel = "x"
 
 # Optional: override Colour Roles of the chosen Colour Theme on this Client.
+# A bare [Theme] key applies to both Colour Variants; [Theme.Light] and [Theme.Dark]
+# apply to one and win over the bare key. Name only the roles you want to change.
 # [Theme]
+# foreground = "#1F2328"
+# background = "#FFFFFF"
 # accent = "#1F6FEB"
+# cursor = "#1F6FEB"
+# muted = "#656D76"
+# positive = "#1A7F37"
+# negative = "#CF222E"
+# [Theme.Light]
+# foreground = "#1F2328"
+# background = "#FFFFFF"
+# accent = "#1F6FEB"
+# cursor = "#1F6FEB"
+# muted = "#656D76"
+# positive = "#1A7F37"
+# negative = "#CF222E"
 # [Theme.Dark]
+# foreground = "#E6EDF3"
+# background = "#0D1117"
 # accent = "#58A6FF"
+# cursor = "#58A6FF"
+# muted = "#8B949E"
+# positive = "#3FB950"
+# negative = "#F85149"
 
 # Only read by bin-sync-server -- bin-tui/bin-desktop ignore this section.
 [Sync-Server]
@@ -508,7 +868,7 @@ This example is kept in sync with the file shipped at `config/personal-ledger.co
 
 References
 
-Per ADR-0014, Configuration covers only settings needed before the app (or its database) can run: the database location (a Client’s `[Personal-Ledger] file`, or the Sync Server’s own `[Sync-Server] database_uri`) and the telemetry level; connection-pool tuning (max/min connections, timeouts) is fixed in code rather than configurable. The gRPC bind address is Sync-Server-only. Everything else the user might tweak from inside a running Client — colour theme, date format, decimal/thousands separator, default Unit — is a Preference instead, stored in the Ledger’s own database, not here.
+Per ADR-0014, Configuration covers only settings needed before the app (or its database) can run: the database location (a Client’s optional `[General] file` override, or the Sync Server’s own `[Sync-Server] database_uri`) and the telemetry level; connection-pool tuning (max/min connections, timeouts) is fixed in code rather than configurable. The gRPC bind address is Sync-Server-only. Everything else the user might tweak from inside a running Client — colour theme, date format, default Unit — is a Preference instead, stored in the Ledger: today the base Unit. A device's settings are the exception (ADR-0053): Toasts, the Colour Theme and Appearance, the date style, On start and Start view belong to the device rather than the Ledger, so they are Configuration in the `[General]` and `[Display]` sections (ADR-0057), which Settings writes. Both apps read them from here.
 
 lib-config is shared by all three consumers (bin-tui, bin-desktop, bin-sync-server), but they don’t all see the same sections or search the same locations — see Configuration Hierarchy and Sync Server Section below.
 

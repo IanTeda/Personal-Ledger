@@ -1,4 +1,4 @@
-## Shell chrome: the mode badge, status line, top bar and the empty state. Key tokens (`esc`, `g x`)
+## Shell chrome: the mode badge, status line, top bar and the no Ledger open content. Key tokens (`esc`, `g x`)
 ## and command names (`:open`) are passed in, never translated.
 
 ## The mode badge. Written in sentence case; the renderer upper-cases it.
@@ -9,84 +9,112 @@ desktop-mode-search = Search
 desktop-mode-command = Command
 desktop-mode-dialog = Dialog
 desktop-mode-filter = Filter
-desktop-mode-help = Help
 desktop-mode-import = Import
-
-## The shell-wide hint strip. Each label sits beside its key, which the caller styles.
-
-desktop-hint-command = command
-desktop-hint-search = search
-desktop-hint-help = help
-desktop-hint-toggle-sidebar = toggle sidebar
 
 ## A page's own hint strip, beside its keys.
 
 desktop-hint-row = row
-desktop-hint-open-ledger = open ledger
 desktop-hint-open = open
 desktop-hint-edit = edit
-desktop-hint-delete = delete
-desktop-hint-remove = remove
-desktop-hint-merge = merge
-desktop-hint-new = new
 desktop-hint-add = add
 desktop-hint-filter = filter
-desktop-hint-next-field = next field
-desktop-hint-apply = apply
-desktop-hint-cancel = cancel
-desktop-hint-reset = reset
-desktop-hint-colour = colour
-desktop-hint-choose = choose
-desktop-hint-toggle-active = toggle active
-desktop-hint-page = page
-desktop-hint-field = field
-desktop-hint-change = change
-desktop-hint-toggle = toggle
-desktop-hint-scroll = scroll
-desktop-hint-index = index
-desktop-hint-level = level
-desktop-hint-clear-logs = clear logs
 
 ## The right-hand side of the status line while a command surface is open. `$key` is the key token.
 
 desktop-status-close-command-window = { $key } close command window
 desktop-status-close-file-explorer = { $key } close file explorer
+# The Data folder picker's keys (DESKTOP-187). `$folder` is the name of the folder Use picks, `$key` the key that cancels.
+desktop-status-pick-folder = j/k move · l/enter into folder · h up · ctrl-enter use { $folder } · { $key } cancel
 
 ## Flashes on the status line. `$keys` is the typed chord, `$command` the command as typed (`:accounts
 ## delete`), `$name` what the user typed after it and `$matches` the names it matched.
 
 desktop-status-not-a-jump = { $keys } is not a jump
-desktop-status-no-accounts = { $command } — no accounts
-desktop-status-no-account-named = { $command } — no account named "{ $name }"
-desktop-status-account-ambiguous = { $command } — "{ $name }" matches { $matches }
-desktop-status-command-not-yet-built = :{ $command } — not yet built
-desktop-status-delete-children-first = delete or move its children first
+desktop-status-command-refused = :{ $command } — not available here right now
 
-## Status-line flashes for actions whose flow is not designed or wired yet.
+## With no Ledger open: the flash refusing anything that needs one, and the status line's right-hand
+## side in place of the open Ledger's file. `$open` and `$new` are the command names as typed.
 
-desktop-status-open-transaction-not-yet-built = open transaction — not yet built
-desktop-status-add-transaction-not-yet-built = add transaction — not yet built
-desktop-status-edit-transaction-not-yet-built = edit transaction — not yet built
-desktop-status-test-price-source-not-yet-built = test price source — not yet built
-desktop-status-edit-price-source-not-yet-built = edit price source — not yet built
-desktop-status-delete-price-source-not-yet-built = delete price source — not yet built
-desktop-status-add-price-source-not-yet-built = add price source — not yet built
-desktop-status-edit-institution-not-yet-built = edit institution — not yet built
-desktop-status-delete-institution-not-yet-built = delete institution — not yet built
-desktop-status-sync-now-not-implemented = sync now — not implemented
-desktop-status-backup-now-not-implemented = backup now — not implemented
-desktop-status-export-ledger-not-implemented = export ledger — not implemented
+desktop-status-refused-no-ledger = No Ledger open: { $open } or { $new } first
+desktop-status-no-ledger-file = No ledger open…
+desktop-status-no-configuration-file = no configuration file
 
-## The top bar. `$time` is the time of the last sync.
+## Why start-up or `:open` couldn't open a Ledger file, the `$reason` of the Toast saying so.
 
-desktop-topbar-synced = Synced { $time }
+desktop-ledger-open-missing = no such file
+desktop-ledger-open-not-a-file = not a file
+desktop-ledger-open-empty = the file is empty
+desktop-ledger-open-unreadable = it isn't a Ledger file, or can't be read
+desktop-ledger-open-out-of-date = it was made by an earlier version and can't be upgraded
+desktop-ledger-open-newer = it was made by a newer version; update Personal Ledger to open it
+desktop-ledger-open-not-a-ledger = it's a database, but not a Ledger file
+desktop-ledger-open-incomplete = it isn't a complete Ledger; create it again with :new
 
-## The cold-start empty state. `$open` and `$new` are the command names as typed, and the tags mark
-## them as the clickable spans.
+## The top bar's sync state. There is no sync yet, so it always reads Never synced; the time of
+## the last sync lands with the sync ticket.
 
-desktop-empty-state-title = No ledger open
-desktop-empty-state-hint = Run <open>{ $open }</open> to load a ledger file, or <new>{ $new }</new> to start one.
+desktop-topbar-never-synced = Never synced
+
+## The top bar's Undo list (`lib_shell::HistoryViewModel`): its heading, the marker between the
+## entries to redo and those to undo, and its one row when there is nothing to undo.
+
+desktop-topbar-history = History
+desktop-topbar-history-now = NOW
+desktop-topbar-history-empty = Nothing to undo
+
+## The Dashboard with no Ledger open. `$open` and `$new` are the command names as typed, and the
+## tags mark them as the clickable spans.
+
+desktop-no-ledger-title = No ledger open
+desktop-no-ledger-hint = Run <open>{ $open }</open> to open a ledger file, or <new>{ $new }</new> to start one.
 
 ## Toasts. The line above the stack counting Toasts held back out of view.
 
 desktop-toast-more = +{ $count } more
+
+## A write that didn't reach the Ledger file. The Units are put back as stored, or, when they
+## can't be read back either, left as shown.
+
+desktop-toast-write-failed-on-close = Last change to { $name } wasn't saved
+desktop-toast-write-failed-units = Couldn't save the change to units, so they are back as last saved
+desktop-toast-write-failed-units-unsaved = Couldn't save the change to units or reload them, so what you see isn't saved
+desktop-toast-write-failed-institutions = Couldn't save the change to institutions, so they are back as last saved
+desktop-toast-write-failed-institutions-unsaved = Couldn't save the change to institutions or reload them, so what you see isn't saved
+desktop-toast-write-failed-accounts = Couldn't save the change to accounts, so they are back as last saved
+desktop-toast-write-failed-accounts-unsaved = Couldn't save the change to accounts or reload them, so what you see isn't saved
+desktop-toast-write-failed-categories = Couldn't save the change to categories, so they are back as last saved
+desktop-toast-write-failed-categories-unsaved = Couldn't save the change to categories or reload them, so what you see isn't saved
+desktop-toast-write-failed-tags = Couldn't save the change to tags, so they are back as last saved
+desktop-toast-write-failed-tags-unsaved = Couldn't save the change to tags or reload them, so what you see isn't saved
+desktop-toast-write-failed-payees = Couldn't save the change to payees, so they are back as last saved
+desktop-toast-write-failed-payees-unsaved = Couldn't save the change to payees or reload them, so what you see isn't saved
+desktop-toast-write-failed-transactions = Couldn't save the change to transactions, so they are back as last saved
+desktop-toast-write-failed-transactions-unsaved = Couldn't save the change to transactions or reload them, so what you see isn't saved
+desktop-toast-write-failed-bills = Couldn't save the change to bills, so they are back as last saved
+desktop-toast-write-failed-bills-unsaved = Couldn't save the change to bills or reload them, so what you see isn't saved
+desktop-toast-write-failed-budgets = Couldn't save the change to budgets, so they are back as last saved
+desktop-toast-write-failed-budgets-unsaved = Couldn't save the change to budgets or reload them, so what you see isn't saved
+desktop-toast-write-failed-inventory = Couldn't save the change to the inventory, so it is back as last saved
+desktop-toast-write-failed-inventory-unsaved = Couldn't save the change to the inventory or reload it, so what you see isn't saved
+desktop-toast-write-failed-documents = Couldn't save the change to documents, so they are back as last saved
+desktop-toast-write-failed-documents-unsaved = Couldn't save the change to documents or reload them, so what you see isn't saved
+desktop-toast-write-failed-ledger = Couldn't save the change to the ledger's details, so they are back as last saved
+desktop-toast-write-failed-ledger-unsaved = Couldn't save the change to the ledger's details or reload them, so what you see isn't saved
+
+## History: what an entry is called when no Presenter named the Ledger change it made, by the
+## domains it wrote (#1247). `$domains` is a list of the domain names below.
+
+desktop-history-ledger-changed = Change { $domains }
+desktop-history-domain-units = units
+desktop-history-domain-institutions = institutions
+desktop-history-domain-accounts = accounts
+desktop-history-domain-categories = categories
+desktop-history-domain-tags = tags
+desktop-history-domain-payees = payees
+desktop-history-domain-transactions = transactions
+desktop-history-domain-bills = bills
+desktop-history-domain-budgets = budgets
+desktop-history-domain-inventory = inventory
+desktop-history-domain-documents = documents
+desktop-history-domain-document-types = document types
+desktop-history-domain-ledger = ledger details

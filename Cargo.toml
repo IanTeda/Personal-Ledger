@@ -72,8 +72,18 @@ members = [
   "./crates/bins/bin-tui",
   "./crates/libs/lib-colour-theme",
   "./crates/libs/lib-accounts",
+  "./crates/libs/lib-balance-checks",
   "./crates/libs/lib-bills",
+  "./crates/libs/lib-account-deletion",
+  "./crates/libs/lib-unit-deletion",
+  "./crates/libs/lib-ledger-creation",
+  "./crates/libs/lib-tag-removal",
+  "./crates/libs/lib-category-deletion",
+  "./crates/libs/lib-bill-payments",
+  "./crates/libs/lib-transaction-import",
   "./crates/libs/lib-budgets",
+  "./crates/libs/lib-dashboard",
+  "./crates/libs/lib-settings",
   "./crates/libs/lib-categories",
   "./crates/libs/lib-institutions",
   "./crates/libs/lib-documents",
@@ -84,13 +94,16 @@ members = [
   "./crates/libs/lib-transactions",
   "./crates/libs/lib-config",
   "./crates/libs/lib-database",
+  "./crates/libs/lib-price-feed",
   "./crates/libs/lib-locale",
   "./crates/libs/lib-locale-build",
-  "./crates/libs/lib-mcp",
-  "./crates/libs/lib-omarchy",
   "./crates/libs/lib-tracing",
   "./crates/libs/lib-rpc",
+  "./crates/libs/lib-shell",
+  "./crates/libs/lib-commands",
   "./crates/libs/lib-toast",
+  "./crates/libs/lib-list-cursor",
+  "./crates/libs/lib-viper",
 ]
 
 
@@ -109,14 +122,11 @@ axum = { version = "0.8.9" }
 base64 = { version = "0.22.1" }
 bigdecimal = { version = "0.4.10", features = ["serde-json"] }
 csv = { version = "1.3.1" }
-chrono = { version = "0.4.42", features = ["serde", "clock"] }
 clap = { version = "4.5.53", features = ["derive", "cargo"] }
 dirs = { version = "6.0.0" }
 fake = { version = "4.4.0", features = [
   "derive",
   "bigdecimal",
-  "chrono",
-  "chrono-tz",
   "http",
   "random_color",
   "time",
@@ -131,6 +141,9 @@ jsonwebtoken = { version = "11.0.0", default-features = false, features = [
 ] }
 rand = { version = "0.8" }
 regex = { version = "1.11" }
+reqwest = { version = "0.12", default-features = false, features = [
+  "rustls-tls",
+] }
 secrecy = { version = "0.10", features = ["serde"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
@@ -139,7 +152,6 @@ sha2 = { version = "0.10" }
 sqlx = { version = "0.8.6", features = [
   "any",
   "bigdecimal",
-  "chrono",
   "derive",
   "macros",
   "migrate",
@@ -154,7 +166,24 @@ tokio = { version = "1.48.0", features = ["full"] }
 tonic = { version = "0.14.2", features = ["transport", "codegen"] }
 tracing = { version = "0.1.43" }
 unic-langid = { version = "0.9.6" }
+unicode-segmentation = { version = "1.13" }
 uuid = { version = "1.19.0", features = ["v7", "serde"] }
+
+# Keep file and line numbers in debug builds (panic backtraces, test failures) but drop the
+# variable and type info. Full debug info for every crate, gpui included, made each Desktop test
+# binary about 780 MB and slowed linking. Dependencies carry none (see `[profile.dev.package."*"]`
+# below): we read backtraces for our own code, not theirs.
+[profile.dev]
+debug = "line-tables-only"
+
+# Optimise dependencies (not workspace crates) in debug builds. Unoptimised gpui and taffy made
+# every Desktop frame about six times slower, which the headless UI tests pay on each keystroke.
+# A dependency builds once and stays cached, so edit-and-rebuild of our own crates is unchanged.
+# `debug = false` drops their debug info, which no backtrace we read needs, and shrinks the test
+# binary a great deal. `"*"` does not match workspace members, so their line tables are kept.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
 
 # Drop `proc-macro-error2` (future-incompatibility warning E0365) from gpui's
 # `stacksafe` 0.1 dependency; see `vendor/stacksafe-macro/Cargo.toml`.

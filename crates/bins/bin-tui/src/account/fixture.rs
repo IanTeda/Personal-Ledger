@@ -23,21 +23,20 @@
 //! and matches `§7d`'s own "holds 1 284 txns ... 8 balance checks" example exactly).
 
 use bigdecimal::{BigDecimal, FromPrimitive};
-use chrono::NaiveDate;
 
 use super::{
-    Account, AccountBalanceCheck, AccountError, AccountStore, AccountTransaction, AccountUnit,
-    TransactionStatus,
+    Account, AccountBalanceCheck, AccountStore, AccountTransaction, AccountUnit, TransactionStatus,
 };
-use crate::fixture::{date, month_start, seed_from_id};
-use lib_core::{AccountType, Money, RowID};
+use crate::fixture::{month_start, seed_from_id};
+use crate::{Error, Result};
+use lib_core::{AccountType, Date, Money, RowID};
 
 /// The fixture's fixed "now" — matches `crate::category::fixture`'s own `2026-09-08`, so
 /// anything cross-referencing both screens (the shell's status line, "today") stays
 /// consistent. `pub` so `view::accounts` can pin its own balance-chart window to the same
 /// date rather than drifting onto the real `Utc::now()` and disagreeing with this fixture's
 /// own seeded history.
-pub const FIXTURE_NOW: NaiveDate = date(2026, 9, 8);
+pub const FIXTURE_NOW: Date = Date::ymd(2026, 9, 8);
 
 const FAKE_PAYEES: &[&str] = &[
     "Woolworths",
@@ -79,7 +78,7 @@ fn round_money(amount: f64, decimal_places: i64) -> Money {
     )
 }
 
-fn earliest(a: Option<NaiveDate>, b: Option<NaiveDate>) -> Option<NaiveDate> {
+fn earliest(a: Option<Date>, b: Option<Date>) -> Option<Date> {
     match (a, b) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (Some(a), None) => Some(a),
@@ -87,7 +86,7 @@ fn earliest(a: Option<NaiveDate>, b: Option<NaiveDate>) -> Option<NaiveDate> {
     }
 }
 
-fn latest(a: Option<NaiveDate>, b: Option<NaiveDate>) -> Option<NaiveDate> {
+fn latest(a: Option<Date>, b: Option<Date>) -> Option<Date> {
     match (a, b) {
         (Some(a), Some(b)) => Some(a.max(b)),
         (Some(a), None) => Some(a),
@@ -119,7 +118,7 @@ pub(super) fn ledger_for(account: &Account) -> Vec<AccountTransaction> {
         return Vec::new();
     }
 
-    let span_days = (last - first).num_days().max(0) as u64;
+    let span_days = first.days_until(last).max(0) as u64;
     let avg = crate::format::money_to_f64(&account.transactions_sum) / count as f64;
     let mut seed = seed_from_id(account.id);
     let mut rows = Vec::with_capacity(count);
@@ -134,7 +133,7 @@ pub(super) fn ledger_for(account: &Account) -> Vec<AccountTransaction> {
             seed = xorshift(seed);
             seed % (span_days + 1)
         };
-        let date = first + chrono::Duration::days(offset_days as i64);
+        let date = first.add_days(i32::try_from(offset_days).unwrap_or(i32::MAX));
 
         seed = xorshift(seed);
         let wobble = 0.4 + (seed % 120) as f64 / 100.0; // 0.4..1.6
@@ -174,7 +173,7 @@ fn balance_for(account: &Account) -> Money {
     Money(account.starting_balance.0.clone() + account.transactions_sum.0.clone())
 }
 
-fn balance_as_of_for(account: &Account, date: NaiveDate) -> Money {
+fn balance_as_of_for(account: &Account, date: Date) -> Money {
     let mut total = account.starting_balance.0.clone();
     for row in ledger_for(account).iter().filter(|row| row.date <= date) {
         total += row.amount.0.clone();
@@ -183,14 +182,14 @@ fn balance_as_of_for(account: &Account, date: NaiveDate) -> Money {
 }
 
 /// `as_of`'s own month-end, `months_back` months earlier (`0` is `as_of`'s own month).
-fn month_end(as_of: NaiveDate, months_back: usize) -> NaiveDate {
-    month_start(as_of, 1 - months_back as i32) - chrono::Duration::days(1)
+fn month_end(as_of: Date, months_back: usize) -> Date {
+    month_start(as_of, 1 - months_back as i32).add_days(-1)
 }
 
 /// One pass over `account`'s generated ledger (sorted ascending once), sweeping a running
 /// balance past each trailing month-end — not `months` separate `balance_as_of` calls, per the
 /// handoff's "compute the series in one pass". Oldest month first.
-fn monthly_balances_for(account: &Account, months: usize, as_of: NaiveDate) -> Vec<Money> {
+fn monthly_balances_for(account: &Account, months: usize, as_of: Date) -> Vec<Money> {
     let mut rows = ledger_for(account);
     rows.sort_by_key(|row| row.date);
 
@@ -239,8 +238,8 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(320, 40, 2),
             is_active: true,
-            created_on: date(2024, 1, 10),
-            updated_on: date(2024, 1, 10),
+            created_on: Date::ymd(2024, 1, 10),
+            updated_on: Date::ymd(2024, 1, 10),
             transactions_sum: money(0, 0, 2),
             transaction_count: 0,
             open_count: 0,
@@ -258,8 +257,8 @@ impl AccountFixture {
             unit: usd(),
             starting_balance: money(1_500, 0, 2),
             is_active: false,
-            created_on: date(2024, 3, 2),
-            updated_on: date(2024, 3, 2),
+            created_on: Date::ymd(2024, 3, 2),
+            updated_on: Date::ymd(2024, 3, 2),
             transactions_sum: money(0, 0, 2),
             transaction_count: 0,
             open_count: 0,
@@ -275,13 +274,13 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(1_000, 0, 2),
             is_active: true,
-            created_on: date(2024, 10, 14),
+            created_on: Date::ymd(2024, 10, 14),
             updated_on: FIXTURE_NOW,
             transactions_sum: money(3_210, 65, 2),
             transaction_count: 1_284,
             open_count: 12,
-            first_posted: Some(date(2024, 8, 31)),
-            last_posted: Some(date(2026, 8, 31)),
+            first_posted: Some(Date::ymd(2024, 8, 31)),
+            last_posted: Some(Date::ymd(2026, 8, 31)),
             balance_checks: Vec::new(),
         };
         // Eight month-end Balance Checks, each asserting exactly what the ledger computes for
@@ -305,13 +304,13 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(20_000, 0, 2),
             is_active: true,
-            created_on: date(2021, 9, 8),
-            updated_on: date(2026, 8, 20),
+            created_on: Date::ymd(2021, 9, 8),
+            updated_on: Date::ymd(2026, 8, 20),
             transactions_sum: money(4_429, 50, 2),
             transaction_count: 60,
             open_count: 0,
-            first_posted: Some(date(2021, 9, 15)),
-            last_posted: Some(date(2026, 8, 28)),
+            first_posted: Some(Date::ymd(2021, 9, 15)),
+            last_posted: Some(Date::ymd(2026, 8, 28)),
             balance_checks: Vec::new(),
         };
 
@@ -322,13 +321,13 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(0, 0, 2),
             is_active: true,
-            created_on: date(2023, 6, 1),
-            updated_on: date(2026, 9, 2),
+            created_on: Date::ymd(2023, 6, 1),
+            updated_on: Date::ymd(2026, 9, 2),
             transactions_sum: money(-1_284, 30, 2),
             transaction_count: 47,
             open_count: 5,
-            first_posted: Some(date(2025, 10, 1)),
-            last_posted: Some(date(2026, 9, 5)),
+            first_posted: Some(Date::ymd(2025, 10, 1)),
+            last_posted: Some(Date::ymd(2026, 9, 5)),
             balance_checks: Vec::new(),
         };
 
@@ -339,13 +338,13 @@ impl AccountFixture {
             unit: unit("VDHG", 4),
             starting_balance: money(0, 0, 4),
             is_active: true,
-            created_on: date(2022, 11, 1),
-            updated_on: date(2026, 8, 15),
+            created_on: Date::ymd(2022, 11, 1),
+            updated_on: Date::ymd(2026, 8, 15),
             transactions_sum: money(412, 4800, 4),
             transaction_count: 18,
             open_count: 0,
-            first_posted: Some(date(2022, 12, 1)),
-            last_posted: Some(date(2026, 8, 1)),
+            first_posted: Some(Date::ymd(2022, 12, 1)),
+            last_posted: Some(Date::ymd(2026, 8, 1)),
             balance_checks: Vec::new(),
         };
 
@@ -356,13 +355,13 @@ impl AccountFixture {
             unit: unit("BTC", 8),
             starting_balance: money(0, 0, 8),
             is_active: true,
-            created_on: date(2024, 2, 1),
-            updated_on: date(2026, 7, 1),
+            created_on: Date::ymd(2024, 2, 1),
+            updated_on: Date::ymd(2026, 7, 1),
             transactions_sum: money(0, 18_400_000, 8),
             transaction_count: 4,
             open_count: 0,
-            first_posted: Some(date(2024, 4, 1)),
-            last_posted: Some(date(2026, 5, 1)),
+            first_posted: Some(Date::ymd(2024, 4, 1)),
+            last_posted: Some(Date::ymd(2026, 5, 1)),
             balance_checks: Vec::new(),
         };
 
@@ -373,13 +372,13 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(-650_000, 0, 2),
             is_active: true,
-            created_on: date(2023, 9, 8),
-            updated_on: date(2026, 9, 1),
+            created_on: Date::ymd(2023, 9, 8),
+            updated_on: Date::ymd(2026, 9, 1),
             transactions_sum: money(37_600, 0, 2),
             transaction_count: 36,
             open_count: 0,
-            first_posted: Some(date(2023, 10, 8)),
-            last_posted: Some(date(2026, 9, 8)),
+            first_posted: Some(Date::ymd(2023, 10, 8)),
+            last_posted: Some(Date::ymd(2026, 9, 8)),
             balance_checks: Vec::new(),
         };
 
@@ -392,8 +391,8 @@ impl AccountFixture {
             unit: aud(),
             starting_balance: money(5_000, 0, 2),
             is_active: false,
-            created_on: date(2020, 1, 1),
-            updated_on: date(2023, 1, 1),
+            created_on: Date::ymd(2020, 1, 1),
+            updated_on: Date::ymd(2023, 1, 1),
             transactions_sum: money(0, 0, 2),
             transaction_count: 0,
             open_count: 0,
@@ -454,13 +453,13 @@ impl AccountStore for AccountFixture {
             .unwrap_or_else(|| money(0, 0, 2))
     }
 
-    fn balance_as_of(&self, id: RowID, date: NaiveDate) -> Money {
+    fn balance_as_of(&self, id: RowID, date: Date) -> Money {
         self.find(id)
             .map(|account| balance_as_of_for(account, date))
             .unwrap_or_else(|| money(0, 0, 2))
     }
 
-    fn monthly_balances(&self, id: RowID, months: usize, as_of: NaiveDate) -> Vec<Money> {
+    fn monthly_balances(&self, id: RowID, months: usize, as_of: Date) -> Vec<Money> {
         match self.find(id) {
             Some(account) => monthly_balances_for(account, months, as_of),
             None => std::iter::repeat_with(|| money(0, 0, 2))
@@ -508,12 +507,12 @@ impl AccountStore for AccountFixture {
         name: String,
         account_type: AccountType,
         active: bool,
-    ) -> Result<(), AccountError> {
+    ) -> Result<()> {
         let account = self
             .accounts
             .iter_mut()
             .find(|account| account.id == id)
-            .ok_or(AccountError::NotFound)?;
+            .ok_or(Error::AccountNotFound)?;
         account.name = name;
         account.account_type = account_type;
         account.is_active = active;
@@ -521,12 +520,12 @@ impl AccountStore for AccountFixture {
         Ok(())
     }
 
-    fn set_active(&mut self, id: RowID, active: bool) -> Result<(), AccountError> {
+    fn set_active(&mut self, id: RowID, active: bool) -> Result<()> {
         let account = self
             .accounts
             .iter_mut()
             .find(|account| account.id == id)
-            .ok_or(AccountError::NotFound)?;
+            .ok_or(Error::AccountNotFound)?;
         account.is_active = active;
         account.updated_on = FIXTURE_NOW;
         Ok(())
@@ -544,23 +543,23 @@ impl AccountStore for AccountFixture {
             .collect()
     }
 
-    fn delete(&mut self, id: RowID, target: Option<RowID>) -> Result<(), AccountError> {
-        let source = self.find(id).ok_or(AccountError::NotFound)?.clone();
+    fn delete(&mut self, id: RowID, target: Option<RowID>) -> Result<()> {
+        let source = self.find(id).ok_or(Error::AccountNotFound)?.clone();
         let needs_transfer = source.transaction_count > 0 || !source.balance_checks.is_empty();
 
         if needs_transfer {
-            let target_id = target.ok_or_else(|| AccountError::RequiresTransferTarget {
+            let target_id = target.ok_or_else(|| Error::AccountRequiresTransferTarget {
                 name: source.name.clone(),
             })?;
             if target_id == id {
-                return Err(AccountError::TransferTargetIsSource);
+                return Err(Error::TransferTargetIsSource);
             }
-            let target_account = self.find(target_id).ok_or(AccountError::NotFound)?;
+            let target_account = self.find(target_id).ok_or(Error::AccountNotFound)?;
             if !target_account.is_active {
-                return Err(AccountError::TransferTargetInactive);
+                return Err(Error::TransferTargetInactive);
             }
             if target_account.unit.code != source.unit.code {
-                return Err(AccountError::TransferTargetUnitMismatch {
+                return Err(Error::TransferTargetUnitMismatch {
                     name: source.name.clone(),
                     unit: source.unit.code.clone(),
                 });
@@ -570,7 +569,7 @@ impl AccountStore for AccountFixture {
                 .accounts
                 .iter_mut()
                 .find(|account| account.id == target_id)
-                .ok_or(AccountError::NotFound)?;
+                .ok_or(Error::AccountNotFound)?;
             target_mut.transactions_sum =
                 Money(target_mut.transactions_sum.0.clone() + source.transactions_sum.0.clone());
             target_mut.transaction_count += source.transaction_count;
@@ -758,11 +757,8 @@ mod tests {
     fn delete_refuses_a_non_empty_account_without_a_transfer_target() {
         let mut store = AccountFixture::new();
         let everyday_spending = find_by_name(&store, "Everyday Spending").id;
-        assert_eq!(
-            store.delete(everyday_spending, None),
-            Err(AccountError::RequiresTransferTarget {
-                name: "Everyday Spending".to_string()
-            })
+        assert!(
+            matches!(store.delete(everyday_spending, None), Err(Error::AccountRequiresTransferTarget { name }) if name == "Everyday Spending")
         );
     }
 
@@ -771,12 +767,8 @@ mod tests {
         let mut store = AccountFixture::new();
         let everyday_spending = find_by_name(&store, "Everyday Spending").id;
         let vanguard_vdhg = find_by_name(&store, "Vanguard VDHG").id;
-        assert_eq!(
-            store.delete(everyday_spending, Some(vanguard_vdhg)),
-            Err(AccountError::TransferTargetUnitMismatch {
-                name: "Everyday Spending".to_string(),
-                unit: "AUD".to_string()
-            })
+        assert!(
+            matches!(store.delete(everyday_spending, Some(vanguard_vdhg)), Err(Error::TransferTargetUnitMismatch { name, unit }) if name == "Everyday Spending" && unit == "AUD")
         );
     }
 

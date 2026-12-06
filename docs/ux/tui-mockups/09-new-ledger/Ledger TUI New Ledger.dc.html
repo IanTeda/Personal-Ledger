@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics><meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+body{margin:0;background:#f3f2f2;color:#201e1d;font-family:Archivo,system-ui,sans-serif}
+a{color:#ec3013;text-underline-offset:3px}a:hover{color:#ae1800}
+.dv-turn{padding:40px 44px 32px;border-bottom:2px solid rgba(32,30,29,.4);scroll-margin-top:16px}
+.dv-thd{display:flex;align-items:baseline;gap:10px;margin:0 0 6px}
+.dv-tid{font:700 10px JetBrains Mono,ui-monospace,monospace;padding:3px 7px;background:#201e1d;color:#f3f2f2;text-decoration:none}
+.dv-tname{font:800 13px/1.2 Archivo,sans-serif;letter-spacing:-.01em}
+.dv-sub{font:400 11px/1.5 Archivo,sans-serif;color:#7d7979;margin:0 0 20px;max-width:78ch}
+.dv-opts{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.dv-opt{flex:none;display:flex;flex-direction:column;gap:9px;scroll-margin-top:16px}
+.dv-oid{font:700 10.5px JetBrains Mono,ui-monospace,monospace;padding:3px 7px;background:rgba(32,30,29,.09);color:#201e1d;text-decoration:none}
+.dv-olabel{display:flex;align-items:baseline;gap:8px;font:400 11px/1.35 Archivo,sans-serif;color:#605d5d}
+.dv-olabel b{font-weight:800;color:#201e1d}
+.dv-card{max-width:100%;background:#fff;border:2px solid #201e1d;overflow:hidden}
+.dv-opt:target .dv-oid{background:#ec3013;color:#fff}
+.dv-next{margin:26px 0 0;font:400 11px/1.6 Archivo,sans-serif;color:#7d7979}
+.dv-rowhd{font:800 9.5px Archivo,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#7d7979;margin:34px 0 14px;padding-bottom:5px;border-bottom:2px solid rgba(32,30,29,.4)}
+/* ── terminal primitives ── */
+.t{background:#fff;color:#201e1d;font:400 11px/1.5 JetBrains Mono,ui-monospace,Menlo,monospace;display:flex;flex-direction:column}
+.tbar{display:flex;justify-content:space-between;gap:12px;background:#201e1d;color:#f3f2f2;padding:3px 8px;font-size:10px;letter-spacing:.03em}
+.tbar b{font-weight:700}
+.tabs{display:flex;gap:0;border-bottom:1px solid #bab6b6;font-size:10px;background:#f8f4f4}
+.tab{padding:3px 11px;color:#7d7979;border-right:1px solid #d7d3d3}
+.tab.on{background:#ec3013;color:#fff;font-weight:700}
+.tk{margin-top:auto;background:#eae7e7;border-top:1px solid #bab6b6;padding:3px 8px;font-size:10px;color:#605d5d;display:flex;gap:13px;flex-wrap:wrap}
+.k{background:#201e1d;color:#f3f2f2;padding:0 3px;margin-right:3px}
+.tbody{display:flex;min-height:0;flex:1}
+.sb{width:172px;flex:none;border-right:1px solid #bab6b6;padding:6px 8px}
+.pane{flex:1;min-width:0;padding:7px 9px}
+.pane+.pane{border-left:1px solid #bab6b6}
+.hd{font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:#7d7979;border-bottom:1px solid #d7d3d3;padding-bottom:2px;margin:0 0 5px;display:flex;justify-content:space-between}
+.hd.tight{margin-top:9px}
+.row{display:grid;gap:7px;padding:.5px 0;align-items:baseline}
+.sel{background:#201e1d;color:#f3f2f2;margin:0 -9px;padding:.5px 9px}
+.sel .mut,.sel .neg{color:#ffc4b8}
+.mut{color:#9b9797}.neg{color:#ec3013}.pos{color:#201e1d}
+/* an Argument placeholder: muted after the Command's name, fainter again on a dimmed row */
+.ph{color:#9b9797;font-weight:400}.mut .ph{color:#c9c5c5}.sel .ph{color:#9b9797}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+.box{border:1px solid #bab6b6;padding:5px 7px}
+.box.foc{border:2px solid #ec3013;padding:4px 6px}
+.big{font:700 22px/1.1 JetBrains Mono,monospace;letter-spacing:-.02em}
+.cells{display:grid;gap:0;border:1px solid #bab6b6}
+.cells>div{padding:5px 7px;border-right:1px solid #d7d3d3}
+.cells>div:last-child{border-right:0}
+.lab{font-size:9px;letter-spacing:.09em;text-transform:uppercase;color:#7d7979}
+.lc{display:flex;align-items:flex-end;gap:1px;height:66px;margin:4px 0 2px}
+.lcb{flex:1;border-top:2px solid #ec3013;min-height:2px}
+.lcb.g{border-top-color:#bab6b6}
+.dnt{width:88px;height:88px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center}
+.dnt>i{width:46px;height:46px;border-radius:50%;background:#fff;display:block}
+.sw{width:8px;height:8px;display:inline-block;margin-right:5px}
+.bn{background:#ec3013;height:9px;display:block}
+.bp{background:#201e1d;height:9px;display:block}
+.cs{display:flex;align-items:stretch;gap:3px;height:84px;margin:4px 0}
+.csc{position:relative;flex:1}
+.csw{position:absolute;left:50%;width:1px;background:#605d5d;transform:translateX(-50%)}
+.csb{position:absolute;left:1px;right:1px;border:1px solid #201e1d;background:#fff}
+.csb.d{background:#ec3013;border-color:#ec3013}
+.bt{position:relative;height:10px;background:#eae7e7;flex:1}
+.btf{position:absolute;left:0;top:0;bottom:0;background:#9b9797}
+.btf.ov{background:#ec3013}
+.btm{position:absolute;top:-3px;bottom:-3px;width:1px;background:#201e1d}
+.cmd{border-top:2px solid #201e1d;padding:3px 8px;font-size:11px;background:#f8f4f4}
+.cmd i{background:#ec3013;color:#fff;font-style:normal;padding:0 2px}
+.ovl{border:2px solid #201e1d;background:#fff;box-shadow:8px 8px 0 rgba(32,30,29,.14)}
+.note{font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:#ec3013}
+/* dark terminal variant */
+.dk .t{background:#161413;color:#eae7e7}
+.dk .dv-card,.dk.dv-card{border-color:#201e1d}
+.dk .tk{background:#201e1d;border-top-color:#444141;color:#9b9797}
+.dk .tabs{background:#201e1d;border-bottom-color:#444141}
+.dk .sb,.dk .pane+.pane{border-color:#444141}
+.dk .hd{border-bottom-color:#444141;color:#9b9797}
+.dk .box{border-color:#605d5d}
+.dk .sel{background:#eae7e7;color:#161413}
+.dk .sel .mut,.dk .sel .neg{color:#ae1800}
+.dk .mut{color:#7d7979}.dk .pos{color:#eae7e7}
+.dk .ph{color:#7d7979}.dk .mut .ph{color:#4f4b4a}.dk .sel .ph{color:#7d7979}
+.dk .cells,.dk .cells>div{border-color:#444141}
+.dk .dnt>i{background:#161413}
+.dk .csb{border-color:#eae7e7;background:#161413}
+.dk .bp{background:#eae7e7}
+.dk .bt{background:#2c2928}
+.dk .btf{background:#605d5d}
+.dk .btm{background:#eae7e7}
+.dk .cmd{background:#201e1d;border-top-color:#605d5d}
+.dk .ovl{background:#161413;border-color:#eae7e7}
+.dk .lcb.g{border-top-color:#605d5d}
+/* unavailable command: the whole row muted, past the dimmed other-match rows */
+.na,.na .mut,.na .n,.na b,.na .ph{color:#c9c5c5;font-weight:400}
+.sel.na,.sel.na .mut,.sel.na .n,.sel.na b,.sel.na .ph{color:#8a8686}
+.dk .na,.dk .na .mut,.dk .na .n,.dk .na b{color:#4f4b4a}
+.dk .sel.na,.dk .sel.na .mut,.dk .sel.na .n,.dk .sel.na b{color:#7d7979}
+.tk .na-msg{color:#ec3013;font-weight:700}
+.sb-thumb{background:#605d5d;opacity:.7}.dk .sb-thumb{background:#9b9797}
+
+/* ── New Ledger: the three-step popup ── */
+.nl{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:500px;padding:0;z-index:4}
+.nl .pkh{display:flex;justify-content:space-between;gap:10px;padding:3px 9px;border-bottom:2px solid #201e1d}
+.dk .nl .pkh{border-bottom-color:#eae7e7}
+.nl .pkb{padding:4px 9px 5px}
+.nl .strip{display:flex;gap:3ch;padding:2px 9px 3px;border-bottom:1px solid #d7d3d3}
+.dk .nl .strip{border-bottom-color:#444141}
+.nl .st{color:#9b9797}
+.nl .st.on{color:#ec3013;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.nl .st.done{color:#605d5d}
+.dk .nl .st.done{color:#9b9797}
+.fld{display:grid;grid-template-columns:22ch 1fr;gap:0 1ch;align-items:baseline;padding:1px 0}
+.fv{border-bottom:1px solid #bab6b6;display:flex;min-width:0}
+.fv.foc{border-bottom:2px solid #ec3013}
+.fv.bad{border-bottom:2px solid #ae1800}
+.dk .fv{border-bottom-color:#605d5d}.dk .fv.foc{border-bottom-color:#ec3013}
+.fl{color:#605d5d}.fl.foc{color:#201e1d;font-weight:700}
+.dk .fl{color:#9b9797}.dk .fl.foc{color:#eae7e7}
+.fh{grid-column:2;color:#9b9797;padding:0 0 2px}
+.cur{color:#ec3013}
+.chips{display:flex;justify-content:flex-end;gap:2ch;padding:3px 0 0}
+.chip-on{color:#ec3013;font-weight:700}
+.chip-off{color:#c9c5c5}
+.dk .chip-off{color:#4f4b4a}
+.rule{border-top:1px solid #d7d3d3;margin:3px 0}
+.dk .rule{border-top-color:#444141}
+.drop{position:absolute;left:23ch;right:0;bottom:100%;z-index:5;background:#fff;border:1px solid #201e1d;padding:1px 0;box-shadow:4px 4px 0 rgba(32,30,29,.14)}
+.dk .drop{background:#161413;border-color:#eae7e7}
+.drop div{padding:0 1ch}
+.drop .sel{margin:0;padding:0 1ch}
+.inert{color:#bab6b6}
+.dk .inert{color:#4f4b4a}
+.err{color:#ae1800}
+.dk .err{color:#ff7a62}
+.toast{position:absolute;right:0;bottom:24px;display:flex;flex-direction:column;align-items:flex-end;z-index:6}
+.toast .box{background:#fffdf8;padding:2px 7px}
+.dk .toast .box{background:#201e1d}
+.setup .row{grid-template-columns:3ch 1fr auto;gap:1ch;padding:1px 0}
+.setup .row.sel{margin:0 -9px;padding:1px 9px}
+.setup .done{color:#9b9797;text-decoration:line-through}
+.setup .tick{color:#ec3013;font-weight:700}
+.dv-olabel{max-width:700px}
+.dv-olabel .dv-oid{flex:none;white-space:nowrap}
+</style></helmet>
+
+<section class="dv-turn {{ themeClass }}" id="t1">
+<div class="dv-thd"><a class="dv-tid" href="#t1">TUI-089–092</a><span class="dv-tname">New ledger · the flow</span></div>
+<p class="dv-sub">The Desktop's flow in the terminal (<a href="../../desktop-mockups/22-new-ledger/New%20Ledger.dc.html">Desktop New Ledger</a>): three steps, <b>File</b>, <b>Base unit</b>, <b>Ledger</b>, in one popup that stays 76 cells wide so the frame never jumps between steps. Both Clients run the same Presenters, so every label, prefill and refusal is shared. Each step is prefilled: <code>:new</code> then <code>enter</code> three times makes a working Ledger. Drawn at 96 × 30 cells.</p>
+<div class="dv-opts">
+<div class="dv-opt" id="TUI-089">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-089">TUI-089</a><span><b>1 · File.</b> <code>:new</code> opens the Desktop's New-mode explorer as a 76-cell popup, the folder picker's treatment (TUI-064), titled <b>Create ledger</b> over the same three-step strip. It starts in the Data folder. The <b>File name</b> field has focus, so letters type; <code>tab</code> moves focus to the listing, where <code>j/k</code> move, <code>l</code>/<code>enter</code> open a folder and <code>h</code> goes up, and <code>tab</code> again returns to the name. Files are dim and inert. <code>enter</code> on the name is <b>next</b>; it writes nothing. <code>:new &lt;path&gt;</code> skips this step and opens on Base unit. <b>Changed:</b> the TUI used to create the file at once, asking nothing.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span></span></div>
+  <div class="pane" style="padding:10px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;opacity:.3">
+    <div style="font-weight:700">No Ledger open.</div>
+    <div class="mut">Use <b>:new</b> to create a Ledger or <b>:open</b> to open one.</div>
+  </div>
+  <div class="ovl nl">
+    <div class="pkh"><b>Create ledger</b><span class="mut">in ~/documents/ledgers</span></div>
+    <div class="strip"><span class="st on">1 · File</span><span class="st ">2 · Base unit</span><span class="st ">3 · Ledger</span></div>
+    <div class="pkb">
+      <div class="row" style="grid-template-columns:1fr auto;padding:0 0 2px;border-bottom:1px solid #d7d3d3"><b>~/documents/ledgers/</b><span class="mut">6 items</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span>&nbsp;&nbsp;../</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span>&nbsp;&nbsp;archive/</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span>&nbsp;&nbsp;backups/</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span class="inert">&nbsp;&nbsp;expenses-2024.csv</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span class="inert">&nbsp;&nbsp;old-ledger.pldb.bak</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span class="inert">&nbsp;&nbsp;personal-2023.pldb</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span class="inert">&nbsp;&nbsp;teda.pldb</span></div>
+      <div class="rule"></div>
+      <div class="fld" style="position:relative"><span class="fl foc">File name</span><span class="fv foc"><span>teda-2027</span><span class="cur">▌</span><span style="flex:1"></span><span class="mut">.pldb</span></span><span class="fh">saved as teda-2027.pldb in ledgers</span></div>
+      <div class="chips"><span>[ cancel ]</span><span class="chip-on">[ next ]</span></div>
+    </div>
+  </div>
+  <div class="tk"><span><b style="color:inherit">File</b> (1 of 3)</span><span><span class="k">tab</span>listing</span><span><span class="k">enter</span>next</span><span><span class="k">esc</span>cancel</span><span style="margin-left:auto">No Ledger open</span></div>
+</div>
+</div>
+</div>
+<div class="dv-opt" id="TUI-090">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-090">TUI-090</a><span><b>2 · Base unit.</b> The Desktop's Create ledger Dialog on the same Presenter (<code>lib-ledger-creation</code>'s <code>CreateLedgerPresenter</code>), so the fields, prefills, help and refusals are the Desktop's word for word: <b>AUD</b>, Currency, Australian dollar, 2 places, from the Locale. Fields stack one per row with their label in a 22-cell column; the focused one is underlined in the accent with the caret. <code>tab</code> / <code>shift+tab</code> cycle this step's fields. On a select, <code>enter</code> opens its list. <code>esc</code> goes back to File with the name kept.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span></span></div>
+  <div class="pane" style="padding:10px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;opacity:.3">
+    <div style="font-weight:700">No Ledger open.</div>
+    <div class="mut">Use <b>:new</b> to create a Ledger or <b>:open</b> to open one.</div>
+  </div>
+  <div class="ovl nl">
+    <div class="pkh"><b>Create ledger</b><span class="mut">teda-2027.pldb</span></div>
+    <div class="strip"><span class="st done">✓ 1 · File</span><span class="st on">2 · Base unit</span><span class="st ">3 · Ledger</span></div>
+    <div class="pkb">
+      <div class="row" style="grid-template-columns:1fr;padding:0 0 3px"><span class="mut">The base unit is what your accounts and totals are kept in. It can't be changed once an account uses it.</span></div>
+      <div class="fld" style="position:relative"><span class="fl foc">Code</span><span class="fv foc"><span>AUD</span><span class="cur">▌</span><span style="flex:1"></span></span></div>
+      <div class="fld" style="position:relative"><span class="fl">Type</span><span class="fv"><span>Currency</span><span style="flex:1"></span><span class="mut">▾</span></span></div>
+      <div class="fld" style="position:relative"><span class="fl">Name</span><span class="fv"><span>Australian dollar</span><span style="flex:1"></span></span></div>
+      <div class="fld" style="position:relative"><span class="fl">Precision</span><span class="fv"><span>2</span><span style="flex:1"></span></span><span class="fh">Decimal places its amounts, and prices quoted in it, show at.</span></div>
+      <div class="chips"><span>[ cancel ]</span><span>[ back ]</span><span class="chip-on">[ next ]</span></div>
+    </div>
+  </div>
+  <div class="tk"><span><b style="color:inherit">Base unit</b> (2 of 3)</span><span><span class="k">tab</span>next field</span><span><span class="k">enter</span>next</span><span><span class="k">esc</span>back</span><span style="margin-left:auto">No Ledger open</span></div>
+</div>
+</div>
+</div>
+<div class="dv-opt" id="TUI-091">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-091">TUI-091</a><span><b>3 · Ledger.</b> Ledger name, Owner and Financial year starts, drawn with the month list open. A list opens where it fits inside the popup, here upward over the fields above, scrolled to the month chosen: <code>j/k</code> or <code>↑↓</code> move, <code>enter</code> picks, <code>esc</code> closes the list. <b>create</b> is the only step that writes. <code>ctrl+enter</code> isn't used, since many terminals send it as <code>enter</code>; on a text field <code>enter</code> is the step's forward chip, as on the Desktop.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span></span></div>
+  <div class="pane" style="padding:10px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;opacity:.3">
+    <div style="font-weight:700">No Ledger open.</div>
+    <div class="mut">Use <b>:new</b> to create a Ledger or <b>:open</b> to open one.</div>
+  </div>
+  <div class="ovl nl">
+    <div class="pkh"><b>Create ledger</b><span class="mut">teda-2027.pldb</span></div>
+    <div class="strip"><span class="st done">✓ 1 · File</span><span class="st done">✓ 2 · Base unit</span><span class="st on">3 · Ledger</span></div>
+    <div class="pkb">
+      <div class="row" style="grid-template-columns:1fr;padding:0 0 3px"><span class="mut">Who and what this ledger is. All three can be changed later on Settings › Ledger.</span></div>
+      <div class="fld" style="position:relative"><span class="fl">Ledger name</span><span class="fv"><span>teda-2027</span><span style="flex:1"></span></span><span class="fh">Prefilled from the file name. Renaming one never renames the other.</span></div>
+      <div class="fld" style="position:relative"><span class="fl">Owner</span><span class="fv"><span>The Teda household</span><span style="flex:1"></span></span><span class="fh">Optional. Who the ledger belongs to.</span></div>
+      <div class="fld" style="position:relative"><span class="fl foc">Financial year starts</span><span class="fv foc"><span>July</span><span style="flex:1"></span><span class="mut">▾</span></span><span class="fh">Bills and Documents count their years from the 1st of this month.</span><div class="drop"><div class="">April</div><div class="">May</div><div class="">June</div><div class="sel">July ✓</div><div class="">August</div><div class="">September</div><div class="">October</div></div></div>
+      <div class="chips"><span>[ cancel ]</span><span>[ back ]</span><span class="chip-on">[ create ]</span></div>
+    </div>
+  </div>
+  <div class="tk"><span><b style="color:inherit">Ledger</b> (3 of 3)</span><span><span class="k">j/k</span>choose</span><span><span class="k">enter</span>pick</span><span><span class="k">esc</span>close list</span><span style="margin-left:auto">No Ledger open</span></div>
+</div>
+</div>
+</div>
+<div class="dv-opt" id="TUI-092">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-092">TUI-092</a><span><b>Created.</b> The new Ledger opens on the Dashboard with the Success Toast <b>Created ledger teda-2027.pldb</b>. With no accounts there is nothing to chart, so the Dashboard lists the setup order instead, as the Desktop does (DESKTOP-214): <code>j/k</code> moves, <code>enter</code> runs the row's Command. The first step not done is selected. <b>New:</b> proposes the empty-Ledger Dashboard.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span></span></div>
+  <div class="pane setup" style="padding:14px 18px">
+    <div class="hd">dashboard</div>
+    <div style="font-weight:700;font-size:14px;margin:14px 0 4px">Set up teda-2027</div>
+    <div class="mut" style="max-width:78ch;margin-bottom:10px">The ledger holds its base unit and nothing else yet. Each step needs the one before it, so work down the list. You can stop after any step.</div>
+    <div style="border-top:2px solid currentColor;padding-top:3px">
+      <div class="row"><span><span class="tick">✓</span></span><span><span class="done">Create the ledger</span> <span class="mut">· AUD base unit · financial year from July</span></span><span class="mut">done</span></div>
+      <div class="row sel"><span>2.</span><span><b>Add your other units</b> <span class="mut">· only if you hold more than AUD</span></span><span>:units new</span></div>
+      <div class="row"><span>3.</span><span><b>Add your institutions</b> <span class="mut">· the banks, lenders and brokers you use</span></span><span class="mut">:institutions new</span></div>
+      <div class="row"><span>4.</span><span><b>Add your accounts</b> <span class="mut">· each with its opening balance</span></span><span class="mut">:accounts new</span></div>
+      <div class="row"><span>5.</span><span><b>Add your categories</b> <span class="mut">· a dozen is plenty to start</span></span><span class="mut">:categories new</span></div>
+      <div class="row"><span>6.</span><span><b>Enter your transactions</b> <span class="mut">· from your opening balance date</span></span><span class="mut">:transactions new</span></div>
+    </div>
+    <div class="mut" style="margin-top:8px">Each step ticks itself once the ledger holds one. The list goes when your first transaction is in.</div>
+  </div>
+  <div class="toast"><div class="box"><span style="color:#1a7f37">▌ ✓</span> Created ledger teda-2027.pldb</div></div>
+  <div class="tk"><span><b>NORMAL</b></span><span><span class="k">j/k</span>step</span><span><span class="k">enter</span>run</span><span><span class="k">g s</span>settings</span><span style="margin-left:auto">~/documents/ledgers/teda-2027.pldb</span></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="dv-turn {{ themeClass }}" id="t2">
+<div class="dv-thd"><a class="dv-tid" href="#t2">TUI-093–094</a><span class="dv-tname">New ledger · refusals</span></div>
+<p class="dv-sub">Each step refuses in place, under the field at fault, and keeps its forward chip off. A failed create raises the Error Toast <b>Couldn't create ledger teda-2027.pldb: it can't be written there</b> and leaves the popup open.</p>
+<div class="dv-opts">
+<div class="dv-opt" id="TUI-093">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-093">TUI-093</a><span><b>File name taken.</b> Refused under the field, in the Desktop's words; <b>[ next ]</b> stays off until the name is free. The status line no longer carries this refusal (<code>tui-status-ledger-file-exists</code>), since the popup says it where the name is typed.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span></span></div>
+  <div class="pane" style="padding:10px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;opacity:.3">
+    <div style="font-weight:700">No Ledger open.</div>
+    <div class="mut">Use <b>:new</b> to create a Ledger or <b>:open</b> to open one.</div>
+  </div>
+  <div class="ovl nl">
+    <div class="pkh"><b>Create ledger</b><span class="mut">in ~/documents/ledgers</span></div>
+    <div class="strip"><span class="st on">1 · File</span><span class="st ">2 · Base unit</span><span class="st ">3 · Ledger</span></div>
+    <div class="pkb">
+      <div class="row" style="grid-template-columns:1fr auto;padding:0 0 2px;border-bottom:1px solid #d7d3d3"><b>~/documents/ledgers/</b><span class="mut">6 items</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span>&nbsp;&nbsp;../</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span>&nbsp;&nbsp;archive/</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span>&nbsp;&nbsp;backups/</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span class="inert">&nbsp;&nbsp;expenses-2024.csv</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span class="inert">&nbsp;&nbsp;old-ledger.pldb.bak</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span class="inert">&nbsp;&nbsp;personal-2023.pldb</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:0;"><span class="inert">&nbsp;&nbsp;teda.pldb</span></div>
+      <div class="rule"></div>
+      <div class="fld" style="position:relative"><span class="fl foc">File name</span><span class="fv bad"><span>teda</span><span class="cur">▌</span><span style="flex:1"></span><span class="mut">.pldb</span></span><span class="fh"><span class="err">■ teda.pldb is already in ledgers. Pick another name, or :open it.</span></span></div>
+      <div class="chips"><span>[ cancel ]</span><span class="chip-off">[ next ]</span></div>
+    </div>
+  </div>
+  <div class="tk"><span><b style="color:inherit">File</b> (1 of 3)</span><span><span class="k">tab</span>listing</span><span><span class="k">esc</span>cancel</span><span style="margin-left:auto">No Ledger open</span></div>
+</div>
+</div>
+</div>
+<div class="dv-opt" id="TUI-094">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-094">TUI-094</a><span><b>Ledger name blank.</b> Refused under the field, <b>[ create ]</b> off, and the hint bar repeats why. The Base unit step refuses an empty Code or Name, or a Precision past 18, the same way.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span></span></div>
+  <div class="pane" style="padding:10px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;opacity:.3">
+    <div style="font-weight:700">No Ledger open.</div>
+    <div class="mut">Use <b>:new</b> to create a Ledger or <b>:open</b> to open one.</div>
+  </div>
+  <div class="ovl nl">
+    <div class="pkh"><b>Create ledger</b><span class="mut">teda-2027.pldb</span></div>
+    <div class="strip"><span class="st done">✓ 1 · File</span><span class="st done">✓ 2 · Base unit</span><span class="st on">3 · Ledger</span></div>
+    <div class="pkb">
+      <div class="row" style="grid-template-columns:1fr;padding:0 0 3px"><span class="mut">Who and what this ledger is. All three can be changed later on Settings › Ledger.</span></div>
+      <div class="fld" style="position:relative"><span class="fl foc">Ledger name</span><span class="fv bad"><span><span class="mut"></span></span><span class="cur">▌</span><span style="flex:1"></span></span><span class="fh"><span class="err">■ A Ledger needs a name</span></span></div>
+      <div class="fld" style="position:relative"><span class="fl">Owner</span><span class="fv"><span>The Teda household</span><span style="flex:1"></span></span><span class="fh">Optional. Who the ledger belongs to.</span></div>
+      <div class="fld" style="position:relative"><span class="fl">Financial year starts</span><span class="fv"><span>July</span><span style="flex:1"></span><span class="mut">▾</span></span><span class="fh">Bills and Documents count their years from the 1st of this month.</span></div>
+      <div class="chips"><span>[ cancel ]</span><span>[ back ]</span><span class="chip-off">[ create ]</span></div>
+    </div>
+  </div>
+  <div class="tk"><span><b style="color:inherit">Ledger</b> (3 of 3)</span><span class="err" style="font-weight:700">A Ledger needs a name</span><span><span class="k">tab</span>next field</span><span><span class="k">esc</span>back</span><span style="margin-left:auto">No Ledger open</span></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;terminal&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;light&quot;,&quot;dark&quot;],&quot;default&quot;:&quot;light&quot;,&quot;tsType&quot;:&quot;\&quot;light\&quot; | \&quot;dark\&quot;&quot;,&quot;section&quot;:&quot;Wireframe&quot;}}">
+class Component extends DCLogic {
+  renderVals() {
+    return { themeClass: (this.props.terminal ?? "light") === "dark" ? "dk" : "" };
+  }
+}
+</script>
+</body>
+</html>

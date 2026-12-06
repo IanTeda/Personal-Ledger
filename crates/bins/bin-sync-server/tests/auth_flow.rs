@@ -25,16 +25,20 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use bin_sync_server::sync::SyncService;
 use lib_database::{DatabaseConnection, SyncUser};
 use lib_rpc::{
-    PullRequest, SyncService, SyncServiceClient, SyncServiceServer, UtilitiesService,
-    UtilitiesServiceServer,
+    PullRequest, SyncServiceClient, SyncServiceServer, UtilitiesService, UtilitiesServiceServer,
 };
 use secrecy::SecretString;
 use sha2::{Digest, Sha256};
 
 const TEST_USERNAME: &str = "auth-flow-test-user";
 const TEST_PASSWORD: &str = "correct horse battery staple";
+
+mod common;
+
+use common::{test_clock, test_now};
 
 /// Start the merged gRPC + auth HTTP Sync Server (mirroring `main.rs`'s "one
 /// listener, not two" shape) bound to an ephemeral port, with one bootstrap sync user
@@ -52,13 +56,14 @@ async fn spawn_sync_server(db_path: &std::path::Path) -> std::net::SocketAddr {
     let password_hash =
         bin_sync_server::auth::hash_password(&SecretString::from(TEST_PASSWORD.to_string()))
             .expect("test password should hash");
+    let now = test_now();
     let sync_user = SyncUser {
         id: lib_core::RowID::new(),
         username: TEST_USERNAME.to_string(),
         password_hash,
         refresh_token_hash: None,
-        created_on: chrono::Utc::now(),
-        updated_on: chrono::Utc::now(),
+        created_on: now,
+        updated_on: now,
     };
     sync_user
         .insert(&pool)
@@ -71,10 +76,11 @@ async fn spawn_sync_server(db_path: &std::path::Path) -> std::net::SocketAddr {
         pool: pool.clone(),
         codes: Arc::new(bin_sync_server::auth::CodeStore::new()),
         signing_key: SecretString::from(signing_key_material),
+        clock: test_clock(),
     };
 
     let sync_service = SyncServiceServer::with_interceptor(
-        SyncService::new(pool),
+        SyncService::new(pool, test_clock()),
         bin_sync_server::auth::interceptor::AuthInterceptor::new(interceptor_key),
     );
     let grpc_routes =

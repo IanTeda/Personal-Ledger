@@ -1,6 +1,3 @@
-mod auth;
-mod error;
-
 use std::sync::Arc;
 
 use base64::Engine;
@@ -10,10 +7,11 @@ use rand::RngCore;
 use secrecy::SecretString;
 use tonic::service::Routes;
 
-use error::SyncServerResult;
+use bin_sync_server::{Result, auth, sync};
 use lib_config as config;
-use lib_rpc::{SyncService, SyncServiceServer, UtilitiesService, UtilitiesServiceServer};
+use lib_rpc::{SyncServiceServer, UtilitiesService, UtilitiesServiceServer};
 use lib_tracing as telemetry;
+use sync::SyncService;
 
 /// Bootstrap account credentials for this feasibility cycle -- ADR-0010 fixes the
 /// Sync Server's user store at exactly one account; real credential provisioning is
@@ -29,24 +27,31 @@ struct Cli {
 }
 
 #[tokio::main]
-async fn main() -> SyncServerResult<()> {
+async fn main() -> Result<()> {
     let cli = Cli::parse();
+    // The Sync Server's one Clock: the bootstrap sync user, the auth routes and the Sync Service
+    // all read now from it.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the Sync Server's composition root builds its one Clock (ADR-0066)"
+    )]
+    let clock = lib_core::Clock::system();
     // `parse_for_sync_server`, not `parse` -- ADR-0014's reduced defaults -> explicit path ->
     // env chain, skipping the Client-only system/user/executable-directory/working-directory
     // search tiers (they don't correspond to anything meaningful inside a Docker container).
     let mut config = config::Config::parse_for_sync_server(cli.config.path.as_deref())?;
     cli.config.apply_overrides(&mut config);
 
-    let telemetry_level = Some(&config.personal_ledger_config().log());
-    let log_file_path = config.personal_ledger_config().log_file_path();
+    let telemetry_level = Some(&config.logs_config().log());
+    let log_file_path = config.logs_config().log_file_path();
     // Held for the lifetime of `main` -- dropping it stops the background worker that
     // flushes buffered log lines to `log_file_path` (when configured).
-    let _log_guard = telemetry::init(telemetry_level, log_file_path, None)?;
+    let _log_guard = telemetry::init(telemetry_level, log_file_path, None, clock.clone())?;
     tracing::info!("Starting Sync Server with config: {:#?}", config);
 
     // The Sync Server's own durable Change Set log (ADR-0009) -- reuses lib-database's
     // conventions and migrations directly, pointed at its own `[sync-server] database_uri`,
-    // never a Client's local `[Personal-Ledger] file`.
+    // never a Client's local `[General] file`.
     let database_connection =
         lib_database::DatabaseConnection::new(config.sync_server_config().database_uri()).await?;
     let database_pool = database_connection.into_pool();
@@ -56,7 +61,7 @@ async fn main() -> SyncServerResult<()> {
         .map_err(lib_database::Error::from)?;
     let database_pool = Arc::new(database_pool);
 
-    bootstrap_account(&database_pool).await?;
+    bootstrap_account(&database_pool, &clock).await?;
 
     // The JWT signing key is ephemeral, generated fresh in memory on every start (not
     // config-driven this cycle -- see ADR-0010/this ticket's Non-goals). Access tokens
@@ -68,6 +73,7 @@ async fn main() -> SyncServerResult<()> {
         pool: database_pool.clone(),
         codes: Arc::new(auth::CodeStore::new()),
         signing_key: SecretString::from(signing_key_material),
+        clock: clock.clone(),
     };
 
     let addr: std::net::SocketAddr = config.sync_server_config().bind_address().parse()?;
@@ -76,7 +82,7 @@ async fn main() -> SyncServerResult<()> {
     // the sync endpoints; `UtilitiesService`/Ping stays open as a basic liveness check.
     let grpc_routes = Routes::new(UtilitiesServiceServer::new(UtilitiesService::default()))
         .add_service(SyncServiceServer::with_interceptor(
-            SyncService::new(database_pool),
+            SyncService::new(database_pool, clock),
             auth::interceptor::AuthInterceptor::new(interceptor_key),
         ));
 
@@ -103,7 +109,7 @@ fn generate_signing_key() -> String {
 }
 
 /// Create the single bootstrap sync user on first run, if the `sync_users` table is empty.
-async fn bootstrap_account(pool: &sqlx::SqlitePool) -> SyncServerResult<()> {
+async fn bootstrap_account(pool: &sqlx::SqlitePool, clock: &lib_core::Clock) -> Result<()> {
     if lib_database::SyncUser::find_only(pool).await?.is_some() {
         return Ok(());
     }
@@ -115,13 +121,14 @@ async fn bootstrap_account(pool: &sqlx::SqlitePool) -> SyncServerResult<()> {
     );
 
     let password_hash = auth::hash_password(&SecretString::from(BOOTSTRAP_PASSWORD.to_string()))?;
+    let now = clock.now();
     let sync_user = lib_database::SyncUser {
         id: lib_core::RowID::new(),
         username: BOOTSTRAP_USERNAME.to_string(),
         password_hash,
         refresh_token_hash: None,
-        created_on: chrono::Utc::now(),
-        updated_on: chrono::Utc::now(),
+        created_on: now,
+        updated_on: now,
     };
     sync_user.insert(pool).await?;
 

@@ -19,13 +19,13 @@
 /// field), since a bare `HybridLogicalClock` doesn't know which Client produced it.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HybridLogicalClock {
-    physical: chrono::DateTime<chrono::Utc>,
+    physical: crate::Timestamp,
     logical: u32,
 }
 
 impl HybridLogicalClock {
     /// The physical-time component.
-    pub fn physical(&self) -> chrono::DateTime<chrono::Utc> {
+    pub fn physical(&self) -> crate::Timestamp {
         self.physical
     }
 
@@ -41,10 +41,15 @@ impl HybridLogicalClock {
     /// [`RowID::mock()`](../row_id/struct.RowID.html#method.mock).
     pub fn mock() -> Self {
         Self {
-            physical: chrono::Utc::now(),
+            physical: fixed_physical(),
             logical: 0,
         }
     }
+}
+
+/// The mock's instant: fixed, since nothing about a mock clock needs the real time.
+fn fixed_physical() -> crate::Timestamp {
+    crate::Timestamp::at(crate::Date::ymd(2026, 1, 1), crate::TimeOfDay::MIDNIGHT)
 }
 
 impl PartialOrd for HybridLogicalClock {
@@ -63,24 +68,26 @@ impl Ord for HybridLogicalClock {
 }
 
 impl std::fmt::Display for HybridLogicalClock {
-    /// Format as `<RFC 3339 timestamp>:<logical counter>`, the canonical wire/storage form.
+    /// Format as `<stored form>:<logical counter>`, e.g. `2026-12-05T01:02:03.456Z:7`, the
+    /// canonical wire/storage form: the physical part is the seam's stored text (ADR-0066).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}:{}", self.physical.to_rfc3339(), self.logical)
+        write!(f, "{}:{}", self.physical, self.logical)
     }
 }
 
 impl std::str::FromStr for HybridLogicalClock {
     type Err = HybridLogicalClockError;
 
-    /// Parse a `HybridLogicalClock` from its `<RFC 3339 timestamp>:<logical counter>` form.
+    /// Parse a `HybridLogicalClock` from its `<stored form>:<logical counter>` form. The physical
+    /// part reads as `Timestamp` does, so older `…+00:00` text still parses.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (physical_str, logical_str) = s
             .rsplit_once(':')
             .ok_or_else(|| HybridLogicalClockError::InvalidFormat(s.to_string()))?;
 
-        let physical = chrono::DateTime::parse_from_rfc3339(physical_str)
-            .map_err(|e| HybridLogicalClockError::InvalidTimestamp(e.to_string()))?
-            .with_timezone(&chrono::Utc);
+        let physical = physical_str
+            .parse::<crate::Timestamp>()
+            .map_err(|e| HybridLogicalClockError::InvalidTimestamp(e.to_string()))?;
 
         let logical = logical_str
             .parse::<u32>()
@@ -91,12 +98,14 @@ impl std::str::FromStr for HybridLogicalClock {
 }
 
 // SQLx implementations for HybridLogicalClock, stored as TEXT in SQLite via its Display form.
+#[cfg(feature = "sqlx")]
 impl sqlx::Type<sqlx::Sqlite> for HybridLogicalClock {
     fn type_info() -> sqlx::sqlite::SqliteTypeInfo {
         <String as sqlx::Type<sqlx::Sqlite>>::type_info()
     }
 }
 
+#[cfg(feature = "sqlx")]
 impl<'q> sqlx::Encode<'q, sqlx::Sqlite> for HybridLogicalClock {
     fn encode_by_ref(
         &self,
@@ -106,6 +115,7 @@ impl<'q> sqlx::Encode<'q, sqlx::Sqlite> for HybridLogicalClock {
     }
 }
 
+#[cfg(feature = "sqlx")]
 impl<'r> sqlx::Decode<'r, sqlx::Sqlite> for HybridLogicalClock {
     fn decode(value: sqlx::sqlite::SqliteValueRef<'r>) -> Result<Self, sqlx::error::BoxDynError> {
         let s = <String as sqlx::Decode<sqlx::Sqlite>>::decode(value)?;
@@ -120,7 +130,7 @@ pub enum HybridLogicalClockError {
     #[error("Invalid HybridLogicalClock format: {0}")]
     InvalidFormat(String),
 
-    /// The timestamp portion wasn't a valid RFC 3339 timestamp.
+    /// The timestamp portion wasn't an instant the seam's stored form, or an older form, reads.
     #[error("Invalid HybridLogicalClock timestamp: {0}")]
     InvalidTimestamp(String),
 
@@ -134,15 +144,18 @@ pub enum HybridLogicalClockError {
 /// One `HlcClock` belongs to one Client (or the Sync Server), tracking the last
 /// [`HybridLogicalClock`] it has produced or observed so that every subsequent value it
 /// mints is strictly greater -- the property ADR-0009's last-write-wins rule relies on.
-#[derive(Debug, Default)]
+/// It reads physical time from the [`Clock`](crate::Clock) its composition root hands it,
+/// so a test drives it across a clock step without the real time (ADR-0066).
+#[derive(Debug)]
 pub struct HlcClock {
+    clock: crate::Clock,
     last: Option<HybridLogicalClock>,
 }
 
 impl HlcClock {
-    /// Create a new `HlcClock` with no prior history.
-    pub fn new() -> Self {
-        Self::default()
+    /// Create a new `HlcClock` with no prior history, reading physical time from `clock`.
+    pub fn new(clock: crate::Clock) -> Self {
+        Self { clock, last: None }
     }
 
     /// Mint a [`HybridLogicalClock`] for a local event.
@@ -152,7 +165,7 @@ impl HlcClock {
     /// (or has gone backwards -- clock skew), the physical component is held at the last
     /// known value and the logical counter is incremented, guaranteeing strict ordering.
     pub fn tick(&mut self) -> HybridLogicalClock {
-        let now = chrono::Utc::now();
+        let now = self.clock.now();
         let next = match self.last {
             Some(last) if now > last.physical => HybridLogicalClock {
                 physical: now,
@@ -175,7 +188,7 @@ impl HlcClock {
     /// local event's own timestamp from the merge -- the receive-side half of the HLC
     /// algorithm, ensuring a Client's own clock never falls behind one it has seen.
     pub fn observe(&mut self, remote: HybridLogicalClock) -> HybridLogicalClock {
-        let now = chrono::Utc::now();
+        let now = self.clock.now();
         let last_physical = self.last.map(|l| l.physical);
         #[expect(
             clippy::expect_used,
@@ -214,58 +227,124 @@ impl HlcClock {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex, PoisonError};
+    use std::time::Duration;
+
     use super::*;
+
+    /// A Clock reading the instant its handle last set, in UTC, so a test steps physical time
+    /// forwards, holds it or steps it back.
+    fn movable_clock() -> (crate::Clock, Arc<Mutex<crate::Timestamp>>) {
+        let instant = Arc::new(Mutex::new(fixed_physical()));
+        let read = Arc::clone(&instant);
+        let clock = crate::Clock::east_of_utc(
+            move || *read.lock().unwrap_or_else(PoisonError::into_inner),
+            0,
+        );
+        (clock, instant)
+    }
+
+    fn step(instant: &Mutex<crate::Timestamp>, by: Duration, forwards: bool) {
+        let mut at = instant.lock().unwrap_or_else(PoisonError::into_inner);
+        *at = if forwards { *at + by } else { *at - by };
+    }
 
     #[test]
     fn tick_produces_strictly_increasing_values() {
-        let mut clock = HlcClock::new();
-        let first = clock.tick();
-        let second = clock.tick();
+        let (clock, instant) = movable_clock();
+        let mut hlc = HlcClock::new(clock);
+        let first = hlc.tick();
+        step(&instant, Duration::from_secs(1), true);
+        let second = hlc.tick();
         assert!(first < second);
+        assert_eq!(second.logical(), 0);
     }
 
     #[test]
     fn tick_bumps_logical_when_physical_time_has_not_advanced() {
-        // Two ticks in immediate succession may land in the same instant; the logical
-        // counter must still guarantee strict ordering.
-        let mut clock = HlcClock::new();
-        let first = clock.tick();
-        let second = clock.tick();
-        if first.physical() == second.physical() {
-            assert_eq!(second.logical(), first.logical() + 1);
-        }
+        let (clock, _instant) = movable_clock();
+        let mut hlc = HlcClock::new(clock);
+        let first = hlc.tick();
+        let second = hlc.tick();
+        assert_eq!(second.physical(), first.physical());
+        assert_eq!(second.logical(), first.logical() + 1);
+    }
+
+    #[test]
+    fn tick_and_observe_keep_their_order_across_a_backwards_clock_step() {
+        let (clock, instant) = movable_clock();
+        let mut hlc = HlcClock::new(clock);
+        let before = hlc.tick();
+
+        step(&instant, Duration::from_secs(60), false);
+        let ticked = hlc.tick();
+        let remote = HybridLogicalClock {
+            physical: fixed_physical() - Duration::from_secs(120),
+            logical: 7,
+        };
+        let observed = hlc.observe(remote);
+
+        assert!(before < ticked);
+        assert_eq!(ticked.physical(), before.physical());
+        assert!(ticked < observed);
+        assert!(remote < observed);
+        assert_eq!(observed.physical(), before.physical());
     }
 
     #[test]
     fn observe_advances_past_a_remote_timestamp_ahead_of_local_clock() {
-        let mut clock = HlcClock::new();
+        let (clock, _instant) = movable_clock();
+        let mut hlc = HlcClock::new(clock);
         let remote = HybridLogicalClock {
-            physical: chrono::Utc::now() + chrono::Duration::days(1),
+            physical: crate::Timestamp::at(
+                crate::Date::ymd(2999, 1, 1),
+                crate::TimeOfDay::MIDNIGHT,
+            ),
             logical: 5,
         };
-        let merged = clock.observe(remote);
+        let merged = hlc.observe(remote);
         assert!(merged > remote);
     }
 
     #[test]
     fn observe_advances_past_a_remote_timestamp_behind_local_clock() {
-        let mut clock = HlcClock::new();
-        let local = clock.tick();
+        let (clock, _instant) = movable_clock();
+        let mut hlc = HlcClock::new(clock);
+        let local = hlc.tick();
         let remote = HybridLogicalClock {
-            physical: chrono::Utc::now() - chrono::Duration::days(1),
+            physical: crate::Timestamp::at(
+                crate::Date::ymd(2000, 1, 1),
+                crate::TimeOfDay::MIDNIGHT,
+            ),
             logical: 99,
         };
-        let merged = clock.observe(remote);
+        let merged = hlc.observe(remote);
         assert!(merged > local);
         assert!(merged > remote);
     }
 
     #[test]
     fn display_and_from_str_round_trip() {
-        let mut clock = HlcClock::new();
-        let value = clock.tick();
+        let (clock, _instant) = movable_clock();
+        let value = HlcClock::new(clock).tick();
         let parsed: HybridLogicalClock = value.to_string().parse().unwrap();
         assert_eq!(value, parsed);
+    }
+
+    #[test]
+    fn writes_the_stored_form_and_reads_it_back() {
+        let value = HybridLogicalClock {
+            physical: "2026-12-05T01:02:03.456Z".parse().unwrap(),
+            logical: 7,
+        };
+        assert_eq!(value.to_string(), "2026-12-05T01:02:03.456Z:7");
+        assert_eq!("2026-12-05T01:02:03.456Z:7".parse(), Ok(value));
+    }
+
+    #[test]
+    fn reads_an_older_offset_form() {
+        let parsed: HybridLogicalClock = "2026-12-05T01:02:03.456789+00:00:3".parse().unwrap();
+        assert_eq!(parsed.to_string(), "2026-12-05T01:02:03.456Z:3");
     }
 
     #[test]
@@ -297,7 +376,7 @@ mod tests {
 
     #[test]
     fn ordering_compares_physical_then_logical() {
-        let base = chrono::Utc::now();
+        let base = fixed_physical();
         let earlier = HybridLogicalClock {
             physical: base,
             logical: 5,
@@ -307,7 +386,7 @@ mod tests {
             logical: 6,
         };
         let later_physical = HybridLogicalClock {
-            physical: base + chrono::Duration::seconds(1),
+            physical: base + Duration::from_secs(1),
             logical: 0,
         };
         assert!(earlier < later_logical);

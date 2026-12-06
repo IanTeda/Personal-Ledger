@@ -1,0 +1,34 @@
+[package]
+name = "lib_viper"
+version = "0.1.0"
+edition = "2024"
+# Never published to crates.io; also lets cargo-deny skip licence checks on workspace crates.
+publish = false
+license.workspace = true
+
+[lib]
+# Usage is specified by unit tests, not doctests (see CLAUDE.md Conventions).
+doctest = false
+
+[features]
+# `KeyBindingConfig::overriding`, for a dependent crate's tests.
+test-support = ["lib_core/test-support"]
+
+[dependencies]
+# A hidden text field's text (ADR-0063).
+secrecy = { workspace = true }
+thiserror = { workspace = true }
+# A text field's caret steps by grapheme cluster and its word moves by UAX #29 word (ADR-0063).
+unicode-segmentation = { workspace = true }
+## -- Internal Dependencies --
+lib_core = { path = "../lib-core" }
+# `DialogInput::highlight` maps a list View's `Step` onto an open select's highlight move.
+lib_list_cursor = { path = "../lib-list-cursor" }
+lib_toast = { path = "../lib-toast" }
+
+[dev-dependencies]
+# `KeyBindingConfig::overriding`, for the keymap tests' rebinds.
+lib_core = { path = "../lib-core", features = ["test-support"] }
+
+[lints]
+workspace = true

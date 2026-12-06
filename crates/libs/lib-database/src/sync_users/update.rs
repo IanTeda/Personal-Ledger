@@ -43,8 +43,8 @@ impl crate::SyncUser {
                     username,
                     password_hash,
                     refresh_token_hash,
-                    created_on           AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on           AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on           AS "created_on!: lib_core::Timestamp",
+                    updated_on           AS "updated_on!: lib_core::Timestamp"
                 FROM sync_users
                 WHERE id = ?
             "#,

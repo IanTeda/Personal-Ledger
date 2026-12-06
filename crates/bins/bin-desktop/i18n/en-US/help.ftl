@@ -13,8 +13,7 @@ desktop-help-footer-note = Free software — no warranty, see the license for de
 
 desktop-help-shortcuts-label = Keyboard shortcuts
 desktop-help-settings-label = Settings keys
-desktop-help-shortcut-palette = Command palette
-desktop-help-shortcut-help = This help
-desktop-help-shortcut-focus = Move focus
-desktop-help-shortcut-confirm = Open / confirm
-desktop-help-shortcut-close = Close overlay
+desktop-help-documents-label = Documents keys
+desktop-help-bills-label = Bills keys
+desktop-help-transactions-label = Transactions keys
+desktop-help-budgets-label = Budgets keys

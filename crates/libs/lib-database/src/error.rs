@@ -33,6 +33,9 @@
 //! Error construction is lightweight, but avoid creating errors in hot paths. Use error variants
 //! efficiently to minimise allocations.
 
+/// Result alias for this crate's [`Error`].
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
 #[derive(thiserror::Error, Debug)]
 /// Errors produced during database operations.
 ///
@@ -67,20 +70,6 @@ pub enum Error {
     #[error("Error building Unit: {0}")]
     UnitsBuilder(String),
 
-    /// Accounts Builder Error
-    ///
-    /// Occurs when constructing an Account fails due to invalid input or missing
-    /// required fields.
-    #[error("Error building Account: {0}")]
-    AccountsBuilder(String),
-
-    /// Transactions Builder Error
-    ///
-    /// Occurs when constructing a Transaction fails due to invalid input or missing
-    /// required fields.
-    #[error("Error building Transaction: {0}")]
-    TransactionsBuilder(String),
-
     /// Payees Builder Error
     ///
     /// Occurs when constructing a Payee fails due to invalid input or missing required
@@ -95,43 +84,12 @@ pub enum Error {
     #[error("Error building Balance Check: {0}")]
     BalanceChecksBuilder(String),
 
-    /// Budgets Builder Error
-    ///
-    /// Occurs when constructing a Budget fails due to invalid input or missing required
-    /// fields.
-    #[error("Error building Budget: {0}")]
-    BudgetsBuilder(String),
-
-    /// Budget Non-Expense Category Error
-    ///
-    /// Occurs when `Budgets::insert` is called with a `category_id` that doesn't reference
-    /// an Expense-type Category — a Budget only has coherent meaning against spending.
-    #[error("Category {0} is not an Expense Category; a Budget can only cap Expense spending")]
-    BudgetCategoryNotExpense(String),
-
     /// Balance Check CSV Import Error
     ///
     /// Occurs when a Balance Check CSV import's header or a row can't be parsed (FR.33) —
     /// the whole import is aborted, never partially applied.
     #[error("CSV import failed: {0}")]
     CsvImport(String),
-
-    /// Transaction Reconciled-Lock Error
-    ///
-    /// Occurs when `Transactions::update` is called against a Transaction whose current
-    /// status is Reconciled — its other fields cannot change until the status is first
-    /// moved back to Open or Cleared (see `GLOSSARY.md`'s Transaction Status entry).
-    #[error(
-        "Transaction {0} is Reconciled; move it back to Open or Cleared before editing its other fields"
-    )]
-    TransactionReconciled(String),
-
-    /// Transaction Cross-Unit Move Error
-    ///
-    /// Occurs when `Transactions::update` would move a Transaction to an Account
-    /// denominated in a different Unit than its current Account.
-    #[error("Cannot move Transaction {0} to Account {1}: it is denominated in a different Unit")]
-    TransactionCrossUnitMove(String, String),
 
     /// Connection error
     ///
@@ -152,6 +110,59 @@ pub enum Error {
     /// Occurs during database schema migrations, such as failed SQL execution or version conflicts.
     #[error("Database migration error: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
+
+    /// A Ledger file made under migrations since edited
+    ///
+    /// While the schema is in concept its migrations are edited in place, so a file made by an
+    /// earlier build no longer matches them and has no upgrade path. Opening one stops here,
+    /// rather than on whatever query first meets the old shape.
+    #[error(
+        "The Ledger file was made by an earlier version and can't be upgraded; \
+         start a new Ledger file ({0})"
+    )]
+    LedgerOutOfDate(sqlx::migrate::MigrateError),
+
+    /// A database that isn't a Ledger file
+    ///
+    /// The file holds tables but no record of a Ledger's migrations: another app's SQLite
+    /// database. Opening it stops before migrating, so the file is left as it was.
+    #[error("The file is a database, but not a Ledger file")]
+    NotALedger,
+
+    /// A Ledger file with no base Unit
+    ///
+    /// Every Ledger is created with its base Unit (ADR-0054), so a migrated file without one was
+    /// cut short by a failed or interrupted create, or made by hand. Opening it stops here rather
+    /// than completing it with a base Unit nobody chose.
+    #[error("The file is not a complete Ledger: it has no base Unit")]
+    IncompleteLedger,
+
+    /// A Ledger file that couldn't be created
+    ///
+    /// `lib-ledger-creation`'s port wrote no file: one was already there, or it couldn't be
+    /// written. Nothing is left at the path.
+    #[error("The Ledger file couldn't be created: {0}")]
+    LedgerCreation(#[from] lib_ledger_creation::Error),
+
+    /// Configuration error
+    ///
+    /// The configuration file couldn't be written: the API key secret a Client generated as a
+    /// Ledger saved its first API key (ADR-0043).
+    #[error("Configuration error: {0}")]
+    Config(#[from] lib_config::Error),
+
+    /// File system or thread error
+    ///
+    /// Occurs when the Ledger file's directory can't be made, or the writer's thread or runtime
+    /// can't start.
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+
+    /// Writer Stopped Error
+    ///
+    /// The shared writer thread has stopped, so nothing more can be saved or loaded through it.
+    #[error("The database writer has stopped")]
+    WriterStopped,
 
     /// Validation errors originating from the DB layer (e.g. constraint violations)
     ///
@@ -178,8 +189,6 @@ impl PartialEq for Error {
             (Error::CategoryBuilder(a), Error::CategoryBuilder(b)) => a == b,
             (Error::PayeesBuilder(a), Error::PayeesBuilder(b)) => a == b,
             (Error::BalanceChecksBuilder(a), Error::BalanceChecksBuilder(b)) => a == b,
-            (Error::BudgetsBuilder(a), Error::BudgetsBuilder(b)) => a == b,
-            (Error::BudgetCategoryNotExpense(a), Error::BudgetCategoryNotExpense(b)) => a == b,
             (Error::CsvImport(a), Error::CsvImport(b)) => a == b,
             (Error::Connection(a), Error::Connection(b)) => a == b,
             (Error::Sqlx(a), Error::Sqlx(b)) => format!("{:?}", a) == format!("{:?}", b),
@@ -187,12 +196,29 @@ impl PartialEq for Error {
             (Error::Validation(a), Error::Validation(b)) => a == b,
             (Error::NotFound(a), Error::NotFound(b)) => a == b,
             (Error::Generic(a), Error::Generic(b)) => a == b,
+            (Error::Io(a), Error::Io(b)) => a.kind() == b.kind(),
+            (Error::WriterStopped, Error::WriterStopped) => true,
+            (Error::NotALedger, Error::NotALedger) => true,
+            (Error::IncompleteLedger, Error::IncompleteLedger) => true,
+            (Error::LedgerCreation(a), Error::LedgerCreation(b)) => a == b,
             _ => false,
         }
     }
 }
 
 impl Eq for Error {}
+
+impl Error {
+    /// Whether this is a [`Error::LedgerOutOfDate`] for a file a newer build made: it applied a
+    /// migration this build doesn't have, so a newer build opens it. Otherwise the file's
+    /// migrations were edited since it was made, and nothing opens it.
+    pub fn is_ledger_from_newer_build(&self) -> bool {
+        matches!(
+            self,
+            Error::LedgerOutOfDate(sqlx::migrate::MigrateError::VersionMissing(_))
+        )
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -202,14 +228,14 @@ mod tests {
     #[test]
     fn test_database_result_type_alias() {
         // Test that DatabaseResult<T> is equivalent to Result<T, DatabaseError>
-        let ok_result: crate::Result<i32> = Ok(42);
+        let ok_result: Result<i32> = Ok(42);
         assert_eq!(ok_result, Ok(42));
 
-        let err_result: crate::Result<i32> = Err(Error::Validation("test".to_string()));
+        let err_result: Result<i32> = Err(Error::Validation("test".to_string()));
         assert!(err_result.is_err());
         assert!(matches!(err_result, Err(Error::Validation(_))));
 
-        let cb_result: crate::Result<i32> = Err(Error::CategoryBuilder("test".to_string()));
+        let cb_result: Result<i32> = Err(Error::CategoryBuilder("test".to_string()));
         assert!(cb_result.is_err());
         assert!(matches!(cb_result, Err(Error::CategoryBuilder(_))));
     }

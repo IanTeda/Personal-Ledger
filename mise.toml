@@ -6,32 +6,48 @@
 # `mise tasks` to list the tasks. See https://mise.jdx.dev/.
 
 [tools]
-rust = { version = "1.98.0", components = "clippy,rustfmt" }
+rust = { version = "1.98.0", components = "clippy,rustfmt,rust-analyzer" }
 protoc = "36.0"
+node = "26.7.0"
 mdbook = "0.5.4"
 "cargo:sqlx-cli" = "0.9.0"
-"cargo:cargo-watch" = "8.5.3"
+"cargo:bacon" = "3.26.0"
+watchexec = "2.8.0"
 cargo-deny = "0.20.2"
 uv = "0.12.5"
 "pipx:graphifyy" = { version = "0.9.73", extras = "sql" }
 
 [env]
 RUST_BACKTRACE = "1"
-CARGO_TERM_COLOR = "always"
+# Colour on a terminal only, so piped output (an agent reading `mise run lint`) greps cleanly.
+CARGO_TERM_COLOR = "auto"
+# graphify writes its knowledge graph here rather than the default `graphify-out/`.
+GRAPHIFY_OUT = ".graphify-out"
+
+
+# -------------------------------[WATCH]----------------------------------------
+
+# bacon owns the inner loop: `bacon` (the clippy job) checks on save, `bacon ui -- <view>` runs one
+# View's UI tests, and `bacon desktop` restarts the app on save. Its jobs are in bacon.toml. The TUI
+# restarts under watchexec instead: bacon pipes a job's output into its own screen, so a TUI under it
+# never draws.
+[tasks.watch]
+description = "Run clippy on save (bacon's default job)"
+run = "bacon"
 
 
 # -------------------------------[TUI DEVELOPMENT]------------------------------
 
 [tasks.watch-tui]
 description = "Rebuild and rerun the TUI on file changes"
-run = "cargo watch -c -x 'run --package bin_tui --bin tui'"
+run = "watchexec --restart --watch crates --exts rs,toml,ftl -- cargo run --package bin_tui --bin tui"
 
 
 # -------------------------------[DESKTOP DEVELOPMENT]--------------------------
 
 [tasks.watch-desktop]
 description = "Rebuild and rerun the desktop GUI on file changes"
-run = "cargo watch -c -x 'run --package bin_desktop --bin desktop'"
+run = "bacon desktop"
 
 
 # -------------------------------[LINT]-----------------------------------------
@@ -40,11 +56,12 @@ run = "cargo watch -c -x 'run --package bin_desktop --bin desktop'"
 # green Lint workflow. SQLX_OFFLINE forces lib-database's query macros onto the checked-in `.sqlx`
 # cache, as in CI, instead of the live dev DB that `.env` points a local build at.
 [tasks.lint]
-description = "Run the CI lint checks locally: rustfmt check and clippy with warnings denied"
+description = "Run the CI lint checks locally: rustfmt check, clippy with warnings denied and the convention tests"
 env = { SQLX_OFFLINE = "true" }
 run = [
   "cargo fmt --check",
   "cargo clippy --workspace --all-targets -- -D warnings",
+  "cargo test --package lib_database --test error_convention --test viper_dependencies --test tracing_convention",
 ]
 
 # Headless Desktop UI integration tests (ADR-0030). `bin_desktop`'s self dev-dependency already
@@ -53,26 +70,25 @@ run = [
 [tasks.end-to-end-ui]
 description = "Run the headless Desktop UI integration tests (gpui test-support, no window or GPU)"
 env = { SQLX_OFFLINE = "true" }
-# `mise run end-to-end-ui settings_inventory` runs only the test files whose name contains the
-# argument (each View owns `<view>_keyboard.rs` and `<view>_mouse.rs`); no argument runs them all.
+# `mise run end-to-end-ui settings_inventory` runs only the tests whose module (a file under
+# tests/ui/, each View owning `<view>_keyboard.rs` and `<view>_mouse.rs`) contains the argument; no
+# argument runs them all. All the UI tests are one `ui` binary (ADR-0030), so the filter is a
+# test-name substring, and the lib unit tests run beside them as `--tests` did before.
 # Run the full suite when closing a parent ticket (a Wayfinder map or any issue with sub-issues).
-usage = 'arg "[view]" help="Substring of the tests/ file names to run, e.g. settings_inventory"'
+# `smoke` runs the end-to-end smoke test, the one UI test on a real SQLite file: at parent close and
+# before any merge to `main`.
+usage = 'arg "[view]" help="Substring of the tests/ui module names to run, e.g. settings_inventory"'
 run = '''
 set -eu
 view="${usage_view:-}"
 if [ -z "$view" ]; then
-  exec cargo test --package bin_desktop --features test-support --tests
+  exec cargo test --package bin_desktop --features test-support --lib --test ui
 fi
-targets=""
-for file in crates/bins/bin-desktop/tests/*"$view"*.rs; do
-  [ -e "$file" ] || continue
-  targets="$targets --test $(basename "$file" .rs)"
-done
-if [ -z "$targets" ]; then
-  echo "no tests/ file name contains '$view'" >&2
+if ! ls crates/bins/bin-desktop/tests/ui/*"$view"*.rs >/dev/null 2>&1; then
+  echo "no tests/ui file name contains '$view'" >&2
   exit 1
 fi
-exec cargo test --package bin_desktop --features test-support $targets
+exec cargo test --package bin_desktop --features test-support --test ui -- "$view"
 '''
 
 # Applies the fixes rustfmt and clippy can make mechanically; whatever `lint` still reports
@@ -88,7 +104,71 @@ run = [
 
 [tasks.deny]
 description = "Check dependencies for advisories, licences, bans and sources (deny.toml)"
-run = "cargo deny check"
+# Duplicate-version warnings each print a full inclusion graph (~14,000 lines in all), which
+# buries the result line; hiding them keeps the warnings and the summary.
+run = "cargo deny check --hide-inclusion-graph"
+
+# The mechanical label rules of docs/agents/ticket-labels.md and flow-labels.md, over every open
+# issue on GitHub. Run by the skills that create tickets (/viper-review, /review-parent) after they
+# write, and by hand; never in CI or pre-push, since it reads the live tracker, not the commit.
+[tasks.labels-check]
+description = "Report open issues whose flow:, priority:, wayfinder: or agent: labels break the label rules"
+run = '''
+set -eu
+gh api 'repos/{owner}/{repo}/issues?state=open&per_page=100' --paginate --slurp | jq -r '
+  [ add[] | select(.pull_request | not)
+    | { n: .number, labels: [.labels[].name],
+        parent: ((.parent_issue_url // "" | split("/") | last | tonumber?) // null),
+        subs: (.sub_issues_summary.total // 0) } ] as $open
+  | ($open | map({ key: (.n | tostring), value: .labels }) | from_entries) as $by
+  | def has($p): any(.labels[]; startswith($p));
+    def count($p): [.labels[] | select(startswith($p))] | length;
+    def isMap: any(.labels[]; . == "wayfinder:map");
+  $open[]
+  | . as $i
+  | [ (if count("flow:") != 1 then "has \(count("flow:")) flow: labels, wants exactly one" else empty end),
+      (if count("priority:") != 1 then "has \(count("priority:")) priority: labels, wants exactly one" else empty end),
+      (if ($i.parent != null) and (($by[$i.parent | tostring] // []) | any(.[]; . == "wayfinder:map"))
+          and (has("wayfinder:") | not)
+       then "is a child of map #\($i.parent) with no wayfinder: label" else empty end),
+      (if any(.labels[]; . == "wayfinder:grilling" or . == "wayfinder:research" or . == "wayfinder:prototype")
+          and (any(.labels[]; . == "flow:wayfinding") | not)
+       then "is a decision ticket off flow:wayfinding" else empty end),
+      (if any(.labels[]; . == "wayfinder:task") and any(.labels[]; . == "flow:implementation") and (has("agent:") | not)
+       then "is a build slice with no agent: label" else empty end),
+      (if any(.labels[]; . == "flow:implementation") and $i.subs == 0 and (isMap | not) and (has("agent:") | not)
+          and (any(.labels[]; . == "wayfinder:task") | not)
+       then "is flow:implementation with no agent: label" else empty end)
+    ]
+  | .[] as $why | "#\($i.n) \($why)"
+' > "${TMPDIR:-/tmp}/labels-check.out"
+if [ -s "${TMPDIR:-/tmp}/labels-check.out" ]; then
+  cat "${TMPDIR:-/tmp}/labels-check.out"
+  echo "$(wc -l < "${TMPDIR:-/tmp}/labels-check.out") label problem(s): fix by docs/agents/ticket-labels.md and flow-labels.md"
+  exit 1
+fi
+echo "Every open issue's labels follow the rules"
+'''
+
+# The tripwire paths of docs/agents/ticket-labels.md "This project" (tripwires 1-5) a commit or
+# range touched, so /implement-parent checks a child's diff rather than the implementer's own list.
+# Tripwire 3 (Sync Server auth) is the auth module, its sync_users table already under
+# migrations/; tripwire 6 is the run's, not a path. Keep this list and that section in step.
+[tasks.tripwires]
+description = "List the files a commit or range touched that fire a ticket-labels.md tripwire"
+usage = 'arg "<range>" help="A commit (checked against its parent) or a range such as BASE...HEAD"'
+run = '''
+set -eu
+range="${usage_range}"
+case "$range" in *..*) ;; *) range="$range^..$range" ;; esac
+hits=$(git diff --name-only "$range" -- \
+  'migrations/' '.sqlx/' \
+  'crates/libs/lib-core/' 'crates/libs/lib-database/' 'crates/libs/lib-rpc/proto/' \
+  'crates/bins/bin-sync-server/src/auth/' \
+  'Cargo.toml' 'deny.toml' 'mise.toml' '.githooks/' '.github/workflows/' \
+  'docs/adr/' 'GLOSSARY.md')
+if [ -n "$hits" ]; then echo "$hits"; else echo "no tripwire paths"; fi
+'''
 
 # Opt this checkout into the repo's git hooks (`.githooks/pre-push` runs `mise run lint`).
 [tasks.install-hooks]
@@ -97,14 +177,34 @@ run = "git config core.hooksPath .githooks"
 
 # -------------------------------[MD BOOK]--------------------------------------
 
+# The static root path needs nightly. Where nightly isn't installed (a sandboxed agent can't add
+# it), build on stable without it, so a doc-comment change is still checked; the published
+# rustdoc only ever comes from a nightly build.
 [tasks.docs-rustdoc]
-description = "Build Rust docs (with RUSTDOCFLAGS to set asset root)"
-env = { RUSTDOCFLAGS = "-Z unstable-options --static-root-path /rust-docs" }
-run = "cargo +nightly doc --no-deps --target-dir target/rustdoc"
+description = "Build Rust docs (with RUSTDOCFLAGS to set asset root; stable fallback without nightly)"
+run = '''
+set -eu
+if rustup run nightly rustc --version >/dev/null 2>&1; then
+  RUSTDOCFLAGS="-Z unstable-options --static-root-path /rust-docs" \
+    cargo +nightly doc --no-deps --target-dir target/rustdoc
+else
+  echo "docs-rustdoc: no nightly toolchain, checking on stable without --static-root-path" >&2
+  cargo doc --no-deps --target-dir target/rustdoc
+fi
+'''
 
+# mdBook copies every non-Markdown file under docs/ into the book, gitignored or not, so a local
+# build would carry the Archify receipts (with absolute home paths) beside docs/diagrams/. Delete
+# whatever Git ignores under docs/ from the built book afterwards. CI's checkout has none of them.
+# `docs-serve` rebuilds on every change and can't be pruned like this; it only serves localhost.
 [tasks.docs-mdbook]
 description = "Build mdBook documentation"
-run = "mdbook build"
+run = '''
+set -eu
+mdbook build
+git ls-files --others --ignored --exclude-standard --directory docs/ \
+  | while IFS= read -r path; do rm -rf "target/mdbook/${path#docs/}"; done
+'''
 
 [tasks.docs-build]
 description = "Build all documentation (rustdoc + mdBook)"
@@ -113,6 +213,93 @@ run = "mise run docs-rustdoc && mise run docs-mdbook"
 [tasks.docs-serve]
 description = "Serve mdBook documentation on port 8001"
 run = "mdbook serve --port 8001"
+
+# Advisory staleness report for the Archify diagrams in docs/diagrams/ (docs/agents/issue-tracker.md,
+# Diagrams). Run by hand at parent-ticket close and in a code review, never in CI or pre-push: drift
+# is expected while the code is in concept, and a failing gate would push agents to re-pin without
+# re-reading the code. Cited-file drift is reported but never fails the task; an HTML that no longer
+# matches a re-render of its JSON does, since the HTML must be a deterministic build of the JSON.
+# Rendering reads the cited evidence from the pinned commit, so it needs Node and Git but no Chrome.
+[tasks.diagrams-check]
+description = "Report Archify diagrams whose cited files changed since their pinned commit, and check each HTML still matches its JSON"
+env = { ARCHIFY_UPDATE_CHECK_DISABLED = "1" }
+run = '''
+set -eu
+archify=.claude/skills/archify/bin/archify.mjs
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+status=0
+for json in docs/diagrams/*.json; do
+  case "$json" in
+    *.finalize.json|*-summary.json|*.browser-check.json|*.visual-check.json|*.delivery.json|*.delivery-pending.json|*.receipt.json) continue ;;
+  esac
+  slug=$(basename "$json" .json)
+  html="docs/diagrams/$slug.html"
+  # One line each: type, quality profile, pinned revision, then every distinct cited path.
+  fields=$(node -e '
+    const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    const paths = new Set();
+    (function walk(v) {
+      if (Array.isArray(v)) return v.forEach(walk);
+      if (v && typeof v === "object") {
+        if (Array.isArray(v.sources)) v.sources.forEach(s => s && s.path && paths.add(s.path));
+        Object.values(v).forEach(walk);
+      }
+    })(d);
+    console.log([d.diagram_type, d.meta?.quality_profile ?? "showcase", d.meta?.repository?.revision ?? "", ...[...paths].sort()].join("\n"));
+  ' "$json")
+  type=$(printf '%s\n' "$fields" | sed -n 1p)
+  quality=$(printf '%s\n' "$fields" | sed -n 2p)
+  revision=$(printf '%s\n' "$fields" | sed -n 3p)
+  echo "== $slug ($type)"
+  foreign=0
+  if [ -z "$revision" ]; then
+    echo "   no meta.repository.revision: cited-file drift not checked"
+  elif ! git cat-file -e "$revision^{commit}" 2>/dev/null; then
+    # Evidence from another repository (e.g. zed-architecture) needs that checkout to render.
+    echo "   pinned revision $revision is not in this clone: cited-file drift and re-render not checked"
+    foreign=1
+  else
+    echo "   pinned at $(git rev-parse --short "$revision"), $(git rev-list --count "$revision..HEAD") commits behind HEAD"
+    changed=0
+    total=0
+    while IFS= read -r path; do
+      [ -n "$path" ] || continue
+      total=$((total + 1))
+      if ! git cat-file -e "HEAD:$path" 2>/dev/null; then
+        echo "   gone     $path"
+        changed=$((changed + 1))
+      elif ! git diff --quiet "$revision" HEAD -- "$path"; then
+        echo "   changed  $path (touched by $(git rev-list --count "$revision..HEAD" -- "$path") commits since the pin)"
+        changed=$((changed + 1))
+      fi
+    done <<EOF
+$(printf '%s\n' "$fields" | sed -n '4,$p')
+EOF
+    echo "   $changed of $total cited files changed or gone since the pin (advisory)"
+  fi
+  if [ ! -f "$html" ]; then
+    echo "   MISSING  $html"
+    status=1
+  elif [ "$foreign" = 1 ]; then
+    :
+  elif ! node "$archify" render "$type" "$json" "$scratch/$slug.html" --quality "$quality" --repo-root . >"$scratch/$slug.log" 2>&1; then
+    echo "   RENDER FAILED: rerun the skill's finalize to see why"
+    sed 's/^/     /' "$scratch/$slug.log"
+    status=1
+  elif cmp -s "$scratch/$slug.html" "$html"; then
+    echo "   html matches a re-render of the json"
+  else
+    echo "   HTML DIFFERS from a re-render of the json: re-render it, don't hand-edit it"
+    status=1
+  fi
+done
+exit "$status"
+'''
+
+[tasks.mockups]
+description = "Serve the Desktop and TUI mockups on port 8002"
+run = "python3 -m http.server 8002 --bind 127.0.0.1 --directory docs/ux"
 
 
 # -------------------------------[DATABASE]-------------------------------------
@@ -158,6 +345,23 @@ dir = "crates/libs/lib-database"
 env = { DATABASE_URL = "sqlite:{{config_root}}/.personal-ledger-dev.db" }
 run = "cargo sqlx prepare --check -- --all-targets"
 
+[tasks.db-fresh]
+description = "Drop, create and migrate a fresh dev database, with no rows"
+run = "mise run db-drop && mise run db-create && mise run db-migrate"
+
 [tasks.db]
-description = "Reset the dev database: drop, create, migrate, then refresh the sqlx query cache"
-run = "mise run db-drop && mise run db-create && mise run db-migrate && mise run db-prepare-generate && mise run db-prepare-check"
+description = "Reset the dev database: fresh, then refresh the sqlx query cache"
+run = "mise run db-fresh && mise run db-prepare-generate && mise run db-prepare-check"
+
+# Dev data for local runs: writes the Sample Ledger (`seed::sample`), so ids match the Ledger the
+# tests run on, then generated rows on top. Run it on a migrated database (`db-fresh` for a clean
+# one). Idempotent: the rows are upserts, so running it again changes nothing but
+# timestamps. Point a Client at the file (`[General] file`) to see the rows.
+[tasks.db-seed]
+description = "Add the Sample Ledger, and generated rows, to the dev database"
+run = """
+set -eu
+# `sqlx` reads .env itself, but the shell doesn't.
+if [ -f .env ]; then set -a; . ./.env; set +a; fi
+cargo run --quiet --package lib_database --bin db-seed -- "${DATABASE_URL#sqlite:}"
+"""

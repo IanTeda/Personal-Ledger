@@ -1,853 +1,1269 @@
-//! The command registry driving `crate::chrome::palette::Palette`
-//! (`docs/ux/desktop-mockups/01-shell/README.md`'s "Command registry" section): "every rail
-//! item, every context-rail footer affordance, and every view action registers a command with:
-//! command string, description, kind ... optional binding, and a handler." Mirrors the shape of
-//! `bin-tui`'s own per-domain registry (`crates/bins/bin-tui/src/popup/command/commands/`,
-//! `docs/ux/tui-mockups/navigation.md`'s "Commands" section) -- plain, hand-authored data, one flat
-//! array rather than domain modules (the desktop registry is small enough not to need
-//! splitting the way the TUI's much larger one does), but each `Command` now carries a
-//! `domain` field so the palette's own resting-state list can group by it the same way.
+//! The Commands the Desktop lists in `lib-shell`'s palette Presenter (`lib_shell::palette`), and the
+//! effect each runs, [`Effect`]: `lib-shell`'s closed enums (`ShellCommand`, `ClientCommand`), so
+//! every Command's effect is exhaustively matched rather than special-cased by name.
 //!
-//! **This reverses the "1d" spec's original "Results are ranked across kinds, not grouped"**
-//! (recorded when the palette was first built, issue #151) -- the user's own later call, for
-//! consistency with the TUI's own domain-headed resting-state list
-//! (`bin-tui/src/popup/command/mod.rs`'s `Row::Header`), take precedence over that earlier
-//! spec text.
+//! The Command set is `lib_commands::listings`, which the TUI lists too (#1656): the global
+//! keymap's, Settings' and every module page's, whether or not the page is hosted, so the listing
+//! is the whole Command set, always, and hosting decides only availability (ADR-0065). With no
+//! Ledger open a This Ledger page's Commands are listed Unavailable. Running one goes back through
+//! its keymap by name (`PaletteEffect::Shell`, `ClientCommand::Module`), so the palette and the key
+//! can't drift. A binding that takes an Argument (`accounts delete Home Loan`) says so in its
+//! listing, and the palette runs it through the binding's own constructor of the event (ADR-0037's
+//! 2026-11-18 amendment). `docs/commands.md` lists them and `lib-commands`' reference test holds it
+//! to them.
 //!
-//! `Command::effect` (issue #144's own architecture review, "deepen the command's interface")
-//! replaces an earlier `handler: Option<fn(&mut NavState)>` plus a `CommandKind` taxonomy field
-//! that was almost entirely decorative (nothing rendered it, one test read it). That shape
-//! couldn't express "open a `Shell`-owned dialog" -- `open`/`new` had `handler: None` and
-//! `Shell::run_command` matched on `command.name` string literals to special-case them, a
-//! typo-prone escape hatch mirrored in the type system by nothing at all. `CommandEffect` is a
-//! closed enum instead: every command's effect is real, exhaustively matched, compiler-checked
-//! -- the same shape `bin-tui`'s own `Action` enum already uses (ADR-0013), just per-command
-//! rather than per-keypress.
+//! The Shell's Presenter is built with `lib_commands::availability` over the Desktop's answers,
+//! [`not_yet_built`] and [`placeholder`], and the palette builds its entries from them, in `docs/commands.md`'s
+//! group order. A Command that can't run now is listed `Unavailable` rather than refused when it
+//! runs: a jump to a screen not yet built, whatever the Ledger, and one wanting a Ledger with none
+//! open.
 
-use lib_colour_theme::ColourAppearance;
+use lib_core::configuration::KeyBindingConfig;
+use lib_settings::{ColourChoice, DisplayEvent};
+use lib_shell::{ClientCommand, Noun, PaletteEffect, ShellCommand};
+use lib_viper::keymap::ArgumentValue;
 
-use crate::{
-    navigation::explorer::ExplorerMode, navigation::nav::Noun, settings::SettingsSection,
-    theme::colours::ColourChange,
-};
+use crate::navigation::active_view::ActiveView;
+use crate::settings::SettingsPage;
 
-/// What running a command does -- the palette's, and `Shell::run_command`'s, one source of
-/// truth. Every variant is a real effect: there's no `None`/`Option` case standing in for "not
-/// wired up yet" the way the old `handler` field had, because [`Self::NotYetBuilt`] says so
-/// directly instead.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommandEffect {
-    /// Jump the primary rail to this noun -- `Shell::run_command` calls `NavState::set_noun`
-    /// directly; there's no per-noun `fn(&mut NavState)` to indirect through any more.
-    Navigate(Noun),
-    /// `:settings <page>`: opens that Settings page with focus in it.
-    OpenSettingsPage(SettingsSection),
-    /// Open the real "1e" file explorer dialog in this mode (`:open`/`:new`, issues #165/#167).
-    OpenDialog(ExplorerMode),
-    /// `:close`: returns to the "1a" empty state, same as cold start.
-    CloseLedger,
-    /// An `accounts <verb> [<account name>]` command: `Shell::run_command` jumps to the Accounts
-    /// page and opens the matching dialog, resolving the typed name (see [`split_input`]).
-    Accounts(AccountsVerb),
-    /// Sets the `colour_theme` or `colour_appearance` Preference, the same as picking it in
-    /// Settings' Colour Theme group.
-    Colour(ColourChange),
-    /// `:dismiss`: removes the newest Toast.
-    DismissToast,
-    /// `:dismiss all`: removes every Toast, the same as the `dismiss_toasts` binding.
-    DismissAllToasts,
-    /// `:toasts on` / `:toasts off`: sets the Toasts Preference, the same as Settings' Toasts row.
-    SetToasts(bool),
-    /// `:toasts` / `:messages`: opens the session Toast history.
-    OpenToastHistory,
-    /// `:tags merge`: jumps to the Tags page and opens the 7e Merge dialog with neither select
-    /// chosen (#354).
-    MergeTags,
-    /// A `budgets <verb>` command: `Shell::run_command` jumps to the Budgets page and runs the
-    /// verb on the Budget on show.
-    Budgets(BudgetsVerb),
-    /// A `documents <verb>` command: `Shell::run_command` jumps to Documents and runs the verb.
-    Documents(DocumentsVerb),
-    /// `:import`: opens the stubbed 6e Import "match payees" step on the seeded statement.
-    Import,
-    /// No real behaviour behind this command yet (`docs/ux/tui-mockups/01-chrome/README.md`'s commitment: "a
-    /// command that has no real behaviour yet says so explicitly when run") --
-    /// `Shell::run_command` turns this into the status-line flash.
-    NotYetBuilt,
+/// What a palette Command does, as the Shell's Presenter runs it: the Shell's own (a global keymap's
+/// Command), or `lib-shell`'s [`ClientCommand`] over the Desktop's Settings pages, which the root
+/// Router runs once its destination shows (`RootRouter::run_effect`). A Command not yet built is
+/// listed [`lib_shell::Unavailable`].
+pub type Effect = lib_commands::Effect;
+
+/// Whether the Desktop draws `noun` as a "not yet built" placeholder (#420): the Nouns the root
+/// Router routes to `ActiveView::Placeholder`, read from `lib_shell::ActiveView::derive` so the two
+/// can't drift. A Command not yet built that shows one of these shows its placeholder
+/// (`lib_shell::Verdict::Placeholder`).
+pub fn placeholder(noun: Noun) -> bool {
+    matches!(
+        lib_shell::ActiveView::<()>::derive(noun, (), false),
+        lib_shell::ActiveView::Placeholder(_)
+    )
 }
 
-/// The Accounts verbs the palette understands -- the same three the page's `n`/`e`/`d` keys and
-/// buttons reach, through the same dialog-opening handlers. The TUI's `account off`/`on`/`check`
-/// have no desktop counterpart: the desktop design has no active flag and no balance checks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccountsVerb {
-    /// `accounts new [<account name>]`: the Add dialog, with Name pre-filled when given.
-    New,
-    /// `accounts edit [<account name>]`: the Edit dialog for the named (or selected) account.
-    Edit,
-    /// `accounts delete [<account name>]`: the Delete dialog for the named (or selected) account.
-    Delete,
+/// The Desktop's answers to the palette's availability order: what it hasn't built
+/// ([`not_yet_built`]) and the screens it draws as a [`placeholder`], with `lib-commands`' Ledger
+/// rule. The Shell's Presenter and the tests' [`palette`] are both built with it.
+pub fn availability() -> lib_shell::Availability<Effect> {
+    lib_commands::availability(not_yet_built, placeholder)
 }
 
-/// The Documents verbs the palette understands: the same actions the page's keys reach.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DocumentsVerb {
-    /// `documents inbox`: the Inbox.
-    Inbox,
-    /// `documents library`: the Library, on its last scope.
-    Library,
-    /// `documents accept-all`: the count-first confirm for every strong Inbox match.
-    AcceptAll,
-    /// `documents add`: the `+ Add` dialog.
-    Add,
-    /// `documents import`: the `Import…` dialog.
-    Import,
-}
-
-/// The Budgets verbs the palette understands (#400): the same actions the page's keys and the
-/// Switcher reach, through the same handlers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BudgetsVerb {
-    /// `budgets switch`: the Switcher popover (11b).
-    Switch,
-    /// `budgets new`: the New budget dialog (11c).
-    New,
-    /// `budgets edit`: 11c's edit mode on the Budget on show.
-    Edit,
-    /// `budgets manage`: Manage budgets (11f).
-    Manage,
-    /// `budgets duplicate`: copies the Budget on show and opens the copy in edit mode.
-    Duplicate,
-    /// `budgets set-default`: makes the Budget on show the default.
-    SetDefault,
-    /// `budgets archive`: archives the Budget on show.
-    Archive,
-    /// `budgets restore`: restores the Budget on show.
-    Restore,
-}
-
-/// The palette's resting-state group a command sits under: one per noun, plus `Ledger` for the
-/// file-level `open`/`new`/`close` trio, which has no noun of its own. The header text is a
-/// Message; the variants are the stable ids.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Domain {
-    Dashboard,
-    Accounts,
-    Bills,
-    Budgets,
-    Cash,
-    Categories,
-    CreditCards,
-    Documents,
-    Inventory,
-    Investments,
-    Ledger,
-    Loans,
-    Notifications,
-    Payees,
-    Reports,
-    Settings,
-    Tags,
-    Toasts,
-    Transactions,
-}
-
-impl Domain {
-    /// The header text in the Locale in effect, in sentence case.
-    pub fn label(self) -> String {
-        match self {
-            Domain::Dashboard => Noun::Dashboard.label(),
-            Domain::Accounts => SettingsSection::Accounts.label(),
-            Domain::Bills => Noun::Bills.label(),
-            Domain::Budgets => Noun::Budgets.label(),
-            Domain::Cash => Noun::Cash.label(),
-            Domain::Categories => SettingsSection::Categories.label(),
-            Domain::CreditCards => Noun::CreditCards.label(),
-            Domain::Documents => Noun::Documents.label(),
-            Domain::Inventory => Noun::Inventory.label(),
-            Domain::Investments => Noun::Investments.label(),
-            Domain::Ledger => crate::msg::desktop_command_domain_ledger(),
-            Domain::Loans => Noun::Loans.label(),
-            Domain::Notifications => Noun::Notifications.label(),
-            Domain::Payees => SettingsSection::Payees.label(),
-            Domain::Reports => Noun::Reports.label(),
-            Domain::Settings => Noun::Settings.label(),
-            Domain::Tags => SettingsSection::Tags.label(),
-            Domain::Toasts => crate::msg::desktop_command_domain_toasts(),
-            Domain::Transactions => Noun::Transactions.label(),
-        }
+/// Whether the Desktop has no run for `effect`, by what it draws: a jump to a screen it draws as a
+/// [`placeholder`] or any Command on one (Balance checks'), and a Settings page it hasn't built. A module
+/// Command whose shared Presenter has no run says so on its binding instead
+/// (`Binding::not_yet_built`), which the listing and the key read beside this (ADR-0065's
+/// 2026-12-03 amendment). The Shell's Presenter is built with it through
+/// `lib_commands::availability`, beside the one Ledger rule.
+fn not_yet_built(effect: &Effect) -> bool {
+    match effect {
+        PaletteEffect::Shell(ShellCommand::Jump(noun)) => placeholder(*noun),
+        PaletteEffect::Client {
+            effect:
+                ClientCommand::Module {
+                    page: ActiveView::Placeholder(_),
+                    ..
+                },
+            ..
+        } => true,
+        PaletteEffect::Client {
+            effect: ClientCommand::OpenSettingsPage(page),
+            ..
+        } => !SettingsPage::ALL.contains(page),
+        _ => false,
     }
 }
 
-/// One command: the palette's own unit of data. `binding` is a plain display string (unlike the
-/// TUI's `crossterm`-typed `Chord`, since `gpui`'s key model has no equivalent to render) --
-/// `None` renders as an em dash in the palette, matching the TUI's `Chord::NONE`.
-pub struct Command {
-    /// The command as typed: a stable English id, never translated.
-    pub name: &'static str,
-    /// The palette's resting-state group (mirroring `bin-tui`'s own per-domain grouping).
-    pub domain: Domain,
-    /// The description Message, resolved in the Locale in effect when called.
-    pub description: fn() -> String,
-    pub binding: Option<&'static str>,
-    pub effect: CommandEffect,
+/// The palette under `config` with a Ledger open or not, built as the Shell's is
+/// ([`availability`]) over `lib_commands::listings`: for the tests that read what is listed, through
+/// its [`lib_shell::palette::PalettePresenter::entries`].
+#[cfg(test)]
+pub(crate) fn palette(
+    config: &KeyBindingConfig,
+    ledger_open: bool,
+) -> lib_shell::palette::PalettePresenter<Effect> {
+    let mut palette = lib_shell::palette::PalettePresenter::new(availability());
+    palette.set_listings(&lib_commands::listings(config), ledger_open);
+    palette
 }
 
-impl Command {
-    /// Whether text typed after the command name is an argument (`accounts delete Home Loan`)
-    /// rather than more of the query -- see [`split_input`].
-    pub fn takes_argument(&self) -> bool {
-        matches!(self.effect, CommandEffect::Accounts(_))
+/// The choice the Colour Command `command` makes for the value typed after it, `None` when it
+/// only shows Settings › Display.
+pub fn colour_choice(command: &str, arguments: &[ArgumentValue]) -> Option<ColourChoice> {
+    let keymap = lib_settings::keymap::colour_keymap(&KeyBindingConfig::default());
+    match keymap.palette_event(command, arguments)? {
+        DisplayEvent::ChooseColour(choice) => Some(choice),
+        _ => None,
     }
-}
-
-/// Splits palette input into the command query and its argument text: when the input starts with
-/// the full name of a command that takes an argument (case-insensitively, followed by a space or
-/// the end of the input), that name is the query and the rest, trimmed, is the argument; any
-/// other input is all query. The longest such name wins. Free text after the name may contain
-/// spaces (`accounts new Rainy Day`).
-pub fn split_input(input: &str) -> (&str, &str) {
-    let best = COMMANDS
-        .iter()
-        .filter(|command| command.takes_argument())
-        .filter(|command| {
-            input
-                .get(..command.name.len())
-                .is_some_and(|head| head.eq_ignore_ascii_case(command.name))
-                && input[command.name.len()..]
-                    .chars()
-                    .next()
-                    .is_none_or(|next| next == ' ')
-        })
-        .max_by_key(|command| command.name.len());
-    match best {
-        Some(command) => (
-            &input[..command.name.len()],
-            input[command.name.len()..].trim(),
-        ),
-        None => (input, ""),
-    }
-}
-
-/// Every command the palette can rank and run today, grouped by [`Command::domain`] --
-/// `Dashboard` first, then every other domain alphabetically, mirroring the TUI's own
-/// `commands::DOMAINS` order exactly (`bin-tui/src/popup/command/commands/mod.rs`: "Dashboard
-/// first then alphabetical"). One [`CommandEffect::Navigate`] command per rail item (`Noun::ALL`'s
-/// own order, each its own single-command domain), plus the one real footer affordance
-/// (`crate::chrome::rail::context::footer`'s "+ new account · :accounts new", grouped under "Accounts"
-/// alongside its own noun's command) and the file-level `open`/`new`/`close` trio under
-/// `Ledger`, which has no noun of its own. The three `accounts <verb>` commands take a typed
-/// account name (see [`split_input`]).
-pub const COMMANDS: &[Command] = &[
-    Command {
-        name: "dashboard",
-        domain: Domain::Dashboard,
-        description: crate::msg::desktop_command_dashboard_description,
-        binding: Some("g d"),
-        effect: CommandEffect::Navigate(Noun::Dashboard),
-    },
-    Command {
-        name: "accounts",
-        domain: Domain::Accounts,
-        description: crate::msg::desktop_command_accounts_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(SettingsSection::Accounts),
-    },
-    Command {
-        name: "accounts new",
-        domain: Domain::Accounts,
-        description: accounts_new_description,
-        binding: Some("n"),
-        effect: CommandEffect::Accounts(AccountsVerb::New),
-    },
-    Command {
-        name: "accounts edit",
-        domain: Domain::Accounts,
-        description: crate::msg::desktop_command_accounts_edit_description,
-        binding: Some("e"),
-        effect: CommandEffect::Accounts(AccountsVerb::Edit),
-    },
-    Command {
-        name: "accounts delete",
-        domain: Domain::Accounts,
-        description: crate::msg::desktop_command_accounts_delete_description,
-        binding: Some("d"),
-        effect: CommandEffect::Accounts(AccountsVerb::Delete),
-    },
-    Command {
-        name: "bills",
-        domain: Domain::Bills,
-        description: crate::msg::desktop_command_bills_description,
-        binding: Some("g w"),
-        effect: CommandEffect::Navigate(Noun::Bills),
-    },
-    Command {
-        name: "budgets",
-        domain: Domain::Budgets,
-        description: crate::msg::desktop_command_budgets_description,
-        binding: Some("g b"),
-        effect: CommandEffect::Navigate(Noun::Budgets),
-    },
-    Command {
-        name: "budgets switch",
-        domain: Domain::Budgets,
-        description: crate::msg::desktop_command_budgets_switch_description,
-        binding: Some("B"),
-        effect: CommandEffect::Budgets(BudgetsVerb::Switch),
-    },
-    Command {
-        name: "budgets new",
-        domain: Domain::Budgets,
-        description: crate::msg::desktop_command_budgets_new_description,
-        binding: Some("n"),
-        effect: CommandEffect::Budgets(BudgetsVerb::New),
-    },
-    Command {
-        name: "budgets edit",
-        domain: Domain::Budgets,
-        description: crate::msg::desktop_command_budgets_edit_description,
-        binding: None,
-        effect: CommandEffect::Budgets(BudgetsVerb::Edit),
-    },
-    Command {
-        name: "budgets manage",
-        domain: Domain::Budgets,
-        description: crate::msg::desktop_command_budgets_manage_description,
-        binding: None,
-        effect: CommandEffect::Budgets(BudgetsVerb::Manage),
-    },
-    Command {
-        name: "budgets duplicate",
-        domain: Domain::Budgets,
-        description: crate::msg::desktop_command_budgets_duplicate_description,
-        binding: None,
-        effect: CommandEffect::Budgets(BudgetsVerb::Duplicate),
-    },
-    Command {
-        name: "budgets set-default",
-        domain: Domain::Budgets,
-        description: crate::msg::desktop_command_budgets_set_default_description,
-        binding: None,
-        effect: CommandEffect::Budgets(BudgetsVerb::SetDefault),
-    },
-    Command {
-        name: "budgets archive",
-        domain: Domain::Budgets,
-        description: crate::msg::desktop_command_budgets_archive_description,
-        binding: None,
-        effect: CommandEffect::Budgets(BudgetsVerb::Archive),
-    },
-    Command {
-        name: "budgets restore",
-        domain: Domain::Budgets,
-        description: crate::msg::desktop_command_budgets_restore_description,
-        binding: None,
-        effect: CommandEffect::Budgets(BudgetsVerb::Restore),
-    },
-    Command {
-        name: "cash",
-        domain: Domain::Cash,
-        description: crate::msg::desktop_command_cash_description,
-        binding: Some("g c"),
-        effect: CommandEffect::Navigate(Noun::Cash),
-    },
-    Command {
-        name: "categories",
-        domain: Domain::Categories,
-        description: crate::msg::desktop_command_categories_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(SettingsSection::Categories),
-    },
-    Command {
-        name: "credit-cards",
-        domain: Domain::CreditCards,
-        description: crate::msg::desktop_command_credit_cards_description,
-        binding: Some("g k"),
-        effect: CommandEffect::Navigate(Noun::CreditCards),
-    },
-    Command {
-        name: "documents",
-        domain: Domain::Documents,
-        description: crate::msg::desktop_command_documents_description,
-        binding: Some("g f"),
-        effect: CommandEffect::Navigate(Noun::Documents),
-    },
-    Command {
-        name: "documents inbox",
-        domain: Domain::Documents,
-        description: crate::msg::desktop_command_documents_inbox_description,
-        binding: Some("i"),
-        effect: CommandEffect::Documents(DocumentsVerb::Inbox),
-    },
-    Command {
-        name: "documents library",
-        domain: Domain::Documents,
-        description: crate::msg::desktop_command_documents_library_description,
-        binding: Some("i"),
-        effect: CommandEffect::Documents(DocumentsVerb::Library),
-    },
-    Command {
-        name: "documents accept-all",
-        domain: Domain::Documents,
-        description: crate::msg::desktop_command_documents_accept_all_description,
-        binding: Some("Y"),
-        effect: CommandEffect::Documents(DocumentsVerb::AcceptAll),
-    },
-    Command {
-        name: "documents add",
-        domain: Domain::Documents,
-        description: crate::msg::desktop_command_documents_add_description,
-        binding: Some("a"),
-        effect: CommandEffect::Documents(DocumentsVerb::Add),
-    },
-    Command {
-        name: "documents import",
-        domain: Domain::Documents,
-        description: crate::msg::desktop_command_documents_import_description,
-        binding: Some("I"),
-        effect: CommandEffect::Documents(DocumentsVerb::Import),
-    },
-    Command {
-        name: "inventory",
-        domain: Domain::Inventory,
-        description: crate::msg::desktop_command_inventory_description,
-        binding: Some("g o"),
-        effect: CommandEffect::Navigate(Noun::Inventory),
-    },
-    Command {
-        name: "investments",
-        domain: Domain::Investments,
-        description: crate::msg::desktop_command_investments_description,
-        binding: Some("g i"),
-        effect: CommandEffect::Navigate(Noun::Investments),
-    },
-    Command {
-        name: "open",
-        domain: Domain::Ledger,
-        description: crate::msg::desktop_command_open_description,
-        binding: None,
-        effect: CommandEffect::OpenDialog(ExplorerMode::Open),
-    },
-    Command {
-        name: "new",
-        domain: Domain::Ledger,
-        description: crate::msg::desktop_command_new_description,
-        binding: None,
-        effect: CommandEffect::OpenDialog(ExplorerMode::New),
-    },
-    Command {
-        name: "close",
-        domain: Domain::Ledger,
-        description: crate::msg::desktop_command_close_description,
-        binding: None,
-        effect: CommandEffect::CloseLedger,
-    },
-    Command {
-        name: "loans",
-        domain: Domain::Loans,
-        description: crate::msg::desktop_command_loans_description,
-        binding: Some("g n"),
-        effect: CommandEffect::Navigate(Noun::Loans),
-    },
-    Command {
-        name: "notifications",
-        domain: Domain::Notifications,
-        description: crate::msg::desktop_command_notifications_description,
-        binding: Some("g a"),
-        effect: CommandEffect::Navigate(Noun::Notifications),
-    },
-    Command {
-        name: "payees",
-        domain: Domain::Payees,
-        description: crate::msg::desktop_command_payees_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(SettingsSection::Payees),
-    },
-    Command {
-        name: "reports",
-        domain: Domain::Reports,
-        description: crate::msg::desktop_command_reports_description,
-        binding: Some("g r"),
-        effect: CommandEffect::Navigate(Noun::Reports),
-    },
-    Command {
-        name: "settings",
-        domain: Domain::Settings,
-        description: crate::msg::desktop_command_settings_description,
-        binding: Some("g s"),
-        effect: CommandEffect::Navigate(Noun::Settings),
-    },
-    settings_page_command("settings general", SettingsSection::General),
-    settings_page_command("settings display", SettingsSection::Display),
-    settings_page_command("settings units", SettingsSection::Units),
-    settings_page_command("settings institutions", SettingsSection::Institutions),
-    settings_page_command("settings accounts", SettingsSection::Accounts),
-    settings_page_command("settings categories", SettingsSection::Categories),
-    settings_page_command("settings tags", SettingsSection::Tags),
-    settings_page_command("settings payees", SettingsSection::Payees),
-    settings_page_command("settings documents", SettingsSection::Documents),
-    settings_page_command("settings inventory", SettingsSection::Inventory),
-    settings_page_command("settings sync-server", SettingsSection::SyncServer),
-    settings_page_command("settings data-backup", SettingsSection::DataBackup),
-    settings_page_command("settings tracing", SettingsSection::Tracing),
-    settings_page_command("settings about", SettingsSection::About),
-    colour_theme_command("theme modernist", "modernist", || {
-        colour_theme_description(lib_locale::msg::colour_theme_modernist())
-    }),
-    colour_theme_command("theme high-contrast", "high_contrast", || {
-        colour_theme_description(lib_locale::msg::colour_theme_high_contrast())
-    }),
-    colour_theme_command("theme catppuccin", "catppuccin", || {
-        colour_theme_description(lib_locale::msg::colour_theme_catppuccin())
-    }),
-    colour_theme_command("theme gruvbox", "gruvbox", || {
-        colour_theme_description(lib_locale::msg::colour_theme_gruvbox())
-    }),
-    colour_theme_command("theme nord", "nord", || {
-        colour_theme_description(lib_locale::msg::colour_theme_nord())
-    }),
-    colour_appearance_command("appearance light", ColourAppearance::Light, || {
-        colour_appearance_description(lib_locale::msg::colour_appearance_light())
-    }),
-    colour_appearance_command("appearance dark", ColourAppearance::Dark, || {
-        colour_appearance_description(lib_locale::msg::colour_appearance_dark())
-    }),
-    colour_appearance_command("appearance system", ColourAppearance::System, || {
-        colour_appearance_description(lib_locale::msg::colour_appearance_system())
-    }),
-    Command {
-        name: "tags",
-        domain: Domain::Tags,
-        description: crate::msg::desktop_command_tags_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(SettingsSection::Tags),
-    },
-    Command {
-        name: "tags merge",
-        domain: Domain::Tags,
-        description: crate::msg::desktop_command_tags_merge_description,
-        binding: None,
-        effect: CommandEffect::MergeTags,
-    },
-    Command {
-        name: "dismiss",
-        domain: Domain::Toasts,
-        description: crate::msg::desktop_command_dismiss_description,
-        binding: None,
-        effect: CommandEffect::DismissToast,
-    },
-    Command {
-        name: "dismiss all",
-        domain: Domain::Toasts,
-        description: crate::msg::desktop_command_dismiss_all_description,
-        // The `dismiss_toasts` binding's default; a remap isn't reflected here.
-        binding: Some("ctrl+l"),
-        effect: CommandEffect::DismissAllToasts,
-    },
-    Command {
-        name: "toasts on",
-        domain: Domain::Toasts,
-        description: crate::msg::desktop_command_toasts_on_description,
-        binding: None,
-        effect: CommandEffect::SetToasts(true),
-    },
-    Command {
-        name: "toasts off",
-        domain: Domain::Toasts,
-        description: crate::msg::desktop_command_toasts_off_description,
-        binding: None,
-        effect: CommandEffect::SetToasts(false),
-    },
-    Command {
-        name: "toasts",
-        domain: Domain::Toasts,
-        description: crate::msg::desktop_command_toasts_description,
-        binding: None,
-        effect: CommandEffect::OpenToastHistory,
-    },
-    // `messages` is the alias the design names, for a user reaching for vim's `:messages`.
-    Command {
-        name: "messages",
-        domain: Domain::Toasts,
-        description: crate::msg::desktop_command_toasts_description,
-        binding: None,
-        effect: CommandEffect::OpenToastHistory,
-    },
-    Command {
-        name: "import",
-        domain: Domain::Transactions,
-        description: crate::msg::desktop_command_import_description,
-        binding: None,
-        effect: CommandEffect::Import,
-    },
-    Command {
-        name: "transactions",
-        domain: Domain::Transactions,
-        description: crate::msg::desktop_command_transactions_description,
-        binding: Some("g l"),
-        effect: CommandEffect::Navigate(Noun::Transactions),
-    },
-];
-
-const fn settings_page_command(name: &'static str, section: SettingsSection) -> Command {
-    Command {
-        name,
-        domain: Domain::Settings,
-        // A fn pointer cannot capture `section`, so the description is the same sentence for
-        // every page, naming it by the command itself.
-        description: settings_page_description,
-        binding: None,
-        effect: CommandEffect::OpenSettingsPage(section),
-    }
-}
-
-fn settings_page_description() -> String {
-    crate::msg::desktop_command_settings_page_description()
-}
-
-const fn colour_theme_command(
-    name: &'static str,
-    id: &'static str,
-    description: fn() -> String,
-) -> Command {
-    Command {
-        name,
-        domain: Domain::Settings,
-        description,
-        binding: None,
-        effect: CommandEffect::Colour(ColourChange::Theme(id)),
-    }
-}
-
-const fn colour_appearance_command(
-    name: &'static str,
-    appearance: ColourAppearance,
-    description: fn() -> String,
-) -> Command {
-    Command {
-        name,
-        domain: Domain::Settings,
-        description,
-        binding: None,
-        effect: CommandEffect::Colour(ColourChange::Appearance(appearance)),
-    }
-}
-
-fn colour_theme_description(theme: String) -> String {
-    crate::msg::desktop_command_colour_theme_description(&theme)
-}
-
-fn colour_appearance_description(appearance: String) -> String {
-    crate::msg::desktop_command_colour_appearance_description(&appearance)
-}
-
-fn accounts_new_description() -> String {
-    crate::msg::desktop_command_accounts_new_description("accounts new")
-}
-
-/// Every registered command, in registration order -- the palette's resting-state (empty
-/// query) order, and the order ties fall back to once ranked.
-pub fn all() -> impl Iterator<Item = &'static Command> {
-    COMMANDS.iter()
 }
 
 #[cfg(test)]
 mod tests {
+    use lib_shell::{CommandGroup, Listing, Unavailable};
+    use lib_viper::keymap::Palette;
+
     use super::*;
+    use crate::navigation::nav::Noun;
+    use crate::settings::SettingsPage as Page;
+
+    type Entry = lib_shell::PaletteEntry<Effect>;
+
+    fn entries_under(config: &KeyBindingConfig) -> Vec<Entry> {
+        palette(config, true).entries().to_vec()
+    }
+
+    /// The listed name, which every listing has.
+    fn name_of(listing: &Listing<Effect>) -> &'static str {
+        match listing.binding.palette {
+            Palette::Listed { name, .. } => name,
+            Palette::Hidden => "",
+        }
+    }
+
+    fn defaults() -> Vec<Entry> {
+        entries_under(&KeyBindingConfig::default())
+    }
+
+    fn effect(name: &str) -> Option<Effect> {
+        defaults()
+            .into_iter()
+            .find(|entry| entry.name == name)
+            .map(|entry| entry.effect)
+    }
 
     #[test]
-    fn every_command_has_a_non_empty_name_and_description() {
-        crate::locale::init_for_tests();
-        for command in COMMANDS {
-            assert!(!command.name.is_empty());
-            assert!(!(command.description)().is_empty());
+    fn the_accounts_verbs_are_listed_unavailable_with_no_ledger_open() {
+        let config = KeyBindingConfig::default();
+        let closed = palette(&config, false).entries().to_vec();
+        for name in ["accounts new", "accounts edit", "accounts delete"] {
+            let entry = closed
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed with no Ledger open"));
+            assert_eq!(entry.unavailable, Some(Unavailable::NoOpenLedger), "{name}");
         }
     }
 
     #[test]
-    fn every_settings_page_has_a_command() {
-        for section in SettingsSection::ALL {
-            let name = format!("settings {}", section.id());
-            let effect = all().find(|c| c.name == name).map(|c| c.effect);
+    fn every_entry_has_a_non_empty_name_and_description_and_a_name_of_its_own() {
+        crate::locale::init_for_tests();
+        let entries = defaults();
+        for entry in &entries {
+            assert!(!entry.name.is_empty());
+            assert!(!(entry.description)().is_empty(), "{}", entry.name);
             assert_eq!(
-                effect,
-                Some(CommandEffect::OpenSettingsPage(section)),
+                entries
+                    .iter()
+                    .filter(|other| other.name == entry.name)
+                    .count(),
+                1,
+                "{} is listed twice",
+                entry.name
+            );
+        }
+    }
+
+    #[test]
+    fn a_listed_command_shows_its_live_key_or_none_while_unbound() {
+        let key = |config: &KeyBindingConfig, name: &str| {
+            entries_under(config)
+                .into_iter()
+                .find(|entry| entry.name == name)
+                .and_then(|entry| entry.key)
+        };
+        let defaults = KeyBindingConfig::default();
+        assert_eq!(key(&defaults, "dashboard").as_deref(), Some("g d"));
+        assert_eq!(key(&defaults, "units set-base").as_deref(), Some("B"));
+        assert_eq!(key(&defaults, "toasts"), None, "toast_history is unbound");
+
+        let config = KeyBindingConfig::overriding("jump_dashboard", "g h");
+        assert_eq!(key(&config, "dashboard").as_deref(), Some("g h"));
+
+        let config = KeyBindingConfig::overriding("new", "a").and("toast_history", "ctrl+t");
+        assert_eq!(key(&config, "accounts new").as_deref(), Some("a"));
+        assert_eq!(key(&config, "toasts").as_deref(), Some("ctrl+t"));
+    }
+
+    #[test]
+    fn the_shells_four_tables_are_listed_in_order_under_their_groups() {
+        crate::locale::init_for_tests();
+        let entries = defaults();
+        let rows: Vec<_> = entries
+            .iter()
+            .filter(|entry| matches!(entry.effect, PaletteEffect::Shell(_)))
+            .map(|entry| {
+                (
+                    entry.group,
+                    entry.name,
+                    entry.key.clone().unwrap_or_default(),
+                    (entry.description)(),
+                )
+            })
+            .take(15)
+            .collect();
+        let row = |group: CommandGroup, name: &'static str, key: &str, description: &str| {
+            (group, name, key.to_string(), description.to_string())
+        };
+
+        assert_eq!(
+            rows,
+            [
+                row(CommandGroup::Ledger, "open", "", "open a Ledger file"),
+                row(
+                    CommandGroup::Ledger,
+                    "new",
+                    "",
+                    "create a Ledger file and open it"
+                ),
+                row(CommandGroup::Ledger, "close", "", "close the Open Ledger"),
+                row(CommandGroup::Ledger, "exit", "ctrl+w", "quit the app"),
+                row(
+                    CommandGroup::Navigation,
+                    "help",
+                    "?",
+                    "show every key and Command on this View"
+                ),
+                row(
+                    CommandGroup::Navigation,
+                    "sidebar toggle",
+                    "b",
+                    "show or hide the sidebar"
+                ),
+                row(
+                    CommandGroup::Toasts,
+                    "toasts",
+                    "",
+                    "show this session's Toasts"
+                ),
+                row(
+                    CommandGroup::Toasts,
+                    "toasts toggle",
+                    "",
+                    "show Toasts, or send them to the status line (Errors still show)"
+                ),
+                row(
+                    CommandGroup::Toasts,
+                    "toasts test",
+                    "",
+                    "raise one Toast of each kind, a second apart"
+                ),
+                row(
+                    CommandGroup::Screens,
+                    "dashboard",
+                    "g d",
+                    "net worth and budget health"
+                ),
+                row(CommandGroup::Screens, "cash", "", "cash and bank balances"),
+                row(CommandGroup::Screens, "credit-cards", "", "card balances"),
+                row(
+                    CommandGroup::Screens,
+                    "investments",
+                    "",
+                    "holdings and returns"
+                ),
+                row(CommandGroup::Screens, "loans", "", "what you owe on loans"),
+                row(
+                    CommandGroup::Screens,
+                    "notifications",
+                    "",
+                    "durable notifications"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_dropped_shell_commands_are_not_listed() {
+        let entries = defaults();
+        for dropped in [
+            "search",
+            "data",
+            "messages",
+            "dismiss",
+            "dismiss all",
+            "focus-next",
+            "focus-previous",
+            "undo",
+            "redo",
+            "toggle-rail",
+            "toasts on",
+            "toasts off",
+            "quit",
+        ] {
+            assert!(
+                entries.iter().all(|entry| entry.name != dropped),
+                "{dropped} is listed"
+            );
+        }
+    }
+
+    #[test]
+    fn a_module_command_runs_on_its_page_and_a_global_one_as_its_key() {
+        assert_eq!(
+            effect("units set-base"),
+            Some(
+                ClientCommand::Module {
+                    page: ActiveView::Settings(SettingsPage::Units),
+                    command: lib_units::keymap::SET_BASE,
+                }
+                .palette_effect()
+            )
+        );
+        assert_eq!(
+            effect("bills pay"),
+            Some(
+                ClientCommand::Module {
+                    page: ActiveView::Bills,
+                    command: lib_bills::keymap::PAY,
+                }
+                .palette_effect()
+            )
+        );
+        assert_eq!(
+            effect("tags merge"),
+            Some(
+                ClientCommand::Module {
+                    page: ActiveView::Settings(SettingsPage::Tags),
+                    command: lib_tags::keymap::MERGE,
+                }
+                .palette_effect()
+            )
+        );
+        assert_eq!(
+            effect("help"),
+            Some(PaletteEffect::Shell(ShellCommand::Help))
+        );
+        assert_eq!(
+            effect("sidebar toggle"),
+            Some(PaletteEffect::Shell(ShellCommand::ToggleRail))
+        );
+    }
+
+    #[test]
+    fn with_no_ledger_open_every_pages_commands_are_listed_unavailable() {
+        let config = KeyBindingConfig::default();
+        let closed = palette(&config, false).entries().to_vec();
+        for (page, keys) in lib_commands::module_pages(&config) {
+            for binding in keys {
+                let Palette::Listed { name, .. } = binding.palette else {
+                    continue;
+                };
+                // A marked binding's listing is `lib-shell`'s to cover
+                // (`a_listing_marked_not_yet_built_is_unavailable_not_yet_built_...`).
+                if binding.not_yet_built {
+                    continue;
+                }
+                let entry = closed
+                    .iter()
+                    .find(|entry| entry.name == name)
+                    .unwrap_or_else(|| panic!("{name} is listed with no Ledger open"));
+                // The Desktop's structural cases only: a screen it draws as a placeholder, or a
+                // Settings page it hasn't built. `SettingsPage::ALL` lists only the pages the
+                // Desktop builds, so this `unbuilt` holds only while that does.
+                let unbuilt = match page {
+                    ActiveView::Placeholder(_) => true,
+                    ActiveView::Settings(page) => !SettingsPage::ALL.contains(&page),
+                    _ => false,
+                };
+                let expected = if unbuilt {
+                    Some(Unavailable::NotYetBuilt)
+                } else if matches!(page, ActiveView::Settings(page) if !page.needs_ledger()) {
+                    None
+                } else {
+                    Some(Unavailable::NoOpenLedger)
+                };
+                assert_eq!(entry.unavailable, expected, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_this_device_page_command_runs_without_a_ledger_and_a_module_one_needs_one() {
+        let on = |page| {
+            lib_commands::needs_ledger(
+                &ClientCommand::Module {
+                    page,
+                    command: lib_viper::keymap::EDIT,
+                }
+                .palette_effect(),
+            )
+        };
+        assert!(!on(ActiveView::Settings(Page::Display)));
+        assert!(on(ActiveView::Settings(Page::Units)));
+        assert!(on(ActiveView::Bills));
+    }
+
+    #[test]
+    fn every_settings_page_has_a_command() {
+        let pages = SettingsPage::ALL
+            .into_iter()
+            .chain([SettingsPage::AiConnections, SettingsPage::History]);
+        for section in pages {
+            let name = format!("settings {}", section.id());
+            assert_eq!(
+                effect(&name),
+                Some(ClientCommand::OpenSettingsPage(section).palette_effect()),
                 "{name}"
             );
         }
     }
 
     #[test]
-    fn toasts_on_and_off_set_the_preference() {
-        let effect = |name| all().find(|c| c.name == name).map(|c| c.effect);
-        assert_eq!(effect("toasts on"), Some(CommandEffect::SetToasts(true)));
-        assert_eq!(effect("toasts off"), Some(CommandEffect::SetToasts(false)));
-    }
-
-    #[test]
-    fn the_budgets_verbs_carry_their_effects() {
-        let effect = |name| all().find(|c| c.name == name).map(|c| c.effect);
-        for (name, verb) in [
-            ("budgets switch", BudgetsVerb::Switch),
-            ("budgets new", BudgetsVerb::New),
-            ("budgets edit", BudgetsVerb::Edit),
-            ("budgets manage", BudgetsVerb::Manage),
-            ("budgets duplicate", BudgetsVerb::Duplicate),
-            ("budgets set-default", BudgetsVerb::SetDefault),
-            ("budgets archive", BudgetsVerb::Archive),
-            ("budgets restore", BudgetsVerb::Restore),
+    fn the_ledger_and_toasts_commands_run_the_shells_and_only_close_needs_a_ledger() {
+        for (name, command, needs_ledger) in [
+            ("open", ShellCommand::Open, false),
+            ("new", ShellCommand::New, false),
+            ("close", ShellCommand::Close, true),
+            ("exit", ShellCommand::Exit, false),
+            ("toasts", ShellCommand::ToastHistory, false),
+            ("toasts toggle", ShellCommand::ToastsToggle, false),
+            ("toasts test", ShellCommand::ToastsTest, false),
         ] {
-            assert_eq!(effect(name), Some(CommandEffect::Budgets(verb)), "{name}");
+            let effect = effect(name).unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(effect, PaletteEffect::Shell(command), "{name}");
+            assert_eq!(lib_commands::needs_ledger(&effect), needs_ledger, "{name}");
         }
     }
 
     #[test]
-    fn tags_merge_opens_the_merge_dialog() {
-        let effect = |name| all().find(|c| c.name == name).map(|c| c.effect);
-        assert_eq!(effect("tags merge"), Some(CommandEffect::MergeTags));
-    }
-
-    #[test]
-    fn the_moved_noun_commands_alias_their_settings_page_with_no_binding() {
-        for (name, section) in [
-            ("accounts", SettingsSection::Accounts),
-            ("categories", SettingsSection::Categories),
-            ("payees", SettingsSection::Payees),
-            ("tags", SettingsSection::Tags),
+    fn the_budgets_verbs_run_on_the_budgets_page_by_their_keymap_command() {
+        use lib_budgets::keymap as budgets;
+        for (name, command) in [
+            ("budgets switch", budgets::SWITCH),
+            ("budgets new", lib_viper::keymap::NEW),
+            ("budgets edit", budgets::EDIT_BUDGET),
+            ("budgets manage", budgets::MANAGE),
+            ("budgets duplicate", budgets::DUPLICATE),
+            ("budgets set-default", budgets::SET_DEFAULT),
+            ("budgets archive", budgets::ARCHIVE),
+            ("budgets restore", budgets::RESTORE),
         ] {
-            let command = COMMANDS.iter().find(|c| c.name == name).unwrap();
-            assert_eq!(command.effect, CommandEffect::OpenSettingsPage(section));
-            assert_eq!(command.binding, None, "{name} lost its g binding");
-        }
-    }
-
-    #[test]
-    fn toasts_and_messages_open_the_history() {
-        let effect = |name| all().find(|c| c.name == name).map(|c| c.effect);
-        assert_eq!(effect("toasts"), Some(CommandEffect::OpenToastHistory));
-        assert_eq!(effect("messages"), Some(CommandEffect::OpenToastHistory));
-    }
-
-    #[test]
-    fn every_noun_has_a_navigate_command() {
-        for noun in Noun::ALL {
-            assert!(
-                COMMANDS
-                    .iter()
-                    .any(|c| c.effect == CommandEffect::Navigate(noun)),
-                "no command carries CommandEffect::Navigate({noun:?})"
+            assert_eq!(
+                effect(name),
+                Some(
+                    ClientCommand::Module {
+                        page: ActiveView::Budgets,
+                        command,
+                    }
+                    .palette_effect()
+                ),
+                "{name}"
             );
         }
     }
 
     #[test]
-    fn domains_are_contiguous_dashboard_first_then_alphabetical() {
-        // Mirrors bin-tui's own `dashboard_is_first_and_the_rest_are_alphabetical` invariant --
-        // the palette's resting-state grouping (`Palette::rows`) assumes each domain's commands
-        // sit together, never split across two separate runs.
-        let mut order: Vec<Domain> = Vec::new();
-        for command in COMMANDS {
-            if order.last() != Some(&command.domain) {
-                assert!(
-                    !order.contains(&command.domain),
-                    "domain {:?} is split across non-adjacent commands",
-                    command.domain
-                );
-                order.push(command.domain);
+    fn the_dropped_institutions_and_units_nouns_have_no_row_but_their_settings_alias() {
+        let entries = defaults();
+        for name in ["units", "institutions"] {
+            assert!(entries.iter().all(|entry| entry.name != name), "{name}");
+        }
+        for (page, alias) in [
+            ("settings units", "units settings"),
+            ("settings institutions", "institutions settings"),
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == page)
+                .unwrap_or_else(|| panic!("{page} is listed"));
+            assert_eq!(row.aliases, [alias], "{page}");
+            assert_eq!(row.key, None, "{page}");
+        }
+    }
+
+    #[test]
+    fn every_module_settings_page_has_a_noun_row_ranking_ahead_of_its_keymap_commands() {
+        // The palette ranks by name prefix and keeps `entries` order for ties, so the bare noun
+        // must be listed before `<noun> new`, or Enter on `:units` opens a Dialog, not the page.
+        let entries = defaults();
+        for (index, entry) in entries.iter().enumerate() {
+            let PaletteEffect::Client {
+                effect:
+                    ClientCommand::Module {
+                        page: ActiveView::Settings(page),
+                        ..
+                    },
+                ..
+            } = entry.effect
+            else {
+                continue;
+            };
+            // These pages' Commands are named by the page (`logs clear`, `document-types new`,
+            // `locations new`) and have no bare noun, and Units and Institutions live on their
+            // Settings page, whose name is `settings <page>`.
+            if matches!(
+                page,
+                SettingsPage::Logs
+                    | SettingsPage::Documents
+                    | SettingsPage::Inventory
+                    | SettingsPage::SyncServer
+                    | SettingsPage::Backups
+                    | SettingsPage::Units
+                    | SettingsPage::Institutions
+            ) {
+                continue;
+            }
+            let noun = entries
+                .iter()
+                .position(|row| row.name == page.id())
+                .unwrap_or_else(|| panic!("{} has no `{}` noun row", entry.name, page.id()));
+            assert!(
+                noun < index,
+                "`{}` ranks ahead of the `{}` noun row",
+                entry.name,
+                page.id()
+            );
+        }
+    }
+
+    #[test]
+    fn every_noun_has_a_command_that_shows_it() {
+        for noun in Noun::ALL {
+            assert!(
+                defaults().iter().any(|entry| matches!(
+                    entry.effect,
+                    PaletteEffect::Shell(ShellCommand::Jump(jump)) if jump == noun
+                )),
+                "no command shows {noun:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn groups_are_contiguous_in_the_command_references_order() {
+        // The palette's resting-state grouping (`lib_shell::palette`) assumes each group's
+        // commands sit together, in `docs/commands.md`'s table order.
+        let config = KeyBindingConfig::default();
+        let listings = lib_commands::listings(&config);
+        let group_of = |name: &str| {
+            listings
+                .iter()
+                .find(|listing| name_of(listing) == name)
+                .map(|listing| listing.group)
+                .unwrap_or_else(|| panic!("{name} is listed"))
+        };
+        let order: Vec<CommandGroup> = defaults()
+            .iter()
+            .map(|entry| group_of(entry.name))
+            .collect();
+        assert!(order.windows(2).all(|pair| pair[0] <= pair[1]), "{order:?}");
+        assert_eq!(order[0], CommandGroup::Ledger);
+    }
+
+    #[test]
+    fn with_no_ledger_open_a_command_needing_one_is_unavailable_and_the_rest_are_not() {
+        let config = KeyBindingConfig::default();
+        let closed = palette(&config, false).entries().to_vec();
+        let unavailable = |name: &str| {
+            closed
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"))
+                .unavailable
+        };
+
+        assert_eq!(unavailable("close"), Some(Unavailable::NoOpenLedger));
+        assert_eq!(unavailable("dashboard"), None);
+        assert_eq!(unavailable("cash"), Some(Unavailable::NotYetBuilt));
+        assert_eq!(unavailable("help"), None);
+        assert_eq!(unavailable("toasts toggle"), None);
+        assert_eq!(
+            unavailable("settings units"),
+            Some(Unavailable::NoOpenLedger)
+        );
+        assert_eq!(unavailable("open"), None);
+        assert_eq!(unavailable("settings general"), None);
+        assert_eq!(unavailable("exit"), None);
+        assert_eq!(
+            entries_under(&config)
+                .iter()
+                .find(|entry| entry.name == "close")
+                .and_then(|entry| entry.unavailable),
+            None,
+            "with a Ledger open"
+        );
+    }
+
+    #[test]
+    fn a_jump_to_a_screen_not_yet_built_is_unavailable_with_or_without_a_ledger() {
+        let config = KeyBindingConfig::default();
+        for ledger_open in [true, false] {
+            for entry in palette(&config, ledger_open).entries() {
+                let PaletteEffect::Shell(ShellCommand::Jump(noun)) = entry.effect else {
+                    continue;
+                };
+                if placeholder(noun) {
+                    assert_eq!(
+                        entry.unavailable,
+                        Some(Unavailable::NotYetBuilt),
+                        "{}",
+                        entry.name
+                    );
+                }
             }
         }
-        assert_eq!(order[0], Domain::Dashboard);
-        // The domains' stable ids (their variant names) sort alphabetically, whatever the Locale
-        // calls them.
-        let rest = &order[1..];
-        let mut sorted_rest = rest.to_vec();
-        sorted_rest.sort_unstable_by_key(|domain| format!("{domain:?}"));
-        assert_eq!(rest, sorted_rest.as_slice());
+    }
+
+    #[test]
+    fn the_screens_off_the_rail_jump_to_their_placeholders_under_their_groups() {
+        let config = KeyBindingConfig::default();
+        for ledger_open in [true, false] {
+            let entries = palette(&config, ledger_open).entries().to_vec();
+            for (name, noun, group, key) in [
+                (
+                    "accounts",
+                    Noun::Accounts,
+                    CommandGroup::Accounts,
+                    Some("g a"),
+                ),
+                (
+                    "categories",
+                    Noun::Categories,
+                    CommandGroup::Categories,
+                    Some("g c"),
+                ),
+                ("tags", Noun::Tags, CommandGroup::Tags, None),
+                ("payees", Noun::Payees, CommandGroup::Payees, None),
+            ] {
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.name == name)
+                    .unwrap_or_else(|| panic!("{name} is listed"));
+                assert_eq!(
+                    entry.effect,
+                    PaletteEffect::Shell(ShellCommand::Jump(noun)),
+                    "{name}"
+                );
+                assert_eq!(entry.group, group, "{name}");
+                assert_eq!(entry.key.as_deref(), key, "{name}");
+                assert_eq!(entry.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_placeholder_screens_commands_are_shown_not_yet_built_with_no_page_hosted() {
+        let config = KeyBindingConfig::default();
+        for ledger_open in [true, false] {
+            let entries = palette(&config, ledger_open).entries().to_vec();
+            for (name, command, key) in [
+                ("balance-checks new", lib_viper::keymap::NEW, "n"),
+                ("balance-checks edit", lib_viper::keymap::EDIT, "e"),
+                ("balance-checks delete", lib_viper::keymap::DELETE, "d"),
+            ] {
+                let entry = entries
+                    .iter()
+                    .find(|entry| entry.name == name)
+                    .unwrap_or_else(|| panic!("{name} is listed"));
+                assert_eq!(
+                    entry.effect,
+                    ClientCommand::Module {
+                        page: ActiveView::Placeholder(Noun::BalanceChecks),
+                        command,
+                    }
+                    .palette_effect(),
+                    "{name}"
+                );
+                assert_eq!(entry.group, CommandGroup::BalanceChecks, "{name}");
+                assert_eq!(entry.key.as_deref(), Some(key), "{name}");
+                assert_eq!(entry.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
+                assert_eq!(
+                    entry.effect.noun(),
+                    Some(Noun::BalanceChecks),
+                    "{name} goes to the placeholder"
+                );
+            }
+            let jump = entries
+                .iter()
+                .find(|entry| entry.name == "balance-checks")
+                .expect("balance-checks is listed");
+            assert_eq!(
+                jump.effect,
+                PaletteEffect::Shell(ShellCommand::Jump(Noun::BalanceChecks))
+            );
+            assert_eq!(jump.key.as_deref(), Some("g k"));
+            assert_eq!(jump.unavailable, Some(Unavailable::NotYetBuilt));
+        }
     }
 
     #[test]
     fn the_accounts_verbs_carry_their_effects_and_take_an_argument() {
-        for (name, verb) in [
-            ("accounts new", AccountsVerb::New),
-            ("accounts edit", AccountsVerb::Edit),
-            ("accounts delete", AccountsVerb::Delete),
+        let entries = defaults();
+        let entry = |name: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"))
+        };
+        for (name, command) in [
+            ("accounts new", lib_viper::keymap::NEW),
+            ("accounts edit", lib_viper::keymap::EDIT),
+            ("accounts delete", lib_viper::keymap::DELETE),
         ] {
-            let command = COMMANDS.iter().find(|c| c.name == name).unwrap();
-            assert_eq!(command.effect, CommandEffect::Accounts(verb));
-            assert!(command.takes_argument());
+            let row = entry(name);
+            assert_eq!(
+                row.effect,
+                ClientCommand::Module {
+                    page: ActiveView::Settings(SettingsPage::Accounts),
+                    command,
+                }
+                .palette_effect(),
+                "{name}"
+            );
+            assert!(!row.arguments.is_empty(), "{name}");
         }
-        let accounts = COMMANDS.iter().find(|c| c.name == "accounts").unwrap();
-        assert!(!accounts.takes_argument(), "the bare noun jump takes none");
-    }
-
-    #[test]
-    fn split_input_separates_the_argument_after_a_full_command_name() {
-        assert_eq!(
-            split_input("accounts new Rainy Day"),
-            ("accounts new", "Rainy Day")
-        );
-        assert_eq!(
-            split_input("accounts delete   Home Loan  "),
-            ("accounts delete", "Home Loan")
-        );
-        assert_eq!(split_input("accounts edit"), ("accounts edit", ""));
-        assert_eq!(split_input("accounts edit "), ("accounts edit", ""));
-    }
-
-    #[test]
-    fn split_input_matches_the_command_name_case_insensitively_keeping_the_arguments_case() {
-        assert_eq!(
-            split_input("Accounts New ANZ Offset"),
-            ("Accounts New", "ANZ Offset")
+        let accounts = entry("accounts");
+        assert!(
+            accounts.arguments.is_empty(),
+            "the bare noun jump takes none"
         );
     }
 
     #[test]
-    fn split_input_leaves_everything_else_as_the_query() {
-        assert_eq!(split_input(""), ("", ""));
-        assert_eq!(split_input("accounts"), ("accounts", ""));
-        assert_eq!(split_input("accounts del"), ("accounts del", ""));
-        assert_eq!(split_input("accounts deleted"), ("accounts deleted", ""));
-        assert_eq!(split_input("open something"), ("open something", ""));
+    fn open_new_and_the_budgets_rows_declare_their_arguments() {
+        let entries = defaults();
+        let placeholders = |name: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"))
+                .arguments
+                .iter()
+                .map(|argument| (argument.placeholder, argument.optional))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(placeholders("open"), []);
+        assert_eq!(placeholders("new"), []);
+        assert_eq!(placeholders("budgets new"), [("name", true)]);
+        assert_eq!(placeholders("budgets switch"), [("budget", true)]);
+        assert_eq!(
+            placeholders("budgets budget-category"),
+            [("category", true), ("amount", true)]
+        );
+        assert_eq!(placeholders("close"), []);
     }
 
     #[test]
-    fn open_and_new_carry_the_matching_explorer_mode() {
-        let open = COMMANDS.iter().find(|c| c.name == "open").unwrap();
-        assert_eq!(open.effect, CommandEffect::OpenDialog(ExplorerMode::Open));
-
-        let new = COMMANDS.iter().find(|c| c.name == "new").unwrap();
-        assert_eq!(new.effect, CommandEffect::OpenDialog(ExplorerMode::New));
-    }
-
-    #[test]
-    fn every_built_in_colour_theme_and_appearance_has_a_command() {
+    fn every_built_in_colour_theme_and_appearance_has_a_command_that_sets_it() {
+        use lib_colour_theme::ColourAppearance;
         for theme in lib_colour_theme::ColourTheme::built_in() {
-            assert!(
-                COMMANDS
-                    .iter()
-                    .any(|c| c.effect == CommandEffect::Colour(ColourChange::Theme(theme.id))),
+            let typed = theme.id.replace('_', "-");
+            assert_eq!(
+                colour_choice(
+                    lib_settings::keymap::COLOUR_THEME,
+                    &[ArgumentValue::Text(typed)]
+                ),
+                Some(ColourChoice::Theme(theme.id)),
                 "no command sets Colour Theme {}",
                 theme.id
             );
         }
-        for appearance in [
-            ColourAppearance::Light,
-            ColourAppearance::Dark,
-            ColourAppearance::System,
+        for (typed, appearance) in [
+            ("light", ColourAppearance::Light),
+            ("dark", ColourAppearance::Dark),
+            ("system", ColourAppearance::System),
         ] {
-            assert!(
-                COMMANDS.iter().any(
-                    |c| c.effect == CommandEffect::Colour(ColourChange::Appearance(appearance))
+            assert_eq!(
+                colour_choice(
+                    lib_settings::keymap::COLOUR_APPEARANCE,
+                    &[ArgumentValue::Text(typed.to_string())]
                 ),
+                Some(ColourChoice::Appearance(appearance)),
                 "no command sets {appearance:?}"
+            );
+        }
+        assert_eq!(colour_choice(lib_settings::keymap::COLOUR_THEME, &[]), None);
+    }
+
+    #[test]
+    fn the_colour_commands_are_listed_under_colour_with_a_required_argument_and_no_key() {
+        let entries = defaults();
+        for (name, placeholder, values) in [
+            (
+                "colour-theme",
+                "name",
+                [
+                    "modernist",
+                    "high-contrast",
+                    "catppuccin",
+                    "gruvbox",
+                    "nord",
+                ]
+                .as_slice(),
+            ),
+            (
+                "colour-appearance",
+                "choice",
+                ["light", "dark", "system"].as_slice(),
+            ),
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.group, CommandGroup::Colour, "{name}");
+            assert_eq!(row.key, None, "{name}");
+            assert_eq!(row.unavailable, None, "{name}");
+            assert_eq!(
+                row.arguments
+                    .iter()
+                    .map(|argument| (argument.placeholder, argument.optional, argument.values))
+                    .collect::<Vec<_>>(),
+                [(placeholder, false, values)],
+                "{name}"
+            );
+        }
+        for dropped in ["theme nord", "appearance dark", "set"] {
+            assert!(
+                entries.iter().all(|entry| entry.name != dropped),
+                "{dropped}"
             );
         }
     }
 
     #[test]
-    fn close_carries_the_close_ledger_effect() {
-        let close = COMMANDS.iter().find(|c| c.name == "close").unwrap();
-        assert_eq!(close.effect, CommandEffect::CloseLedger);
+    fn the_pages_not_built_and_the_unbuilt_actions_are_unavailable_not_yet_built() {
+        let config = KeyBindingConfig::default();
+        let entries = palette(&config, true).entries().to_vec();
+        for name in [
+            "settings ai-connections",
+            "settings history",
+            "sync-server edit",
+            "backups edit-git",
+            "accounts deactivate",
+            "accounts reactivate",
+            "categories merge",
+            "categories deactivate",
+            "categories reactivate",
+            "tags deactivate",
+            "tags reactivate",
+            "payees reactivate",
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
+        }
+        for name in [
+            "sync-server sync",
+            "backups create",
+            "backups export",
+            "accounts new",
+            "units test",
+            "categories new-child",
+            "tags merge",
+            "tags remove",
+            "payees delete",
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.unavailable, None, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_categories_tags_and_payees_tables_are_listed_as_the_reference_gives_them() {
+        crate::locale::init_for_tests();
+        let entries = defaults();
+        for (name, key, description, arguments) in [
+            (
+                "categories new",
+                "n",
+                "add a top-level Category",
+                vec!["name"],
+            ),
+            (
+                "categories new-child",
+                "N",
+                "add a Category under the selected one",
+                vec!["name"],
+            ),
+            (
+                "categories edit",
+                "e",
+                "edit a Category: its name, parent, type and monthly budget",
+                vec!["category"],
+            ),
+            (
+                "categories delete",
+                "d",
+                "delete a Category, moving its Splits to Uncategorised",
+                vec!["category"],
+            ),
+            (
+                "categories merge",
+                "m",
+                "fold a Category into another, moving its Transactions",
+                vec!["category", "into"],
+            ),
+            (
+                "categories deactivate",
+                "a",
+                "hide a Category from new Transactions, keeping its history",
+                vec!["category"],
+            ),
+            (
+                "categories reactivate",
+                "r",
+                "bring back a deactivated Category",
+                vec!["category"],
+            ),
+            ("tags new", "n", "add a Tag", vec!["name"]),
+            (
+                "tags edit",
+                "e",
+                "edit a Tag's name and colour",
+                vec!["tag"],
+            ),
+            (
+                "tags remove",
+                "x",
+                "remove a Tag, untagging its Transactions",
+                vec!["tag"],
+            ),
+            (
+                "tags merge",
+                "m",
+                "fold a Tag into another, retagging its Transactions",
+                vec!["tag", "into"],
+            ),
+            (
+                "tags deactivate",
+                "a",
+                "hide a Tag from new Transactions, keeping its history",
+                vec!["tag"],
+            ),
+            (
+                "tags reactivate",
+                "r",
+                "bring back a deactivated Tag",
+                vec!["tag"],
+            ),
+            ("payees new", "n", "add a Payee", vec!["name"]),
+            (
+                "payees edit",
+                "e",
+                "edit a Payee: its name, default Category and match rules",
+                vec!["payee"],
+            ),
+            (
+                "payees delete",
+                "d",
+                "delete a Payee, or deactivate one that's in use",
+                vec!["payee"],
+            ),
+            (
+                "payees reactivate",
+                "r",
+                "bring back a deactivated Payee",
+                vec!["payee"],
+            ),
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.key.as_deref(), Some(key), "{name}");
+            assert_eq!((row.description)(), description, "{name}");
+            assert_eq!(
+                row.arguments
+                    .iter()
+                    .map(|argument| argument.placeholder)
+                    .collect::<Vec<_>>(),
+                arguments,
+                "{name}"
+            );
+        }
+        for dropped in [
+            "categories rename",
+            "categories move",
+            "payees match",
+            "tags delete",
+        ] {
+            assert!(
+                entries.iter().all(|entry| entry.name != dropped),
+                "{dropped}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_bills_budgets_documents_inventory_and_reports_tables_are_listed_as_the_reference_gives_them()
+     {
+        crate::locale::init_for_tests();
+        let entries = defaults();
+        for (name, key, description, arguments) in [
+            ("bills", "g w", "your upcoming Bills and Bill Plans", vec![]),
+            ("bills new", "n", "add a Bill Plan", vec!["name"]),
+            (
+                "bills edit",
+                "e",
+                "edit a Bill Plan, the selected one by default",
+                vec!["bill-plan"],
+            ),
+            (
+                "bills pay",
+                "p",
+                "pay the selected Bill, recording its Transaction",
+                vec![],
+            ),
+            (
+                "bills skip",
+                "s",
+                "skip the selected Bill, leaving no Transaction",
+                vec![],
+            ),
+            (
+                "budgets",
+                "g b",
+                "your Budgets: each Category's month against its Category Limit",
+                vec![],
+            ),
+            ("budgets new", "n", "create a Budget", vec!["name"]),
+            (
+                "budgets switch",
+                "B",
+                "switch to another Budget",
+                vec!["budget"],
+            ),
+            (
+                "budgets budget-category",
+                "c",
+                "start budgeting a Category",
+                vec!["category", "amount"],
+            ),
+            (
+                "budgets set-amount",
+                "e",
+                "set a Category's Budget Amount for the month, the selected one by default",
+                vec!["category", "amount"],
+            ),
+            (
+                "budgets stop",
+                "s",
+                "stop budgeting a Category from this month",
+                vec!["category"],
+            ),
+            (
+                "budgets fill",
+                "f",
+                "Fill a month from the one before or the 3-month average",
+                vec![],
+            ),
+            (
+                "budgets export",
+                "x",
+                "export the Budget History as CSV",
+                vec![],
+            ),
+            (
+                "documents",
+                "g f",
+                "receipts, statements and what they prove",
+                vec![],
+            ),
+            (
+                "documents add",
+                "a",
+                "add a Document you already know the meaning of",
+                vec![],
+            ),
+            (
+                "documents import",
+                "I",
+                "import files into the Inbox",
+                vec![],
+            ),
+            ("documents edit", "e", "edit the selected Document", vec![]),
+            (
+                "documents accept-all",
+                "Y",
+                "accept every Strong Suggested Link in the Inbox",
+                vec![],
+            ),
+            (
+                "document-types new",
+                "n",
+                "add a Document Type",
+                vec!["name"],
+            ),
+            (
+                "document-types remove",
+                "x",
+                "remove a Document Type, the selected one by default",
+                vec!["document-type"],
+            ),
+            ("locations new", "n", "add a Location", vec!["name"]),
+            (
+                "locations edit",
+                "e",
+                "edit a Location, the selected one by default",
+                vec!["location"],
+            ),
+            (
+                "areas new",
+                "a",
+                "add an Area to a Location, the selected one by default",
+                vec!["location"],
+            ),
+            ("areas edit", "e", "edit the selected Area", vec![]),
+            ("areas remove", "x", "remove the selected Area", vec![]),
+            (
+                "inventory",
+                "",
+                "what you own, by Location and Area",
+                vec![],
+            ),
+            (
+                "reports",
+                "",
+                "net worth, spending and variance reports",
+                vec![],
+            ),
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.key.clone().unwrap_or_default(), key, "{name}");
+            assert_eq!((row.description)(), description, "{name}");
+            assert_eq!(
+                row.arguments
+                    .iter()
+                    .map(|argument| argument.placeholder)
+                    .collect::<Vec<_>>(),
+                arguments,
+                "{name}"
+            );
+        }
+        for name in ["inventory", "reports"] {
+            let row = entries.iter().find(|entry| entry.name == name).expect(name);
+            assert_eq!(row.unavailable, Some(Unavailable::NotYetBuilt), "{name}");
+        }
+        for dropped in [
+            "bills next-tab",
+            "bills all",
+            "bills show-paid",
+            "budgets next-tab",
+            "budgets progress",
+            "budgets previous-period",
+            "inventory new",
+            "inventory add-area",
+        ] {
+            assert!(
+                entries.iter().all(|entry| entry.name != dropped),
+                "{dropped}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_transactions_and_balance_checks_tables_are_listed_as_the_reference_gives_them() {
+        crate::locale::init_for_tests();
+        let entries = defaults();
+        for (name, key, description, arguments) in [
+            (
+                "transactions",
+                "g t",
+                "your Transactions across every Account, newest first",
+                vec![],
+            ),
+            (
+                "transactions new",
+                "n",
+                "add a Transaction",
+                vec!["account"],
+            ),
+            (
+                "transactions edit",
+                "e",
+                "edit the selected Transaction",
+                vec![],
+            ),
+            (
+                "transactions delete",
+                "d",
+                "delete the selected Transaction, confirming by Payee and amount",
+                vec![],
+            ),
+            (
+                "transactions filter",
+                "f",
+                "filter the Transactions by Account, Status, date and text",
+                vec![],
+            ),
+            (
+                "transactions import",
+                "i",
+                "bring a bank statement's lines in as Transactions",
+                vec![],
+            ),
+            (
+                "balance-checks",
+                "g k",
+                "your Balance Checks by Account, and whether each agrees",
+                vec![],
+            ),
+            (
+                "balance-checks new",
+                "n",
+                "record what a statement says an Account's Balance is",
+                vec!["account", "date", "balance"],
+            ),
+            (
+                "balance-checks edit",
+                "e",
+                "edit the selected Balance Check",
+                vec![],
+            ),
+            (
+                "balance-checks delete",
+                "d",
+                "delete the selected Balance Check",
+                vec![],
+            ),
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.key.as_deref(), Some(key), "{name}");
+            assert_eq!((row.description)(), description, "{name}");
+            assert_eq!(
+                row.arguments
+                    .iter()
+                    .map(|argument| argument.placeholder)
+                    .collect::<Vec<_>>(),
+                arguments,
+                "{name}"
+            );
+        }
+        for dropped in [
+            "import",
+            "balance-checks import",
+            "txn",
+            "transactions recent",
+        ] {
+            assert!(
+                entries.iter().all(|entry| entry.name != dropped),
+                "{dropped}"
+            );
+        }
+        for (name, unavailable) in [
+            ("transactions delete", Some(Unavailable::NotYetBuilt)),
+            ("balance-checks new", Some(Unavailable::NotYetBuilt)),
+            ("transactions import", None),
+            ("transactions new", None),
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.unavailable, unavailable, "{name}");
+        }
     }
 }

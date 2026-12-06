@@ -29,7 +29,8 @@ message ChangeSet {
   optional string value = 5;
 
   // The Hybrid Logical Clock timestamp this edit was made at (ADR-0009), in its
-  // canonical `<RFC 3339 timestamp>:<logical counter>` form.
+  // canonical `<stored form>:<logical counter>` form, the stored form being
+  // lib-core's Timestamp text (ADR-0066), e.g. `2026-12-05T01:02:03.456Z:7`.
   string hlc = 6;
 
   // The stable identifier of the Client that produced this Change Set.

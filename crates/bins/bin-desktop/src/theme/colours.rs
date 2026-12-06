@@ -134,21 +134,14 @@ pub fn set_colour_appearance(colour_appearance: Option<ColourAppearance>, cx: &m
     update(cx, |colours| colours.colour_appearance = colour_appearance);
 }
 
-/// A Preference change picked in Settings or the command palette, carried out of `Shell`'s
-/// key handling (which has no `App`) and applied once it has one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ColourChange {
-    Theme(&'static str),
-    Appearance(ColourAppearance),
-}
-
-impl ColourChange {
-    pub fn apply(self, cx: &mut App) {
-        match self {
-            Self::Theme(id) => set_colour_theme(Some(id.to_string()), cx),
-            Self::Appearance(appearance) => set_colour_appearance(Some(appearance), cx),
-        }
-    }
+/// Applies the Colour Theme and Appearance as start-up read them from Configuration (ADR-0053),
+/// before the window opens. The Colour Theme's id stays raw, so one from a newer release survives
+/// a run of this one.
+pub fn set_device_colours(config: &lib_config::Config, cx: &mut App) {
+    update(cx, |colours| {
+        colours.colour_theme = config.display.colour_theme().map(str::to_string);
+        colours.colour_appearance = Some(config.display.colour_appearance());
+    });
 }
 
 /// The Global, for Settings, which shows the inputs as well as the colours.

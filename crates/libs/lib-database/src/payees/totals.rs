@@ -1,14 +1,13 @@
 //! # Payee Totals
 //!
-//! FR.36: the sum of Transaction amounts per Payee over a date range, scoped to a single
+//! FR.36: the sum of Split amounts per Payee over a date range, scoped to a single
 //! Unit (aggregating every Account denominated in it) or a single Account, at a time.
-//! Unlike [`crate::Categories::totals`], which iterates every active Category first (a
-//! small, curated set), this is driven by the matching Transactions themselves: Payees can
+//! It is driven by the matching Transactions themselves: Payees can
 //! number in the dozens or hundreds (often auto-created from typed text, see ADR-0012), so
 //! only a Payee with at least one matching Transaction in range appears — no zero-sum rows.
 //! An inactive Payee still appears if it has a matching Transaction: `is_active` governs
 //! whether a Payee is offered for *new* Transactions, not whether its past activity counts.
-//! Transactions with no Payee (`payee_id IS NULL`, FR.16's optional Payee) are excluded.
+//! Splits with no Payee (`payee_id IS NULL`, FR.16's optional Payee) are excluded.
 //! Shows the raw signed sum per Payee, same reasoning as Category-total: a Payee can receive
 //! both outgoing and incoming Transactions (e.g. an employer), so negating would be wrong.
 //! Grouped and summed in Rust via `BigDecimal`, not SQL `SUM()`/`GROUP BY`, since `Money` is
@@ -23,17 +22,18 @@ impl crate::Payees {
     #[tracing::instrument(name = "Compute Payee totals: ", level = "debug", skip(pool))]
     pub async fn totals(
         scope: crate::TransactionScope,
-        start: chrono::NaiveDate,
-        end: chrono::NaiveDate,
+        start: lib_core::Date,
+        end: lib_core::Date,
         pool: &sqlx::Pool<sqlx::Sqlite>,
     ) -> crate::Result<Vec<(lib_core::RowID, lib_core::Money)>> {
         let rows: Vec<(lib_core::RowID, lib_core::Money)> = match scope {
             crate::TransactionScope::Unit(unit_id) => sqlx::query!(
                 r#"
-                    SELECT t.payee_id AS "payee_id!: lib_core::RowID", t.amount AS "amount!: lib_core::Money"
-                    FROM transactions t
+                    SELECT s.payee_id AS "payee_id!: lib_core::RowID", s.amount AS "amount!: lib_core::Money"
+                    FROM splits s
+                    JOIN transactions t ON s.transaction_id = t.id
                     JOIN accounts a ON t.account_id = a.id
-                    WHERE t.payee_id IS NOT NULL
+                    WHERE s.payee_id IS NOT NULL
                       AND a.unit_id = ?
                       AND t.date >= ?
                       AND t.date <= ?
@@ -49,12 +49,13 @@ impl crate::Payees {
             .collect(),
             crate::TransactionScope::Account(account_id) => sqlx::query!(
                 r#"
-                    SELECT payee_id AS "payee_id!: lib_core::RowID", amount AS "amount!: lib_core::Money"
-                    FROM transactions
-                    WHERE payee_id IS NOT NULL
-                      AND account_id = ?
-                      AND date >= ?
-                      AND date <= ?
+                    SELECT s.payee_id AS "payee_id!: lib_core::RowID", s.amount AS "amount!: lib_core::Money"
+                    FROM splits s
+                    JOIN transactions t ON s.transaction_id = t.id
+                    WHERE s.payee_id IS NOT NULL
+                      AND t.account_id = ?
+                      AND t.date >= ?
+                      AND t.date <= ?
                 "#,
                 account_id,
                 start,
@@ -90,22 +91,18 @@ mod tests {
 
     async fn seed_unit_and_account(pool: &SqlitePool) -> (lib_core::RowID, lib_core::RowID) {
         let unit = crate::Units::mock().insert(pool).await.unwrap();
-        let account = crate::Accounts::mock(unit.id).insert(pool).await.unwrap();
-        (unit.id, account.id)
+        let account = crate::test_support::insert_account(pool, unit.id).await;
+        (unit.id, account)
     }
 
     async fn seed_category(pool: &SqlitePool) -> lib_core::RowID {
-        crate::Categories::mock().insert(pool).await.unwrap().id
+        crate::test_support::insert_category(pool, lib_core::CategoryTypes::Expense).await
     }
 
     async fn seed_payee(pool: &SqlitePool, is_active: bool) -> lib_core::RowID {
         let mut payee = crate::Payees::mock();
         payee.is_active = is_active;
         payee.insert(pool).await.unwrap().id
-    }
-
-    fn date(y: i32, m: u32, d: u32) -> chrono::NaiveDate {
-        chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap()
     }
 
     #[sqlx::test(migrations = "migrations/client")]
@@ -115,18 +112,23 @@ mod tests {
         let payee_id = seed_payee(&pool, true).await;
 
         for amount in ["-20", "-30", "5"] {
-            let mut transaction = crate::Transactions::mock(category_id, account_id);
-            transaction.status = lib_core::TransactionStatus::Open;
-            transaction.date = date(2026, 1, 15);
-            transaction.amount = amount.parse().unwrap();
-            transaction.payee_id = Some(payee_id);
-            transaction.insert(&pool).await.unwrap();
+            crate::test_support::OneSplit {
+                payee_id: Some(payee_id),
+                ..crate::test_support::OneSplit::new(
+                    account_id,
+                    category_id,
+                    amount,
+                    lib_core::Date::ymd(2026, 1, 15),
+                )
+            }
+            .insert(&pool)
+            .await;
         }
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Unit(unit_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await
@@ -143,8 +145,8 @@ mod tests {
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Unit(unit_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await
@@ -162,17 +164,22 @@ mod tests {
         let (unit_id, account_id) = seed_unit_and_account(&pool).await;
         let payee_id = seed_payee(&pool, false).await;
 
-        let mut transaction = crate::Transactions::mock(category_id, account_id);
-        transaction.status = lib_core::TransactionStatus::Open;
-        transaction.date = date(2026, 1, 15);
-        transaction.amount = "-10".parse().unwrap();
-        transaction.payee_id = Some(payee_id);
-        transaction.insert(&pool).await.unwrap();
+        crate::test_support::OneSplit {
+            payee_id: Some(payee_id),
+            ..crate::test_support::OneSplit::new(
+                account_id,
+                category_id,
+                "-10",
+                lib_core::Date::ymd(2026, 1, 15),
+            )
+        }
+        .insert(&pool)
+        .await;
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Unit(unit_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await
@@ -187,17 +194,19 @@ mod tests {
         let category_id = seed_category(&pool).await;
         let (unit_id, account_id) = seed_unit_and_account(&pool).await;
 
-        let mut transaction = crate::Transactions::mock(category_id, account_id);
-        transaction.status = lib_core::TransactionStatus::Open;
-        transaction.date = date(2026, 1, 15);
-        transaction.amount = "-10".parse().unwrap();
-        transaction.payee_id = None;
-        transaction.insert(&pool).await.unwrap();
+        crate::test_support::OneSplit::new(
+            account_id,
+            category_id,
+            "-10",
+            lib_core::Date::ymd(2026, 1, 15),
+        )
+        .insert(&pool)
+        .await;
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Unit(unit_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await
@@ -212,17 +221,22 @@ mod tests {
         let (unit_id, account_id) = seed_unit_and_account(&pool).await;
         let payee_id = seed_payee(&pool, true).await;
 
-        let mut transaction = crate::Transactions::mock(category_id, account_id);
-        transaction.status = lib_core::TransactionStatus::Open;
-        transaction.date = date(2026, 2, 1);
-        transaction.amount = "-999".parse().unwrap();
-        transaction.payee_id = Some(payee_id);
-        transaction.insert(&pool).await.unwrap();
+        crate::test_support::OneSplit {
+            payee_id: Some(payee_id),
+            ..crate::test_support::OneSplit::new(
+                account_id,
+                category_id,
+                "-999",
+                lib_core::Date::ymd(2026, 2, 1),
+            )
+        }
+        .insert(&pool)
+        .await;
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Unit(unit_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await
@@ -235,20 +249,25 @@ mod tests {
     async fn account_scope_excludes_other_accounts_in_the_same_unit(pool: SqlitePool) {
         let category_id = seed_category(&pool).await;
         let (unit_id, account_id) = seed_unit_and_account(&pool).await;
-        let other_account = crate::Accounts::mock(unit_id).insert(&pool).await.unwrap();
+        let other_account = crate::test_support::insert_account(&pool, unit_id).await;
         let payee_id = seed_payee(&pool, true).await;
 
-        let mut transaction = crate::Transactions::mock(category_id, other_account.id);
-        transaction.status = lib_core::TransactionStatus::Open;
-        transaction.date = date(2026, 1, 15);
-        transaction.amount = "-100".parse().unwrap();
-        transaction.payee_id = Some(payee_id);
-        transaction.insert(&pool).await.unwrap();
+        crate::test_support::OneSplit {
+            payee_id: Some(payee_id),
+            ..crate::test_support::OneSplit::new(
+                other_account,
+                category_id,
+                "-100",
+                lib_core::Date::ymd(2026, 1, 15),
+            )
+        }
+        .insert(&pool)
+        .await;
 
         let totals = crate::Payees::totals(
             crate::TransactionScope::Account(account_id),
-            date(2026, 1, 1),
-            date(2026, 1, 31),
+            lib_core::Date::ymd(2026, 1, 1),
+            lib_core::Date::ymd(2026, 1, 31),
             &pool,
         )
         .await

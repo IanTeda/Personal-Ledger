@@ -16,18 +16,50 @@ pub struct LocaleInfo {
 
     /// Whether the value came from config, the system, or the built-in default.
     pub source: LocaleSource,
+
+    /// The supported Locale the operating system's resolves to, whatever configuration sets: what
+    /// Settings › General's **System** would read.
+    pub system: Locale,
 }
 
 static INFO: OnceLock<LocaleInfo> = OnceLock::new();
 
 /// Sets the process-wide Locale (with this bin's own Message layer) and remembers how it was
-/// chosen. Call once, after configuration is parsed.
-pub fn init(requested: &str, source: LocaleSource) -> Locale {
-    let effective = lib_locale::init_with_layers(requested, &[crate::msg::LAYER]);
+/// chosen, and what the operating system's, `system`, resolves to. Call once, after configuration
+/// is parsed.
+pub fn init(requested: &str, source: LocaleSource, system: Option<&str>) -> Locale {
+    let effective = lib_locale::init_with_layers(
+        requested,
+        &[
+            crate::msg::LAYER,
+            lib_units::msg::LAYER,
+            lib_bills::msg::LAYER,
+            lib_transactions::msg::LAYER,
+            lib_accounts::msg::LAYER,
+            lib_categories::msg::LAYER,
+            lib_tags::msg::LAYER,
+            lib_inventory::msg::LAYER,
+            lib_payees::msg::LAYER,
+            lib_institutions::msg::LAYER,
+            lib_bill_payments::msg::LAYER,
+            lib_account_deletion::msg::LAYER,
+            lib_unit_deletion::msg::LAYER,
+            lib_ledger_creation::msg::LAYER,
+            lib_tag_removal::msg::LAYER,
+            lib_category_deletion::msg::LAYER,
+            lib_transaction_import::msg::LAYER,
+            lib_budgets::msg::LAYER,
+            lib_documents::msg::LAYER,
+            lib_dashboard::msg::LAYER,
+            lib_settings::msg::LAYER,
+            lib_balance_checks::msg::LAYER,
+        ],
+    );
     let _ = INFO.set(LocaleInfo {
         requested: requested.to_string(),
         effective,
         source,
+        system: Locale::negotiate(system.unwrap_or(lib_config::DEFAULT_LOCALE)),
     });
     effective
 }
@@ -37,7 +69,33 @@ pub fn init(requested: &str, source: LocaleSource) -> Locale {
 /// harness's entry (`test-support`), which never runs `main` either.
 #[cfg(any(test, feature = "test-support"))]
 pub fn init_for_tests() {
-    lib_locale::init_with_layers("en-US", &[crate::msg::LAYER]);
+    lib_locale::init_with_layers(
+        "en-US",
+        &[
+            crate::msg::LAYER,
+            lib_units::msg::LAYER,
+            lib_bills::msg::LAYER,
+            lib_transactions::msg::LAYER,
+            lib_accounts::msg::LAYER,
+            lib_categories::msg::LAYER,
+            lib_tags::msg::LAYER,
+            lib_inventory::msg::LAYER,
+            lib_payees::msg::LAYER,
+            lib_institutions::msg::LAYER,
+            lib_bill_payments::msg::LAYER,
+            lib_account_deletion::msg::LAYER,
+            lib_unit_deletion::msg::LAYER,
+            lib_ledger_creation::msg::LAYER,
+            lib_tag_removal::msg::LAYER,
+            lib_category_deletion::msg::LAYER,
+            lib_transaction_import::msg::LAYER,
+            lib_budgets::msg::LAYER,
+            lib_documents::msg::LAYER,
+            lib_dashboard::msg::LAYER,
+            lib_settings::msg::LAYER,
+            lib_balance_checks::msg::LAYER,
+        ],
+    );
 }
 
 /// The startup record, or the Locale in effect from the default if nothing was recorded (as in
@@ -49,6 +107,7 @@ pub fn info() -> LocaleInfo {
             requested: effective.tag().to_string(),
             effective,
             source: LocaleSource::Default,
+            system: effective,
         }
     })
 }
@@ -66,12 +125,12 @@ pub fn gpui_component_tag(locale: Locale) -> &'static str {
 pub fn describe(info: &LocaleInfo) -> (String, Option<String>) {
     let tag = info.effective.tag();
     let line = match info.source {
-        LocaleSource::System => crate::msg::desktop_display_locale_from_system(tag),
-        LocaleSource::Config => crate::msg::desktop_display_locale_from_config(tag),
-        LocaleSource::Default => crate::msg::desktop_display_locale_from_default(tag),
+        LocaleSource::System => crate::msg::desktop_settings_general_locale_from_system(tag),
+        LocaleSource::Config => crate::msg::desktop_settings_general_locale_from_config(tag),
+        LocaleSource::Default => crate::msg::desktop_settings_general_locale_from_default(tag),
     };
     let note = (info.requested != tag)
-        .then(|| crate::msg::desktop_display_locale_fallback(&info.requested, tag));
+        .then(|| crate::msg::desktop_settings_general_locale_fallback(&info.requested, tag));
     (line, note)
 }
 
@@ -84,6 +143,7 @@ mod tests {
             requested: requested.to_string(),
             effective: Locale::negotiate(requested),
             source,
+            system: Locale::EnUs,
         }
     }
 

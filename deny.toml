@@ -8,6 +8,9 @@ all-features = true
 # dependencies without any change on our side.
 [advisories]
 version = 2
+# Inside the repo (gitignored `target/`) rather than `~/.cargo`, so a sandboxed agent that can't
+# write `~/.cargo` can still lock and fetch the database.
+db-path = "target/advisory-dbs"
 yanked = "deny"
 # Only flag unmaintained crates we depend on directly; transitive ones (mostly under gpui) are the
 # upstream crate's to replace, and we can't act on them.
@@ -16,6 +19,9 @@ unmaintained = "workspace"
 # { id = "RUSTSEC-0000-0000", reason = "not reachable: we never call the affected API" },
 ignore = [
   { id = "RUSTSEC-2023-0071", reason = "rsa is pulled in by jsonwebtoken, but the Sync Server signs and verifies HS256 only (bin-sync-server/src/auth/jwt.rs), so no RSA key is ever used; no patched rsa exists yet" },
+  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 is pulled in only by jsonwebtoken's rust_crypto feature (elliptic-curve, p256 and p384 for ES256/ES384), and jsonwebtoken 11.1.0 still pulls it; the Sync Server signs and verifies HS256 only (bin-sync-server/src/auth/jwt.rs) and nothing in the workspace uses an EC key, so the affected constant-time bigint operations never run on a secret. Remove once jsonwebtoken moves to crypto-bigint 0.7 or the lock no longer holds 0.5.5 (added 2026-11-05)" },
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 is pinned by ed25519-dalek 2.2.0, which jsonwebtoken 11.0.0 pulls in as ^2.1.1, and the newest 2.x release needs curve25519-dalek ^4; the fix is 5.1.0, a major bump outside this change. The Sync Server signs and verifies HS256 only (bin-sync-server/src/auth/jwt.rs), so no Ed25519 scalar multiplication runs on a secret. Remove once jsonwebtoken moves past ed25519-dalek 2.x (added 2026-12-02)" },
+  { id = "RUSTSEC-2026-0459", reason = "libsqlite3-sys 0.30.1 is pinned by sqlx-sqlite 0.8.6 (exact `=0.8.6` from sqlx 0.8.6), which needs libsqlite3-sys 0.30; the fix is 0.39.0, which requires a sqlx upgrade outside this change. The Clients open the user's own Ledger file, so the exposure is a crafted sibling -wal file from a less trusted party. Remove once sqlx moves to a release that accepts libsqlite3-sys 0.39 (added 2026-12-02)" },
 ]
 
 # Licences must keep the shipped binaries distributable under this project's MIT licence, so
@@ -54,6 +60,55 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+
+# The VIPER dependency rules (docs/development/viper-architecture.md, Rules > Dependencies): a UI
+# toolkit belongs to its own bin, and only bins reach `lib_database`, so every lib stays
+# toolkit-free and I/O-free. A crate listed in `deny` may only be a direct dependency of its
+# `wrappers`, so a new lib such as `lib_viper` is banned by not being listed; the third-party
+# wrappers are the toolkits' own companion crates. `lib_rpc` is the wire protocol only; the Sync
+# Server's handlers live in `bin_sync_server` (#759). A cross-domain module is reached only
+# by the bins and the adapter that implements its port, so no feature crate depends on it (the
+# `cargo metadata` test in `lib-database/tests/viper_dependencies.rs` checks the same, and what
+# the module itself depends on).
+# `lib_shell` hosts every module, so only the bins and `lib_database`, which answers its rail-count
+# port, reach it. `lib_dashboard` reads several domains
+# through its own ports, so only the bins and `lib_database`, which answers them, reach it.
+# `lib_settings` is the Desktop's Settings module: only the two Clients and `lib_database`, which answers
+# its Ledger page's ports, reach it. The TUI keeps its own Settings pages until #805, but reads and
+# writes Settings › Ledger through those ports (#1359).
+# `lib_balance_checks` is a feature crate the Desktop lists before it builds the page (#1605), so
+# only the Desktop, `lib_commands`, which lists it for both Clients, and `lib_database`, which will
+# answer its ports, reach it.
+# `lib_commands` composes every module's keymaps into the palette's Command set (#1656), so it may
+# reach `lib_shell`, `lib_settings` and the feature crates whose keymaps it lists (and
+# `lib_transaction_import`'s, for its reference test's hidden keys), and only the two Clients reach it.
+# `lib_price_feed` is the second adapter crate (ADR-0062): the only crate doing HTTP for a feature
+# crate, so only it and the Sync Server (its test-only use in `tests/auth_flow.rs`) wrap `reqwest`,
+# and only the two Clients build it.
+deny = [
+  { crate = "chrono", wrappers = ["gpui-component"], reason = "unmaintained (RUSTSEC-2026-0543): the date seam in lib_core is the workspace's one door to dates and times, so only gpui-component may still pull it in (ADR-0066)" },
+  { crate = "gpui", wrappers = ["bin_desktop", "gpui-component"], reason = "UI toolkit: only bin-desktop may depend on it (VIPER Dependencies rule)" },
+  { crate = "gpui-component", wrappers = ["bin_desktop"], reason = "UI toolkit: only bin-desktop may depend on it (VIPER Dependencies rule)" },
+  { crate = "ratatui", wrappers = ["bin_tui", "tui-piechart"], reason = "UI toolkit: only bin-tui may depend on it (VIPER Dependencies rule)" },
+  { crate = "crossterm", wrappers = ["bin_tui", "ratatui-crossterm"], reason = "UI toolkit: only bin-tui may depend on it (VIPER Dependencies rule)" },
+  { crate = "lib_database", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server"], reason = "persistence adapter: only bins may depend on it (VIPER Dependencies rule)" },
+  { crate = "lib_shell", wrappers = ["bin_desktop", "bin_tui", "lib_commands", "lib_database"], reason = "the Shell module hosts every other module: only the bins and the adapter answering its read port may depend on it (VIPER Dependencies rule)" },
+  { crate = "lib_account_deletion", wrappers = ["bin_desktop", "lib_database"], reason = "cross-domain module: only the bins and its adapter may depend on it (VIPER Dependencies rule)" },
+  { crate = "lib_unit_deletion", wrappers = ["bin_desktop", "lib_database"], reason = "cross-domain module: only the bins and its adapter may depend on it (VIPER Dependencies rule)" },
+  { crate = "lib_tag_removal", wrappers = ["bin_desktop", "lib_database"], reason = "cross-domain module: only the bins and its adapter may depend on it (VIPER Dependencies rule)" },
+  { crate = "lib_category_deletion", wrappers = ["bin_desktop", "lib_database"], reason = "cross-domain module: only the bins and its adapter may depend on it (VIPER Dependencies rule)" },
+  { crate = "lib_transaction_import", wrappers = ["bin_desktop", "lib_commands", "lib_database"], reason = "cross-domain module: only the bins and its adapter may depend on it (VIPER Dependencies rule)" },
+  { crate = "lib_ledger_creation", wrappers = ["bin_desktop", "bin_tui", "lib_database"], reason = "cross-domain module: only the bins and its adapter may depend on it (VIPER Dependencies rule)" },
+  { crate = "lib_bill_payments", wrappers = ["bin_desktop", "lib_database"], reason = "cross-domain module: only the bins and its adapter may depend on it (VIPER Dependencies rule)" },
+  { crate = "lib_balance_checks", wrappers = ["bin_desktop", "lib_commands", "lib_database"], reason = "feature crate: only the Desktop, the Command set both Clients list and the adapter answering its ports may depend on it, no other feature crate (VIPER Dependencies rule)" },
+  { crate = "lib_commands", wrappers = ["bin_desktop", "bin_tui"], reason = "the Command set both palettes list, composed over every module's keymaps: only the two Clients may depend on it, so no module reaches another through it (VIPER Dependencies rule)" },
+  { crate = "lib_dashboard", wrappers = ["bin_desktop", "lib_database"], reason = "the Dashboard module: only the bins and the adapter answering its read ports may depend on it (VIPER Dependencies rule)" },
+  { crate = "reqwest", wrappers = ["lib_price_feed", "bin_sync_server"], reason = "HTTP: only the price feed adapter, and the Sync Server's tests, may depend on it (ADR-0062)" },
+  { crate = "lib_price_feed", wrappers = ["bin_desktop", "bin_tui"], reason = "price fetch adapter: only the two Clients may depend on it (ADR-0062)" },
+  { crate = "lib_settings", wrappers = ["bin_desktop", "bin_tui", "lib_commands", "lib_database"], reason = "the Settings module: only the two Clients and the adapter answering its ports may depend on it (VIPER Dependencies rule)" },
+  { crate = "lib_config", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server", "lib_database"], reason = "Configuration: only the bins and the adapter may depend on it, a feature crate takes KeyBindingConfig from lib_core (VIPER Dependencies rule)" },
+  { crate = "lib_tracing", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server", "lib_config"], reason = "telemetry: only the bins and lib_config may depend on it (VIPER Dependencies rule)" },
+]
 
 # Only crates.io, plus any git dependency listed in `allow-git`.
 [sources]

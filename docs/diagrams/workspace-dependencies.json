@@ -1,0 +1,1077 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "Workspace dependencies against the VIPER layers",
+  "output": "docs/diagrams/workspace-dependencies.html",
+  "quality_profile": "standard",
+  "locale": "en",
+  "repository": {
+   "url": "https://github.com/IanTeda/Personal-Ledger",
+   "provider": "github",
+   "link_mode": "web",
+   "revision": "481fce0a3f461158419f79aa0701c165b0934292"
+  },
+  "legend": {
+   "entries": {
+    "frontend": {
+     "label": "bin: Views and Router implementations"
+    },
+    "backend": {
+     "label": "VIPER module: one domain, Shell or Dashboard, toolkit-free"
+    },
+    "messagebus": {
+     "label": "cross-domain module (one atomic port)"
+    },
+    "database": {
+     "label": "adapter"
+    },
+    "cloud": {
+     "label": "Presenter support"
+    },
+    "security": {
+     "label": "Ledger aggregate"
+    },
+    "external": {
+     "label": "infrastructure, and lib-core's shared value types"
+    }
+   }
+  }
+ },
+ "components": [
+  {
+   "id": "bin-desktop",
+   "type": "frontend",
+   "label": "bin-desktop",
+   "tag": "bin",
+   "pos": [
+    264,
+    40
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/bins/bin-desktop/Cargo.toml",
+     "line": 31,
+     "end_line": 77
+    }
+   ],
+   "sublabel": "gpui Client"
+  },
+  {
+   "id": "bin-tui",
+   "type": "frontend",
+   "label": "bin-tui",
+   "tag": "bin",
+   "pos": [
+    488,
+    40
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/bins/bin-tui/Cargo.toml",
+     "line": 20,
+     "end_line": 33
+    }
+   ],
+   "sublabel": "Ratatui Client"
+  },
+  {
+   "id": "bin-sync-server",
+   "type": "frontend",
+   "label": "bin-sync-server",
+   "tag": "bin",
+   "pos": [
+    712,
+    40
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/bins/bin-sync-server/Cargo.toml",
+     "line": 26,
+     "end_line": 32
+    }
+   ],
+   "sublabel": "tonic + auth routes"
+  },
+  {
+   "id": "lib-shell",
+   "type": "backend",
+   "label": "lib-shell",
+   "tag": "module",
+   "pos": [
+    40,
+    190
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-shell/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ],
+   "sublabel": "Shell module"
+  },
+  {
+   "id": "lib-dashboard",
+   "type": "backend",
+   "label": "lib-dashboard",
+   "tag": "module",
+   "pos": [
+    264,
+    190
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-dashboard/Cargo.toml",
+     "line": 13,
+     "end_line": 18
+    }
+   ],
+   "sublabel": "Dashboard module"
+  },
+  {
+   "id": "lib-settings",
+   "type": "backend",
+   "label": "lib-settings",
+   "tag": "module",
+   "pos": [
+    40,
+    40
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-settings/Cargo.toml",
+     "line": 17,
+     "end_line": 26
+    }
+   ],
+   "sublabel": "Settings module"
+  },
+  {
+   "id": "lib-ledger",
+   "type": "security",
+   "label": "lib-ledger",
+   "tag": "aggregate",
+   "pos": [
+    488,
+    190
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-ledger/Cargo.toml",
+     "line": 13,
+     "end_line": 26
+    }
+   ],
+   "sublabel": "Ledger aggregate"
+  },
+  {
+   "id": "lib-database",
+   "type": "database",
+   "label": "lib-database",
+   "tag": "adapter",
+   "pos": [
+    712,
+    190
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-database/Cargo.toml",
+     "line": 17,
+     "end_line": 63
+    }
+   ],
+   "sublabel": "SQLx adapters"
+  },
+  {
+   "id": "lib-rpc",
+   "type": "external",
+   "label": "lib-rpc",
+   "tag": "infrastructure",
+   "pos": [
+    936,
+    190
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-rpc/Cargo.toml",
+     "line": 16,
+     "end_line": 19
+    }
+   ],
+   "sublabel": "wire protocol only"
+  },
+  {
+   "id": "lib-unit-deletion",
+   "type": "messagebus",
+   "label": "lib-unit-deletion",
+   "tag": "cross-domain",
+   "pos": [
+    40,
+    340
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-unit-deletion/Cargo.toml",
+     "line": 13,
+     "end_line": 21
+    }
+   ],
+   "sublabel": "Unit delete"
+  },
+  {
+   "id": "lib-account-deletion",
+   "type": "messagebus",
+   "label": "lib-account-deletion",
+   "tag": "cross-domain",
+   "pos": [
+    264,
+    340
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-account-deletion/Cargo.toml",
+     "line": 13,
+     "end_line": 24
+    }
+   ],
+   "sublabel": "Account delete"
+  },
+  {
+   "id": "lib-bill-payments",
+   "type": "messagebus",
+   "label": "lib-bill-payments",
+   "tag": "cross-domain",
+   "pos": [
+    488,
+    340
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-bill-payments/Cargo.toml",
+     "line": 13,
+     "end_line": 23
+    }
+   ],
+   "sublabel": "Pay it directly"
+  },
+  {
+   "id": "lib-transaction-import",
+   "type": "messagebus",
+   "label": "lib-transaction-import",
+   "tag": "cross-domain",
+   "pos": [
+    712,
+    340
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-transaction-import/Cargo.toml",
+     "line": 13,
+     "end_line": 25
+    }
+   ],
+   "sublabel": "statement import"
+  },
+  {
+   "id": "lib-tag-removal",
+   "type": "messagebus",
+   "label": "lib-tag-removal",
+   "tag": "cross-domain",
+   "pos": [
+    936,
+    340
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-tag-removal/Cargo.toml",
+     "line": 13,
+     "end_line": 23
+    }
+   ],
+   "sublabel": "Tag remove, merge"
+  },
+  {
+   "id": "lib-category-deletion",
+   "type": "messagebus",
+   "label": "lib-category-deletion",
+   "tag": "cross-domain",
+   "pos": [
+    1160,
+    340
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-category-deletion/Cargo.toml",
+     "line": 13,
+     "end_line": 33
+    }
+   ],
+   "sublabel": "Category delete"
+  },
+  {
+   "id": "lib-institutions",
+   "type": "backend",
+   "label": "lib-institutions",
+   "tag": "feature",
+   "pos": [
+    40,
+    490
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-institutions/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "lib-units",
+   "type": "backend",
+   "label": "lib-units",
+   "tag": "feature",
+   "pos": [
+    264,
+    490
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-units/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "lib-accounts",
+   "type": "backend",
+   "label": "lib-accounts",
+   "tag": "feature",
+   "pos": [
+    488,
+    490
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-accounts/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "lib-bills",
+   "type": "backend",
+   "label": "lib-bills",
+   "tag": "feature",
+   "pos": [
+    712,
+    490
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-bills/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "lib-transactions",
+   "type": "backend",
+   "label": "lib-transactions",
+   "tag": "feature",
+   "pos": [
+    936,
+    490
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-transactions/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "lib-payees",
+   "type": "backend",
+   "label": "lib-payees",
+   "tag": "feature",
+   "pos": [
+    1160,
+    490
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-payees/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "lib-tags",
+   "type": "backend",
+   "label": "lib-tags",
+   "tag": "feature",
+   "pos": [
+    152,
+    640
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-tags/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "lib-budgets",
+   "type": "backend",
+   "label": "lib-budgets",
+   "tag": "feature",
+   "pos": [
+    376,
+    640
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-budgets/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "lib-categories",
+   "type": "backend",
+   "label": "lib-categories",
+   "tag": "feature",
+   "pos": [
+    600,
+    640
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-categories/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "lib-documents",
+   "type": "backend",
+   "label": "lib-documents",
+   "tag": "feature",
+   "pos": [
+    824,
+    640
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-documents/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "lib-inventory",
+   "type": "backend",
+   "label": "lib-inventory",
+   "tag": "feature",
+   "pos": [
+    1048,
+    640
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-inventory/Cargo.toml",
+     "line": 13,
+     "end_line": 20
+    }
+   ]
+  },
+  {
+   "id": "lib-viper",
+   "type": "cloud",
+   "label": "lib-viper",
+   "tag": "Presenter support",
+   "pos": [
+    152,
+    790
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-viper/Cargo.toml",
+     "line": 13,
+     "end_line": 16
+    }
+   ],
+   "sublabel": "Keymap, form views"
+  },
+  {
+   "id": "lib-locale",
+   "type": "cloud",
+   "label": "lib-locale",
+   "tag": "Presenter support",
+   "pos": [
+    376,
+    790
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-locale/Cargo.toml",
+     "line": 14,
+     "end_line": 16
+    }
+   ],
+   "sublabel": "Catalogues, ICU4X"
+  },
+  {
+   "id": "lib-toast",
+   "type": "cloud",
+   "label": "lib-toast",
+   "tag": "Presenter support",
+   "pos": [
+    600,
+    790
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-toast/Cargo.toml",
+     "line": 13,
+     "end_line": 14
+    }
+   ],
+   "sublabel": "Toast model"
+  },
+  {
+   "id": "lib-list-cursor",
+   "type": "cloud",
+   "label": "lib-list-cursor",
+   "tag": "Presenter support",
+   "pos": [
+    824,
+    790
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-list-cursor/Cargo.toml",
+     "line": 13,
+     "end_line": 14
+    }
+   ],
+   "sublabel": "list selection"
+  },
+  {
+   "id": "lib-colour-theme",
+   "type": "cloud",
+   "label": "lib-colour-theme",
+   "tag": "Presenter support",
+   "pos": [
+    1048,
+    790
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-colour-theme/Cargo.toml",
+     "line": 14,
+     "end_line": 16
+    }
+   ],
+   "sublabel": "Colour Themes"
+  },
+  {
+   "id": "lib-config",
+   "type": "external",
+   "label": "lib-config",
+   "tag": "infrastructure",
+   "pos": [
+    152,
+    940
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-config/Cargo.toml",
+     "line": 13,
+     "end_line": 17
+    }
+   ],
+   "sublabel": "layered INI"
+  },
+  {
+   "id": "lib-tracing",
+   "type": "external",
+   "label": "lib-tracing",
+   "tag": "infrastructure",
+   "pos": [
+    376,
+    940
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-tracing/Cargo.toml",
+     "line": 13,
+     "end_line": 14
+    }
+   ],
+   "sublabel": "telemetry"
+  },
+  {
+   "id": "lib-locale-build",
+   "type": "external",
+   "label": "lib-locale-build",
+   "tag": "infrastructure",
+   "pos": [
+    600,
+    940
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-locale-build/Cargo.toml",
+     "line": 13,
+     "end_line": 15
+    }
+   ],
+   "sublabel": "Catalogue codegen"
+  },
+  {
+   "id": "lib-core",
+   "type": "external",
+   "label": "lib-core",
+   "tag": "infrastructure",
+   "pos": [
+    824,
+    940
+   ],
+   "size": [
+    160,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/libs/lib-core/Cargo.toml",
+     "line": 19,
+     "end_line": 21
+    }
+   ],
+   "sublabel": "shared value types"
+  }
+ ],
+ "connections": [
+  {
+   "id": "bin-desktop--lib-account-deletion",
+   "from": "bin-desktop",
+   "to": "lib-account-deletion"
+  },
+  {
+   "id": "bin-desktop--lib-bill-payments",
+   "from": "bin-desktop",
+   "to": "lib-bill-payments"
+  },
+  {
+   "id": "bin-desktop--lib-category-deletion",
+   "from": "bin-desktop",
+   "to": "lib-category-deletion"
+  },
+  {
+   "id": "bin-desktop--lib-dashboard",
+   "from": "bin-desktop",
+   "to": "lib-dashboard"
+  },
+  {
+   "id": "bin-desktop--lib-settings",
+   "from": "bin-desktop",
+   "to": "lib-settings"
+  },
+  {
+   "id": "bin-desktop--lib-database",
+   "from": "bin-desktop",
+   "to": "lib-database"
+  },
+  {
+   "id": "bin-desktop--lib-ledger",
+   "from": "bin-desktop",
+   "to": "lib-ledger"
+  },
+  {
+   "id": "bin-desktop--lib-shell",
+   "from": "bin-desktop",
+   "to": "lib-shell"
+  },
+  {
+   "id": "bin-desktop--lib-tag-removal",
+   "from": "bin-desktop",
+   "to": "lib-tag-removal"
+  },
+  {
+   "id": "bin-desktop--lib-transaction-import",
+   "from": "bin-desktop",
+   "to": "lib-transaction-import"
+  },
+  {
+   "id": "bin-desktop--lib-unit-deletion",
+   "from": "bin-desktop",
+   "to": "lib-unit-deletion"
+  },
+  {
+   "id": "bin-tui--lib-database",
+   "from": "bin-tui",
+   "to": "lib-database"
+  },
+  {
+   "id": "bin-tui--lib-shell",
+   "from": "bin-tui",
+   "to": "lib-shell"
+  },
+  {
+   "id": "bin-sync-server--lib-database",
+   "from": "bin-sync-server",
+   "to": "lib-database"
+  },
+  {
+   "id": "bin-sync-server--lib-rpc",
+   "from": "bin-sync-server",
+   "to": "lib-rpc"
+  },
+  {
+   "id": "lib-database--lib-account-deletion",
+   "from": "lib-database",
+   "to": "lib-account-deletion"
+  },
+  {
+   "id": "lib-database--lib-bill-payments",
+   "from": "lib-database",
+   "to": "lib-bill-payments"
+  },
+  {
+   "id": "lib-database--lib-category-deletion",
+   "from": "lib-database",
+   "to": "lib-category-deletion"
+  },
+  {
+   "id": "lib-database--lib-dashboard",
+   "from": "lib-database",
+   "to": "lib-dashboard"
+  },
+  {
+   "id": "lib-database--lib-ledger",
+   "from": "lib-database",
+   "to": "lib-ledger"
+  },
+  {
+   "id": "lib-database--lib-shell",
+   "from": "lib-database",
+   "to": "lib-shell"
+  },
+  {
+   "id": "lib-database--lib-settings",
+   "from": "lib-database",
+   "to": "lib-settings"
+  },
+  {
+   "id": "lib-database--lib-tag-removal",
+   "from": "lib-database",
+   "to": "lib-tag-removal"
+  },
+  {
+   "id": "lib-database--lib-transaction-import",
+   "from": "lib-database",
+   "to": "lib-transaction-import"
+  },
+  {
+   "id": "lib-database--lib-unit-deletion",
+   "from": "lib-database",
+   "to": "lib-unit-deletion"
+  },
+  {
+   "id": "lib-unit-deletion--lib-institutions",
+   "from": "lib-unit-deletion",
+   "to": "lib-institutions"
+  },
+  {
+   "id": "lib-unit-deletion--lib-units",
+   "from": "lib-unit-deletion",
+   "to": "lib-units"
+  },
+  {
+   "id": "lib-account-deletion--lib-accounts",
+   "from": "lib-account-deletion",
+   "to": "lib-accounts"
+  },
+  {
+   "id": "lib-account-deletion--lib-bills",
+   "from": "lib-account-deletion",
+   "to": "lib-bills"
+  },
+  {
+   "id": "lib-account-deletion--lib-transactions",
+   "from": "lib-account-deletion",
+   "to": "lib-transactions"
+  },
+  {
+   "id": "lib-bill-payments--lib-bills",
+   "from": "lib-bill-payments",
+   "to": "lib-bills"
+  },
+  {
+   "id": "lib-bill-payments--lib-transactions",
+   "from": "lib-bill-payments",
+   "to": "lib-transactions"
+  },
+  {
+   "id": "lib-transaction-import--lib-payees",
+   "from": "lib-transaction-import",
+   "to": "lib-payees"
+  },
+  {
+   "id": "lib-transaction-import--lib-transactions",
+   "from": "lib-transaction-import",
+   "to": "lib-transactions"
+  },
+  {
+   "id": "lib-tag-removal--lib-tags",
+   "from": "lib-tag-removal",
+   "to": "lib-tags"
+  },
+  {
+   "id": "lib-tag-removal--lib-transactions",
+   "from": "lib-tag-removal",
+   "to": "lib-transactions"
+  },
+  {
+   "id": "lib-category-deletion--lib-bills",
+   "from": "lib-category-deletion",
+   "to": "lib-bills"
+  },
+  {
+   "id": "lib-category-deletion--lib-budgets",
+   "from": "lib-category-deletion",
+   "to": "lib-budgets"
+  },
+  {
+   "id": "lib-category-deletion--lib-categories",
+   "from": "lib-category-deletion",
+   "to": "lib-categories"
+  },
+  {
+   "id": "lib-category-deletion--lib-payees",
+   "from": "lib-category-deletion",
+   "to": "lib-payees"
+  },
+  {
+   "id": "lib-category-deletion--lib-transactions",
+   "from": "lib-category-deletion",
+   "to": "lib-transactions"
+  },
+  {
+   "id": "lib-viper--lib-config",
+   "from": "lib-viper",
+   "to": "lib-config"
+  },
+  {
+   "id": "lib-viper--lib-toast",
+   "from": "lib-viper",
+   "to": "lib-toast"
+  },
+  {
+   "id": "lib-config--lib-colour-theme",
+   "from": "lib-config",
+   "to": "lib-colour-theme"
+  },
+  {
+   "id": "lib-config--lib-core",
+   "from": "lib-config",
+   "to": "lib-core"
+  },
+  {
+   "id": "lib-config--lib-tracing",
+   "from": "lib-config",
+   "to": "lib-tracing"
+  },
+  {
+   "id": "lib-locale--lib-core",
+   "from": "lib-locale",
+   "to": "lib-core"
+  },
+  {
+   "id": "lib-locale--lib-locale-build",
+   "from": "lib-locale",
+   "to": "lib-locale-build",
+   "variant": "dashed"
+  }
+ ],
+ "cards": [
+  {
+   "dot": "emerald",
+   "title": "Rule holds today",
+   "items": [
+    "No feature crate depends on another feature crate, a UI toolkit or lib-database; the 20 old rule-break edges are gone",
+    "Cross-domain modules (lib-bill-payments, lib-account-deletion, lib-unit-deletion, lib-transaction-import, lib-tag-removal, lib-category-deletion) read only the feature crates they write",
+    "lib-shell, lib-dashboard and lib-settings depend on support crates only; lib-database implements their ports",
+    "deny.toml bans the toolkits outside the bins; lib-ledger/tests/viper_dependencies.rs checks the module rules"
+   ]
+  },
+  {
+   "dot": "slate",
+   "title": "Edges left undrawn",
+   "items": [
+    "Every feature crate, cross-domain module, lib-shell, lib-dashboard, lib-settings and lib-database depend on lib-core, lib-config, lib-locale, lib-toast, lib-viper and lib-list-cursor where they use them; lib-settings also on lib-colour-theme",
+    "bin-desktop and lib-database depend on every feature crate; lib-ledger on 11 of them",
+    "bin-desktop, bin-tui and bin-sync-server depend on lib-config, lib-tracing and lib-core; bin-desktop and bin-tui on lib-colour-theme, lib-list-cursor, lib-toast and lib-viper",
+    "Dev-dependencies are not drawn: bin-tui on lib-bills, lib-budgets and lib-payees; lib-database's contract tests on the module crates"
+   ]
+  },
+  {
+   "dot": "rose",
+   "title": "Edge styles and bins",
+   "items": [
+    "Solid: normal dependency, read from cargo metadata --no-deps",
+    "Dashed: build-dependency; lib-locale-build's Catalogue codegen is a build-dependency of every crate with a Catalogue, drawn once from lib-locale",
+    "bin-tui builds only the Units View on lib-units; its other Views draw fixtures",
+    "bin-sync-server implements SyncService over lib-database itself; lib-rpc is the wire protocol only"
+   ]
+  }
+ ]
+}

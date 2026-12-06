@@ -26,7 +26,7 @@
 //! This domain layer is designed for SQLite-backed persistence and does not reference Postgres or other database engines. All type mappings and invariants are implemented for SQLite compatibility.
 
 /// Unified error and result types for the domain layer.
-pub mod error;
+mod error;
 pub use error::{Error, Result};
 
 /// Database row identifier type using time-ordered UUID v7.
@@ -38,6 +38,29 @@ pub use error::{Error, Result};
 mod row_id;
 pub use row_id::{RowID, RowIDError};
 
+/// The Ledger's ids (ADR-0040): a [`RowID`] newtype per kind of row, so one domain's id can't be
+/// passed where another's is wanted.
+mod ids;
+pub use ids::{
+    AccountId, AreaId, BillPlanId, BillScheduleEntryId, BudgetId, CategoryId, DocumentId,
+    DocumentTypeId, InstitutionId, ItemId, LocationId, PayeeId, PriceSourceId, TagId,
+    TransactionId, UnitId,
+};
+
+/// The shared read values (`…Ref`): a row of one domain as the modules that don't own it read it.
+mod account_ref;
+pub use account_ref::AccountRef;
+mod category_ref;
+mod payee_ref;
+mod unit_ref;
+pub use category_ref::CategoryRef;
+pub use payee_ref::PayeeRef;
+pub use unit_ref::UnitRef;
+
+/// Tree order: the one walk every crate lists Categories by.
+mod tree_order;
+pub use tree_order::{TreeNode, tree_order, tree_order_indices};
+
 /// Category types used for classifying financial transactions.
 ///
 /// [`CategoryTypes`] represents the fundamental accounting categories
@@ -48,10 +71,10 @@ pub use row_id::{RowID, RowIDError};
 mod category_types;
 pub use category_types::{CategoryTypes, CategoryTypesError};
 
-/// Descriptive grouping for a Unit (fiat, crypto, stock, precious metal, other).
+/// The fixed grouping a Unit carries (Currency, Crypto, Equity, Fixed Income, Commodity, Custom).
 ///
-/// [`UnitKind`] is display/grouping-only — Personal Ledger does not convert between
-/// Units in V1, so no kind is treated specially in any calculation.
+/// [`UnitKind`] groups Units and matches them to Price Sources; Personal Ledger does not convert
+/// between Units in V1, so no kind is treated specially in any calculation.
 mod unit_kind;
 pub use unit_kind::{UnitKind, UnitKindError};
 
@@ -107,5 +130,49 @@ pub use hybrid_logical_clock::{HlcClock, HybridLogicalClock, HybridLogicalClockE
 mod calendar_period;
 pub use calendar_period::Period;
 
+/// The Ledger's own Preferences (ADR-0061): its name, its Owner and its Financial year start.
+mod ledger_preferences;
+pub use ledger_preferences::{
+    FinancialYearStart, FinancialYearStartError, LedgerName, LedgerNameError, Owner,
+};
+
+/// The app's date and time types, opaque newtypes over the date library (ADR-0066), so no other
+/// crate names it.
+pub mod time;
+pub use time::{Date, Elapsed, LocalDateTime, TimeOfDay, TimeParseError, Timestamp};
+
+/// Where a Client reads the calendar day from: the local date, or a test's settable day.
+mod clock;
+pub use clock::{Clock, SettableDay};
+
 mod total;
 pub use total::Total;
+
+/// Which Ledger file a Client opens as it starts: the On start Preference and its resolver.
+mod on_start;
+pub use on_start::{OnStart, ledger_to_open};
+
+/// The View a Client lands on as it starts: the Start view setting and its resolver.
+mod start_view;
+pub use start_view::StartView;
+
+/// How a table's rows are spaced and how a status is marked: Row density and Status glyphs,
+/// Configuration both Clients read from the same `[Display]` keys (ADR-0057).
+mod display;
+pub use display::{RowDensity, StatusGlyphs};
+
+/// Which Colour Variant to draw: the `colour_appearance` Configuration, re-exported by
+/// `lib-colour-theme`.
+mod colour_appearance;
+pub use colour_appearance::ColourAppearance;
+
+/// The tracing level Configuration sets, re-exported by `lib-tracing`.
+mod levels;
+pub use levels::{Levels, ParseLevelError};
+
+/// The Configuration key catalogue Settings writes (ADR-0058): its keys, their sections and typed
+/// values, shared by `lib-config` and `lib-settings`.
+pub mod configuration;
+
+/// The `[keybindings]` payload, re-exported from `configuration` (ADR-0058).
+mod key_binding_config;

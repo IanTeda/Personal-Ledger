@@ -20,29 +20,24 @@ Here are the jump letters for each app:
 
 | Go to | Terminal app | Desktop app |
 | --- | --- | --- |
-| Accounts | `g` `a` | Settings › Accounts (`:accounts`) |
-| Budgets | `g` `b` | `g` `b` |
-| Categories | `g` `c` | Settings › Categories (`:categories`) |
+| Accounts | `g` `a` | `g` `a` shows where the Accounts screen will be; manage them in Settings › Accounts (`:settings accounts`) |
+| Balance checks | `g` `k` shows where the Balance checks screen will be | `g` `k` shows where the Balance checks screen will be |
+| Bills | `g` `w` says it isn't built yet | `g` `w` |
+| Budgets | `g` `b` shows where the Budgets screen will be | `g` `b` |
+| Categories | `g` `c` | `g` `c` shows where the Categories screen will be; manage them in Settings › Categories (`:settings categories`) |
 | Dashboard | `g` `d` | `g` `d` |
-| Payees | `g` `p` | Settings › Payees (`:payees`) |
-| Reports | `g` `r` | `g` `r` |
+| Documents | `g` `f` says it isn't built yet | `g` `f` |
+| Payees | `:payees` | Settings › Payees (`:settings payees`) |
+| Reports | `:reports` | `:reports` |
 | Settings | `g` `s` | `g` `s` |
-| Tags | `g` `g` | Settings › Tags (`:tags`) |
-| Transactions | `g` `t` | `g` `l` |
-| Units | `g` `u` | Settings › Units (`:settings units`) |
-| Balance checks | `g` `k` | not in the desktop app yet |
-| Bills | not in the terminal app yet | `g` `w` |
-| Documents | not in the terminal app yet | `g` `f` |
-| Notifications | not in the terminal app yet | `g` `a` (not yet built) |
-| Cash | not in the terminal app yet | `g` `c` (not yet built) |
-| Inventory | not in the terminal app yet | `g` `o` (not yet built) |
-| Loans | not in the terminal app yet | `g` `n` (not yet built) |
-| Credit cards | not in the terminal app yet | `g` `k` (not yet built) |
-| Investments | not in the terminal app yet | `g` `i` (not yet built) |
+| Tags | `:tags` | Settings › Tags (`:settings tags`) |
+| Transactions | `g` `t` shows where the Transactions screen will be | `g` `t` |
+| Units | Settings › Units (`:settings units`) | Settings › Units (`:settings units`) |
+| Notifications, Cash, Inventory, Loans, Credit cards, Investments | no key until it is built | no key until it is built |
 
-In the desktop app, Accounts, Categories, Payees and Tags no longer have a screen of their own or a `g` key: they are pages inside Settings. Typing `:accounts`, `:categories`, `:payees` or `:tags` still takes you to the right page, and `:settings` followed by a page name (such as `:settings tags`) opens any Settings page directly. The screens marked "not yet built" respond to their key and tell you so.
+In the desktop app, Accounts, Categories, Payees and Tags are managed on pages inside Settings. Their own screens aren't built yet: `g` `a`, `g` `c`, `:accounts`, `:categories`, `:tags` and `:payees` show where each will be, a page saying it isn't built yet, and they aren't on the sidebar until they are. `:settings` followed by a page name (such as `:settings tags`) opens any Settings page directly, and so does the Command alias `:<domain> settings` (`:tags settings`, `:units settings`). The other screens marked "not yet built" show the same page when you choose them.
 
-The two apps don't share every screen yet, and Tags and Transactions use different letters in each one. We'd like them to match eventually.
+Both apps read the same jump letters, and `g` `g` moves to the first row in both. The two apps don't share every screen yet, so a letter for a screen one app hasn't built shows where it will be.
 
 ### 2. Do anything by name with `:`
 
@@ -50,11 +45,15 @@ Press `:` (a colon) and a command box opens. Start typing what you want to do, l
 
 This is your safety net. If you can't remember a shortcut, or you're not sure where something lives, `:` will find it.
 
-Some commands are listed but aren't finished yet. If you run one, Personal Ledger tells you it's "not yet built" rather than quietly doing nothing.
+Every Command is listed in [Commands](commands.md), with its key in each app.
 
-### 3. Find things with `/`
+A Command that can't run right now is still listed, drawn muted: it is **Unavailable**. Move onto it and the status line says why: `unavailable — No Ledger open` for one that needs an Open Ledger, where `Enter` does nothing, or `unavailable — not yet built` for one that app hasn't built yet.
 
-Press `/` to start searching or filtering. In the terminal app this works on the Accounts, Payees and Tags screens. In the desktop app, the search box on the Transactions screen narrows its rows.
+Running a Command not yet built, by its key or by `Enter` on its row, shows you where it will be instead. One for a screen that isn't built yet shows that screen's "not yet built" page. One for an action on a screen that is built opens a small "not yet built" box over the screen you're on, titled with the Command; `Enter` or `Esc` closes it. Nothing is changed either way.
+
+### 3. Search a screen
+
+Some screens can be searched or filtered. In the terminal app, press `/` on the Accounts, Payees and Tags screens. In the desktop app, the search box on the Transactions screen narrows its rows. There is no search across every screen.
 
 ## Always know where you are
 
@@ -74,10 +73,20 @@ Ever unsure what a key will do? Glance at the bottom of the screen first.
 | `?` | Shows help for the screen you're on |
 | `Esc` | Goes back, or closes whatever's open |
 | `:` | Opens the command box |
-| `/` | Starts a search or filter |
 | `g` then a letter | Jumps to a screen |
+| `u` | Undoes the last change (desktop app) |
+| `ctrl`+`r` | Redoes what you undid (desktop app) |
+| `ctrl`+`w` | Quits |
 
 Each screen also has its own keys for things like adding, editing or deleting an item, and the help screen (`?`) lists them for wherever you are.
+
+## Undo and redo
+
+In the desktop app, every change you make is kept in **History**: Settings › General and Display, and every change to the Ledger, a delete and what it takes with it included. The one exception is Balance Checks, which can't be undone. Press `u` to undo the newest change and `ctrl`+`r` to redo what you undid; the status line says what was undone or redone, or that there is nothing to undo or redo. A dialog, the command box, a text field or the Transactions filter takes the key first, so there `u` types.
+
+The header's **Undo** button opens the History list: the last six changes below a NOW line with how long ago each was made, and any you undid above it, faint. Click a row to undo or redo through it, several changes at once; an empty History shows "Nothing to undo". A new change after an undo discards what could be redone.
+
+History lives in memory: it keeps the last 50 changes, is lost when you quit, and a Ledger's changes go when that Ledger closes. The terminal app has no History yet.
 
 ## Toasts
 
@@ -92,27 +101,41 @@ When something finishes, such as deleting an account or opening a ledger, a smal
 
 Up to three Toasts show at once, newest at the bottom. If the same message comes up again, it shows a count such as `×2` instead of stacking a copy. A Toast waits while you have the command box, a dialog or help open, and in the desktop app while your mouse is over it. Long messages are cut short with `…`; the history shows them in full.
 
-To get rid of Toasts:
-
-- **`Ctrl+L`** clears them all (when no box or dialog is open).
-- **`:dismiss`** clears the newest, and **`:dismiss all`** clears the lot.
-- In the desktop app, click the `✕` on a Toast.
+To get rid of a Toast in the desktop app, click the `✕` on it.
 
 `Esc` deliberately leaves Toasts alone, so backing out of a dialog never loses an Error.
 
-Missed one? Run **`:toasts`** (or `:messages`) to see every Toast from this session, newest first, with the time it came up. Press `Esc` to close it. The list holds the last 100 and is emptied when you quit.
+Missed one? Run **`:toasts`** to see every Toast from this session, newest first, with the time it came up. Press `Esc` to close it. The list holds the last 100 and is emptied when you quit.
 
 If you'd rather not see Toasts, you can turn them off in [Settings](settings.md#toasts).
 
+## Starting up
+
+When the desktop app starts, it opens the Ledger that **On start** names in [Settings](settings.md#general-page), by default the one you had open when you last quit. A file named with `--file` or `file` always wins. With no Ledger to open, it starts with none open. It never creates a Ledger file on its own: only `:new` does that.
+
+If the file it was told to open is missing, empty, a folder or won't open, an error Toast says which file and why. The app then starts with no Ledger open, and tries that file again next time.
+
+With no Ledger open the app sits on the Dashboard, which offers `:open` and `:new`, and the status line says "No ledger open…". The rail shows the screens that need a Ledger dimmed and without their counts. Choosing one says "No Ledger open: :open or :new first" and leaves you where you are. This applies to a click, a `g` jump or a command. `:open`, `:new`, `?` for help and Settings still work. In Settings only the This device pages open: General, Display, Logs and About.
+
+## Choosing the Data folder
+
+In the desktop app, `:open` and `:new` start browsing in the **Data folder**, where Personal Ledger looks for Ledger files and keeps Documents. Choose it on Settings › General's **Data folder** row, with or without a Ledger open (see [Settings](settings.md#general-page)): go into the folder you want and press `ctrl-enter` or **Use …** (named for the folder). It applies at once and moves no files; `Esc` changes nothing. You can also set it with the `--data` flag or in the configuration file.
+
+## Starting a new Ledger
+
+In the desktop app, **`:new`** opens the file explorer in New mode. Browse to the folder you want, type a name in the **File name** field and press `Enter` or **Create**. You don't need to type `.pldb`: Create adds it if the name doesn't end in it. If a file of that name is already in the folder, the field says so and Create stays off until you pick another name. Nothing is ever overwritten.
+
+Choosing the folder and name opens the **Create ledger** dialog, which shows the file you are about to write and has two stages. The first asks for the Ledger's base unit, the unit your accounts and totals are kept in. It can't be changed once an account uses it. The code, name and precision are prefilled from your Locale's currency (USD, GBP or AUD), and the type starts as Currency. Change any of them, for example to a share ticker or a coin, and the precision follows the type until you type your own. **Next** stays off while the code or name is blank or the precision isn't a whole number from 0 to 18. The second stage, **Ledger**, asks for the **Ledger name** (prefilled from the file name), the **Owner** (optional) and the month the **Financial year starts** (prefilled from your Locale). Create stays off while the name is blank or longer than 60 characters, and says why. **Back**, or `Esc` on this stage, returns to the first stage with what you typed kept. `Esc` or **Cancel** on the first stage writes nothing, leaves no file and takes you back to the explorer.
+
+Create writes the new Ledger file and opens it on the Dashboard with a "Created ledger" Toast. If a Ledger was already open, its changes are saved and the new one takes its place. If the file can't be written, for example because one of that name has appeared since or the folder isn't writable, an error Toast says why, no file is left behind, the dialog stays open and whatever was open stays open.
+
+A new Ledger is empty apart from what every Ledger starts with: the Personal institution (with no usual unit), your base unit, an empty Personal spending budget in it and the default document types. There is no sample data, and no categories, payees or tags. Opening a file never creates or completes a Ledger: if a file has no base unit, budget or document type, for example because creating it was interrupted, an error Toast says it isn't a complete Ledger, and you can create it again.
+
+In the terminal app, `:new` creates the same Ledger without a dialog: the Ledger name is the file name without its extension, there is no Owner, the base unit is your Locale's currency and the Financial year starts in your Locale's month. Change any of them afterwards on Settings › Ledger.
+
 ## Quitting
 
-In the terminal app there are three ways out, and they all work:
-
-- **`q`** quits politely.
-- **`:quit`** does the same, by name.
-- **`Ctrl+C`** quits straight away, which is handy if something ever seems stuck.
-
-In the desktop app, you close the window like any other app.
+In both apps, press **`ctrl`+`w`** or type **`:exit`** in the command box. In the desktop app you can also close the window like any other app.
 
 ## Changing the keys
 

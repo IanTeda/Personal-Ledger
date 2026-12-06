@@ -1,11 +1,19 @@
-//! The `?` help overlay: an About-style card on `dialog`'s chrome -- project facts on the left,
-//! the shortcut cheat-sheet on the right, a Close button in the footer.
+//! The `?` help overlay: an About-style card on `dialog`'s frame -- project facts on the left,
+//! the shortcut cheat-sheet on the right, a Close button in the footer. It is a module Dialog
+//! (#1025): an Entity holding `lib-shell`'s [`HelpPresenter`], hosted like any other.
 
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, px};
+use lib_shell::{HelpPresenter, HelpViewModel, Hint};
 
-use crate::{dialog, help, theme::color};
+use crate::{
+    dialog, help,
+    shell::view::dialog_entity::{DialogView, ModuleDialogClicks},
+    theme::color,
+};
+
+pub use lib_shell::HelpGroup;
 
 const WIDTH: gpui::Pixels = px(720.0);
 const FACTS_WIDTH: gpui::Pixels = px(340.0);
@@ -13,7 +21,54 @@ const KEY_WIDTH: gpui::Pixels = px(44.0);
 
 pub type OnClose = dialog::OnClick;
 
-pub fn render(on_close: OnClose, settings: Vec<(String, &'static str)>, cx: &App) -> AnyElement {
+/// The `?` Help Dialog: read-only, so `?`, `Enter`, `Esc` and the Close button close it and every
+/// other key is left to the Shell. The Presenter carries the page group of the View it was opened
+/// over, worded when it opened. `lib-shell`'s [`HelpPresenter`] hosted in a `ModuleDialog`.
+impl DialogView for HelpPresenter {
+    type Widgets = ();
+
+    fn kind(_view: &HelpViewModel) -> &'static str {
+        "Help"
+    }
+
+    fn render(
+        view: &HelpViewModel,
+        _widgets: &mut (),
+        clicks: &ModuleDialogClicks<Self>,
+        cx: &App,
+    ) -> AnyElement {
+        render(clicks.confirm.clone(), view, cx)
+    }
+
+    fn readback(view: &HelpViewModel) -> Vec<(&'static str, String)> {
+        vec![
+            (
+                "group",
+                view.group
+                    .as_ref()
+                    .map(|group| group.heading.clone())
+                    .unwrap_or_default(),
+            ),
+            ("jumps", view.jumps.len().to_string()),
+            (
+                "text_keys",
+                view.text_keys
+                    .keys
+                    .iter()
+                    .map(|(action, keys)| format!("{action} {keys}"))
+                    .collect::<Vec<_>>()
+                    .join(" | "),
+            ),
+        ]
+    }
+
+    /// The card is read-only and leaves the View's hints on the status line.
+    fn hints(_view: &HelpViewModel) -> Vec<Hint> {
+        Vec::new()
+    }
+}
+
+fn render(on_close: OnClose, model: &HelpViewModel, cx: &App) -> AnyElement {
     let overlay = dialog::overlay(
         WIDTH,
         false,
@@ -25,12 +80,12 @@ pub fn render(on_close: OnClose, settings: Vec<(String, &'static str)>, cx: &App
                 div()
                     .flex()
                     .child(facts_column(cx))
-                    .child(shortcuts_column(settings, cx)),
+                    .child(shortcuts_column(model, cx)),
             )
             .child(footer(on_close, cx)),
         cx,
     );
-    // Keyboard input is already swallowed in `InputMode::Help`; this stops clicks reaching the
+    // Keyboard input is already swallowed in `InputMode::Dialog`; this stops clicks reaching the
     // rails behind.
     div()
         .id("help-occluder")
@@ -232,7 +287,7 @@ fn two_columns(cells: Vec<AnyElement>) -> impl IntoElement {
     div().flex().flex_col().gap(px(10.0)).children(rows)
 }
 
-fn shortcuts_column(settings: Vec<(String, &'static str)>, cx: &App) -> impl IntoElement {
+fn shortcuts_column(model: &HelpViewModel, cx: &App) -> impl IntoElement {
     div()
         .flex_1()
         .min_w_0()
@@ -245,28 +300,41 @@ fn shortcuts_column(settings: Vec<(String, &'static str)>, cx: &App) -> impl Int
         .text_size(px(12.5))
         .child(kicker(crate::msg::desktop_help_shortcuts_label(), cx))
         .child(two_columns(
-            help::jump_shortcuts()
-                .into_iter()
+            model
+                .jumps
+                .iter()
                 .map(|(label, keys)| shortcut(label, keys, cx))
                 .collect(),
         ))
         .child(rule(cx))
         .child(two_columns(
-            help::global_shortcuts()
-                .into_iter()
+            model
+                .globals
+                .iter()
                 .map(|(label, keys)| shortcut(label, keys, cx))
                 .collect(),
         ))
-        .when(!settings.is_empty(), |this| {
+        .when_some(model.group.as_ref(), |this, group| {
             this.child(rule(cx))
-                .child(kicker(crate::msg::desktop_help_settings_label(), cx))
+                .child(kicker(group.heading.clone(), cx))
                 .child(two_columns(
-                    settings
-                        .into_iter()
+                    group
+                        .keys
+                        .iter()
                         .map(|(label, keys)| shortcut(label, keys, cx))
                         .collect(),
                 ))
         })
+        .child(rule(cx))
+        .child(kicker(model.text_keys.heading.clone(), cx))
+        .child(two_columns(
+            model
+                .text_keys
+                .keys
+                .iter()
+                .map(|(label, keys)| shortcut(label, keys, cx))
+                .collect(),
+        ))
 }
 
 fn footer(on_close: OnClose, cx: &App) -> impl IntoElement {

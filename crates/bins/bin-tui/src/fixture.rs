@@ -5,31 +5,11 @@
 //! seed literal is trusted, each behind one targeted `#[expect]`, so the fixtures themselves
 //! carry no `expect` at all.
 
-use chrono::{Datelike, Duration, Months, NaiveDate};
-use lib_core::RowID;
-
-/// A seed-literal calendar date.
-#[expect(
-    clippy::expect_used,
-    reason = "only called with hand-written fixture literals, and every fixture's own tests build it, so an invalid literal fails the test suite"
-)]
-pub const fn date(year: i32, month: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(year, month, day).expect("fixture seed literal is a valid date")
-}
+use lib_core::{Date, RowID};
 
 /// The first day of `as_of`'s month, shifted by `months` (negative is earlier).
-#[expect(
-    clippy::expect_used,
-    reason = "fixtures shift by a few dozen months at most from 2020s dates, far inside chrono's representable range"
-)]
-pub fn month_start(as_of: NaiveDate, months: i32) -> NaiveDate {
-    let first = as_of - Duration::days(i64::from(as_of.day0()));
-    let shifted = if months >= 0 {
-        first.checked_add_months(Months::new(months.unsigned_abs()))
-    } else {
-        first.checked_sub_months(Months::new(months.unsigned_abs()))
-    };
-    shifted.expect("fixture month offsets stay inside chrono's range")
+pub fn month_start(as_of: Date, months: i32) -> Date {
+    as_of.first_of_month().add_months(months)
 }
 
 /// A deterministic seed derived from a `RowID`, so the same row always generates the same fake
@@ -66,13 +46,18 @@ pub const EPOCH_2024: u64 = 1_704_067_200;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, Utc};
 
     #[test]
     fn epochs_match_their_rfc3339_literals() {
-        let parse = |s| DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
-        assert_eq!(parse("2021-01-01T00:00:00Z").timestamp() as u64, EPOCH_2021);
-        assert_eq!(parse("2024-01-01T00:00:00Z").timestamp() as u64, EPOCH_2024);
+        let parse = |s: &str| s.parse::<lib_core::Timestamp>().unwrap();
+        assert_eq!(
+            parse("2021-01-01T00:00:00Z").unix_seconds() as u64,
+            EPOCH_2021
+        );
+        assert_eq!(
+            parse("2024-01-01T00:00:00Z").unix_seconds() as u64,
+            EPOCH_2024
+        );
     }
 
     #[test]
@@ -85,10 +70,10 @@ mod tests {
 
     #[test]
     fn month_start_shifts_both_ways() {
-        let as_of = date(2026, 3, 31);
-        assert_eq!(month_start(as_of, 0), date(2026, 3, 1));
-        assert_eq!(month_start(as_of, 1), date(2026, 4, 1));
-        assert_eq!(month_start(as_of, -3), date(2025, 12, 1));
+        let as_of = Date::ymd(2026, 3, 31);
+        assert_eq!(month_start(as_of, 0), Date::ymd(2026, 3, 1));
+        assert_eq!(month_start(as_of, 1), Date::ymd(2026, 4, 1));
+        assert_eq!(month_start(as_of, -3), Date::ymd(2025, 12, 1));
     }
 
     #[test]

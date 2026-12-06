@@ -1,7 +1,6 @@
 //! # SyncUser Builder
 //!
-//! Provides a fluent API for constructing [`SyncUser`] records, mirroring
-//! [`crate::categories::CategoriesBuilder`]'s shape.
+//! Provides a fluent API for constructing [`SyncUser`] records.
 
 use super::SyncUser;
 use crate::Error;
@@ -13,8 +12,8 @@ pub struct SyncUserBuilder {
     username: Option<String>,
     password_hash: Option<String>,
     refresh_token_hash: Option<Option<String>>,
-    created_on: Option<chrono::DateTime<chrono::Utc>>,
-    updated_on: Option<chrono::DateTime<chrono::Utc>>,
+    created_on: Option<lib_core::Timestamp>,
+    updated_on: Option<lib_core::Timestamp>,
 }
 
 impl SyncUserBuilder {
@@ -52,23 +51,18 @@ impl SyncUserBuilder {
         self
     }
 
-    /// Provide an optional creation timestamp, defaulting to now when unset.
+    /// Provide the creation timestamp, which [`build`](Self::build) requires: the caller reads
+    /// it from its own Clock, so the builder never reads the real time (ADR-0066).
     #[must_use]
-    pub fn with_created_on_opt(
-        mut self,
-        created_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
-        self.created_on = created_on;
+    pub fn with_created_on(mut self, created_on: lib_core::Timestamp) -> Self {
+        self.created_on = Some(created_on);
         self
     }
 
-    /// Provide an optional update timestamp, defaulting to now when unset.
+    /// Provide the update timestamp, which [`build`](Self::build) requires, as `created_on`.
     #[must_use]
-    pub fn with_updated_on_opt(
-        mut self,
-        updated_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
-        self.updated_on = updated_on;
+    pub fn with_updated_on(mut self, updated_on: lib_core::Timestamp) -> Self {
+        self.updated_on = Some(updated_on);
         self
     }
 
@@ -79,6 +73,12 @@ impl SyncUserBuilder {
         ))?;
         let password_hash = self.password_hash.ok_or(Error::SyncUserBuilder(
             "password_hash is required but was not set".to_string(),
+        ))?;
+        let created_on = self.created_on.ok_or(Error::SyncUserBuilder(
+            "created_on is required but was not set".to_string(),
+        ))?;
+        let updated_on = self.updated_on.ok_or(Error::SyncUserBuilder(
+            "updated_on is required but was not set".to_string(),
         ))?;
 
         Ok(SyncUser {
@@ -93,8 +93,43 @@ impl SyncUserBuilder {
             username,
             password_hash,
             refresh_token_hash: self.refresh_token_hash.unwrap_or(None),
-            created_on: self.created_on.unwrap_or_else(chrono::Utc::now),
-            updated_on: self.updated_on.unwrap_or_else(chrono::Utc::now),
+            created_on,
+            updated_on,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named() -> SyncUserBuilder {
+        SyncUserBuilder::new()
+            .with_username("ledger")
+            .with_password_hash("$argon2id$v=19$m=19456,t=2,p=1$mock$mock")
+    }
+
+    #[test]
+    fn build_refuses_an_unset_created_on() {
+        let result = named()
+            .with_updated_on(crate::test_support::fixed_now())
+            .build();
+
+        assert!(matches!(
+            result,
+            Err(Error::SyncUserBuilder(message)) if message.contains("created_on")
+        ));
+    }
+
+    #[test]
+    fn build_refuses_an_unset_updated_on() {
+        let result = named()
+            .with_created_on(crate::test_support::fixed_now())
+            .build();
+
+        assert!(matches!(
+            result,
+            Err(Error::SyncUserBuilder(message)) if message.contains("updated_on")
+        ));
     }
 }

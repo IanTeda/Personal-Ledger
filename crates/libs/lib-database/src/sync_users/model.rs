@@ -28,10 +28,10 @@ pub struct SyncUser {
     pub refresh_token_hash: Option<String>,
 
     /// UTC timestamp when the sync user was first created.
-    pub created_on: chrono::DateTime<chrono::Utc>,
+    pub created_on: lib_core::Timestamp,
 
     /// UTC timestamp when the sync user was last modified.
-    pub updated_on: chrono::DateTime<chrono::Utc>,
+    pub updated_on: lib_core::Timestamp,
 }
 
 impl SyncUser {
@@ -44,15 +44,15 @@ impl SyncUser {
         use fake::Fake;
         use fake::faker::lorem::en::Word;
 
-        let now = chrono::Utc::now();
+        let now = crate::test_support::fixed_now();
         let username = format!("{}-{}", Word().fake::<String>(), lib_core::RowID::new());
         SyncUserBuilder::new()
             .with_id(lib_core::RowID::mock())
             .with_username(username)
             .with_password_hash("$argon2id$v=19$m=19456,t=2,p=1$mock$mock".to_string())
             .with_refresh_token_hash_opt(None)
-            .with_created_on_opt(Some(now))
-            .with_updated_on_opt(Some(now))
+            .with_created_on(now)
+            .with_updated_on(now)
             .build()
             .expect("Mock SyncUser should always build successfully")
     }

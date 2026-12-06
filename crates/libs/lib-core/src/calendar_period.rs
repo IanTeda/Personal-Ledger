@@ -1,33 +1,33 @@
 //! The calendar month both Bills and Budgets page through, kept out of either domain so neither
 //! has to reach into the other for it. Pure: no I/O and no UI.
 
-use chrono::{Datelike, NaiveDate};
+use crate::Date;
 
 /// A calendar month: the period the Bills Schedule tab and the Budgets surface page through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Period {
     pub year: i32,
     /// 1–12.
-    pub month: u32,
+    pub month: u8,
 }
 
 impl Period {
-    pub fn of(date: NaiveDate) -> Self {
+    pub fn of(date: Date) -> Self {
         Self {
             year: date.year(),
             month: date.month(),
         }
     }
 
-    pub fn first_day(self) -> NaiveDate {
-        NaiveDate::from_ymd_opt(self.year, self.month, 1).unwrap_or(NaiveDate::MIN)
+    pub fn first_day(self) -> Date {
+        Date::new(self.year, self.month, 1).unwrap_or(Date::MIN)
     }
 
-    pub fn last_day(self) -> NaiveDate {
-        self.next().first_day().pred_opt().unwrap_or(NaiveDate::MAX)
+    pub fn last_day(self) -> Date {
+        self.first_day().last_of_month()
     }
 
-    pub fn contains(self, date: NaiveDate) -> bool {
+    pub fn contains(self, date: Date) -> bool {
         Self::of(date) == self
     }
 
@@ -40,10 +40,10 @@ impl Period {
     }
 
     pub fn shift(self, months: i32) -> Self {
-        let index = self.year * 12 + self.month as i32 - 1 + months;
+        let index = self.year * 12 + i32::from(self.month) - 1 + months;
         Self {
             year: index.div_euclid(12),
-            month: index.rem_euclid(12) as u32 + 1,
+            month: index.rem_euclid(12) as u8 + 1,
         }
     }
 }

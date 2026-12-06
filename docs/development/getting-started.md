@@ -43,7 +43,7 @@ This is feasibility-cycle work (see the [Sync Server feasibility map](https://gi
 
 ## The Docker image
 
-`Dockerfile.sync-server` (repo root) builds a multi-arch (`linux/amd64`, `linux/arm64`) image: a `rust:1.98.0-bookworm` build stage, and a `debian:bookworm-slim` runtime stage that never runs the Sync Server process as root. See `.github/workflows/build-publish-sync-server.yaml` for how it's built, verified (a real container run plus a `grpcurl` call, on both architectures, on every change), and — on a GitHub Release — published to `ghcr.io/ianteda/personal-ledger-sync-server`.
+`docker/Dockerfile.sync-server` builds a multi-arch (`linux/amd64`, `linux/arm64`) image: a `rust:1.98.0-bookworm` build stage, and a `debian:bookworm-slim` runtime stage that never runs the Sync Server process as root. See `.github/workflows/build-publish-sync-server.yaml` for how it's built, verified (a real container run plus a `grpcurl` call, on both architectures, on every change), and — on a GitHub Release — published to `ghcr.io/ianteda/personal-ledger-sync-server`.
 
 ### Non-root and `PUID`/`PGID`
 
@@ -53,23 +53,23 @@ The container always runs the Sync Server process as a non-root user. By default
 docker run -e PUID=1000 -e PGID=1000 ...
 ```
 
-`docker-entrypoint.sync-server.sh` does the actual work: it starts as root just long enough to reshape the baked-in account to the requested `PUID`/`PGID` and fix up ownership of the durable store, then drops privileges via `setpriv` before ever executing the Sync Server binary itself.
+`docker/docker-entrypoint.sync-server.sh` does the actual work: it starts as root just long enough to reshape the baked-in account to the requested `PUID`/`PGID` and fix up ownership of the durable store, then drops privileges via `setpriv` before ever executing the Sync Server binary itself.
 
 ### Ports and storage
 
 - **`50051`** — the gRPC (and, for the `/authorize`/`/token` OAuth2 endpoints, HTTP) listener. One port serves both; see ADR-0010.
-- **`/data`** — where the durable Change Set log (and the account store) lives, as a single SQLite file. Mount a volume here if you want it to survive anything more than a container restart on its own filesystem layer.
+- **`/data`** — where the durable Change Set log (and the account store) lives, as a single SQLite file, `sync-server.sqlite`. Mount a volume here if you want it to survive anything more than a container restart on its own filesystem layer.
 
 ## Quick start
 
-The example deployment lives at [`example/compose.sync-server.yaml`](https://github.com/IanTeda/Personal-Ledger/blob/feasibility/example/compose.sync-server.yaml) — it's an example, not the only way to run this, but it's the recommended starting point. It's standalone: it pulls the pre-built multi-arch image from GHCR, so you don't need to clone the repo or run it from any particular directory — just download the one file and start it:
+The example deployment lives at [`docker/compose.sync-server.yaml`](https://github.com/IanTeda/Personal-Ledger/blob/main/docker/compose.sync-server.yaml) — it's an example, not the only way to run this, but it's the recommended starting point. It's standalone: it pulls the pre-built multi-arch image from GHCR, so you don't need to clone the repo or run it from any particular directory — just download the one file and start it:
 
 ```sh
-curl -O https://raw.githubusercontent.com/IanTeda/Personal-Ledger/feasibility/example/compose.sync-server.yaml
+curl -O https://raw.githubusercontent.com/IanTeda/Personal-Ledger/main/docker/compose.sync-server.yaml
 docker compose -f compose.sync-server.yaml up -d
 ```
 
-This pulls `ghcr.io/ianteda/personal-ledger-sync-server:latest`, starts the Sync Server on port `50051`, and creates a named volume (`sync-server-data`) for its durable store — seeded from the image's own pre-created (empty) database file on first run, so there's no separate init step.
+This pulls `ghcr.io/ianteda/personal-ledger-sync-server:latest`, starts the Sync Server on port `50051`, and creates a named volume (`sync-server-data`) for its durable store. The Sync Server creates its database file, `/data/sync-server.sqlite`, on first start, so there's no separate init step.
 
 Confirm it's actually serving requests (matches how this repo's own CI verifies it):
 
@@ -96,7 +96,7 @@ PUID=1000 PGID=1000 docker compose -f compose.sync-server.yaml up -d
 If you'd rather not wait for a published `ghcr.io` tag, build directly from the Dockerfile:
 
 ```sh
-docker buildx build --file Dockerfile.sync-server --tag personal-ledger-sync-server:local .
+docker buildx build --file docker/Dockerfile.sync-server --tag personal-ledger-sync-server:local .
 ```
 
 Build context is the repo root (see the Dockerfile's own header comment) — Cargo needs every workspace member's `Cargo.toml` present to resolve the workspace, even though only `bin-sync-server` actually gets compiled.

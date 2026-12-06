@@ -154,7 +154,7 @@ Where the mix and the stored default disagree, say so rather than silently overr
 
 ---
 
-## 8b — New (`:payee new`)
+## 8b — New (`:payees new`)
 
 `n` from the list. Centred floating overlay (`Clear` + bordered `Block`, ~88% width) over the dimmed list.
 
@@ -170,7 +170,7 @@ The note block exists because **this form is the rare path and looks like the ma
 
 Keys: `tab` next field · `^s` create · `^a` create and another · `esc` cancel.
 
-## 8c — Edit (`:payee edit <payee>`)
+## 8c — Edit (`:payees edit [payee]`)
 
 `e` on a row. All five fields are editable — but **the name field is a rename**, and the form must never let that be a surprise. It is boxed, focused, and captioned *"changing this is a rename"*, with the consequence spelled out below:
 
@@ -189,12 +189,12 @@ match kept   (?i)^Woolworths$ · auto
 
 Keys: `tab` next field · `^s` save · `^a` deactivate · `esc` cancel.
 
-## 8d — Rename matches (`:payee match`)
+## 8d — Rename matches (from `:payees edit`, #1579)
 
 `m` from the list or from `8c`. A list-inside-an-overlay, so it gets its own state rather than being crammed into the edit form.
 
 ```
-matches  Woolworths                          :payee match
+matches  Woolworths                          :payees edit
 typed text that resolves to this payee
 
   PATTERN                        FROM      HITS
@@ -227,7 +227,7 @@ a rename match is protected — d removes, e refuses
 
 Keys: `j/k` match · `a` add · `e` edit · `d` remove · `t` test · `esc` close.
 
-## 8e — Delete (`:payee delete <payee>`)
+## 8e — Delete (`:payees delete [payee]`)
 
 `d` on a row, or `^d` from `8c`. **The design's honest position is that this operation almost always cannot run**, so the overlay leads with the alternative instead of pretending otherwise:
 

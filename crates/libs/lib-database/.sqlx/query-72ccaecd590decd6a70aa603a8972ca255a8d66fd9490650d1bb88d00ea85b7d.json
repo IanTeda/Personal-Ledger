@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT\n               id             AS \"id!: AccountId\",\n               name,\n               institution_id AS \"institution_id!: InstitutionId\",\n               account_type   AS \"account_type!: AccountType\",\n               unit_id        AS \"unit_id!: UnitId\",\n               balance        AS \"balance!: Money\",\n               opened_at      AS \"opened_at!: lib_core::Date\",\n               account_number\n           FROM accounts\n           ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: AccountId",
+        "ordinal": 0,
+        "type_info": "Null"
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "institution_id!: InstitutionId",
+        "ordinal": 2,
+        "type_info": "Null"
+      },
+      {
+        "name": "account_type!: AccountType",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "unit_id!: UnitId",
+        "ordinal": 4,
+        "type_info": "Null"
+      },
+      {
+        "name": "balance!: Money",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "opened_at!: lib_core::Date",
+        "ordinal": 6,
+        "type_info": "Text"
+      },
+      {
+        "name": "account_number",
+        "ordinal": 7,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "72ccaecd590decd6a70aa603a8972ca255a8d66fd9490650d1bb88d00ea85b7d"
+}

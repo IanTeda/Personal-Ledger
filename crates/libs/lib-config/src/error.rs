@@ -2,6 +2,9 @@
 
 use config::ConfigError as ConfigLibError;
 
+/// Result alias for this crate's [`Error`].
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
 /// Errors produced while loading or validating configuration.
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
@@ -22,6 +25,15 @@ pub enum Error {
     InvalidLocale {
         /// The rejected value, as given.
         value: String,
+    },
+
+    /// A configuration file Settings writes couldn't be read or written.
+    #[error("Could not write configuration file {path:?}: {source}")]
+    Write {
+        /// The file written.
+        path: std::path::PathBuf,
+        /// Why it failed.
+        source: std::io::Error,
     },
 
     /// Two commands are bound to the same key, leaving one unreachable.

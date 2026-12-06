@@ -96,7 +96,7 @@ Implement these requirements to bring the TUI, Desktop and Sync up to functional
 
 - __CC-ALL-001:__ Ensure all dependencies are up-to-date and cross-compilation is enabled and compiles on all platforms.
 - __CC-ALL-002:__ ~~Refactor lib_domain into lib_core~~ — resolved: mechanical rename done (`crates/libs/lib-domain` → `crates/libs/lib-core`, package `lib_domain` → `lib_core`, every dependent crate updated). No new shared responsibilities were folded in beyond the original `lib_domain` scope (`RowID`, `CategoryTypes`, `UrlSlug`, `HexColor`, `HybridLogicalClock`); revisit if real shared logic emerges once CC-TUI-005+/CC-DESKTOP-005+ build real CRUD.
-- __CC-ALL-003:__ ~~Research depreciated Chrono crate and replace it~~ — resolved: chrono is not deprecated (`0.4.45`, actively maintained, one old advisory fixed years ago); `jiff` was ruled out because `sqlx-sqlite` has no `jiff` feature. Keeping chrono, no ADR needed (status quo confirmed, not a real trade-off). See `docs/research/chrono-alternatives.md` (branch `research/chrono-alternatives`).
+- __CC-ALL-003:__ ~~Research depreciated Chrono crate and replace it~~ — resolved by [ADR-0066](docs/adr/0066-dates-and-times-live-behind-a-lib-core-seam-on-jiff.md): RUSTSEC-2026-0543 marks `chrono` unmaintained, so dates and times now live behind `lib_core::time` on `jiff`, and no workspace crate depends on `chrono` ([#1669](https://github.com/IanTeda/Personal-Ledger/issues/1669)).
 - __CC-ALL-004:__ Review, research and grill the workspace code architecture and structure for best practice, readability and maintainability.
 - __CC-ALL-006:__ Wire `lib_tracing::init` into `bin-tui` and `bin-desktop` (already done for `bin-sync-server`); confirm telemetry implementation is compatible across binaries and with cross-compilation.
 - __CC-ALL-007:__ ~~Research and decide on SQLite encryption-at-rest~~ — resolved: OS/filesystem-level encryption (LUKS/FileVault/BitLocker), not SQLCipher — see [ADR-0011](docs/adr/0011-os-level-encryption-not-sqlcipher.md). Confirms and formalises the existing §6.1 assumption; no code required this cycle.
@@ -232,9 +232,8 @@ The requirements below describe the product's ultimate end state across all deve
 ## 5. Dependencies
 
 - Rust toolchain, `protoc`, and other dev tools pinned in `mise.toml`.
-- Core crates: `tonic` (gRPC), `sqlx` (SQLite persistence), `serde`, `tracing`, `thiserror`, `uuid` (v7), `chrono`, `secrecy`, and a CSV-parsing crate (e.g. `csv`) for Balance Check import.
+- Core crates: `tonic` (gRPC), `sqlx` (SQLite persistence), `serde`, `tracing`, `thiserror`, `uuid` (v7), `jiff` (behind `lib-core`'s `lib_core::time` seam), `secrecy`, and a CSV-parsing crate (e.g. `csv`) for Balance Check import.
 - SQLite as the embedded database engine for each Client (no external database server required for V1); the Sync Server's own Change Set log also uses SQLite via `sqlx`, reusing `lib-database`'s conventions (see [ADR-0009](docs/adr/0009-lww-sqlite-change-set-log.md)).
-- A decision will need to be made on the best time crate, as chrono is deprecated.
 - `cargo-make`, mdBook, and rustdoc for documentation builds.
 - Docker (or another OCI-compatible container runtime) to build and run the Sync Server.
 - GUI-framework dependencies (Desktop/TUI) and any additional sync-protocol client dependencies are TBD, to be added once their respective cycles are scoped.

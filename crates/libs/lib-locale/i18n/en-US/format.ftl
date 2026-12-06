@@ -29,3 +29,33 @@ date-error-year-required = Include the year.
 
 # @rich
 hint-press-key = Press { $key } to { $action }
+
+## How long ago something happened, in the largest whole unit (`lib_locale::format::ago`): when a
+## History entry was recorded, a file modified, a price source last fetched. `$value` is a count
+## of the unit named.
+
+ago-just-now = just now
+ago-minutes = { $value ->
+    [one] { $value } minute ago
+   *[other] { $value } minutes ago
+}
+ago-hours = { $value ->
+    [one] { $value } hour ago
+   *[other] { $value } hours ago
+}
+ago-days = { $value ->
+    [one] { $value } day ago
+   *[other] { $value } days ago
+}
+ago-weeks = { $value ->
+    [one] { $value } week ago
+   *[other] { $value } weeks ago
+}
+ago-months = { $value ->
+    [one] { $value } month ago
+   *[other] { $value } months ago
+}
+ago-years = { $value ->
+    [one] { $value } year ago
+   *[other] { $value } years ago
+}

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT\n               id          AS \"id!: TransactionId\",\n               date        AS \"date!: lib_core::Date\",\n               account_id  AS \"account_id!: AccountId\",\n               description,\n               status      AS \"status!: TransactionStatus\",\n               is_flagged\n           FROM transactions\n           ORDER BY rowid",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: TransactionId",
+        "ordinal": 0,
+        "type_info": "Null"
+      },
+      {
+        "name": "date!: lib_core::Date",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "account_id!: AccountId",
+        "ordinal": 2,
+        "type_info": "Null"
+      },
+      {
+        "name": "description",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "status!: TransactionStatus",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "is_flagged",
+        "ordinal": 5,
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "be8468e2546be51c9faaa131acd3dc69027e87237585b5e98b76f0fda361bd85"
+}

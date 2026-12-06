@@ -10,7 +10,7 @@
 
 mod detect;
 
-use bin_tui::{Result, build_shell, colours, locale};
+use bin_tui::{Result, build_shell, colours, locale, state};
 use clap::Parser;
 
 /// Personal Ledger TUI.
@@ -22,23 +22,38 @@ struct Cli {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // The TUI's one Clock, which the log capture and the Shell, and through it every Open Ledger
+    // and View, read now and today from (ADR-0066).
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the TUI's composition root for its Clock: everything else reads the one built here (ADR-0066)"
+    )]
+    let clock = lib_core::Clock::system();
     let cli = Cli::parse();
     let mut config = lib_config::Config::parse(cli.config.path.as_deref())?;
     cli.config.apply_overrides(&mut config);
-    let telemetry_level = Some(&config.personal_ledger_config().log());
-    let log_file_path = config.personal_ledger_config().log_file_path();
+    let telemetry_level = Some(&config.logs_config().log());
+    let log_file_path = config.logs_config().log_file_path();
     // Held for the lifetime of `main` -- dropping it stops the background worker that
     // flushes buffered log lines to `log_file_path` (when configured).
-    let _log_guard = lib_tracing::init(telemetry_level, log_file_path, None)?;
+    // Settings › Logs reads this; the capture only fills the buffer, never the terminal the TUI
+    // owns in raw mode.
+    let logs = lib_tracing::LogBuffer::new(lib_tracing::LOG_CAPACITY);
+    let _log_guard = lib_tracing::init(
+        telemetry_level,
+        log_file_path,
+        Some(logs.clone()),
+        clock.clone(),
+    )?;
     config.theme_config().warn_invalid();
 
     // Resolved once, before the terminal enters raw mode; the Locale never changes at runtime.
-    let (requested_locale, locale_source) = config.personal_ledger_config().resolved_locale();
+    let (requested_locale, locale_source) = config.general_config().resolved_locale();
     locale::init(requested_locale, locale_source);
 
     // Detected once, before the terminal enters raw mode and crossterm starts reading input,
     // which would otherwise read the probe's reply as key presses.
-    let terminal_colours = config.personal_ledger_config().terminal_colours();
+    let terminal_colours = config.display_config().terminal_colours();
     let depth = detect::colour_depth_from_env();
     if depth == colours::ColourDepth::Ansi16 && !terminal_colours {
         tracing::warn!("16-colour terminal: drawing terminal colours instead of the Colour Theme");
@@ -55,9 +70,28 @@ async fn main() -> Result<()> {
         depth,
     )
     .with_system(system);
-    build_shell(config.keybindings_config().clone(), colours)
-        .run()
-        .await?;
-
-    Ok(())
+    // The Ledger file On start names opens before the first draw; one that won't open leaves
+    // none open behind its Error Toast. Then the TUI lands on the View Start view names. The Shell flushes the Open Ledger's writes as it quits, and
+    // the file it had open and the View showing are remembered for the next start.
+    let kept = state::load();
+    let mut shell = build_shell(
+        config.keybindings_config().clone(),
+        colours,
+        config.general_config().file(),
+        clock,
+    )
+    .with_configuration(&config, config.writer().clone())
+    .with_log_buffer(logs)
+    .with_price_feeds(bin_tui::price_feed::http(tokio::runtime::Handle::current()));
+    shell.open_on_start(kept.last_ledger.as_deref());
+    shell.land_on_start(kept.last_view.as_deref());
+    let ran = shell.run().await;
+    let quit = state::TuiState {
+        last_ledger: shell.quit_ledger().map(std::path::Path::to_path_buf),
+        last_view: shell.quit_view().map(str::to_string),
+    };
+    if let Err(error) = state::save(&quit) {
+        tracing::warn!(%error, "Failed to save the TUI's state");
+    }
+    ran
 }

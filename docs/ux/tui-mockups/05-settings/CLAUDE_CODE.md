@@ -15,27 +15,28 @@ The Desktop already builds this destination (`crates/bins/bin-desktop/src/view/s
 
 Each stage is one ticket's worth of work. Run `/tracing` and `/unit-tests` as you go, and run `mise run lint` before every push.
 
-## Stage 1 — Index pane and page host
+## Stage 1 — Index page and page host
 
-**Files:** `src/view/settings.rs` (split it into `src/view/settings/{mod,index}.rs` plus one file per page, following the Desktop's `view/settings/` layout), `src/view/mod.rs`, `src/shell.rs`, `i18n/en-US/settings.ftl`
-**Spec:** README § *How the Desktop maps to the TUI*, § *Terminal geometry*, § *Keyboard* (the index/page focus table)
+**Files:** `src/view/settings.rs` (split it into `src/view/settings/{mod,index,picker}.rs` plus one file per page, following the Desktop's `view/settings/` layout), `src/view/mod.rs`, `src/shell.rs`, `i18n/en-US/settings.ftl`
+**Spec:** README § *How the Desktop maps to the TUI*, § *Terminal geometry*, § *Keyboard*, § *State*; cards TUI-047, TUI-048, TUI-019
 
 The work in this stage:
-- Replace the two-pane groups layout with `Layout::horizontal([Length(20), Min(0)])`.
-- The index lists the 16 pages in the Desktop's order, each with a `●`/`○` scope glyph, and a 2-row legend pinned to the bottom under a `Min(0)` gap.
-- The page pane draws a heading row (`settings – <page>` on the left, the scope note on the right) over a strong rule, then hands the rest of its area to the page.
-- `SettingsView` gains `focus: Index | Page` and `page: SettingsPage`, plus per-page state.
+- Replace the two-pane groups layout with the index page (TUI-047): a heading row, the 16 pages in the Desktop's order, each with its `●`/`○` scope glyph and a one-line description, and the 1-row legend pinned to the bottom under a `Min(0)` gap.
+- A page draws the breadcrumb heading `Settings › <Page>` with the scope note on the right, over a strong rule, then hands the whole View below it to the page.
+- The page picker (TUI-048): a popup centred in the View, the command popup's treatment, with a `Go to Settings Page` title, all 16 pages in index order and a `•` on the open page. It has no filter.
+- `SettingsView` gains `showing: Index | Page`, `selected: SettingsPage` (one value for the index selection and the open page), `picker: Option<Picker>` and per-page state. The page order is one list the index, picker and `[` / `]` all read.
 
 Done when:
-- `j/k` and `g/G` in the index **swap the page live** without moving focus.
-- `l`/`enter` focuses the page, and `h`/`esc` returns to the index.
-- `esc` in the index leaves the `Shell` view stack, as today.
-- The index row is reversed while the index has focus. While the page has focus, it is bold with a 1-col accent bar.
-- The last-visited page is remembered for the session, so `g s` reopens it.
+- On the index page `j/k` and `g/G` move the selection, `enter`/`l` opens the selected page, and `esc` leaves the `Shell` view stack, as today.
+- On a page `esc` returns to the index with that page selected, `[` / `]` step to the previous and next page (doing nothing at General and About), and `p` opens the picker. None of these push onto the `Shell` view stack.
+- The picker opens with the current page selected. `j`/`k` (and `↑`/`↓`) and `g`/`G` move, `enter` opens the page directly and `esc` closes it. The mode stays `NORMAL`.
+- `esc` closes an open editor, picker or overlay before it leaves the page.
+- The selection is remembered for the session: `g s` and `:settings` land on the index page with it selected.
 - `:settings <page>` opens a page directly, and `<page>` completes on the 16 labels in the command popup registry.
+- Each page's hint bar ends with `[/] pages · p picker · esc settings`.
 - Pages without content yet render their heading and scope note over an empty body, not a panic.
-- The old `GROUPS`, the "where values live" box, the reset block, the fake settings table and their layout tests are deleted along with the `H log` and `r`/`R` key paths. Their replacement tests cover the index: every page listed, live swap, the focus round trip, and layout at 96×30 and on a taller terminal.
-- All new text is Messages in `settings.ftl`, read through `msg::`. Page labels and scope notes are Messages. Command ids are not.
+- The old `GROUPS`, the "where values live" box, the reset block, the fake settings table and their layout tests are deleted along with the `H log` and `r`/`R` key paths. Their replacement tests cover the index page and navigation: every page listed, the index-to-page round trip landing on the same selection, `[` / `]` at both ends, picker move and open, and layout at 96×30 and on a taller terminal.
+- All new text is Messages in `settings.ftl`, read through `msg::`. Page labels, descriptions and scope notes are Messages. Command ids are not.
 
 Don't build a shared "settings registry" type. The old design needed one for the key/value store, and this design has none.
 
@@ -58,7 +59,6 @@ Done when:
 - **General** renders ledger name, owner, financial year starts and base unit, plus the THIS LEDGER box with counts derived from the existing stores.
   - Ledger name, owner and financial-year start have **no Preference columns yet**. Keep them as wireframe values and say so in the module doc.
   - Base unit is the existing default-Unit Preference.
-- `:set <field> [value]` reaches the same code path as the key, and the command line echoes it while a field is open (TUI-020).
 - **The base unit guard** (`popup::settings::guard`) opens when base unit is committed, not on a fixed `enter`.
   - Confirm by typing the unit code. `enter` stays dim until the text matches exactly.
   - Its facts may stay worked examples until the conversion queries exist. Put a `// wireframe:` comment on each one, never a fabricated "real" number.
@@ -99,7 +99,7 @@ Done when:
   - The page shows the level filter (`←→`), `C` clear and the buffer, newest first.
   - The scrollbar is always drawn and the log box takes the `Min(0)`.
 - **Sync Server:** the page and its Edit overlay follow TUI-035. Save stays disabled until a test passes, and a failed test names its cause in plain words. The overlay may be wireframe until the Client can call the Sync Server. If it is, say so in the module doc.
-- **Backup, AI Connections and History:** render to their cards with the ADR rules visible on screen:
+- **Backups, AI Connections and History:** render to their cards with the ADR rules visible on screen:
   - Git Backup's `contents` row, plus the private-repo and LFS checks in its Test;
   - AI Connections shows Read & write dim as "not yet offered", and its status is a glyph plus a word;
   - History's undone rows are struck through above the `▸ CURRENT STATE` marker.
@@ -113,17 +113,55 @@ Done when:
 **Spec:** README § *Command grammar*
 
 Done when:
-- `settings [page]`, `set <field> [value]`, `sync now|edit` and `backup now|export|git` are registry commands that reach the same code paths as their keys.
+- `settings [page]`, `sync-server sync|edit` and `backups create|export|edit-git` are registry commands that reach the same code paths as their keys.
 - Commands whose backend doesn't exist show "not yet built".
 - Each page's hint bar is generated from the same key table its `handle_key` uses, so a key can't be shown without working, or work without being shown.
-- `navigation.md`'s jump table lists `g s`, which `shell.rs` already binds.
 - `docs/settings.md` describes the TUI Settings pages (run `/end-user-docs` if it needs restructuring).
+
+## Stage 6 — Window Sizes
+
+**Files:** `lib-shell`'s `WindowSize` (moved there by ADR-0050), `src/shell.rs`, `src/view/settings/{mod,index}.rs`, the list pages
+**Spec:** README § *Window Sizes*; cards TUI-049–057
+**Decided in:** [ADR-0050](../../../adr/0050-the-tui-takes-the-desktops-window-sizes-in-columns.md). Stage 1 must have landed; the detail pane needs the Stage 3 page it docks beside.
+
+Done when:
+- `WindowSize::from_width(cols)` picks Medium (96–159), Large (160–213) or X-Large (≥ 214) from `frame.area().width` on each draw, never stored. Tests cover each Breakpoint's edges.
+- Below 96 columns the Shell draws the "terminal too small" screen in place of the View (a Shell change; take it in its own ticket if the Shell has none yet).
+- At Large and X-Large the index docks at 31 columns, with focus between index and page as in the README's key table (Stage 8 replaces this focus model); `p` does nothing; the hint bar ends `[/] pages · esc index`. Resizing across a Breakpoint keeps the page, selection and focus.
+- Page content stops at 112 columns at every size.
+- At X-Large each list page docks the 53-column detail pane; Units sends `UnitsPageEvent::SetDocked(true)` while docked, so its outcomes land in ACTIVITY instead of a Toast.
+- Render tests use `TestBackend` at each reference frame (128 × 69, 171 × 53, 256 × 72) and at the 96 × 30 floor.
+
+## Stage 7 — Settings by scope ([#910](https://github.com/IanTeda/Personal-Ledger/issues/910))
+
+**Files:** `src/view/settings/{mod,index,general,display}.rs`, a new `src/view/settings/ledger.rs`, the picker in `src/popup/settings/`, `src/shell.rs`
+**Spec:** README § *Overview*, § *Pages* (General, Ledger, Display); cards TUI-047, TUI-048, TUI-058, TUI-059, TUI-032
+**Decided in:** #872, [ADR-0051](../../../adr/0051-colour-theme-appearance-and-date-style-are-client-scoped.md). It supersedes Stage 1's scope glyphs and legend and Stage 2's General page.
+
+Done when:
+- The page list carries each page's group, and the index page, the picker, the docked index and `[` / `]` run THIS DEVICE (General, Display, AI connections, Logs, About) then THIS LEDGER (Ledger, Units … History), under the two headings, with no scope glyphs or legend.
+- **Ledger** is today's General page, renamed; **General** is new: on start, toasts (moved from Display), the read-only locale and ledger folder, and the THIS DEVICE box. Display loses toasts and locale.
+- With no Ledger open, `g s` and `:settings` open Settings on the index page (Stage 8; it was the remembered page if a this device page, else General); this ledger rows draw dim, and `enter`, `[` / `]`, the picker or `:settings <page>` onto one answer `No Ledger open: :open or :new first` on the status line.
+- Render and key tests cover the grouped index, the picker order, General and the refusal.
+
+## Stage 8 — The Settings index is the resting view
+
+**Files:** `src/view/settings/{mod,index,keys,pane}.rs`, `i18n/` (`settings.ftl`)
+**Spec:** README § *Overview*, § *Large and X-Large: the index page and the docked index*, § *Keyboard*; cards TUI-047, TUI-051, TUI-059, TUI-060; Desktop cards DESKTOP-119, DESKTOP-181, DESKTOP-182 (`../../desktop-mockups/16-settings/`)
+**Decided in:** the Desktop Settings mockup's index view. It supersedes Stage 6's index-focused landing at Large and X-Large, and Stage 7's no-Ledger landing on a page.
+
+Done when:
+- `g s` and `:settings` show the index page at every Window Size, with or without a Ledger open, the cursor on the last page opened this session (General the first time). `:settings <page>` still opens a page directly.
+- Each group heading on the index page carries its page count and sync scope on the right and the scope line under it (README § *Overview*). The count, scope and line are Messages.
+- At Large and X-Large the index page fills the View beside the docked index, which selects nothing, marks the cursor's page with a dim `▸` and never takes focus; `esc` on a page returns to the index page, and the hint bar ends `[/] pages · esc index`.
+- At X-Large the index page docks the 53-column detail pane for the page under the cursor (PAGE, THIS DEVICE OR THIS LEDGER).
+- Render and key tests cover the index page at each reference frame, `esc` from a page landing back on it with that page under the cursor, and the no-Ledger landing.
 
 ## Throughout
 
 - **Theme roles, not hex.** See the README's Style table. Use `crate::colours::Colours`.
-- **Never rely on colour alone.** Scope is `●`/`○`, failures are `■` plus words, and disabled keys are drawn dim *and* named in the dialog's note.
-- **Cells clip, they don't wrap.** Row heights are fixed. Degrade below 96 columns in the README's order: drop notes, then shorten the index, then hide the index behind `h`.
+- **Never rely on colour alone.** Scope is the group heading a page sits under (Stage 7; `●`/`○` before it), failures are `■` plus words, and disabled keys are drawn dim *and* named in the dialog's note.
+- **Cells clip, they don't wrap.** Row heights are fixed. Below 96 columns the Shell's "terminal too small" screen takes over (README § *Window Sizes*).
 - **Wireframe honesty.** Any figure without a real query behind it lives in a clearly named fixture or carries a `// wireframe:` comment. The module doc says which parts are real.
 - **Tests:** unit tests beside each page module for rendering at 96×30, key handling and focus. Use deterministic `fake` data for list pages. There are no doctests.
 - No mouse support required.

@@ -14,15 +14,9 @@ workspace = true
 doctest = false
 
 [dependencies]
-## -- Internal Dependencies --
-lib_database = { path = "../../../crates/libs/lib-database" }
-lib_core = { path = "../../../crates/libs/lib-core" }
-
 ## -- Workspace Shared Dependencies --
-chrono = { workspace = true }
-sqlx = { workspace = true }
-tonic = { workspace = true }
 thiserror = { workspace = true }
+tonic = { workspace = true }
 tracing = { workspace = true }
 
 ## -- Library Dependencies --
@@ -35,5 +29,4 @@ tonic-prost-build = { version = "0.14.2" }
 
 [dev-dependencies]
 fake = { workspace = true }
-chrono = { workspace = true }
 rand = "0.8"

@@ -26,25 +26,25 @@ If you've used KMyMoney, GnuCash or Microsoft Money, most of this will feel fami
 
 - **No accounting jargon.** GnuCash starts you with a tree of assets, liabilities, equity, income and expenses, and gives your opening balances an "Opening Balances" equity account to balance against. Personal Ledger uses single-entry bookkeeping, so an account simply starts with a balance and you never deal with a balancing account.
 - **Institutions are their own step.** Like Microsoft Money, Personal Ledger knows which bank or broker each account lives with. Unlike Money, it does not link to your bank or download transactions, so your data stays on your own machines.
-- **Units instead of a single currency.** KMyMoney and Money ask for one base currency up front. Personal Ledger asks for a default unit, which can be a currency, but also a share ticker or a cryptocurrency, and each account has exactly one.
-- **Categories start nearly empty.** Instead of choosing a large template (GnuCash's "Common Accounts", Money's Home or Business lists), you start with just Income and Expenses and grow the list as you go.
+- **Units instead of a single currency.** KMyMoney and Money ask for one base currency up front. Personal Ledger asks for a base unit when you create the ledger, which can be a currency, but also a share ticker or a cryptocurrency, and each account has exactly one.
+- **Categories start nearly empty.** Instead of choosing a large template (GnuCash's "Common Accounts", Money's Home or Business lists), you start with no categories and grow the list as you go.
 
 ## Step 1: Name your ledger
 
-Your ledger is everything you track in one place: your accounts, institutions, categories and transactions. Open **Settings** (press `g` then `s`) and choose **General**. Fill in:
+Your ledger is everything you track in one place: your accounts, institutions, categories and transactions. You create it with `:new`, which asks for a folder and a file name (see [Getting around](getting-around.md#starting-a-new-ledger)) and then opens the **Create ledger** dialog, in two stages:
 
-- **Ledger name:** anything that helps you recognise it, such as "Household".
-- **Owner:** your name.
-- **Financial year starts:** the month your financial year begins. In Australia this is normally July. Reports use it to group your figures.
-- **Base unit:** the unit most of your money is held in, such as AUD.
+1. **Base unit:** the unit most of your money is held in, such as AUD. The dialog prefills it from your Locale. Press **Next** to go on.
+2. **Ledger:** the **Ledger name** (prefilled from the file name), the **Owner** (optional) and the month your **Financial year starts** (prefilled from your Locale, normally July in Australia). Reports and Documents count their years from it. Press **Create** to write the ledger.
 
-All of these can be changed later.
+**Back** (or `Esc` on the Ledger stage) returns to the Base unit stage, and `Esc` or **Cancel** on the first stage writes nothing. The new ledger holds nothing else of yours.
+
+All of these can be changed later in **Settings**, then **Ledger**: the name, the owner and the financial year start at any time, and the base unit too, though not once an account uses the unit you want to move away from. In the terminal app `:new` asks nothing: it names the ledger for its file, leaves the owner empty and uses your Locale's currency and financial year month.
 
 ## Step 2: Choose your units
 
 A unit is what an account's amount is measured in: dollars, shares, bitcoin. Every account has exactly one unit, and **it can't be changed once the account exists**, so it pays to get this right.
 
-Open **Settings**, then **Units**. Check that your everyday currency is in the list and add anything else you need, such as a share ticker for a brokerage holding. Then mark your everyday currency as the default, so new accounts start with it already chosen.
+Open **Settings**, then **Units**. Check that your everyday currency is in the list and add anything else you need, such as a share ticker for a brokerage holding. Your base unit, the one you chose in the Create ledger dialog, is already there and new accounts start on it. If most of your money is in another unit, make that the base unit in **Settings**, then **Ledger**.
 
 If all your money is in one currency, you'll only ever need this step once.
 
@@ -54,7 +54,7 @@ An institution is the bank, lender or broker an account is held with, such as "C
 
 Open **Settings**, then **Institutions**, and add the ones you use. You don't need to add them all now. You can always add another when you create an account.
 
-Physical cash has no bank, so you don't need to add anything for it. Personal Ledger includes a built-in "No institution" entry that cash accounts use.
+Physical cash has no bank, so you don't need to add anything for it. Every new ledger starts with a Personal institution that stands for you, and a new cash account starts on it.
 
 ## Step 4: Add your accounts
 
@@ -62,7 +62,7 @@ Open **Accounts** (press `g` then `a`) and choose **Add account**. Each account 
 
 - **Name:** what you'll call it, such as "Everyday Account".
 - **Kind:** what sort of account it is (see below).
-- **Institution and unit:** picked from the lists you built in steps 2 and 3.
+- **Institution and unit:** picked from the lists you built in steps 2 and 3. The unit starts on the institution's usual unit when it has one, such as bitcoin for a crypto exchange, and on your base unit otherwise.
 - **Opening balance:** how much the account held the moment before your first transaction.
 - **Account number:** optional.
 
@@ -83,7 +83,7 @@ Two things are fixed once the account exists: its **unit** and its **opening bal
 
 ## Step 5: Set up your categories
 
-Categories answer "where does my money go?". Open **Categories** (press `g` then `c`). You'll find two starting points already there, **Income** and **Expenses**, which can't be removed. Everything else you add sits under one of them.
+Categories answer "where does my money go?". Open **Categories** (press `g` then `c`). A new ledger has none: each category you add is either an Expense or an Income category, and can sit under another of the same type.
 
 Don't try to design the perfect list. A dozen categories is enough to begin with, for example Salary and Interest under Income, and Groceries, Rent, Utilities, Transport, Dining out and Health under Expenses. You can add more the first time a transaction doesn't fit, and you can nest them, so Utilities can later hold Electricity and Water.
 
@@ -116,14 +116,14 @@ Once an account matches, you can record a **balance check**: a note of what the 
 
 If you use Personal Ledger on more than one computer, you can connect them through your own sync server. See [Deployment](development/getting-started.md) for how to run one, and **Settings**, then **Sync server**, to connect. Setting up sync is best done after your ledger is in good shape, so you copy a tidy ledger rather than a half-finished one.
 
-**Settings**, then **Data & backup** is where your backup options live. Take a backup once your opening balances are in, so you always have a clean starting point to return to.
+**Settings**, then **Backups** is where your backup options live. Take a backup once your opening balances are in, so you always have a clean starting point to return to.
 
 ## Setup checklist
 
 You're ready for everyday use when:
 
-- [ ] Your ledger has a name, owner, financial year and base unit.
-- [ ] Your units are set, with a default chosen.
+- [ ] Your ledger is created, with the right base unit, and has a name, owner and financial year.
+- [ ] Your other units are added.
 - [ ] Your institutions are added.
 - [ ] Every account you use is added, with the right kind, unit and opening balance.
 - [ ] You have a starting set of categories.

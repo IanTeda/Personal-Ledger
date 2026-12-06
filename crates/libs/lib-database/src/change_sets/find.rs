@@ -40,7 +40,7 @@ impl crate::ChangeSet {
                             hlc          AS "hlc!: domain::HybridLogicalClock",
                             client_id    AS "client_id!: domain::RowID",
                             version,
-                            created_on   AS "created_on!: chrono::DateTime<chrono::Utc>"
+                            created_on   AS "created_on!: lib_core::Timestamp"
                         FROM change_sets
                         WHERE id > ?
                         ORDER BY id ASC
@@ -65,7 +65,7 @@ impl crate::ChangeSet {
                             hlc          AS "hlc!: domain::HybridLogicalClock",
                             client_id    AS "client_id!: domain::RowID",
                             version,
-                            created_on   AS "created_on!: chrono::DateTime<chrono::Utc>"
+                            created_on   AS "created_on!: lib_core::Timestamp"
                         FROM change_sets
                         ORDER BY id ASC
                         LIMIT ?

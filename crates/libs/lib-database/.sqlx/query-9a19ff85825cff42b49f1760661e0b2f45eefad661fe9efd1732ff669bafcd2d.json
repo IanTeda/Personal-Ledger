@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT\n               id          AS \"id!: BudgetId\",\n               name,\n               method,\n               unit_id     AS \"unit_id!: UnitId\",\n               is_default,\n               archived_on AS \"archived_on?: lib_core::Date\"\n           FROM budgets\n           ORDER BY rowid",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: BudgetId",
+        "ordinal": 0,
+        "type_info": "Null"
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "method",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "unit_id!: UnitId",
+        "ordinal": 3,
+        "type_info": "Null"
+      },
+      {
+        "name": "is_default",
+        "ordinal": 4,
+        "type_info": "Bool"
+      },
+      {
+        "name": "archived_on?: lib_core::Date",
+        "ordinal": 5,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "9a19ff85825cff42b49f1760661e0b2f45eefad661fe9efd1732ff669bafcd2d"
+}

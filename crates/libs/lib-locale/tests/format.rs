@@ -10,11 +10,11 @@
 use std::str::FromStr;
 
 use bigdecimal::BigDecimal;
-use chrono::{NaiveDate, NaiveTime};
-use lib_core::{DateStyle, Money, UnitKind};
+use lib_core::{Date, DateStyle, Money, TimeOfDay, UnitKind};
 use lib_locale::format::{
-    Amount, AmountStyle, Unit, format_amount, format_date, format_money, format_month,
-    format_month_day, format_number, format_time, format_year_month, upper,
+    Amount, AmountStyle, Unit, format_amount, format_count, format_date, format_log_time,
+    format_money, format_month, format_month_day, format_month_name, format_number, format_time,
+    format_time_minutes, format_year_month, parse_positive_amount, upper,
 };
 use lib_locale::{Locale, with_locale};
 
@@ -22,17 +22,25 @@ fn money(text: &str) -> Money {
     Money::from_str(text).expect("test amount parses")
 }
 
-fn date(year: i32, month: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(year, month, day).expect("test date is valid")
-}
-
 fn fiat(amount: &str, code: &str, decimal_places: u32, locale: Locale) -> String {
     with_locale(locale, || {
         format_money(
             &money(amount),
-            &Unit::new(code, &UnitKind::Fiat, decimal_places),
+            &Unit::new(code, &UnitKind::Currency, decimal_places),
         )
     })
+}
+
+#[test]
+fn counts_group_without_fraction_digits_in_every_locale() {
+    for locale in [Locale::EnUs, Locale::EnGb, Locale::EnAu, Locale::EnXa] {
+        with_locale(locale, || {
+            assert_eq!(format_count(0), "0");
+            assert_eq!(format_count(999), "999");
+            assert_eq!(format_count(1_680), "1,680");
+            assert_eq!(format_count(1_234_567), "1,234,567");
+        });
+    }
 }
 
 #[test]
@@ -55,6 +63,14 @@ fn rounding_is_half_away_from_zero_and_never_negative_zero() {
         assert_eq!(format_number(&money("0.5"), 0), "1");
         assert_eq!(format_number(&money("-0.004"), 2), "0.00");
     });
+}
+
+#[test]
+fn a_typed_amount_must_be_a_positive_decimal() {
+    assert_eq!(parse_positive_amount(" 12.50 "), Some(money("12.50")));
+    for text in ["", "0", "-3", "abc"] {
+        assert_eq!(parse_positive_amount(text), None, "{text:?}");
+    }
 }
 
 fn amount(text: &str, style: AmountStyle) -> Amount {
@@ -187,7 +203,7 @@ fn the_unit_decides_the_fraction_digits() {
     assert_eq!(fiat("1234.5", "AUD", 3, Locale::EnAu), "$1,234.50");
     // A non-fiat Unit's digits are used as configured.
     with_locale(Locale::EnAu, || {
-        let gold = Unit::new("XAU", &UnitKind::PreciousMetal, 3);
+        let gold = Unit::new("XAU", &UnitKind::Commodity, 3);
         assert_eq!(format_money(&money("2.5"), &gold), "2.500 XAU");
     });
 }
@@ -197,7 +213,7 @@ fn non_fiat_units_place_the_code_through_a_message() {
     with_locale(Locale::EnAu, || {
         let btc = Unit::new("BTC", &UnitKind::Crypto, 8);
         assert_eq!(format_money(&money("1234.5"), &btc), "1,234.50000000 BTC");
-        let aapl = Unit::new("AAPL", &UnitKind::Stock, 3);
+        let aapl = Unit::new("AAPL", &UnitKind::Equity, 3);
         assert_eq!(format_money(&money("-0.005"), &aapl), "-0.005 AAPL");
     });
 }
@@ -205,14 +221,14 @@ fn non_fiat_units_place_the_code_through_a_message() {
 #[test]
 fn a_fiat_code_with_no_currency_falls_back_to_a_quantity() {
     with_locale(Locale::EnUs, || {
-        let odd = Unit::new("NOT-A-CODE", &UnitKind::Fiat, 2);
+        let odd = Unit::new("NOT-A-CODE", &UnitKind::Currency, 2);
         assert_eq!(format_money(&money("5"), &odd), "5.00 NOT-A-CODE");
     });
 }
 
 #[test]
 fn dates_follow_the_locale_and_style() {
-    let day = date(2026, 9, 3);
+    let day = Date::ymd(2026, 9, 3);
     let cases = [
         (Locale::EnUs, "9/3/26", "Sep 3, 2026", "September 3, 2026"),
         (
@@ -254,7 +270,7 @@ fn dates_follow_the_locale_and_style() {
 fn en_xa_formats_as_en_us() {
     with_locale(Locale::EnXa, || {
         assert_eq!(
-            format_date(date(2026, 9, 3), Some(DateStyle::Short)),
+            format_date(Date::ymd(2026, 9, 3), Some(DateStyle::Short)),
             "9/3/26"
         );
         assert_eq!(format_number(&money("1234.5"), 2), "1,234.50");
@@ -285,6 +301,17 @@ fn months_are_named_by_the_locale() {
 }
 
 #[test]
+fn month_names_are_full_in_the_locale() {
+    with_locale(Locale::EnAu, || {
+        assert_eq!(format_month_name(9), "September");
+        assert_eq!(format_month_name(13), "13");
+    });
+    with_locale(Locale::EnUs, || {
+        assert_eq!(format_month_name(9), "September")
+    });
+}
+
+#[test]
 fn a_bad_month_falls_back_rather_than_panicking() {
     with_locale(Locale::EnAu, || {
         assert_eq!(format_month(13), "13");
@@ -295,19 +322,19 @@ fn a_bad_month_falls_back_rather_than_panicking() {
 #[test]
 fn a_month_and_day_follow_the_locale_order() {
     with_locale(Locale::EnAu, || {
-        assert_eq!(format_month_day(date(2026, 9, 12)), "12 Sept")
+        assert_eq!(format_month_day(Date::ymd(2026, 9, 12)), "12 Sept")
     });
     with_locale(Locale::EnUs, || {
-        assert_eq!(format_month_day(date(2026, 9, 12)), "Sep 12")
+        assert_eq!(format_month_day(Date::ymd(2026, 9, 12)), "Sep 12")
     });
     with_locale(Locale::EnGb, || {
-        assert_eq!(format_month_day(date(2026, 1, 5)), "5 Jan")
+        assert_eq!(format_month_day(Date::ymd(2026, 1, 5)), "5 Jan")
     });
 }
 
 #[test]
 fn a_time_shows_seconds_in_the_locale_clock() {
-    let time = NaiveTime::from_hms_opt(15, 4, 5).expect("test time is valid");
+    let time = TimeOfDay::hms(15, 4, 5);
     with_locale(Locale::EnAu, || {
         assert_eq!(format_time(time), "3:04:05\u{202f}pm")
     });
@@ -315,4 +342,31 @@ fn a_time_shows_seconds_in_the_locale_clock() {
         assert_eq!(format_time(time), "3:04:05\u{202f}PM")
     });
     with_locale(Locale::EnGb, || assert_eq!(format_time(time), "15:04:05"));
+}
+
+#[test]
+fn a_log_time_is_the_fixed_24_hour_column_in_every_locale() {
+    for locale in [Locale::EnAu, Locale::EnUs, Locale::EnGb] {
+        with_locale(locale, || {
+            assert_eq!(
+                format_log_time(TimeOfDay::hms(15, 4, 5)).to_string(),
+                "15:04:05"
+            );
+            assert_eq!(
+                format_log_time(TimeOfDay::hms(0, 0, 9)).to_string(),
+                "00:00:09"
+            );
+        });
+    }
+}
+
+#[test]
+fn a_time_in_minutes_drops_the_seconds_in_the_locale_clock() {
+    let time = TimeOfDay::hms(15, 4, 5);
+    with_locale(Locale::EnAu, || {
+        assert_eq!(format_time_minutes(time), "3:04\u{202f}pm")
+    });
+    with_locale(Locale::EnGb, || {
+        assert_eq!(format_time_minutes(time), "15:04")
+    });
 }

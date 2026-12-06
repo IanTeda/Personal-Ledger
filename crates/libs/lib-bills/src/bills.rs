@@ -3,11 +3,11 @@
 //! in-memory, the same as the rest of this crate.
 
 use bigdecimal::{BigDecimal, Signed};
-use chrono::NaiveDate;
-use lib_accounts::Account;
-use lib_categories::{self as categories, Category};
-use lib_core::{CategoryTypes, Money, Period, Total, TransactionStatus};
-use lib_transactions::{self as transactions, Split, Transaction};
+use lib_core::Date;
+use lib_core::{
+    AccountId, BillPlanId, CategoryId, Money, PayeeId, Period, Total, TransactionId, UnitId,
+};
+use lib_core::{AccountRef, CategoryRef};
 
 use super::*;
 
@@ -16,88 +16,51 @@ fn cents_money(cents: i64) -> Money {
     Money(BigDecimal::new(cents.into(), 2))
 }
 
-/// Errors for Bill Plan and Bill Schedule operations.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum BillError {
-    #[error("a bill plan needs a name")]
-    NameRequired,
-    #[error("a bill plan's category must be an expense category with no children")]
-    CategoryNotExpenseLeaf,
-    #[error("a bill plan needs an account that takes transactions")]
-    AccountRequired,
-    #[error("the unit must be the account's unit")]
-    UnitMismatch,
-    /// Carries the locked Unit.
-    #[error("the unit is locked at {0}")]
-    UnitLocked(String),
-    #[error("the planned amount must be greater than zero")]
-    AmountNotPositive,
-    #[error("ends on can't be before first due")]
-    EndsBeforeFirstDue,
-    #[error("a one-shot bill plan has no ends on date")]
-    EndsOnForOneShot,
-    #[error("bill plan not found")]
-    PlanNotFound,
-    #[error("bill schedule entry not found")]
-    EntryNotFound,
-    /// Paid, Skipped or superseded already, or a preview with no row behind it.
-    #[error("this bill schedule entry isn't open")]
-    EntryNotOpen,
-    #[error("that split can't be matched to this bill")]
-    NotACandidate,
-    #[error("this bill schedule entry isn't paid")]
-    NotPaid,
-    #[error("this bill schedule entry isn't skipped")]
-    NotSkipped,
-}
-
 /// What the Add and Edit dialogs submit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BillPlanDraft {
     pub name: String,
-    pub category_id: u32,
-    pub unit: String,
-    pub account_id: u32,
-    pub payee_id: Option<u32>,
+    pub category_id: CategoryId,
+    pub unit: UnitId,
+    pub account_id: AccountId,
+    pub payee_id: Option<PayeeId>,
     pub planned_amount: Money,
     pub amount_kind: AmountKind,
     pub recurrence: Recurrence,
-    pub first_due: NaiveDate,
-    pub ends_on: Option<NaiveDate>,
+    pub first_due: Date,
+    pub ends_on: Option<Date>,
     pub attention_lead: Option<u32>,
 }
 
 /// Checks everything a draft must satisfy; returns the trimmed name.
 fn validate(
     draft: &BillPlanDraft,
-    categories: &[Category],
-    accounts: &[Account],
-) -> Result<String, BillError> {
+    categories: &[CategoryRef],
+    accounts: &[AccountRef],
+) -> Result<String> {
     let name = draft.name.trim();
     if name.is_empty() {
-        return Err(BillError::NameRequired);
+        return Err(Error::NameRequired);
     }
-    let is_expense_leaf = categories.iter().any(|c| {
-        c.id == draft.category_id
-            && c.category_type == CategoryTypes::Expense
-            && categories::is_leaf(categories, c.id)
-    });
+    let is_expense_leaf = categories
+        .iter()
+        .any(|c| c.id == draft.category_id && c.is_expense() && c.is_leaf);
     if !is_expense_leaf {
-        return Err(BillError::CategoryNotExpenseLeaf);
+        return Err(Error::CategoryNotExpenseLeaf);
     }
     let account = accounts
         .iter()
-        .find(|a| a.id == draft.account_id && transactions::takes_transactions(&a.account_type))
-        .ok_or(BillError::AccountRequired)?;
+        .find(|a| a.id == draft.account_id && a.takes_transactions)
+        .ok_or(Error::AccountRequired)?;
     if account.unit != draft.unit {
-        return Err(BillError::UnitMismatch);
+        return Err(Error::UnitMismatch);
     }
     if !draft.planned_amount.0.is_positive() {
-        return Err(BillError::AmountNotPositive);
+        return Err(Error::AmountNotPositive);
     }
     match draft.ends_on {
-        Some(_) if draft.recurrence == Recurrence::OneShot => Err(BillError::EndsOnForOneShot),
-        Some(ends_on) if ends_on < draft.first_due => Err(BillError::EndsBeforeFirstDue),
+        Some(_) if draft.recurrence == Recurrence::OneShot => Err(Error::EndsOnForOneShot),
+        Some(ends_on) if ends_on < draft.first_due => Err(Error::EndsBeforeFirstDue),
         _ => Ok(name.to_string()),
     }
 }
@@ -107,17 +70,37 @@ pub fn insert_plan(
     plans: &mut Vec<BillPlan>,
     entries: &mut Vec<BillScheduleEntry>,
     draft: &BillPlanDraft,
-    categories: &[Category],
-    accounts: &[Account],
-    today: NaiveDate,
-) -> Result<u32, BillError> {
+    categories: &[CategoryRef],
+    accounts: &[AccountRef],
+    today: Date,
+) -> Result<BillPlanId> {
+    insert_plan_as(
+        BillPlanId::new(),
+        plans,
+        entries,
+        draft,
+        categories,
+        accounts,
+        today,
+    )
+}
+
+/// [`insert_plan`] under a given id, for the sample seed, whose ids are fixed.
+pub(crate) fn insert_plan_as(
+    id: BillPlanId,
+    plans: &mut Vec<BillPlan>,
+    entries: &mut Vec<BillScheduleEntry>,
+    draft: &BillPlanDraft,
+    categories: &[CategoryRef],
+    accounts: &[AccountRef],
+    today: Date,
+) -> Result<BillPlanId> {
     let name = validate(draft, categories, accounts)?;
-    let id = plans.iter().map(|p| p.id).max().unwrap_or(0) + 1;
     let plan = BillPlan {
         id,
         name,
         category_id: draft.category_id,
-        unit: draft.unit.clone(),
+        unit: draft.unit,
         account_id: draft.account_id,
         payee_id: draft.payee_id,
         planned_amount: draft.planned_amount.clone(),
@@ -140,18 +123,18 @@ pub fn insert_plan(
 pub fn edit_plan(
     plans: &mut [BillPlan],
     entries: &mut Vec<BillScheduleEntry>,
-    id: u32,
+    id: BillPlanId,
     draft: &BillPlanDraft,
-    categories: &[Category],
-    accounts: &[Account],
-    today: NaiveDate,
-) -> Result<(), BillError> {
+    categories: &[CategoryRef],
+    accounts: &[AccountRef],
+    today: Date,
+) -> Result<()> {
     let plan = plans
         .iter_mut()
         .find(|p| p.id == id)
-        .ok_or(BillError::PlanNotFound)?;
+        .ok_or(Error::PlanNotFound)?;
     if draft.unit != plan.unit {
-        return Err(BillError::UnitLocked(plan.unit.clone()));
+        return Err(Error::UnitLocked(plan.unit));
     }
     let name = validate(draft, categories, accounts)?;
     let reschedules = (draft.recurrence, draft.first_due, draft.ends_on)
@@ -179,14 +162,14 @@ pub fn edit_plan(
 pub fn set_active(
     plans: &mut [BillPlan],
     entries: &mut Vec<BillScheduleEntry>,
-    id: u32,
+    id: BillPlanId,
     is_active: bool,
-    today: NaiveDate,
-) -> Result<(), BillError> {
+    today: Date,
+) -> Result<()> {
     let plan = plans
         .iter_mut()
         .find(|p| p.id == id)
-        .ok_or(BillError::PlanNotFound)?;
+        .ok_or(Error::PlanNotFound)?;
     if plan.is_active == is_active {
         return Ok(());
     }
@@ -205,58 +188,21 @@ fn open_entry<'a>(
     plans: &'a [BillPlan],
     entries: &[BillScheduleEntry],
     id: EntryId,
-) -> Result<&'a BillPlan, BillError> {
-    let found = entry(entries, id).ok_or(BillError::EntryNotFound)?;
+) -> Result<&'a BillPlan> {
+    let found = entry(entries, id).ok_or(Error::EntryNotFound)?;
     if !found.is_open() {
-        return Err(BillError::EntryNotOpen);
+        return Err(Error::EntryNotOpen);
     }
-    get(plans, id.plan_id).ok_or(BillError::PlanNotFound)
+    get(plans, id.plan_id).ok_or(Error::PlanNotFound)
 }
 
-/// Pay it directly: creates an Open Transaction on `date` in the Plan's Account, with one Split of
-/// `-amount` carrying the Plan's Category and Payee, and Matches the entry to it. Returns the new
-/// Transaction's id. (ADR-0019 says Pending; the Transactions stub's least-confirmed status is
-/// Open.)
-pub fn pay(
-    plans: &[BillPlan],
-    entries: &mut [BillScheduleEntry],
-    transactions: &mut Vec<Transaction>,
-    id: EntryId,
-    amount: &Money,
-    date: NaiveDate,
-) -> Result<u32, BillError> {
-    let plan = open_entry(plans, entries, id)?;
-    if !amount.0.is_positive() {
-        return Err(BillError::AmountNotPositive);
-    }
-    let transaction_id = transactions.iter().map(|t| t.id).max().unwrap_or(0) + 1;
-    let transaction = Transaction {
-        id: transaction_id,
-        date,
-        account_id: plan.account_id,
-        status: TransactionStatus::Open,
-        is_flagged: false,
-        description: Some(plan.name.clone()),
-        splits: vec![Split {
-            amount: Money(-amount.0.clone()),
-            category_id: plan.category_id,
-            payee_id: plan.payee_id,
-            tag_ids: Vec::new(),
-        }],
-    };
-    // Newest first, as the Transactions stub keeps them.
-    let at = transactions
+/// Category `id`'s full path, as a View names a Bill Plan's Category: for a module that reads the
+/// Categories through Bills' port and so can't reach the Categories crate.
+pub fn category_path(categories: &[CategoryRef], id: CategoryId) -> Option<String> {
+    categories
         .iter()
-        .position(|t| t.date <= date)
-        .unwrap_or(transactions.len());
-    transactions.insert(at, transaction);
-    if let Some(found) = entry_mut(entries, id) {
-        found.resolution = Resolution::Paid(SplitRef {
-            transaction_id,
-            split_index: 0,
-        });
-    }
-    Ok(transaction_id)
+        .find(|category| category.id == id)
+        .map(|category| category.path.clone())
 }
 
 /// Whether any entry is Matched to `split`.
@@ -267,14 +213,14 @@ pub fn is_matched(entries: &[BillScheduleEntry], split: SplitRef) -> bool {
 }
 
 /// Whether a Transaction carries a Bill: any of its Splits is Matched.
-pub fn carries_bill(entries: &[BillScheduleEntry], transaction_id: u32) -> bool {
+pub fn carries_bill(entries: &[BillScheduleEntry], transaction_id: TransactionId) -> bool {
     entries.iter().any(
         |e| matches!(e.resolution, Resolution::Paid(split) if split.transaction_id == transaction_id),
     )
 }
 
 /// How far either side of the due date a Match candidate's Transaction may be dated.
-pub const MATCH_WINDOW_DAYS: i64 = 14;
+pub const MATCH_WINDOW_DAYS: i32 = 14;
 
 /// The Splits entry `id` may be Matched to: unmatched Expense Splits in the Plan's Unit whose
 /// Transaction is dated within [`MATCH_WINDOW_DAYS`] of the due date, from any Account or Payee.
@@ -282,48 +228,39 @@ pub const MATCH_WINDOW_DAYS: i64 = 14;
 pub fn match_candidates(
     plans: &[BillPlan],
     entries: &[BillScheduleEntry],
-    transactions: &[Transaction],
-    accounts: &[Account],
-    categories: &[Category],
+    splits: &[BillSplit],
+    accounts: &[AccountRef],
+    categories: &[CategoryRef],
     id: EntryId,
 ) -> Vec<SplitRef> {
     let Ok(plan) = open_entry(plans, entries, id) else {
         return Vec::new();
     };
-    let unit_of = |account_id: u32| {
-        accounts
-            .iter()
-            .find(|a| a.id == account_id)
-            .map(|a| a.unit.as_str())
-    };
-    let is_expense = |category_id: u32| {
+    let unit_of =
+        |account_id: AccountId| accounts.iter().find(|a| a.id == account_id).map(|a| a.unit);
+    let is_expense = |category_id: CategoryId| {
         categories
             .iter()
-            .any(|c| c.id == category_id && c.category_type == CategoryTypes::Expense)
+            .any(|c| c.id == category_id && c.is_expense())
     };
-    let mut found: Vec<(bool, bool, BigDecimal, i64, SplitRef)> = Vec::new();
-    for transaction in transactions {
-        let days = (transaction.date - id.due).num_days().abs();
-        if days > MATCH_WINDOW_DAYS || unit_of(transaction.account_id) != Some(plan.unit.as_str()) {
+    let mut found: Vec<(bool, bool, BigDecimal, i32, SplitRef)> = Vec::new();
+    for split in splits {
+        let days = split.date.days_until(id.due).abs();
+        if days > MATCH_WINDOW_DAYS
+            || unit_of(split.account_id) != Some(plan.unit)
+            || !is_expense(split.category_id)
+            || is_matched(entries, split.split)
+        {
             continue;
         }
-        for (split_index, split) in transaction.splits.iter().enumerate() {
-            let split_ref = SplitRef {
-                transaction_id: transaction.id,
-                split_index,
-            };
-            if !is_expense(split.category_id) || is_matched(entries, split_ref) {
-                continue;
-            }
-            let gap = (split.amount.0.abs() - &plan.planned_amount.0).abs();
-            found.push((
-                split.payee_id.is_some() && split.payee_id == plan.payee_id,
-                transaction.account_id == plan.account_id,
-                gap,
-                days,
-                split_ref,
-            ));
-        }
+        let gap = (split.amount.0.abs() - &plan.planned_amount.0).abs();
+        found.push((
+            split.payee_id.is_some() && split.payee_id == plan.payee_id,
+            split.account_id == plan.account_id,
+            gap,
+            days,
+            split.split,
+        ));
     }
     found.sort_by(|a, b| {
         b.0.cmp(&a.0)
@@ -338,34 +275,30 @@ pub fn match_candidates(
 pub fn preselected_candidate(
     plan: &BillPlan,
     candidates: &[SplitRef],
-    transactions: &[Transaction],
+    splits: &[BillSplit],
 ) -> Option<SplitRef> {
     let first = *candidates.first()?;
-    let split = split_of(transactions, first)?;
+    let split = split_of(splits, first)?;
     (plan.payee_id.is_some() && split.payee_id == plan.payee_id).then_some(first)
 }
 
-pub fn split_of(transactions: &[Transaction], split: SplitRef) -> Option<&Split> {
-    transactions
-        .iter()
-        .find(|t| t.id == split.transaction_id)?
-        .splits
-        .get(split.split_index)
+pub fn split_of(splits: &[BillSplit], split: SplitRef) -> Option<&BillSplit> {
+    splits.iter().find(|s| s.split == split)
 }
 
 /// Match existing transaction: ties entry `id` to one of its [`match_candidates`].
 pub fn match_split(
     plans: &[BillPlan],
     entries: &mut [BillScheduleEntry],
-    transactions: &[Transaction],
-    accounts: &[Account],
-    categories: &[Category],
+    splits: &[BillSplit],
+    accounts: &[AccountRef],
+    categories: &[CategoryRef],
     id: EntryId,
     split: SplitRef,
-) -> Result<(), BillError> {
+) -> Result<()> {
     open_entry(plans, entries, id)?;
-    if !match_candidates(plans, entries, transactions, accounts, categories, id).contains(&split) {
-        return Err(BillError::NotACandidate);
+    if !match_candidates(plans, entries, splits, accounts, categories, id).contains(&split) {
+        return Err(Error::NotACandidate);
     }
     if let Some(found) = entry_mut(entries, id) {
         found.resolution = Resolution::Paid(split);
@@ -374,11 +307,7 @@ pub fn match_split(
 }
 
 /// Skips an open entry (for a One-shot Plan, cancels the bill), snapshotting the Planned Amount.
-pub fn skip(
-    plans: &[BillPlan],
-    entries: &mut [BillScheduleEntry],
-    id: EntryId,
-) -> Result<(), BillError> {
+pub fn skip(plans: &[BillPlan], entries: &mut [BillScheduleEntry], id: EntryId) -> Result<()> {
     let planned = open_entry(plans, entries, id)?.planned_amount.clone();
     if let Some(found) = entry_mut(entries, id) {
         found.resolution = Resolution::Skipped { planned };
@@ -387,20 +316,20 @@ pub fn skip(
 }
 
 /// Undoes Paid: clears the Match and leaves the Transaction in place.
-pub fn unmatch(entries: &mut [BillScheduleEntry], id: EntryId) -> Result<(), BillError> {
-    let found = entry_mut(entries, id).ok_or(BillError::EntryNotFound)?;
+pub fn unmatch(entries: &mut [BillScheduleEntry], id: EntryId) -> Result<()> {
+    let found = entry_mut(entries, id).ok_or(Error::EntryNotFound)?;
     if !matches!(found.resolution, Resolution::Paid(_)) {
-        return Err(BillError::NotPaid);
+        return Err(Error::NotPaid);
     }
     found.resolution = Resolution::Unresolved;
     Ok(())
 }
 
 /// Undoes Skipped.
-pub fn unskip(entries: &mut [BillScheduleEntry], id: EntryId) -> Result<(), BillError> {
-    let found = entry_mut(entries, id).ok_or(BillError::EntryNotFound)?;
+pub fn unskip(entries: &mut [BillScheduleEntry], id: EntryId) -> Result<()> {
+    let found = entry_mut(entries, id).ok_or(Error::EntryNotFound)?;
     if !matches!(found.resolution, Resolution::Skipped { .. }) {
-        return Err(BillError::NotSkipped);
+        return Err(Error::NotSkipped);
     }
     found.resolution = Resolution::Unresolved;
     Ok(())
@@ -408,7 +337,7 @@ pub fn unskip(entries: &mut [BillScheduleEntry], id: EntryId) -> Result<(), Bill
 
 /// Unmatches every entry Matched to a Split of `transaction_id`: what deleting that Transaction
 /// must do, so its entries return to Needs Attention.
-pub fn unmatch_transaction(entries: &mut [BillScheduleEntry], transaction_id: u32) {
+pub fn unmatch_transaction(entries: &mut [BillScheduleEntry], transaction_id: TransactionId) {
     for found in entries.iter_mut() {
         if matches!(found.resolution, Resolution::Paid(split) if split.transaction_id == transaction_id)
         {
@@ -422,24 +351,21 @@ pub fn unmatch_transaction(entries: &mut [BillScheduleEntry], transaction_id: u3
 pub fn amount(
     entry: &BillScheduleEntry,
     plans: &[BillPlan],
-    transactions: &[Transaction],
+    splits: &[BillSplit],
 ) -> Option<Money> {
     match &entry.resolution {
-        Resolution::Paid(split) => split_of(transactions, *split).map(|s| Money(s.amount.0.abs())),
+        Resolution::Paid(split) => split_of(splits, *split).map(|s| Money(s.amount.0.abs())),
         Resolution::Skipped { planned } => Some(planned.clone()),
         Resolution::Unresolved => get(plans, entry.plan_id).map(|p| p.planned_amount.clone()),
     }
 }
 
 /// The date an entry was paid: its Matched Split's Transaction date.
-pub fn paid_on(entry: &BillScheduleEntry, transactions: &[Transaction]) -> Option<NaiveDate> {
+pub fn paid_on(entry: &BillScheduleEntry, splits: &[BillSplit]) -> Option<Date> {
     let Resolution::Paid(split) = entry.resolution else {
         return None;
     };
-    transactions
-        .iter()
-        .find(|t| t.id == split.transaction_id)
-        .map(|t| t.date)
+    split_of(splits, split).map(|s| s.date)
 }
 
 /// The Planner tab's rows: active Plans by name, then inactive ones.
@@ -459,7 +385,7 @@ pub fn inactive_count(plans: &[BillPlan]) -> usize {
 
 /// The Schedule tab period that shows an entry: the current month for an Overdue entry carried
 /// into it, the entry's own month otherwise.
-pub fn schedule_period(entry: &BillScheduleEntry, today: NaiveDate) -> Period {
+pub fn schedule_period(entry: &BillScheduleEntry, today: Date) -> Period {
     let current = Period::of(today);
     if status(entry, today) == BillStatus::Overdue && Period::of(entry.due) < current {
         current
@@ -504,7 +430,7 @@ pub fn schedule_rows(
     plans: &[BillPlan],
     entries: &[BillScheduleEntry],
     period: Option<Period>,
-    today: NaiveDate,
+    today: Date,
 ) -> Vec<ScheduleRow> {
     let attention =
         |e: &BillScheduleEntry| get(plans, e.plan_id).is_some_and(|p| needs_attention(e, p, today));
@@ -528,7 +454,7 @@ pub fn schedule_rows(
         && period.first_day() > horizon(today)
     {
         for plan in plans.iter().filter(|p| p.is_active) {
-            let ends_on = plan.ends_on.unwrap_or(NaiveDate::MAX);
+            let ends_on = plan.ends_on.unwrap_or(Date::MAX);
             let mut n = 0;
             while let Some(due) = plan.recurrence.occurrence(plan.first_due, n) {
                 n += 1;
@@ -580,27 +506,32 @@ pub fn period_summary(
     rows: &[ScheduleRow],
     plans: &[BillPlan],
     entries: &[BillScheduleEntry],
-    transactions: &[Transaction],
+    splits: &[BillSplit],
+    unit_code: impl Fn(UnitId) -> String,
 ) -> PeriodSummary {
     let count = |status| rows.iter().filter(|r| r.status == status).count();
     let mut planned = Total::Empty;
+    let mut planned_unit: Option<UnitId> = None;
     for row in rows.iter().filter(|r| !r.carried) {
         let Some(plan) = get(plans, row.id.plan_id) else {
             continue;
         };
         let figure = match entry(entries, row.id) {
-            Some(found) => amount(found, plans, transactions),
+            Some(found) => amount(found, plans, splits),
             None => Some(plan.planned_amount.clone()),
         };
         let Some(figure) = figure else {
             continue;
         };
         planned = match planned {
-            Total::Empty => Total::Single {
-                unit: plan.unit.clone(),
-                amount: figure,
-            },
-            Total::Single { unit, amount } if unit == plan.unit => Total::Single {
+            Total::Empty => {
+                planned_unit = Some(plan.unit);
+                Total::Single {
+                    unit: unit_code(plan.unit),
+                    amount: figure,
+                }
+            }
+            Total::Single { unit, amount } if planned_unit == Some(plan.unit) => Total::Single {
                 unit,
                 amount: Money(amount.0 + figure.0),
             },
@@ -618,42 +549,37 @@ pub fn period_summary(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lib_accounts::default_accounts;
-    use lib_categories::default_categories;
+    use crate::fake::{sample_accounts, sample_categories};
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
-    }
-
-    fn today() -> NaiveDate {
-        date(2026, 9, 19)
+    fn today() -> Date {
+        Date::ymd(2026, 9, 19)
     }
 
     struct World {
-        accounts: Vec<Account>,
-        categories: Vec<Category>,
-        transactions: Vec<Transaction>,
+        accounts: Vec<AccountRef>,
+        categories: Vec<CategoryRef>,
+        splits: Vec<BillSplit>,
         plans: Vec<BillPlan>,
         entries: Vec<BillScheduleEntry>,
     }
 
     fn empty() -> World {
         World {
-            accounts: default_accounts(),
-            categories: default_categories(),
-            transactions: Vec::new(),
+            accounts: sample_accounts(),
+            categories: sample_categories(),
+            splits: Vec::new(),
             plans: Vec::new(),
             entries: Vec::new(),
         }
     }
 
-    fn draft(recurrence: Recurrence, first_due: NaiveDate) -> BillPlanDraft {
+    fn draft(recurrence: Recurrence, first_due: Date) -> BillPlanDraft {
         BillPlanDraft {
             name: "Water".to_string(),
-            category_id: 5,
-            unit: "aud".to_string(),
-            account_id: 2,
-            payee_id: Some(15),
+            category_id: CategoryId::seed(5),
+            unit: UnitId::SEED_AUD,
+            account_id: AccountId::seed(2),
+            payee_id: Some(PayeeId::seed(15)),
             planned_amount: cents_money(9_000),
             amount_kind: AmountKind::Estimated,
             recurrence,
@@ -663,7 +589,7 @@ mod tests {
         }
     }
 
-    fn add(w: &mut World, draft: &BillPlanDraft) -> u32 {
+    fn add(w: &mut World, draft: &BillPlanDraft) -> BillPlanId {
         insert_plan(
             &mut w.plans,
             &mut w.entries,
@@ -675,8 +601,8 @@ mod tests {
         .unwrap()
     }
 
-    fn dues(w: &World, plan_id: u32) -> Vec<NaiveDate> {
-        let mut dates: Vec<NaiveDate> = w
+    fn dues(w: &World, plan_id: BillPlanId) -> Vec<Date> {
+        let mut dates: Vec<Date> = w
             .entries
             .iter()
             .filter(|e| e.plan_id == plan_id && !e.superseded)
@@ -686,7 +612,7 @@ mod tests {
         dates
     }
 
-    fn id(plan_id: u32, due: NaiveDate) -> EntryId {
+    fn id(plan_id: BillPlanId, due: Date) -> EntryId {
         EntryId { plan_id, due }
     }
 
@@ -706,15 +632,16 @@ mod tests {
             }
         );
         assert_eq!(december.next().prev(), december);
-        assert_eq!(december.last_day(), date(2026, 12, 31));
-        assert_eq!(horizon(today()), date(2026, 10, 31));
+        assert_eq!(december.last_day(), Date::ymd(2026, 12, 31));
+        assert_eq!(horizon(today()), Date::ymd(2026, 10, 31));
     }
 
     // --- status and Needs Attention ---
 
-    fn open(due: NaiveDate) -> BillScheduleEntry {
+    fn open(due: Date) -> BillScheduleEntry {
         BillScheduleEntry {
-            plan_id: 1,
+            row_id: BillScheduleEntryId::new(),
+            plan_id: BillPlanId::seed(1),
             due,
             resolution: Resolution::Unresolved,
             superseded: false,
@@ -729,10 +656,10 @@ mod tests {
         let mut w = w;
         let pid = add(&mut w, &plan_draft);
         let plan = get(&w.plans, pid).unwrap();
-        let mut early_next_month = open(date(2026, 10, 2));
+        let mut early_next_month = open(Date::ymd(2026, 10, 2));
         early_next_month.plan_id = pid;
         assert!(needs_attention(&early_next_month, plan, today()));
-        let mut later = open(date(2026, 10, 4));
+        let mut later = open(Date::ymd(2026, 10, 4));
         later.plan_id = pid;
         assert!(!needs_attention(&later, plan, today()));
     }
@@ -742,7 +669,7 @@ mod tests {
         let mut w = empty();
         let pid = add(&mut w, &draft(Recurrence::Monthly, today()));
         let plan = get(&w.plans, pid).unwrap().clone();
-        let mut tomorrow = open(today() + Duration::days(1));
+        let mut tomorrow = open(today().add_days(1));
         tomorrow.plan_id = pid;
         assert!(!needs_attention(&tomorrow, &plan, today()));
         let mut due_today = open(today());
@@ -757,38 +684,45 @@ mod tests {
     #[test]
     fn generation_runs_to_the_end_of_next_month() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Weekly, date(2026, 9, 14)));
+        let pid = add(&mut w, &draft(Recurrence::Weekly, Date::ymd(2026, 9, 14)));
         let d = dues(&w, pid);
-        assert_eq!(d.first(), Some(&date(2026, 9, 14)));
-        assert_eq!(d.last(), Some(&date(2026, 10, 26)));
+        assert_eq!(d.first(), Some(&Date::ymd(2026, 9, 14)));
+        assert_eq!(d.last(), Some(&Date::ymd(2026, 10, 26)));
         assert_eq!(d.len(), 7);
     }
 
     #[test]
     fn a_long_recurrence_keeps_one_future_entry_past_the_horizon() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Annually, date(2026, 3, 1)));
-        assert_eq!(dues(&w, pid), vec![date(2026, 3, 1), date(2027, 3, 1)]);
+        let pid = add(&mut w, &draft(Recurrence::Annually, Date::ymd(2026, 3, 1)));
+        assert_eq!(
+            dues(&w, pid),
+            vec![Date::ymd(2026, 3, 1), Date::ymd(2027, 3, 1)]
+        );
     }
 
     #[test]
     fn ends_on_is_inclusive_and_generation_stops_there() {
         let mut w = empty();
-        let mut d = draft(Recurrence::Monthly, date(2026, 7, 10));
-        d.ends_on = Some(date(2026, 9, 10));
+        let mut d = draft(Recurrence::Monthly, Date::ymd(2026, 7, 10));
+        d.ends_on = Some(Date::ymd(2026, 9, 10));
         let pid = add(&mut w, &d);
         assert_eq!(
             dues(&w, pid),
-            vec![date(2026, 7, 10), date(2026, 8, 10), date(2026, 9, 10)]
+            vec![
+                Date::ymd(2026, 7, 10),
+                Date::ymd(2026, 8, 10),
+                Date::ymd(2026, 9, 10)
+            ]
         );
     }
 
     #[test]
     fn editing_the_recurrence_supersedes_future_open_entries_only() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Monthly, date(2026, 8, 25)));
+        let pid = add(&mut w, &draft(Recurrence::Monthly, Date::ymd(2026, 8, 25)));
         // Aug 25 is Overdue and must survive the edit.
-        let mut edit = draft(Recurrence::Monthly, date(2026, 8, 28));
+        let mut edit = draft(Recurrence::Monthly, Date::ymd(2026, 8, 28));
         edit.name = "Water".into();
         edit_plan(
             &mut w.plans,
@@ -802,23 +736,30 @@ mod tests {
         .unwrap();
         assert_eq!(
             dues(&w, pid),
-            vec![date(2026, 8, 25), date(2026, 9, 28), date(2026, 10, 28)]
+            vec![
+                Date::ymd(2026, 8, 25),
+                Date::ymd(2026, 9, 28),
+                Date::ymd(2026, 10, 28)
+            ]
         );
-        let superseded: Vec<NaiveDate> = w
+        let superseded: Vec<Date> = w
             .entries
             .iter()
             .filter(|e| e.superseded)
             .map(|e| e.due)
             .collect();
-        assert_eq!(superseded, vec![date(2026, 9, 25), date(2026, 10, 25)]);
+        assert_eq!(
+            superseded,
+            vec![Date::ymd(2026, 9, 25), Date::ymd(2026, 10, 25)]
+        );
     }
 
     #[test]
     fn an_edit_back_revives_the_same_superseded_row() {
         let mut w = empty();
-        let original = draft(Recurrence::Monthly, date(2026, 9, 25));
+        let original = draft(Recurrence::Monthly, Date::ymd(2026, 9, 25));
         let pid = add(&mut w, &original);
-        let moved = draft(Recurrence::Monthly, date(2026, 9, 27));
+        let moved = draft(Recurrence::Monthly, Date::ymd(2026, 9, 27));
         let (c, a) = (w.categories.clone(), w.accounts.clone());
         edit_plan(&mut w.plans, &mut w.entries, pid, &moved, &c, &a, today()).unwrap();
         edit_plan(
@@ -831,11 +772,14 @@ mod tests {
             today(),
         )
         .unwrap();
-        assert_eq!(dues(&w, pid), vec![date(2026, 9, 25), date(2026, 10, 25)]);
+        assert_eq!(
+            dues(&w, pid),
+            vec![Date::ymd(2026, 9, 25), Date::ymd(2026, 10, 25)]
+        );
         let rows = w
             .entries
             .iter()
-            .filter(|e| e.due == date(2026, 9, 25))
+            .filter(|e| e.due == Date::ymd(2026, 9, 25))
             .count();
         assert_eq!(rows, 1);
     }
@@ -843,46 +787,46 @@ mod tests {
     #[test]
     fn a_settled_period_is_never_billed_twice() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Monthly, date(2026, 9, 20)));
-        skip(&w.plans, &mut w.entries, id(pid, date(2026, 9, 20))).unwrap();
+        let pid = add(&mut w, &draft(Recurrence::Monthly, Date::ymd(2026, 9, 20)));
+        skip(&w.plans, &mut w.entries, id(pid, Date::ymd(2026, 9, 20))).unwrap();
         let (c, a) = (w.categories.clone(), w.accounts.clone());
-        let moved = draft(Recurrence::Monthly, date(2026, 9, 26));
+        let moved = draft(Recurrence::Monthly, Date::ymd(2026, 9, 26));
         edit_plan(&mut w.plans, &mut w.entries, pid, &moved, &c, &a, today()).unwrap();
-        assert_eq!(dues(&w, pid), vec![date(2026, 9, 20), date(2026, 10, 26)]);
+        assert_eq!(
+            dues(&w, pid),
+            vec![Date::ymd(2026, 9, 20), Date::ymd(2026, 10, 26)]
+        );
     }
 
     #[test]
     fn deactivating_keeps_overdue_and_reactivating_does_not_backfill() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Weekly, date(2026, 9, 12)));
+        let pid = add(&mut w, &draft(Recurrence::Weekly, Date::ymd(2026, 9, 12)));
         set_active(&mut w.plans, &mut w.entries, pid, false, today()).unwrap();
-        assert_eq!(dues(&w, pid), vec![date(2026, 9, 12)]);
-        let later = date(2026, 10, 20);
+        assert_eq!(dues(&w, pid), vec![Date::ymd(2026, 9, 12)]);
+        let later = Date::ymd(2026, 10, 20);
         set_active(&mut w.plans, &mut w.entries, pid, true, later).unwrap();
         let d = dues(&w, pid);
-        assert_eq!(d[0], date(2026, 9, 12));
-        assert_eq!(d[1], date(2026, 10, 24));
+        assert_eq!(d[0], Date::ymd(2026, 9, 12));
+        assert_eq!(d[1], Date::ymd(2026, 10, 24));
     }
 
     #[test]
     fn a_plain_edit_reads_through_live() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::Monthly, date(2026, 9, 25)));
-        let mut edit = draft(Recurrence::Monthly, date(2026, 9, 25));
+        let pid = add(&mut w, &draft(Recurrence::Monthly, Date::ymd(2026, 9, 25)));
+        let mut edit = draft(Recurrence::Monthly, Date::ymd(2026, 9, 25));
         edit.planned_amount = cents_money(12_345);
         let (c, a) = (w.categories.clone(), w.accounts.clone());
         edit_plan(&mut w.plans, &mut w.entries, pid, &edit, &c, &a, today()).unwrap();
         assert!(w.entries.iter().all(|e| !e.superseded));
-        let e = entry(&w.entries, id(pid, date(2026, 9, 25))).unwrap();
-        assert_eq!(
-            amount(e, &w.plans, &w.transactions),
-            Some(cents_money(12_345))
-        );
+        let e = entry(&w.entries, id(pid, Date::ymd(2026, 9, 25))).unwrap();
+        assert_eq!(amount(e, &w.plans, &w.splits), Some(cents_money(12_345)));
     }
 
     // --- validation ---
 
-    fn refused(change: impl Fn(&mut BillPlanDraft)) -> BillError {
+    fn refused(change: impl Fn(&mut BillPlanDraft)) -> Error {
         let mut w = empty();
         let mut d = draft(Recurrence::Monthly, today());
         change(&mut d);
@@ -899,34 +843,40 @@ mod tests {
 
     #[test]
     fn validation_refuses_bad_drafts() {
-        assert_eq!(refused(|d| d.name = "  ".into()), BillError::NameRequired);
+        assert_eq!(refused(|d| d.name = "  ".into()), Error::NameRequired);
         // Salary is Income; Utilities has children.
         assert_eq!(
-            refused(|d| d.category_id = 11),
-            BillError::CategoryNotExpenseLeaf
+            refused(|d| d.category_id = CategoryId::seed(11)),
+            Error::CategoryNotExpenseLeaf
         );
         assert_eq!(
-            refused(|d| d.category_id = 3),
-            BillError::CategoryNotExpenseLeaf
+            refused(|d| d.category_id = CategoryId::seed(3)),
+            Error::CategoryNotExpenseLeaf
         );
         // Home Loan takes no Transactions.
-        assert_eq!(refused(|d| d.account_id = 5), BillError::AccountRequired);
-        assert_eq!(refused(|d| d.account_id = 99), BillError::AccountRequired);
-        assert_eq!(refused(|d| d.unit = "usd".into()), BillError::UnitMismatch);
         assert_eq!(
-            refused(|d| d.planned_amount = cents_money(0)),
-            BillError::AmountNotPositive
+            refused(|d| d.account_id = AccountId::seed(5)),
+            Error::AccountRequired
         );
         assert_eq!(
-            refused(|d| d.ends_on = Some(date(2026, 1, 1))),
-            BillError::EndsBeforeFirstDue
+            refused(|d| d.account_id = AccountId::seed(99)),
+            Error::AccountRequired
+        );
+        assert_eq!(refused(|d| d.unit = UnitId::SEED_BTC), Error::UnitMismatch);
+        assert_eq!(
+            refused(|d| d.planned_amount = cents_money(0)),
+            Error::AmountNotPositive
+        );
+        assert_eq!(
+            refused(|d| d.ends_on = Some(Date::ymd(2026, 1, 1))),
+            Error::EndsBeforeFirstDue
         );
         assert_eq!(
             refused(|d| {
                 d.recurrence = Recurrence::OneShot;
-                d.ends_on = Some(date(2027, 1, 1));
+                d.ends_on = Some(Date::ymd(2027, 1, 1));
             }),
-            BillError::EndsOnForOneShot
+            Error::EndsOnForOneShot
         );
     }
 
@@ -935,21 +885,21 @@ mod tests {
         let mut w = empty();
         let pid = add(&mut w, &draft(Recurrence::Monthly, today()));
         let mut edit = draft(Recurrence::Monthly, today());
-        edit.unit = "usd".into();
+        edit.unit = UnitId::SEED_BTC;
         let (c, a) = (w.categories.clone(), w.accounts.clone());
         assert_eq!(
             edit_plan(&mut w.plans, &mut w.entries, pid, &edit, &c, &a, today()),
-            Err(BillError::UnitLocked("aud".into()))
+            Err(Error::UnitLocked(UnitId::SEED_AUD))
         );
     }
 
     #[test]
     fn a_one_shot_can_be_skipped_as_cancelled() {
         let mut w = empty();
-        let pid = add(&mut w, &draft(Recurrence::OneShot, date(2026, 10, 3)));
-        assert_eq!(dues(&w, pid), vec![date(2026, 10, 3)]);
-        skip(&w.plans, &mut w.entries, id(pid, date(2026, 10, 3))).unwrap();
+        let pid = add(&mut w, &draft(Recurrence::OneShot, Date::ymd(2026, 10, 3)));
+        assert_eq!(dues(&w, pid), vec![Date::ymd(2026, 10, 3)]);
+        skip(&w.plans, &mut w.entries, id(pid, Date::ymd(2026, 10, 3))).unwrap();
         populate(&w.plans, &mut w.entries, today());
-        assert_eq!(dues(&w, pid), vec![date(2026, 10, 3)]);
+        assert_eq!(dues(&w, pid), vec![Date::ymd(2026, 10, 3)]);
     }
 }

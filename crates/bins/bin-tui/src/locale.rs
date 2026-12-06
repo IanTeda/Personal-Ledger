@@ -21,10 +21,17 @@ pub struct LocaleInfo {
 
 static INFO: OnceLock<LocaleInfo> = OnceLock::new();
 
-/// Sets the process-wide Locale (with this bin's own Message layer) and remembers how it was
-/// chosen. Call once, after configuration is parsed and before the terminal enters raw mode.
+/// This bin's own Message layer, the Ledger Creation module's, whose Interactor reads its, and
+/// `lib-commands`', which the palette's descriptions and the Units module's Presenters read.
+fn layers() -> Vec<lib_locale::runtime::Layer> {
+    let mut layers = vec![crate::msg::LAYER, lib_ledger_creation::msg::LAYER];
+    layers.extend_from_slice(lib_commands::LAYERS);
+    layers
+}
+
+/// Sets the process-wide Locale (with the Message [`layers`]) and remembers how it was chosen. Call once, after configuration is parsed and before the terminal enters raw mode.
 pub fn init(requested: &str, source: LocaleSource) -> Locale {
-    let effective = lib_locale::init_with_layers(requested, &[crate::msg::LAYER]);
+    let effective = lib_locale::init_with_layers(requested, &layers());
     let _ = INFO.set(LocaleInfo {
         requested: requested.to_string(),
         effective,
@@ -33,10 +40,10 @@ pub fn init(requested: &str, source: LocaleSource) -> Locale {
     effective
 }
 
-/// Loads this bin's Message layer for a test, since tests never run `main`. Safe to call
+/// Loads this bin's Message layers for a test, since tests never run `main`. Safe to call
 /// from any test: an explicit `init` replaces the lazily built default loader.
 pub fn init_for_tests() {
-    lib_locale::init_with_layers("en-US", &[crate::msg::LAYER]);
+    lib_locale::init_with_layers("en-US", &layers());
 }
 
 /// The startup record, or the Locale in effect from the default if nothing was recorded (as in

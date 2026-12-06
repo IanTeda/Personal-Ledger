@@ -1,8 +1,7 @@
 //! The content of the `?` help overlay -- `gpui`-free, so what it lists is unit-tested without a
 //! window. An About-style card: project facts on the left, the shortcut cheat-sheet on the right
-//! (the shared grammar lives in `docs/navigation-design.md`).
-
-use crate::navigation::key_router::JUMPS;
+//! (the shared grammar lives in `docs/navigation-design.md`; the cheat-sheet is `lib-shell`'s
+//! `HelpPresenter`).
 
 /// The tagline under the header.
 pub fn description() -> String {
@@ -53,40 +52,9 @@ pub fn copyright() -> String {
     crate::msg::desktop_help_copyright(AUTHOR)
 }
 
-/// The `g`-jump cheat-sheet, as `(noun label, "g x")`, in the router table's own order (the view
-/// lays it out row-major in two columns).
-pub fn jump_shortcuts() -> Vec<(String, String)> {
-    JUMPS
-        .iter()
-        .map(|(key, noun)| (noun.label(), format!("g {key}")))
-        .collect()
-}
-
-/// The non-jump shortcuts, as `(action, keys)`, two columns row-major.
-pub fn global_shortcuts() -> [(String, &'static str); 5] {
-    [
-        (crate::msg::desktop_help_shortcut_palette(), ":"),
-        (crate::msg::desktop_help_shortcut_help(), "?"),
-        (crate::msg::desktop_help_shortcut_focus(), "j/k"),
-        (crate::msg::desktop_help_shortcut_confirm(), "enter"),
-        (crate::msg::desktop_help_shortcut_close(), "esc"),
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn jump_shortcuts_cover_every_router_jump_in_table_order() {
-        crate::locale::init_for_tests();
-        let shortcuts = jump_shortcuts();
-        assert_eq!(shortcuts.len(), JUMPS.len());
-        assert_eq!(shortcuts[0], ("Dashboard".to_string(), "g d".to_string()));
-        assert!(shortcuts.contains(&("Transactions".to_string(), "g l".to_string())));
-        assert!(shortcuts.contains(&("Notifications".to_string(), "g a".to_string())));
-        assert!(shortcuts.contains(&("Credit cards".to_string(), "g k".to_string())));
-    }
 
     #[test]
     fn links_are_https_and_labelled() {
@@ -96,14 +64,6 @@ mod tests {
             assert!(!(link.label)().is_empty() && !link.text.is_empty());
         }
         assert!(LICENSE_URL.starts_with("https://"));
-    }
-
-    #[test]
-    fn the_help_key_and_close_key_are_listed() {
-        crate::locale::init_for_tests();
-        let shortcuts = global_shortcuts();
-        assert!(shortcuts.contains(&("This help".to_string(), "?")));
-        assert!(shortcuts.contains(&("Close overlay".to_string(), "esc")));
     }
 
     #[test]

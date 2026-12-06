@@ -55,8 +55,9 @@ use crate::{
 ///   written to, in addition to the console. Parent directories are created if they
 ///   don't already exist. If `None`, telemetry is only written to the console.
 /// * `capture` - Optional [`LogBuffer`] to also feed with recent events, for an in-app log view.
+/// * `clock` - The composition root's one `Clock`, which dates each captured event.
 ///   It records everything the console shows, plus our own crates at `debug` even when the
-///   console is quieter, so the viewer can filter for itself. The Sync Server and TUI pass `None`.
+///   console is quieter, so the viewer can filter for itself. The Sync Server passes `None`.
 ///
 /// # Returns
 ///
@@ -88,6 +89,7 @@ pub fn init(
     tracing_level: Option<&Levels>,
     log_file_path: Option<&Path>,
     capture: Option<LogBuffer>,
+    clock: lib_core::Clock,
 ) -> Result<Option<WorkerGuard>> {
     // ============================================================================
     // Phase 1: Configure Event Filtering (Tracing/Log Level)
@@ -137,7 +139,8 @@ pub fn init(
     // separately because an `EnvFilter` can't be shared between two filtered layers.
     let capture_collector = match capture {
         Some(buffer) => Some(
-            CaptureLayer::new(buffer).with_filter(capture_filter(console_filter(tracing_level)?)),
+            CaptureLayer::new(buffer, clock)
+                .with_filter(capture_filter(console_filter(tracing_level)?)),
         ),
         None => None,
     };
@@ -167,7 +170,7 @@ pub fn init(
 fn console_filter(tracing_level: Option<&Levels>) -> Result<EnvFilter> {
     // Convert our serde-friendly TracingLevels -> tracing LevelFilter -> Directive
     let default_directive = tracing_level
-        .map(|&level| tracing::level_filters::LevelFilter::from(level))
+        .map(|&level| crate::level_filter(level))
         .unwrap_or(tracing::level_filters::LevelFilter::INFO)
         .into();
     let env_filter = EnvFilter::builder()
@@ -201,13 +204,17 @@ fn split_log_file_path(path: &Path) -> Result<(&Path, &std::ffi::OsStr)> {
 
 #[cfg(test)]
 mod tests {
+    fn test_clock() -> lib_core::Clock {
+        lib_core::Clock::fixed(lib_core::Date::ymd(2026, 1, 1))
+    }
+
     use super::*;
 
     #[test]
     fn test_init_with_none_level() {
         // This test may fail if telemetry is already initialised
         // In a real scenario, this would be the first call during app startup
-        let result = init(None, None, None);
+        let result = init(None, None, None, test_clock());
 
         // If it succeeds, telemetry was initialised
         // If it fails, it might be because telemetry is already initialised
@@ -232,7 +239,7 @@ mod tests {
     #[test]
     fn test_init_with_debug_level() {
         let debug_level = Levels::DEBUG;
-        let result = init(Some(&debug_level), None, None);
+        let result = init(Some(&debug_level), None, None, test_clock());
 
         match result {
             Ok(_guard) => {
@@ -263,7 +270,7 @@ mod tests {
         ];
 
         for level in &levels {
-            let result = init(Some(level), None, None);
+            let result = init(Some(level), None, None, test_clock());
             match result {
                 Ok(_guard) => {
                     // Successfully initialised
@@ -289,10 +296,10 @@ mod tests {
         // Test that init returns appropriate errors
 
         // First, try to initialize (might succeed or fail)
-        let _ = init(None, None, None);
+        let _ = init(None, None, None, test_clock());
 
         // Second call should definitely fail
-        let result = init(Some(&Levels::DEBUG), None, None);
+        let result = init(Some(&Levels::DEBUG), None, None, test_clock());
 
         // This should fail because telemetry is already initialised
         match result {
@@ -312,34 +319,10 @@ mod tests {
     }
 
     #[test]
-    fn test_telemetry_levels_conversion() {
-        // Test that TracingLevels convert correctly to tracing levels
-        // This is more of an integration test but validates the conversion logic
-
-        let test_cases = vec![
-            (Levels::OFF, tracing::level_filters::LevelFilter::OFF),
-            (Levels::ERROR, tracing::level_filters::LevelFilter::ERROR),
-            (Levels::WARN, tracing::level_filters::LevelFilter::WARN),
-            (Levels::INFO, tracing::level_filters::LevelFilter::INFO),
-            (Levels::DEBUG, tracing::level_filters::LevelFilter::DEBUG),
-            (Levels::TRACE, tracing::level_filters::LevelFilter::TRACE),
-        ];
-
-        for (telemetry_level, expected_tracing_level) in test_cases {
-            let actual_tracing_level: tracing::level_filters::LevelFilter = telemetry_level.into();
-            assert_eq!(
-                actual_tracing_level, expected_tracing_level,
-                "Telemetry level {:?} should convert to tracing level {:?}",
-                telemetry_level, expected_tracing_level
-            );
-        }
-    }
-
-    #[test]
     fn test_default_level_behaviors() {
         // Test that None parameter defaults to INFO level
         let none_result: tracing::level_filters::LevelFilter = None
-            .map(|&level: &Levels| level.into())
+            .map(|&level: &Levels| crate::level_filter(level))
             .unwrap_or(tracing::level_filters::LevelFilter::INFO);
 
         assert_eq!(none_result, tracing::level_filters::LevelFilter::INFO);
@@ -351,9 +334,7 @@ mod tests {
         let levels = [Levels::DEBUG, Levels::INFO, Levels::WARN];
 
         for level in &levels {
-            // Convert TracingLevels to LevelFilter first, then to Directive
-            let level_filter: tracing::level_filters::LevelFilter = (*level).into();
-            let directive = level_filter.into();
+            let directive = crate::level_filter(*level).into();
 
             // Create env filter with this directive
             let env_filter = EnvFilter::builder()
@@ -404,13 +385,18 @@ mod tests {
 
     #[test]
     fn test_init_with_log_file_creates_file() {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a unique folder name per run, which no Clock supplies"
+        )]
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system time should be after epoch")
+            .as_nanos();
         let dir = std::env::temp_dir().join(format!(
             "lib_tracing_test_{}_{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("system time should be after epoch")
-                .as_nanos()
+            unique
         ));
         let log_file = dir.join("test.log");
 
@@ -418,7 +404,7 @@ mod tests {
         // this process -- as with the other `init` tests, that failure mode is expected and
         // allowed. The log file is created during filter/writer setup, before the global
         // subscriber is activated, so it should exist regardless of that outcome.
-        let result = init(Some(&Levels::INFO), Some(&log_file), None);
+        let result = init(Some(&Levels::INFO), Some(&log_file), None, test_clock());
 
         match result {
             Ok(guard) => assert!(guard.is_some(), "a log file was requested"),

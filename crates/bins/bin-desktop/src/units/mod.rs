@@ -1,91 +1,115 @@
-//! Units: the currencies, cryptocurrencies and other commodities a Ledger counts in (`GLOSSARY.md`'s
-//! Unit), with their price sources. `gpui`-free; Settings' Units page is only where they're edited.
+//! The Units module's Desktop half (`docs/development/viper-architecture.md`): the Views for the
+//! Units Settings page and its Dialogs, and `impl UnitsRouter`. Every rule, every piece of text and
+//! the keymap are `lib-units`'; this folder turns gpui keys and clicks into Presenter events and
+//! draws the view models.
+//!
+//! - `view/page.rs` is the page Presenter's `PageView`: the generic `ModulePage` hosts it
+//!   ([`UnitsPage`]), which the Settings View hosts as any other page (ADR-0056). A Unit's prices
+//!   view is a state of the page Presenter, drawn in place of the tables.
+//! - `view/dialog.rs` and `view/dialog/` are each Dialog Presenter's `DialogView`, hosted in a
+//!   generic `ModuleDialog` (ADR-0056).
+//! - `router.rs` is the Router and the module's entry point ([`units_page`]).
+//!
+//! The ports are `lib_units::SharedPorts`, which `LedgerPorts::units()` hands the page and its
+//! Dialogs with usage and holdings read from the other domains' stores (#1052, #1084).
 
-pub(crate) mod form;
+mod router;
+mod view;
 
-pub use lib_units::{PriceSourceRow, UnitRow, default_price_sources, default_units};
+use gpui::App;
+use lib_core::configuration::KeyBindingConfig;
+use lib_units::SharedPorts;
+use lib_units::presenter::UnitsPagePresenter;
+pub use router::units_page;
+pub(crate) use view::dialog::{help, refusal};
 
-/// The Add/Edit unit dialogs' own "Type" selector (`docs/ux/desktop-mockups/16-settings/README.md`'s "2b —
-/// Add unit": "Type (select: currency / cryptocurrency / custom)") -- rendered as a segmented
-/// control (like [`TracingLevel`]), not a real `<select>` dropdown, same reasoning as every
-/// other "pick one of a few options" control this map has built: dropdown-open behaviour has no
-/// precedent in this crate yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum UnitKind {
-    #[default]
-    Currency,
-    Cryptocurrency,
-    Custom,
+use crate::settings::snapshot::PageSnapshot;
+use crate::shell::view::module_page::ModulePage;
+
+/// The Units Settings page: the page Presenter, its prices view among its states, in the generic
+/// page Entity.
+pub type UnitsPage = ModulePage<UnitsPagePresenter>;
+
+/// The Units page as the UI tests read it: its view model.
+#[doc(hidden)]
+pub type SettingsUnitsSnapshot = lib_units::presenter::UnitsPageViewModel;
+
+/// The Unit prices view as the UI tests read it: its view model, while it shows.
+#[doc(hidden)]
+pub type UnitPricesSnapshot = lib_units::presenter::UnitPricesViewModel;
+
+impl PageSnapshot for SettingsUnitsSnapshot {
+    type Presenter = UnitsPagePresenter;
+
+    fn read(page: &UnitsPage, _cx: &App) -> Self {
+        page.view_model()
+    }
 }
 
-impl UnitKind {
-    pub const ALL: [UnitKind; 3] = [Self::Currency, Self::Cryptocurrency, Self::Custom];
+/// `None` while the Unit prices view is closed.
+impl PageSnapshot for Option<UnitPricesSnapshot> {
+    type Presenter = UnitsPagePresenter;
 
-    pub fn label(self) -> String {
-        match self {
-            Self::Currency => crate::msg::desktop_settings_unit_kind_currency(),
-            Self::Cryptocurrency => crate::msg::desktop_settings_unit_kind_cryptocurrency(),
-            Self::Custom => crate::msg::desktop_settings_unit_kind_custom(),
-        }
-    }
-
-    /// Maps a [`UnitRow::kind`] free-form string back to the closest `UnitKind` (issue #185's
-    /// own Edit unit dialog: pre-filling the Type selector from an existing row). Falls back to
-    /// `Custom` on no exact match -- `Custom` is the catch-all category by definition, and a
-    /// legacy seeded row's own free-form label ("crypto", "etf") was never guaranteed to match
-    /// one of these three canonical options in the first place (see [`UnitRow`]'s own doc).
-    pub fn from_label(label: &str) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.label() == label)
-            .unwrap_or(Self::Custom)
+    fn read(page: &UnitsPage, _cx: &App) -> Self {
+        page.view_model().prices
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// What the Units page's Router is built from for each call (its `PageView::Setup`): the ports and
+/// Dialog keys its Dialogs open on, and the Clock the Set price Dialog reads now from.
+pub struct UnitsSetup {
+    pub ports: SharedPorts,
+    /// The Unit Deletion module's port over the Units and Institutions stores, which Delete unit
+    /// writes through (#903).
+    pub deletion: lib_unit_deletion::SharedUnitDeletion,
+    /// The Dialog keymap's chords, which the module's Dialogs build their status-line hints from.
+    pub dialog_keys: crate::dialog_keys::LiveDialogKeys,
+    pub clock: lib_core::Clock,
+    /// The Open Ledger's price fetching, which the price source forms test through; `None` with
+    /// no price feed, when they offer no test.
+    pub fetching: Option<lib_units::SharedFetching>,
+}
 
-    #[test]
-    fn default_units_matches_the_mockups_own_three_seeded_rows() {
-        let codes: Vec<_> = default_units().into_iter().map(|unit| unit.code).collect();
-        assert_eq!(codes, vec!["aud", "btc", "vas"]);
+impl UnitsSetup {
+    /// The page's Presenter, with its keys, and the Unit prices view's, from `config`, dated by
+    /// `clock`, fetching through `fetching` when the Ledger has a price feed, and its Setup.
+    pub fn new(
+        ports: SharedPorts,
+        fetching: Option<lib_units::SharedFetching>,
+        deletion: lib_unit_deletion::SharedUnitDeletion,
+        dialog_keys: crate::dialog_keys::LiveDialogKeys,
+        clock: lib_core::Clock,
+        config: &KeyBindingConfig,
+    ) -> (UnitsPagePresenter, Self) {
+        let presenter = UnitsPagePresenter::new(ports.clone(), clock.clone(), config)
+            .with_fetching(fetching.clone());
+        let setup = Self {
+            ports,
+            deletion,
+            dialog_keys,
+            clock,
+            fetching,
+        };
+        (presenter, setup)
     }
 
-    #[test]
-    fn only_aud_carries_the_base_and_default_flags() {
-        let units = default_units();
-        let flagged: Vec<_> = units
-            .iter()
-            .filter(|unit| unit.is_base || unit.is_default)
-            .map(|unit| unit.code.as_str())
-            .collect();
-        assert_eq!(flagged, vec!["aud"]);
-    }
-
-    #[test]
-    fn default_price_sources_matches_the_mockups_own_two_seeded_rows() {
-        let names: Vec<_> = default_price_sources()
-            .into_iter()
-            .map(|row| row.unit_name)
-            .collect();
-        assert_eq!(names, vec!["Bitcoin", "Vanguard Aus Shares"]);
-    }
-
-    #[test]
-    fn unit_kind_defaults_to_currency() {
-        assert_eq!(UnitKind::default(), UnitKind::Currency);
-    }
-
-    #[test]
-    fn unit_kind_from_label_matches_exactly_or_falls_back_to_custom() {
-        crate::locale::init_for_tests();
-        assert_eq!(UnitKind::from_label("currency"), UnitKind::Currency);
-        assert_eq!(
-            UnitKind::from_label("cryptocurrency"),
-            UnitKind::Cryptocurrency
-        );
-        assert_eq!(UnitKind::from_label("crypto"), UnitKind::Custom);
-        assert_eq!(UnitKind::from_label("etf"), UnitKind::Custom);
+    /// `ports`' Units ports under the default keys, dated by `clock`, for a test that builds
+    /// `Root` directly.
+    #[cfg(test)]
+    pub fn sample(
+        ports: &lib_database::LedgerPorts,
+        clock: &lib_core::Clock,
+    ) -> (UnitsPagePresenter, Self) {
+        let config = KeyBindingConfig::default();
+        Self::new(
+            ports.units(),
+            None,
+            ports.unit_deletion(),
+            crate::dialog_keys::LiveDialogKeys::new(lib_viper::dialog::DialogKeys::of(
+                &lib_shell::dialog_keymap(&config),
+            )),
+            clock.clone(),
+            &config,
+        )
     }
 }

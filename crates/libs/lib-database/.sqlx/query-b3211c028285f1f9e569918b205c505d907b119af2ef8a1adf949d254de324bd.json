@@ -1,0 +1,56 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT\n               unit_id    AS \"unit_id!: UnitId\",\n               week       AS \"week!: lib_core::Date\",\n               close      AS \"close!: Money\",\n               open       AS \"open?: Money\",\n               high       AS \"high?: Money\",\n               low        AS \"low?: Money\",\n               written_on AS \"written_on!: lib_core::Timestamp\"\n           FROM unit_prices\n           ORDER BY week",
+  "describe": {
+    "columns": [
+      {
+        "name": "unit_id!: UnitId",
+        "ordinal": 0,
+        "type_info": "Null"
+      },
+      {
+        "name": "week!: lib_core::Date",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "close!: Money",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "open?: Money",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "high?: Money",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "low?: Money",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "written_on!: lib_core::Timestamp",
+        "ordinal": 6,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "b3211c028285f1f9e569918b205c505d907b119af2ef8a1adf949d254de324bd"
+}

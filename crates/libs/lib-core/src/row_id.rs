@@ -29,7 +29,9 @@
 /// - Serialized as UUID strings in JSON
 /// - Validated on creation and deserialization to ensure version 7
 /// - Copy-able for efficient passing by value
-#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Copy, Clone, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct RowID(uuid::Uuid);
 
 impl From<uuid::Error> for RowIDError {
@@ -42,12 +44,14 @@ impl From<uuid::Error> for RowIDError {
 }
 
 // SQLx implementations for RowID with validation
+#[cfg(feature = "sqlx")]
 impl sqlx::Type<sqlx::Sqlite> for RowID {
     fn type_info() -> sqlx::sqlite::SqliteTypeInfo {
         <String as sqlx::Type<sqlx::Sqlite>>::type_info()
     }
 }
 
+#[cfg(feature = "sqlx")]
 impl<'q> sqlx::Encode<'q, sqlx::Sqlite> for RowID {
     fn encode_by_ref(
         &self,
@@ -58,6 +62,7 @@ impl<'q> sqlx::Encode<'q, sqlx::Sqlite> for RowID {
     }
 }
 
+#[cfg(feature = "sqlx")]
 impl<'r> sqlx::Decode<'r, sqlx::Sqlite> for RowID {
     fn decode(value: sqlx::sqlite::SqliteValueRef<'r>) -> Result<Self, sqlx::error::BoxDynError> {
         let s = <String as sqlx::Decode<sqlx::Sqlite>>::decode(value)?;
@@ -154,15 +159,13 @@ impl RowID {
     /// # Arguments
     ///
     /// * `timestamp` - The UTC timestamp to embed in the UUID
-    pub fn from_timestamp(timestamp: chrono::DateTime<chrono::Utc>) -> Self {
-        #[expect(
-            clippy::expect_used,
-            reason = "timestamp_nanos_opt is only None outside ~1677-2262, which a UTC DateTime used as a RowID never reaches"
-        )]
-        let nanos = timestamp
-            .timestamp_nanos_opt()
-            .expect("valid DateTime always has a nanosecond component") as u32;
-        let ts = uuid::Timestamp::from_unix(uuid::NoContext, timestamp.timestamp() as u64, nanos);
+    pub fn from_timestamp(timestamp: crate::Timestamp) -> Self {
+        let millis = timestamp.unix_millis();
+        let ts = uuid::Timestamp::from_unix(
+            uuid::NoContext,
+            millis.div_euclid(1_000) as u64,
+            (millis.rem_euclid(1_000) * 1_000_000) as u32,
+        );
         let row_id = uuid::Uuid::new_v7(ts);
         Self(row_id)
     }
@@ -282,61 +285,15 @@ impl RowID {
 
     /// Create a mock RowID with a random timestamp for testing.
     ///
-    /// This generates a RowID with a random creation time between the Unix epoch
-    /// and now, useful for testing scenarios where you need varied but valid identifiers.
+    /// This generates a RowID with a random creation time between 2000 and 2040, the range of
+    /// `random_timestamp`, useful for testing scenarios where you need varied
+    /// but valid identifiers.
     /// The generated RowID is always a valid UUID v7.
     ///
     /// **Note**: This function is only available in test builds.
     pub fn mock() -> Self {
-        use chrono::{DateTime, Utc};
-        use fake::Fake;
-        use fake::faker::chrono::en::DateTimeAfter;
-
-        // Generate random DateTime after UNIX time epoch (00:00:00 UTC on 1 January 1970)
-        let random_datetime: DateTime<Utc> = DateTimeAfter(DateTime::UNIX_EPOCH).fake();
-
-        // Convert datetime to a UUID timestamp
-        #[expect(
-            clippy::expect_used,
-            reason = "the faker generates dates within timestamp_nanos_opt's representable range"
-        )]
-        let nanos = random_datetime
-            .timestamp_nanos_opt()
-            .expect("faker-generated DateTime always has nanosecond component")
-            as u32;
-        let random_uuid_timestamp: uuid::Timestamp =
-            uuid::Timestamp::from_unix(uuid::NoContext, random_datetime.timestamp() as u64, nanos);
-
-        // Generate Uuid V7
-        let row_id = uuid::Uuid::new_v7(random_uuid_timestamp);
-
-        Self(row_id)
-    }
-
-    /// Create a mock RowID with a specific timestamp for testing.
-    ///
-    /// This allows creating RowIDs with deterministic timestamps, useful for
-    /// testing chronological ordering and time-based logic. Unlike [`mock()`](Self::mock),
-    /// this provides full control over the timestamp.
-    ///
-    /// **Note**: This function is only available in test builds.
-    ///
-    /// # Arguments
-    ///
-    /// * `date_time` - The UTC timestamp to embed in the UUID
-    #[cfg(test)]
-    pub fn mock_from_datetime(date_time: chrono::DateTime<chrono::Utc>) -> Self {
-        // Convert datetime to a UUID timestamp
-        let uuid_timestamp: uuid::Timestamp = uuid::Timestamp::from_unix(
-            uuid::NoContext,
-            date_time.timestamp() as u64,
-            date_time.timestamp_nanos_opt().unwrap() as u32,
-        );
-
-        // Generate Uuid V7
-        let row_id = uuid::Uuid::new_v7(uuid_timestamp);
-
-        Self(row_id)
+        // A random instant from the time seam's generator, 2000-01-01..=2040-12-31.
+        Self::from_timestamp(crate::time::random_timestamp(&mut fake::rand::rng()))
     }
 
     /// Create a RowID from an existing UUID.
@@ -347,7 +304,7 @@ impl RowID {
     ///
     /// **Warning**: This does not validate that the UUID is version 7.
     /// Using non-v7 UUIDs will break ordering guarantees.
-    pub fn from_uuid(uuid: uuid::Uuid) -> Self {
+    pub const fn from_uuid(uuid: uuid::Uuid) -> Self {
         RowID(uuid)
     }
 
@@ -519,17 +476,12 @@ mod tests {
     }
 
     #[test]
-    fn test_mock_from_datetime_orders_by_timestamp() {
-        use chrono::{DateTime, Utc};
-        let earlier = DateTime::parse_from_rfc3339("2023-01-01T00:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
-        let later = DateTime::parse_from_rfc3339("2024-01-01T00:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
+    fn test_from_timestamp_orders_by_timestamp() {
+        let earlier: crate::Timestamp = "2023-01-01T00:00:00Z".parse().unwrap();
+        let later: crate::Timestamp = "2024-01-01T00:00:00Z".parse().unwrap();
 
-        let earlier_id = RowID::mock_from_datetime(earlier);
-        let later_id = RowID::mock_from_datetime(later);
+        let earlier_id = RowID::from_timestamp(earlier);
+        let later_id = RowID::from_timestamp(later);
 
         assert_eq!(earlier_id.as_uuid().get_version_num(), 7);
         assert!(earlier_id < later_id);
@@ -644,10 +596,7 @@ mod tests {
 
     #[test]
     fn test_from_timestamp() {
-        use chrono::{DateTime, Utc};
-        let timestamp = DateTime::parse_from_rfc3339("2023-01-01T00:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
+        let timestamp: crate::Timestamp = "2023-01-01T00:00:00Z".parse().unwrap();
         let id = RowID::from_timestamp(timestamp);
         assert_eq!(id.0.get_version_num(), 7);
         // Note: We can't easily test the exact timestamp due to UUID v7 encoding

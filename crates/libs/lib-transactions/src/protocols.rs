@@ -1,0 +1,95 @@
+//! The port the Transactions are stored through. It is synchronous (ADR-0046): an adapter serves
+//! reads from memory and queues each write, so a write never fails here; a failed save is the
+//! adapter's to report. `fake` implements it in memory.
+//!
+//! Every writer of Transactions is another module, which reaches the repository through its own
+//! port or a cross-domain module's (Bill Payments, Account Deletion, the Import, Tag Removal,
+//! Category Deletion); the Transactions page reads it, with the read ports, as one
+//! [`TransactionsPorts`] value.
+//!
+//! The read ports name the other domains' rows as Transactions-owned values with only the fields
+//! the query engine, rows, chips and filter form read, so this crate depends on no other feature
+//! crate. `lib-database`'s adapters answer them from the rows they hold.
+
+use lib_core::AccountRef;
+use lib_core::CategoryRef;
+use lib_core::PayeeRef;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use lib_core::{HexColor, TagId, TransactionId, UnitId};
+
+use crate::Transaction;
+
+/// The Transactions on the Ledger, each with its Splits.
+pub trait TransactionRepository {
+    /// Every Transaction, in no particular order.
+    fn transactions(&self) -> Vec<Transaction>;
+
+    /// How many Transactions there are. A store answers it from its row count; the default clones every
+    /// row to count them, so a store that holds the rows overrides it.
+    fn transaction_count(&self) -> usize {
+        self.transactions().len()
+    }
+
+    fn transaction(&self, id: TransactionId) -> Option<Transaction> {
+        self.transactions()
+            .into_iter()
+            .find(|transaction| transaction.id == id)
+    }
+
+    /// Writes `transaction` with its Splits, replacing the row with its id or adding it.
+    fn upsert_transaction(&mut self, transaction: Transaction);
+
+    /// Removes the Transaction and its Splits. A Transaction not stored is no error.
+    fn delete_transaction(&mut self, id: TransactionId);
+}
+
+/// A Tag as the Transactions read it: a row's Tag chip takes its colour.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransactionTag {
+    pub id: TagId,
+    pub name: String,
+    pub color: Option<HexColor>,
+}
+
+/// The Accounts a Transaction may be posted against: every Account, in the order they were added.
+pub trait TransactionAccounts {
+    fn transaction_accounts(&self) -> Vec<AccountRef>;
+}
+
+/// The Categories a Split may be filed under: every Category, in tree order (each parent before
+/// its children, siblings in the order they were added).
+pub trait TransactionCategories {
+    fn transaction_categories(&self) -> Vec<CategoryRef>;
+}
+
+/// The Payees a Split may name: every Payee, inactive ones included, as a Split may name one.
+pub trait TransactionPayees {
+    fn transaction_payees(&self) -> Vec<PayeeRef>;
+}
+
+/// The Tags a Split may carry: every Tag, in the order they were added.
+pub trait TransactionTags {
+    fn transaction_tags(&self) -> Vec<TransactionTag>;
+}
+
+/// The Units the Transactions' totals are named in. A read port, so `lib-transactions` needn't
+/// depend on the Units crate to write `aud`.
+pub trait TransactionUnits {
+    /// Unit `id`'s code, or `None` when it is gone.
+    fn transaction_unit_code(&self, id: UnitId) -> Option<String>;
+}
+
+/// Every port the Transactions page reads, as one value: the Transactions themselves and the other
+/// domains' rows they name.
+pub trait TransactionsPorts:
+    TransactionAccounts + TransactionCategories + TransactionPayees + TransactionTags + TransactionUnits
+{
+    /// Every Transaction, in no particular order.
+    fn all_transactions(&self) -> Vec<Transaction>;
+}
+
+/// The ports as the page holds them, shared with the Client that keeps them in line.
+/// Single-threaded, as both Clients' UI threads are.
+pub type SharedPorts = Rc<RefCell<dyn TransactionsPorts>>;

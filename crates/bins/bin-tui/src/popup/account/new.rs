@@ -6,7 +6,7 @@
 //! instruction.
 //!
 //! **`unit` only ever completes against a Unit a real account already uses**
-//! (`crate::account::known_units`) — `view::units` has no store of its own yet, so there is no
+//! (`crate::account::known_units`) — `units::view::units` has no store of its own yet, so there is no
 //! live Unit registry to complete against beyond "whatever's already in use". A brand-new Unit
 //! can't be created through this popup at this map's fidelity.
 //!
@@ -496,6 +496,7 @@ mod tests {
     use crate::account::AccountFixture;
 
     fn render(popup: &NewAccountPopup, store: &dyn AccountStore, c: &Colours) -> String {
+        crate::locale::init_for_tests();
         let backend = TestBackend::new(96, 30);
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");
         terminal

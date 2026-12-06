@@ -85,4 +85,4 @@ One transaction, in order: `UPDATE transactions SET account_id = :target WHERE a
 
 ## Out of scope
 
-The account ledger's filters and jump-to-date, balance check / reconcile (`b`), two-sided transfers, and any notion of Institution (deliberately not an entity in V1 — accounts carry the bank's name in their own name). See README § *Not yet designed*.
+The account ledger's filters and jump-to-date, balance check / reconcile (`c`), two-sided transfers, and any notion of Institution (deliberately not an entity in V1 — accounts carry the bank's name in their own name). See README § *Not yet designed*.

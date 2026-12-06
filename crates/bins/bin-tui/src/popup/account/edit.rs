@@ -501,11 +501,11 @@ fn popup_rect(area: Rect) -> Rect {
     }
 }
 
-fn format_date_full_year(date: chrono::NaiveDate) -> String {
+fn format_date_full_year(date: lib_core::Date) -> String {
     crate::format::date(date)
 }
 
-fn format_date_short_year(date: chrono::NaiveDate) -> String {
+fn format_date_short_year(date: lib_core::Date) -> String {
     crate::format::date(date)
 }
 
@@ -526,6 +526,7 @@ mod tests {
     }
 
     fn render(popup: &EditAccountPopup, store: &dyn AccountStore, c: &Colours) -> String {
+        crate::locale::init_for_tests();
         let backend = TestBackend::new(96, 30);
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");
         terminal

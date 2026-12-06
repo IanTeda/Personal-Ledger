@@ -20,13 +20,13 @@
 //! **Delete is lightweight, not a popup**: `d` arms `pending_delete`; the list's own heading
 //! row (which normally just states the visible/total count) is replaced by the confirm line
 //! while armed — the same "a transient state temporarily replaces part of the normal render"
-//! trick `view::categories`'s own `merge_hint` already uses for its `X` stub. Any key other
+//! trick `view::categories`'s own `merge_hint` already uses for its `X` sample. Any key other
 //! than `y` aborts the arm with no mutation; `y` calls `TagStore::delete` unconditionally (it's
 //! never refused, per the map's own decision that removing a Tag is harmless and reversible).
 //!
-//! **Reachable via `g g`** (`Shell`'s own leader chord, doubled — see [`Action::OpenTags`]'s
-//! own doc for why) or `:tag` in the command popup. No Dashboard menu row exists; Dashboard has
-//! no per-domain menu at all, only headline widgets.
+//! **Reachable via `:tags`** in the palette, a placeholder until the TUI's redesign (#805); it
+//! has no `g` jump. No Dashboard menu row exists; Dashboard has no per-domain menu at all, only
+//! headline widgets.
 //!
 //! **`n`/`e` open the new/edit-tag popups** (`crate::popup::tag::new`/`edit`, "Tags: new
 //! popup"/"Tags: edit popup") — `Shell` owns the popups themselves, mirroring `view::
@@ -34,16 +34,15 @@
 //! [`Action::OpenTagNewPopup`]/[`Action::OpenTagEditPopup`], and reacts to the eventual
 //! [`Action::CreateTag`]/[`Action::UpdateTag`] in [`TagsView::update`].
 //!
-//! **The `:tag` command grammar** (`popup::command::commands::tags`, "Tags: :tag command
-//! grammar") reaches these exact same code paths rather than a parallel one: `tag off`/`tag
+//! **The old `:tag` command grammar** ("Tags: :tag command grammar") reached these exact same code paths rather than a parallel one: `tag off`/`tag
 //! on` dispatch [`Action::SetTagActive`], handled here identically to [`Action::UpdateTag`]'s
 //! own `TagStore::set_active` call; `tag delete` dispatches [`Action::ArmTagDelete`], which
 //! just sets `pending_delete = true` — the exact same state bare `d` arms, still gated behind
 //! `y` on this view before anything is actually deleted.
 
-use chrono::NaiveDate;
 use crossterm::event::{KeyCode, KeyEvent};
-use lib_core::RowID;
+use lib_core::{Date, RowID};
+use lib_shell::WindowSize;
 use lib_toast::ToastKind;
 use ratatui::{
     Frame,
@@ -138,7 +137,7 @@ pub struct TagsView {
     /// transactions` has no real filtered jump yet, so `enter` here can't do the design doc's
     /// own "opens the full transactions view filtered to this tag"; this states that plainly
     /// rather than silently doing nothing indistinguishable from an unhandled key, mirroring
-    /// `popup::command::CommandPopup`'s own `not_yet_built` field.
+    /// the old command popup's own `not_yet_built` field.
     transactions_not_yet_built: bool,
     /// Toasts raised since `Shell` last drained them (`View::take_toasts`).
     toasts: Vec<(ToastKind, String)>,
@@ -360,7 +359,7 @@ impl View for TagsView {
         }
     }
 
-    fn view(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours) {
+    fn view(&self, frame: &mut Frame<'_>, area: Rect, _size: WindowSize, c: &Colours) {
         // The heading/delete-confirm row spans the *full* width, not just `PANE_WIDTH` — a
         // narrow list pane has no room for "delete \"...\" ... y confirms, any other key
         // cancels" even wrapped, so it rides across the whole view region instead (the only
@@ -794,7 +793,7 @@ fn summary_field_line<'a>(label: &'a str, value: &'a str, c: &Colours) -> Paragr
     ]))
 }
 
-fn format_date_full_year(date: NaiveDate) -> String {
+fn format_date_full_year(date: Date) -> String {
     crate::format::date(date)
 }
 
@@ -817,26 +816,23 @@ fn render_section_heading(frame: &mut Frame<'_>, area: Rect, label: &str, tag: &
     );
 }
 
-fn format_date(date: NaiveDate) -> String {
+fn format_date(date: Date) -> String {
     crate::format::day_month(date)
 }
 
 /// "Tagged spend"'s fixed end-of-window month — `crate::tag::FIXTURE_NOW`'s own month, mirroring
 /// `view::accounts::chart_end_month`'s convention.
-fn spend_chart_end_month() -> NaiveDate {
-    crate::fixture::month_start(crate::tag::FIXTURE_NOW, 0)
+fn spend_chart_end_month() -> Date {
+    crate::tag::FIXTURE_NOW.first_of_month()
 }
 
 /// The chart's x-axis month for `index` (`0` oldest, `SPEND_MONTHS - 1` newest) — mirrors
 /// `view::accounts::chart_month`.
-fn spend_chart_month(index: usize) -> NaiveDate {
-    crate::fixture::month_start(
-        spend_chart_end_month(),
-        index as i32 + 1 - SPEND_MONTHS as i32,
-    )
+fn spend_chart_month(index: usize) -> Date {
+    spend_chart_end_month().add_months(index as i32 + 1 - SPEND_MONTHS as i32)
 }
 
-fn format_month(date: NaiveDate) -> String {
+fn format_month(date: Date) -> String {
     crate::format::month_year(date)
 }
 
@@ -1027,7 +1023,7 @@ mod tests {
         let backend = TestBackend::new(96, 30);
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");
         terminal
-            .draw(|frame| view.view(frame, frame.area(), c))
+            .draw(|frame| view.view(frame, frame.area(), WindowSize::Medium, c))
             .expect("rendering the Tags view should not error");
 
         let buffer = terminal.backend().buffer();

@@ -1,0 +1,321 @@
+//! The **4b** filter popover (`docs/ux/desktop-mockups/03-transactions/README.md`): a 400px card *anchored*
+//! just below the chip row (not centred like the dialogs and the palette), over a transparent
+//! full-window layer that cancels it when clicked. It holds one field per filter dimension and
+//! draws the view model of `lib_transactions`' `FilterPresenter`, which holds the draft; nothing
+//! reaches the applied filters until **apply**.
+//!
+//! Account and Category are the shared dropdown (`form::select_field`); Payee and Tag are
+//! plain text; From and To are text dates that show an accent border and a hint while unparseable
+//! (which also disables **apply**); Status is the shared segmented control. The page behind is dimmed
+//! by the page itself (`opacity .55`, the map's blur-free replacement for the mockup's blur), not by
+//! a scrim here, so the rails and header stay at full strength. Every click is a
+//! [`FilterEvent`] to the page's Presenter, sent through [`PageClicks`]; the Presenter holds the
+//! focused select's open list.
+
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, BoxShadow, ClickEvent, Pixels, Point, Window, div, point, prelude::*, px,
+};
+
+use lib_transactions::presenter::{
+    FilterEvent, FilterField, FilterViewModel, TransactionsPageEvent, status_filter_label,
+};
+use lib_viper::view::{SelectList, TextFieldView};
+
+use super::page::TransactionsPage;
+use crate::{
+    form::fields::{OnSegmentClick, segmented_control},
+    form::{
+        dialog_fields::{editable_text_field, label, two_up},
+        select_field::SelectField,
+        text_box::{OnTextEdits, editable},
+    },
+    shell::view::page_clicks::PageClicks,
+    theme::color,
+};
+use lib_transactions::query::StatusFilter;
+
+/// The card's width: the bundle's own 400px.
+const WIDTH: Pixels = px(400.0);
+
+/// The card at `at`, its top-left corner in window coordinates just below the triggering chip.
+pub fn render(
+    view: &FilterViewModel,
+    at: Point<Pixels>,
+    clicks: &PageClicks<TransactionsPage>,
+    cx: &App,
+) -> AnyElement {
+    let filter = |event: FilterEvent| TransactionsPageEvent::Filter(event);
+    // Only the focused select's list is ever open.
+    let list = |field: FilterField| {
+        if view.focused == field {
+            view.list
+        } else {
+            SelectList::default()
+        }
+    };
+    let can_apply = view.frame.can_confirm;
+    // A press on a text box focuses it, if it isn't, and places the caret in the one input.
+    let edits = |field: FilterField, focused: bool| {
+        clicks.text_edits((!focused).then(|| filter(FilterEvent::Focus(field))))
+    };
+    let on_select =
+        |field: FilterField| clicks.select(move |event| filter(FilterEvent::Select(field, event)));
+    let on_status_click: OnSegmentClick<StatusFilter> = {
+        let send =
+            clicks.send_with(move |status: &StatusFilter| filter(FilterEvent::Status(*status)));
+        Rc::new(move |status, window, cx| send(&status, window, cx))
+    };
+
+    // The lists go last, over the rest of the card, since the card is already deferred.
+    let (account_field, account_list) = SelectField::new(
+        "filter-account",
+        &view.account,
+        list(FilterField::Account),
+        on_select(FilterField::Account),
+    )
+    .split();
+    let (category_field, category_list) = SelectField::new(
+        "filter-category",
+        &view.category,
+        list(FilterField::Category),
+        on_select(FilterField::Category),
+    )
+    .split();
+    let card = div()
+        .id("filter-popover")
+        .absolute()
+        .left(at.x)
+        .top(at.y)
+        .w(WIDTH)
+        .flex()
+        .flex_col()
+        .bg(color::background(cx))
+        .border_1()
+        .border_color(color::border(cx))
+        .shadow(vec![BoxShadow {
+            color: color::dialog_shadow(cx).into(),
+            offset: point(px(0.0), px(18.0)),
+            blur_radius: px(44.0),
+            spread_radius: px(0.0),
+        }])
+        // A click inside the card must not reach the cancelling layer beneath it.
+        .on_click(|_event, _window, cx| cx.stop_propagation())
+        .child(
+            div()
+                .px(px(18.0))
+                .py(px(14.0))
+                .border_b(px(2.0))
+                .border_color(color::structural_rule(cx))
+                .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                .text_size(px(13.5))
+                .child(view.frame.title.clone()),
+        )
+        .child(
+            div()
+                .px(px(18.0))
+                .py(px(16.0))
+                .flex()
+                .flex_col()
+                .gap(px(14.0))
+                .child(account_field)
+                .child(category_field)
+                .child(editable_text_field(
+                    "filter-payee",
+                    label(view.payee.label.clone()),
+                    &view.payee,
+                    edits(FilterField::Payee, view.payee.focused),
+                    cx,
+                ))
+                .child(editable_text_field(
+                    "filter-tag",
+                    label(view.tag.label.clone()),
+                    &view.tag,
+                    edits(FilterField::Tag, view.tag.focused),
+                    cx,
+                ))
+                .child(two_up([
+                    date_field(
+                        "filter-from",
+                        &view.from,
+                        view.from_error.clone(),
+                        edits(FilterField::From, view.from.focused),
+                        cx,
+                    ),
+                    date_field(
+                        "filter-to",
+                        &view.to,
+                        view.to_error.clone(),
+                        edits(FilterField::To, view.to.focused),
+                        cx,
+                    ),
+                ]))
+                .child(status_field(
+                    &view.status.label,
+                    view.status.chosen.unwrap_or_default(),
+                    view.status.focused,
+                    on_status_click,
+                    cx,
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .gap(px(10.0))
+                .px(px(18.0))
+                .py(px(14.0))
+                .border_t(px(1.0))
+                .border_color(color::hairline(cx))
+                .child(reset_button(
+                    view.reset.clone(),
+                    clicks.send(filter(FilterEvent::Reset)),
+                    cx,
+                ))
+                .child(apply_button(
+                    view.frame.submit.clone(),
+                    can_apply,
+                    clicks.send(filter(FilterEvent::Apply)),
+                    cx,
+                )),
+        );
+
+    div()
+        .id("filter-popover-layer")
+        .absolute()
+        .inset_0()
+        // A click outside the card cancels the popover, its draft discarded.
+        .on_click(clicks.send(filter(FilterEvent::Cancel)))
+        .child(card)
+        // The open list, drawn after the card it floats over: the popover is already a deferred
+        // layer, and `gpui` defers no draw inside another.
+        .child(account_list)
+        .child(category_list)
+        .into_any_element()
+}
+
+/// A From / To field: the label over a text box, the box turning `negative` with a hint beneath it
+/// while the text is not a date, and `accent` while focused.
+fn date_field(
+    id: &'static str,
+    field: &TextFieldView,
+    error: Option<String>,
+    on_edits: OnTextEdits,
+    cx: &App,
+) -> AnyElement {
+    let border = if error.is_some() {
+        color::negative(cx)
+    } else if field.focused {
+        color::accent(cx)
+    } else {
+        color::border(cx)
+    };
+    let frame = div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .w_full()
+        .py(px(8.0))
+        .px(px(10.0))
+        .border_1()
+        .border_color(border)
+        .text_size(px(13.0));
+    div()
+        .flex_1()
+        .min_w(px(0.0))
+        .child(label(field.label.clone()))
+        .child(editable(frame, id, field, on_edits, cx))
+        .children(error.map(|message| {
+            div()
+                .mt(px(4.0))
+                .text_size(px(11.0))
+                .text_color(color::negative_text(cx))
+                .child(message)
+        }))
+        .into_any_element()
+}
+
+/// The Status field: the label over the shared segmented control, ringed in accent while focused
+/// (`Left` / `Right` step it).
+fn status_field(
+    title: &str,
+    current: StatusFilter,
+    focused: bool,
+    on_click: OnSegmentClick<StatusFilter>,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .child(label(title.to_string()))
+        .child(
+            div()
+                .p(px(2.0))
+                .border_1()
+                .border_color(if focused {
+                    color::accent(cx)
+                } else {
+                    color::background(cx)
+                })
+                .child(segmented_control(
+                    "filter-status",
+                    &StatusFilter::ALL,
+                    current,
+                    status_filter_label,
+                    on_click,
+                    cx,
+                )),
+        )
+        .into_any_element()
+}
+
+/// `reset`: the ghost button.
+fn reset_button(
+    text: String,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement {
+    let hover = color::hover(cx);
+    div()
+        .id("filter-reset")
+        .debug_selector(|| "filter-reset".to_string())
+        .cursor_pointer()
+        .py(px(8.0))
+        .px(px(16.0))
+        .border_1()
+        .border_color(color::border(cx))
+        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+        .text_color(color::foreground(cx))
+        .hover(move |style| style.bg(hover))
+        .on_click(on_click)
+        .child(text)
+}
+
+/// `apply`: the primary button with its `enter` hint, at 45% opacity and inert while a date is bad.
+fn apply_button(
+    text: String,
+    enabled: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement {
+    div()
+        .id("filter-apply")
+        .debug_selector(|| "filter-apply".to_string())
+        .when(enabled, |this| this.cursor_pointer())
+        .when(!enabled, |this| this.opacity(0.45))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .py(px(8.0))
+        .px(px(16.0))
+        .bg(color::foreground(cx))
+        .text_color(color::selection_text(cx))
+        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+        .when(enabled, |this| this.on_click(on_click))
+        .child(text)
+        .child(
+            div()
+                .opacity(0.75)
+                .text_size(px(11.0))
+                .font_weight(gpui::FontWeight::NORMAL)
+                .child("enter"),
+        )
+}

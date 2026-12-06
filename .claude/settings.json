@@ -1,21 +1,26 @@
 {
+  "env": {
+    "GRAPHIFY_OUT": ".graphify-out",
+    "MISE_OFFLINE": "1"
+  },
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Grep",
+        "matcher": "Grep|Glob|Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "/home/ian/.local/share/mise/installs/pipx-graphifyy/0.9.73/bin/graphify hook-guard search",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/scripts/graphify-search-guard.py\"",
             "timeout": 10
           }
         ]
       },
       {
-        "matcher": "Read|Glob",
+        "matcher": "Read",
         "hooks": [
           {
             "type": "command",
+            "if": "Read(crates/**)",
             "command": "/home/ian/.local/share/mise/installs/pipx-graphifyy/0.9.73/bin/graphify hook-guard read",
             "timeout": 10
           }

@@ -63,8 +63,8 @@ impl crate::SyncUser {
                     username,
                     password_hash,
                     refresh_token_hash,
-                    created_on           AS "created_on!: chrono::DateTime<chrono::Utc>",
-                    updated_on           AS "updated_on!: chrono::DateTime<chrono::Utc>"
+                    created_on           AS "created_on!: lib_core::Timestamp",
+                    updated_on           AS "updated_on!: lib_core::Timestamp"
                 FROM sync_users
                 WHERE id = ?
             "#,
@@ -104,6 +104,8 @@ mod tests {
             .with_id(lib_core::RowID::new())
             .with_username(sync_user.username.clone())
             .with_password_hash("$argon2id$v=19$m=19456,t=2,p=1$other$other".to_string())
+            .with_created_on(crate::test_support::fixed_now())
+            .with_updated_on(crate::test_support::fixed_now())
             .build()
             .unwrap();
 

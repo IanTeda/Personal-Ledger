@@ -21,12 +21,24 @@
 //!
 //! ## Configuration File Example
 //!
+//! Each Settings page with keys has its own section (ADR-0057); a key in any other section, such
+//! as the old `[Personal-Ledger]`, is ignored.
+//!
 //! ```ini
-//! [personal-ledger]
-//! data = "~/Documents/Personal-Ledger"
-//! file = "~/Documents/Personal-Ledger/My-Personal-Ledger.pldb"
+//! [General]
+//! data = "/home/ian/Documents/Personal Ledger"
+//! file = "/home/ian/Documents/Personal Ledger/My-Personal-Ledger.pldb"
+//!
+//! [Display]
+//! date_style = "iso"
+//!
+//! [Logs]
 //! log = "debug"
 //! log_file_path = "/var/log/personal-ledger/personal-ledger.log"
+//!
+//! # The API key secret, set by hand or generated on the first API key saved.
+//! [Secrets]
+//! api_key_secret = "…"
 //!
 //! # Only read by bin-sync-server, via `LedgerConfig::parse_for_sync_server`.
 //! [sync-server]
@@ -44,6 +56,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use config::{Config, ConfigBuilder, builder::DefaultState};
+use lib_core::configuration::KeyBindingConfig;
 
 /// Application name used for configuration directories, file names, and environment
 /// variable prefixes.
@@ -53,21 +66,36 @@ const APPLICATION_NAME: &str = "personal-ledger";
 /// `PERSONAL_LEDGER`).
 const ENV_PREFIX: &str = "PERSONAL_LEDGER";
 
+/// Between the prefix and the section in a variable's name.
+const ENV_PREFIX_SEPARATOR: &str = "_";
+
+/// Between the section and the key in a variable's name, `config`'s nesting separator, so single
+/// underscores inside a key, like `LOG_FILE_PATH`, are kept.
+const ENV_SEPARATOR: &str = "__";
+
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, Default)]
 pub struct LedgerConfig {
-    /// Bootstrap/startup settings, not synced across computer systems. Populated from the
-    /// `[Personal-Ledger]` section.
-    #[serde(
-        alias = "PersonalLedger",
-        alias = "Personal-Ledger",
-        alias = "personal-ledger"
-    )]
-    pub personal_ledger: crate::PersonalLedgerConfig,
+    /// Settings › General's keys, from the `[General]` section (ADR-0057).
+    #[serde(default)]
+    pub general: crate::GeneralConfig,
+
+    /// Settings › Display's keys, from the `[Display]` section.
+    #[serde(default)]
+    pub display: crate::DisplayConfig,
+
+    /// Settings › Logs' keys, from the `[Logs]` section, which all three binaries read.
+    #[serde(default)]
+    pub logs: crate::LogsConfig,
+
+    /// `[Secrets]`: the API key secret the Clients encrypt the Ledger's Price Source API keys with
+    /// (ADR-0043). Redacted in `Debug` and when serialised.
+    #[serde(default)]
+    pub secrets: crate::SecretsConfig,
 
     /// Keyboard shortcut configuration, read by the TUI/Desktop Clients. Populated from the
     /// `[keybindings]` section; the Sync Server merges its defaults in but never reads them.
     #[serde(alias = "Keybindings", alias = "KeyBindings")]
-    pub keybindings: crate::KeyBindingConfig,
+    pub keybindings: KeyBindingConfig,
 
     /// Sync-Server-only settings. Populated from the `[sync-server]` section (see
     /// [`Self::normalise_ini`] for the `-`/`_` translation); never read by Clients.
@@ -79,6 +107,13 @@ pub struct LedgerConfig {
     /// warning instead of failing the whole parse (ADR-0023).
     #[serde(skip)]
     pub theme: crate::ThemeConfig,
+
+    /// Where Settings writes Configuration, and what outranks it: the user's file under
+    /// [`Self::parse`], nothing under [`Self::parse_for_sync_server`].
+    ///
+    /// It carries the overrides report: each key a source above the user's file sets.
+    #[serde(skip)]
+    pub(crate) writer: crate::ConfigWriter,
 }
 
 impl LedgerConfig {
@@ -106,38 +141,89 @@ impl LedgerConfig {
     /// [`Self::parse`] with an optional injected environment (`None` reads the process
     /// environment) and operating-system Locale detector. Tests use this because mutating
     /// the process environment is `unsafe` and the real machine's Locale is not repeatable.
-    fn parse_with_detector(
+    pub(crate) fn parse_with_detector(
         config_file: Option<&Path>,
         env: Option<HashMap<String, String>>,
         detect_locale: impl FnOnce() -> Option<String>,
     ) -> crate::Result<LedgerConfig> {
         let mut config_builder = Self::defaults_builder()?;
+        // Each source above the user's file reports the keys it sets as it is layered in, lowest
+        // first, so the one that wins the parse is the one the report names.
+        let mut overrides = crate::Overrides::default();
 
-        if let Some(system_config) = Self::get_system_config_path().filter(|p| p.exists()) {
-            config_builder = Self::add_ini_source(config_builder, &system_config)?;
-        }
-        if let Some(user_config) = Self::get_user_config_path().filter(|p| p.exists()) {
-            config_builder = Self::add_ini_source(config_builder, &user_config)?;
-        }
-        if let Some(exec_config) = Self::get_executable_config_path().filter(|p| p.exists()) {
-            config_builder = Self::add_ini_source(config_builder, &exec_config)?;
-        }
-
+        // A unit test reads none of the machine's files, so the developer's own config never leaks
+        // into what it asserts; the writer still names the user file as its target. Each file is
+        // paired with whether it sits above the user's.
+        let machine_files = if cfg!(test) {
+            Vec::new()
+        } else {
+            vec![
+                (Self::get_system_config_path(), false),
+                (Self::get_user_config_path(), false),
+                (Self::get_executable_config_path(), true),
+            ]
+        };
         let cwd_config = if config_file.is_none() {
             Some(Self::get_cwd_config_path()?)
         } else {
             None
         };
-        if let Some(cwd_config) = cwd_config.filter(|p| p.exists()) {
-            config_builder = Self::add_ini_source(config_builder, &cwd_config)?;
+        let files = machine_files
+            .into_iter()
+            .chain([(cwd_config, true)])
+            .filter_map(|(file, above)| file.map(|file| (file, above)));
+        for (file, above) in files.filter(|(file, _)| file.exists()) {
+            let report = above.then_some(&mut overrides);
+            config_builder = Self::add_ini_source(config_builder, &file, report)?;
         }
 
-        config_builder = Self::add_explicit_and_env(config_builder, config_file, env)?;
+        config_builder =
+            Self::add_explicit_and_env(config_builder, config_file, env, &mut overrides)?;
 
         let mut ledger_config = Self::build(config_builder)?;
-        ledger_config
-            .personal_ledger
-            .resolve_locale(detect_locale)?;
+        ledger_config.general.resolve_locale(detect_locale)?;
+        ledger_config.writer = crate::ConfigWriter::new(Self::get_user_config_path(), overrides);
+        Ok(ledger_config)
+    }
+
+    /// Each key Settings writes that `path` alone sets, with the value the parser reads for it
+    /// from that file over the built-in defaults: no other file, no environment and no
+    /// operating-system Locale, the configured one checked as [`Self::parse`] checks it. What
+    /// [`crate::ConfigWriter::stored_all`] reads its target back with.
+    ///
+    /// The file is read and parsed once. When one key fails that parse, which a source above it
+    /// may hide at start-up, each key is parsed from its own line alone, so the bad key loses only
+    /// its own value rather than every key's.
+    ///
+    /// # Errors
+    /// When the file can't be read or isn't INI.
+    pub(crate) fn stored_in_file(
+        path: &Path,
+    ) -> crate::Result<Vec<(crate::ConfigKey, crate::ConfigValue)>> {
+        let normalised = Self::normalise_ini(path)?;
+        let set = Self::keys_set(&normalised)?;
+        let whole = Self::parse_str_alone(&normalised);
+        Ok(crate::ConfigKey::ALL
+            .into_iter()
+            .filter(|key| set.contains(&crate::keys::id(*key)))
+            .filter_map(|key| {
+                let value = match &whole {
+                    Ok(config) => crate::keys::read_value(key, config),
+                    Err(_) => Self::parse_str_alone(&crate::writer::only_key(&normalised, key))
+                        .ok()
+                        .and_then(|config| crate::keys::read_value(key, &config)),
+                }?;
+                Some((key, value))
+            })
+            .collect())
+    }
+
+    /// The configuration an already-normalised INI text alone gives over the built-in defaults.
+    fn parse_str_alone(normalised: &str) -> crate::Result<LedgerConfig> {
+        let config_builder = Self::defaults_builder()?
+            .add_source(config::File::from_str(normalised, config::FileFormat::Ini));
+        let mut ledger_config = Self::build(config_builder)?;
+        ledger_config.general.resolve_locale(|| None)?;
         Ok(ledger_config)
     }
 
@@ -159,8 +245,14 @@ impl LedgerConfig {
         config_file: Option<&Path>,
         env: Option<HashMap<String, String>>,
     ) -> crate::Result<LedgerConfig> {
+        // The Sync Server writes no file, so nothing it reads outranks one: its report is unused.
         let config_builder = Self::defaults_builder()?;
-        let config_builder = Self::add_explicit_and_env(config_builder, config_file, env)?;
+        let config_builder = Self::add_explicit_and_env(
+            config_builder,
+            config_file,
+            env,
+            &mut crate::Overrides::default(),
+        )?;
         Self::build(config_builder)
     }
 
@@ -173,11 +265,14 @@ impl LedgerConfig {
             config_builder = config_builder.set_default(key, value)?;
         }
 
-        for (key, value) in crate::KeyBindingConfig::default_config_values() {
+        for (key, value) in KeyBindingConfig::default_config_values() {
             config_builder = config_builder.set_default(key, value)?;
         }
 
-        for (key, value) in crate::PersonalLedgerConfig::default_config_values() {
+        for (key, value) in crate::GeneralConfig::default_config_values()
+            .into_iter()
+            .chain(crate::LogsConfig::default_config_values())
+        {
             config_builder = config_builder.set_default(key, value)?;
         }
 
@@ -186,42 +281,102 @@ impl LedgerConfig {
 
     /// Add the explicit config file (if given and it exists) and environment variable
     /// overrides -- the two highest-precedence tiers, shared by both entry points. Env vars
-    /// (e.g. `PERSONAL_LEDGER_PERSONAL_LEDGER__LOG=debug`) always come last/highest: the
+    /// (e.g. `PERSONAL_LEDGER_LOGS__LOG=debug`) always come last/highest: the
     /// single `_` after the prefix is followed by `SECTION__KEY`, where `__` is the nesting
     /// separator (so single underscores inside a key, like `LOG_FILE_PATH`, are preserved).
-    /// `env` replaces the process environment when given.
-    fn add_explicit_and_env(
+    /// `env` replaces the process environment when given. Both tiers sit above the user's file, so
+    /// each reports the keys it sets into `overrides`.
+    // Crate-visible so the `[theme]` tests can drive the same env wiring `parse` uses.
+    pub(crate) fn add_explicit_and_env(
         config_builder: ConfigBuilder<DefaultState>,
         config_file: Option<&Path>,
         env: Option<HashMap<String, String>>,
+        overrides: &mut crate::Overrides,
     ) -> crate::Result<ConfigBuilder<DefaultState>> {
         let mut config_builder = config_builder;
 
         if let Some(explicit_config) = config_file.filter(|p| p.exists()) {
-            config_builder = Self::add_ini_source(config_builder, explicit_config)?;
+            config_builder =
+                Self::add_ini_source(config_builder, explicit_config, Some(&mut *overrides))?;
         }
 
-        // `prefix_separator` must be explicit: `config` otherwise reuses `separator` for it.
-        let environment = config::Environment::with_prefix(ENV_PREFIX)
-            .prefix_separator("_")
-            .separator("__")
-            .source(env);
-        config_builder = config_builder.add_source(environment);
-
-        Ok(config_builder)
+        match &env {
+            Some(env) => overrides.record_environment(env.clone()),
+            None => overrides.record_environment(std::env::vars()),
+        }
+        Ok(config_builder.add_source(Self::environment(env)))
     }
 
-    /// Read an INI file, normalise its section headers, and add it as a source.
+    /// The environment source the parse layers last: `env`, else the process environment, read
+    /// through [`ENV_PREFIX`] and its separators. [`Self::env_var`] spells a name by the same
+    /// constants, and [`Self::env_key`] reads one through this source.
+    fn environment(env: Option<HashMap<String, String>>) -> config::Environment {
+        // `prefix_separator` must be explicit: `config` otherwise reuses `separator` for it.
+        config::Environment::with_prefix(ENV_PREFIX)
+            .prefix_separator(ENV_PREFIX_SEPARATOR)
+            .separator(ENV_SEPARATOR)
+            .source(env)
+    }
+
+    /// The dotted key path the parse's environment source reads the variable `name` set to
+    /// `value` as (`general.toasts`), or `None` for a variable it doesn't read.
+    pub(crate) fn env_key(name: &str, value: &str) -> Option<String> {
+        use config::Source;
+        let one = HashMap::from([(name.to_string(), value.to_string())]);
+        Self::environment(Some(one))
+            .collect()
+            .ok()?
+            .into_keys()
+            .next()
+    }
+
+    /// The variable that sets `id`, spelt as [`Self::environment`] reads it:
+    /// `PERSONAL_LEDGER_<SECTION>__<KEY>`.
+    pub(crate) fn env_var((section, name): crate::keys::KeyId) -> String {
+        format!(
+            "{ENV_PREFIX}{ENV_PREFIX_SEPARATOR}{}{ENV_SEPARATOR}{}",
+            crate::keys::normalised(section).to_uppercase(),
+            name.to_uppercase()
+        )
+    }
+
+    /// Read an INI file, normalise its section headers, and add it as a source. A file above the
+    /// user's records the keys it sets into `overrides`, given.
     fn add_ini_source(
         config_builder: ConfigBuilder<DefaultState>,
         path: &Path,
+        overrides: Option<&mut crate::Overrides>,
     ) -> crate::Result<ConfigBuilder<DefaultState>> {
         let normalised = Self::normalise_ini(path)?;
+        if let Some(overrides) = overrides {
+            for id in Self::keys_set(&normalised)? {
+                overrides.record(id, crate::Shadow::File(path.to_path_buf()));
+            }
+        }
         Ok(config_builder.add_source(config::File::from_str(&normalised, config::FileFormat::Ini)))
     }
 
-    /// Read an INI file and normalise its section headers: lower-cased (so `[Personal-Ledger]`/
-    /// `[personal-ledger]` are equivalent) and with `-` translated to `_` (so `[sync-server]`
+    /// The keys of the written sections `path` alone sets, read by the parser.
+    ///
+    /// # Errors
+    /// When the file can't be read or doesn't parse.
+    pub(crate) fn keys_in_file(path: &Path) -> crate::Result<Vec<crate::keys::KeyId>> {
+        Self::keys_set(&Self::normalise_ini(path)?)
+    }
+
+    /// The keys of the written sections an already-normalised file sets, by `config`'s own INI
+    /// reading of it, the reading the layered parse applies.
+    fn keys_set(normalised: &str) -> crate::Result<Vec<crate::keys::KeyId>> {
+        let file = Config::builder()
+            .add_source(config::File::from_str(normalised, config::FileFormat::Ini))
+            .build()?;
+        Ok(crate::keys::reported()
+            .filter(|id| file.get::<config::Value>(&crate::keys::path(*id)).is_ok())
+            .collect())
+    }
+
+    /// Read an INI file and normalise its section headers: lower-cased (so `[General]`/
+    /// `[general]` are equivalent) and with `-` translated to `_` (so `[sync-server]`
     /// matches the `sync_server` field/serde alias -- INI section names commonly use
     /// hyphens, but Rust field names can't).
     fn normalise_ini(p: &Path) -> crate::Result<String> {
@@ -336,7 +491,7 @@ impl LedgerConfig {
     }
 
     /// Get the key binding configuration.
-    pub fn keybindings_config(&self) -> &crate::KeyBindingConfig {
+    pub fn keybindings_config(&self) -> &KeyBindingConfig {
         &self.keybindings
     }
 
@@ -345,10 +500,40 @@ impl LedgerConfig {
         &self.theme
     }
 
-    /// Get the Personal Ledger bootstrap/startup configuration.
-    pub fn personal_ledger_config(&self) -> &crate::PersonalLedgerConfig {
-        &self.personal_ledger
+    /// Where Settings writes Configuration back to, and what outranks it there
+    /// ([`crate::ConfigWriter::overrides`]).
+    pub fn writer(&self) -> &crate::ConfigWriter {
+        &self.writer
     }
+
+    /// Settings › General's keys, from `[General]`.
+    pub fn general_config(&self) -> &crate::GeneralConfig {
+        &self.general
+    }
+
+    /// Settings › Display's keys, from `[Display]`.
+    pub fn display_config(&self) -> &crate::DisplayConfig {
+        &self.display
+    }
+
+    /// Settings › Logs' keys, from `[Logs]`.
+    pub fn logs_config(&self) -> &crate::LogsConfig {
+        &self.logs
+    }
+}
+
+/// The configuration a Client parses from a file holding `text`, under `env` alone and with no
+/// system Locale, for the section modules' tests.
+#[cfg(test)]
+pub(crate) fn parsed_for_test(text: &str, env: &[(&str, &str)]) -> LedgerConfig {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("personal-ledger.conf");
+    std::fs::write(&path, text).unwrap();
+    let env = env
+        .iter()
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+        .collect();
+    LedgerConfig::parse_with_detector(Some(&path), Some(env), || None).unwrap()
 }
 
 #[cfg(test)]
@@ -432,18 +617,12 @@ mod tests {
     fn parse_with_defaults_loads_successfully() {
         in_empty_cwd(|| {
             let config = LedgerConfig::parse(None).unwrap();
+            assert_eq!(config.logs.log(), crate::LogsConfig::default().log());
             assert_eq!(
-                config.personal_ledger.log(),
-                crate::PersonalLedgerConfig::default().log()
+                config.general.data(),
+                crate::GeneralConfig::default().data()
             );
-            assert_eq!(
-                config.personal_ledger.data(),
-                crate::PersonalLedgerConfig::default().data()
-            );
-            assert_eq!(
-                config.personal_ledger.file(),
-                crate::PersonalLedgerConfig::default().file()
-            );
+            assert_eq!(config.general.file(), None);
             assert_eq!(
                 config.sync_server.bind_address(),
                 crate::SyncServerConfig::default().bind_address()
@@ -455,10 +634,7 @@ mod tests {
     fn accessors_return_the_parsed_sections() {
         in_empty_cwd(|| {
             let config = LedgerConfig::parse(None).unwrap();
-            assert_eq!(
-                config.personal_ledger_config().log(),
-                config.personal_ledger.log()
-            );
+            assert_eq!(config.logs_config().log(), config.logs.log());
             assert_eq!(
                 config.sync_server_config().bind_address(),
                 config.sync_server.bind_address()
@@ -491,18 +667,69 @@ mod tests {
         let config_file = temp_dir.path().join("test.conf");
 
         let config_content = r#"
-        [personal-ledger]
+        [General]
         file = "/tmp/test-ledger.pldb"
+        [Logs]
         log = "debug"
         "#;
         fs::write(&config_file, config_content).unwrap();
 
         let config = LedgerConfig::parse(Some(&config_file)).unwrap();
         assert_eq!(
-            config.personal_ledger.file(),
-            Path::new("/tmp/test-ledger.pldb")
+            config.general.file(),
+            Some(Path::new("/tmp/test-ledger.pldb"))
         );
-        assert_eq!(config.personal_ledger.log(), lib_tracing::Levels::DEBUG);
+        assert_eq!(config.logs.log(), lib_tracing::Levels::DEBUG);
+    }
+
+    #[test]
+    fn each_settings_page_reads_its_own_section_and_personal_ledger_is_ignored() {
+        let config = parsed_for_test(
+            "[General]\non_start = none\n[Display]\ndate_style = iso\n[Logs]\nlog = warn\n\
+             [Personal-Ledger]\ntoasts = false\nrow_density = roomy\nlog = trace\n",
+            &[],
+        );
+        assert_eq!(
+            config.general_config().on_start(),
+            lib_core::OnStart::NoLedger
+        );
+        assert_eq!(
+            config.display_config().date_style(),
+            Some(lib_core::DateStyle::Iso)
+        );
+        assert_eq!(config.logs_config().log(), lib_tracing::Levels::WARN);
+
+        // `[Personal-Ledger]` is neither read nor migrated (ADR-0057).
+        assert!(config.general_config().toasts());
+        assert_eq!(
+            config.display_config().row_density(),
+            crate::RowDensity::Regular
+        );
+        let config = parsed_for_test("[Personal-Ledger]\nlog = trace\n", &[]);
+        assert_eq!(
+            config.logs_config().log(),
+            crate::LogsConfig::default().log()
+        );
+    }
+
+    #[test]
+    fn a_config_key_in_a_file_is_ignored_and_only_the_flag_picks_the_file() {
+        let temp_dir = TempDir::new().unwrap();
+        let elsewhere = temp_dir.path().join("elsewhere.conf");
+        fs::write(&elsewhere, "[Logs]\nlog = error\n").unwrap();
+        let chosen = temp_dir.path().join("chosen.conf");
+        fs::write(
+            &chosen,
+            format!(
+                "[General]\nconfig = \"{}\"\n[Logs]\nlog = warn\n",
+                elsewhere.display()
+            ),
+        )
+        .unwrap();
+
+        let config =
+            LedgerConfig::parse_with_detector(Some(&chosen), env_map(&[]), || None).unwrap();
+        assert_eq!(config.logs_config().log(), lib_tracing::Levels::WARN);
     }
 
     #[test]
@@ -534,7 +761,7 @@ mod tests {
             fs::write(
                 &cwd_config_file,
                 r#"
-                [personal-ledger]
+                [logs]
                 log = "warn"
                 "#,
             )
@@ -542,10 +769,7 @@ mod tests {
 
             // A Client (`parse`) would pick this up; the Sync Server must not.
             let config = LedgerConfig::parse_for_sync_server(None).unwrap();
-            assert_eq!(
-                config.personal_ledger.log(),
-                crate::PersonalLedgerConfig::default().log()
-            );
+            assert_eq!(config.logs.log(), crate::LogsConfig::default().log());
         });
     }
 
@@ -564,13 +788,13 @@ mod tests {
         let config_file = temp_dir.path().join("test.conf");
 
         let config_content = r#"
-        [Personal-Ledger]
+        [LOGS]
         log = "warn"
         "#;
         fs::write(&config_file, config_content).unwrap();
 
         let config = LedgerConfig::parse(Some(&config_file)).unwrap();
-        assert_eq!(config.personal_ledger.log(), lib_tracing::Levels::WARN);
+        assert_eq!(config.logs.log(), lib_tracing::Levels::WARN);
     }
 
     #[test]
@@ -580,7 +804,7 @@ mod tests {
 
         // Missing closing bracket -- malformed INI.
         let config_content = r#"
-        [personal-ledger
+        [logs
         log = "debug"
         "#;
         fs::write(&config_file, config_content).unwrap();
@@ -595,7 +819,7 @@ mod tests {
         let config_file = temp_dir.path().join("invalid_level.conf");
 
         let config_content = r#"
-        [personal-ledger]
+        [logs]
         log = "invalid"
         "#;
         fs::write(&config_file, config_content).unwrap();
@@ -613,7 +837,7 @@ mod tests {
             fs::write(
                 &cwd_config_file,
                 r#"
-                [Personal-Ledger]
+                [Logs]
                 log = "warn"
                 "#,
             )
@@ -623,14 +847,14 @@ mod tests {
             fs::write(
                 &explicit_file,
                 r#"
-                [Personal-Ledger]
+                [Logs]
                 log = "debug"
                 "#,
             )
             .unwrap();
 
             let config = LedgerConfig::parse(Some(&explicit_file)).unwrap();
-            assert_eq!(config.personal_ledger.log(), lib_tracing::Levels::DEBUG);
+            assert_eq!(config.logs.log(), lib_tracing::Levels::DEBUG);
         });
     }
 
@@ -663,9 +887,9 @@ mod tests {
 
     #[test]
     fn env_double_underscore_overrides_section_key() {
-        let env = env_map(&[("PERSONAL_LEDGER_PERSONAL_LEDGER__LOG", "trace")]);
+        let env = env_map(&[("PERSONAL_LEDGER_LOGS__LOG", "trace")]);
         let config = LedgerConfig::parse_for_sync_server_with_env(None, env).unwrap();
-        assert_eq!(config.personal_ledger.log(), lib_tracing::Levels::TRACE);
+        assert_eq!(config.logs.log(), lib_tracing::Levels::TRACE);
     }
 
     #[test]
@@ -715,13 +939,10 @@ mod tests {
 
     #[test]
     fn env_preserves_single_underscores_within_a_key() {
-        let env = env_map(&[(
-            "PERSONAL_LEDGER_PERSONAL_LEDGER__LOG_FILE_PATH",
-            "/tmp/ledger.log",
-        )]);
+        let env = env_map(&[("PERSONAL_LEDGER_LOGS__LOG_FILE_PATH", "/tmp/ledger.log")]);
         let config = LedgerConfig::parse_for_sync_server_with_env(None, env).unwrap();
         assert_eq!(
-            config.personal_ledger.log_file_path(),
+            config.logs.log_file_path(),
             Some(Path::new("/tmp/ledger.log"))
         );
     }
@@ -740,23 +961,23 @@ mod tests {
         fs::write(
             &config_file,
             r#"
-            [personal-ledger]
+            [logs]
             log = "warn"
             "#,
         )
         .unwrap();
 
-        let env = env_map(&[("PERSONAL_LEDGER_PERSONAL_LEDGER__LOG", "trace")]);
+        let env = env_map(&[("PERSONAL_LEDGER_LOGS__LOG", "trace")]);
         let config = LedgerConfig::parse_for_sync_server_with_env(Some(&config_file), env).unwrap();
-        assert_eq!(config.personal_ledger.log(), lib_tracing::Levels::TRACE);
+        assert_eq!(config.logs.log(), lib_tracing::Levels::TRACE);
     }
 
     #[test]
     fn client_parse_honours_injected_env() {
         in_empty_cwd(|| {
-            let env = env_map(&[("PERSONAL_LEDGER_PERSONAL_LEDGER__LOG", "error")]);
+            let env = env_map(&[("PERSONAL_LEDGER_LOGS__LOG", "error")]);
             let config = LedgerConfig::parse_with_detector(None, env, || None).unwrap();
-            assert_eq!(config.personal_ledger.log(), lib_tracing::Levels::ERROR);
+            assert_eq!(config.logs.log(), lib_tracing::Levels::ERROR);
         });
     }
 
@@ -819,22 +1040,61 @@ mod tests {
     #[test]
     fn terminal_colours_defaults_off_and_reads_env() {
         let config = LedgerConfig::parse_for_sync_server_with_env(None, env_map(&[])).unwrap();
-        assert!(!config.personal_ledger.terminal_colours());
+        assert!(!config.display.terminal_colours());
 
-        let env = env_map(&[("PERSONAL_LEDGER_PERSONAL_LEDGER__TERMINAL_COLOURS", "true")]);
+        let env = env_map(&[("PERSONAL_LEDGER_DISPLAY__TERMINAL_COLOURS", "true")]);
         let config = LedgerConfig::parse_for_sync_server_with_env(None, env).unwrap();
-        assert!(config.personal_ledger.terminal_colours());
+        assert!(config.display.terminal_colours());
     }
 
-    const LOCALE_ENV: &str = "PERSONAL_LEDGER_PERSONAL_LEDGER__LOCALE";
+    #[test]
+    fn status_glyphs_and_the_hint_bar_default_to_unicode_and_shown_and_read_env() {
+        let config = LedgerConfig::parse_for_sync_server_with_env(None, env_map(&[])).unwrap();
+        assert_eq!(config.display.status_glyphs(), crate::StatusGlyphs::Unicode);
+        assert!(config.display.hint_bar());
+
+        let env = env_map(&[
+            ("PERSONAL_LEDGER_DISPLAY__STATUS_GLYPHS", "ascii"),
+            ("PERSONAL_LEDGER_DISPLAY__HINT_BAR", "false"),
+        ]);
+        let config = LedgerConfig::parse_for_sync_server_with_env(None, env).unwrap();
+        assert_eq!(
+            config.display.status_glyphs(),
+            crate::StatusGlyphs::AsciiFallback
+        );
+        assert!(!config.display.hint_bar());
+    }
+
+    #[test]
+    fn the_client_writes_to_the_user_file_and_the_sync_server_nowhere() {
+        in_empty_cwd(|| {
+            let config = LedgerConfig::parse_with_detector(None, env_map(&[]), || None).unwrap();
+            assert_eq!(
+                config.writer().target(),
+                LedgerConfig::get_user_config_path().as_deref()
+            );
+            let env = env_map(&[("PERSONAL_LEDGER_DISPLAY__HINT_BAR", "false")]);
+            let config = LedgerConfig::parse_with_detector(None, env, || None).unwrap();
+            assert_eq!(
+                config
+                    .writer()
+                    .overrides()
+                    .get(crate::ConfigKey::HintBar)
+                    .cloned(),
+                Some(crate::Shadow::Env(
+                    "PERSONAL_LEDGER_DISPLAY__HINT_BAR".into()
+                ))
+            );
+        });
+        let config = LedgerConfig::parse_for_sync_server_with_env(None, env_map(&[])).unwrap();
+        assert_eq!(config.writer().target(), None);
+    }
+
+    const LOCALE_ENV: &str = "PERSONAL_LEDGER_GENERAL__LOCALE";
 
     fn write_locale_file(dir: &TempDir, locale: &str) -> PathBuf {
         let config_file = dir.path().join("locale.conf");
-        fs::write(
-            &config_file,
-            format!("[Personal-Ledger]\nlocale = \"{locale}\"\n"),
-        )
-        .unwrap();
+        fs::write(&config_file, format!("[General]\nlocale = \"{locale}\"\n")).unwrap();
         config_file
     }
 
@@ -846,7 +1106,7 @@ mod tests {
         in_empty_cwd(|| {
             let config =
                 LedgerConfig::parse_with_detector(config_file, env, || system.map(String::from))?;
-            let (tag, source) = config.personal_ledger.resolved_locale();
+            let (tag, source) = config.general.resolved_locale();
             Ok((tag.to_string(), source))
         })
     }
@@ -867,6 +1127,150 @@ mod tests {
             (tag.as_str(), source),
             ("en-AU", crate::LocaleSource::System)
         );
+    }
+
+    #[test]
+    fn the_system_locale_is_known_even_when_configuration_sets_one() {
+        let env = env_map(&[(LOCALE_ENV, "en-GB")]);
+        in_empty_cwd(|| {
+            let config =
+                LedgerConfig::parse_with_detector(None, env, || Some("en-AU".into())).unwrap();
+            assert_eq!(config.general.system_locale(), Some("en-AU"));
+            assert_eq!(config.general.resolved_locale().0, "en-GB");
+        });
+    }
+
+    #[test]
+    fn the_locale_flag_shadows_the_locale_key() {
+        in_empty_cwd(|| {
+            let mut config =
+                LedgerConfig::parse_with_detector(None, env_map(&[]), || None).unwrap();
+            let args = crate::ConfigArgs {
+                locale: Some("en-GB".to_string()),
+                ..crate::ConfigArgs::default()
+            };
+            args.apply_overrides(&mut config);
+            assert_eq!(
+                config
+                    .writer()
+                    .overrides()
+                    .get(crate::ConfigKey::Locale)
+                    .cloned(),
+                Some(crate::Shadow::Flag("--locale en-GB".to_string()))
+            );
+        });
+    }
+
+    #[test]
+    fn the_data_flag_shadows_the_data_key() {
+        in_empty_cwd(|| {
+            let mut config =
+                LedgerConfig::parse_with_detector(None, env_map(&[]), || None).unwrap();
+            let args = crate::ConfigArgs {
+                data: Some(PathBuf::from("/tmp/ledgers")),
+                ..crate::ConfigArgs::default()
+            };
+            args.apply_overrides(&mut config);
+            assert_eq!(
+                config
+                    .writer()
+                    .overrides()
+                    .get(crate::ConfigKey::Data)
+                    .cloned(),
+                Some(crate::Shadow::Flag("--data /tmp/ledgers".to_string()))
+            );
+        });
+    }
+
+    /// The overrides report `config` carries for `key`.
+    fn reported(config: &LedgerConfig, key: crate::ConfigKey) -> Option<crate::Shadow> {
+        config.writer().overrides().get(key).cloned()
+    }
+
+    #[test]
+    fn the_working_directory_s_file_reports_the_keys_it_sets_in_their_own_sections() {
+        in_empty_cwd(|| {
+            let cwd_file = LedgerConfig::get_cwd_config_path().unwrap();
+            fs::create_dir_all(cwd_file.parent().unwrap()).unwrap();
+            fs::write(
+                &cwd_file,
+                "[display]\nhint_bar = false\nstatus_glyphs = ascii\n\
+                 [Personal-Ledger]\ntoasts = false\n[General]\n# locale = en-GB\n",
+            )
+            .unwrap();
+            let config = LedgerConfig::parse_with_detector(None, env_map(&[]), || None).unwrap();
+            // Recorded as the parse layered the file: gone now, it is still what this run read.
+            fs::remove_file(&cwd_file).unwrap();
+
+            let by_file = Some(crate::Shadow::File(cwd_file));
+            assert_eq!(reported(&config, crate::ConfigKey::HintBar), by_file);
+            assert_eq!(reported(&config, crate::ConfigKey::StatusGlyphs), by_file);
+            assert_eq!(reported(&config, crate::ConfigKey::Toasts), None);
+            assert_eq!(reported(&config, crate::ConfigKey::Locale), None);
+        });
+    }
+
+    #[test]
+    fn the_explicit_file_reports_the_keys_it_sets_and_file_among_them() {
+        let temp_dir = TempDir::new().unwrap();
+        let explicit = temp_dir.path().join("explicit.conf");
+        fs::write(
+            &explicit,
+            "[General]\nlocale = en-GB\nfile = /tmp/a.pldb\n[Logs]\nlog = warn\n",
+        )
+        .unwrap();
+        let config =
+            LedgerConfig::parse_with_detector(Some(&explicit), env_map(&[]), || None).unwrap();
+        let by_file = Some(crate::Shadow::File(explicit.clone()));
+        assert_eq!(reported(&config, crate::ConfigKey::Locale), by_file);
+        assert_eq!(reported(&config, crate::ConfigKey::Log), by_file);
+        assert_eq!(
+            config.writer().overrides().of(crate::keys::FILE).cloned(),
+            by_file
+        );
+        assert_eq!(reported(&config, crate::ConfigKey::HintBar), None);
+    }
+
+    #[test]
+    fn a_variable_reports_its_key_over_a_file_and_a_flag_over_both() {
+        let temp_dir = TempDir::new().unwrap();
+        let explicit = temp_dir.path().join("explicit.conf");
+        fs::write(
+            &explicit,
+            "[General]\nlocale = en-GB\ndata = /tmp/from-file\ntoasts = false\n",
+        )
+        .unwrap();
+        let env = env_map(&[
+            (LOCALE_ENV, "en-AU"),
+            ("PERSONAL_LEDGER_GENERAL__DATA", "/tmp/from-env"),
+            ("PERSONAL_LEDGER_DISPLAY__ROW_DENSITY", "roomy"),
+        ]);
+        let mut config = LedgerConfig::parse_with_detector(Some(&explicit), env, || None).unwrap();
+        crate::ConfigArgs {
+            locale: Some("en-US".to_string()),
+            ..crate::ConfigArgs::default()
+        }
+        .apply_overrides(&mut config);
+
+        assert_eq!(
+            reported(&config, crate::ConfigKey::Locale),
+            Some(crate::Shadow::Flag("--locale en-US".into()))
+        );
+        assert_eq!(
+            reported(&config, crate::ConfigKey::Data),
+            Some(crate::Shadow::Env("PERSONAL_LEDGER_GENERAL__DATA".into()))
+        );
+        assert_eq!(
+            reported(&config, crate::ConfigKey::RowDensity),
+            Some(crate::Shadow::Env(
+                "PERSONAL_LEDGER_DISPLAY__ROW_DENSITY".into()
+            ))
+        );
+        assert_eq!(
+            reported(&config, crate::ConfigKey::Toasts),
+            Some(crate::Shadow::File(explicit))
+        );
+        assert_eq!(reported(&config, crate::ConfigKey::OnStart), None);
     }
 
     #[test]
@@ -903,7 +1307,7 @@ mod tests {
             };
             args.apply_overrides(&mut config);
             assert_eq!(
-                config.personal_ledger.resolved_locale(),
+                config.general.resolved_locale(),
                 ("en-GB", crate::LocaleSource::Config)
             );
         });
@@ -952,7 +1356,7 @@ mod tests {
         let env = env_map(&[(LOCALE_ENV, "not a locale")]);
         let config = LedgerConfig::parse_for_sync_server_with_env(None, env).unwrap();
         assert_eq!(
-            config.personal_ledger.resolved_locale(),
+            config.general.resolved_locale(),
             ("not a locale", crate::LocaleSource::Config)
         );
     }
@@ -969,7 +1373,7 @@ mod tests {
     /// `[Tracing]` sections, long after `LedgerConfig` stopped reading either. Nothing
     /// complained, because `serde` ignores unknown fields here -- every key under them was
     /// silently discarded in favour of the built-in defaults. Parsing alone therefore proves
-    /// nothing; the section headers have to be checked against the three that are read.
+    /// nothing; the section headers have to be checked against the ones that are read.
     #[test]
     fn shipped_conf_has_no_section_lib_config_ignores() {
         let raw = fs::read_to_string(shipped_conf_path()).unwrap();
@@ -992,7 +1396,15 @@ mod tests {
             assert!(
                 matches!(
                     section.as_str(),
-                    "personal_ledger" | "keybindings" | "sync_server"
+                    "general"
+                        | "display"
+                        | "logs"
+                        | "keybindings"
+                        | "secrets"
+                        | "sync_server"
+                        | "theme"
+                        | "theme.light"
+                        | "theme.dark"
                 ),
                 "[{section}] is not a section LedgerConfig reads, so every key under it is \
                  silently ignored -- remove it or wire it up"
@@ -1013,23 +1425,159 @@ mod tests {
 
             // The file sets `log = "debug"`; the built-in default is `INFO`.
             assert_eq!(
-                config.personal_ledger.log(),
+                config.logs.log(),
                 lib_tracing::Levels::DEBUG,
-                "[Personal-Ledger] log did not reach the config"
+                "[Logs] log did not reach the config"
             );
 
-            // The file's `file` key is a literal tilde path -- `config` does no shell
-            // expansion -- whereas the default is an expanded absolute path.
+            // The file's `data` key is a full path, which no default matches: a `~` is never
+            // expanded, so the shipped file names no home-relative folder.
             assert_eq!(
-                config.personal_ledger.file(),
-                Path::new("~/Documents/Personal-Ledger/My-Personal-Ledger.pldb"),
-                "[Personal-Ledger] file did not reach the config"
+                config.general.data(),
+                Path::new("/home/ian/Documents/Personal Ledger"),
+                "[General] data did not reach the config"
             );
+
+            // `file` overrides On start, so the shipped file leaves it commented out.
+            assert_eq!(config.general.file(), None);
 
             // `super_key` and the ten command bindings match the built-in defaults, so they
             // cannot discriminate -- but the file must at least not define an invalid
             // modifier or bind two commands to one key.
-            config.keybindings.validate().unwrap();
+            crate::keybindings::validate(&config.keybindings).unwrap();
+        });
+    }
+
+    /// The `[section]` a line opens, normalised, whether live or commented as `# [section]`.
+    fn section_of(line: &str) -> Option<String> {
+        let line = line.trim();
+        let line = line.strip_prefix('#').map_or(line, str::trim);
+        let name = line.strip_prefix('[')?.strip_suffix(']')?;
+        Some(name.to_lowercase().replace('-', "_"))
+    }
+
+    /// The key a line sets, whether live or commented as `# key = ...`.
+    fn key_of(line: &str) -> Option<&str> {
+        let line = line.trim();
+        let line = line.strip_prefix('#').map_or(line, str::trim);
+        let (key, _) = line.split_once(" = ")?;
+        (!key.is_empty() && key.chars().all(|c| c.is_ascii_lowercase() || c == '_')).then_some(key)
+    }
+
+    /// Each section of the shipped file with the table's keys it holds, in file order.
+    /// `[Keybindings]` keeps only `super_key`: its bindings are an open-ended map.
+    fn shipped_keys(raw: &str) -> Vec<(String, Vec<String>)> {
+        let mut found: Vec<(String, Vec<String>)> = Vec::new();
+        for line in raw.lines() {
+            if let Some(section) = section_of(line) {
+                found.push((section, Vec::new()));
+            } else if let (Some(key), Some((section, keys))) = (key_of(line), found.last_mut())
+                && (section != "keybindings" || key == "super_key")
+            {
+                keys.push(key.to_string());
+            }
+        }
+        found
+    }
+
+    fn sorted(keys: impl IntoIterator<Item = impl Into<String>>) -> Vec<String> {
+        let mut keys: Vec<String> = keys.into_iter().map(Into::into).collect();
+        keys.sort();
+        keys
+    }
+
+    #[test]
+    fn key_table_matches_the_structs() {
+        let value = serde_json::to_value(LedgerConfig::default()).unwrap();
+        let table = crate::keys::keys();
+        for (section, keys) in &table {
+            let field = match *section {
+                "theme" | "theme.light" | "theme.dark" => continue,
+                other => other,
+            };
+            let object = value[field].as_object().unwrap_or_else(|| {
+                panic!("[{section}] is in the key table but LedgerConfig has no such section")
+            });
+            let mut parsed: Vec<&str> = object.keys().map(String::as_str).collect();
+            if *section == "keybindings" {
+                parsed.retain(|key| *key == "super_key");
+            }
+            assert_eq!(
+                sorted(parsed),
+                sorted(keys.iter().copied()),
+                "[{section}]: the key table and its struct disagree"
+            );
+        }
+        // Every serialised section has a table row.
+        for field in value.as_object().unwrap().keys() {
+            assert!(
+                table.iter().any(|(section, _)| section == field),
+                "LedgerConfig section `{field}` has no row in the key table"
+            );
+        }
+    }
+
+    #[test]
+    fn key_table_theme_roles_are_the_colour_roles() {
+        let roles = lib_colour_theme::ColourRole::ALL.map(lib_colour_theme::ColourRole::key);
+        for (section, keys) in crate::keys::keys() {
+            if section.starts_with("theme") {
+                assert_eq!(sorted(keys.iter().copied()), sorted(roles));
+            }
+        }
+    }
+
+    #[test]
+    fn shipped_conf_holds_exactly_the_tables_keys() {
+        let raw = fs::read_to_string(shipped_conf_path()).unwrap();
+        let shipped = shipped_keys(&raw);
+        let table = crate::keys::keys();
+        for (section, keys) in &table {
+            let held: Vec<String> = shipped
+                .iter()
+                .filter(|(name, _)| name == section)
+                .flat_map(|(_, keys)| keys.clone())
+                .collect();
+            assert_eq!(
+                sorted(held),
+                sorted(keys.iter().copied()),
+                "[{section}]: the shipped file and the key table disagree"
+            );
+        }
+        for (name, _) in &shipped {
+            assert!(
+                table.iter().any(|(section, _)| section == name),
+                "[{name}] is in the shipped file but not the key table"
+            );
+        }
+    }
+
+    #[test]
+    fn shipped_conf_examples_all_parse() {
+        let raw = fs::read_to_string(shipped_conf_path()).unwrap();
+        let uncommented: Vec<String> = raw
+            .lines()
+            .map(|line| {
+                if section_of(line).is_some() || key_of(line).is_some() {
+                    line.trim().trim_start_matches('#').trim().to_string()
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect();
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("personal-ledger.conf");
+        fs::write(&path, uncommented.join("\n")).unwrap();
+
+        in_empty_cwd(|| {
+            let config = LedgerConfig::parse(Some(&path)).unwrap();
+            assert!(
+                config.theme.invalid.is_empty(),
+                "a Theme example is invalid: {:?}",
+                config.theme.invalid
+            );
+            crate::keybindings::validate(&config.keybindings).unwrap();
+            assert_eq!(config.general.resolved_locale().0, "en-AU");
         });
     }
 }

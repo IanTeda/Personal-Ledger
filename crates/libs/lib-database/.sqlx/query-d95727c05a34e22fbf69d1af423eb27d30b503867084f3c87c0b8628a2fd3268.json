@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "\n                SELECT\n                    id           AS \"id!: domain::RowID\",\n                    name,\n                    is_active,\n                    created_on   AS \"created_on!: lib_core::Timestamp\",\n                    updated_on   AS \"updated_on!: lib_core::Timestamp\"\n                FROM payees\n                ORDER BY name ASC\n                LIMIT ? OFFSET ?\n            ",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: domain::RowID",
+        "ordinal": 0,
+        "type_info": "Null"
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "is_active",
+        "ordinal": 2,
+        "type_info": "Bool"
+      },
+      {
+        "name": "created_on!: lib_core::Timestamp",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "updated_on!: lib_core::Timestamp",
+        "ordinal": 4,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d95727c05a34e22fbf69d1af423eb27d30b503867084f3c87c0b8628a2fd3268"
+}

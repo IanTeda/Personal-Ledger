@@ -24,8 +24,7 @@
 //! `Action::CreateAccount`/`UpdateAccount`/`DeleteAccount` that eventually land back in
 //! [`AccountsView::update`], are `Shell`'s concern). `a` deactivates the selection directly
 //! (see its own `handle_key` arm) — routed through `Action::SetAccountActive` rather than
-//! mutated here in place, so the `:account off <acct>` command (`popup::command::commands::
-//! accounts`) reaches the exact same code path. Also not wired: `tab` (focus the ledger list)
+//! mutated here in place, so the old `:account off <acct>` command reached the exact same code path. Also not wired: `tab` (focus the ledger list)
 //! and `enter` (move focus into it too, per the handoff's "no separate ledger screen"
 //! decision) — the ledger here is a static display, not yet its own navigable focus, the same
 //! simplification `view::categories`'s own transactions list makes.
@@ -39,9 +38,9 @@
 //! only needs to start passing it real state.
 
 use bigdecimal::BigDecimal;
-use chrono::NaiveDate;
 use crossterm::event::{KeyCode, KeyEvent};
-use lib_core::{AccountType, Money, RowID};
+use lib_core::{AccountType, Date, Money, RowID};
+use lib_shell::WindowSize;
 use lib_toast::ToastKind;
 use ratatui::{
     Frame,
@@ -451,13 +450,13 @@ impl View for AccountsView {
         }
     }
 
-    fn view(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours) {
+    fn view(&self, frame: &mut Frame<'_>, area: Rect, _size: WindowSize, c: &Colours) {
         let rows = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Length(1), Constraint::Min(0)])
             .split(area);
         // rows[0] is left blank — breathing space between the shell's title bar and the list/
-        // summary and ledger boxes, matching `view::units`/`view::categories`'s own leading
+        // summary and ledger boxes, matching `units::view::units`/`view::categories`'s own leading
         // spacer row.
 
         let columns = Layout::default()
@@ -484,10 +483,6 @@ impl View for AccountsView {
 
     fn account_store(&self) -> Option<&dyn AccountStore> {
         Some(&self.store)
-    }
-
-    fn account_selection(&self) -> Option<RowID> {
-        Some(self.selected)
     }
 }
 
@@ -909,7 +904,7 @@ fn summary_field_line<'a>(c: &Colours, label: &'a str, value: &'a str) -> Paragr
     ]))
 }
 
-fn format_date(date: NaiveDate) -> String {
+fn format_date(date: Date) -> String {
     crate::format::day_month(date)
 }
 
@@ -1005,16 +1000,16 @@ fn render_chart_labels(
 /// The chart's fixed end-of-window month — [`FIXTURE_NOW`]'s own month, so every account
 /// shares the same trailing [`CHART_MONTHS`]-month x-axis, matching
 /// `view::categories`'s own `chart_end_month` convention.
-fn chart_end_month() -> NaiveDate {
-    crate::fixture::month_start(FIXTURE_NOW, 0)
+fn chart_end_month() -> Date {
+    FIXTURE_NOW.first_of_month()
 }
 
 /// The chart's x-axis month for `index` (`0` oldest, `CHART_MONTHS - 1` newest).
-fn chart_month(index: usize) -> NaiveDate {
-    crate::fixture::month_start(chart_end_month(), index as i32 + 1 - CHART_MONTHS as i32)
+fn chart_month(index: usize) -> Date {
+    chart_end_month().add_months(index as i32 + 1 - CHART_MONTHS as i32)
 }
 
-fn format_month(date: NaiveDate) -> String {
+fn format_month(date: Date) -> String {
     crate::format::month_year(date)
 }
 
@@ -1197,7 +1192,7 @@ mod tests {
         let backend = TestBackend::new(96, 30);
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");
         terminal
-            .draw(|frame| view.view(frame, frame.area(), c))
+            .draw(|frame| view.view(frame, frame.area(), WindowSize::Medium, c))
             .expect("rendering the Accounts view should not error");
 
         let buffer = terminal.backend().buffer();

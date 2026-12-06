@@ -11,6 +11,7 @@
 //! A formatting failure never panics or reaches the caller: it is logged and the value falls
 //! back to plain, unlocalised text.
 
+mod ago;
 mod amount;
 mod casing;
 mod currency;
@@ -19,16 +20,18 @@ mod input;
 mod number;
 mod time;
 
-pub use amount::{Amount, AmountStyle, Places, format_amount};
+pub use ago::ago;
+pub use amount::{Amount, AmountStyle, Places, format_amount, parse_positive_amount};
 pub use casing::upper;
 pub use currency::{Unit, format_money};
-pub use date::{format_date, format_month, format_month_day, format_year_month};
+pub use date::{format_date, format_month, format_month_day, format_month_name, format_year_month};
 pub use input::{
-    DateField, DateInputError, DateInputOptions, date_error_message, format_date_input, parse_date,
-    parse_date_with,
+    DateField, DateInputError, DateInputOptions, date_error_message, format_date_input,
+    ledger_name_error_message, optional_date_message, parse_date, parse_date_with,
+    parse_optional_date,
 };
-pub use number::format_number;
-pub use time::format_time;
+pub use number::{format_count, format_number};
+pub use time::{format_log_time, format_time, format_time_minutes};
 
 use std::cell::RefCell;
 use std::collections::HashMap;

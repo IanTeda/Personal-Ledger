@@ -1,7 +1,7 @@
 //! # Payees Builder
 //!
 //! Provides a fluent API for constructing [`Payees`] records, mirroring
-//! [`crate::accounts::AccountsBuilder`]'s shape.
+//! the builder shape the other legacy entity modules share.
 
 use super::Payees;
 use crate::Error;
@@ -12,8 +12,8 @@ pub struct PayeesBuilder {
     id: Option<lib_core::RowID>,
     name: Option<String>,
     is_active: Option<bool>,
-    created_on: Option<chrono::DateTime<chrono::Utc>>,
-    updated_on: Option<chrono::DateTime<chrono::Utc>>,
+    created_on: Option<lib_core::Timestamp>,
+    updated_on: Option<lib_core::Timestamp>,
 }
 
 impl PayeesBuilder {
@@ -46,21 +46,15 @@ impl PayeesBuilder {
 
     /// Provide an optional creation timestamp, defaulting to now when unset.
     #[must_use]
-    pub fn with_created_on_opt(
-        mut self,
-        created_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
-        self.created_on = created_on;
+    pub fn with_created_on(mut self, created_on: lib_core::Timestamp) -> Self {
+        self.created_on = Some(created_on);
         self
     }
 
     /// Provide an optional update timestamp, defaulting to now when unset.
     #[must_use]
-    pub fn with_updated_on_opt(
-        mut self,
-        updated_on: Option<chrono::DateTime<chrono::Utc>>,
-    ) -> Self {
-        self.updated_on = updated_on;
+    pub fn with_updated_on(mut self, updated_on: lib_core::Timestamp) -> Self {
+        self.updated_on = Some(updated_on);
         self
     }
 
@@ -68,6 +62,13 @@ impl PayeesBuilder {
     pub fn build(self) -> crate::Result<Payees> {
         let name = self.name.ok_or(Error::PayeesBuilder(
             "name is required but was not set".to_string(),
+        ))?;
+
+        let created_on = self.created_on.ok_or(Error::PayeesBuilder(
+            "created_on is required but was not set".to_string(),
+        ))?;
+        let updated_on = self.updated_on.ok_or(Error::PayeesBuilder(
+            "updated_on is required but was not set".to_string(),
         ))?;
 
         Ok(Payees {
@@ -81,8 +82,32 @@ impl PayeesBuilder {
             id: self.id.unwrap_or_else(lib_core::RowID::new),
             name,
             is_active: self.is_active.unwrap_or(true),
-            created_on: self.created_on.unwrap_or_else(chrono::Utc::now),
-            updated_on: self.updated_on.unwrap_or_else(chrono::Utc::now),
+            created_on,
+            updated_on,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::fixed_now;
+
+    #[test]
+    fn build_refuses_an_unset_created_on() {
+        let result = PayeesBuilder::new()
+            .with_name("Shop".to_string())
+            .with_updated_on(fixed_now())
+            .build();
+        assert!(matches!(result, Err(Error::PayeesBuilder(m)) if m.contains("created_on")));
+    }
+
+    #[test]
+    fn build_refuses_an_unset_updated_on() {
+        let result = PayeesBuilder::new()
+            .with_name("Shop".to_string())
+            .with_created_on(fixed_now())
+            .build();
+        assert!(matches!(result, Err(Error::PayeesBuilder(m)) if m.contains("updated_on")));
     }
 }

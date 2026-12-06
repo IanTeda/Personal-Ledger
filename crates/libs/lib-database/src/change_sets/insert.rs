@@ -32,8 +32,7 @@ impl crate::ChangeSet {
         );
 
         // SQLite doesn't reliably support `RETURNING *` with sqlx's compile-time checked
-        // macros -- insert first, then read the row back explicitly (same two-step
-        // pattern as `categories/insert.rs`).
+        // macros -- insert first, then read the row back explicitly.
         let hlc_text = self.hlc.to_string();
         let insert_result = sqlx::query!(
             r#"
@@ -81,7 +80,7 @@ impl crate::ChangeSet {
                     hlc          AS "hlc!: domain::HybridLogicalClock",
                     client_id    AS "client_id!: domain::RowID",
                     version,
-                    created_on   AS "created_on!: chrono::DateTime<chrono::Utc>"
+                    created_on   AS "created_on!: lib_core::Timestamp"
                 FROM change_sets
                 WHERE id = ?
             "#,
@@ -125,6 +124,7 @@ mod tests {
             .with_value_opt(None)
             .with_hlc(lib_core::HybridLogicalClock::mock())
             .with_client_id(lib_core::RowID::mock())
+            .with_created_on(crate::test_support::fixed_now())
             .build()
             .unwrap();
 

@@ -10,16 +10,17 @@ pub mod balance_checks;
 pub mod budgets;
 pub mod categories;
 pub mod dashboard;
+pub mod detail_pane;
 pub mod help;
 pub mod payees;
 pub mod reports;
 pub mod settings;
 pub mod tags;
 pub mod transactions;
-pub mod units;
 
 use crossterm::event::KeyEvent;
 use lib_core::{HexColor, Money, RowID};
+use lib_shell::WindowSize;
 use lib_toast::ToastKind;
 use ratatui::{Frame, layout::Rect};
 use tokio::sync::mpsc::UnboundedSender;
@@ -34,8 +35,8 @@ use crate::tag::TagStore;
 /// action registry the command window will dispatch through (ADR-0013) is later work; this
 /// only needs enough to drive the event loop and let a `View` react to a tick.
 ///
-/// The `CommandPopup*` variants drive `Shell`'s own command window (`crate::popup::command`)
-/// rather than the active `View` — they exist here because `Shell`'s event loop only redraws
+/// The `CommandPopup*` variants drive `Shell`'s command palette (`crate::palette`) rather than
+/// the active `View` — they exist here because `Shell`'s event loop only redraws
 /// in response to an `Action`, and every `View::update` implementation ignores variants it
 /// doesn't care about, so adding shell-chrome messages alongside `Quit`/`Tick` costs a `View`
 /// nothing. The `CategoryMovePopup*`/`MoveCategory`/`CreateCategoryChild` variants are the
@@ -47,75 +48,62 @@ use crate::tag::TagStore;
 pub enum Action {
     /// A periodic tick, driving redraws even without input.
     Tick,
-    /// `:dismiss` — removes the newest Toast.
-    DismissNewestToast,
     /// `:dismiss all`, or the `dismiss_toasts` binding (`Ctrl+L`) in NORMAL mode — removes
     /// every Toast.
     DismissAllToasts,
-    /// `toasts on` / `toasts off`, or `enter` on the Settings `toasts` row — sets the
+    /// `toasts on` / `toasts off`, or `enter` or `space` on the Settings `toasts` row — sets the
     /// Client-scoped Toasts Preference (ADR-0027).
     SetToasts(bool),
+    /// `toasts toggle` -- turns the Toasts Preference to the other of on and off, against the
+    /// Toasts as the Shell holds them when it applies this.
+    ToggleToasts,
+    /// `toasts test`, or `t` on the Settings Toasts row — raises one Toast of each Kind a second
+    /// apart.
+    TestToasts,
     /// `toasts` / `messages`, or the `toast_history` binding — opens the session Toast history.
     OpenToastHistory,
     /// `Esc` in the Toast history popup.
     CloseToastHistory,
+    /// Any key while the Data folder picker is open; it takes them all.
+    FolderPickerKey(KeyEvent),
     /// `j`/`↓` (`true`) or `k`/`↑` in the Toast history popup — scrolls one entry.
     ToastHistoryScroll(bool),
     /// `Ctrl+C` — the hard-quit safety net, recognised by `Shell` itself before any `View`
     /// sees the key.
     Quit,
-    /// `Ctrl+;` — opens the command popup overlay.
+    /// `:` — opens the command palette.
     OpenCommandPopup,
-    /// `Esc`, or `Ctrl+;` again — closes the command popup overlay.
-    CloseCommandPopup,
-    /// A printable character typed while the command popup is open, appended to its input
-    /// buffer.
-    CommandPopupInput(char),
-    /// `Backspace` while the command popup is open — removes the last character of its input.
-    CommandPopupBackspace,
-    /// `↑` while the command popup is open — moves the selection up one candidate row.
-    CommandPopupMoveUp,
-    /// `↓` while the command popup is open — moves the selection down one candidate row.
-    CommandPopupMoveDown,
-    /// `Tab` while the command popup is open — clears a showing "not yet built" message;
-    /// completion against the filtered candidates isn't built yet, so this has no other
-    /// effect.
-    CommandPopupTab,
-    /// `Enter` on a command outside the 6 with real content behind them (`unit`, `unit
-    /// new/edit/delete`, `dashboard`, `settings`) — shows `":{name} — not yet built"` in the
-    /// popup's info row, replacing whatever argument preview was showing. The popup stays
-    /// open; `Enter` never closes it.
-    CommandPopupSetNotYetBuilt(&'static str),
-    /// `Ctrl+r` while the command popup is open — walks backward through `Shell`'s own
-    /// `command_history`, replacing the input buffer with each entry in turn (see
-    /// `crate::popup::command::CommandPopup::recall_history`'s doc for the cursor's own
-    /// behaviour). A no-op against an empty history.
-    CommandPopupHistoryRecall,
-    /// `Ctrl+U`, or `Enter` on the command popup's `unit` command — opens the placeholder
-    /// Units view (`docs/ux/tui-mockups/07-units/README.md`), the first domain to land a real (if still
-    /// wireframe-stage) destination behind the command popup's `unit` entry.
+    /// A key on a page whose action isn't built yet (Settings › Accounts' `n`, `e` and `d`):
+    /// opens `lib-shell`'s "not yet built" Dialog over the View, titled with the Command's
+    /// `docs/commands.md` name, as the palette does for one (ADR-0065's 2026-12-02 amendment).
+    NotYetBuilt(&'static str),
+    /// `enter` on a Settings › About link: `Shell` opens the URL in the browser through its
+    /// [`crate::link::Outside`].
+    OpenLink(&'static str),
+    /// `y` on a Settings › About link or a Settings › Logs line: `Shell` copies the text to the
+    /// clipboard through its [`crate::link::Outside`].
+    CopyText(String),
+    /// `o` on Settings › Units — opens the Units view
+    /// (`docs/ux/tui-mockups/07-units/README.md`), drawn from the `lib-units` page Presenter.
     OpenUnits,
-    /// `n` on the Units view, or `Enter` on the command popup's `unit new <code> <type>`
-    /// command — opens the "new unit" popup (`docs/ux/tui-mockups/07-units/README.md` §4b).
+    /// Opens the Units view if need be, then its Add unit Dialog, as `n` there does.
     OpenNewUnitPopup,
-    /// `e` on the Units view, or `Enter` on the command popup's `unit edit <code>` command —
-    /// opens the "edit unit" popup (`docs/ux/tui-mockups/07-units/README.md` §4c).
-    OpenEditUnitPopup,
-    /// `d` on the Units view, or `Enter` on the command popup's `unit delete <code>` command —
-    /// opens the "delete unit" popup (`docs/ux/tui-mockups/07-units/README.md` §4d/§4e).
-    OpenDeleteUnitPopup,
-    /// `Esc` while a unit popup (new, edit or delete) is open — closes it without saving or
-    /// deleting anything.
-    CloseUnitPopup,
-    /// `g d` (the `docs/ux/tui-mockups/01-chrome/README.md` "Jumps" table's chord), or `Enter` on the command
+    /// A Units Command run from the palette: opens the Units view if need be, then sends the page
+    /// the event its key there sends.
+    RunUnitsCommand(lib_units::presenter::UnitsPageEvent),
+    /// `g d` (the `docs/ux/tui-mockups/01-shell/README.md` "Jumps" table's chord), or `Enter` on the command
     /// popup's `dashboard` command — returns to the Dashboard view.
     OpenDashboard,
-    /// `Enter` on the command popup's `open` or `new` command — loads a ledger, leaving the
-    /// "no ledger loaded" resting state for the Dashboard. A stand-in: no file is read yet.
-    OpenLedger,
-    /// `Enter` on the command popup's `close` command — returns to the "no ledger loaded"
-    /// resting state, the same as cold start.
+    /// `Enter` on the command popup's `open` command — opens the configured Ledger file, and lands on the Dashboard.
+    OpenLedger(Option<std::path::PathBuf>),
+    /// `Enter` on the command popup's `new <path>` command — creates and migrates a Ledger file at
+    /// the path, which must not exist yet, and opens it.
+    NewLedger(Option<std::path::PathBuf>),
+    /// `Enter` on the command popup's `close` command — flushes the Open Ledger's writes and
+    /// returns to no Ledger open, the same as cold start.
     CloseLedger,
+    /// A command or jump that needs an Open Ledger while none is: says so on the status line.
+    NoLedgerOpen,
     /// `g a`, or `Enter` on the command popup's `account list` command — opens the
     /// placeholder Accounts view.
     OpenAccounts,
@@ -131,28 +119,34 @@ pub enum Action {
     /// `?`, or `Enter` on the command popup's `help` command — opens the placeholder Help
     /// view.
     OpenHelp,
-    /// `g p`, or `Enter` on the command popup's `payee list` command — opens the placeholder
-    /// Payees view.
+    /// `:payees` — opens the placeholder Payees view.
     OpenPayees,
-    /// `g r`, or `Enter` on the command popup's `report list` command — opens the placeholder
-    /// Reports view.
+    /// `:reports` — opens the placeholder Reports view.
     OpenReports,
-    /// `g s`, or `Enter` on the command popup's `settings` command — opens the Settings view
-    /// (`docs/ux/tui-mockups/05-settings/README.md` §4a — the "at rest" wireframe, plus the §4b/§4c popups
-    /// below; the database-backed registry behind either is later work).
+    /// `g s`, or `Enter` on the command popup's `settings` command — opens the Settings view on
+    /// its index page, with the page last left selected (`docs/ux/tui-mockups/05-settings/
+    /// README.md`, TUI-047).
     OpenSettings,
-    /// `e` on the Settings view — opens the in-place editor popup over the `general.negatives`
-    /// worked example (`docs/ux/tui-mockups/05-settings/README.md` §4b, "Editing in place").
-    OpenEditSettingPopup,
-    /// `enter` on the Settings view — opens the base-unit guard overlay over the `general.
-    /// base_unit` worked example (`docs/ux/tui-mockups/05-settings/README.md` §4c, "Base unit guard").
-    /// Bound to a key of its own rather than reached by committing an §4b edit, since there is
-    /// no real "currently selected setting" state yet to route a generic commit through —
-    /// `view::settings::SettingsView`'s own module doc says more.
-    OpenBaseUnitGuardPopup,
-    /// `Enter` on the Settings Display group's `colour theme` row — opens its list popup.
+    /// `Enter` on the command popup's `settings <page>` — opens the Settings view on that page,
+    /// as if it had been opened from the index.
+    OpenSettingsPage(settings::SettingsPage),
+    /// Opens a Settings form field in place without a value, or saves the value to it with one:
+    /// `enter` on the field's row, then `enter` in the open field, and `:set <field> [value]`
+    /// (#898). One `Action` for both, so a key and the command can't drift.
+    SetSetting(settings::field::SettingField, Option<String>),
+    /// `:sync now|edit` and `:backup now|export|git`: opens the page and runs its key (#898).
+    RunSettingsCommand(settings::PageCommand),
+    /// A key typed into the base unit guard's confirmation.
+    BaseUnitGuardInput(char),
+    /// `Backspace` in the base unit guard's confirmation.
+    BaseUnitGuardBackspace,
+    /// `enter` in the base unit guard: sets the new base, once the typed code matches.
+    ConfirmBaseUnit,
+    /// `enter` on Settings › Display's `colour theme` row, through [`Action::SetSetting`] —
+    /// opens its list popup.
     OpenColourThemePopup,
-    /// `Enter` on the Settings Display group's `appearance` row — opens its list popup.
+    /// `enter` on Settings › Display's `appearance` row, through [`Action::SetSetting`] — opens
+    /// its list popup.
     OpenColourAppearancePopup,
     /// `j`/`Down` in the colour list popup — moves down a row and previews it.
     ColourPopupDown,
@@ -162,14 +156,13 @@ pub enum Action {
     ColourPopupKeep,
     /// `Esc` in the colour list popup — restores the Preference it opened on and closes.
     ColourPopupRevert,
-    /// `Esc` while a settings popup (the §4b editor or the §4c guard) is open — closes it
-    /// without committing anything.
+    /// `Esc` while the base unit guard is open — closes it without setting anything.
     CloseSettingsPopup,
     /// `g t`, or `Enter` on the command popup's `txn recent` command — opens the placeholder
     /// Transactions view.
     OpenTransactions,
     /// `Esc`, only reached when no popup is open (a popup's own `Esc` maps to
-    /// `CloseCommandPopup`/`CloseUnitPopup` first) — pops one view off `Shell`'s
+    /// `CloseCommandPopup` first) — pops one view off `Shell`'s
     /// `view_stack`, or no-ops if the stack is empty (already at Dashboard, the app's root).
     PopView,
     /// `q` (lowercase), live only when no popup is open — quits the app, identically to
@@ -370,12 +363,9 @@ pub enum Action {
         id: RowID,
         active: bool,
     },
-    /// `g g`, or `Enter` on the command popup's `tag` entry — opens the Tags catalog screen
+    /// `:tags` — opens the Tags catalog screen
     /// (`view::tags::TagsView`, "Tags: screen — list, summary box, and lightweight delete").
-    /// Every other domain claimed its own initial as a `g <letter>` chord; Transactions
-    /// already has `t`, so Tags doubles the leader key itself instead, once the letter
-    /// shortage became a real discoverability gap (nothing on Dashboard or in the jump table
-    /// otherwise pointed at `:tag` at all).
+    /// It has no `g` jump: `g g` is the shared keymap's move to the first row.
     OpenTags,
     /// `n` on the Tags list — opens the new-tag popup (`crate::popup::tag::new`, "Tags: new
     /// popup").
@@ -434,7 +424,7 @@ pub enum Action {
     /// lightweight delete-confirm state the Tags list's own bare `d` key does
     /// (`TagsView::handle_key`'s `pending_delete`), against whatever the list currently has
     /// selected. Still needs `y` on the Tags view itself to actually delete — this command
-    /// never deletes on its own, per `popup::command::commands::tags`'s own module doc.
+    /// never deletes on its own.
     ArmTagDelete,
     /// `n` on the Payees list, or `:payee new <name>` — opens the new-payee popup
     /// (`crate::popup::payee::new`, "Payees: 8b new popup").
@@ -620,8 +610,22 @@ pub trait View {
     fn update(&mut self, action: &Action);
 
     /// Renders the view into the given area of the frame — the full-bleed view region below
-    /// the status line and above the command line.
-    fn view(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours);
+    /// the status line and above the command line. `size` is the frame's Window Size, read by
+    /// the Shell on every draw (ADR-0050), so a View picks its layout per size rather than
+    /// measuring `area` against Breakpoints of its own.
+    fn view(&self, frame: &mut Frame<'_>, area: Rect, size: WindowSize, c: &Colours);
+
+    /// The page and binding `key` runs on this view's module page, `None` for a key that runs
+    /// none (or a view with no module page), so the Shell can check it against the palette first.
+    fn module_binding(
+        &self,
+        _key: KeyEvent,
+    ) -> Option<(
+        lib_shell::ActiveView<lib_settings::SettingsPage>,
+        lib_viper::keymap::PageBinding,
+    )> {
+        None
+    }
 
     /// This view's stable id, which `Shell` navigates on.
     fn id(&self) -> ViewId;
@@ -639,15 +643,6 @@ pub trait View {
         None
     }
 
-    /// The currently-selected category, if this view is `CategoriesView` and has one — lets
-    /// `Shell` dispatch the `:category` command grammar's `new`/`edit`/`move`/`archive` entries
-    /// (`popup::command::commands::categories`) against the tree's own selection, the same
-    /// target its `n`/`e`/`m`/`a` keys already act on, since the command popup has no real
-    /// typed-argument resolution to supply a `<cat>` from instead.
-    fn category_selection(&self) -> Option<RowID> {
-        None
-    }
-
     /// Hands `Shell` the Toasts this view raised since the last call, oldest first. A view
     /// owns its store, so it is the one that learns a delete went through or a write was
     /// refused; `Shell` owns the Toast stack and drains this after every [`Action`].
@@ -655,9 +650,62 @@ pub trait View {
         Vec::new()
     }
 
+    /// Whether the view hosts an open Dialog of its own (the Units Dialogs). `Shell` then hands
+    /// it every key but `Ctrl+C`, treats it as an open popup, and draws it through
+    /// [`View::render_dialog`] over the dimmed frame.
+    fn dialog_open(&self) -> bool {
+        false
+    }
+
+    /// Draws the open Dialog over `area`, the whole frame. Only called while
+    /// [`View::dialog_open`].
+    fn render_dialog(&self, _frame: &mut Frame<'_>, _area: Rect, _c: &Colours) {}
+
+    /// Takes the `back` key before `Shell` pops its view stack: `true` when the view stepped
+    /// back within itself (Settings, from a page to its index), so the stack is left alone.
+    fn back(&mut self) -> bool {
+        false
+    }
+
+    /// Whether the view has a popup of its own open (the Settings page picker). `Shell` then
+    /// hands it every key but `Ctrl+C` ahead of its global keys and pauses the Toasts, but,
+    /// unlike [`View::dialog_open`], keeps the mode NORMAL and lets the view draw the popup.
+    fn popup_open(&self) -> bool {
+        false
+    }
+
+    /// Whether the view has a field open for editing in place (a Settings form page's). `Shell`
+    /// then shows `INSERT`; the view also reports it through [`View::popup_open`], so it gets
+    /// every key.
+    fn editing(&self) -> bool {
+        false
+    }
+
+    /// The view's own keys for the hint bar, as `(key, label)`, in place of the Shell's
+    /// defaults; `None` keeps those. `back` is the Shell's configured back key.
+    fn hints(&self, _back: &str) -> Option<Vec<(String, String)>> {
+        None
+    }
+
+    /// Whether the view is a this device Settings page, whose footer label names the
+    /// configuration file in place of the Ledger file.
+    fn names_configuration_file(&self) -> bool {
+        false
+    }
+
+    /// Runs a Settings page's key by name (`:sync`, `:backup`), returning what it does; `None`
+    /// for every view but Settings, which `Shell` opens on the page first.
+    fn run_page_command(&mut self, _command: settings::PageCommand) -> Option<Action> {
+        None
+    }
+
     /// Tells the view the Toasts Preference, whenever it opens or changes, for the one view
     /// that shows it (Settings). `Shell` owns the Preference inside its `Toasts`.
     fn set_toasts_on(&mut self, _on: bool) {}
+
+    /// Tells the view the Window Size `Shell` is drawing at, on every draw, so its keys and
+    /// hints follow the layout on screen (Settings, whose index docks at Large and X-Large).
+    fn set_window_size(&mut self, _size: WindowSize) {}
 
     /// Read-only access to this view's Account list, if it has one — `Some` only for
     /// `view::accounts::AccountsView`. Mirrors `category_store`: lets `Shell` resolve the
@@ -665,16 +713,6 @@ pub trait View {
     /// `Box<dyn View>` trait object. Mutation still goes through `View::update`
     /// (`Action::CreateAccount`), never through this.
     fn account_store(&self) -> Option<&dyn AccountStore> {
-        None
-    }
-
-    /// The currently-selected account, if this view is `AccountsView` and has one — lets
-    /// `Shell` dispatch the `:account` command grammar's `edit`/`delete`/`off`/`on` entries
-    /// (`popup::command::commands::accounts`) against the list's own selection, the same
-    /// target its `e`/`d`/`a` keys already act on, since the command popup has no real
-    /// typed-argument resolution to supply an `<acct>` from instead. Mirrors
-    /// `category_selection`.
-    fn account_selection(&self) -> Option<RowID> {
         None
     }
 
@@ -688,7 +726,7 @@ pub trait View {
 
     /// The currently-selected Tag, if this view is `TagsView` and has one — lets `Shell`
     /// dispatch the `:tag` command grammar's `edit`/`off`/`on`/`delete` entries
-    /// (`popup::command::commands::tags`) against the list's own selection, the same target
+    /// against the list's own selection, the same target
     /// its `e`/`d` keys already act on, since the command popup has no real typed-argument
     /// resolution to supply a `<tag>` from instead. Mirrors `account_selection`.
     fn tag_selection(&self) -> Option<RowID> {

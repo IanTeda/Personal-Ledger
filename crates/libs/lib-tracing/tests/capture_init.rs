@@ -6,7 +6,13 @@ use lib_tracing::{Levels, LogBuffer, init};
 #[test]
 fn init_feeds_the_capture_below_the_configured_level() {
     let logs = LogBuffer::new(16);
-    let _guard = init(Some(&Levels::WARN), None, Some(logs.clone())).expect("first init");
+    let _guard = init(
+        Some(&Levels::WARN),
+        None,
+        Some(logs.clone()),
+        lib_core::Clock::fixed(lib_core::Date::ymd(2026, 1, 1)),
+    )
+    .expect("first init");
 
     tracing::debug!(target: "bin_desktop::shell", "ours at debug");
     tracing::info!(target: "wgpu_core", "dependency info");

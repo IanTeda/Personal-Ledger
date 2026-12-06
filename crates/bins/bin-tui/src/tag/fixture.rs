@@ -17,18 +17,18 @@
 //! `CategoryFixture` itself is discarded once its paths are read.
 
 use bigdecimal::{BigDecimal, FromPrimitive};
-use chrono::{Duration, Months, NaiveDate};
-use lib_core::{HexColor, Money, RowID};
+use lib_core::{Date, HexColor, Money, RowID};
 
 use super::colour::swatches;
-use super::{Tag, TagError, TagStore, TagTransaction};
+use super::{Tag, TagStore, TagTransaction};
 use crate::category::{CategoryFixture, CategoryStore};
-use crate::fixture::{date, month_start, seed_from_id};
+use crate::fixture::seed_from_id;
+use crate::{Error, Result};
 
 /// The fixture's fixed "now" — matches `crate::account::fixture`'s own `2026-09-08`. `pub` so
 /// `view::tags` can pin its own "Tagged spend" chart window to the same date, mirroring
 /// `crate::account::fixture::FIXTURE_NOW`'s own re-export for exactly that reason.
-pub const FIXTURE_NOW: NaiveDate = date(2026, 9, 8);
+pub const FIXTURE_NOW: Date = Date::ymd(2026, 9, 8);
 
 /// How many trailing months the "Tagged spend" sparkline plots — matches
 /// `crate::account::fixture`'s own `CHART_MONTHS` convention (`view::accounts`'s 24-month
@@ -119,12 +119,9 @@ fn pool_containing(paths: &[String], needles: &[&str]) -> Vec<String> {
 /// `as_of`'s own month, `months_back` months earlier, as `(first day, last day)` — a local copy
 /// of `crate::account::fixture::month_end`'s technique, extended to return the month's start
 /// too (`monthly_spend_for` sums a window, not a running balance, so it needs both ends).
-fn month_bounds(as_of: NaiveDate, months_back: usize) -> (NaiveDate, NaiveDate) {
-    let months_back = months_back as i32;
-    (
-        month_start(as_of, -months_back),
-        month_start(as_of, 1 - months_back) - Duration::days(1),
-    )
+fn month_bounds(as_of: Date, months_back: usize) -> (Date, Date) {
+    let start = as_of.first_of_month().add_months(-(months_back as i32));
+    (start, start.last_of_month())
 }
 
 /// Generates `tag`'s fixture-simulated transaction rows, newest first, deterministically seeded
@@ -144,11 +141,9 @@ pub(super) fn transactions_for(tag: &Tag) -> Vec<TagTransaction> {
         return Vec::new();
     }
 
-    let window_floor = FIXTURE_NOW
-        .checked_sub_months(Months::new(SPEND_MONTHS as u32))
-        .unwrap_or(FIXTURE_NOW);
+    let window_floor = FIXTURE_NOW.add_months(-(SPEND_MONTHS as i32));
     let window_start = tag.created_on.max(window_floor);
-    let span_days = (FIXTURE_NOW - window_start).num_days().max(0) as u64;
+    let span_days = window_start.days_until(FIXTURE_NOW).max(0) as u64;
 
     let mut seed = seed_from_id(tag.id);
     let mut rows = Vec::with_capacity(count);
@@ -162,7 +157,7 @@ pub(super) fn transactions_for(tag: &Tag) -> Vec<TagTransaction> {
             seed = xorshift(seed);
             seed % (span_days + 1)
         };
-        let date = window_start + Duration::days(offset_days as i64);
+        let date = window_start.add_days(offset_days as i32);
 
         seed = xorshift(seed);
         let category_path = tag.category_pool[(seed as usize) % tag.category_pool.len()].clone();
@@ -216,7 +211,7 @@ pub(super) fn category_breakdown_for(tag: &Tag) -> Vec<(String, Money)> {
 /// One pass over `tag`'s generated transactions, summing spend into each trailing month —
 /// mirrors `crate::account::fixture::monthly_balances_for`'s own "one pass, not `months`
 /// separate queries" shape. Oldest month first.
-pub(super) fn monthly_spend_for(tag: &Tag, months: usize, as_of: NaiveDate) -> Vec<Money> {
+pub(super) fn monthly_spend_for(tag: &Tag, months: usize, as_of: Date) -> Vec<Money> {
     let rows = transactions_for(tag);
     let mut result = Vec::with_capacity(months);
     for months_back in (0..months).rev() {
@@ -293,8 +288,8 @@ impl TagFixture {
                 name: "Japan Trip 2026".to_string(),
                 color: Some(red),
                 is_active: true,
-                created_on: date(2025, 11, 1),
-                updated_on: date(2026, 8, 15),
+                created_on: Date::ymd(2025, 11, 1),
+                updated_on: Date::ymd(2026, 8, 15),
                 tagged_transaction_count: 7,
                 category_pool: trip_pool,
             },
@@ -303,8 +298,8 @@ impl TagFixture {
                 name: "Home Renovation".to_string(),
                 color: None,
                 is_active: true,
-                created_on: date(2026, 1, 10),
-                updated_on: date(2026, 1, 10),
+                created_on: Date::ymd(2026, 1, 10),
+                updated_on: Date::ymd(2026, 1, 10),
                 tagged_transaction_count: 0,
                 category_pool: leaves.clone(),
             },
@@ -313,8 +308,8 @@ impl TagFixture {
                 name: "Tax Deductible".to_string(),
                 color: Some(ochre),
                 is_active: true,
-                created_on: date(2024, 7, 1),
-                updated_on: date(2026, 6, 30),
+                created_on: Date::ymd(2024, 7, 1),
+                updated_on: Date::ymd(2026, 6, 30),
                 tagged_transaction_count: 23,
                 category_pool: deductible_pool,
             },
@@ -323,8 +318,8 @@ impl TagFixture {
                 name: "Old Project".to_string(),
                 color: None,
                 is_active: false,
-                created_on: date(2023, 3, 15),
-                updated_on: date(2023, 9, 1),
+                created_on: Date::ymd(2023, 3, 15),
+                updated_on: Date::ymd(2023, 9, 1),
                 tagged_transaction_count: 0,
                 category_pool: leaves,
             },
@@ -351,14 +346,9 @@ impl TagStore for TagFixture {
         self.tags.iter().find(|tag| tag.id == id)
     }
 
-    fn create(
-        &mut self,
-        name: String,
-        color: Option<HexColor>,
-        active: bool,
-    ) -> Result<RowID, TagError> {
+    fn create(&mut self, name: String, color: Option<HexColor>, active: bool) -> Result<RowID> {
         if self.name_taken(&name, None) {
-            return Err(TagError::DuplicateName { name });
+            return Err(Error::TagDuplicateName { name });
         }
         let id = RowID::new();
         self.tags.push(Tag {
@@ -380,15 +370,15 @@ impl TagStore for TagFixture {
         name: String,
         color: Option<HexColor>,
         active: bool,
-    ) -> Result<(), TagError> {
+    ) -> Result<()> {
         if self.name_taken(&name, Some(id)) {
-            return Err(TagError::DuplicateName { name });
+            return Err(Error::TagDuplicateName { name });
         }
         let tag = self
             .tags
             .iter_mut()
             .find(|tag| tag.id == id)
-            .ok_or(TagError::NotFound)?;
+            .ok_or(Error::TagNotFound)?;
         tag.name = name;
         tag.color = color;
         tag.is_active = active;
@@ -396,20 +386,20 @@ impl TagStore for TagFixture {
         Ok(())
     }
 
-    fn set_active(&mut self, id: RowID, active: bool) -> Result<(), TagError> {
+    fn set_active(&mut self, id: RowID, active: bool) -> Result<()> {
         let tag = self
             .tags
             .iter_mut()
             .find(|tag| tag.id == id)
-            .ok_or(TagError::NotFound)?;
+            .ok_or(Error::TagNotFound)?;
         tag.is_active = active;
         tag.updated_on = FIXTURE_NOW;
         Ok(())
     }
 
-    fn delete(&mut self, id: RowID) -> Result<(), TagError> {
+    fn delete(&mut self, id: RowID) -> Result<()> {
         if self.find(id).is_none() {
-            return Err(TagError::NotFound);
+            return Err(Error::TagNotFound);
         }
         self.tags.retain(|tag| tag.id != id);
         Ok(())
@@ -425,7 +415,7 @@ impl TagStore for TagFixture {
             .unwrap_or_default()
     }
 
-    fn monthly_spend(&self, id: RowID, months: usize, as_of: NaiveDate) -> Vec<Money> {
+    fn monthly_spend(&self, id: RowID, months: usize, as_of: Date) -> Vec<Money> {
         match self.find(id) {
             Some(tag) => monthly_spend_for(tag, months, as_of),
             None => std::iter::repeat_with(|| Money(BigDecimal::from(0)))
@@ -482,11 +472,8 @@ mod tests {
     fn create_rejects_a_case_insensitive_duplicate_against_an_active_tag() {
         let mut store = TagFixture::new();
         let result = store.create("japan trip 2026".to_string(), None, true);
-        assert_eq!(
-            result,
-            Err(TagError::DuplicateName {
-                name: "japan trip 2026".to_string()
-            })
+        assert!(
+            matches!(result, Err(Error::TagDuplicateName { name }) if name == "japan trip 2026")
         );
     }
 
@@ -494,12 +481,7 @@ mod tests {
     fn create_rejects_a_case_insensitive_duplicate_against_an_inactive_tag() {
         let mut store = TagFixture::new();
         let result = store.create("OLD PROJECT".to_string(), None, true);
-        assert_eq!(
-            result,
-            Err(TagError::DuplicateName {
-                name: "OLD PROJECT".to_string()
-            })
-        );
+        assert!(matches!(result, Err(Error::TagDuplicateName { name }) if name == "OLD PROJECT"));
     }
 
     #[test]
@@ -551,11 +533,8 @@ mod tests {
         let mut store = TagFixture::new();
         let home_renovation = find_by_name(&store, "Home Renovation").id;
         let result = store.update(home_renovation, "tax deductible".to_string(), None, true);
-        assert_eq!(
-            result,
-            Err(TagError::DuplicateName {
-                name: "tax deductible".to_string()
-            })
+        assert!(
+            matches!(result, Err(Error::TagDuplicateName { name }) if name == "tax deductible")
         );
     }
 
@@ -613,7 +592,10 @@ mod tests {
     #[test]
     fn delete_of_an_unknown_id_returns_not_found() {
         let mut store = TagFixture::new();
-        assert_eq!(store.delete(RowID::new()), Err(TagError::NotFound));
+        assert!(matches!(
+            store.delete(RowID::new()),
+            Err(Error::TagNotFound)
+        ));
     }
 
     // --- Right-pane fixture data (issue #132) ---

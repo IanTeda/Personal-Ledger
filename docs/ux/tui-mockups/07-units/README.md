@@ -8,8 +8,8 @@ A **unit** is anything a balance can be denominated in: a currency, an ETF, a sh
 | id | state |
 | --- | --- |
 | `4a` | **Units screen** — list, summary of the highlighted unit, weekly price history |
-| `4b` | **Add** — `:unit new`, code and price precision fixed at creation |
-| `4c` | **Edit** — `:unit edit`, locked fields shown with their reason |
+| `4b` | **Add** — `:units new`, code and price precision fixed at creation |
+| `4c` | **Edit** — `:units edit`, locked fields shown with their reason |
 | `4d` | **Delete refused** — references exist; only deactivate is offered |
 | `4e` | **Delete allowed** — nothing references it; typing the code confirms |
 
@@ -54,7 +54,7 @@ value        40 637.79 AUD
 
 `value` sits below a rule and renders bold — it is the derived figure everything else explains. `accounts` and `holdings` are the reference counts that gate delete, so they are on this screen, not hidden in a dialog.
 
-For a **currency**, `holdings`, `value` and `52w range` are meaningless: replace the price half of the screen with a single dim line (`currencies carry no price series — rates come from :sync`) rather than drawing an empty table.
+For a **currency**, `holdings`, `value` and `52w range` are meaningless: replace the price half of the screen with a single dim line (`currencies carry no price series — rates come from :units fetch-all`) rather than drawing an empty table.
 
 ### Weekly price history (right)
 1. **Candlestick · 12 months** — `Canvas`, ~4 rows. Weekly OHLC: a 1-cell wick line with the open/close body over it; down weeks fill in the accent, up weeks in ink. X-axis labelled at first / mid / last with the first and last close (`sep 25 64.18 · mar 26 · sep 26 72.41`).
@@ -62,8 +62,8 @@ For a **currency**, `holdings`, `value` and `52w range` are meaningless: replace
 3. **Pagination row** — `showing 19 of 52 · j/k scroll` left, `[ sep 24 – sep 25   ] forward` right. `[` and `]` page whole 12-month windows and name the window they will move to, so the user never has to guess which year they are looking at.
 4. **Command hints** — three dim lines, no header, directly under the pagination rule:
    ```
-   :unit new <code> <type> <precision>  — add a unit
-   :unit edit VDHG  — name, symbol, precision, active
+   :units new [code]  — add a unit
+   :units edit VDHG  — name, symbol, precision, active
    :price set VDHG <date> <close>  ·  :price import <path.csv>
    ```
    These name the commands rather than the keys because this screen's actions all take arguments; the single-key equivalents live in the hint bar.
@@ -78,7 +78,7 @@ For a **currency**, `holdings`, `value` and `52w range` are meaningless: replace
 
 All three are centred floating overlays (`Clear` + bordered `Block`, ~88% width on the drawing) over the dimmed units screen — same window treatment as the command palette. Title row left, context right, the window's own dim hint row inside the border, and the app's footer greyed to `esc close unit form`.
 
-### 4b — Add (`:unit new`)
+### 4b — Add (`:units new`)
 
 Field order and rules:
 
@@ -97,7 +97,7 @@ A dim line closes the form: `code and price precision cannot change once a price
 
 `^s` create · `Tab` next field · `Esc` cancel.
 
-### 4c — Edit (`:unit edit <code>`)
+### 4c — Edit (`:units edit <code>`)
 
 Same field order, but **locked fields are shown, not hidden** — with the reason attached, so the form doesn't silently disagree with the add form:
 
@@ -118,7 +118,7 @@ transactions are not rewritten — the rounding applies to display and new entry
 
 `active` is the soft alternative to deletion: `clear to hide from pickers, keeps history`.
 
-### 4d / 4e — Delete (`:unit delete <code>`)
+### 4d / 4e — Delete (`:units delete <code>`)
 
 **A unit can only be deleted when nothing references it.** Resolve the reference counts *before* drawing the dialog and branch — do not draw one dialog that fails on submit.
 

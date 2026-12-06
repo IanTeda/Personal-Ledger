@@ -111,12 +111,12 @@ impl CategoryTypes {
     ///
     /// # Errors
     ///
-    /// Returns a `String` error message if the provided i32 value is not valid.
-    pub fn from_rpc_i32(value: i32) -> Result<Self, String> {
+    /// Returns `CategoryTypesError::InvalidCategoryType` carrying the value if it is not valid.
+    pub fn from_rpc_i32(value: i32) -> Result<Self, CategoryTypesError> {
         match value {
             3 => Ok(CategoryTypes::Expense),
             4 => Ok(CategoryTypes::Income),
-            _ => Err(format!("Invalid category type value: {}", value)),
+            _ => Err(CategoryTypesError::InvalidCategoryType(value.to_string())),
         }
     }
 }
@@ -127,6 +127,7 @@ impl CategoryTypes {
 ///
 /// This implementation allows `CategoryTypes` to be stored in any SQLx-supported
 /// database using the "any" driver. Values are stored as strings in the database.
+#[cfg(feature = "sqlx")]
 impl sqlx::Type<sqlx::Any> for CategoryTypes {
     fn type_info() -> sqlx::any::AnyTypeInfo {
         <String as sqlx::Type<sqlx::Any>>::type_info()
@@ -135,12 +136,14 @@ impl sqlx::Type<sqlx::Any> for CategoryTypes {
 
 // Also provide Sqlite-specific trait impls so the query_as! macro can resolve
 // types for the sqlite driver at compile time.
+#[cfg(feature = "sqlx")]
 impl sqlx::Type<sqlx::Sqlite> for CategoryTypes {
     fn type_info() -> sqlx::sqlite::SqliteTypeInfo {
         <String as sqlx::Type<sqlx::Sqlite>>::type_info()
     }
 }
 
+#[cfg(feature = "sqlx")]
 impl<'r> sqlx::Decode<'r, sqlx::Sqlite> for CategoryTypes {
     fn decode(value: sqlx::sqlite::SqliteValueRef<'r>) -> Result<Self, sqlx::error::BoxDynError> {
         let s = <String as sqlx::Decode<sqlx::Sqlite>>::decode(value)?;
@@ -150,6 +153,7 @@ impl<'r> sqlx::Decode<'r, sqlx::Sqlite> for CategoryTypes {
     }
 }
 
+#[cfg(feature = "sqlx")]
 impl<'q> sqlx::Encode<'q, sqlx::Sqlite> for CategoryTypes {
     fn encode_by_ref(
         &self,
@@ -164,60 +168,13 @@ impl<'q> sqlx::Encode<'q, sqlx::Sqlite> for CategoryTypes {
 /// This implementation reads string values from the database and converts them
 /// to `CategoryTypes` variants using the `FromStr` implementation. Invalid values
 /// in the database will result in a decoding error.
+#[cfg(feature = "sqlx")]
 impl<'r> sqlx::Decode<'r, sqlx::Any> for CategoryTypes {
     fn decode(value: sqlx::any::AnyValueRef<'r>) -> Result<Self, sqlx::error::BoxDynError> {
         use std::str::FromStr;
         let s = <String as sqlx::Decode<sqlx::Any>>::decode(value)?;
         Ok(CategoryTypes::from_str(&s)
             .map_err(|e| format!("Invalid category type in database: {}", e))?)
-    }
-}
-
-/// Newtype wrapper for `chrono::DateTime<chrono::Utc>` to enable SQLx trait implementations.
-///
-/// This wrapper provides SQLx database integration for UTC timestamps, storing them
-/// as RFC 3339 formatted strings in the database for maximum compatibility across
-/// different database backends (SQLite and PostgreSQL).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct UtcDateTime(pub chrono::DateTime<chrono::Utc>);
-
-/// Implements SQLx `Type` trait for `UtcDateTime` to enable database storage.
-///
-/// Timestamps are stored as strings in RFC 3339 format for compatibility
-/// across different database backends.
-impl sqlx::Type<sqlx::Any> for UtcDateTime {
-    fn type_info() -> sqlx::any::AnyTypeInfo {
-        <String as sqlx::Type<sqlx::Any>>::type_info()
-    }
-}
-
-/// Implements SQLx `Decode` trait for `UtcDateTime` to enable reading from database.
-///
-/// This implementation reads RFC 3339 formatted strings from the database and
-/// converts them to UTC timestamps. Invalid datetime strings will result in
-/// a decoding error.
-impl<'r> sqlx::Decode<'r, sqlx::Any> for UtcDateTime {
-    fn decode(value: sqlx::any::AnyValueRef<'r>) -> Result<Self, sqlx::error::BoxDynError> {
-        let s = <String as sqlx::Decode<sqlx::Any>>::decode(value)?;
-        Ok(UtcDateTime(
-            chrono::DateTime::parse_from_rfc3339(&s)
-                .map_err(|e| format!("Invalid datetime in database: {}", e))?
-                .with_timezone(&chrono::Utc),
-        ))
-    }
-}
-
-/// Converts a `chrono::DateTime<Utc>` into a `UtcDateTime` wrapper.
-impl From<chrono::DateTime<chrono::Utc>> for UtcDateTime {
-    fn from(dt: chrono::DateTime<chrono::Utc>) -> Self {
-        UtcDateTime(dt)
-    }
-}
-
-/// Extracts the inner `chrono::DateTime<Utc>` from a `UtcDateTime` wrapper.
-impl From<UtcDateTime> for chrono::DateTime<chrono::Utc> {
-    fn from(udt: UtcDateTime) -> Self {
-        udt.0
     }
 }
 
@@ -340,6 +297,10 @@ mod tests {
         assert!(CategoryTypes::from_rpc_i32(5).is_err()); // old Liability
         assert!(CategoryTypes::from_rpc_i32(6).is_err());
         assert!(CategoryTypes::from_rpc_i32(999).is_err());
+        assert_eq!(
+            CategoryTypes::from_rpc_i32(999),
+            Err(CategoryTypesError::InvalidCategoryType("999".to_string()))
+        );
     }
 
     #[test]

@@ -41,6 +41,7 @@
 
 use bigdecimal::BigDecimal;
 use crossterm::event::{KeyCode, KeyEvent};
+use lib_shell::WindowSize;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -144,7 +145,7 @@ impl Default for PayeesView {
 
 impl PayeesView {
     /// Queues the `toast-save-failed` Error for a write the store refused.
-    fn push_if_refused(&mut self, result: Result<(), crate::payee::PayeeError>) {
+    fn push_if_refused(&mut self, result: crate::Result<()>) {
         if let Err(error) = result {
             let entity = lib_locale::msg::toast_entity_payee();
             self.toasts.push(save_failed(&entity, &error));
@@ -452,7 +453,7 @@ impl View for PayeesView {
         }
     }
 
-    fn view(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours) {
+    fn view(&self, frame: &mut Frame<'_>, area: Rect, _size: WindowSize, c: &Colours) {
         let rows = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Length(1), Constraint::Min(0)])
@@ -903,7 +904,7 @@ fn record_field_line<'a>(label: &'a str, value: &'a str, c: &Colours) -> Paragra
     ]))
 }
 
-fn format_month(date: chrono::NaiveDate) -> String {
+fn format_month(date: lib_core::Date) -> String {
     crate::format::month_year(date)
 }
 
@@ -1068,7 +1069,7 @@ fn render_txn_row(frame: &mut Frame<'_>, area: Rect, row: &PayeeTransaction, c: 
     );
 }
 
-fn format_date(date: chrono::NaiveDate) -> String {
+fn format_date(date: lib_core::Date) -> String {
     crate::format::day_month(date)
 }
 
@@ -1087,7 +1088,7 @@ mod tests {
         let backend = TestBackend::new(96, 30);
         let mut terminal = Terminal::new(backend).expect("test backend should initialise");
         terminal
-            .draw(|frame| view.view(frame, frame.area(), c))
+            .draw(|frame| view.view(frame, frame.area(), WindowSize::Medium, c))
             .expect("rendering the Payees view should not error");
 
         let buffer = terminal.backend().buffer();

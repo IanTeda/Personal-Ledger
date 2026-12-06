@@ -24,13 +24,14 @@ mod fixture;
 
 pub use fixture::{AccountFixture, FIXTURE_NOW};
 
-use chrono::NaiveDate;
-use lib_core::{AccountType, Money, RowID};
+use lib_core::{AccountType, Date, Money, RowID};
+
+use crate::Result;
 
 /// A Unit's two facts an Account needs: its code (for the "same unit"/"mixed units" rules and
 /// transfer-target filtering) and its display precision (`decimal_places`, e.g. `2` for AUD,
 /// `4` for a fund, `8` for BTC). Denormalised directly onto [`Account`] rather than a separate
-/// Units store/join — `crate::view::units` has no fixture/store of its own yet (still a
+/// Units store/join — `crate::units::view::units` has no fixture/store of its own yet (still a
 /// wireframe, see issue #115's Notes), so there is nothing real to join against, and no
 /// account-side rule here ever needs a Unit's own name or kind, only these two facts.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,7 +46,7 @@ pub struct AccountUnit {
 /// checks ... they assert a balance this account no longer has" once deleted.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccountBalanceCheck {
-    pub date: NaiveDate,
+    pub date: Date,
     pub asserted: Money,
 }
 
@@ -64,8 +65,8 @@ pub struct Account {
     pub unit: AccountUnit,
     pub starting_balance: Money,
     pub is_active: bool,
-    pub created_on: NaiveDate,
-    pub updated_on: NaiveDate,
+    pub created_on: Date,
+    pub updated_on: Date,
     /// `Σ` of every seeded Transaction's signed amount, exact in `BigDecimal` — combined with
     /// `starting_balance` to compute the current Balance, per the handoff's compute-on-read
     /// rule. [`fixture::ledger_for`]'s generated rows always sum back to exactly this value
@@ -76,15 +77,15 @@ pub struct Account {
     /// newest `open_count` generated rows, per [`fixture::ledger_for`].
     pub open_count: u32,
     /// `None` exactly when `transaction_count` is `0`.
-    pub first_posted: Option<NaiveDate>,
-    pub last_posted: Option<NaiveDate>,
+    pub first_posted: Option<Date>,
+    pub last_posted: Option<Date>,
     pub balance_checks: Vec<AccountBalanceCheck>,
 }
 
 /// One generated ledger row — see [`Account`]'s own doc on why these aren't stored.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccountTransaction {
-    pub date: NaiveDate,
+    pub date: Date,
     pub payee: &'static str,
     pub amount: Money,
     pub status: TransactionStatus,
@@ -105,23 +106,6 @@ impl TransactionStatus {
             TransactionStatus::Reconciled => '✓',
         }
     }
-}
-
-/// Everything [`AccountStore::delete`] can refuse, per the handoff's "7d — Delete" rules.
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-pub enum AccountError {
-    #[error("account not found")]
-    NotFound,
-    #[error(
-        "{name} holds transactions or Balance Checks — choose a same-unit account to move them into"
-    )]
-    RequiresTransferTarget { name: String },
-    #[error("the transfer target must share {name}'s unit ({unit})")]
-    TransferTargetUnitMismatch { name: String, unit: String },
-    #[error("can't transfer an account's transactions to itself")]
-    TransferTargetIsSource,
-    #[error("the transfer target must be active")]
-    TransferTargetInactive,
 }
 
 /// The seam a future backend ticket implements a second time against real `lib_database`
@@ -148,13 +132,13 @@ pub trait AccountStore {
     /// The Balance pinned to `date`: `starting_balance` plus every generated ledger row on or
     /// before `date`. Used by the summary box's Balance Check variance and the balance-line
     /// chart's month-end series.
-    fn balance_as_of(&self, id: RowID, date: NaiveDate) -> Money;
+    fn balance_as_of(&self, id: RowID, date: Date) -> Money;
 
     /// Month-end balances for the trailing `months` months ending at `as_of`'s own month
     /// (inclusive), in one pass over the account's generated ledger rather than `months`
     /// separate [`AccountStore::balance_as_of`] calls, per the handoff's "compute the series in
     /// one pass". Oldest month first.
-    fn monthly_balances(&self, id: RowID, months: usize, as_of: NaiveDate) -> Vec<Money>;
+    fn monthly_balances(&self, id: RowID, months: usize, as_of: Date) -> Vec<Money>;
 
     /// The account's own ledger rows, newest first — generates via [`fixture::ledger_for`], not
     /// stored; exposed on the trait so a real implementation can page a query instead.
@@ -177,9 +161,9 @@ pub trait AccountStore {
         name: String,
         account_type: AccountType,
         active: bool,
-    ) -> Result<(), AccountError>;
+    ) -> Result<()>;
 
-    fn set_active(&mut self, id: RowID, active: bool) -> Result<(), AccountError>;
+    fn set_active(&mut self, id: RowID, active: bool) -> Result<()>;
 
     /// Candidates for `delete(id, ..)`'s transfer target: active accounts sharing `id`'s unit,
     /// excluding `id` itself — the handoff's "same-unit only ... excludes inactive and the
@@ -192,15 +176,15 @@ pub trait AccountStore {
     /// Balance Checks are discarded (they assert a balance only `id` ever had), then `id` itself
     /// is removed. On an empty account (`transaction_count == 0` and no Balance Checks) `target`
     /// is ignored and this is just the removal.
-    fn delete(&mut self, id: RowID, target: Option<RowID>) -> Result<(), AccountError>;
+    fn delete(&mut self, id: RowID, target: Option<RowID>) -> Result<()>;
 }
 
 /// Every distinct Unit currently used by at least one account, sorted by code. The
-/// placeholder source `popup::account::new`'s `unit` field completes against: `view::units`
+/// placeholder source `popup::account::new`'s `unit` field completes against: `units::view::units`
 /// has no real store of its own yet (see this module's own doc on why `AccountUnit` is
 /// denormalised rather than joined), so "every Unit a real account already uses" is the only
 /// honest candidate list available at this map's fidelity — a brand-new Unit no account has
-/// used yet can't be picked here until `view::units` is real.
+/// used yet can't be picked here until `units::view::units` is real.
 pub fn known_units(accounts: &[Account]) -> Vec<AccountUnit> {
     let mut units: Vec<AccountUnit> = Vec::new();
     for account in accounts {
