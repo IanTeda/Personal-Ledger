@@ -595,6 +595,33 @@ fn moving_from_a_row_onto_a_group_header_gives_the_bar_back(app: &mut TestAppCon
 }
 
 #[gpui::test]
+fn hovering_the_selected_row_shades_no_row(app: &mut TestAppContext) {
+    let mut ui = Harness::new(app);
+    ui.press(":");
+    ui.press("down");
+    // After one step the selected match is the second one, at row 2 below the first group's header.
+    let selected = ui
+        .read(|s| s.palette_snapshot())
+        .expect("open")
+        .selected
+        .expect("a Command is selected");
+
+    ui.hover("palette-row-2");
+
+    let hovered = ui.read(|s| s.palette_snapshot()).expect("open");
+    assert_eq!(
+        hovered.hovered,
+        Some(selected),
+        "the model names the selected row as hovered"
+    );
+    assert_eq!(
+        ui.palette_drawn().expect("open").hovered,
+        None,
+        "the selected row keeps its own shade, so no row is drawn as hovered"
+    );
+}
+
+#[gpui::test]
 fn a_step_key_after_hovering_a_row_leaves_no_row_hovered(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     ui.press(":");

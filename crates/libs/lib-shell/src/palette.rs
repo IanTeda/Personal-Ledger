@@ -483,6 +483,13 @@ impl PaletteEntryRow {
     pub fn typed_name_end(&self) -> usize {
         1 + self.name.len()
     }
+
+    /// Whether a Client shades this row for the hover: the pointer rests on it and it is not the
+    /// selected row, which already has its own shade. The selected row under the pointer is not
+    /// shaded.
+    pub fn shaded(&self) -> bool {
+        self.hovered && !self.selected
+    }
 }
 
 /// A key the status line hints, which each Client draws with its Message and its key from
@@ -3649,6 +3656,27 @@ mod tests {
         assert_eq!(&row.typed()[9..15], "budget");
         assert_eq!(row.typed_name_end(), 24);
         assert_eq!(&row.typed()[24..], " <category> [amount]");
+    }
+
+    #[test]
+    fn a_row_is_shaded_for_the_hover_only_when_hovered_and_not_selected() {
+        let mut row = typed_row("close", "close", None, None);
+        assert!(!row.shaded(), "a row at rest is not shaded");
+
+        row.hovered = true;
+        assert!(row.shaded(), "a hovered row is shaded");
+
+        row.selected = true;
+        assert!(
+            !row.shaded(),
+            "the selected row under the pointer is not shaded"
+        );
+
+        row.hovered = false;
+        assert!(
+            !row.shaded(),
+            "a selected row off the pointer is not shaded"
+        );
     }
 
     #[test]

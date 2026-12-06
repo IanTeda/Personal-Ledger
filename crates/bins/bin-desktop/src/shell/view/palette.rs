@@ -135,9 +135,7 @@ pub fn render(
                         .debug_selector(move || format!("palette-row-{index}"))
                         .cursor_pointer()
                         // The shade follows the Presenter's hover, the bar's row, not the pointer.
-                        .when(entry.hovered && !entry.selected, |this| {
-                            this.bg(color::hover(cx))
-                        })
+                        .when(entry.shaded(), |this| this.bg(color::hover(cx)))
                         .on_click({
                             let on_row_click = mouse.on_row_click.clone();
                             move |event, window, cx| {
