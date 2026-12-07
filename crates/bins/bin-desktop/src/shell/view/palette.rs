@@ -50,7 +50,7 @@ pub const VISIBLE_ROWS: usize = 12;
 
 /// A Command row's height and a group header's, fixed so the scroll bar's thumb can be placed in
 /// pixels.
-pub(crate) const ROW_HEIGHT: Pixels = px(36.0);
+const ROW_HEIGHT: Pixels = px(36.0);
 const HEADER_HEIGHT: Pixels = px(26.0);
 
 /// The description bar under the list: its height, its vertical padding and its text size.
@@ -71,8 +71,8 @@ const THUMB_OPACITY: f32 = 0.7;
 pub type OnRowClick = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
 /// The pointer entering a visible row, or leaving the rows with `None`.
 pub type OnRowHover = Rc<dyn Fn(Option<usize>, &mut Window, &mut App)>;
-/// The wheel turned over the rows.
-pub type OnWheel = Rc<dyn Fn(ScrollDelta, &mut Window, &mut App)>;
+/// The wheel turned over the rows, in rows towards the end of the list ([`wheel_rows`]).
+pub type OnWheel = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
 /// What the palette's rows send the mouse to (#1723): the root Router's handlers.
 #[derive(Clone)]
@@ -110,49 +110,41 @@ pub fn render(
             .iter()
             .zip(&layout.signatures)
             .enumerate()
-            .map(|(index, (row, drawn))| match row {
-                PaletteRow::Header(domain) => {
-                    // A header rests the hover on no row, so the bar gives back the selection's.
-                    let on_row_hover = mouse.on_row_hover.clone();
-                    div()
-                        .id(("palette-header", index))
-                        .debug_selector(move || format!("palette-header-{index}"))
-                        .on_hover(move |entered, window, cx| {
+            .map(|(index, (row, drawn))| {
+                let row = match row {
+                    PaletteRow::Header(domain) => div().child(domain_header(domain, cx)),
+                    PaletteRow::Entry(entry) => {
+                        let drawn = drawn.clone().unwrap_or_else(|| DrawnSignature {
+                            text: entry.typed(),
+                            cut: false,
+                        });
+                        result_row(entry, &drawn, layout.name_column, cx)
+                            .cursor_pointer()
+                            // The shade follows the Presenter's hover, the bar's row, not the
+                            // pointer.
+                            .when(entry.shaded(), |this| this.bg(color::hover(cx)))
+                    }
+                };
+                // Every row, a header too, sends its index: the Presenter decides that a header
+                // rests the hover on no row and that a click on one does nothing.
+                row.id(("palette-row", index))
+                    .debug_selector(move || format!("palette-row-{index}"))
+                    .on_click({
+                        let on_row_click = mouse.on_row_click.clone();
+                        move |event, window, cx| {
+                            on_row_click(index, event.click_count(), window, cx);
+                        }
+                    })
+                    .on_hover({
+                        let on_row_hover = mouse.on_row_hover.clone();
+                        move |entered, window, cx| {
+                            // Leaving a row is the next row's entering, or the rows' leaving.
                             if *entered {
-                                on_row_hover(None, window, cx);
+                                on_row_hover(Some(index), window, cx);
                             }
-                        })
-                        .child(domain_header(domain, cx))
-                        .into_any_element()
-                }
-                PaletteRow::Entry(entry) => {
-                    let drawn = drawn.clone().unwrap_or_else(|| DrawnSignature {
-                        text: entry.typed(),
-                        cut: false,
-                    });
-                    result_row(entry, &drawn, layout.name_column, cx)
-                        .id(("palette-row", index))
-                        .debug_selector(move || format!("palette-row-{index}"))
-                        .cursor_pointer()
-                        // The shade follows the Presenter's hover, the bar's row, not the pointer.
-                        .when(entry.shaded(), |this| this.bg(color::hover(cx)))
-                        .on_click({
-                            let on_row_click = mouse.on_row_click.clone();
-                            move |event, window, cx| {
-                                on_row_click(index, event.click_count(), window, cx);
-                            }
-                        })
-                        .on_hover({
-                            let on_row_hover = mouse.on_row_hover.clone();
-                            move |entered, window, cx| {
-                                // Leaving a row is the next row's entering, or the rows' leaving.
-                                if *entered {
-                                    on_row_hover(Some(index), window, cx);
-                                }
-                            }
-                        })
-                        .into_any_element()
-                }
+                        }
+                    })
+                    .into_any_element()
             });
 
     div()
@@ -204,7 +196,7 @@ pub fn render(
                         })
                         .on_scroll_wheel({
                             let on_wheel = mouse.on_wheel.clone();
-                            move |event, window, cx| on_wheel(event.delta, window, cx)
+                            move |event, window, cx| on_wheel(wheel_rows(event.delta), window, cx)
                         })
                         .flex()
                         .flex_col()
@@ -224,6 +216,18 @@ pub fn render(
                 .child(footer_row(footer, cx)),
         )
         .into_any_element()
+}
+
+/// The wheel's `delta` in rows towards the end of the list: a notch is one row, whatever its line
+/// count (the platform reports a notch as several lines, so its size says nothing about the rows),
+/// and a trackpad's smooth delta its share of a row's height. gpui's delta is positive scrolling
+/// back towards the top, the Presenter's towards the end.
+fn wheel_rows(delta: ScrollDelta) -> f32 {
+    match delta {
+        ScrollDelta::Lines(lines) if lines.y == 0.0 => 0.0,
+        ScrollDelta::Lines(lines) => -lines.y.signum(),
+        ScrollDelta::Pixels(pixels) => -(pixels.y / ROW_HEIGHT),
+    }
 }
 
 /// How the rows in view are laid out at this width: the name column fitted to the widest
@@ -482,8 +486,8 @@ fn result_row(
         )
 }
 
-/// The description bar between the list's rule and the status line: the selected row's
-/// description, 12px muted italic on the `palette_description` shade, cut with `…` on one line,
+/// The description bar between the list's rule and the status line: the hovered row's
+/// description, else the selected row's, 12px muted italic on the `palette_description` shade, cut with `…` on one line,
 /// blank with nothing selected. Its height holds with no text so the panel never resizes.
 fn description_bar(description: Option<&str>, cx: &App) -> impl IntoElement {
     div()
@@ -601,4 +605,21 @@ fn more_below(count: usize, cx: &App) -> impl IntoElement {
         .text_size(px(12.0))
         .text_color(color::faint_text(cx))
         .child(lib_locale::msg::palette_more_below(&count.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::point;
+
+    use super::*;
+
+    #[test]
+    fn a_notch_is_one_row_whatever_its_line_count_and_a_trackpad_its_share() {
+        let lines = |y| wheel_rows(ScrollDelta::Lines(point(0.0, y)));
+        assert!((lines(-3.0) - 1.0).abs() < f32::EPSILON);
+        assert!((lines(1.0) - -1.0).abs() < f32::EPSILON);
+        assert!(lines(0.0).abs() < f32::EPSILON);
+        let pixels = wheel_rows(ScrollDelta::Pixels(point(px(0.0), -ROW_HEIGHT / 2.0)));
+        assert!((pixels - 0.5).abs() < f32::EPSILON);
+    }
 }

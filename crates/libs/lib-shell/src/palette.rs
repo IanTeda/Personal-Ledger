@@ -797,6 +797,9 @@ struct Layout<'a> {
     selected: usize,
     /// How many rows every match takes, headers counted.
     len: usize,
+    /// The selected match's row, and whether a group header sits right above it.
+    selected_row: Option<usize>,
+    headed: bool,
     window: Range<usize>,
     thumb: Option<Thumb>,
 }
@@ -884,8 +887,8 @@ impl<E: Clone> PalettePresenter<E> {
         self.entries = entries;
         if let Some(session) = self.session.as_mut() {
             session.selected = 0;
-            session.hovered = None;
         }
+        self.unhover();
         self.rematch();
         self.follow_selection();
     }
@@ -1006,10 +1009,10 @@ impl<E: Clone> PalettePresenter<E> {
     /// edit that changes the text puts the selection back on the first match and ends a history
     /// walk; a caret move or a selection leaves the selected Command where it is.
     pub fn edit(&mut self, edit: TextEdit) -> PaletteOutcome<E> {
+        self.unhover();
         let Some(session) = self.session.as_mut() else {
             return PaletteOutcome::Ignored;
         };
-        session.hovered = None;
         let before = session.input.text().to_owned();
         session.input.edit(edit);
         if session.input.text() != before {
@@ -1093,6 +1096,7 @@ impl<E: Clone> PalettePresenter<E> {
             len,
             window,
             thumb,
+            ..
         } = self.layout(session);
         let matches = &session.matches;
         let built = if every_row { 0..len } else { window.clone() };
@@ -1229,14 +1233,12 @@ impl<E: Clone> PalettePresenter<E> {
         let Some(session) = self.session.as_ref() else {
             return;
         };
-        let matches = &session.matches;
-        let selected = session.selected.min(matches.len().saturating_sub(1));
-        let (len, selected_row, headed) = row_layout(
-            &self.entries,
-            matches,
-            selected,
-            session.input.text().is_empty(),
-        );
+        let Layout {
+            len,
+            selected_row,
+            headed,
+            ..
+        } = self.layout(session);
         let mut top = session.top;
         if let Some(row) = selected_row {
             let wanted = if headed { row - 1 } else { row };
@@ -1472,10 +1474,7 @@ impl<E: Clone> PalettePresenter<E> {
     /// would: the status line, the resolved Argument and an Unavailable row's reason follow. A
     /// group header, or a row out of view, is ignored. The input keeps its text and caret.
     pub(crate) fn select_row(&mut self, row: usize) -> PaletteOutcome<E> {
-        let Some(session) = self.session.as_ref() else {
-            return PaletteOutcome::Ignored;
-        };
-        let Some(position) = self.position_in_view(session, row) else {
+        let Some(position) = self.position_in_view(row) else {
             return PaletteOutcome::Ignored;
         };
         if let Some(session) = self.session.as_mut() {
@@ -1488,17 +1487,13 @@ impl<E: Clone> PalettePresenter<E> {
     /// Rests the hover on visible row `row`, or on none. A group header, or a row out of view,
     /// rests on none. Whether the hover changed.
     pub(crate) fn hover(&mut self, row: Option<usize>) -> bool {
-        let Some(session) = self.session.as_ref() else {
+        let hovered = row.and_then(|row| self.position_in_view(row));
+        let Some(session) = self.session.as_mut() else {
             return false;
         };
-        let hovered = row.and_then(|row| self.position_in_view(session, row));
-        if session.hovered == hovered {
-            return false;
-        }
-        if let Some(session) = self.session.as_mut() {
-            session.hovered = hovered;
-        }
-        true
+        let changed = session.hovered != hovered;
+        session.hovered = hovered;
+        changed
     }
 
     /// The wheel moving `rows` rows, positive towards the end of the list: added to the part of a
@@ -1520,13 +1515,17 @@ impl<E: Clone> PalettePresenter<E> {
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
-            reason = "abs makes the whole rows positive, and the fold clamps the count at the list's end, so any wheel delta stays in range"
+            reason = "abs makes the whole rows positive, and step_by clamps the count at the list's end, so any wheel delta stays in range"
         )]
         let steps = whole.abs() as usize;
         if steps == 0 {
             return PaletteOutcome::Ignored;
         }
-        let step = if whole > 0.0 { Step::Next } else { Step::Prev };
+        let step = if whole > 0.0 {
+            Step::HalfPageDown
+        } else {
+            Step::HalfPageUp
+        };
         if self.move_selection(step, steps) {
             self.took(PaletteOutcome::Changed)
         } else {
@@ -1557,20 +1556,24 @@ impl<E: Clone> PalettePresenter<E> {
         let selected = session
             .selected
             .min(session.matches.len().saturating_sub(1));
-        let (len, _, _) = row_layout(&self.entries, &session.matches, selected, head.is_empty());
+        let (len, selected_row, headed) =
+            row_layout(&self.entries, &session.matches, selected, head.is_empty());
         let (window, thumb) = self.window(session.top, len);
         Layout {
             head,
             selected,
             len,
+            selected_row,
+            headed,
             window,
             thumb,
         }
     }
 
-    /// The match position of the Command on visible row `visible`, `None` for a group header or a
-    /// row out of view.
-    fn position_in_view(&self, session: &Session, visible: usize) -> Option<usize> {
+    /// The match position of the Command on visible row `visible`, `None` for a group header, a
+    /// row out of view or a closed palette.
+    fn position_in_view(&self, visible: usize) -> Option<usize> {
+        let session = self.session.as_ref()?;
         let Layout { head, window, .. } = self.layout(session);
         let row = window.start + visible;
         if !window.contains(&row) {
@@ -1590,17 +1593,15 @@ impl<E: Clone> PalettePresenter<E> {
         found
     }
 
-    /// Moves the selection by `count` applications of `step` (one row or a half page, through
-    /// `lib_list_cursor::step`), clamped to the matches, and follows it. Answers whether it moved.
-    fn move_selection(&mut self, step: Step, count: usize) -> bool {
+    /// Moves the selection by `step` through `lib_list_cursor::step_by`, a half-page step being
+    /// `half_page` rows (the wheel's whole rows), clamped to the matches, and follows it. Answers
+    /// whether it moved.
+    fn move_selection(&mut self, step: Step, half_page: usize) -> bool {
         let Some(session) = self.session.as_mut() else {
             return false;
         };
-        let len = session.matches.len();
         let before = session.selected;
-        session.selected = (0..count).fold(before, |selected, _| {
-            lib_list_cursor::step(selected, len, step)
-        });
+        session.selected = lib_list_cursor::step_by(before, session.matches.len(), step, half_page);
         let moved = session.selected != before;
         self.follow_selection();
         moved

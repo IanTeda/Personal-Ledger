@@ -370,16 +370,11 @@ impl<P: Copy + Eq + Default, E: Clone + PartialEq, H> ShellPresenter<P, E, H> {
         click_count: usize,
         router: &mut R,
     ) -> bool {
-        let selected = self.palette_select_row(row);
+        let selected = !matches!(self.palette.select_row(row), PaletteOutcome::Ignored);
         if !selected || click_count < 2 {
             return selected;
         }
         self.palette_submit(router)
-    }
-
-    /// A single click's selection of visible row `row`, [`Self::palette_click`]'s first step.
-    fn palette_select_row(&mut self, row: usize) -> bool {
-        !matches!(self.palette.select_row(row), PaletteOutcome::Ignored)
     }
 
     /// The pointer entering the open palette's visible row `row`, or leaving the rows with

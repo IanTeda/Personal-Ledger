@@ -197,8 +197,8 @@ impl Render for Root {
                 },
                 on_wheel: {
                     let entity = entity.clone();
-                    Rc::new(move |delta, _window, cx| {
-                        entity.update(cx, |shell, cx| shell.handle_palette_wheel(delta, cx));
+                    Rc::new(move |rows, _window, cx| {
+                        entity.update(cx, |shell, cx| shell.handle_palette_wheel(rows, cx));
                     })
                 },
             });

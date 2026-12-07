@@ -443,6 +443,10 @@ fn row_of(ui: &mut Harness<'_>, name: &str) -> String {
     format!("palette-row-{row}")
 }
 
+fn selected(ui: &mut Harness<'_>) -> Option<&'static str> {
+    ui.read(|s| s.palette_snapshot()).and_then(|p| p.selected)
+}
+
 #[gpui::test]
 fn a_click_on_a_row_selects_it_and_typing_still_filters(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
@@ -454,10 +458,7 @@ fn a_click_on_a_row_selects_it_and_typing_still_filters(app: &mut TestAppContext
     let row = row_of(&mut ui, "settings ai-connections");
     ui.click(&row);
 
-    assert_eq!(
-        ui.read(|s| s.palette_snapshot()).and_then(|p| p.selected),
-        Some("settings ai-connections")
-    );
+    assert_eq!(selected(&mut ui), Some("settings ai-connections"));
     assert_eq!(
         ui.palette_drawn().expect("open").status.as_deref(),
         Some("unavailable \u{2014} not yet built"),
@@ -477,9 +478,8 @@ fn a_click_on_a_row_selects_it_and_typing_still_filters(app: &mut TestAppContext
     assert_eq!(typed.matches.first(), Some(&"settings ai-connections"));
 }
 
-#[gpui::test]
-fn a_double_click_on_a_row_runs_its_command(app: &mut TestAppContext) {
-    let mut ui = Harness::new(app);
+/// Double-clicks `:help`'s row and checks it ran: the palette closed and Help opened.
+fn double_click_runs_help(mut ui: Harness<'_>) {
     ui.press(": h e l");
 
     let row = row_of(&mut ui, "help");
@@ -490,15 +490,16 @@ fn a_double_click_on_a_row_runs_its_command(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_double_click_on_a_row_runs_its_command(app: &mut TestAppContext) {
+    double_click_runs_help(Harness::new(app));
+}
+
+#[gpui::test]
 fn a_double_click_runs_its_command_with_select_unbound(app: &mut TestAppContext) {
-    let mut ui = Harness::with_keybindings(app, KeyBindingConfig::overriding("select", ""));
-    ui.press(": h e l");
-
-    let row = row_of(&mut ui, "help");
-    ui.double_click(&row);
-
-    assert_eq!(ui.read(|s| s.palette_snapshot()), None, "it ran");
-    assert!(ui.read(|s| s.help_open()));
+    double_click_runs_help(Harness::with_keybindings(
+        app,
+        KeyBindingConfig::overriding("select", ""),
+    ));
 }
 
 #[gpui::test]
@@ -517,17 +518,29 @@ fn a_double_click_on_an_unavailable_row_is_refused_with_its_reason(app: &mut Tes
     );
 }
 
+/// The selected match, and the first other match.
+#[expect(
+    clippy::expect_used,
+    reason = "a test helper: a palette with no selection or one match fails the test"
+)]
+fn selected_and_another(
+    selected: Option<&'static str>,
+    matches: &[&'static str],
+) -> (&'static str, &'static str) {
+    let selected = selected.expect("a Command is selected");
+    let other = *matches
+        .iter()
+        .find(|name| **name != selected)
+        .expect("a second match");
+    (selected, other)
+}
+
 #[gpui::test]
 fn hovering_a_row_shows_its_description_and_leaving_gives_the_bar_back(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
     ui.press(": s e t t i n g s space");
     let before = ui.read(|s| s.palette_snapshot()).expect("open");
-    let selected = before.selected.expect("a Command is selected");
-    let other = *before
-        .matches
-        .iter()
-        .find(|name| **name != selected)
-        .expect("a second match");
+    let (selected, other) = selected_and_another(before.selected, &before.matches);
 
     let row = row_of(&mut ui, other);
     ui.hover(&row);
@@ -562,12 +575,7 @@ fn moving_from_a_row_onto_a_group_header_gives_the_bar_back(app: &mut TestAppCon
     ui.press(":");
     ui.press("down");
     let before = ui.read(|s| s.palette_snapshot()).expect("open");
-    let selected = before.selected.expect("a Command is selected");
-    let other = *before
-        .matches
-        .iter()
-        .find(|name| **name != selected)
-        .expect("a second match");
+    let (_, other) = selected_and_another(before.selected, &before.matches);
     let selected_description = before.description.clone();
 
     // At rest the first visible row is the first group's header, the row below it its first match.
@@ -576,7 +584,7 @@ fn moving_from_a_row_onto_a_group_header_gives_the_bar_back(app: &mut TestAppCon
     assert_eq!(hovered.hovered, Some(other), "the first match is hovered");
     assert_ne!(hovered.description, selected_description);
 
-    ui.hover("palette-header-0");
+    ui.hover("palette-row-0");
 
     let header = ui.read(|s| s.palette_snapshot()).expect("open");
     assert_eq!(
@@ -647,10 +655,6 @@ fn a_step_key_after_hovering_a_row_leaves_no_row_hovered(app: &mut TestAppContex
 fn wheel(ui: &mut Harness<'_>, delta: gpui::ScrollDelta) {
     let position = ui.bounds("palette-row-0").center();
     ui.wheel_at(position, delta);
-}
-
-fn selected(ui: &mut Harness<'_>) -> Option<&'static str> {
-    ui.read(|s| s.palette_snapshot()).and_then(|p| p.selected)
 }
 
 #[gpui::test]
