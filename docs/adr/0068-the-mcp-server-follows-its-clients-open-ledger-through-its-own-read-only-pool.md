@@ -23,3 +23,7 @@
 - **An Assistant can read any Ledger opened on the device,** not only the one open when it was added. Revoke is per device.
 - The server reads the Ledger file outside `lib-database`'s writer thread (ADR-0046) and its in-memory stores (ADR-0041). Reads only see committed rows, and the pool has to coexist with the writer's connection (journal mode and busy timeout). How the read-only tools reach that pool is the crate-shape decision's to make.
 - Revoke still ends an Assistant's open streams at once, through a per-Assistant `CancellationToken` (the transport research, §4).
+
+## Amendment (2026-12-07): an Assistant's change runs on the main thread
+
+The read-only pool serves reads only. An approved write tool's call is sent to the Client over a channel and runs its Interactor on `LedgerPorts`' stores, as one input with one commit ([ADR-0074](0074-an-assistants-change-is-sent-to-its-client-and-runs-its-interactor-there.md)). The relay rejected above stays rejected for reads.
