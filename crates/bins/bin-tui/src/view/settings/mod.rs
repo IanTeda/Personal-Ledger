@@ -45,8 +45,8 @@
 //! Backup are wireframes with nothing behind them yet ([`sync_server`], [`backup`]); each opens an
 //! Edit overlay on `e` (`popup::settings::overlay`), which the View draws over the dimmed page
 //! like the picker and which, like a field open in place, takes every key and shows `INSERT`.
-//! AI Connections and History are wireframes too, on [`list::Page`] ([`ai_connections`],
-//! [`history`]): AI Connections opens the same overlay frame for a model provider's `n` and `e`,
+//! AI Assistants and History are wireframes too, on [`list::Page`] ([`ai_assistants`],
+//! [`history`]): AI Assistants opens the same overlay frame for a model provider's `n` and `e`,
 //! and History's undo keys only open the "not yet built" Dialog, as `u` and `ctrl r` bind nowhere
 //! else.
 //!
@@ -57,7 +57,7 @@
 
 mod about;
 mod accounts;
-mod ai_connections;
+mod ai_assistants;
 mod backup;
 mod categories;
 mod display;
@@ -116,7 +116,7 @@ pub enum SettingsPage {
     #[default]
     General,
     Display,
-    AiConnections,
+    AiAssistants,
     Logs,
     About,
     Ledger,
@@ -153,7 +153,7 @@ impl From<lib_settings::SettingsPage> for SettingsPage {
             Page::Backups => Self::Backup,
             Page::Logs => Self::Logs,
             Page::About => Self::About,
-            Page::AiConnections => Self::AiConnections,
+            Page::AiAssistants => Self::AiAssistants,
             Page::History => Self::History,
         }
     }
@@ -184,7 +184,7 @@ impl SettingsPage {
     pub const ALL: [SettingsPage; 17] = [
         Self::General,
         Self::Display,
-        Self::AiConnections,
+        Self::AiAssistants,
         Self::Logs,
         Self::About,
         Self::Ledger,
@@ -228,7 +228,7 @@ impl SettingsPage {
             Self::Payees => msg::tui_settings_page_payees(),
             Self::Documents => msg::tui_settings_page_documents(),
             Self::Inventory => msg::tui_settings_page_inventory(),
-            Self::AiConnections => msg::tui_settings_page_ai_connections(),
+            Self::AiAssistants => msg::tui_settings_page_ai_assistants(),
             Self::SyncServer => msg::tui_settings_page_sync_server(),
             Self::Backup => msg::tui_settings_page_backup(),
             Self::History => msg::tui_settings_page_history(),
@@ -251,7 +251,7 @@ impl SettingsPage {
             Self::Payees => msg::tui_settings_description_payees(),
             Self::Documents => msg::tui_settings_description_documents(),
             Self::Inventory => msg::tui_settings_description_inventory(),
-            Self::AiConnections => msg::tui_settings_description_ai_connections(),
+            Self::AiAssistants => msg::tui_settings_description_ai_assistants(),
             Self::SyncServer => msg::tui_settings_description_sync_server(),
             Self::Backup => msg::tui_settings_description_backup(),
             Self::History => msg::tui_settings_description_history(),
@@ -263,7 +263,7 @@ impl SettingsPage {
     /// The index group the page sits under.
     pub fn group(self) -> Group {
         match self {
-            Self::General | Self::Display | Self::AiConnections | Self::Logs | Self::About => {
+            Self::General | Self::Display | Self::AiAssistants | Self::Logs | Self::About => {
                 Group::ThisDevice
             }
             _ => Group::ThisLedger,
@@ -290,7 +290,7 @@ impl SettingsPage {
             | Self::Payees
             | Self::Documents
             | Self::Inventory => msg::tui_settings_scope_ledger_data(),
-            Self::AiConnections => msg::tui_settings_scope_ai_connections(),
+            Self::AiAssistants => msg::tui_settings_scope_ai_assistants(),
             Self::SyncServer => msg::tui_settings_scope_sync_server(),
             Self::Backup => msg::tui_settings_scope_backup(backup::SIZE),
             Self::History => msg::tui_settings_scope_history(),
@@ -316,7 +316,7 @@ impl SettingsPage {
             Self::Payees => "payees",
             Self::Documents => "documents",
             Self::Inventory => "inventory",
-            Self::AiConnections => "ai-connections",
+            Self::AiAssistants => "ai-assistants",
             Self::SyncServer => "sync-server",
             Self::Backup => "backup",
             Self::History => "history",
@@ -394,7 +394,7 @@ pub struct SettingsView {
     payees: payees::PayeesPage,
     documents: documents::DocumentsPage,
     inventory: inventory::InventoryPage,
-    ai_connections: ai_connections::AiConnectionsPage,
+    ai_assistants: ai_assistants::AiAssistantsPage,
     history: history::HistoryPage,
     sync_server: sync_server::SyncServerPage,
     backup: backup::BackupPage,
@@ -465,7 +465,7 @@ impl SettingsView {
             payees: payees::PayeesPage::new(),
             documents: documents::DocumentsPage::new(),
             inventory: inventory::InventoryPage::new(),
-            ai_connections: ai_connections::AiConnectionsPage::new(),
+            ai_assistants: ai_assistants::AiAssistantsPage::new(),
             history: history::HistoryPage::new(),
             sync_server: sync_server::SyncServerPage::default(),
             backup: backup::BackupPage::default(),
@@ -513,7 +513,7 @@ impl SettingsView {
             SettingsPage::Payees => &self.payees,
             SettingsPage::Documents => &self.documents,
             SettingsPage::Inventory => &self.inventory,
-            SettingsPage::AiConnections => &self.ai_connections,
+            SettingsPage::AiAssistants => &self.ai_assistants,
             SettingsPage::History => &self.history,
             _ => return None,
         })
@@ -527,7 +527,7 @@ impl SettingsView {
             SettingsPage::Payees => &mut self.payees,
             SettingsPage::Documents => &mut self.documents,
             SettingsPage::Inventory => &mut self.inventory,
-            SettingsPage::AiConnections => &mut self.ai_connections,
+            SettingsPage::AiAssistants => &mut self.ai_assistants,
             SettingsPage::History => &mut self.history,
             _ => return None,
         })
@@ -689,14 +689,14 @@ impl SettingsView {
             || self.logs.close_confirm()
             || self.sync_server.close_overlay()
             || self.backup.close_overlay()
-            || self.ai_connections.close_overlay()
+            || self.ai_assistants.close_overlay()
     }
 
-    /// Whether a page's Edit overlay is open: Sync Server's, Backup's or AI Connections'.
+    /// Whether a page's Edit overlay is open: Sync Server's, Backup's or AI Assistants'.
     fn overlay_open(&self) -> bool {
         self.sync_server.overlay_open()
             || self.backup.overlay_open()
-            || self.ai_connections.overlay_open()
+            || self.ai_assistants.overlay_open()
     }
 
     /// What a form page reads on this draw.
@@ -744,8 +744,8 @@ impl View for SettingsView {
         if self.backup.overlay_open() {
             return self.backup.handle_key(key);
         }
-        if self.ai_connections.overlay_open() {
-            return list::Page::handle_key(&mut self.ai_connections, key);
+        if self.ai_assistants.overlay_open() {
+            return list::Page::handle_key(&mut self.ai_assistants, key);
         }
         if let Some(picker) = &mut self.picker {
             return match picker.handle_key(key) {
@@ -981,7 +981,7 @@ impl View for SettingsView {
             frame.render_widget(crate::popup::Dim, area);
             self.sync_server.render_overlay(frame, area, c);
             self.backup.render_overlay(frame, area, c);
-            self.ai_connections.render_overlay(frame, area, c);
+            self.ai_assistants.render_overlay(frame, area, c);
         }
     }
 
@@ -1449,12 +1449,12 @@ mod tests {
         view.set_window_size(WindowSize::Large);
         assert_eq!(
             (view.showing, view.selected()),
-            (Showing::Index, SettingsPage::AiConnections)
+            (Showing::Index, SettingsPage::AiAssistants)
         );
         view.set_window_size(WindowSize::Medium);
         assert_eq!(
             (view.showing, view.selected()),
-            (Showing::Index, SettingsPage::AiConnections)
+            (Showing::Index, SettingsPage::AiAssistants)
         );
 
         // A page keeps its own field selection; docking closes the Medium-only picker.
@@ -1550,7 +1550,7 @@ mod tests {
             SettingsPage::Payees,
             SettingsPage::Documents,
             SettingsPage::Inventory,
-            SettingsPage::AiConnections,
+            SettingsPage::AiAssistants,
         ];
         for page in list_pages {
             let pane = pane_of(&render_at(&at(WindowSize::XLarge, Some(page)), 256, 72));
@@ -1605,7 +1605,7 @@ mod tests {
         assert!(pane.contains("LIKELY DUPLICATE"), "{pane}");
 
         // `x` removes a provider and revokes an assistant.
-        let mut view = at(WindowSize::XLarge, Some(SettingsPage::AiConnections));
+        let mut view = at(WindowSize::XLarge, Some(SettingsPage::AiAssistants));
         assert!(pane_of(&render_at(&view, 256, 72)).contains("x remove"));
         press(&mut view, &[KeyCode::Tab]);
         let pane = pane_of(&render_at(&view, 256, 72));
@@ -1677,7 +1677,7 @@ mod tests {
         press(&mut view, &[KeyCode::Char('k')]);
         assert_eq!(view.selected(), SettingsPage::General);
         press(&mut view, &[KeyCode::Char('j'), KeyCode::Down]);
-        assert_eq!(view.selected(), SettingsPage::AiConnections);
+        assert_eq!(view.selected(), SettingsPage::AiAssistants);
         press(&mut view, &[KeyCode::Char('G')]);
         assert_eq!(view.selected(), SettingsPage::History);
         press(&mut view, &[KeyCode::Char('j')]);
@@ -1693,11 +1693,11 @@ mod tests {
             let mut view = SettingsView::new();
             press(&mut view, &[KeyCode::Char('j'), KeyCode::Char('j'), open]);
             assert_eq!(view.showing, Showing::Page);
-            assert_eq!(view.selected(), SettingsPage::AiConnections);
+            assert_eq!(view.selected(), SettingsPage::AiAssistants);
 
             assert!(view.back(), "back on a page stays in Settings");
             assert_eq!(view.showing, Showing::Index);
-            assert_eq!(view.selected(), SettingsPage::AiConnections);
+            assert_eq!(view.selected(), SettingsPage::AiAssistants);
             assert!(!view.back(), "back on the index leaves Settings");
         }
     }

@@ -398,7 +398,7 @@ mod tests {
     fn every_settings_page_has_a_command() {
         let pages = SettingsPage::ALL
             .into_iter()
-            .chain([SettingsPage::AiConnections, SettingsPage::History]);
+            .chain([SettingsPage::AiAssistants, SettingsPage::History]);
         for section in pages {
             let name = format!("settings {}", section.id());
             assert_eq!(
@@ -827,7 +827,7 @@ mod tests {
         let config = KeyBindingConfig::default();
         let entries = palette(&config, true).entries().to_vec();
         for name in [
-            "settings ai-connections",
+            "settings ai-assistants",
             "settings history",
             "sync-server edit",
             "backups edit-git",

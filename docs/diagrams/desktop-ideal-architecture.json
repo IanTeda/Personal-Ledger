@@ -963,7 +963,7 @@
       "items": [
         "Target state, not today's code: existing crates and types cite source at 26cbab6; proposed ones have none",
         "Shell stays the window root and the Chrome stays product code; gpui-component supplies widgets, charts and theme, not Root",
-        "Planned, not drawn: Git backup (ADR-0033) and AI connections (ADR-0034) would reuse the snapshot and FileStore seams",
+        "Planned, not drawn: Git backup (ADR-0033) and AI assistants (ADR-0034) would reuse the snapshot and FileStore seams",
         "Related: docs/diagrams/desktop-architecture.html (today) and base-architect-diagram.html (generic GPUI ideal); reasons in docs/research/gui-architecture-patterns.md"
       ]
     }

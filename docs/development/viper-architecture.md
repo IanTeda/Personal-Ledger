@@ -202,7 +202,7 @@ These are the rules Claude follows and a review checks against.
 - A domain's Assistant tools live in its feature crate's `assistant.rs`: each tool's name, English description, input and output types (deriving `serde` and `schemars::JsonSchema`) and a pure handler over the crate's read ports (ADR-0069). A domain without the file exposes nothing to an Assistant.
 - The file is transport-free: a feature crate never depends on `rmcp`, `axum` or `tokio`. `lib-mcp` holds the transport, the bearer check and the registry that collects every crate's tools.
 - A tool's figures come from its domain's rules, never a second calculation, so an Assistant always agrees with the screen. Its errors are Messages.
-- Every tool is listed in `docs/settings.md`'s AI connections section, and a test in `lib-mcp` checks the registry against that list.
+- Every tool is listed in `docs/settings.md`'s AI assistants section, and a test in `lib-mcp` checks the registry against that list.
 
 ### Tracing
 

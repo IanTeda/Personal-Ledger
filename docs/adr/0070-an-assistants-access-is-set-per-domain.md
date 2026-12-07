@@ -1,6 +1,6 @@
 # An Assistant's access is set per domain: Off, Read, or Read & write
 
-[ADR-0034](0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md) gave Assistant Access one Access level, Read only or Read & write, for the whole server. [ADR-0067](0067-assistant-tokens-are-kept-as-hashes-in-a-restricted-config-folder.md) moved it onto each Assistant. This ADR splits it by domain. Decided in the grilling of [the page and its Dialogs](https://github.com/IanTeda/Personal-Ledger/issues/1741) on the [Settings › AI Connections map](https://github.com/IanTeda/Personal-Ledger/issues/1735).
+[ADR-0034](0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md) gave Assistant Access one Access level, Read only or Read & write, for the whole server. [ADR-0067](0067-assistant-tokens-are-kept-as-hashes-in-a-restricted-config-folder.md) moved it onto each Assistant. This ADR splits it by domain. Decided in the grilling of [the page and its Dialogs](https://github.com/IanTeda/Personal-Ledger/issues/1741) on the [Settings › AI Assistants map](https://github.com/IanTeda/Personal-Ledger/issues/1735).
 
 ## Decision
 
@@ -23,4 +23,4 @@
 
 - **Writing is now inside the map's destination**, but what it means is still open: the write tools, approving a change, how a write reaches the Ledger (which reopens ADR-0068's read-only pool), and attribution and undo each have their own ticket on the map. Until they close, no domain declares a write tool, so Read & write is dim everywhere. ADR-0034's "starts read only" is superseded by the ADR that closes them, not by this one.
 - Supersedes ADR-0067's single `access` field: an Assistant's entry holds one level per domain.
-- The Desktop's and the TUI's AI Connections page draws an ASSISTANTS list whose ACCESS column summarises the levels, an Add assistant Dialog with the domain list before Create, and an Edit assistant Dialog (mockups 16v, 16y·new, 16y, 16y·edit, DESKTOP-148, DESKTOP-161 and TUI-034).
+- The Desktop's and the TUI's AI Assistants page draws an ASSISTANTS list whose ACCESS column summarises the levels, an Add assistant Dialog with the domain list before Create, and an Edit assistant Dialog (mockups 16v, 16y·new, 16y, 16y·edit, DESKTOP-148, DESKTOP-161 and TUI-034).

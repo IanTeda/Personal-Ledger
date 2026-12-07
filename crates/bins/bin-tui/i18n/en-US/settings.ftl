@@ -20,7 +20,7 @@ tui-settings-breadcrumb-parent = Settings ›
 
 tui-settings-page-general = General
 tui-settings-page-display = Display
-tui-settings-page-ai-connections = AI connections
+tui-settings-page-ai-assistants = AI assistants
 tui-settings-page-logs = Logs
 tui-settings-page-about = About
 tui-settings-page-ledger = Ledger
@@ -49,7 +49,7 @@ tui-settings-description-tags = free labels across transactions
 tui-settings-description-payees = who you pay, their match rules and default category
 tui-settings-description-documents = document types and their reminders
 tui-settings-description-inventory = locations and their areas
-tui-settings-description-ai-connections = model providers and assistant access
+tui-settings-description-ai-assistants = assistants and the server they use
 tui-settings-description-sync-server = server address, status and last sync
 tui-settings-description-backup = local backups, export and Git backup
 tui-settings-description-history = every change, with undo and restore
@@ -62,7 +62,7 @@ tui-settings-scope-general = this device
 tui-settings-scope-display = this device
 tui-settings-scope-ledger = preferences · synced · ledger identity
 tui-settings-scope-ledger-data = ledger data · synced
-tui-settings-scope-ai-connections = this device
+tui-settings-scope-ai-assistants = this device
 tui-settings-scope-sync-server = this ledger · synced · every 30 seconds
 tui-settings-scope-backup = this ledger · local files · { $size }
 tui-settings-scope-history = all devices
@@ -633,8 +633,8 @@ tui-settings-git-failed-lfs-detail = The remote doesn't support Git LFS, which D
 tui-settings-git-passed = ready · repository is empty
 tui-settings-git-passed-detail = authenticated as { $user } · repository is private · supports LFS · dry-run push to { $branch } succeeded
 
-# Settings › AI Connections (TUI-034). Status is a glyph and a word, never colour alone.
-tui-settings-scope-ai-connections-counts = this device · { $providers ->
+# Settings › AI Assistants (TUI-034). Status is a glyph and a word, never colour alone.
+tui-settings-scope-ai-assistants-counts = this device · { $providers ->
     [one] { $providers } provider
    *[other] { $providers } providers
 } · { $assistants ->
@@ -671,7 +671,7 @@ tui-settings-hint-test = test
 tui-settings-hint-make-default = make default
 tui-settings-hint-remove-revoke = remove · revoke
 
-# Settings › AI Connections › Add / Edit model provider.
+# Settings › AI Assistants › Add / Edit model provider.
 tui-settings-provider-add-title = add model provider
 tui-settings-provider-edit-title = edit model provider
 tui-settings-provider-provider = provider

@@ -1,4 +1,4 @@
-//! Settings › AI Connections' Add / Edit model provider overlay (TUI-034), drawn like Sync
+//! Settings › AI Assistants' Add / Edit model provider overlay (TUI-034), drawn like Sync
 //! Server's Edit (TUI-035): the provider, its model and its API key, a test, and Save, which stays
 //! dim until a test passes.
 //!

@@ -275,7 +275,7 @@ impl SettingsPages {
             }
             SettingsPage::Backups => ledger.map(|pages| &pages.backups as &dyn SettingsPageHandle),
             // Not built in either Client.
-            SettingsPage::AiConnections | SettingsPage::History => None,
+            SettingsPage::AiAssistants | SettingsPage::History => None,
         }
     }
 

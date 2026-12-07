@@ -85,7 +85,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:settings` | `g s` | open the Settings index | no |
 | `:settings general` | — | on start, start view, Toasts, language and data folder | no |
 | `:settings display` | — | date format, row density, glyphs and colours | no |
-| `:settings ai-connections` | — | AI providers and their API keys | no |
+| `:settings ai-assistants` | — | Assistants and the server they use | no |
 | `:settings logs` | — | this run's log, filtered by level | no |
 | `:settings about` | — | version, licence and where files are kept | no |
 | `:settings ledger` | — | Ledger name, owner, financial year and base unit | yes |

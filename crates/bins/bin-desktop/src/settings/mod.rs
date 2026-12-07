@@ -102,7 +102,7 @@ pub fn icon(page: SettingsPage) -> DesktopIcon {
         SettingsPage::Backups => DesktopIcon::SettingsBackups,
         // Not built, so never drawn: they borrow a built page's icon.
         SettingsPage::Logs | SettingsPage::History => DesktopIcon::SettingsLogs,
-        SettingsPage::About | SettingsPage::AiConnections => DesktopIcon::SettingsAbout,
+        SettingsPage::About | SettingsPage::AiAssistants => DesktopIcon::SettingsAbout,
     }
 }
 

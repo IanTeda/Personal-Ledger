@@ -246,7 +246,7 @@ fn settings_group(page: SettingsPage) -> CommandGroup {
         | SettingsPage::Backups
         | SettingsPage::Logs
         | SettingsPage::About
-        | SettingsPage::AiConnections
+        | SettingsPage::AiAssistants
         | SettingsPage::History => CommandGroup::Settings,
     }
 }

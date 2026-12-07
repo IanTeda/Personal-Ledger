@@ -13,7 +13,7 @@ We're giving each THIS DEVICE Settings page its own section, holding exactly the
 | `[Keybindings]` | `super_key` and the command names | by hand only |
 | `[Sync-Server]` | `bind_address`, `database_uri` | by hand only; the Sync Server binary's own section |
 
-- **The naming rule.** A section is either a Settings page, named in title case with hyphens for spaces (`[AI-Connections]`), or a hand-edit area that no page shows. The parser ignores case and treats `-` and `_` as the same, so `[ai_connections]` reads the same section. A page gets a section only once it has a key, so AI Connections and About have none yet.
+- **The naming rule.** A section is either a Settings page, named in title case with hyphens for spaces (`[AI-Assistants]`), or a hand-edit area that no page shows. The parser ignores case and treats `-` and `_` as the same, so `[ai_assistants]` reads the same section. A page gets a section only once it has a key, so AI Assistants and About have none yet.
 - **`[Sync-Server]` is not Settings › Sync Server.** That page is THIS LEDGER and keeps its settings in the Ledger, never in this file. The section is the server binary's own and keeps its name.
 - **Keys keep their names**; only their section moves. Environment variables follow the sections, by `PERSONAL_LEDGER_<SECTION>__<KEY>` (`PERSONAL_LEDGER_GENERAL__TOASTS`, `PERSONAL_LEDGER_LOGS__LOG`). `--data`, `--file`, `--log` and `--locale` keep their names and override their keys' new sections.
 - **`config` is no longer a key.** Only `--config` chooses an explicit file, because a file that names another file is circular.

@@ -455,10 +455,10 @@ fn a_click_on_a_row_selects_it_and_typing_still_filters(app: &mut TestAppContext
     assert_eq!(before.selected, Some("settings general"));
     assert_eq!(ui.palette_drawn().expect("open").status, None);
 
-    let row = row_of(&mut ui, "settings ai-connections");
+    let row = row_of(&mut ui, "settings ai-assistants");
     ui.click(&row);
 
-    assert_eq!(selected(&mut ui), Some("settings ai-connections"));
+    assert_eq!(selected(&mut ui), Some("settings ai-assistants"));
     assert_eq!(
         ui.palette_drawn().expect("open").status.as_deref(),
         Some("unavailable \u{2014} not yet built"),
@@ -475,7 +475,7 @@ fn a_click_on_a_row_selects_it_and_typing_still_filters(app: &mut TestAppContext
         typed.matches.len() < before.matches.len(),
         "typing still filters"
     );
-    assert_eq!(typed.matches.first(), Some(&"settings ai-connections"));
+    assert_eq!(typed.matches.first(), Some(&"settings ai-assistants"));
 }
 
 /// Double-clicks `:help`'s row and checks it ran: the palette closed and Help opened.

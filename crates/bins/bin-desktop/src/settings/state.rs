@@ -821,7 +821,7 @@ mod tests {
             (view.page::<P>().entity_id(), P::PAGE)
         }
         match page {
-            SettingsPage::AiConnections | SettingsPage::History => {
+            SettingsPage::AiAssistants | SettingsPage::History => {
                 unreachable!("{page:?} is not built, so the test asks for no Entity of it")
             }
             SettingsPage::General => found::<GeneralPresenter>(view),

@@ -190,7 +190,7 @@ fn with_no_ledger_open_the_this_device_pages_open_by_name() {
     for (page, heading) in [
         ("general", "General"),
         ("display", "Display"),
-        ("ai-connections", "AI connections"),
+        ("ai-assistants", "AI assistants"),
         ("logs", "Logs"),
         ("about", "About"),
     ] {

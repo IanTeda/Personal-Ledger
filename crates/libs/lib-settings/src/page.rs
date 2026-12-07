@@ -82,17 +82,17 @@ pub enum SettingsPage {
     Backups,
     Logs,
     About,
-    /// Not built in either Client: listed by `:settings ai-connections` so the Command exists, and
+    /// Not built in either Client: listed by `:settings ai-assistants` so the Command exists, and
     /// left out of [`Self::ALL`], the index and the picker until a page is built.
-    AiConnections,
-    /// Not built in either Client, as [`Self::AiConnections`].
+    AiAssistants,
+    /// Not built in either Client, as [`Self::AiAssistants`].
     History,
 }
 
 impl SettingsPage {
     /// Every page, in index order: the mockups' THIS DEVICE group (`General · Display · Logs ·
     /// About`), then THIS LEDGER (`Ledger · Units · Institutions · Accounts · Categories · Tags ·
-    /// Payees · Documents · Inventory · Sync server · Backup`). The mockups' AI Connections and
+    /// Payees · Documents · Inventory · Sync server · Backup`). The mockups' AI Assistants and
     /// History have no page yet.
     pub const ALL: [SettingsPage; 15] = [
         SettingsPage::General,
@@ -116,7 +116,7 @@ impl SettingsPage {
     /// a page (#933, ADR-0037).
     pub fn scope_group(self) -> ScopeGroup {
         match self {
-            Self::General | Self::Display | Self::Logs | Self::About | Self::AiConnections => {
+            Self::General | Self::Display | Self::Logs | Self::About | Self::AiAssistants => {
                 ScopeGroup::ThisDevice
             }
             Self::Ledger
@@ -158,7 +158,7 @@ impl SettingsPage {
             Self::Backups => msg::settings_section_backups(),
             Self::Logs => msg::settings_section_logs(),
             Self::About => msg::settings_section_about(),
-            Self::AiConnections => msg::settings_section_ai_connections(),
+            Self::AiAssistants => msg::settings_section_ai_assistants(),
             Self::History => msg::settings_section_history(),
         }
     }
@@ -181,7 +181,7 @@ impl SettingsPage {
             Self::Backups => msg::settings_description_backups(),
             Self::Logs => msg::settings_description_logs(),
             Self::About => msg::settings_description_about(),
-            Self::AiConnections => msg::settings_description_ai_connections(),
+            Self::AiAssistants => msg::settings_description_ai_assistants(),
             Self::History => msg::settings_description_history(),
         }
     }
@@ -190,9 +190,7 @@ impl SettingsPage {
     /// distinction the README says the UI must make legible (#63, #101, ADR-0014).
     pub fn scope_note(self, facts: ScopeFacts) -> String {
         match self {
-            Self::General | Self::Display | Self::AiConnections => {
-                msg::settings_scope_this_device()
-            }
+            Self::General | Self::Display | Self::AiAssistants => msg::settings_scope_this_device(),
             Self::Ledger | Self::History => msg::settings_scope_ledger(),
             Self::Units | Self::Institutions => msg::settings_scope_synced_change_sets(),
             Self::Accounts
@@ -235,7 +233,7 @@ impl SettingsPage {
             Self::Backups => "backups",
             Self::Logs => "logs",
             Self::About => "about",
-            Self::AiConnections => "ai-connections",
+            Self::AiAssistants => "ai-assistants",
             Self::History => "history",
         }
     }
@@ -278,14 +276,14 @@ mod tests {
     #[test]
     fn the_pages_not_built_have_ids_but_no_place_in_the_index() {
         for (page, id) in [
-            (SettingsPage::AiConnections, "ai-connections"),
+            (SettingsPage::AiAssistants, "ai-assistants"),
             (SettingsPage::History, "history"),
         ] {
             assert_eq!(page.id(), id);
             assert!(!SettingsPage::ALL.contains(&page));
             assert_eq!(SettingsPage::from_id(id), SettingsPage::General);
         }
-        assert!(!SettingsPage::AiConnections.needs_ledger());
+        assert!(!SettingsPage::AiAssistants.needs_ledger());
         assert!(SettingsPage::History.needs_ledger());
     }
 

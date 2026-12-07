@@ -42,7 +42,7 @@ settings-section-sync-server = Sync server
 settings-section-backups = Backups
 settings-section-logs = Logs
 settings-section-about = About
-settings-section-ai-connections = AI connections
+settings-section-ai-assistants = AI assistants
 settings-section-history = History
 
 ## Each page's one-line description under its name on the Medium index page.
@@ -62,7 +62,7 @@ settings-description-sync-server = server address, sign-in, interval
 settings-description-backups = backups, export and the ledger file
 settings-description-logs = log level and the live log
 settings-description-about = version, licences and credits
-settings-description-ai-connections = AI providers and their API keys
+settings-description-ai-assistants = Assistants and the server they use
 settings-description-history = every change to this ledger, to undo or restore
 
 ## Each page's scope note, right of its heading. `$unit` and `$size` are the backup's Unit code and

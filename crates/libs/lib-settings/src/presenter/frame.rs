@@ -315,7 +315,7 @@ impl SettingsFramePresenter {
     }
 
     /// Whether `page` can show: every This device page, and a This Ledger page only with a Ledger
-    /// open. A page not built (AI connections, History) never does.
+    /// open. A page not built (AI assistants, History) never does.
     pub fn can_show(&self, page: SettingsPage) -> bool {
         SettingsPage::ALL.contains(&page) && (self.ledger_open || !page.needs_ledger())
     }
@@ -870,7 +870,7 @@ mod tests {
 
     #[test]
     fn opening_a_page_not_built_does_nothing_even_with_a_ledger_open() {
-        for page in [SettingsPage::AiConnections, SettingsPage::History] {
+        for page in [SettingsPage::AiAssistants, SettingsPage::History] {
             let mut frame = frame();
             let before = frame.selected();
 

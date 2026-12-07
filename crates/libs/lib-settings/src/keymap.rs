@@ -77,8 +77,8 @@ pub fn settings_frame_keymap(config: &KeyBindingConfig) -> Keymap<SettingsFrameE
 pub const OPEN_GENERAL: &str = "settings.open_general";
 /// `:settings display`: opens the page.
 pub const OPEN_DISPLAY: &str = "settings.open_display";
-/// `:settings ai-connections`: opens the page.
-pub const OPEN_AI_CONNECTIONS: &str = "settings.open_ai_connections";
+/// `:settings ai-assistants`: opens the page.
+pub const OPEN_AI_ASSISTANTS: &str = "settings.open_ai_assistants";
 /// `:settings logs`: opens the page.
 pub const OPEN_LOGS: &str = "settings.open_logs";
 /// `:settings about`: opens the page.
@@ -111,7 +111,7 @@ pub const OPEN_HISTORY: &str = "settings.open_history";
 /// Every Settings page's Command (`:settings <page>`), each listed with no key (`g s`, which shows
 /// the index, is the Shell's `settings`). A Command alias `:<domain> settings` reaches each This
 /// Ledger page with a domain behind it. The palette lists the whole set, an unbuilt page's
-/// (`ai-connections`, `history`) included: the Client marks those not yet built.
+/// (`ai-assistants`, `history`) included: the Client marks those not yet built.
 pub const SETTINGS_PAGE_BINDINGS: &[Binding<SettingsFrameEvent>] = &[
     Binding::listed(
         OPEN_GENERAL,
@@ -128,11 +128,11 @@ pub const SETTINGS_PAGE_BINDINGS: &[Binding<SettingsFrameEvent>] = &[
         msg::settings_command_display,
     ),
     Binding::listed(
-        OPEN_AI_CONNECTIONS,
+        OPEN_AI_ASSISTANTS,
         "",
-        SettingsFrameEvent::OpenPage(SettingsPage::AiConnections),
-        "settings ai-connections",
-        msg::settings_command_ai_connections,
+        SettingsFrameEvent::OpenPage(SettingsPage::AiAssistants),
+        "settings ai-assistants",
+        msg::settings_command_ai_assistants,
     ),
     Binding::listed(
         OPEN_LOGS,
@@ -716,7 +716,7 @@ mod tests {
         lib_locale::init_with_layers("en-US", &[msg::LAYER]);
         let keymap = settings_page_keymap(&KeyBindingConfig::default());
         let mut pages: Vec<_> = SettingsPage::ALL.to_vec();
-        pages.extend([SettingsPage::AiConnections, SettingsPage::History]);
+        pages.extend([SettingsPage::AiAssistants, SettingsPage::History]);
 
         let listed: Vec<_> = keymap.bindings().collect();
         assert_eq!(listed.len(), 17);

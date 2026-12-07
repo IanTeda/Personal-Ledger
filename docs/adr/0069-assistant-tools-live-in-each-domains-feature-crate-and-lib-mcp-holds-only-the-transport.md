@@ -1,6 +1,6 @@
 # Assistant tools live in each domain's feature crate, and lib-mcp holds only the transport
 
-[ADR-0034](0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md) gave Assistant Access a read-only MCP server in `lib-mcp` and left open what it exposes. [ADR-0068](0068-the-mcp-server-follows-its-clients-open-ledger-through-its-own-read-only-pool.md) settled how the server reaches the Ledger. This ADR settles what an Assistant can read and where that is declared. Decided in the grilling of [the read-only MCP surface](https://github.com/IanTeda/Personal-Ledger/issues/1740) on the [Settings › AI Connections map](https://github.com/IanTeda/Personal-Ledger/issues/1735).
+[ADR-0034](0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md) gave Assistant Access a read-only MCP server in `lib-mcp` and left open what it exposes. [ADR-0068](0068-the-mcp-server-follows-its-clients-open-ledger-through-its-own-read-only-pool.md) settled how the server reaches the Ledger. This ADR settles what an Assistant can read and where that is declared. Decided in the grilling of [the read-only MCP surface](https://github.com/IanTeda/Personal-Ledger/issues/1740) on the [Settings › AI Assistants map](https://github.com/IanTeda/Personal-Ledger/issues/1735).
 
 ## Decision
 
@@ -28,7 +28,7 @@
 - **Figures come from the domain rules.** Balance, Net Worth (`lib_accounts::net_worth`), Budget figures (`lib-budgets`' figures over `BudgetReads`) and Bill status (`lib_bills::status`) are worked out by the domain crates' existing rules over rows loaded into their types, never a second time in SQL, so an Assistant always agrees with the screen.
 - **Today** is the Clock's day, which the Client hands the server, so Bill status and the current month match the UI.
 - **Errors:** a bad id or a range that is too long is an MCP tool error carrying a Message, not a protocol error. A tool's name and description are English constants in `assistant.rs`, not Messages, because they are instructions to a model, not text a person reads in a Client.
-- **One list, held by a test:** `docs/settings.md`'s AI connections section lists every tool and what it returns, and a test in `lib-mcp` checks the registry against that list, as `lib-commands`' `reference` test checks `docs/commands.md`.
+- **One list, held by a test:** `docs/settings.md`'s AI assistants section lists every tool and what it returns, and a test in `lib-mcp` checks the registry against that list, as `lib-commands`' `reference` test checks `docs/commands.md`.
 
 ## Considered Options
 

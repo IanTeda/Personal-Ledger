@@ -6,7 +6,7 @@ This is the work plan for rebuilding `bin-tui`'s Settings view to the paged desi
 
 1. Read `README.md` end to end. Three sections carry decisions the drawings don't show: **"How the Desktop maps to the TUI"**, **"Keyboard"** and the **Pages** table. The Pages table records where the TUI deliberately differs from the Desktop mockup (Display follows ADR-0021, Payees is built to the Desktop's written spec, and Institutions uses one account-type enum).
 2. Open `Ledger TUI Settings.dc.html` in a browser, with `support.js` beside it. It is a **design reference drawn in HTML**, not code to port. Read all geometry in **terminal cells**.
-3. Read the ADRs the pages rest on: [0014](../../../adr/0014-preferences-table-and-leaner-sync-server-config.md) (Preference vs Configuration), [0021](../../../adr/0021-locale-owns-formatting-and-replaces-number-and-date-preferences.md) (Locale, date style), [0023](../../../adr/0023-colour-theme-preferences-and-theme-role-overrides.md)/[0024](../../../adr/0024-tui-draws-colour-themes-in-rgb-with-opt-in-terminal-colours.md) (colour), [0027](../../../adr/0027-toasts-off-is-a-client-scoped-preference-and-errors-always-toast.md) (Toasts), [0033](../../../adr/0033-git-backup-pushes-a-text-dump-and-documents-to-a-private-repository.md) (Git Backup) and [0034](../../../adr/0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md) (AI Connections). The scope glyph on each index row and page comes from these ADRs, so get it right.
+3. Read the ADRs the pages rest on: [0014](../../../adr/0014-preferences-table-and-leaner-sync-server-config.md) (Preference vs Configuration), [0021](../../../adr/0021-locale-owns-formatting-and-replaces-number-and-date-preferences.md) (Locale, date style), [0023](../../../adr/0023-colour-theme-preferences-and-theme-role-overrides.md)/[0024](../../../adr/0024-tui-draws-colour-themes-in-rgb-with-opt-in-terminal-colours.md) (colour), [0027](../../../adr/0027-toasts-off-is-a-client-scoped-preference-and-errors-always-toast.md) (Toasts), [0033](../../../adr/0033-git-backup-pushes-a-text-dump-and-documents-to-a-private-repository.md) (Git Backup) and [0034](../../../adr/0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md) (AI Assistants). The scope glyph on each index row and page comes from these ADRs, so get it right.
 4. Read `crates/bins/bin-tui/src/view/settings.rs` and `src/popup/settings/`. They implement the **retired** "database-backed settings" design: a groups pane, the "where values live" box, a fake `settings` override table, the §4b editor and the §4c guard. Most of that goes. **Keep what's real:** the Display group's Toasts, Colour Theme and Appearance rows, the `Action::SetToasts`/`OpenColourThemePopup`/`OpenColourAppearancePopup` paths, `popup::settings::colour`, and the read-only Locale row.
 
 The Desktop already builds this destination (`crates/bins/bin-desktop/src/view/settings/`). Use its section enum, scope notes and page order as the source for **what** each page holds, and this folder for **how** the TUI shows it.
@@ -90,7 +90,7 @@ Done when:
 
 ## Stage 4 — This-device pages
 
-**Files:** `src/view/settings/{ai_connections,sync_server,backup,history,logs,about}.rs`, new `src/popup/settings/{sync_server,git_backup,provider,assistant}.rs`, `src/main.rs`
+**Files:** `src/view/settings/{ai_assistants,sync_server,backup,history,logs,about}.rs`, new `src/popup/settings/{sync_server,git_backup,provider,assistant}.rs`, `src/main.rs`
 **Spec:** README § *Pages*; cards TUI-034–039; ADR-0033, ADR-0034
 
 Done when:
@@ -99,9 +99,9 @@ Done when:
   - The page shows the level filter (`←→`), `C` clear and the buffer, newest first.
   - The scrollbar is always drawn and the log box takes the `Min(0)`.
 - **Sync Server:** the page and its Edit overlay follow TUI-035. Save stays disabled until a test passes, and a failed test names its cause in plain words. The overlay may be wireframe until the Client can call the Sync Server. If it is, say so in the module doc.
-- **Backups, AI Connections and History:** render to their cards with the ADR rules visible on screen:
+- **Backups, AI Assistants and History:** render to their cards with the ADR rules visible on screen:
   - Git Backup's `contents` row, plus the private-repo and LFS checks in its Test;
-  - AI Connections shows Read & write dim as "not yet offered", and its status is a glyph plus a word;
+  - AI Assistants shows Read & write dim as "not yet offered", and its status is a glyph plus a word;
   - History's undone rows are struck through above the `▸ CURRENT STATE` marker.
 - None of these three has a backend yet (no Git Backup writer, no `lib-mcp` server, no undo stack). Ship them as wireframes with their keys in place: each key that has no behaviour yet shows the shell's "not yet built" flash rather than doing nothing.
 - `u`/`ctrl r` are **not** bound app-wide in this stage. History's undo needs its own design first.
@@ -139,7 +139,7 @@ Done when:
 **Decided in:** #872, [ADR-0051](../../../adr/0051-colour-theme-appearance-and-date-style-are-client-scoped.md). It supersedes Stage 1's scope glyphs and legend and Stage 2's General page.
 
 Done when:
-- The page list carries each page's group, and the index page, the picker, the docked index and `[` / `]` run THIS DEVICE (General, Display, AI connections, Logs, About) then THIS LEDGER (Ledger, Units … History), under the two headings, with no scope glyphs or legend.
+- The page list carries each page's group, and the index page, the picker, the docked index and `[` / `]` run THIS DEVICE (General, Display, AI assistants, Logs, About) then THIS LEDGER (Ledger, Units … History), under the two headings, with no scope glyphs or legend.
 - **Ledger** is today's General page, renamed; **General** is new: on start, toasts (moved from Display), the read-only locale and ledger folder, and the THIS DEVICE box. Display loses toasts and locale.
 - With no Ledger open, `g s` and `:settings` open Settings on the index page (Stage 8; it was the remembered page if a this device page, else General); this ledger rows draw dim, and `enter`, `[` / `]`, the picker or `:settings <page>` onto one answer `No Ledger open: :open or :new first` on the status line.
 - Render and key tests cover the grouped index, the picker order, General and the refusal.

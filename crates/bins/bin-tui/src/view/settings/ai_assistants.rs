@@ -1,4 +1,4 @@
-//! Settings › AI Connections (TUI-034): two blocks, each a list with its own add key. Model
+//! Settings › AI Assistants (TUI-034): two blocks, each a list with its own add key. Model
 //! providers (PROVIDER · MODEL · KEY · STATUS) over a note that keys stay in the OS keychain, then
 //! Assistant access, the MCP server's address, access and approval over the assistants connected
 //! to it. Everything here stays on this Client and never syncs. Status is a glyph plus a word,
@@ -185,7 +185,7 @@ const KEYS: &[Binding<Command>] = &[
     },
 ];
 
-pub(super) struct AiConnectionsPage {
+pub(super) struct AiAssistantsPage {
     block: Block,
     provider: usize,
     assistant: usize,
@@ -193,7 +193,7 @@ pub(super) struct AiConnectionsPage {
     overlay: Option<ProviderPopup>,
 }
 
-impl AiConnectionsPage {
+impl AiAssistantsPage {
     pub(super) fn new() -> Self {
         Self {
             block: Block::Providers,
@@ -234,7 +234,7 @@ impl AiConnectionsPage {
     }
 }
 
-impl list::Page for AiConnectionsPage {
+impl list::Page for AiAssistantsPage {
     fn handle_key(&mut self, key: KeyEvent) -> Option<Action> {
         if self.overlay.is_some() {
             return self.handle_overlay_key(key);
@@ -284,7 +284,7 @@ impl list::Page for AiConnectionsPage {
     }
 
     fn scope_note(&self) -> String {
-        msg::tui_settings_scope_ai_connections_counts(
+        msg::tui_settings_scope_ai_assistants_counts(
             i64::try_from(PROVIDERS.len()).unwrap_or(i64::MAX),
             i64::try_from(ASSISTANTS.len()).unwrap_or(i64::MAX),
         )
@@ -521,7 +521,7 @@ mod tests {
 
     fn page() -> SettingsView {
         let mut view = SettingsView::new();
-        view.update(&Action::OpenSettingsPage(SettingsPage::AiConnections));
+        view.update(&Action::OpenSettingsPage(SettingsPage::AiAssistants));
         view
     }
 
@@ -530,7 +530,7 @@ mod tests {
         crate::locale::init_for_tests();
         let text = render_at(&page(), 96, 30);
         for needle in [
-            "Settings › AI connections",
+            "Settings › AI assistants",
             "this device · 3 providers · 2 assistants",
             "MODEL PROVIDERS",
             "n add provider",
@@ -556,7 +556,7 @@ mod tests {
 
     #[test]
     fn tab_moves_between_the_blocks_and_j_k_move_in_the_focused_one() {
-        let mut page = AiConnectionsPage::new();
+        let mut page = AiAssistantsPage::new();
         let mut handle = |code| list::Page::handle_key(&mut page, key(code));
         assert_eq!(handle(KeyCode::Char('j')), Some(Action::NoOp));
         assert_eq!(handle(KeyCode::Tab), Some(Action::NoOp));
@@ -567,7 +567,7 @@ mod tests {
 
     #[test]
     fn every_other_key_shows_not_yet_built_by_block() {
-        let mut page = AiConnectionsPage::new();
+        let mut page = AiAssistantsPage::new();
         let mut handle = |code| {
             let modifiers = if code == KeyCode::Char('D') {
                 KeyModifiers::SHIFT
@@ -642,8 +642,8 @@ mod tests {
     fn the_hint_bar_is_the_keys_the_page_takes() {
         use list::Page as _;
 
-        keys::tests::assert_the_hints_are_the_keys(KEYS, AiConnectionsPage::new().hints(), |key| {
-            AiConnectionsPage::new().handle_key(key)
+        keys::tests::assert_the_hints_are_the_keys(KEYS, AiAssistantsPage::new().hints(), |key| {
+            AiAssistantsPage::new().handle_key(key)
         });
     }
 }

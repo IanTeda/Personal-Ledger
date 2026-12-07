@@ -650,7 +650,7 @@ mod tests {
         for other in [
             SettingsPage::General,
             SettingsPage::Payees,
-            SettingsPage::AiConnections,
+            SettingsPage::AiAssistants,
         ] {
             let mut view = SettingsView::new();
             view.update(&Action::OpenSettingsPage(other));

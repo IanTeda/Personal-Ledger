@@ -1239,7 +1239,7 @@ fn each_settings_page_is_a_command_and_the_renamed_ones_run(app: &mut TestAppCon
     for page in [
         "general",
         "display",
-        "ai-connections",
+        "ai-assistants",
         "logs",
         "about",
         "ledger",
@@ -1353,7 +1353,7 @@ fn the_pages_and_actions_not_built_are_listed_unavailable_and_enter_says_so(
     let mut ui = Harness::new(app);
     let at_rest = open_palette(&mut ui);
     for name in [
-        "settings ai-connections",
+        "settings ai-assistants",
         "settings history",
         "sync-server edit",
         "backups edit-git",
