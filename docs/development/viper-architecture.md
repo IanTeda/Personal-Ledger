@@ -75,6 +75,7 @@ Personal-Ledger/
                 ├── presenter/<view>.rs       # View model + event enum + Presenter
                 ├── protocols.rs       # Ports (repository and read traits) and the <Domain>Router trait
                 ├── keymap.rs          # Default keys: command name + chord -> event
+                ├── assistant.rs       # The Assistant tools this domain exposes, if any (ADR-0069)
                 ├── msg.rs             # This module's msg:: accessors, generated from i18n/
                 ├── contract.rs        # Port contract suite, behind the contract-tests feature
                 └── fake.rs            # In-memory port impls and sample seed, for tests and UI-first work
@@ -87,7 +88,7 @@ These are the rules Claude follows and a review checks against.
 ### Dependencies
 
 - A feature crate never depends on a UI toolkit (gpui, gpui-component, ratatui, crossterm), on `lib-database`, or on another feature crate, dev-dependencies included. `deny.toml`'s bans and the `cargo metadata` test (`lib-database/tests/viper_dependencies.rs`) check this for each migrated crate.
-- A feature crate may depend on `lib-core` and the shared toolkit-free libs: `lib-colour-theme`, `lib-locale`, `lib-list-cursor`, `lib-toast` (a Router sends the Shell `Notice`s) and `lib-viper`, on `serde_json` for parsing what a port hands back (ADR-0062), and on `tracing` for its Interactors' events (ADR-0047). The Key Binding Configuration's plain type, `KeyBindingConfig`, lives in `lib-core` (ADR-0058), so a feature crate names it without `lib-config`, which reads and validates it; `lib_config` and `lib_tracing` are banned for a feature, shared or cross-domain crate by `viper_dependencies.rs` and `deny.toml`.
+- A feature crate may depend on `lib-core` and the shared toolkit-free libs: `lib-colour-theme`, `lib-locale`, `lib-list-cursor`, `lib-toast` (a Router sends the Shell `Notice`s) and `lib-viper`, on `serde_json` for parsing what a port hands back (ADR-0062), on `serde` and `schemars` for its Assistant tools' types (ADR-0069), and on `tracing` for its Interactors' events (ADR-0047). The Key Binding Configuration's plain type, `KeyBindingConfig`, lives in `lib-core` (ADR-0058), so a feature crate names it without `lib-config`, which reads and validates it; `lib_config` and `lib_tracing` are banned for a feature, shared or cross-domain crate by `viper_dependencies.rs` and `deny.toml`.
 - A feature crate does no I/O. It reaches the disk through a port of its own with an in-memory fake, implemented in the bin (`lib-documents`' `DocumentFiles`, [#960](https://github.com/IanTeda/Personal-Ledger/issues/960)).
 - Value types shared across domains, like `RowID` and `Money`, live in `lib-core`, and so do the seed ids another domain's sample names (`InstitutionId::SEED_ANZ`), a constant two domains read (the Financial Year start) and a rule several domains list by (Tree order, `lib_core::tree_order`, #1270), rather than one feature crate depending on another.
 - Generic types every module's Presenters and keymap use live in `lib-viper`, not in the first feature crate that needed them ([#760](https://github.com/IanTeda/Personal-Ledger/issues/760)): `keymap` holds `Keymap`, `Binding` and the flat command names modules share, `view` a form's `TextFieldView`, `SelectView`, `SelectList` and `Choice`, a Dialog's `DialogFrame` and the status line's `Hint`, `dialog` a module Dialog's `DialogInput` and `DialogRouter`, `text_field` a text field's model, `TextField`, the one input it takes, `TextEdit`, the typing rules a field may accept by (`decimal_amount`, `signed_decimal_amount`), `typed` a test's typing, one `TextEdit::Insert` per character, `typed_back` the typed-back confirmation's `TypedBack` (`GLOSSARY.md`), `select` a select's model, `Select<T>`, with its `SelectEvent`, `SelectOutcome` and `AnySelect`, the select without its value type (ADR-0064), and `presenter` the `focused_select()` hooks `close_open_select` and `steps_list` default from and the `text_field()` hooks on `DialogPresenter` and `PagePresenter` that name the focused field (ADR-0063). It is not a feature crate and holds no domain; it keeps the feature crates' bans.
@@ -195,6 +196,13 @@ These are the rules Claude follows and a review checks against.
 - A Dialog's Presenter builds its hints into its view model from `lib_viper::dialog::DialogKeys`, the chords of the Dialog command names `lib-viper` owns, which the Desktop builds once from `lib-shell`'s Dialog keymap (`DialogKeys::of`, in `OpenLedger::build`) and a Router hands it at open, since a feature crate can't depend on `lib-shell`. The shared hint Messages (`dialog-hint-cancel`, `-confirm`, `-next-field`, `-choose`) are `lib-locale`'s (ADR-0056). A Dialog not yet moved may still name its keys as a `DialogFrame`'s `DialogHint`s, which the bin reads through `DialogFrame::legend` ([#915](https://github.com/IanTeda/Personal-Ledger/issues/915)).
 - `DialogFrame::legend` gives each as a `Hint`, a chord and what it does, the one type every Presenter's status-line legend is a list of. `lib-shell` re-exports it as `lib_shell::Hint`, the Shell's own hints are `Hint`s too, and the bins name it only by that path ([#937](https://github.com/IanTeda/Personal-Ledger/issues/937)).
 - A Presenter receives events (`Pay`), never keys (`p`).
+
+### Assistant tools
+
+- A domain's Assistant tools live in its feature crate's `assistant.rs`: each tool's name, English description, input and output types (deriving `serde` and `schemars::JsonSchema`) and a pure handler over the crate's read ports (ADR-0069). A domain without the file exposes nothing to an Assistant.
+- The file is transport-free: a feature crate never depends on `rmcp`, `axum` or `tokio`. `lib-mcp` holds the transport, the bearer check and the registry that collects every crate's tools.
+- A tool's figures come from its domain's rules, never a second calculation, so an Assistant always agrees with the screen. Its errors are Messages.
+- Every tool is listed in `docs/settings.md`'s AI connections section, and a test in `lib-mcp` checks the registry against that list.
 
 ### Tracing
 
