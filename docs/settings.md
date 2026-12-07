@@ -528,6 +528,8 @@ An assistant reads through tools, each belonging to one domain. What it may use 
 | `list_tags` | Tags | Every Tag, A to Z, retired ones included |
 | `search_transactions` | Transactions | Transactions with their Splits, filtered by date range, Account, Category (its descendants included), Payee, Tag, Transaction Status, memo text and amount range, newest first, 100 to a page and 500 at most, with how many match in all |
 | `spending_totals` | Transactions | Totals of the Splits over a date range of at most 5 years, grouped by Category, Payee, Tag or month, one total per Unit |
+| `budget_month` | Budgets | One Budget's figures for one month, the default Budget when none is named, as the Budgets page's Progress tab shows them: each Category's Budget Amount with what carried in, the amount spent, the Known Costs and what remains, with the month's totals |
+| `bills` | Bills | The Bill Schedule entries due in a date range of at most 5 years, each with its Bill Plan, Amount and status (Upcoming, Due, Overdue, Paid or Skipped) as of today |
 
 ### Heads up
 

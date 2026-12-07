@@ -19,6 +19,8 @@ use std::sync::Arc;
 
 use lib_accounts::fake::{InMemoryAccountInstitutions, InMemoryAccountUnits, InMemoryAccounts};
 use lib_accounts::{Account, AccountInstitutions, AccountRepository, AccountUnits};
+use lib_bills::fake::{InMemoryBillReads, InMemoryBillUnits, InMemoryBills};
+use lib_budgets::fake::{InMemoryBudgetReads, InMemoryBudgets};
 use lib_categories::Category;
 use lib_core::{Clock, Date};
 use lib_payees::Payee;
@@ -33,7 +35,9 @@ use serde_json::Value;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection};
 
-use crate::adapter::{accounts, categories, institutions, payees, tags, units};
+use crate::adapter::{
+    accounts, bills, budgets, categories, institutions, payees, tags, transactions, units,
+};
 use crate::{Error, Result};
 use lib_units::UnitRow;
 
@@ -50,7 +54,78 @@ pub struct Snapshot {
     /// The Transactions with the Accounts, Categories, Payees, Tags and Units they name, as the
     /// Transactions page reads them.
     transactions: InMemoryPorts,
+    /// The Budgets with the rows their figures read.
+    budgets: lib_budgets::fake::InMemoryPorts,
+    /// The Bill Plans and Schedule, the Splits paid entries are matched to, and the Units.
+    bills: BillRows,
     today: Date,
+}
+
+/// The Bills' rows as `lib-bills`' Assistant Tool reads them.
+struct BillRows {
+    bills: InMemoryBills,
+    /// The Splits the Paid entries name.
+    reads: InMemoryBillReads,
+    units: InMemoryBillUnits,
+}
+
+/// The other domains' rows as the Budgets' figures read them, through the stores' own
+/// conversions.
+fn budget_reads(
+    account_rows: &[Account],
+    category_rows: &[Category],
+    payee_rows: &[Payee],
+    transaction_rows: &[lib_transactions::Transaction],
+    plans: &[lib_bills::BillPlan],
+    entries: &[lib_bills::BillScheduleEntry],
+    unit_rows: &[UnitRow],
+) -> InMemoryBudgetReads {
+    InMemoryBudgetReads {
+        categories: categories::category_refs(category_rows),
+        accounts: accounts::account_refs(account_rows),
+        splits: transactions::budget_splits(transaction_rows, Date::MIN, Date::MAX),
+        open_bills: bills::budget_open_bills(plans, entries),
+        active_bill_plans: bills::budget_bill_plans(plans),
+        unit_codes: unit_rows
+            .iter()
+            .map(|unit| (unit.id, unit.code.clone()))
+            .collect(),
+        payee_names: payee_rows
+            .iter()
+            .map(|payee| (payee.id, payee.name.clone()))
+            .collect(),
+    }
+}
+
+/// The Bills' rows, with the Splits their Paid entries are matched to among `transaction_rows`.
+fn bill_rows(
+    plans: Vec<lib_bills::BillPlan>,
+    entries: Vec<lib_bills::BillScheduleEntry>,
+    transaction_rows: &[lib_transactions::Transaction],
+    unit_rows: &[UnitRow],
+    base_unit: Option<lib_core::UnitId>,
+) -> BillRows {
+    let splits = entries
+        .iter()
+        .filter_map(|entry| match entry.resolution {
+            lib_bills::Resolution::Paid(split) => transactions::paid_split(transaction_rows, split),
+            _ => None,
+        })
+        .collect();
+    BillRows {
+        bills: InMemoryBills { plans, entries },
+        reads: InMemoryBillReads {
+            splits,
+            ..InMemoryBillReads::default()
+        },
+        units: InMemoryBillUnits {
+            codes: unit_rows
+                .iter()
+                .map(|unit| (unit.id, unit.code.clone()))
+                .collect(),
+            base: base_unit,
+        },
+    }
 }
 
 /// The other domains' rows as the Transactions read them, through the stores' own conversions.
@@ -85,11 +160,38 @@ impl Snapshot {
         let unit_rows = units::read(&mut conn).await?;
         let category_rows = categories::read(&mut conn).await?;
         let payee_rows = payees::read(&mut conn).await?;
-        let transactions = crate::adapter::transactions::read(&mut conn).await?;
+        let transaction_rows = transactions::read(&mut conn).await?;
+        let budget_rows = budgets::read(&mut conn).await?;
+        let (plans, entries) = bills::read(&mut conn).await?;
         conn.close().await?;
+        let budget_reads = budget_reads(
+            &account_rows,
+            &category_rows,
+            &payee_rows,
+            &transaction_rows,
+            &plans,
+            &entries,
+            &unit_rows.units,
+        );
+        let bills = bill_rows(
+            plans,
+            entries,
+            &transaction_rows,
+            &unit_rows.units,
+            units::held_base_unit(&unit_rows.units, unit_rows.base_unit),
+        );
         Ok(Self {
+            budgets: lib_budgets::fake::InMemoryPorts {
+                budgets: InMemoryBudgets {
+                    budgets: budget_rows,
+                },
+                reads: budget_reads,
+            },
+            bills,
             transactions: InMemoryPorts {
-                transactions: InMemoryTransactions { transactions },
+                transactions: InMemoryTransactions {
+                    transactions: transaction_rows,
+                },
                 reads: transaction_reads(
                     &account_rows,
                     &category_rows,
@@ -118,7 +220,28 @@ impl Snapshot {
     #[cfg(test)]
     fn of(fakes: &crate::FakeStores, today: Date) -> Self {
         let unit_rows = &fakes.units.units.units;
+        let transaction_rows = &fakes.transactions.transactions;
+        let (plans, entries) = (&fakes.bills.plans, &fakes.bills.entries);
         Self {
+            budgets: lib_budgets::fake::InMemoryPorts {
+                budgets: fakes.budgets.clone(),
+                reads: budget_reads(
+                    &fakes.accounts.accounts.accounts,
+                    &fakes.categories.categories,
+                    &fakes.payees.payees.payees,
+                    transaction_rows,
+                    plans,
+                    entries,
+                    unit_rows,
+                ),
+            },
+            bills: bill_rows(
+                plans.clone(),
+                entries.clone(),
+                transaction_rows,
+                unit_rows,
+                units::held_base_unit(unit_rows, fakes.units.base_unit.0),
+            ),
             transactions: InMemoryPorts {
                 transactions: fakes.transactions.clone(),
                 reads: transaction_reads(
@@ -152,6 +275,48 @@ impl Snapshot {
 
     fn transactions(&self) -> &(dyn TransactionsPorts + 'static) {
         &self.transactions
+    }
+
+    fn budgets(&self) -> &(dyn lib_budgets::assistant::AssistantReads + 'static) {
+        self
+    }
+
+    fn bills(&self) -> &(dyn lib_bills::assistant::AssistantReads + 'static) {
+        self
+    }
+}
+
+/// The Budgets' tool reads the Budgets with the rows their figures read, and the day.
+impl lib_budgets::assistant::AssistantReads for Snapshot {
+    fn budgets(&self) -> &dyn lib_budgets::BudgetRepository {
+        &self.budgets.budgets
+    }
+
+    fn reads(&self) -> &dyn lib_budgets::BudgetReads {
+        &self.budgets.reads
+    }
+
+    fn today(&self) -> Date {
+        self.today
+    }
+}
+
+/// The Bills' tool reads the Bills with the Splits their paid entries name, the Units, and the day.
+impl lib_bills::assistant::AssistantReads for Snapshot {
+    fn bills(&self) -> &dyn lib_bills::BillsRepository {
+        &self.bills.bills
+    }
+
+    fn bill_transactions(&self) -> &dyn lib_bills::BillTransactions {
+        &self.bills.reads
+    }
+
+    fn bill_units(&self) -> &dyn lib_bills::BillUnits {
+        &self.bills.units
+    }
+
+    fn today(&self) -> Date {
+        self.today
     }
 }
 
@@ -195,8 +360,19 @@ impl AssistantTools {
         let transactions = lib_transactions::assistant::tools()
             .into_iter()
             .map(|tool| tool.bind(Snapshot::transactions));
+        let budgets = lib_budgets::assistant::tools()
+            .into_iter()
+            .map(|tool| tool.bind(Snapshot::budgets));
+        let bills = lib_bills::assistant::tools()
+            .into_iter()
+            .map(|tool| tool.bind(Snapshot::bills));
         Self {
-            tools: accounts.chain(tags).chain(transactions).collect(),
+            tools: accounts
+                .chain(tags)
+                .chain(transactions)
+                .chain(budgets)
+                .chain(bills)
+                .collect(),
             clock,
         }
     }
@@ -383,6 +559,11 @@ mod tests {
                 "group_by": "category",
             }),
             "search_transactions" => json!({ "limit": 500 }),
+            "budget_month" => json!({ "month": today().to_string()[..7] }),
+            "bills" => json!({
+                "from": today().add_months(-24).to_string(),
+                "to": today().add_months(24).to_string(),
+            }),
             _ => json!({}),
         }
     }
@@ -485,6 +666,131 @@ mod tests {
                 .sum::<bigdecimal::BigDecimal>();
             assert_eq!(Money(sum), amount, "{group_by}");
         }
+    }
+
+    #[test]
+    fn budget_month_over_the_sample_agrees_with_the_budgets_figures() {
+        let fakes = FakeStores::sample(today());
+        let snapshot = Snapshot::of(&fakes, today());
+        let budgets = lib_budgets::Budgets::from_stored(snapshot.budgets.budgets.budgets.clone());
+        let default = budgets
+            .default_budget()
+            .expect("the sample has a default Budget");
+        let month = lib_core::Period::of(today());
+        let screen = lib_budgets::period_figures(default, &snapshot.budgets.reads, month, today());
+
+        let result = call_over_the_sample(
+            "budget_month",
+            json!({ "month": format!("{:04}-{:02}", month.year, month.month) }),
+        );
+
+        assert_eq!(result["budget"]["id"], json!(default.id.to_string()));
+        assert_eq!(result["budget"]["unit"]["code"], json!("AUD"));
+        assert!(!screen.rows.is_empty(), "the sample budgets this month");
+        let read: Vec<(String, Option<String>, String, Option<String>)> = result["categories"]
+            .as_array()
+            .expect("a list of Categories")
+            .iter()
+            .map(|row| {
+                (
+                    row["category_id"].as_str().unwrap_or_default().to_string(),
+                    row["budget"].as_str().map(str::to_string),
+                    row["spent"].as_str().unwrap_or_default().to_string(),
+                    row["remaining"].as_str().map(str::to_string),
+                )
+            })
+            .collect();
+        let expected: Vec<(String, Option<String>, String, Option<String>)> = screen
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.category_id.to_string(),
+                    row.budget.as_ref().map(ToString::to_string),
+                    row.spent.to_string(),
+                    row.left.as_ref().map(ToString::to_string),
+                )
+            })
+            .collect();
+        assert_eq!(read, expected);
+        assert_eq!(
+            result["totals"]["remaining"],
+            json!(screen.left.to_string())
+        );
+        assert_eq!(result["totals"]["spent"], json!(screen.spent.to_string()));
+    }
+
+    #[test]
+    fn bills_over_the_sample_agree_with_the_bills_status_and_amount() {
+        let fakes = FakeStores::sample(today());
+        let result = call_over_the_sample("bills", sample_arguments("bills"));
+
+        let listed = result["entries"].as_array().expect("a list of entries");
+        let stored: Vec<_> = fakes
+            .bills
+            .entries
+            .iter()
+            .filter(|entry| !entry.superseded)
+            .collect();
+        assert_eq!(listed.len(), stored.len());
+        assert!(listed.len() > 3, "the sample has several entries");
+        for read in listed {
+            let entry = stored
+                .iter()
+                .find(|entry| {
+                    entry.due.to_string() == read["due"].as_str().unwrap_or_default()
+                        && entry.plan_id.to_string()
+                            == read["plan"]["id"].as_str().unwrap_or_default()
+                })
+                .expect("a stored entry");
+            let status = match lib_bills::status(entry, today()) {
+                lib_bills::BillStatus::Upcoming => "upcoming",
+                lib_bills::BillStatus::Due => "due",
+                lib_bills::BillStatus::Overdue => "overdue",
+                lib_bills::BillStatus::Paid => "paid",
+                lib_bills::BillStatus::Skipped => "skipped",
+            };
+            assert_eq!(read["status"], json!(status), "{read}");
+            assert_eq!(read["plan"]["unit"]["code"], json!("AUD"), "{read}");
+        }
+        let paid = listed
+            .iter()
+            .filter(|read| read["status"] == json!("paid"))
+            .count();
+        assert!(paid > 0, "the sample has a paid entry");
+        assert!(
+            listed
+                .iter()
+                .filter(|read| read["status"] == json!("paid"))
+                .all(|read| read["amount"].is_string() && read["paid_on"].is_string()),
+            "a paid entry has the amount and date of the Transaction it is matched to"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_toolbox_tells_a_bad_budget_id_and_a_bills_range_too_long_as_bad_arguments() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("sample.pldb");
+        seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
+
+        let bad_id = toolbox_call(
+            "budget_month",
+            json!({ "budget_id": "Household", "month": "2026-03" }),
+            Some(&path),
+        )
+        .await;
+        let too_long = toolbox_call(
+            "bills",
+            json!({ "from": "2020-01-01", "to": "2026-01-01" }),
+            Some(&path),
+        )
+        .await;
+
+        assert!(matches!(bad_id, ToolFailure::BadArguments(_)), "{bad_id:?}");
+        let ToolFailure::BadArguments(detail) = too_long else {
+            panic!("a range too long is bad arguments, found {too_long:?}");
+        };
+        assert!(detail.contains("5 years"), "{detail}");
     }
 
     #[tokio::test]
@@ -683,6 +989,8 @@ mod tests {
                 "list_tags",
                 "search_transactions",
                 "spending_totals",
+                "budget_month",
+                "bills",
             ]
         );
         assert_eq!(
@@ -692,7 +1000,9 @@ mod tests {
                 "accounts",
                 "tags",
                 "transactions",
-                "transactions"
+                "transactions",
+                "budgets",
+                "bills",
             ]
         );
     }

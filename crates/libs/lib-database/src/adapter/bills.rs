@@ -412,6 +412,16 @@ async fn delete_entry(conn: &mut SqliteConnection, id: EntryId) -> Result<()> {
     Ok(())
 }
 
+/// Every Bill Plan and Bill Schedule entry, with each Paid entry's Split, on `conn`: how the
+/// Assistant Tools' snapshot reads the Bills.
+pub(crate) async fn read(
+    conn: &mut SqliteConnection,
+) -> Result<(Vec<BillPlan>, Vec<BillScheduleEntry>)> {
+    let plans = read_plans(conn).await?;
+    let entries = read_entries(conn).await?;
+    Ok((plans, entries))
+}
+
 async fn read_plans(conn: &mut SqliteConnection) -> Result<Vec<BillPlan>> {
     sqlx::query!(
         r#"SELECT

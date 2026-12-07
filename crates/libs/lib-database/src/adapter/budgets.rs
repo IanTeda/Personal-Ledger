@@ -269,7 +269,7 @@ async fn upsert(conn: &mut SqliteConnection, budget: &Budget) -> Result<()> {
     Ok(())
 }
 
-async fn read(conn: &mut SqliteConnection) -> Result<Vec<Budget>> {
+pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Vec<Budget>> {
     let mut budgets = Vec::new();
     for row in sqlx::query!(
         r#"SELECT

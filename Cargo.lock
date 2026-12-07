@@ -4844,6 +4844,9 @@ dependencies = [
  "lib_locale_build",
  "lib_toast",
  "lib_viper",
+ "schemars",
+ "serde",
+ "serde_json",
  "thiserror 2.0.20",
  "tracing",
 ]
@@ -4859,6 +4862,9 @@ dependencies = [
  "lib_locale_build",
  "lib_toast",
  "lib_viper",
+ "schemars",
+ "serde",
+ "serde_json",
  "thiserror 2.0.20",
  "tracing",
 ]

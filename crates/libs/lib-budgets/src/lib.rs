@@ -30,7 +30,9 @@
 //! (`protocols`), the default keys (`keymap`) and the Messages (`msg`). Each surface's figures sit
 //! in their own calculation module (`figures`, `plan`, `history`, `detail`), re-exported here. The Budgets are kept behind [`BudgetRepository`], which
 //! `lib-database` implements; `fake` holds the in-memory ports and `contract` the checks both they
+//! keep. `assistant` holds the Budgets' Assistant Tool (ADR-0069).
 
+pub mod assistant;
 #[cfg(feature = "contract-tests")]
 #[expect(
     clippy::expect_used,

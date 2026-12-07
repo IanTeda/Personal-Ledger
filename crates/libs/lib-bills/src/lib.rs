@@ -28,8 +28,10 @@
 //! (`keymap`) and its Messages (`msg`). `fake` holds the in-memory ports, the sample seed and a
 //! recording Router; `contract` the checks both they and `lib-database`'s adapter keep. The
 //! Desktop draws the view models (`bin-desktop/src/bills/`). The Pay Dialog the page opens is
-//! `lib-bill-payments`', since Pay it directly writes a Transaction too.
+//! `lib-bill-payments`', since Pay it directly writes a Transaction too. `assistant` holds the Bills'
+//! Assistant Tool (ADR-0069).
 
+pub mod assistant;
 pub mod bills;
 #[cfg(feature = "contract-tests")]
 #[expect(
