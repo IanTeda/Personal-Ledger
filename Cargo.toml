@@ -95,6 +95,7 @@ members = [
   "./crates/libs/lib-transactions",
   "./crates/libs/lib-config",
   "./crates/libs/lib-database",
+  "./crates/libs/lib-mcp",
   "./crates/libs/lib-price-feed",
   "./crates/libs/lib-locale",
   "./crates/libs/lib-locale-build",

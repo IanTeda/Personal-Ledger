@@ -13,6 +13,10 @@ doctest = false
 [dependencies]
 ## -- Internal Dependencies --
 lib_core = { path = "../lib-core" }
+# Its Messages: the text of a tool error an Assistant reads (ADR-0071).
+lib_locale = { path = "../lib-locale" }
+# The `ToolFailure` a tool error's Message is chosen by.
+lib_viper = { path = "../lib-viper" }
 
 ## -- Workspace Dependencies --
 # A token is `plk_` and 32 random bytes, base64url without padding (ADR-0067).
@@ -22,6 +26,9 @@ secrecy = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+
+[build-dependencies]
+lib_locale_build = { path = "../lib-locale-build" }
 
 [features]
 # The `AssistantsFile` contract suite (`contract`), for each Client to run against its shim over

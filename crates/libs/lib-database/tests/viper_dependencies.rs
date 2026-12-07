@@ -51,7 +51,7 @@ const COMPOSITION_DEPENDANTS: &[&str] = &["bin_desktop", "bin_tui"];
 
 /// The adapter crates, which do a feature crate's I/O behind its ports (ADR-0062): no feature
 /// crate, shared crate or cross-domain module may depend on one.
-const ADAPTER_CRATES: &[&str] = &["lib_database", "lib_price_feed"];
+const ADAPTER_CRATES: &[&str] = &["lib_database", "lib_mcp", "lib_price_feed"];
 
 /// The price feed adapter, which answers `lib_units`' transport port and so may depend on that
 /// feature crate and no other.
@@ -59,6 +59,14 @@ const PRICE_FEED: &str = "lib_price_feed";
 
 /// The only feature crates [`PRICE_FEED`] may depend on.
 const PRICE_FEED_FEATURES: &[&str] = &["lib_units"];
+
+/// The MCP adapter, which answers `lib_assistant`'s `AssistantServer` port (ADR-0071) and so may
+/// depend on that feature crate and no other.
+const MCP: &str = "lib_mcp";
+
+/// The only workspace crates [`MCP`] may depend on, dev-dependencies included: it reaches the
+/// tools through `lib_viper`'s `AssistantToolbox`, never `lib_database` (ADR-0071, #1765).
+const MCP_WORKSPACE: &[&str] = &["lib_core", "lib_viper", "lib_assistant"];
 
 /// Crates no feature crate may depend on besides the other feature crates: the toolkits, and
 /// `lib_config` and `lib_tracing`, which only the bins and `lib_database` reach (a feature crate
@@ -81,7 +89,8 @@ const FORBIDDEN: &[&str] = &[
 /// cross-domain module that writes it, or a composition crate), a toolkit, `lib_config`,
 /// `lib_tracing`, an adapter crate, a cross-domain module, the Shell (for any crate but
 /// [`SHELL_DEPENDANTS`]), or a composition crate (for any crate but [`COMPOSITION_DEPENDANTS`]).
-/// The price feed may depend on no feature crate but `lib_units`.
+/// The price feed may depend on no feature crate but `lib_units`, and the MCP adapter on no
+/// workspace crate but `lib_core`, `lib_viper` and `lib_assistant`.
 fn forbidden(name: &str, dependency: &str) -> bool {
     if dependency == name {
         return false;
@@ -91,6 +100,9 @@ fn forbidden(name: &str, dependency: &str) -> bool {
     }
     if COMPOSITION_CRATES.contains(&name) && FORBIDDEN.contains(&dependency) {
         return true;
+    }
+    if name == MCP && (dependency.starts_with("lib_") || dependency.starts_with("bin_")) {
+        return !MCP_WORKSPACE.contains(&dependency);
     }
     if name == PRICE_FEED && FEATURE_CRATES.contains(&dependency) {
         return !PRICE_FEED_FEATURES.contains(&dependency);
@@ -173,9 +185,10 @@ fn feature_crates_depend_on_no_feature_crate_toolkit_or_database() {
         found.is_empty(),
         "VIPER Dependencies rule broken: a feature crate never depends on another feature crate, \
          a UI toolkit (gpui, gpui-component, ratatui, crossterm), the MCP transport (rmcp, axum, \
-         tokio), an adapter crate (lib_database, \
+         tokio), an adapter crate (lib_database, lib_mcp, \
          lib_price_feed) or a cross-domain module, lib_price_feed depends on no feature crate but \
-         lib_units, a cross-domain module depends only on the feature crates it writes, and only the \
+         lib_units, lib_mcp on no workspace crate but lib_core, lib_viper and lib_assistant, a \
+         cross-domain module depends only on the feature crates it writes, and only the \
          bins and lib_database depend on lib_shell or lib_settings, and only the two Clients on \
          lib_commands, which may reach no adapter crate or toolkit. See \
          docs/development/viper-architecture.md, Rules > Dependencies. Move shared value types to \
@@ -550,6 +563,44 @@ fn violations_keeps_lib_price_feed_off_every_feature_crate_but_lib_units() {
         vec![
             "lib_price_feed -> lib_accounts",
             "lib_price_feed -> lib_settings"
+        ]
+    );
+}
+
+#[test]
+fn violations_keeps_lib_mcp_on_lib_core_lib_viper_and_lib_assistant_and_off_lib_database() {
+    let metadata = serde_json::json!({
+        "packages": [
+            {
+                "name": "lib_mcp",
+                "dependencies": [
+                    { "name": "lib_core" },
+                    { "name": "lib_viper" },
+                    { "name": "lib_assistant" },
+                    { "name": "rmcp" },
+                    { "name": "axum" },
+                    { "name": "tokio" },
+                    { "name": "reqwest" },
+                    { "name": "lib_database" },
+                    { "name": "lib_tags" },
+                    { "name": "lib_config" },
+                ]
+            },
+            { "name": "lib_assistant", "dependencies": [{ "name": "lib_mcp" }] },
+            { "name": "lib_viper", "dependencies": [{ "name": "lib_mcp" }] },
+            { "name": "bin_desktop", "dependencies": [{ "name": "lib_mcp" }] },
+            { "name": "bin_tui", "dependencies": [{ "name": "lib_mcp" }] }
+        ]
+    });
+
+    assert_eq!(
+        violations(&metadata),
+        vec![
+            "lib_mcp -> lib_database",
+            "lib_mcp -> lib_tags",
+            "lib_mcp -> lib_config",
+            "lib_assistant -> lib_mcp",
+            "lib_viper -> lib_mcp",
         ]
     );
 }

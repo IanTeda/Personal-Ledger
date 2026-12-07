@@ -1,0 +1,83 @@
+//! What the MCP server is told and reports through the [`crate::AssistantServer`] port (ADR-0068,
+//! ADR-0071): its status, the Assistants it serves, and the Message an Assistant's model reads for
+//! a tool call that didn't answer.
+
+use lib_viper::assistant::ToolFailure;
+
+use crate::entity::{AccessLevels, AssistantId, TokenHash};
+use crate::msg;
+
+/// Whether the MCP server is serving (ADR-0068). A failed permission check on `assistants.conf`
+/// isn't here: the server is never started then, and the page shows that state itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerStatus {
+    /// Switched off, or never started.
+    Off,
+    /// Serving `127.0.0.1:<port>`.
+    On { port: u16 },
+    /// Switched on but not serving. Nothing retries: switching off and on again does.
+    NotRunning(Reason),
+}
+
+/// Why a server switched on isn't running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Another program has the port, most likely another Personal Ledger Client.
+    AddrInUse,
+    /// The port couldn't be bound some other way.
+    BindFailed,
+}
+
+/// One Assistant as the server checks a request against it: the hash its bearer token must have,
+/// and its level per domain, which filters the tools it is shown and may call (ADR-0070).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServedAssistant {
+    pub id: AssistantId,
+    pub token_hash: TokenHash,
+    pub access: AccessLevels,
+}
+
+/// The Message an Assistant's model reads for a tool call that ended in `failure`, the text of
+/// its MCP tool error. An unknown or withheld tool is a protocol error with no Message, so it
+/// never reaches here.
+pub fn tool_failure_message(failure: &ToolFailure) -> String {
+    match failure {
+        ToolFailure::NoLedgerOpen => msg::assistant_tool_no_ledger(),
+        ToolFailure::BadArguments(detail) => msg::assistant_tool_bad_arguments(detail),
+        ToolFailure::Failed => msg::assistant_tool_failed(),
+        ToolFailure::Busy => msg::assistant_tool_busy(),
+        unreachable @ ToolFailure::UnknownTool => {
+            debug_assert!(
+                false,
+                "an unknown tool is a protocol error, not a tool error: {unreachable:?}"
+            );
+            tracing::error!(
+                error = ?unreachable,
+                "A tool error's Message was asked for a failure that never has one"
+            );
+            msg::assistant_tool_failed()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_tool_error_has_its_own_message() {
+        lib_locale::init_with_layers("en-US", &[msg::LAYER]);
+
+        assert_eq!(
+            tool_failure_message(&ToolFailure::NoLedgerOpen),
+            "No Ledger is open in Personal Ledger. Ask the person to open one there, then call \
+             the tool again."
+        );
+        assert_eq!(
+            tool_failure_message(&ToolFailure::BadArguments("unknown field `x`".into())),
+            "The arguments don't match this tool's input schema: unknown field `x`"
+        );
+        assert!(tool_failure_message(&ToolFailure::Busy).starts_with("Personal Ledger is busy"));
+        assert!(tool_failure_message(&ToolFailure::Failed).contains("couldn't read the Ledger"));
+    }
+}

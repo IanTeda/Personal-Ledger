@@ -19,7 +19,9 @@ use std::sync::Arc;
 
 use lib_tags::TagRepository;
 use lib_tags::fake::InMemoryTags;
-use lib_viper::assistant::AssistantTool;
+use lib_viper::assistant::{
+    AssistantTool, AssistantToolbox, ToolCall, ToolDescriptor, ToolFailure,
+};
 use serde_json::Value;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection};
@@ -113,6 +115,40 @@ impl AssistantTools {
     }
 }
 
+/// How the transport reaches the tools (ADR-0071): each failure becomes the [`ToolFailure`] the
+/// Assistant is told, and a failure the Assistant can't correct is logged here, at `error`.
+impl AssistantToolbox for AssistantTools {
+    fn tools(&self) -> Vec<ToolDescriptor> {
+        self.tools.iter().map(AssistantTool::descriptor).collect()
+    }
+
+    fn call(&self, name: &str, arguments: Value, ledger: Option<&Path>) -> ToolCall {
+        let tools = self.clone();
+        let name = name.to_owned();
+        let ledger = ledger.map(Path::to_path_buf);
+        ToolCall::new(async move {
+            AssistantTools::call(&tools, &name, arguments, ledger.as_deref())
+                .await
+                .map_err(|error| failure(&name, error))
+        })
+    }
+}
+
+/// The [`ToolFailure`] an Assistant is told for `error`, from the tool `name`.
+fn failure(name: &str, error: Error) -> ToolFailure {
+    match error {
+        Error::NoLedgerOpen => ToolFailure::NoLedgerOpen,
+        Error::UnknownAssistantTool(_) => ToolFailure::UnknownTool,
+        Error::AssistantTool(lib_viper::Error::ToolJson(detail)) => {
+            ToolFailure::BadArguments(detail.to_string())
+        }
+        error => {
+            tracing::error!(tool = name, %error, "An Assistant tool couldn't read the Ledger");
+            ToolFailure::Failed
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use lib_core::{Date, TagId};
@@ -200,6 +236,101 @@ mod tests {
             .expect_err("no such tool");
 
         assert_eq!(error, Error::UnknownAssistantTool("drop_tables".into()));
+    }
+
+    async fn toolbox_call(name: &str, arguments: Value, ledger: Option<&Path>) -> ToolFailure {
+        let toolbox: Arc<dyn AssistantToolbox> = Arc::new(AssistantTools::bound());
+        toolbox
+            .call(name, arguments, ledger)
+            .await
+            .expect_err("the call fails")
+    }
+
+    #[tokio::test]
+    async fn the_toolbox_tells_no_ledger_open_as_such() {
+        assert_eq!(
+            toolbox_call("list_tags", json!({}), None).await,
+            ToolFailure::NoLedgerOpen
+        );
+    }
+
+    #[tokio::test]
+    async fn the_toolbox_tells_a_name_not_on_the_list_as_an_unknown_tool() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+
+        let failure =
+            toolbox_call("drop_tables", json!({}), Some(&dir.path().join("x.pldb"))).await;
+
+        assert_eq!(failure, ToolFailure::UnknownTool);
+    }
+
+    #[tokio::test]
+    async fn the_toolbox_tells_a_ledger_that_wont_read_as_failed() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+
+        let failure =
+            toolbox_call("list_tags", json!({}), Some(&dir.path().join("none.pldb"))).await;
+
+        assert_eq!(failure, ToolFailure::Failed);
+    }
+
+    #[sqlx::test]
+    async fn the_toolbox_tells_arguments_the_input_refuses_as_bad_arguments() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("sample.pldb");
+        seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
+
+        let failure = toolbox_call("list_tags", json!({ "bogus": 1 }), Some(&path)).await;
+
+        assert!(
+            matches!(failure, ToolFailure::BadArguments(_)),
+            "{failure:?}"
+        );
+    }
+
+    /// Each tool in `docs/settings.md`'s AI assistants table, as its name and its domain's key.
+    fn documented_tools() -> Vec<(String, String)> {
+        let settings = include_str!("../../../../docs/settings.md");
+        let section = settings
+            .split_once("\n## AI assistants\n")
+            .expect("docs/settings.md has an AI assistants section")
+            .1;
+        let section = section.split("\n## ").next().unwrap_or(section);
+        section
+            .lines()
+            .filter_map(|line| {
+                let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+                let name = cells.get(1)?.strip_prefix('`')?.strip_suffix('`')?;
+                Some((name.to_string(), cells.get(2)?.to_lowercase()))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_bound_tools_are_the_ones_docs_settings_lists() {
+        let bound: Vec<(String, String)> = AssistantTools::bound()
+            .tools()
+            .iter()
+            .map(|tool| (tool.name.to_string(), tool.domain.to_string()))
+            .collect();
+
+        assert_eq!(
+            bound,
+            documented_tools(),
+            "docs/settings.md's AI assistants table and AssistantTools::bound differ: a new tool \
+             goes in both (ADR-0069)"
+        );
+    }
+
+    #[test]
+    fn the_toolbox_lists_every_bound_tool_without_its_handler() {
+        let tools = AssistantTools::bound();
+
+        let listed = AssistantToolbox::tools(&tools);
+
+        let names: Vec<&str> = listed.iter().map(|tool| tool.name).collect();
+        assert_eq!(names, ["list_tags"]);
+        assert_eq!(listed[0].domain, "tags");
     }
 
     #[sqlx::test]

@@ -515,6 +515,21 @@ A Settings field is edited on its page: there is no command that sets one by nam
 - Turning Terminal colours off again while the app runs draws the Colour Theme, but System appearance can't follow your terminal's background until a restart: the TUI checks the background only at start-up, and skips the check while Terminal colours is on.
 - The TUI has no History yet: `u` and `ctrl`+`r` on its History page say they are not built yet. Undo and Redo work in the Desktop app (see History below).
 
+## AI assistants
+
+An AI assistant, such as Claude Code, can read your open Ledger through a server Personal Ledger runs on your own computer, at `http://127.0.0.1:7421/mcp`. It reaches only that address on this computer, and only with a token you give it; the page that adds an assistant and hands out its token isn't built yet. With no Ledger open, every tool says so rather than answering.
+
+An assistant reads through tools, each belonging to one domain. What it may use is set per domain, so it sees only the tools of the domains you let it read:
+
+| Tool | Domain | Returns |
+| --- | --- | --- |
+| `list_tags` | Tags | Every Tag, A to Z, retired ones included |
+
+### Heads up
+
+- An assistant can't change your Ledger yet: every tool reads.
+- The server serves at most four tool calls at once. A call that finds it busy for 10 seconds is told so, and the assistant can try again.
+
 ## Toasts
 
 A Toast is a short message in the bottom-right corner that tells you how something turned out, for example "Deleted tag Food". You can turn Toasts off from Settings. In the Desktop app go to General, where an On / Off switch sits under On start; in the TUI go to General, move to the Toasts row and press `Enter` or `Space` to flip it. From the command box you can also run `toasts toggle`, which flips it.

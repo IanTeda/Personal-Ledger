@@ -1,0 +1,45 @@
+[package]
+name = "lib_mcp"
+version = "0.1.0"
+edition = "2024"
+# Never published to crates.io; also lets cargo-deny skip licence checks on workspace crates.
+publish = false
+license.workspace = true
+
+[lib]
+# Usage is specified by tests, not doctests (see CLAUDE.md Conventions).
+doctest = false
+
+# The MCP adapter crate (ADR-0071): only `lib-core`, `lib-viper`, `lib-assistant` and the transport,
+# dev-dependencies included (`lib-database`'s `viper_dependencies.rs`, `deny.toml`).
+[dependencies]
+## -- Internal Dependencies --
+# The `AssistantServer` port it answers, its types and the tool errors' Messages.
+lib_assistant = { path = "../lib-assistant" }
+# The `AssistantToolbox` it serves the tools through.
+lib_viper = { path = "../lib-viper" }
+
+## -- Workspace Dependencies --
+axum = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+## -- Library Dependencies --
+# The official MCP SDK, served statelessly on axum. Its default features pull in `chrono`, which
+# `deny.toml` bans, so they are off (the transport research, #1736).
+rmcp = { version = "3.12.1", default-features = false, features = [
+  "base64",
+  "server",
+  "transport-streamable-http-server",
+] }
+# The server's and each Assistant's `CancellationToken`, which stop and Revoke cancel.
+tokio-util = { version = "0.7.20" }
+
+[dev-dependencies]
+# The end-to-end test's JSON-RPC posts, as `bin-sync-server`'s `auth_flow.rs` makes them.
+reqwest = { workspace = true, features = ["json"] }
+
+[lints]
+workspace = true

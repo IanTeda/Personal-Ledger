@@ -88,7 +88,9 @@ allow-wildcard-paths = true
 # crate that wraps `tokio` joins its list.
 # `lib_price_feed` is the second adapter crate (ADR-0062): the only crate doing HTTP for a feature
 # crate, so only it and the Sync Server (its test-only use in `tests/auth_flow.rs`) wrap `reqwest`,
-# and only the two Clients build it.
+# and only the two Clients build it. `lib_mcp` is the MCP adapter crate (ADR-0071): only the two
+# Clients build it, it may depend on `lib_assistant`, whose port it answers, and `reqwest` only as a
+# dev-dependency, for its end-to-end test, as in `bin_sync_server`.
 deny = [
   { crate = "chrono", wrappers = ["gpui-component"], reason = "unmaintained (RUSTSEC-2026-0543): the date seam in lib_core is the workspace's one door to dates and times, so only gpui-component may still pull it in (ADR-0066)" },
   { crate = "gpui", wrappers = ["bin_desktop", "gpui-component"], reason = "UI toolkit: only bin-desktop may depend on it (VIPER Dependencies rule)" },
@@ -106,12 +108,13 @@ deny = [
   { crate = "lib_bill_payments", wrappers = ["bin_desktop", "lib_database"], reason = "cross-domain module: only the bins and its adapter may depend on it (VIPER Dependencies rule)" },
   { crate = "lib_balance_checks", wrappers = ["bin_desktop", "lib_commands", "lib_database"], reason = "feature crate: only the Desktop, the Command set both Clients list and the adapter answering its ports may depend on it, no other feature crate (VIPER Dependencies rule)" },
   { crate = "lib_commands", wrappers = ["bin_desktop", "bin_tui"], reason = "the Command set both palettes list, composed over every module's keymaps: only the two Clients may depend on it, so no module reaches another through it (VIPER Dependencies rule)" },
-  { crate = "lib_assistant", wrappers = ["bin_desktop", "bin_tui"], reason = "Assistant Access's feature crate: only the two Clients, which answer its ports over lib-config and the OS random source, may depend on it (ADR-0071)" },
+  { crate = "lib_assistant", wrappers = ["bin_desktop", "bin_tui", "lib_mcp"], reason = "Assistant Access's feature crate: only the two Clients, which answer its ports over lib-config and the OS random source, and the MCP adapter, which answers its AssistantServer port, may depend on it (ADR-0071)" },
+  { crate = "lib_mcp", wrappers = ["bin_desktop", "bin_tui"], reason = "MCP adapter: only the two Clients, which run the Assistants' server, may depend on it (ADR-0071)" },
   { crate = "lib_dashboard", wrappers = ["bin_desktop", "lib_database"], reason = "the Dashboard module: only the bins and the adapter answering its read ports may depend on it (VIPER Dependencies rule)" },
   { crate = "rmcp", wrappers = ["lib_mcp"], reason = "MCP transport: only the MCP adapter crate may depend on it, so every feature crate's assistant.rs stays transport-free (ADR-0069, ADR-0071)" },
   { crate = "axum", wrappers = ["bin_sync_server", "lib_mcp", "tonic"], reason = "HTTP server: only the Sync Server and the MCP adapter crate may depend on it, never a feature crate (ADR-0069, ADR-0071)" },
-  { crate = "tokio", wrappers = ["bin_desktop", "bin_sync_server", "bin_tui", "lib_database", "lib_mcp", "lib_price_feed", "axum", "h2", "hyper", "hyper-rustls", "hyper-timeout", "hyper-util", "quinn", "reqwest", "sqlx-core", "sqlx-macros-core", "tokio-rustls", "tokio-socks", "tokio-stream", "tokio-util", "tonic", "tower", "zed-reqwest"], reason = "async runtime: only the bins and the adapter crates may depend on it, never a feature crate, whose assistant.rs is transport-free (ADR-0069); the rest are the runtime's own ecosystem crates" },
-  { crate = "reqwest", wrappers = ["lib_price_feed", "bin_sync_server"], reason = "HTTP: only the price feed adapter, and the Sync Server's tests, may depend on it (ADR-0062)" },
+  { crate = "tokio", wrappers = ["bin_desktop", "bin_sync_server", "bin_tui", "lib_database", "lib_mcp", "lib_price_feed", "axum", "h2", "hyper", "hyper-rustls", "hyper-timeout", "hyper-util", "quinn", "reqwest", "rmcp", "sqlx-core", "sqlx-macros-core", "tokio-rustls", "tokio-socks", "tokio-stream", "tokio-util", "tonic", "tower", "zed-reqwest"], reason = "async runtime: only the bins and the adapter crates may depend on it, never a feature crate, whose assistant.rs is transport-free (ADR-0069); the rest are the runtime's own ecosystem crates" },
+  { crate = "reqwest", wrappers = ["lib_price_feed", "bin_sync_server", "lib_mcp"], reason = "HTTP: only the price feed adapter, and the Sync Server's and the MCP adapter's tests, may depend on it (ADR-0062, ADR-0071)" },
   { crate = "lib_price_feed", wrappers = ["bin_desktop", "bin_tui"], reason = "price fetch adapter: only the two Clients may depend on it (ADR-0062)" },
   { crate = "lib_settings", wrappers = ["bin_desktop", "bin_tui", "lib_commands", "lib_database"], reason = "the Settings module: only the two Clients and the adapter answering its ports may depend on it (VIPER Dependencies rule)" },
   { crate = "lib_config", wrappers = ["bin_desktop", "bin_tui", "bin_sync_server", "lib_database"], reason = "Configuration: only the bins and the adapter may depend on it, a feature crate takes KeyBindingConfig from lib_core (VIPER Dependencies rule)" },

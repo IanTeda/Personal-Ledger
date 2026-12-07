@@ -1,9 +1,10 @@
 //! The ports Assistant Access reaches the device through (ADR-0071). Each Client answers them:
 //! [`AssistantsFile`] as a thin shim over `lib-config`'s `assistants.conf`, [`TokenMint`] over the
-//! OS random source.
+//! OS random source; `lib-mcp` answers [`AssistantServer`] directly.
 
 use crate::Result;
 use crate::entity::{Assistant, Token};
+use crate::server::{ServedAssistant, ServerStatus};
 
 /// The device's Assistants, read and written whole. A read checks the folder and file are
 /// restricted to the running user on Unix (ADR-0067) and refuses a garbled file; a write replaces
@@ -28,4 +29,22 @@ pub trait AssistantsFile {
 /// source and hands them to [`Token::from_bytes`]; a test mints a fixed one.
 pub trait TokenMint {
     fn mint(&self) -> Token;
+}
+
+/// The loopback MCP server (ADR-0068). It never reads `assistants.conf`: it serves exactly the
+/// Assistants it was last handed, so [`Self::set_assistants`] follows every start, Add, Edit and
+/// Revoke.
+pub trait AssistantServer {
+    /// Binds `127.0.0.1:port` and serves, returning the status that leaves: On, or Not running
+    /// with why. Starting a server already on changes nothing.
+    fn start(&self, port: u16) -> ServerStatus;
+
+    /// Stops serving, giving in-flight responses about a second; the status is then Off.
+    fn stop(&self);
+
+    fn status(&self) -> ServerStatus;
+
+    /// Replaces the Assistants served. One no longer handed over is cut off at once, its open
+    /// requests included.
+    fn set_assistants(&self, assistants: Vec<ServedAssistant>);
 }

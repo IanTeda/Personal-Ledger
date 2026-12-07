@@ -9,7 +9,11 @@
 //! [`AssistantTool::read`], so the schema an Assistant is shown is the type that decodes its call.
 
 use std::fmt;
+use std::future::Future;
+use std::path::Path;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -124,6 +128,97 @@ impl<P: ?Sized + 'static> AssistantTool<P> {
     }
 }
 
+impl<P: ?Sized> AssistantTool<P> {
+    /// The tool as `tools/list` and the page show it, without its handler.
+    pub fn descriptor(&self) -> ToolDescriptor {
+        ToolDescriptor {
+            name: self.name,
+            description: self.description,
+            domain: self.domain,
+            access: self.access,
+            input_schema: self.input_schema.clone(),
+            output_schema: self.output_schema.clone(),
+            annotations: self.annotations,
+        }
+    }
+}
+
+/// An Assistant Tool without its handler: what [`AssistantToolbox::tools`] lists, so the
+/// transport can serve `tools/list` and filter by an Assistant's access without naming the ports
+/// the handler reads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolDescriptor {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub domain: &'static str,
+    pub access: ToolAccess,
+    pub input_schema: Value,
+    pub output_schema: Value,
+    pub annotations: ToolAnnotations,
+}
+
+/// Why a tool call didn't answer (ADR-0071). The transport turns [`Self::UnknownTool`] into a
+/// protocol error, so an Assistant can't tell a missing tool from one its access withholds, and
+/// the rest into a tool error carrying a Message the model can act on.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ToolFailure {
+    /// The Client has no Ledger open (ADR-0068).
+    #[error("no Ledger is open")]
+    NoLedgerOpen,
+    /// No tool on the list has the name asked for.
+    #[error("no such tool")]
+    UnknownTool,
+    /// The arguments don't decode into the tool's input; holds the decoder's detail, so the model
+    /// can correct its call.
+    #[error("the arguments don't match the tool's input: {0}")]
+    BadArguments(String),
+    /// The tool couldn't read the Ledger; the toolbox logs the cause.
+    #[error("the tool failed")]
+    Failed,
+    /// Every snapshot slot stayed taken for as long as a call waits (#1767); raised by the
+    /// transport, never by a toolbox.
+    #[error("the server is busy")]
+    Busy,
+}
+
+/// A tool call in flight, resolving to its result as JSON or why it has none. A named future
+/// rather than a bare boxed one, so the failure it carries is the toolbox's own [`ToolFailure`]
+/// through `Future`'s fixed signature (ADR-0060).
+pub struct ToolCall(Pin<Box<dyn Future<Output = Result<Value, ToolFailure>> + Send>>);
+
+impl ToolCall {
+    /// The call `future` makes.
+    pub fn new(future: impl Future<Output = Result<Value, ToolFailure>> + Send + 'static) -> Self {
+        Self(Box::pin(future))
+    }
+}
+
+impl Future for ToolCall {
+    type Output = Result<Value, ToolFailure>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        self.0.as_mut().poll(context)
+    }
+}
+
+impl fmt::Debug for ToolCall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ToolCall")
+    }
+}
+
+/// Every Assistant Tool, as the transport reaches them (ADR-0071): `lib_database::AssistantTools`
+/// answers it, and a bin hands `lib-mcp` an `Arc<dyn AssistantToolbox>`. Runtime-free, so it names
+/// no executor; the future a call returns runs on whichever the transport runs.
+pub trait AssistantToolbox: Send + Sync {
+    /// Each tool's descriptor, in the list's order.
+    fn tools(&self) -> Vec<ToolDescriptor>;
+
+    /// Runs the tool `name` on `arguments` against the Ledger file at `ledger`, the one the Client
+    /// has open, or none.
+    fn call(&self, name: &str, arguments: Value, ledger: Option<&Path>) -> ToolCall;
+}
+
 impl<P: ?Sized> Clone for AssistantTool<P> {
     fn clone(&self) -> Self {
         Self {
@@ -235,5 +330,19 @@ mod tests {
 
         assert_eq!(bound.name, "count");
         assert_eq!(result, json!({ "total": 11 }));
+    }
+
+    #[test]
+    fn a_descriptor_is_the_tool_without_its_handler() {
+        let tool = counter();
+
+        let descriptor = tool.descriptor();
+
+        assert_eq!(descriptor.name, "count");
+        assert_eq!(descriptor.domain, "counts");
+        assert_eq!(descriptor.access, ToolAccess::Read);
+        assert_eq!(descriptor.annotations, ToolAnnotations::READ);
+        assert_eq!(descriptor.input_schema, tool.input_schema);
+        assert_eq!(descriptor.output_schema, tool.output_schema);
     }
 }
