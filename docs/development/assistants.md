@@ -4,7 +4,7 @@ End-user documentation: [Settings › AI assistants](../settings.md#ai-assistant
 
 ## Overview
 
-Assistant Access lets an AI assistant read, and where a domain allows change, the open Ledger through an MCP server the Desktop runs on loopback. The decisions are ADR-0067 to ADR-0075.
+Assistant Access lets an AI assistant read, and where a domain allows change, the open Ledger through an MCP server that either Client, the Desktop or the TUI, runs on loopback. The decisions are ADR-0067 to ADR-0075.
 
 ## Crates
 

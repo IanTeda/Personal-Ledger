@@ -77,7 +77,7 @@ Configuration sections group related settings together. The application currentl
 * [General]: the keys Settings › General shows: on_start, start_view, toasts, locale, data and file.
 * [Display]: the keys Settings › Display shows: colour_theme, colour_appearance, date_style, row_density, status_glyphs, start_sidebar_minimised, hint_bar and terminal_colours.
 * [Logs]: the keys Settings › Logs shows: log and log_file_path. Read by all three binaries, the Sync Server included.
-* [AI-Assistants]: whether the Desktop's Assistant server runs, enabled, which Settings › AI assistants switches, and the port it listens on, port. Read by bin-desktop.
+* [AI-Assistants]: whether the Assistant server runs, enabled, which Settings › AI assistants switches, and the port it listens on, port. Read by both apps.
 * [Secrets]: the API key secret, api_key_secret, which the Clients encrypt a ledger's Price Source API keys with. No Settings page shows it.
 * [Keybindings]: Navigation and action keybindings.
 * [Theme]: Colour Role overrides laid over the chosen Colour Theme, with [Theme.Light] and [Theme.Dark] for one Colour Variant. Read by bin-tui and bin-desktop.
@@ -330,11 +330,11 @@ log_file_path = "/var/log/personal-ledger/personal-ledger.log"
 
 ### AI-Assistants Section
 
-The [AI-Assistants] section holds the Desktop's Assistant server switch and port (see AI assistants below). Only the Desktop reads it.
+The [AI-Assistants] section holds the Assistant server switch and port (see AI assistants below). Both the Desktop app and the TUI read it.
 
 __enabled:__
 
-Whether the Assistant server starts with the Desktop. Settings › AI assistants' Server switch writes it.
+Whether the Assistant server starts with the app, the Desktop or the TUI. Settings › AI assistants' Server switch writes it.
 
 * Type: Boolean
 * Environment Variable: PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED
@@ -548,12 +548,14 @@ A Settings field is edited on its page: there is no command that sets one by nam
 
 An AI assistant, such as Claude Code, can read your open Ledger through a server Personal Ledger runs on your own computer, at `http://127.0.0.1:7421/mcp`. It reaches only that address on this computer, and only with a token you give it. With no Ledger open, every tool says so rather than answering.
 
-In the Desktop app, Settings › AI assistants (`:settings ai-assistants`, under This device) runs the server and keeps the assistants:
+The page is in both apps. In the Desktop app and in the TUI, Settings › AI assistants (`:settings ai-assistants`, under This device) runs the server and keeps the assistants:
 
 - **Server**: the switch, `s` or `:assistants server`, turns the server on or off and saves `enabled` to `personal-ledger.conf`. Switched on, it starts with the app; if it can't, an Error Toast says why and the page shows the reason. Opening, switching or closing a Ledger changes what it reads at once, with no restart.
 - **Add**: the **+**, `n` or `:assistants new` names an assistant, sets Off, Read or Read & write per domain, and sets **Approve changes**. Create shows its address and token once, with **Copy token**; give both to the assistant, for example with `claude mcp add`.
 - **Approve changes** is **Ask each time** (the default) or **Don't ask**, after the domains (`←`/`→` once it's focused). It is dim until some domain is on Read & write, since there is nothing to approve. With **Ask each time**, the assistant asks you in its own window before each change, Approve or Decline. With **Don't ask**, a warning replaces the field's hint and the assistant's ACCESS ends `· no ask`.
 - **Edit** (`e`, or double-click a row) changes the name, access and Approve changes, and **Revoke** (`x`) cuts an assistant off at once.
+
+In the TUI, reach the page with `:settings ai-assistants` or from the Settings index, then use these keys on it: `s` switches the server on or off, `n` opens Add (type the name, move through the domains and Approve changes, then `Enter` to create), `e` edits the selected assistant, `x` revokes it, and `j`/`k` move the selection; `Esc` cancels a dialog. After Create, the address and token show once and `c` copies the token. The `:assistants` Commands and the mouse are Desktop only.
 
 The assistants are kept in this device's `assistants.conf`, which holds only a hash of each token.
 
@@ -635,7 +637,7 @@ An assistant reads, and where a domain allows it changes, through tools, each be
 - A change an assistant makes runs in the app as if you had made it, on the Ledger open now, and raises an Info Toast naming the assistant, such as "Claude Code added Tag holiday". In the Desktop app it is a History entry with that name, so `u` undoes it; the TUI keeps no History. A change for a Ledger that is no longer open is refused, and one the app doesn't answer within 30 seconds isn't made.
 - An assistant changes one thing per call, and never deletes, merges or deactivates anything.
 - On **Ask each time**, each change is approved on its own. The approval names the change and the open Ledger, lasts 10 minutes and can be used once; turning the server off and on voids every approval still open. A change you decline isn't made, and the assistant is told not to try it again unless you ask. A change approved for one Ledger isn't made once another is open.
-- An assistant on **Ask each time** whose app can't show an approval (MCP form elicitation) is refused each change, with a message telling you to set **Don't ask** for it or use an app that can. In `claude -p` and other runs with no window, no approval can show.
+- An assistant on **Ask each time** whose app can't show an approval (MCP form elicitation) is refused each change, with a message telling you to set **Don't ask** for it or use an app that can. To approve, the assistant's app must speak MCP protocol 2026-07-28 or later with form elicitation; an older one is refused every change, so choose **Don't ask** or a newer app. In `claude -p` and other runs with no window, no approval can show.
 - The server serves at most four tool calls at once. A call that finds it busy for 10 seconds is told so, and the assistant can try again.
 
 ## Toasts
