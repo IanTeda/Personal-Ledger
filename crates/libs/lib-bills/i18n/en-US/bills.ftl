@@ -179,3 +179,19 @@ bills-command-skip = skip the selected Bill, leaving no Transaction
 
 bills-argument-name-preview = Rent
 bills-argument-bill-plan-preview = Rent
+
+## An Assistant's change to a Bill Schedule entry (ADR-0073, ADR-0075): the Info Toast it raises and
+## the label of its History entry, naming the Assistant as it is called now. `$assistant` is the
+## Assistant's name, `$plan` the Bill Plan's name and `$due` the entry's due date, `YYYY-MM-DD`.
+
+bills-assistant-matched = { $assistant } matched Bill { $plan } due { $due } to a Transaction
+bills-assistant-skipped = { $assistant } skipped Bill { $plan } due { $due }
+bills-assistant-unskipped = { $assistant } unskipped Bill { $plan } due { $due }
+
+## A refusal an Assistant's model reads as its write tool's error.
+
+bills-assistant-refusal-not-found = No bill schedule entry has this Bill Plan id and due date. Call bills for the entries.
+bills-assistant-refusal-not-open = This bill is already paid or skipped, so it can't be matched or skipped. Call bills for its status.
+bills-assistant-refusal-not-a-candidate = This Split can't be matched to this bill: it must be an unmatched expense Split in the Plan's Unit dated within a few days of the due date. Call search_transactions for the Splits.
+bills-assistant-refusal-not-paid = This bill isn't paid.
+bills-assistant-refusal-not-skipped = This bill isn't skipped, so there is no skip to undo. A paid bill can't be unskipped.

@@ -230,7 +230,7 @@ mod tests {
             .collect();
         assert_eq!(
             writable,
-            ["categories", "payees", "tags", "budgets"],
+            ["categories", "payees", "tags", "budgets", "bills"],
             "Read & write is offered for the domains with a write tool"
         );
         assert_eq!(hosting.file.read(), Err(lib_assistant::Error::NoFile));

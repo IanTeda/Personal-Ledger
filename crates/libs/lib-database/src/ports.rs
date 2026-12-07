@@ -534,7 +534,7 @@ impl LedgerPorts {
         self.tags.clone()
     }
 
-    /// The ports `lib-tags`', `lib-payees`', `lib-categories`' and `lib-budgets`' write tools run
+    /// The ports `lib-tags`', `lib-payees`', `lib-categories`', `lib-budgets`' and `lib-bills`' write tools run
     /// over for one call, shared out as the Dialogs hold them, with `today` (ADR-0074).
     pub(crate) fn assistant_writes(&self, today: lib_core::Date) -> crate::assistant::WriteHost {
         crate::assistant::WriteHost {
@@ -543,6 +543,7 @@ impl LedgerPorts {
             categories: self.categories.clone(),
             category_save: self.category_save(),
             budgets: self.budgets.clone(),
+            bills: self.bills.clone(),
             today,
         }
     }

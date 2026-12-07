@@ -11,15 +11,17 @@
 
 use std::borrow::Cow;
 
-use lib_core::{Date, UnitId};
+use lib_core::{BillPlanId, Date, TransactionId, UnitId};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::AssistantTool;
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change};
 
+use crate::interactor::{MatchBill, SkipBill, UnskipBill};
 use crate::{
-    AmountKind, BillPlan, BillScheduleEntry, BillStatus, BillTransactions, BillUnits,
-    BillsRepository, Recurrence, Resolution, amount, get, status,
+    AmountKind, BillPlan, BillScheduleEntry, BillSplit, BillStatus, BillTransactions, BillUnits,
+    BillsPorts, BillsRepository, EntryId, Error, PortsMut, Recurrence, Resolution, Result,
+    SharedPorts, SplitRef, amount, get, msg, status,
 };
 
 /// The key an Assistant's access to the Bills is set by (ADR-0070).
@@ -39,6 +41,29 @@ const BILLS_DESCRIPTION: &str = "Lists the Bill Schedule entries due within a re
      for a paid entry (null if its Transaction has gone), what was planned when it was skipped, \
      and the Plan's Planned Amount otherwise. A paid entry also has `paid_on`. Entries a Plan edit \
      replaced are left out. Ids are the ones the other tools list.";
+
+const MATCH_BILL: &str = "match_bill";
+
+const MATCH_BILL_DESCRIPTION: &str = "Matches an open Bill Schedule entry (named by its Bill \
+     Plan's `plan.id` and its `due` date, from `bills`) to the Split that paid it (named by its \
+     Transaction's `id` and the Split's `index`, from `search_transactions`), as the Match \
+     existing transaction Dialog does. The Split must be an unmatched expense Split in the \
+     Plan's Unit dated within a few days of the due date, or it is refused. Makes one change; \
+     returns the entry as `bills` reads it, with `changed`.";
+
+const SKIP_BILL: &str = "skip_bill";
+
+const SKIP_BILL_DESCRIPTION: &str = "Skips an open Bill Schedule entry (named by its Bill \
+     Plan's `plan.id` and its `due` date, from `bills`), leaving no Transaction; a one-shot \
+     Plan's bill is cancelled. An entry already skipped is left as it is, with `changed: false`. \
+     Undo it with `unskip_bill`. Makes one change; returns the entry as `bills` reads it.";
+
+const UNSKIP_BILL: &str = "unskip_bill";
+
+const UNSKIP_BILL_DESCRIPTION: &str = "Undoes a skip, returning a Bill Schedule entry (named by \
+     its Bill Plan's `plan.id` and its `due` date, from `bills`) to the status its due date gives \
+     it. An entry that isn't skipped and isn't paid is left as it is, with `changed: false`; a \
+     paid one is refused. Makes one change; returns the entry as `bills` reads it.";
 
 /// What the Bills' tool reads: the Bills, the Splits paid entries are matched to, the Units their
 /// amounts are in, and the Clock's day, which the binder hands in so no handler builds a Clock
@@ -282,17 +307,247 @@ pub fn bills(reads: &dyn AssistantReads, input: BillsInput) -> BillList {
         today: today.to_string(),
         entries: entries
             .iter()
-            .filter_map(|entry| {
-                let plan = get(&plans, entry.plan_id)?;
-                Some(AssistantBill {
-                    due: entry.due.to_string(),
-                    status: status(entry, today).into(),
-                    amount: amount(entry, &plans, &paid).map(|amount| amount.to_string()),
-                    paid_on: crate::paid_on(entry, &paid).map(|date| date.to_string()),
-                    plan: assistant_plan(plan, reads.bill_units()),
-                })
-            })
+            .filter_map(|entry| assistant_bill(entry, &plans, &paid, today, reads.bill_units()))
             .collect(),
+    }
+}
+
+/// One entry as `bills` reads it, with the Splits its Paid entries were matched to.
+fn assistant_bill(
+    entry: &BillScheduleEntry,
+    plans: &[BillPlan],
+    paid: &[BillSplit],
+    today: Date,
+    units: &dyn BillUnits,
+) -> Option<AssistantBill> {
+    let plan = get(plans, entry.plan_id)?;
+    Some(AssistantBill {
+        due: entry.due.to_string(),
+        status: status(entry, today).into(),
+        amount: amount(entry, plans, paid).map(|amount| amount.to_string()),
+        paid_on: crate::paid_on(entry, paid).map(|date| date.to_string()),
+        plan: assistant_plan(plan, units),
+    })
+}
+
+/// What the Bills' write tools read and write: the Bills ports the Bills page and its Dialogs
+/// share, and the Clock's day, which the binder hands in so no handler builds a Clock (ADR-0069).
+pub trait AssistantWrites {
+    fn ports(&self) -> SharedPorts;
+
+    /// The Clock's day as the Client reads it.
+    fn today(&self) -> Date;
+}
+
+/// The Bills' write tools.
+pub fn write_tools() -> Vec<AssistantWrite<dyn AssistantWrites>> {
+    vec![
+        AssistantWrite::new(
+            MATCH_BILL,
+            MATCH_BILL_DESCRIPTION,
+            DOMAIN,
+            false,
+            match_bill,
+            refusal_text,
+        ),
+        AssistantWrite::new(
+            SKIP_BILL,
+            SKIP_BILL_DESCRIPTION,
+            DOMAIN,
+            true,
+            skip_bill,
+            refusal_text,
+        ),
+        AssistantWrite::new(
+            UNSKIP_BILL,
+            UNSKIP_BILL_DESCRIPTION,
+            DOMAIN,
+            true,
+            unskip_bill,
+            refusal_text,
+        ),
+    ]
+}
+
+/// The Bill Schedule entry a write names: its Bill Plan's id from `bills` and its due date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EntryArguments {
+    /// The entry's Bill Plan id, `plan.id` from `bills`.
+    #[schemars(with = "String")]
+    pub plan_id: BillPlanId,
+    /// The entry's due date, `YYYY-MM-DD`, as `bills` lists it.
+    #[schemars(with = "String")]
+    pub due: Date,
+}
+
+impl EntryArguments {
+    fn id(self) -> EntryId {
+        EntryId {
+            plan_id: self.plan_id,
+            due: self.due,
+        }
+    }
+}
+
+/// `match_bill`'s arguments: the entry, and the Split that paid it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MatchBillArguments {
+    /// The entry's Bill Plan id, `plan.id` from `bills`.
+    #[schemars(with = "String")]
+    pub plan_id: BillPlanId,
+    /// The entry's due date, `YYYY-MM-DD`, as `bills` lists it.
+    #[schemars(with = "String")]
+    pub due: Date,
+    /// The id of the Transaction the Split belongs to, from `search_transactions`.
+    #[schemars(with = "String")]
+    pub transaction_id: TransactionId,
+    /// The Split's `index` within that Transaction's `splits`, from `search_transactions`.
+    pub split_index: usize,
+}
+
+/// The entry as it now stands, read as `bills` reads it.
+fn row(ports: &dyn BillsPorts, id: EntryId, today: Date) -> Result<AssistantBill> {
+    let plans = ports.bills().bill_plans();
+    let entry = ports
+        .bills()
+        .entries()
+        .into_iter()
+        .find(|entry| entry.id() == id && !entry.superseded)
+        .ok_or(Error::EntryNotFound)?;
+    let paid: Vec<BillSplit> = match entry.resolution {
+        Resolution::Paid(split) => ports.transactions().paid_split(split).into_iter().collect(),
+        _ => Vec::new(),
+    };
+    assistant_bill(&entry, &plans, &paid, today, ports.units()).ok_or(Error::PlanNotFound)
+}
+
+fn plan_name(ports: &dyn BillsPorts, id: EntryId) -> String {
+    ports
+        .bills()
+        .bill_plan(id.plan_id)
+        .map(|plan| plan.name)
+        .unwrap_or_default()
+}
+
+/// Matches the entry to the Split through [`MatchBill`], as the Match existing transaction Dialog
+/// does.
+pub fn match_bill(
+    writes: &dyn AssistantWrites,
+    arguments: MatchBillArguments,
+    assistant: &str,
+) -> Result<Change<AssistantBill>> {
+    let shared = writes.ports();
+    let mut ports = shared.borrow_mut();
+    let entry = EntryId {
+        plan_id: arguments.plan_id,
+        due: arguments.due,
+    };
+    let split = SplitRef {
+        transaction_id: arguments.transaction_id,
+        split_index: arguments.split_index,
+    };
+    let PortsMut {
+        bills,
+        transactions,
+        accounts,
+        categories,
+    } = ports.split_mut();
+    MatchBill { entry, split }.run(bills, transactions, accounts, categories)?;
+    Ok(Change {
+        label: Some(msg::bills_assistant_matched(
+            assistant,
+            &plan_name(&*ports, entry),
+            &entry.due.to_string(),
+        )),
+        row: row(&*ports, entry, writes.today())?,
+    })
+}
+
+/// Skips the entry through [`SkipBill`], as the Skip dialog does; one already Skipped is left as
+/// it is (ADR-0073).
+pub fn skip_bill(
+    writes: &dyn AssistantWrites,
+    arguments: EntryArguments,
+    assistant: &str,
+) -> Result<Change<AssistantBill>> {
+    let shared = writes.ports();
+    let mut ports = shared.borrow_mut();
+    let entry = arguments.id();
+    if is_skipped(&*ports, entry) {
+        return Ok(Change {
+            row: row(&*ports, entry, writes.today())?,
+            label: None,
+        });
+    }
+    SkipBill { entry }.run(ports.split_mut().bills)?;
+    Ok(Change {
+        label: Some(msg::bills_assistant_skipped(
+            assistant,
+            &plan_name(&*ports, entry),
+            &entry.due.to_string(),
+        )),
+        row: row(&*ports, entry, writes.today())?,
+    })
+}
+
+/// Undoes the skip through [`UnskipBill`]; an entry that was never skipped is left as it is, and a
+/// Paid one is refused.
+pub fn unskip_bill(
+    writes: &dyn AssistantWrites,
+    arguments: EntryArguments,
+    assistant: &str,
+) -> Result<Change<AssistantBill>> {
+    let shared = writes.ports();
+    let mut ports = shared.borrow_mut();
+    let entry = arguments.id();
+    let open = ports
+        .bills()
+        .entries()
+        .iter()
+        .any(|found| found.id() == entry && !found.superseded && found.is_unresolved());
+    if open {
+        return Ok(Change {
+            row: row(&*ports, entry, writes.today())?,
+            label: None,
+        });
+    }
+    UnskipBill { entry }.run(ports.split_mut().bills)?;
+    Ok(Change {
+        label: Some(msg::bills_assistant_unskipped(
+            assistant,
+            &plan_name(&*ports, entry),
+            &entry.due.to_string(),
+        )),
+        row: row(&*ports, entry, writes.today())?,
+    })
+}
+
+fn is_skipped(ports: &dyn BillsPorts, id: EntryId) -> bool {
+    ports.bills().entries().iter().any(|found| {
+        found.id() == id
+            && !found.superseded
+            && matches!(found.resolution, Resolution::Skipped { .. })
+    })
+}
+
+/// A write's refusal as the Assistant's model reads it.
+fn refusal_text(error: &Error) -> String {
+    match error {
+        Error::EntryNotFound | Error::PlanNotFound => msg::bills_assistant_refusal_not_found(),
+        Error::EntryNotOpen => msg::bills_assistant_refusal_not_open(),
+        Error::NotACandidate => msg::bills_assistant_refusal_not_a_candidate(),
+        Error::NotPaid => msg::bills_assistant_refusal_not_paid(),
+        Error::NotSkipped => msg::bills_assistant_refusal_not_skipped(),
+        Error::NameRequired
+        | Error::CategoryNotExpenseLeaf
+        | Error::AccountRequired
+        | Error::UnitMismatch
+        | Error::UnitLocked(_)
+        | Error::AmountNotPositive
+        | Error::EndsBeforeFirstDue
+        | Error::EndsOnForOneShot => msg::bills_plan_error_other(),
     }
 }
 
@@ -451,5 +706,228 @@ mod tests {
         assert!(too_long.to_string().contains("5 years"), "{too_long}");
         assert!(matches!(reversed, lib_viper::Error::ToolJson(_)));
         assert!(matches!(missing, lib_viper::Error::ToolJson(_)));
+    }
+
+    struct Writes {
+        shared: SharedPorts,
+        ports: std::rc::Rc<std::cell::RefCell<InMemoryPorts>>,
+    }
+
+    impl AssistantWrites for Writes {
+        fn ports(&self) -> SharedPorts {
+            self.shared.clone()
+        }
+
+        fn today(&self) -> Date {
+            today()
+        }
+    }
+
+    fn writes() -> Writes {
+        lib_locale::init_with_layers("en-US", &[msg::LAYER]);
+        let (ports, shared) = InMemoryPorts::sample(today(), FinancialYearStart::JANUARY).shared();
+        Writes { shared, ports }
+    }
+
+    fn write(writes: &Writes, name: &str, arguments: Value) -> lib_viper::assistant::WriteAnswer {
+        let tools = write_tools();
+        let tool = tools.iter().find(|tool| tool.name == name).expect("a tool");
+        tool.call(writes, arguments, "Claude Code", &mut Vec::new())
+    }
+
+    fn open_entry(writes: &Writes) -> BillScheduleEntry {
+        writes
+            .ports
+            .borrow()
+            .bills
+            .entries
+            .iter()
+            .find(|entry| !entry.superseded && entry.is_unresolved() && entry.due >= today())
+            .cloned()
+            .expect("an open entry")
+    }
+
+    fn entry_args(entry: &BillScheduleEntry) -> Value {
+        json!({ "plan_id": entry.plan_id.to_string(), "due": entry.due.to_string() })
+    }
+
+    fn wrote(answer: lib_viper::assistant::WriteAnswer) -> Value {
+        match answer {
+            lib_viper::assistant::WriteAnswer::Wrote(row) => row,
+            other => panic!("a write: {other:?}"),
+        }
+    }
+
+    fn refused(answer: lib_viper::assistant::WriteAnswer) -> String {
+        match answer {
+            lib_viper::assistant::WriteAnswer::Failed(
+                lib_viper::assistant::ToolFailure::Refused(text),
+            ) => text,
+            other => panic!("a refusal: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_write_tools_are_the_bills_with_the_annotations_of_adr_0073() {
+        let tools = write_tools();
+
+        let found: Vec<_> = tools
+            .iter()
+            .map(|tool| {
+                (
+                    tool.name,
+                    tool.domain,
+                    tool.annotations.read_only,
+                    tool.annotations.destructive,
+                    tool.annotations.idempotent,
+                    tool.annotations.open_world,
+                )
+            })
+            .collect();
+
+        assert_eq!(
+            found,
+            [
+                (
+                    "match_bill",
+                    "bills",
+                    false,
+                    Some(false),
+                    Some(false),
+                    Some(false)
+                ),
+                (
+                    "skip_bill",
+                    "bills",
+                    false,
+                    Some(false),
+                    Some(true),
+                    Some(false)
+                ),
+                (
+                    "unskip_bill",
+                    "bills",
+                    false,
+                    Some(false),
+                    Some(true),
+                    Some(false)
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn skipping_then_unskipping_changes_the_entry_and_labels_each_for_the_assistant() {
+        let writes = writes();
+        let entry = open_entry(&writes);
+        let name = writes
+            .ports
+            .borrow()
+            .bills
+            .plans
+            .iter()
+            .find(|plan| plan.id == entry.plan_id)
+            .map(|plan| plan.name.clone())
+            .expect("its plan");
+
+        let skipped = wrote(write(&writes, "skip_bill", entry_args(&entry)));
+
+        assert_eq!(skipped["status"], json!("skipped"));
+        assert_eq!(skipped["changed"], json!(true));
+        let change = skip_bill(
+            &writes,
+            serde_json::from_value(entry_args(&entry)).expect("decodes"),
+            "Claude Code",
+        )
+        .expect("already skipped");
+        assert_eq!(change.label, None, "a second skip changes nothing");
+        let unskipped = wrote(write(&writes, "unskip_bill", entry_args(&entry)));
+        assert_eq!(unskipped["changed"], json!(true));
+        assert_ne!(unskipped["status"], json!("skipped"));
+        let again = unskip_bill(
+            &writes,
+            serde_json::from_value(entry_args(&entry)).expect("decodes"),
+            "Claude Code",
+        )
+        .expect("already open");
+        assert_eq!(again.label, None);
+        let label = skip_bill(
+            &writes,
+            serde_json::from_value(entry_args(&entry)).expect("decodes"),
+            "Claude Code",
+        )
+        .expect("open")
+        .label;
+        assert_eq!(
+            label.as_deref(),
+            Some(format!("Claude Code skipped Bill {name} due {}", entry.due).as_str())
+        );
+    }
+
+    #[test]
+    fn a_settled_or_missing_entry_is_a_refusal_and_writes_nothing() {
+        let writes = writes();
+        let paid = writes
+            .ports
+            .borrow()
+            .bills
+            .entries
+            .iter()
+            .find(|entry| matches!(entry.resolution, Resolution::Paid(_)) && !entry.superseded)
+            .cloned()
+            .expect("a paid entry");
+        let before = writes.ports.borrow().bills.clone();
+
+        let skip = refused(write(&writes, "skip_bill", entry_args(&paid)));
+        let unskip = refused(write(&writes, "unskip_bill", entry_args(&paid)));
+        let missing = refused(write(
+            &writes,
+            "skip_bill",
+            json!({ "plan_id": paid.plan_id.to_string(), "due": "1999-01-01" }),
+        ));
+
+        assert!(skip.contains("already paid or skipped"), "{skip}");
+        assert!(unskip.contains("isn't skipped"), "{unskip}");
+        assert!(missing.contains("No bill schedule entry"), "{missing}");
+        assert_eq!(writes.ports.borrow().bills, before);
+    }
+
+    #[test]
+    fn match_bill_pays_the_entry_with_a_candidate_split_and_refuses_one_that_is_not() {
+        let writes = writes();
+        let entry = open_entry(&writes);
+        let (candidates, _) = {
+            let ports = writes.ports.borrow();
+            crate::interactor::MatchCandidates { entry: entry.id() }.run(
+                &ports.bills,
+                &ports.reads,
+                &ports.reads,
+                &ports.reads,
+            )
+        };
+        let split = candidates
+            .first()
+            .copied()
+            .expect("the sample has a candidate");
+        let arguments = |split: SplitRef| {
+            json!({
+                "plan_id": entry.plan_id.to_string(),
+                "due": entry.due.to_string(),
+                "transaction_id": split.transaction_id.to_string(),
+                "split_index": split.split_index,
+            })
+        };
+        let bad = SplitRef {
+            split_index: 99,
+            ..split
+        };
+
+        let text = refused(write(&writes, "match_bill", arguments(bad)));
+        let row = wrote(write(&writes, "match_bill", arguments(split)));
+
+        assert!(text.contains("can't be matched"), "{text}");
+        assert_eq!(row["status"], json!("paid"));
+        assert_eq!(row["changed"], json!(true));
+        assert!(row["paid_on"].is_string());
     }
 }

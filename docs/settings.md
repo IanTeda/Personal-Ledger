@@ -557,7 +557,7 @@ In the Desktop app, Settings › AI assistants (`:settings ai-assistants`, under
 
 The assistants are kept in this device's `assistants.conf`, which holds only a hash of each token.
 
-An assistant reads, and where a domain allows it changes, through tools, each belonging to one domain. What it may use is set per domain: at Read it sees the domain's reading tools, and at Read & write its changing tools too. Read & write is offered only for a domain with a changing tool, today the Categories, Payees, Tags and Budgets:
+An assistant reads, and where a domain allows it changes, through tools, each belonging to one domain. What it may use is set per domain: at Read it sees the domain's reading tools, and at Read & write its changing tools too. Read & write is offered only for a domain with a changing tool, today the Categories, Payees, Tags, Budgets and Bills:
 
 | Tool | Domain | Returns |
 | --- | --- | --- |
@@ -577,6 +577,9 @@ An assistant reads, and where a domain allows it changes, through tools, each be
 | `budget_month` | Budgets | One Budget's figures for one month, the default Budget when none is named, as the Budgets page's Progress tab shows them: each Category's Budget Amount with what carried in, the amount spent, the Known Costs and what remains, with the month's totals |
 | `set_monthly_limit` | Budgets | Sets a leaf expense Category's monthly Budget Amount from this month onward in the default Budget or one named, or stops budgeting it, as the Add and Edit category Dialogs do, and returns its Budget Amount this month with `changed` |
 | `bills` | Bills | The Bill Schedule entries due in a date range of at most 5 years, each with its Bill Plan, Amount and status (Upcoming, Due, Overdue, Paid or Skipped) as of today |
+| `match_bill` | Bills | Matches an open Bill Schedule entry (its Bill Plan's id and due date) to the Split that paid it (its Transaction's id and the Split's `index`), as the Match existing transaction Dialog does, and returns the entry as `bills` reads it with `changed` |
+| `skip_bill` | Bills | Skips an open Bill Schedule entry, as the Skip dialog does, and returns it with `changed`; one already skipped is left as it is |
+| `unskip_bill` | Bills | Undoes a skip, returning the entry to the status its due date gives it, and returns it with `changed`; a paid entry is refused |
 
 ### Heads up
 

@@ -296,6 +296,9 @@ pub struct AssistantTransaction {
 /// One Split as an Assistant reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct AssistantSplit {
+    /// The Split's position in `splits`, from 0: with the Transaction's id, what `match_bill` is
+    /// given to name it.
+    pub index: usize,
     /// A decimal string signed as stored: an expense is negative, income positive.
     pub amount: String,
     pub category_id: String,
@@ -406,7 +409,9 @@ fn assistant_transaction(
         splits: transaction
             .splits
             .iter()
-            .map(|split| AssistantSplit {
+            .enumerate()
+            .map(|(index, split)| AssistantSplit {
+                index,
                 amount: split.amount.to_string(),
                 category_id: split.category_id.to_string(),
                 payee_id: split.payee_id.map(|id| id.to_string()),
@@ -756,10 +761,10 @@ mod tests {
                 "total": "-100.00",
                 "unit": { "id": UnitId::SEED_AUD.to_string(), "code": "AUD" },
                 "splits": [
-                    { "amount": "-80.00", "category_id": CategoryId::seed(GROCERIES).to_string(),
+                    { "index": 0, "amount": "-80.00", "category_id": CategoryId::seed(GROCERIES).to_string(),
                       "payee_id": PayeeId::seed(1).to_string(),
                       "tag_ids": [TagId::seed(1).to_string()] },
-                    { "amount": "-20.00", "category_id": CategoryId::seed(FOOD).to_string(),
+                    { "index": 1, "amount": "-20.00", "category_id": CategoryId::seed(FOOD).to_string(),
                       "payee_id": null,
                       "tag_ids": [TagId::seed(1).to_string(), TagId::seed(2).to_string()] },
                 ],

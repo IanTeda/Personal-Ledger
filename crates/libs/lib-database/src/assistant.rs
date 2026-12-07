@@ -374,6 +374,7 @@ pub(crate) struct WriteHost {
     pub(crate) categories: lib_categories::SharedCategories,
     pub(crate) category_save: lib_categories::SharedSavePorts,
     pub(crate) budgets: lib_budgets::SharedPorts,
+    pub(crate) bills: lib_bills::SharedPorts,
     pub(crate) today: Date,
 }
 
@@ -392,6 +393,20 @@ impl WriteHost {
 
     fn budgets_writes(&self) -> &(dyn lib_budgets::assistant::AssistantWrites + 'static) {
         self
+    }
+
+    fn bills_writes(&self) -> &(dyn lib_bills::assistant::AssistantWrites + 'static) {
+        self
+    }
+}
+
+impl lib_bills::assistant::AssistantWrites for WriteHost {
+    fn ports(&self) -> lib_bills::SharedPorts {
+        self.bills.clone()
+    }
+
+    fn today(&self) -> Date {
+        self.today
     }
 }
 
@@ -481,6 +496,11 @@ impl AssistantTools {
                 lib_budgets::assistant::write_tools()
                     .into_iter()
                     .map(|tool| tool.bind(WriteHost::budgets_writes)),
+            )
+            .chain(
+                lib_bills::assistant::write_tools()
+                    .into_iter()
+                    .map(|tool| tool.bind(WriteHost::bills_writes)),
             )
             .collect();
         let mut descriptors: Vec<ToolDescriptor> =
@@ -1194,6 +1214,9 @@ mod tests {
                 "budget_month",
                 "set_monthly_limit",
                 "bills",
+                "match_bill",
+                "skip_bill",
+                "unskip_bill",
             ]
         );
         assert_eq!(
@@ -1214,6 +1237,9 @@ mod tests {
                 "transactions",
                 "budgets",
                 "budgets",
+                "bills",
+                "bills",
+                "bills",
                 "bills",
             ]
         );
@@ -1318,6 +1344,9 @@ mod tests {
                 ("add_tag", "tags"),
                 ("edit_tag", "tags"),
                 ("set_monthly_limit", "budgets"),
+                ("match_bill", "bills"),
+                ("skip_bill", "bills"),
+                ("unskip_bill", "bills"),
             ]
         );
     }
@@ -1410,6 +1439,29 @@ mod tests {
             assert_eq!(limit["changed"], json!(true));
             assert_eq!(ports.commit().commit().wrote, [crate::Domain::Budgets]);
         }
+    }
+
+    #[test]
+    fn the_bills_writes_run_on_the_ledgers_ports_and_commit_the_bills() {
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        let ports = crate::ports::test_support::fakes();
+        let entry = ports
+            .bills()
+            .borrow()
+            .bills()
+            .entries()
+            .into_iter()
+            .find(|entry| entry.is_unresolved() && !entry.superseded)
+            .expect("an open entry");
+        let arguments =
+            json!({ "plan_id": entry.plan_id.to_string(), "due": entry.due.to_string() });
+
+        let (skipped, _) = run_write(&tools, &ports, "skip_bill", arguments.clone());
+        assert_eq!(skipped["status"], json!("skipped"));
+        assert_eq!(ports.commit().commit().wrote, [crate::Domain::Bills]);
+        let (unskipped, _) = run_write(&tools, &ports, "unskip_bill", arguments);
+        assert_eq!(unskipped["changed"], json!(true));
+        assert_eq!(ports.commit().commit().wrote, [crate::Domain::Bills]);
     }
 
     #[test]
