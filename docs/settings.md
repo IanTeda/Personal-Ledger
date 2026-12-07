@@ -523,6 +523,8 @@ An assistant reads through tools, each belonging to one domain. What it may use 
 
 | Tool | Domain | Returns |
 | --- | --- | --- |
+| `ledger_overview` | Accounts | The base Unit, today's date, how many Accounts there are of each Account Kind, and the Net Worth as the Accounts page shows it: one figure in the base Unit, with other Units listed and never summed |
+| `list_accounts` | Accounts | Every Account, with its Account Kind, Institution, Unit and its Balance, Outstanding Principal or Quantity, signed as stored |
 | `list_tags` | Tags | Every Tag, A to Z, retired ones included |
 
 ### Heads up

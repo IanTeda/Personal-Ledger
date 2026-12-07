@@ -193,7 +193,7 @@ async fn upsert(conn: &mut SqliteConnection, institution: &Institution) -> Resul
     Ok(())
 }
 
-async fn read(conn: &mut SqliteConnection) -> Result<Vec<Institution>> {
+pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Vec<Institution>> {
     let rows = sqlx::query!(
         r#"SELECT id AS "id!: InstitutionId", name, products,
                   usual_unit_id AS "usual_unit_id: UnitId"

@@ -514,13 +514,13 @@ fn history_endpoint(
 }
 
 /// Every row the adapter holds, as read.
-struct Rows {
-    units: Vec<UnitRow>,
+pub(crate) struct Rows {
+    pub(crate) units: Vec<UnitRow>,
     records: Vec<PriceSourceRecord>,
-    base_unit: UnitId,
+    pub(crate) base_unit: UnitId,
 }
 
-async fn read(conn: &mut SqliteConnection) -> Result<Rows> {
+pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Rows> {
     let mut prices: HashMap<UnitId, Vec<WeeklyPrice>> = HashMap::new();
     for row in sqlx::query!(
         r#"SELECT

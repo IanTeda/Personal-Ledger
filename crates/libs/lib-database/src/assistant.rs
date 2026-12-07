@@ -17,6 +17,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use lib_accounts::fake::{InMemoryAccountInstitutions, InMemoryAccountUnits, InMemoryAccounts};
+use lib_accounts::{AccountInstitutions, AccountRepository, AccountUnits};
+use lib_core::{Clock, Date};
 use lib_tags::TagRepository;
 use lib_tags::fake::InMemoryTags;
 use lib_viper::assistant::{
@@ -26,58 +29,118 @@ use serde_json::Value;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection};
 
+use crate::adapter::{institutions, units};
 use crate::{Error, Result};
 
-/// The rows of every domain with Assistant Tools, read from a Ledger file for one call. Its fields
-/// are private: only [`AssistantTools::call`] builds one, so a bound tool runs on nothing else.
+/// The rows of every domain with Assistant Tools, read from a Ledger file for one call, and the
+/// Clock's day the call was made on. Its fields are private: only [`AssistantTools::call`] builds
+/// one, so a bound tool runs on nothing else.
 pub struct Snapshot {
     tags: InMemoryTags,
+    accounts: InMemoryAccounts,
+    /// The Institutions as the Accounts read them, through the stores' own conversion.
+    institutions: InMemoryAccountInstitutions,
+    /// The Units and the base Unit as the Accounts read them.
+    units: InMemoryAccountUnits,
+    today: Date,
 }
 
 impl Snapshot {
     /// Reads every tool domain's rows from the Ledger file at `path`, through a read-only
-    /// connection of its own, beside the writer's (ADR-0068).
-    async fn read(path: &Path) -> Result<Self> {
+    /// connection of its own, beside the writer's (ADR-0068), for a call made on `today`.
+    async fn read(path: &Path, today: Date) -> Result<Self> {
         let mut conn = SqliteConnectOptions::new()
             .filename(path)
             .read_only(true)
             .connect()
             .await?;
         let tags = crate::adapter::tags::read(&mut conn).await?;
+        let accounts = crate::adapter::accounts::read(&mut conn).await?;
+        let institution_rows = institutions::read(&mut conn).await?;
+        let unit_rows = units::read(&mut conn).await?;
         conn.close().await?;
         Ok(Self {
             tags: InMemoryTags { tags },
+            accounts: InMemoryAccounts { accounts },
+            institutions: InMemoryAccountInstitutions {
+                institutions: institutions::account_institutions(&institution_rows),
+            },
+            units: InMemoryAccountUnits {
+                units: units::unit_refs(&unit_rows.units),
+                base: units::held_base_unit(&unit_rows.units, unit_rows.base_unit),
+            },
+            today,
         })
     }
 
-    /// The tool domains' rows of `fakes`, for a test to run a tool on the in-memory Sample Ledger.
+    /// The tool domains' rows of `fakes` on `today`, for a test to run a tool on the in-memory
+    /// Sample Ledger.
     #[cfg(test)]
-    fn of(fakes: &crate::FakeStores) -> Self {
+    fn of(fakes: &crate::FakeStores, today: Date) -> Self {
+        let unit_rows = &fakes.units.units.units;
         Self {
             tags: fakes.tags.tags.clone(),
+            accounts: fakes.accounts.accounts.clone(),
+            institutions: InMemoryAccountInstitutions {
+                institutions: institutions::account_institutions(&fakes.institutions.institutions),
+            },
+            units: InMemoryAccountUnits {
+                units: units::unit_refs(unit_rows),
+                base: units::held_base_unit(unit_rows, fakes.units.base_unit.0),
+            },
+            today,
         }
     }
 
     fn tags(&self) -> &(dyn TagRepository + 'static) {
         &self.tags
     }
+
+    fn accounts(&self) -> &(dyn lib_accounts::assistant::AssistantReads + 'static) {
+        self
+    }
 }
 
-/// Every Assistant Tool, bound to the read snapshot. Cheap to clone, and `Send` and `Sync`, so the
-/// server holds it across its workers.
+/// The Accounts' tools read the Accounts with the Institutions and Units they name, and the day.
+impl lib_accounts::assistant::AssistantReads for Snapshot {
+    fn accounts(&self) -> &dyn AccountRepository {
+        &self.accounts
+    }
+
+    fn institutions(&self) -> &dyn AccountInstitutions {
+        &self.institutions
+    }
+
+    fn units(&self) -> &dyn AccountUnits {
+        &self.units
+    }
+
+    fn today(&self) -> Date {
+        self.today
+    }
+}
+
+/// Every Assistant Tool, bound to the read snapshot, and the Clock a call reads its day from.
+/// Cheap to clone, and `Send` and `Sync`, so the server holds it across its workers.
 #[derive(Debug, Clone)]
 pub struct AssistantTools {
     tools: Arc<[AssistantTool<Snapshot>]>,
+    clock: Clock,
 }
 
 impl AssistantTools {
-    /// Every domain's `assistant.rs`, bound.
-    pub fn bound() -> Self {
+    /// Every domain's `assistant.rs`, bound, reading Today from `clock`, the one the Client
+    /// already builds (ADR-0069).
+    pub fn bound(clock: Clock) -> Self {
+        let accounts = lib_accounts::assistant::tools()
+            .into_iter()
+            .map(|tool| tool.bind(Snapshot::accounts));
         let tags = lib_tags::assistant::tools()
             .into_iter()
             .map(|tool| tool.bind(Snapshot::tags));
         Self {
-            tools: tags.collect(),
+            tools: accounts.chain(tags).collect(),
+            clock,
         }
     }
 
@@ -106,9 +169,10 @@ impl AssistantTools {
             .ok_or_else(|| Error::UnknownAssistantTool(name.to_string()))?
             .clone();
         tracing::debug!(tool = tool.name, "Assistant tool called");
+        let today = self.clock.today();
         let runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
-            let snapshot = runtime.block_on(Snapshot::read(&ledger))?;
+            let snapshot = runtime.block_on(Snapshot::read(&ledger, today))?;
             Ok(tool.call(&snapshot, arguments)?)
         })
         .await?
@@ -151,7 +215,7 @@ fn failure(name: &str, error: Error) -> ToolFailure {
 
 #[cfg(test)]
 mod tests {
-    use lib_core::{Date, TagId};
+    use lib_core::{Money, TagId, UnitId};
     use serde_json::json;
 
     use super::*;
@@ -162,11 +226,94 @@ mod tests {
     }
 
     fn list_tags(tools: &AssistantTools) -> &AssistantTool<Snapshot> {
+        tool(tools, "list_tags")
+    }
+
+    fn tool<'a>(tools: &'a AssistantTools, name: &str) -> &'a AssistantTool<Snapshot> {
         tools
             .tools()
             .iter()
-            .find(|tool| tool.name == "list_tags")
-            .expect("the Tags' list_tags is bound")
+            .find(|tool| tool.name == name)
+            .expect("the tool is bound")
+    }
+
+    /// The Sample Ledger's tool results for `name`, called with no arguments.
+    fn over_the_sample(name: &str) -> Value {
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        tool(&tools, name)
+            .call(
+                &Snapshot::of(&FakeStores::sample(today()), today()),
+                json!({}),
+            )
+            .expect("no arguments")
+    }
+
+    fn money(value: &Value) -> Money {
+        value
+            .as_str()
+            .and_then(|amount| amount.parse().ok())
+            .unwrap_or_else(|| panic!("a decimal string, found {value}"))
+    }
+
+    #[test]
+    fn ledger_overview_over_the_sample_agrees_with_net_worth() {
+        let fakes = FakeStores::sample(today());
+        let accounts = fakes.accounts.accounts.accounts.clone();
+        let worth = lib_accounts::net_worth(&accounts, Some(UnitId::SEED_AUD));
+
+        let overview = over_the_sample("ledger_overview");
+
+        assert_eq!(overview["today"], json!("2026-03-15"));
+        assert_eq!(
+            overview["base_unit"]["id"],
+            json!(UnitId::SEED_AUD.to_string())
+        );
+        assert_eq!(
+            overview["account_counts"],
+            json!({ "transaction": 3, "credit_card": 1, "loan": 1, "investment": 2 })
+        );
+        assert_eq!(
+            money(&overview["net_worth"]["base"]["amount"]),
+            worth.base_net
+        );
+        let held: Vec<Value> = worth
+            .held_separately
+            .iter()
+            .map(|id| json!(id.to_string()))
+            .collect();
+        let listed: Vec<Value> = overview["net_worth"]["held_separately"]
+            .as_array()
+            .expect("a list of Units")
+            .iter()
+            .map(|unit| unit["id"].clone())
+            .collect();
+        assert_eq!(listed, held);
+    }
+
+    #[test]
+    fn list_accounts_over_the_sample_adds_up_to_the_net_worth() {
+        let overview = over_the_sample("ledger_overview");
+        let base = &overview["net_worth"]["base"];
+
+        let listed = over_the_sample("list_accounts");
+
+        let accounts = listed["accounts"].as_array().expect("a list of Accounts");
+        assert_eq!(accounts.len(), 7);
+        let sum = accounts
+            .iter()
+            .filter(|account| account["unit"] == base["unit"])
+            .map(|account| {
+                let amounts: Vec<&Value> = ["balance", "outstanding_principal", "quantity"]
+                    .iter()
+                    .filter_map(|field| account.get(*field))
+                    .collect();
+                let [amount] = amounts.as_slice() else {
+                    panic!("exactly one amount, found {account}");
+                };
+                money(amount).0
+            })
+            .sum::<bigdecimal::BigDecimal>();
+        assert_eq!(Money(sum), money(&base["amount"]));
     }
 
     fn names(result: &Value) -> Vec<String> {
@@ -180,8 +327,8 @@ mod tests {
 
     #[test]
     fn list_tags_over_the_sample_lists_every_sample_tag_retired_ones_included() {
-        let tools = AssistantTools::bound();
-        let snapshot = Snapshot::of(&FakeStores::sample(today()));
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        let snapshot = Snapshot::of(&FakeStores::sample(today()), today());
 
         let result = list_tags(&tools)
             .call(&snapshot, json!({}))
@@ -207,7 +354,7 @@ mod tests {
 
     #[test]
     fn every_bound_tool_is_a_read_tool_of_a_named_domain() {
-        let tools = AssistantTools::bound();
+        let tools = AssistantTools::bound(Clock::fixed(today()));
 
         assert!(!tools.tools().is_empty());
         for tool in tools.tools() {
@@ -218,7 +365,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_call_with_no_ledger_open_is_refused_as_such() {
-        let error = AssistantTools::bound()
+        let error = AssistantTools::bound(Clock::fixed(today()))
             .call("list_tags", json!({}), None)
             .await
             .expect_err("no Ledger is open");
@@ -230,7 +377,7 @@ mod tests {
     async fn a_call_to_a_tool_not_on_the_list_is_an_unknown_tool() {
         let dir = tempfile::tempdir().expect("a temporary directory");
 
-        let error = AssistantTools::bound()
+        let error = AssistantTools::bound(Clock::fixed(today()))
             .call("drop_tables", json!({}), Some(&dir.path().join("x.pldb")))
             .await
             .expect_err("no such tool");
@@ -239,7 +386,8 @@ mod tests {
     }
 
     async fn toolbox_call(name: &str, arguments: Value, ledger: Option<&Path>) -> ToolFailure {
-        let toolbox: Arc<dyn AssistantToolbox> = Arc::new(AssistantTools::bound());
+        let toolbox: Arc<dyn AssistantToolbox> =
+            Arc::new(AssistantTools::bound(Clock::fixed(today())));
         toolbox
             .call(name, arguments, ledger)
             .await
@@ -308,7 +456,7 @@ mod tests {
 
     #[test]
     fn the_bound_tools_are_the_ones_docs_settings_lists() {
-        let bound: Vec<(String, String)> = AssistantTools::bound()
+        let bound: Vec<(String, String)> = AssistantTools::bound(Clock::fixed(today()))
             .tools()
             .iter()
             .map(|tool| (tool.name.to_string(), tool.domain.to_string()))
@@ -324,13 +472,14 @@ mod tests {
 
     #[test]
     fn the_toolbox_lists_every_bound_tool_without_its_handler() {
-        let tools = AssistantTools::bound();
+        let tools = AssistantTools::bound(Clock::fixed(today()));
 
         let listed = AssistantToolbox::tools(&tools);
 
         let names: Vec<&str> = listed.iter().map(|tool| tool.name).collect();
-        assert_eq!(names, ["list_tags"]);
-        assert_eq!(listed[0].domain, "tags");
+        let domains: Vec<&str> = listed.iter().map(|tool| tool.domain).collect();
+        assert_eq!(names, ["ledger_overview", "list_accounts", "list_tags"]);
+        assert_eq!(domains, ["accounts", "accounts", "tags"]);
     }
 
     #[sqlx::test]
@@ -338,7 +487,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let path = dir.path().join("sample.pldb");
         seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
-        let tools = AssistantTools::bound();
+        let tools = AssistantTools::bound(Clock::fixed(today()));
 
         for tool in tools.tools() {
             let from_file = tools
@@ -346,7 +495,10 @@ mod tests {
                 .await
                 .expect("the file reads");
             let in_memory = tool
-                .call(&Snapshot::of(&FakeStores::sample(today())), json!({}))
+                .call(
+                    &Snapshot::of(&FakeStores::sample(today()), today()),
+                    json!({}),
+                )
                 .expect("the sample reads");
 
             assert_eq!(from_file, in_memory, "{}", tool.name);
@@ -379,7 +531,7 @@ mod tests {
         wrote
             .recv()
             .expect("the writer inserts and holds its transaction");
-        let tools = AssistantTools::bound();
+        let tools = AssistantTools::bound(Clock::fixed(today()));
 
         let during = tools
             .call("list_tags", json!({}), Some(&path))
