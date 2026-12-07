@@ -534,10 +534,17 @@ impl LedgerPorts {
         self.tags.clone()
     }
 
-    /// The tags ports themselves, which `lib-tags`' write tools borrow for the one change each
-    /// call makes (ADR-0074).
-    pub(crate) fn tags_cell(&self) -> &RefCell<dyn lib_tags::TagsPorts> {
-        &self.tags
+    /// The ports `lib-tags`', `lib-payees`', `lib-categories`' and `lib-budgets`' write tools run
+    /// over for one call, shared out as the Dialogs hold them, with `today` (ADR-0074).
+    pub(crate) fn assistant_writes(&self, today: lib_core::Date) -> crate::assistant::WriteHost {
+        crate::assistant::WriteHost {
+            tags: self.tags.clone(),
+            payees: self.payees.clone(),
+            categories: self.categories.clone(),
+            category_save: self.category_save(),
+            budgets: self.budgets.clone(),
+            today,
+        }
     }
 
     /// The transactions ports, a clone of the one value every page shares.

@@ -1,22 +1,28 @@
-//! The Budgets' Assistant Tool (ADR-0069): `budget_month`, one Budget's figures for one month, the
-//! default Budget when none is named. The figures are [`period_figures`], the one query every
-//! Budgets surface reads, so an Assistant's agree with the screen. Transport-free: the types derive
-//! `serde` and `schemars` and the descriptor is `lib-viper`'s, so `lib-database` binds it to its
-//! read snapshot and `lib-mcp` serves it without this crate knowing either.
+//! The Budgets' Assistant Tools (ADR-0069): `budget_month`, one Budget's figures for one month, the
+//! default Budget when none is named, and the write tool `set_monthly_limit` (ADR-0072), which
+//! wraps the [`SetMonthlyLimit`] Interactor the Categories' Add and Edit Dialogs run. The figures
+//! are [`period_figures`], the one query every Budgets surface reads, so an Assistant's agree with
+//! the screen. Transport-free: the types derive `serde` and `schemars` and the descriptors are
+//! `lib-viper`'s, so `lib-database` binds the read to its read snapshot and the write to
+//! `LedgerPorts`, and `lib-mcp` serves them without this crate knowing either.
 //!
 //! An argument the tool refuses (an id or a month that doesn't read) is refused as it decodes,
 //! through `serde`'s `try_from`, so it reaches the model as a tool error carrying the bad-arguments
 //! Message. An id that reads but names no Budget answers with a null `budget`, as an id that names
 //! no row matches nothing in the Transactions' tools.
 
-use lib_core::{BudgetId, Date, Money, Period};
+use lib_core::{BudgetId, CategoryId, Date, Money, Period};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
-use lib_viper::assistant::AssistantTool;
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch};
 
-use crate::{Budget, BudgetReads, BudgetRepository, Budgets, CategoryFigures, period_figures};
+use crate::protocols::SharedPorts;
+use crate::{
+    Budget, BudgetReads, BudgetRepository, Budgets, CategoryFigures, Error, Result,
+    SetMonthlyLimit, msg, period_figures,
+};
 
 /// The key an Assistant's access to the Budgets is set by (ADR-0070).
 pub const DOMAIN: &str = "budgets";
@@ -44,6 +50,38 @@ pub trait AssistantReads {
 
     /// The Clock's day as the Client reads it.
     fn today(&self) -> Date;
+}
+
+const SET_MONTHLY_LIMIT: &str = "set_monthly_limit";
+
+const SET_MONTHLY_LIMIT_DESCRIPTION: &str = "Sets one Category's monthly Budget Amount, from this \
+     month onward, in a Budget named by `budget_id` or the default Budget when it is left out. \
+     `category_id` is an expense Category with no subcategories, from `list_categories`. \
+     `amount` is a decimal string in the Budget's one unit, such as \"610.00\", or `null` to stop \
+     budgeting the Category from this month. A negative amount, an archived Budget and a closed \
+     month are refused. Makes one change; returns the Category's Budget Amount this month, with \
+     `changed: false` when it was already that.";
+
+/// What the Budgets' write tool reads and writes: the Budgets ports the Budgets page and its
+/// Dialogs share, and the Clock's day, which the binder hands in so no handler builds a Clock
+/// (ADR-0069).
+pub trait AssistantWrites {
+    fn ports(&self) -> SharedPorts;
+
+    /// The Clock's day as the Client reads it.
+    fn today(&self) -> Date;
+}
+
+/// The Budgets' write tool.
+pub fn write_tools() -> Vec<AssistantWrite<dyn AssistantWrites>> {
+    vec![AssistantWrite::new(
+        SET_MONTHLY_LIMIT,
+        SET_MONTHLY_LIMIT_DESCRIPTION,
+        DOMAIN,
+        true,
+        set_monthly_limit,
+        refusal_text,
+    )]
 }
 
 /// The Budgets' tool, over the Budgets' reads.
@@ -243,6 +281,113 @@ pub fn budget_month(reads: &dyn AssistantReads, input: BudgetMonthInput) -> Budg
     }
 }
 
+/// `set_monthly_limit`'s arguments.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetMonthlyLimitArguments {
+    /// The Budget's id from the Budgets page; the default Budget when left out.
+    #[schemars(with = "Option<String>")]
+    #[serde(default)]
+    pub budget_id: Option<BudgetId>,
+    /// The Category's id, from `list_categories`.
+    #[schemars(with = "String")]
+    pub category_id: CategoryId,
+    /// The Budget Amount as a decimal string, or `null` to stop budgeting the Category. Required,
+    /// so a call that forgets it never clears a limit.
+    #[schemars(with = "Option<String>")]
+    #[serde(deserialize_with = "required")]
+    pub amount: Patch<String>,
+}
+
+/// Decodes a field that must be present, `null` included: `serde` hands an absent `Option`-shaped
+/// field to its decoder as `null`, unless a `deserialize_with` stands between them.
+fn required<'de, D>(deserializer: D) -> Result<Patch<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Patch::deserialize(deserializer)
+}
+
+/// A Category's Budget Amount this month, as an Assistant reads it after a write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct AssistantLimit {
+    pub budget_id: String,
+    pub category_id: String,
+    /// The Budget Amount this month, null when the Category has none.
+    pub amount: Option<String>,
+}
+
+/// Sets the Category's limit through [`SetMonthlyLimit`], as the Add and Edit category Dialogs do;
+/// an amount it already has writes nothing (ADR-0072).
+pub fn set_monthly_limit(
+    ports: &dyn AssistantWrites,
+    arguments: SetMonthlyLimitArguments,
+    assistant: &str,
+) -> Result<Change<AssistantLimit>> {
+    let amount = match arguments.amount {
+        Patch::Set(text) => Some(
+            text.trim()
+                .parse::<Money>()
+                .map_err(|_| Error::InvalidAmount)?,
+        ),
+        Patch::Clear | Patch::Keep => None,
+    };
+    let today = ports.today();
+    let shared = ports.ports();
+    let mut ports = shared.borrow_mut();
+    let budget_id = match arguments.budget_id {
+        Some(id) => id,
+        None => {
+            Budgets::from_stored(ports.budgets().budgets())
+                .default_budget()
+                .ok_or(Error::NotFound)?
+                .id
+        }
+    };
+    let category = ports
+        .reads()
+        .budget_categories()
+        .into_iter()
+        .find(|category| category.id == arguments.category_id);
+    let changed = {
+        let split = ports.split_mut();
+        SetMonthlyLimit {
+            id: budget_id,
+            category_id: arguments.category_id,
+            amount: amount.clone(),
+            today,
+        }
+        .run(split.reads, split.budgets)?
+    };
+    let name = category.map_or_else(String::new, |category| category.name);
+    let label = changed.then(|| match &amount {
+        Some(amount) => msg::budgets_assistant_limit_set(assistant, &name, &amount.to_string()),
+        None => msg::budgets_assistant_limit_stopped(assistant, &name),
+    });
+    let now = Budgets::from_stored(ports.budgets().budgets()).monthly_limit(
+        budget_id,
+        ports.reads(),
+        arguments.category_id,
+        today,
+    );
+    Ok(Change {
+        row: AssistantLimit {
+            budget_id: budget_id.to_string(),
+            category_id: arguments.category_id.to_string(),
+            amount: now.as_ref().map(ToString::to_string),
+        },
+        label,
+    })
+}
+
+/// A write's refusal as the Assistant's model reads it.
+fn refusal_text(error: &Error) -> String {
+    match error {
+        Error::NotFound => msg::budgets_assistant_refusal_not_found(),
+        other => crate::presenter::dialog_error_text(other),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use lib_viper::assistant::ToolAccess;
@@ -286,6 +431,166 @@ mod tests {
             .first()
             .expect("the Budgets have a tool")
             .call(reads, arguments)
+    }
+
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use crate::presenter::test_support as presenter;
+    use lib_viper::assistant::WriteAnswer;
+
+    const GROCERIES: CategoryId = CategoryId::seed(7);
+    const FOOD: CategoryId = CategoryId::seed(6);
+
+    /// The sample Budgets, read back through the handle a test keeps.
+    struct Writes {
+        ports: Rc<RefCell<InMemoryPorts>>,
+        shared: SharedPorts,
+    }
+
+    impl AssistantWrites for Writes {
+        fn ports(&self) -> SharedPorts {
+            self.shared.clone()
+        }
+
+        fn today(&self) -> Date {
+            presenter::today()
+        }
+    }
+
+    fn writes() -> Writes {
+        let (ports, shared) = presenter::sample();
+        Writes { ports, shared }
+    }
+
+    fn decoded(arguments: Value) -> SetMonthlyLimitArguments {
+        serde_json::from_value(arguments).expect("set_monthly_limit's arguments decode")
+    }
+
+    fn limit(writes: &Writes, arguments: Value) -> Result<Change<AssistantLimit>> {
+        set_monthly_limit(writes, decoded(arguments), "Claude Code")
+    }
+
+    fn money(text: &str) -> Money {
+        text.parse().expect("an amount")
+    }
+
+    #[test]
+    fn set_monthly_limit_sets_the_default_budgets_limit_and_labels_the_change() {
+        let writes = writes();
+        let before = writes.ports.borrow().budgets.clone();
+
+        let change = limit(
+            &writes,
+            json!({ "category_id": GROCERIES.to_string(), "amount": "612.50" }),
+        )
+        .expect("Groceries is a leaf expense Category");
+
+        assert_eq!(change.row.amount, Some(money("612.50").to_string()));
+        assert_eq!(change.row.category_id, GROCERIES.to_string());
+        assert_eq!(
+            change.label.as_deref(),
+            Some(
+                format!(
+                    "Claude Code set the budget for Groceries to {}",
+                    money("612.50")
+                )
+                .as_str()
+            )
+        );
+        assert_ne!(writes.ports.borrow().budgets, before);
+    }
+
+    #[test]
+    fn set_monthly_limit_to_the_amount_it_already_has_writes_nothing_and_has_no_label() {
+        let writes = writes();
+        let args = json!({ "category_id": GROCERIES.to_string(), "amount": "612.50" });
+        limit(&writes, args.clone()).expect("the first set");
+        let before = writes.ports.borrow().budgets.clone();
+
+        let again = limit(&writes, args).expect("the same amount");
+
+        assert_eq!(again.label, None);
+        assert_eq!(again.row.amount, Some(money("612.50").to_string()));
+        assert_eq!(writes.ports.borrow().budgets, before);
+    }
+
+    #[test]
+    fn set_monthly_limit_with_a_null_amount_stops_budgeting_and_an_omitted_one_is_refused() {
+        let writes = writes();
+        limit(
+            &writes,
+            json!({ "category_id": GROCERIES.to_string(), "amount": "100" }),
+        )
+        .expect("set");
+
+        let stopped = limit(
+            &writes,
+            json!({ "category_id": GROCERIES.to_string(), "amount": null }),
+        )
+        .expect("stopped");
+        let omitted: Result<SetMonthlyLimitArguments, _> =
+            serde_json::from_value(json!({ "category_id": GROCERIES.to_string() }));
+
+        assert_eq!(stopped.row.amount, None);
+        assert_eq!(
+            stopped.label.as_deref(),
+            Some("Claude Code stopped budgeting Groceries")
+        );
+        assert!(omitted.is_err(), "an omitted amount never clears a limit");
+    }
+
+    #[test]
+    fn set_monthly_limit_refuses_what_the_dialog_refuses_and_writes_nothing() {
+        let writes = writes();
+        let before = writes.ports.borrow().budgets.clone();
+        let call = |arguments| limit(&writes, arguments).expect_err("refused");
+
+        let parent = call(json!({ "category_id": FOOD.to_string(), "amount": "10" }));
+        let negative = call(json!({ "category_id": GROCERIES.to_string(), "amount": "-5" }));
+        let text = call(json!({ "category_id": GROCERIES.to_string(), "amount": "lots" }));
+        let no_budget = call(json!({
+            "budget_id": BudgetId::new().to_string(),
+            "category_id": GROCERIES.to_string(),
+            "amount": "10"
+        }));
+
+        assert_eq!(parent, Error::NotAnExpenseLeaf);
+        assert_eq!(negative, Error::NegativeAmount);
+        assert_eq!(text, Error::InvalidAmount);
+        assert_eq!(no_budget, Error::NotFound);
+        assert_eq!(
+            refusal_text(&no_budget),
+            "No budget has this id, or the Ledger has no default budget. Call budget_month for a budget's id."
+        );
+        assert_eq!(writes.ports.borrow().budgets, before);
+    }
+
+    #[test]
+    fn the_write_tool_is_set_monthly_limit_of_the_budgets_domain_answering_json() {
+        let writes = writes();
+        let writes: &dyn AssistantWrites = &writes;
+        let tools = write_tools();
+
+        let [tool] = tools.as_slice() else {
+            panic!("one tool, found {}", tools.len());
+        };
+        let wrote = tool.call(
+            writes,
+            json!({ "category_id": GROCERIES.to_string(), "amount": "50" }),
+            "Claude Code",
+            &mut Vec::new(),
+        );
+
+        assert_eq!(
+            (tool.name, tool.domain, tool.annotations.idempotent),
+            ("set_monthly_limit", "budgets", Some(true))
+        );
+        assert!(!tool.annotations.read_only);
+        let WriteAnswer::Wrote(row) = wrote else {
+            panic!("the limit is written: {wrote:?}");
+        };
+        assert_eq!(row["changed"], json!(true));
     }
 
     #[test]

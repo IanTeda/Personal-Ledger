@@ -161,3 +161,13 @@ budgets-changed-edited = Edit budget { $budget }
 budgets-changed-limit = Set the budget for { $category }
 budgets-changed-stopped = Stop budgeting { $category }
 budgets-changed-filled = Fill { $month }
+
+## An Assistant's change to a Budget (ADR-0073, ADR-0075): the Info Toast it raises and the label of
+## its History entry, naming the Assistant as it is called now. `$category` is the Category's name
+## and `$amount` the Budget Amount as written.
+budgets-assistant-limit-set = { $assistant } set the budget for { $category } to { $amount }
+budgets-assistant-limit-stopped = { $assistant } stopped budgeting { $category }
+
+## A refusal an Assistant's model reads as its write tool's error, where the form has no words of
+## its own: the Dialog's Budget is the one open on the page.
+budgets-assistant-refusal-not-found = No budget has this id, or the Ledger has no default budget. Call budget_month for a budget's id.

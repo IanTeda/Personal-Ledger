@@ -141,3 +141,16 @@ categories-argument-into-preview = Food
 ## What History calls each Categories change, for Undo, Redo and the header's list (#1249).
 categories-changed-added = Add category { $category }
 categories-changed-edited = Edit category { $category }
+
+## An Assistant's change to a Category (ADR-0073, ADR-0075): the Info Toast it raises and the label
+## of its History entry, naming the Assistant as it is called now. `$assistant` is the Assistant's
+## name, `$category` the Category's name as written, `$from` its name before a rename.
+categories-assistant-added = { $assistant } added Category { $category }
+categories-assistant-renamed = { $assistant } renamed Category { $from } to { $category }
+
+## A refusal an Assistant's model reads as its write tool's error, where the form has no words of
+## its own: the form never confirms a blank name or a missing type, and its Category is one the
+## person picked.
+categories-assistant-refusal-name-required = A category needs a name.
+categories-assistant-refusal-type-required = A top-level category needs a category_type, expense or income.
+categories-assistant-refusal-not-found = No category has this id. Call list_categories for the categories' ids.

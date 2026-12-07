@@ -16,6 +16,10 @@ pub enum Error {
     AliasTaken { alias: String, owner: String },
     #[error("payee not found")]
     NotFound,
+    /// A default Category the Dialogs' select wouldn't offer: none with that id is a leaf. Only an
+    /// Assistant's write can name one, since the Dialogs choose from the leaves.
+    #[error("the default category isn't a leaf category on the ledger")]
+    DefaultCategoryNotALeaf,
     /// A Split or a Bill Plan names the Payee, so it can only be deactivated.
     #[error("a payee in use can only be deactivated")]
     InUse(PayeeUse),

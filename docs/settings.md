@@ -557,20 +557,25 @@ In the Desktop app, Settings › AI assistants (`:settings ai-assistants`, under
 
 The assistants are kept in this device's `assistants.conf`, which holds only a hash of each token.
 
-An assistant reads, and where a domain allows it changes, through tools, each belonging to one domain. What it may use is set per domain: at Read it sees the domain's reading tools, and at Read & write its changing tools too. Read & write is offered only for a domain with a changing tool, today the Tags:
+An assistant reads, and where a domain allows it changes, through tools, each belonging to one domain. What it may use is set per domain: at Read it sees the domain's reading tools, and at Read & write its changing tools too. Read & write is offered only for a domain with a changing tool, today the Categories, Payees, Tags and Budgets:
 
 | Tool | Domain | Returns |
 | --- | --- | --- |
 | `ledger_overview` | Accounts | The base Unit, today's date, how many Accounts there are of each Account Kind, and the Net Worth as the Accounts page shows it: one figure in the base Unit, with other Units listed and never summed |
 | `list_accounts` | Accounts | Every Account, with its Account Kind, Institution, Unit and its Balance, Outstanding Principal or Quantity, signed as stored |
 | `list_categories` | Categories | Every Category as a tree, each parent before its children, with its Category Type and its parent's id |
+| `add_category` | Categories | Adds a Category under a parent or at the top level, as the Add category Dialog does but with no monthly budget, and returns it with `changed` |
+| `rename_category` | Categories | Renames a Category, as the Edit category Dialog does, and returns it with `changed` |
 | `list_payees` | Payees | Every Payee, A to Z, retired ones included, with its Payee Aliases and default Category |
+| `add_payee` | Payees | Adds a Payee, with optional Payee Aliases and default Category, as the Add payee Dialog does, and returns it with `changed` |
+| `edit_payee` | Payees | Renames a Payee, replaces its Payee Aliases or changes its default Category, changing only the fields sent, as the Edit payee Dialog does, and returns it with `changed` |
 | `list_tags` | Tags | Every Tag, A to Z, retired ones included |
 | `add_tag` | Tags | Adds a Tag, with an optional colour, as the Add tag Dialog does, and returns it with `changed` |
 | `edit_tag` | Tags | Renames or recolours a Tag, changing only the fields sent, as the Edit tag Dialog does, and returns it with `changed` |
 | `search_transactions` | Transactions | Transactions with their Splits, filtered by date range, Account, Category (its descendants included), Payee, Tag, Transaction Status, memo text and amount range, newest first, 100 to a page and 500 at most, with how many match in all |
 | `spending_totals` | Transactions | Totals of the Splits over a date range of at most 5 years, grouped by Category, Payee, Tag or month, one total per Unit |
 | `budget_month` | Budgets | One Budget's figures for one month, the default Budget when none is named, as the Budgets page's Progress tab shows them: each Category's Budget Amount with what carried in, the amount spent, the Known Costs and what remains, with the month's totals |
+| `set_monthly_limit` | Budgets | Sets a leaf expense Category's monthly Budget Amount from this month onward in the default Budget or one named, or stops budgeting it, as the Add and Edit category Dialogs do, and returns its Budget Amount this month with `changed` |
 | `bills` | Bills | The Bill Schedule entries due in a date range of at most 5 years, each with its Bill Plan, Amount and status (Upcoming, Due, Overdue, Paid or Skipped) as of today |
 
 ### Heads up

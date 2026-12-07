@@ -21,13 +21,13 @@ pub use payees_page::{
 use crate::{Error, msg};
 
 /// A refusal as the Dialogs, and the Import step's Toast, show it. A blank name only keeps Save from confirming, and in-use
-/// comes back from Delete as its own refusal, so neither has text of its own.
+/// comes back from Delete as its own refusal, and a default Category is chosen from the leaves, so none has text of its own.
 pub fn refusal_text(error: &Error) -> String {
     match error {
         Error::DuplicateName(name) => msg::payees_error_name_taken(name),
         Error::AliasTaken { alias, owner } => msg::payees_error_alias_taken(alias, owner),
         Error::NotFound => msg::payees_refusal_gone(),
-        refusal @ (Error::NameRequired | Error::InUse(_)) => {
+        refusal @ (Error::NameRequired | Error::InUse(_) | Error::DefaultCategoryNotALeaf) => {
             debug_assert!(false, "no Payees Dialog shows {refusal:?}");
             msg::payees_refusal_gone()
         }

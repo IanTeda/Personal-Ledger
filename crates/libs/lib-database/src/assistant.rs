@@ -18,6 +18,7 @@
 //! A new domain's tools join by adding its rows to [`Snapshot`] and its `tools()` to
 //! [`AssistantTools::bound`], bound to those rows.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -363,13 +364,68 @@ impl lib_accounts::assistant::AssistantReads for Snapshot {
     }
 }
 
+/// What the write tools run over for one call: the Open Ledger's ports they borrow, shared out of
+/// [`LedgerPorts`] (so a write lands in the same stores and commit as the Dialogs'), and the day
+/// the Clock reads, which no handler may build a Clock to find (ADR-0069). Owned, so a tool bound
+/// to it is `'static`.
+pub(crate) struct WriteHost {
+    pub(crate) tags: lib_tags::SharedPorts,
+    pub(crate) payees: lib_payees::SharedPorts,
+    pub(crate) categories: lib_categories::SharedCategories,
+    pub(crate) category_save: lib_categories::SharedSavePorts,
+    pub(crate) budgets: lib_budgets::SharedPorts,
+    pub(crate) today: Date,
+}
+
+impl WriteHost {
+    fn tags(&self) -> &RefCell<dyn lib_tags::TagsPorts> {
+        &self.tags
+    }
+
+    fn payees(&self) -> &RefCell<dyn lib_payees::PayeesPorts> {
+        &self.payees
+    }
+
+    fn categories_writes(&self) -> &(dyn lib_categories::assistant::AssistantWrites + 'static) {
+        self
+    }
+
+    fn budgets_writes(&self) -> &(dyn lib_budgets::assistant::AssistantWrites + 'static) {
+        self
+    }
+}
+
+impl lib_categories::assistant::AssistantWrites for WriteHost {
+    fn categories(&self) -> lib_categories::SharedCategories {
+        self.categories.clone()
+    }
+
+    fn save_ports(&self) -> lib_categories::SharedSavePorts {
+        self.category_save.clone()
+    }
+
+    fn today(&self) -> Date {
+        self.today
+    }
+}
+
+impl lib_budgets::assistant::AssistantWrites for WriteHost {
+    fn ports(&self) -> lib_budgets::SharedPorts {
+        self.budgets.clone()
+    }
+
+    fn today(&self) -> Date {
+        self.today
+    }
+}
+
 /// Every Assistant Tool: the read tools bound to the read snapshot, with the Clock a call reads its
 /// day from, and the write tools bound to `LedgerPorts`. Cheap to clone, and `Send` and `Sync`, so
 /// the server holds it across its workers; only the Client's main thread runs a write.
 #[derive(Debug, Clone)]
 pub struct AssistantTools {
     tools: Arc<[AssistantTool<Snapshot>]>,
-    writes: Arc<[AssistantWrite<LedgerPorts>]>,
+    writes: Arc<[AssistantWrite<WriteHost>]>,
     /// Every tool's descriptor, each domain's writes after its reads.
     descriptors: Arc<[ToolDescriptor]>,
     clock: Clock,
@@ -408,9 +464,24 @@ impl AssistantTools {
             .chain(budgets)
             .chain(bills)
             .collect();
-        let writes: Arc<[AssistantWrite<LedgerPorts>]> = lib_tags::assistant::write_tools()
+        let writes: Arc<[AssistantWrite<WriteHost>]> = lib_tags::assistant::write_tools()
             .into_iter()
-            .map(|tool| tool.bind(LedgerPorts::tags_cell))
+            .map(|tool| tool.bind(WriteHost::tags))
+            .chain(
+                lib_payees::assistant::write_tools()
+                    .into_iter()
+                    .map(|tool| tool.bind(WriteHost::payees)),
+            )
+            .chain(
+                lib_categories::assistant::write_tools()
+                    .into_iter()
+                    .map(|tool| tool.bind(WriteHost::categories_writes)),
+            )
+            .chain(
+                lib_budgets::assistant::write_tools()
+                    .into_iter()
+                    .map(|tool| tool.bind(WriteHost::budgets_writes)),
+            )
             .collect();
         let mut descriptors: Vec<ToolDescriptor> =
             tools.iter().map(AssistantTool::descriptor).collect();
@@ -446,7 +517,12 @@ impl AssistantTools {
             return WriteAnswer::Failed(ToolFailure::UnknownTool);
         };
         tracing::debug!(tool = tool.name, "Assistant write called");
-        tool.call(ports, arguments, assistant, notify)
+        tool.call(
+            &ports.assistant_writes(self.clock.today()),
+            arguments,
+            assistant,
+            notify,
+        )
     }
 
     /// The tools' descriptors: their names, descriptions, domains, access, schemas and
@@ -1105,13 +1181,18 @@ mod tests {
                 "ledger_overview",
                 "list_accounts",
                 "list_categories",
+                "add_category",
+                "rename_category",
                 "list_payees",
+                "add_payee",
+                "edit_payee",
                 "list_tags",
                 "add_tag",
                 "edit_tag",
                 "search_transactions",
                 "spending_totals",
                 "budget_month",
+                "set_monthly_limit",
                 "bills",
             ]
         );
@@ -1121,12 +1202,17 @@ mod tests {
                 "accounts",
                 "accounts",
                 "categories",
+                "categories",
+                "categories",
+                "payees",
+                "payees",
                 "payees",
                 "tags",
                 "tags",
                 "tags",
                 "transactions",
                 "transactions",
+                "budgets",
                 "budgets",
                 "bills",
             ]
@@ -1213,7 +1299,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_tags_offer_write_tools_and_each_is_listed_as_a_write() {
+    fn the_write_tools_are_the_four_domains_and_each_is_listed_as_a_write() {
         let tools = AssistantTools::bound(Clock::fixed(today()));
 
         let writes: Vec<(&str, &str)> = AssistantToolbox::tools(&tools)
@@ -1222,7 +1308,128 @@ mod tests {
             .map(|tool| (tool.name, tool.domain))
             .collect();
 
-        assert_eq!(writes, [("add_tag", "tags"), ("edit_tag", "tags")]);
+        assert_eq!(
+            writes,
+            [
+                ("add_category", "categories"),
+                ("rename_category", "categories"),
+                ("add_payee", "payees"),
+                ("edit_payee", "payees"),
+                ("add_tag", "tags"),
+                ("edit_tag", "tags"),
+                ("set_monthly_limit", "budgets"),
+            ]
+        );
+    }
+
+    /// Runs `name` over `ports` as the Shell does, then ends the input with the one commit.
+    fn run_write(
+        tools: &AssistantTools,
+        ports: &LedgerPorts,
+        name: &str,
+        arguments: Value,
+    ) -> (Value, Vec<lib_toast::Notice>) {
+        let mut notices = Vec::new();
+        let answer = tools.write(ports, name, arguments, "Claude Code", &mut notices);
+        let WriteAnswer::Wrote(row) = answer else {
+            panic!("{name} is written: {answer:?}");
+        };
+        (row, notices)
+    }
+
+    #[test]
+    fn the_payees_categories_and_budgets_writes_run_on_the_ledgers_ports_and_commit_their_domain() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        for ports in [
+            crate::ports::test_support::fakes(),
+            crate::ports::test_support::file(dir.path()),
+        ] {
+            let (payee, notices) = run_write(
+                &tools,
+                &ports,
+                "add_payee",
+                json!({ "name": "Corner Shop" }),
+            );
+            assert_eq!(payee["changed"], json!(true));
+            assert!(
+                matches!(
+                    notices.as_slice(),
+                    [
+                        lib_toast::Notice::Changed(_),
+                        lib_toast::Notice::Toast(lib_toast::ToastKind::Info, _)
+                    ]
+                ),
+                "{notices:?}"
+            );
+            assert_eq!(ports.commit().commit().wrote, [crate::Domain::Payees]);
+
+            let payee_id = payee["id"].clone();
+            run_write(
+                &tools,
+                &ports,
+                "edit_payee",
+                json!({ "id": payee_id, "name": "Corner Store" }),
+            );
+            assert_eq!(ports.commit().commit().wrote, [crate::Domain::Payees]);
+
+            let (category, _) = run_write(
+                &tools,
+                &ports,
+                "add_category",
+                json!({ "name": "Side income", "category_type": "income" }),
+            );
+            assert_eq!(ports.commit().commit().wrote, [crate::Domain::Categories]);
+            run_write(
+                &tools,
+                &ports,
+                "rename_category",
+                json!({ "id": category["id"], "name": "Other income" }),
+            );
+            assert_eq!(ports.commit().commit().wrote, [crate::Domain::Categories]);
+            assert!(
+                ports
+                    .categories()
+                    .borrow()
+                    .categories()
+                    .iter()
+                    .any(|category| category.name == "Other income")
+            );
+
+            let groceries = lib_categories::find_by_name(
+                &ports.categories().borrow().categories(),
+                "Groceries",
+            )
+            .expect("seeded");
+            let (limit, _) = run_write(
+                &tools,
+                &ports,
+                "set_monthly_limit",
+                json!({ "category_id": groceries.to_string(), "amount": "612.50" }),
+            );
+            assert_eq!(limit["changed"], json!(true));
+            assert_eq!(ports.commit().commit().wrote, [crate::Domain::Budgets]);
+        }
+    }
+
+    #[test]
+    fn a_refused_write_is_a_refusal_the_assistant_can_read_and_writes_nothing() {
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        let ports = crate::ports::test_support::fakes();
+
+        let answer = tools.write(
+            &ports,
+            "add_category",
+            json!({ "name": "Groceries", "parent_id": lib_categories::find_by_name(&ports.categories().borrow().categories(), "Food").expect("seeded").to_string() }),
+            "Claude Code",
+            &mut Vec::new(),
+        );
+
+        assert!(
+            matches!(answer, WriteAnswer::Failed(ToolFailure::Refused(_))),
+            "{answer:?}"
+        );
+        assert!(ports.commit().commit().wrote.is_empty());
     }
 
     #[test]

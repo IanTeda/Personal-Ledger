@@ -43,6 +43,18 @@ pub enum Error {
     /// The Monthly budget's Budget is archived, or the month closed.
     #[error("the budget is read-only")]
     BudgetReadOnly,
+    /// A Category's name is blank. The form never confirms one, so only an Assistant's write can
+    /// reach it.
+    #[error("a category needs a name")]
+    NameRequired,
+    /// Another Category under the same parent has the name, ignoring case. The form disables Save
+    /// on it, so only an Assistant's write can reach it.
+    #[error("another category under that parent has this name")]
+    NameTaken,
+    /// A top-level Category with no Category Type. The form always has one, so only an
+    /// Assistant's write can reach it.
+    #[error("a top-level category needs a category type")]
+    TypeRequired,
     /// The Monthly budget's Budget has gone, or refused for a reason no Dialog reaches.
     #[error("the budget is unavailable")]
     BudgetUnavailable,

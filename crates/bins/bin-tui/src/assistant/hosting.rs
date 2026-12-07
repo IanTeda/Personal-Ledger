@@ -161,8 +161,8 @@ mod tests {
             .collect();
         assert_eq!(
             writable,
-            ["tags"],
-            "Read & write is offered for the Tags only"
+            ["categories", "payees", "tags", "budgets"],
+            "Read & write is offered for the domains with a write tool"
         );
         assert_eq!(hosting.file.read(), Err(lib_assistant::Error::NoFile));
         assert!(hosting.switch.write_enabled(true).is_err());

@@ -23,7 +23,7 @@ use crate::protocols::TypeChangeBlockers;
 use crate::{Error, msg};
 
 /// A refused Add or Edit as the form shows it.
-fn save_refusal_text(refusal: &Error) -> String {
+pub(crate) fn save_refusal_text(refusal: &Error) -> String {
     match refusal {
         Error::NotFound => msg::categories_refusal_gone(),
         Error::ParentNotFound => msg::categories_refusal_parent_gone(),
@@ -56,6 +56,9 @@ fn save_refusal_text(refusal: &Error) -> String {
             blockers,
         } => type_in_use_text(category, to, *blockers),
         Error::NotAnExpenseLeaf => msg::categories_refusal_budget_not_a_leaf(),
+        Error::NameRequired => msg::categories_assistant_refusal_name_required(),
+        Error::NameTaken => msg::categories_name_taken(),
+        Error::TypeRequired => msg::categories_assistant_refusal_type_required(),
         Error::BudgetReadOnly => msg::categories_refusal_budget_read_only(),
         Error::BudgetUnavailable => msg::categories_refusal_budget_unavailable(),
     }

@@ -165,7 +165,7 @@ fn error_text(error: &Error) -> String {
 }
 
 /// A refused Dialog write, as the Dialog words it under its fields.
-fn dialog_error_text(error: &Error) -> String {
+pub(crate) fn dialog_error_text(error: &Error) -> String {
     match error {
         Error::NameRequired => msg::budgets_new_error_name_required(),
         Error::NameTaken => msg::budgets_new_error_name(),

@@ -140,3 +140,17 @@ payees-changed-edited = Edit payee { $payee }
 payees-changed-deleted = Delete payee { $payee }
 payees-changed-deactivated = Deactivate payee { $payee }
 payees-changed-reactivated = Reactivate payee { $payee }
+
+## An Assistant's change to a Payee (ADR-0073, ADR-0075): the Info Toast it raises and the label of
+## its History entry, naming the Assistant as it is called now. `$assistant` is the Assistant's
+## name, `$payee` the Payee's name as written, `$from` its name before a rename.
+payees-assistant-added = { $assistant } added Payee { $payee }
+payees-assistant-renamed = { $assistant } renamed Payee { $from } to { $payee }
+payees-assistant-edited = { $assistant } edited Payee { $payee }
+
+## A refusal an Assistant's model reads as its write tool's error, where the form has no words of
+## its own: the form never confirms a blank name, and its Payee and default Category are ones the
+## person picked.
+payees-assistant-refusal-name-required = A payee needs a name.
+payees-assistant-refusal-not-found = No payee has this id. Call list_payees for the payees' ids.
+payees-assistant-refusal-not-a-leaf = No leaf category has this id. Call list_categories and use a category with no subcategories.
