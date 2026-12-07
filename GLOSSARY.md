@@ -509,11 +509,11 @@ A language-model service a Client sends a request to, such as Claude, OpenAI or 
 _Avoid_: AI, LLM, model — a model is the one a Model Provider serves, chosen per Model Provider.
 
 **Assistant**:
-An external AI agent, such as Claude Desktop or Claude Code, connected to a Client's local MCP server with its own revocable token. It has read-only access to the Ledger. Belongs to the device: every Client on it shares the device's Assistants, and they never sync. See [ADR-0034](docs/adr/0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md) and [ADR-0067](docs/adr/0067-assistant-tokens-are-kept-as-hashes-in-a-restricted-config-folder.md).
+An external AI agent, such as Claude Desktop or Claude Code, connected to a Client's local MCP server with its own revocable token. Its access is set per domain: Off, Read, or Read & write where the domain offers changes. Belongs to the device: every Client on it shares the device's Assistants, and they never sync. See [ADR-0034](docs/adr/0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md), [ADR-0067](docs/adr/0067-assistant-tokens-are-kept-as-hashes-in-a-restricted-config-folder.md) and [ADR-0070](docs/adr/0070-an-assistants-access-is-set-per-domain.md).
 _Avoid_: Agent, bot, Model Provider — the Client calls out to a Model Provider, while an Assistant calls in to the Client.
 
 **Assistant Tool**:
-One named, read-only question an Assistant may ask of the open Ledger, such as searching Transactions or a Budget's month, owned by the domain whose data it reads. What an Assistant can read is exactly the set of Assistant Tools; a domain with none is never exposed. See [ADR-0069](docs/adr/0069-assistant-tools-live-in-each-domains-feature-crate-and-lib-mcp-holds-only-the-transport.md).
+One named question an Assistant may ask of, or (for a write tool) change it may make to, the open Ledger, such as searching Transactions or a Budget's month, owned by the domain whose data it reads. What an Assistant can read or change is exactly the set of Assistant Tools its access allows; a domain with none is never exposed. See [ADR-0069](docs/adr/0069-assistant-tools-live-in-each-domains-feature-crate-and-lib-mcp-holds-only-the-transport.md).
 _Avoid_: endpoint, API, resource.
 
 **Search**:
