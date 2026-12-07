@@ -43,6 +43,8 @@ lib_category_deletion = { path = "../../../crates/libs/lib-category-deletion" }
 lib_transaction_import = { path = "../../../crates/libs/lib-transaction-import" }
 ## The Assistant Tool descriptors `assistant` binds to its read snapshot (ADR-0071).
 lib_viper = { path = "../../../crates/libs/lib-viper" }
+# The Notices an Assistant's write raises on the Client's sink (ADR-0073).
+lib_toast = { path = "../../../crates/libs/lib-toast" }
 
 ## -- Workspace Shared Dependencies --
 ## The API key secret's key derivation (ADR-0043).

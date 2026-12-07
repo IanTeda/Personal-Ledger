@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::auth::{Assistants, bearer};
 use crate::handler::{Handler, SLOT_WAIT, SNAPSHOT_SLOTS, Tools};
+use crate::write::{WRITE_WAIT, WriteSender};
 use crate::{Error, Result};
 
 /// The largest request body served; a larger one is answered 413 (#1767).
@@ -45,8 +46,9 @@ struct Running {
 }
 
 impl McpServer {
-    /// A server, Off, serving `toolbox`'s tools on `runtime` once started.
-    pub fn new(toolbox: Arc<dyn AssistantToolbox>, runtime: Handle) -> Self {
+    /// A server, Off, serving `toolbox`'s tools on `runtime` once started, sending each write
+    /// tool's call on `writes` to the Client's main thread (ADR-0074).
+    pub fn new(toolbox: Arc<dyn AssistantToolbox>, runtime: Handle, writes: WriteSender) -> Self {
         Self {
             runtime,
             assistants: Arc::default(),
@@ -55,6 +57,8 @@ impl McpServer {
                 ledger: RwLock::new(None),
                 slots: Arc::new(Semaphore::new(SNAPSHOT_SLOTS)),
                 slot_wait: SLOT_WAIT,
+                writes,
+                write_wait: WRITE_WAIT,
             }),
             running: Mutex::new(Running {
                 status: ServerStatus::Off,
@@ -71,6 +75,22 @@ impl McpServer {
             ledger: RwLock::new(None),
             slots: Arc::clone(&self.tools.slots),
             slot_wait: wait,
+            writes: self.tools.writes.clone(),
+            write_wait: self.tools.write_wait,
+        });
+        self
+    }
+
+    /// The same server with a write waiting `wait` for the Client's answer rather than thirty
+    /// seconds, so a test of the timeout needn't wait the full time. Not a setting (ADR-0074).
+    pub fn with_write_wait(mut self, wait: Duration) -> Self {
+        self.tools = Arc::new(Tools {
+            toolbox: Arc::clone(&self.tools.toolbox),
+            ledger: RwLock::new(None),
+            slots: Arc::clone(&self.tools.slots),
+            slot_wait: self.tools.slot_wait,
+            writes: self.tools.writes.clone(),
+            write_wait: wait,
         });
         self
     }

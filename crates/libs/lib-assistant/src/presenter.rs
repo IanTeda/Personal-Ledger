@@ -35,6 +35,7 @@ fn served(assistants: &[Assistant]) -> Vec<ServedAssistant> {
         .iter()
         .map(|assistant| ServedAssistant {
             id: assistant.id,
+            name: assistant.name.clone(),
             token_hash: assistant.token_sha256.clone(),
             access: assistant.access.clone(),
         })

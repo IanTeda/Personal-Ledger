@@ -26,6 +26,7 @@ use lib_shell::{
 use lib_toast::{Display, Notice, ToastKind, Toasts};
 use lib_tracing::{LOG_CAPACITY, LogBuffer};
 use lib_units::presenter::PRICE_CHECK;
+use lib_viper::assistant::{ToolFailure, WriteAnswer};
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::keymap::{ArgumentValue, Keymap};
 use lib_viper::presenter::Presenter as _;
@@ -160,6 +161,9 @@ pub struct Shell {
     /// Settings › AI assistants' page Presenter and the Dialog open over it, held here for the
     /// session since each `:settings` builds a new Settings View (ADR-0068, ADR-0071).
     assistants: Rc<RefCell<AssistantsHost>>,
+    /// The channel the Assistants' server sends each write tool's call on, awaited beside the
+    /// terminal's events, and the bound tools that run them (ADR-0074). `None` with no server.
+    assistant_writes: Option<(lib_mcp::WriteCalls, lib_database::AssistantTools)>,
     /// The Account-domain popup (`crate::popup::account`) — `Some` while one is open. Owned
     /// here, mirroring `category_popup`: it acts on `AccountsView`'s own fixture, reached via
     /// `View::account_store`, not on anything `Shell` owns directly. Mutually exclusive with
@@ -295,6 +299,7 @@ impl Shell {
                 clock.clone(),
                 &keybindings,
             ))),
+            assistant_writes: None,
             account_popup: None,
             tag_popup: None,
             payee_popup: None,
@@ -388,6 +393,8 @@ impl Shell {
     /// through the Shell's own copy. Call [`Self::bring_up_assistants`] once the start-up Ledger is
     /// open.
     pub fn with_assistants(mut self, hosting: AssistantHosting) -> Self {
+        let calls = hosting.calls.borrow_mut().take();
+        self.assistant_writes = calls.map(|calls| (calls, hosting.tools.clone()));
         let clipboard = Rc::new(ShellClipboard(self.action_tx.clone()));
         let host = AssistantsHost::new(
             hosting,
@@ -406,6 +413,42 @@ impl Shell {
     pub fn bring_up_assistants(&mut self) {
         self.assistants.borrow_mut().bring_up();
         self.raise_assistant_toasts();
+    }
+
+    /// Runs one write tool's call from the Assistants' server on the Open Ledger's stores, as one
+    /// input with one commit, and raises its Info Toast naming the Assistant (ADR-0074). The TUI
+    /// keeps no History, so its label goes nowhere else (ADR-0075); the Views still drawing
+    /// fixtures show the change once they run on `LedgerPorts`.
+    pub fn run_assistant_write(&mut self, call: lib_mcp::WriteCall) {
+        let Some((_, tools)) = &self.assistant_writes else {
+            return;
+        };
+        let open = self.ledger.as_ref().map(|ledger| ledger.path.clone());
+        let mut notices: Vec<Notice> = Vec::new();
+        call.answer(open.as_deref(), |tool, arguments, assistant| {
+            match &self.ledger {
+                Some(ledger) => {
+                    let answer = tools.write(
+                        &ledger.units.ledger,
+                        tool,
+                        arguments,
+                        assistant,
+                        &mut notices,
+                    );
+                    ledger.units.commit();
+                    answer
+                }
+                // `answer` only runs a call for the Ledger open now.
+                None => WriteAnswer::Failed(ToolFailure::LedgerChanged),
+            }
+        });
+        for notice in notices {
+            match notice {
+                Notice::Toast(kind, text) => self.raise_toast(kind, text),
+                Notice::Status(text) => self.status_message = Some(text),
+                Notice::Changed(_) => {}
+            }
+        }
     }
 
     /// Tells the Assistants' server and page which Ledger, if any, is open now.
@@ -819,6 +862,11 @@ impl Shell {
                     None => continue,
                 },
                 Some(action) = self.action_rx.recv() => action,
+                call = next_write(&mut self.assistant_writes) => {
+                    self.run_assistant_write(call);
+                    tui.draw(|frame| self.draw(frame))?;
+                    continue;
+                }
             };
             self.update(action);
             if self.should_quit {
@@ -3165,6 +3213,19 @@ fn map_colour_popup_key(key: KeyEvent) -> Option<Action> {
     }
 }
 
+/// The next write call the Assistants' server sends; never, with no server or once it has gone.
+async fn next_write(
+    writes: &mut Option<(lib_mcp::WriteCalls, lib_database::AssistantTools)>,
+) -> lib_mcp::WriteCall {
+    if let Some((calls, _)) = writes
+        && let Some(call) = calls.recv().await
+    {
+        return call;
+    }
+    // No server, or its sender is gone: no write can come.
+    std::future::pending().await
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -3339,8 +3400,94 @@ mod tests {
             }),
             enabled,
             port: 7421,
+            tools: lib_database::AssistantTools::bound(test_clock()),
+            calls: Rc::default(),
         };
         (hosting, server, told)
+    }
+
+    /// An Assistant's `add_tag` for the Ledger open, as the server sends it, with the reply.
+    fn assistant_add(
+        ledger: &str,
+        name: &str,
+    ) -> (
+        lib_mcp::WriteCall,
+        tokio::sync::oneshot::Receiver<WriteAnswer>,
+    ) {
+        lib_mcp::WriteCall::new(
+            "add_tag",
+            serde_json::json!({ "name": name }),
+            PathBuf::from(ledger),
+            "Claude Code",
+        )
+    }
+
+    /// A Shell on the sample stores as `test.pldb`, hosting Assistants whose writes it runs.
+    fn writing_shell() -> (Shell, lib_database::SharedStores) {
+        crate::locale::init_for_tests();
+        let (hosting, _server, _told) = recording_hosting(false);
+        let (_writes, calls) = lib_mcp::write_channel();
+        *hosting.calls.borrow_mut() = Some(calls);
+        let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
+        let shell = Shell::new(test_clock())
+            .with_assistants(hosting)
+            .with_open_ledger("test.pldb", stores);
+        let shared = shell
+            .ledger
+            .as_ref()
+            .map(|ledger| ledger.units.stores.clone())
+            .expect("a Ledger is open");
+        (shell, shared)
+    }
+
+    fn stored_tag_names(stores: &lib_database::SharedStores) -> Vec<String> {
+        stores
+            .tags
+            .borrow()
+            .tags()
+            .tags()
+            .into_iter()
+            .map(|tag| tag.name)
+            .collect()
+    }
+
+    #[test]
+    fn an_assistants_write_runs_on_the_ledgers_stores_and_toasts_naming_the_assistant() {
+        let (mut shell, stores) = writing_shell();
+        let (call, mut answer) = assistant_add("test.pldb", "holiday");
+
+        shell.run_assistant_write(call);
+
+        let Ok(WriteAnswer::Wrote(row)) = answer.try_recv() else {
+            panic!("the add is answered as written");
+        };
+        assert_eq!(row["name"], serde_json::json!("holiday"));
+        assert!(stored_tag_names(&stores).contains(&"holiday".to_string()));
+        assert!(
+            toasts(&shell)
+                .contains(&(ToastKind::Info, "Claude Code added Tag holiday".to_string())),
+            "{:?}",
+            toasts(&shell)
+        );
+    }
+
+    #[test]
+    fn an_assistants_write_for_another_ledger_is_refused_and_writes_nothing() {
+        let (mut shell, stores) = writing_shell();
+        let before = stored_tag_names(&stores);
+        let (call, mut answer) = assistant_add("other.pldb", "holiday");
+
+        shell.run_assistant_write(call);
+
+        assert_eq!(
+            answer.try_recv().ok(),
+            Some(WriteAnswer::Failed(ToolFailure::LedgerChanged))
+        );
+        assert_eq!(stored_tag_names(&stores), before);
+        assert!(
+            toasts(&shell).is_empty(),
+            "a refused change raises no Toast"
+        );
     }
 
     #[test]

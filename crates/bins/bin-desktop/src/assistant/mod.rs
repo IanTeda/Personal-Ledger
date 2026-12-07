@@ -19,7 +19,7 @@ mod view;
 pub(crate) use device::DesktopClipboard;
 pub use device::{AssistantsConfFile, ConfSwitch, OsTokenMint, ToolDomains};
 pub use hosting::{AssistantHosting, install};
-pub(crate) use hosting::{hosting, ledger_opened, stop, take_uses};
+pub(crate) use hosting::{hosting, ledger_opened, stop, take_uses, take_writes};
 pub(crate) use router::assistants_page;
 
 use lib_assistant::presenter::AssistantsPagePresenter;

@@ -192,13 +192,15 @@ pub fn today() -> Date {
 
 /// Settings › AI assistants over fakes, installed before the Shell is built, so no test binds a
 /// socket or touches the device's `assistants.conf` (ADR-0071): an in-memory file, a server that
-/// only records, a switch that keeps what it writes, and every Ledger path the Shell tells the
-/// server, in order.
+/// only records, a switch that keeps what it writes, every Ledger path the Shell tells the
+/// server, in order, and the server's end of the channel its writes reach the Shell on
+/// (ADR-0074).
 pub struct AssistantFakes {
     pub file: Rc<lib_assistant::fake::InMemoryAssistantsFile>,
     pub server: Rc<lib_assistant::fake::FakeServer>,
     pub switch: Rc<lib_assistant::fake::RecordingSwitch>,
     pub ledgers: Rc<RefCell<Vec<Option<std::path::PathBuf>>>>,
+    pub writes: lib_mcp::WriteSender,
 }
 
 impl AssistantFakes {
@@ -241,12 +243,15 @@ impl AssistantFakes {
             })
         };
         hosting.enabled = enabled;
+        let (writes, calls) = lib_mcp::write_channel();
+        hosting.calls = Rc::new(RefCell::new(Some(calls)));
         app.update(|cx| bin_desktop::assistant::install(hosting, cx));
         Self {
             file,
             server,
             switch,
             ledgers,
+            writes,
         }
     }
 }

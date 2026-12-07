@@ -23,6 +23,8 @@ serde_json = { workspace = true }
 # A hidden text field's text (ADR-0063).
 secrecy = { workspace = true }
 thiserror = { workspace = true }
+# A write tool whose row won't encode is logged where it fails.
+tracing = { workspace = true }
 # A text field's caret steps by grapheme cluster and its word moves by UAX #29 word (ADR-0063).
 unicode-segmentation = { workspace = true }
 ## -- Internal Dependencies --

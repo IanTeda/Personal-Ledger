@@ -556,7 +556,7 @@ In the Desktop app, Settings › AI assistants (`:settings ai-assistants`, under
 
 The assistants are kept in this device's `assistants.conf`, which holds only a hash of each token.
 
-An assistant reads through tools, each belonging to one domain. What it may use is set per domain, so it sees only the tools of the domains you let it read:
+An assistant reads, and where a domain allows it changes, through tools, each belonging to one domain. What it may use is set per domain: at Read it sees the domain's reading tools, and at Read & write its changing tools too. Read & write is offered only for a domain with a changing tool, today the Tags:
 
 | Tool | Domain | Returns |
 | --- | --- | --- |
@@ -565,6 +565,8 @@ An assistant reads through tools, each belonging to one domain. What it may use 
 | `list_categories` | Categories | Every Category as a tree, each parent before its children, with its Category Type and its parent's id |
 | `list_payees` | Payees | Every Payee, A to Z, retired ones included, with its Payee Aliases and default Category |
 | `list_tags` | Tags | Every Tag, A to Z, retired ones included |
+| `add_tag` | Tags | Adds a Tag, with an optional colour, as the Add tag Dialog does, and returns it with `changed` |
+| `edit_tag` | Tags | Renames or recolours a Tag, changing only the fields sent, as the Edit tag Dialog does, and returns it with `changed` |
 | `search_transactions` | Transactions | Transactions with their Splits, filtered by date range, Account, Category (its descendants included), Payee, Tag, Transaction Status, memo text and amount range, newest first, 100 to a page and 500 at most, with how many match in all |
 | `spending_totals` | Transactions | Totals of the Splits over a date range of at most 5 years, grouped by Category, Payee, Tag or month, one total per Unit |
 | `budget_month` | Budgets | One Budget's figures for one month, the default Budget when none is named, as the Budgets page's Progress tab shows them: each Category's Budget Amount with what carried in, the amount spent, the Known Costs and what remains, with the month's totals |
@@ -572,7 +574,8 @@ An assistant reads through tools, each belonging to one domain. What it may use 
 
 ### Heads up
 
-- An assistant can't change your Ledger yet: every tool reads.
+- A change an assistant makes runs in the app as if you had made it, on the Ledger open now, and raises an Info Toast naming the assistant, such as "Claude Code added Tag holiday". In the Desktop app it is a History entry with that name, so `u` undoes it; the TUI keeps no History. A change for a Ledger that is no longer open is refused, and one the app doesn't answer within 30 seconds isn't made.
+- An assistant changes one thing per call, and never deletes, merges or deactivates anything.
 - The server serves at most four tool calls at once. A call that finds it busy for 10 seconds is told so, and the assistant can try again.
 
 ## Toasts

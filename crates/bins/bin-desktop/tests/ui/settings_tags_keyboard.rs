@@ -395,3 +395,122 @@ fn the_keys_for_what_is_not_built_open_the_not_yet_built_dialog_titled_with_the_
         assert_eq!(ui.dialog(), None, "{key}");
     }
 }
+
+/// Settings on the Tags page of a new Ledger file, with an Assistant named "Claude Code" kept, and
+/// the server's end of the channel its writes reach the Shell on.
+#[expect(
+    clippy::expect_used,
+    reason = "a test whose Ledger file didn't open can't run"
+)]
+fn in_a_ledger_files_tags<'a>(
+    app: &'a mut TestAppContext,
+    dir: &std::path::Path,
+) -> (Harness<'a>, common::AssistantFakes, std::path::PathBuf) {
+    let fakes = common::AssistantFakes::install(app, &["Claude Code"], false);
+    let config = common::new_ledger(&dir.join("ledger.pldb"));
+    let started = bin_desktop::start_on(&config, common::today());
+    let mut ui = Harness::starting(
+        app,
+        started,
+        bin_desktop::persistence::PersistedState::default(),
+    );
+    ui.press("g s");
+    ui.press("j j j j j j j j j j");
+    assert_eq!(ui.settings_frame().page, "Tags");
+    ui.press("l");
+    let path = ui.ledger_path().expect("a Ledger file is open");
+    (ui, fakes, path)
+}
+
+/// Sends `add_tag` for `name` as the MCP server does, on the Ledger file `ledger`, and lets the
+/// Shell run it; the answer it sent back.
+#[expect(
+    clippy::expect_used,
+    reason = "a call the Shell never answered fails the test"
+)]
+fn assistant_adds(
+    ui: &mut Harness<'_>,
+    fakes: &common::AssistantFakes,
+    ledger: std::path::PathBuf,
+    name: &str,
+) -> lib_viper::assistant::WriteAnswer {
+    let (call, mut answer) = lib_mcp::WriteCall::new(
+        "add_tag",
+        serde_json::json!({ "name": name }),
+        ledger,
+        "Claude Code",
+    );
+    assert!(
+        fakes.writes.try_send(call).is_ok(),
+        "the channel has room for the call"
+    );
+    ui.cx.run_until_parked();
+    answer.try_recv().expect("the Shell answered the call")
+}
+
+/// An Assistant's `add_tag` runs as one input on the Open Ledger (ADR-0074): the Tags page repaints
+/// with the Tag, an Info Toast names the Assistant, and it is one History entry `u` undoes, labelled
+/// for the Assistant, which cleared the Redo the user had (ADR-0075).
+#[gpui::test]
+fn an_assistants_add_repaints_the_page_toasts_and_u_undoes_it(app: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut ui, fakes, path) = in_a_ledger_files_tags(app, dir.path());
+    ui.press("n z e b r a enter");
+    ui.press("u");
+    assert!(
+        !ui.settings::<SettingsTagsSnapshot>()
+            .tag_names
+            .contains(&"zebra".to_string())
+    );
+
+    let answer = assistant_adds(&mut ui, &fakes, path, "holiday");
+
+    let lib_viper::assistant::WriteAnswer::Wrote(row) = answer else {
+        panic!("the add is written: {answer:?}");
+    };
+    assert_eq!(row["name"], serde_json::json!("holiday"));
+    assert_eq!(row["changed"], serde_json::json!(true));
+    let names = ui.settings::<SettingsTagsSnapshot>().tag_names;
+    assert!(names.contains(&"holiday".to_string()), "{names:?}");
+    assert!(
+        ui.toast_texts()
+            .contains(&"Claude Code added Tag holiday".to_string()),
+        "{:?}",
+        ui.toast_texts()
+    );
+
+    ui.press("ctrl-r");
+    assert!(
+        !ui.settings::<SettingsTagsSnapshot>()
+            .tag_names
+            .contains(&"zebra".to_string()),
+        "the Assistant's change cleared Redo"
+    );
+    ui.press("u");
+    assert!(
+        !ui.settings::<SettingsTagsSnapshot>()
+            .tag_names
+            .contains(&"holiday".to_string())
+    );
+    let status = ui.read(|shell| shell.status_message());
+    assert_eq!(
+        status.as_deref(),
+        Some("Undid Claude Code added Tag holiday")
+    );
+}
+
+/// A call for a Ledger file other than the one open is refused, and nothing is written.
+#[gpui::test]
+fn an_assistants_add_for_another_ledger_is_refused(app: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut ui, fakes, _path) = in_a_ledger_files_tags(app, dir.path());
+    let before = ui.settings::<SettingsTagsSnapshot>().tag_names;
+
+    let answer = assistant_adds(&mut ui, &fakes, dir.path().join("other.pldb"), "holiday");
+
+    assert_eq!(
+        answer,
+        lib_viper::assistant::WriteAnswer::Failed(lib_viper::assistant::ToolFailure::LedgerChanged)
+    );
+    assert_eq!(ui.settings::<SettingsTagsSnapshot>().tag_names, before);
+}

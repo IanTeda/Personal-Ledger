@@ -52,6 +52,8 @@ pub struct UnitsSetup {
     /// The Open Ledger's record names, which the palette's record Arguments complete and resolve
     /// to (`LedgerPorts::palette_records()`).
     pub records: Rc<dyn lib_shell::PaletteRecords>,
+    /// The Open Ledger's ports, which an Assistant's write runs on (ADR-0074).
+    pub ledger: Rc<LedgerPorts>,
 }
 
 impl UnitsSetup {
@@ -77,6 +79,7 @@ impl UnitsSetup {
             fetching: None,
             clock,
             records: ledger.palette_records(),
+            ledger: Rc::new(ledger),
         };
         (setup, failures)
     }

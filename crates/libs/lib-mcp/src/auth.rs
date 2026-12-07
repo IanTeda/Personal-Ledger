@@ -19,6 +19,8 @@ use tokio_util::sync::CancellationToken;
 #[derive(Debug, Clone)]
 pub(crate) struct Caller {
     pub(crate) id: AssistantId,
+    /// The Assistant's name as last handed, which labels its changes (ADR-0075).
+    pub(crate) name: String,
     pub(crate) access: AccessLevels,
     revoked: CancellationToken,
 }
@@ -46,6 +48,7 @@ impl Assistants {
                 assistant.token_hash,
                 Caller {
                     id: assistant.id,
+                    name: assistant.name,
                     access: assistant.access,
                     revoked,
                 },

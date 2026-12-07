@@ -3,9 +3,10 @@
 //! open, and `[AI-Assistants]` as start-up read it. `main` builds [`AssistantHosting::device`],
 //! `lib-mcp`'s server on its Tokio runtime; a test builds one over a fake server, so none binds a
 //! socket. A `Shell` given none stands [`AssistantHosting::detached`]: no file, and a server that
-//! never runs.
+//! never runs. The bound tools and the channel the server sends writes on are here too, for the
+//! Shell to run each write on the Open Ledger (ADR-0074).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -34,6 +35,10 @@ pub struct AssistantHosting {
     /// `[AI-Assistants] enabled` and `port`, as start-up read them.
     pub enabled: bool,
     pub port: u16,
+    /// Every bound tool, whose writes the Shell runs on the Open Ledger's ports.
+    pub tools: lib_database::AssistantTools,
+    /// The Shell's end of the channel the server sends writes on, taken once by the Shell.
+    pub calls: Rc<RefCell<Option<lib_mcp::WriteCalls>>>,
 }
 
 impl AssistantHosting {
@@ -46,9 +51,14 @@ impl AssistantHosting {
         clock: lib_core::Clock,
     ) -> Self {
         let section = config.ai_assistants_config();
-        let tools = Arc::new(lib_database::AssistantTools::bound(clock));
-        let domains = Rc::new(ToolDomains::of(&AssistantToolbox::tools(&*tools)));
-        let server = Rc::new(lib_mcp::McpServer::new(tools, runtime));
+        let tools = lib_database::AssistantTools::bound(clock);
+        let domains = Rc::new(ToolDomains::of(&AssistantToolbox::tools(&tools)));
+        let (writes, calls) = lib_mcp::write_channel();
+        let server = Rc::new(lib_mcp::McpServer::new(
+            Arc::new(tools.clone()),
+            runtime,
+            writes,
+        ));
         let told = server.clone();
         Self {
             file: Rc::new(AssistantsConfFile::device()),
@@ -61,6 +71,8 @@ impl AssistantHosting {
             }),
             enabled: section.enabled(),
             port: section.port(),
+            tools,
+            calls: Rc::new(RefCell::new(Some(calls))),
         }
     }
 
@@ -69,14 +81,16 @@ impl AssistantHosting {
     pub fn detached(clock: lib_core::Clock) -> Self {
         let tools = lib_database::AssistantTools::bound(clock);
         Self {
+            domains: Rc::new(ToolDomains::of(&AssistantToolbox::tools(&tools))),
             file: Rc::new(AssistantsConfFile::absent()),
             mint: Rc::new(OsTokenMint),
             server: Rc::new(Unserved::default()),
-            domains: Rc::new(ToolDomains::of(&AssistantToolbox::tools(&tools))),
             switch: Rc::new(ConfSwitch::new(lib_config::ConfigWriter::default())),
             ledger: Rc::new(|_: Option<&Path>| {}),
             enabled: false,
             port: lib_config::AiAssistantsConfig::default().port(),
+            tools,
+            calls: Rc::new(RefCell::new(None)),
         }
     }
 }
@@ -138,6 +152,18 @@ mod tests {
             .map(|domain| domain.key)
             .collect();
         assert!(keys.contains(&"tags".to_string()), "{keys:?}");
+        let writable: Vec<String> = hosting
+            .domains
+            .domains()
+            .into_iter()
+            .filter(|domain| domain.writes)
+            .map(|domain| domain.key)
+            .collect();
+        assert_eq!(
+            writable,
+            ["tags"],
+            "Read & write is offered for the Tags only"
+        );
         assert_eq!(hosting.file.read(), Err(lib_assistant::Error::NoFile));
         assert!(hosting.switch.write_enabled(true).is_err());
         assert!(!hosting.enabled);

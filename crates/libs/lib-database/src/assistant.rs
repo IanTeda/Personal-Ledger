@@ -2,6 +2,10 @@
 //! [`Snapshot`] and erased into one list, [`AssistantTools`], which a bin hands to `lib-mcp` to
 //! serve and to `lib-assistant` as the domains with tools.
 //!
+//! The write tools are bound to [`LedgerPorts`] instead (ADR-0074): `lib-mcp` sends an approved
+//! write to its Client's main thread, which runs it there through [`AssistantTools::write`] as one
+//! input with one commit, so the merge, the Interactor and the commit see the same rows.
+//!
 //! The MCP server's handlers run on tokio workers, while the stores the Clients hold are `Rc` and
 //! live on the UI thread, so a call never reaches them (ADR-0068). Instead each call, inside one
 //! `spawn_blocking`, opens a read-only connection on the Ledger file its Client has open, loads the
@@ -28,10 +32,12 @@ use lib_payees::fake::InMemoryPayees;
 use lib_payees::{Payee, PayeeRepository};
 use lib_tags::fake::InMemoryTags;
 use lib_tags::{Tag, TagRepository};
+use lib_toast::Notify;
 use lib_transactions::TransactionsPorts;
 use lib_transactions::fake::{InMemoryPorts, InMemoryTransactionReads, InMemoryTransactions};
 use lib_viper::assistant::{
-    AssistantTool, AssistantToolbox, ToolCall, ToolDescriptor, ToolFailure,
+    AssistantTool, AssistantToolbox, AssistantWrite, ToolCall, ToolDescriptor, ToolFailure,
+    WriteAnswer,
 };
 use serde_json::Value;
 use sqlx::sqlite::SqliteConnectOptions;
@@ -40,7 +46,7 @@ use sqlx::{ConnectOptions, Connection};
 use crate::adapter::{
     accounts, bills, budgets, categories, institutions, payees, tags, transactions, units,
 };
-use crate::{Error, Result};
+use crate::{Error, LedgerPorts, Result};
 use lib_units::UnitRow;
 
 /// The rows of every domain with Assistant Tools, read from a Ledger file for one call, and the
@@ -357,11 +363,15 @@ impl lib_accounts::assistant::AssistantReads for Snapshot {
     }
 }
 
-/// Every Assistant Tool, bound to the read snapshot, and the Clock a call reads its day from.
-/// Cheap to clone, and `Send` and `Sync`, so the server holds it across its workers.
+/// Every Assistant Tool: the read tools bound to the read snapshot, with the Clock a call reads its
+/// day from, and the write tools bound to `LedgerPorts`. Cheap to clone, and `Send` and `Sync`, so
+/// the server holds it across its workers; only the Client's main thread runs a write.
 #[derive(Debug, Clone)]
 pub struct AssistantTools {
     tools: Arc<[AssistantTool<Snapshot>]>,
+    writes: Arc<[AssistantWrite<LedgerPorts>]>,
+    /// Every tool's descriptor, each domain's writes after its reads.
+    descriptors: Arc<[ToolDescriptor]>,
     clock: Clock,
 }
 
@@ -390,17 +400,53 @@ impl AssistantTools {
         let bills = lib_bills::assistant::tools()
             .into_iter()
             .map(|tool| tool.bind(Snapshot::bills));
+        let tools: Arc<[AssistantTool<Snapshot>]> = accounts
+            .chain(categories)
+            .chain(payees)
+            .chain(tags)
+            .chain(transactions)
+            .chain(budgets)
+            .chain(bills)
+            .collect();
+        let writes: Arc<[AssistantWrite<LedgerPorts>]> = lib_tags::assistant::write_tools()
+            .into_iter()
+            .map(|tool| tool.bind(LedgerPorts::tags_cell))
+            .collect();
+        let mut descriptors: Vec<ToolDescriptor> =
+            tools.iter().map(AssistantTool::descriptor).collect();
+        for write in writes.iter() {
+            let after = descriptors
+                .iter()
+                .rposition(|tool| tool.domain == write.domain)
+                .map_or(descriptors.len(), |at| at + 1);
+            descriptors.insert(after, write.descriptor());
+        }
         Self {
-            tools: accounts
-                .chain(categories)
-                .chain(payees)
-                .chain(tags)
-                .chain(transactions)
-                .chain(budgets)
-                .chain(bills)
-                .collect(),
+            tools,
+            writes,
+            descriptors: descriptors.into(),
             clock,
         }
+    }
+
+    /// Runs the write tool `name` on an Assistant's `arguments` over `ports`, the Open Ledger's,
+    /// for the Assistant named `assistant`, raising a change's `Notice::Changed` and Info Toast on
+    /// `notify` (ADR-0074). Call it on the Client's main thread inside one input, whose commit
+    /// writes the change.
+    #[tracing::instrument(name = "Run an Assistant write", level = "debug", skip_all)]
+    pub fn write(
+        &self,
+        ports: &LedgerPorts,
+        name: &str,
+        arguments: Value,
+        assistant: &str,
+        notify: &mut dyn Notify,
+    ) -> WriteAnswer {
+        let Some(tool) = self.writes.iter().find(|tool| tool.name == name) else {
+            return WriteAnswer::Failed(ToolFailure::UnknownTool);
+        };
+        tracing::debug!(tool = tool.name, "Assistant write called");
+        tool.call(ports, arguments, assistant, notify)
     }
 
     /// The tools' descriptors: their names, descriptions, domains, access, schemas and
@@ -442,7 +488,7 @@ impl AssistantTools {
 /// Assistant is told, and a failure the Assistant can't correct is logged here, at `error`.
 impl AssistantToolbox for AssistantTools {
     fn tools(&self) -> Vec<ToolDescriptor> {
-        self.tools.iter().map(AssistantTool::descriptor).collect()
+        self.descriptors.to_vec()
     }
 
     fn call(&self, name: &str, arguments: Value, ledger: Option<&Path>) -> ToolCall {
@@ -1031,11 +1077,11 @@ mod tests {
 
     #[test]
     fn the_bound_tools_are_the_ones_docs_settings_lists() {
-        let bound: Vec<(String, String)> = AssistantTools::bound(Clock::fixed(today()))
-            .tools()
-            .iter()
-            .map(|tool| (tool.name.to_string(), tool.domain.to_string()))
-            .collect();
+        let bound: Vec<(String, String)> =
+            AssistantToolbox::tools(&AssistantTools::bound(Clock::fixed(today())))
+                .iter()
+                .map(|tool| (tool.name.to_string(), tool.domain.to_string()))
+                .collect();
 
         assert_eq!(
             bound,
@@ -1061,6 +1107,8 @@ mod tests {
                 "list_categories",
                 "list_payees",
                 "list_tags",
+                "add_tag",
+                "edit_tag",
                 "search_transactions",
                 "spending_totals",
                 "budget_month",
@@ -1074,6 +1122,8 @@ mod tests {
                 "accounts",
                 "categories",
                 "payees",
+                "tags",
+                "tags",
                 "tags",
                 "transactions",
                 "transactions",
@@ -1150,5 +1200,86 @@ mod tests {
 
         assert!(!names(&during).contains(&"pending".to_string()));
         assert!(names(&after).contains(&"pending".to_string()));
+    }
+
+    fn tag_names(ports: &LedgerPorts) -> Vec<String> {
+        ports
+            .tags()
+            .borrow()
+            .tags()
+            .into_iter()
+            .map(|tag| tag.name)
+            .collect()
+    }
+
+    #[test]
+    fn only_the_tags_offer_write_tools_and_each_is_listed_as_a_write() {
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+
+        let writes: Vec<(&str, &str)> = AssistantToolbox::tools(&tools)
+            .into_iter()
+            .filter(|tool| tool.access == lib_viper::assistant::ToolAccess::Write)
+            .map(|tool| (tool.name, tool.domain))
+            .collect();
+
+        assert_eq!(writes, [("add_tag", "tags"), ("edit_tag", "tags")]);
+    }
+
+    #[test]
+    fn an_assistant_write_runs_on_the_ledgers_ports_and_its_commit_writes_the_tags() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        for ports in [
+            crate::ports::test_support::fakes(),
+            crate::ports::test_support::file(dir.path()),
+        ] {
+            let mut notices = Vec::new();
+
+            let answer = tools.write(
+                &ports,
+                "add_tag",
+                json!({ "name": "holiday" }),
+                "Claude Code",
+                &mut notices,
+            );
+
+            let WriteAnswer::Wrote(row) = answer else {
+                panic!("the add is written: {answer:?}");
+            };
+            assert_eq!(
+                (row["name"].clone(), row["changed"].clone()),
+                (json!("holiday"), json!(true))
+            );
+            assert!(tag_names(&ports).contains(&"holiday".to_string()));
+            assert_eq!(ports.commit().commit().wrote, [crate::Domain::Tags]);
+            assert!(
+                ports.take_reversal().is_some(),
+                "History has the change to undo"
+            );
+            assert!(
+                matches!(
+                    notices.as_slice(),
+                    [
+                        lib_toast::Notice::Changed(_),
+                        lib_toast::Notice::Toast(lib_toast::ToastKind::Info, _)
+                    ]
+                ),
+                "{notices:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_write_not_on_the_list_is_an_unknown_tool_and_a_read_is_not_a_write() {
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        let ports = crate::ports::test_support::fakes();
+
+        for name in ["drop_tables", "list_tags"] {
+            assert_eq!(
+                tools.write(&ports, name, json!({}), "Desk", &mut Vec::new()),
+                WriteAnswer::Failed(ToolFailure::UnknownTool),
+                "{name}"
+            );
+        }
     }
 }

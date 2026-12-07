@@ -3,9 +3,11 @@
 //! how to tell that server which Ledger is open, and `[AI-Assistants]` as start-up read it. `run`
 //! installs [`AssistantHosting::device`], `lib-mcp`'s server on `main`'s Tokio runtime; a UI test
 //! installs one over a fake server, so no test binds a socket. With none installed the page stands
-//! [`AssistantHosting::detached`]: no file, and a server that never runs.
+//! [`AssistantHosting::detached`]: no file, and a server that never runs. The bound tools and the
+//! channel the server sends writes on are here too, for the Shell to run each write on the Open
+//! Ledger (ADR-0074).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -36,6 +38,10 @@ pub struct AssistantHosting {
     /// `[AI-Assistants] enabled` and `port`, as start-up read them.
     pub enabled: bool,
     pub port: u16,
+    /// Every bound tool, whose writes the Shell runs on the Open Ledger's ports.
+    pub tools: lib_database::AssistantTools,
+    /// The main thread's end of the channel the server sends writes on, taken once by the Shell.
+    pub calls: Rc<RefCell<Option<lib_mcp::WriteCalls>>>,
 }
 
 struct Installed(AssistantHosting);
@@ -78,6 +84,14 @@ pub(crate) fn take_uses(cx: &App) -> Vec<AssistantId> {
         .unwrap_or_default()
 }
 
+/// The installed hosting's write channel and bound tools, taken once by the Shell as it starts;
+/// none with no hosting installed, or once taken.
+pub(crate) fn take_writes(cx: &App) -> Option<(lib_mcp::WriteCalls, lib_database::AssistantTools)> {
+    let installed = cx.try_global::<Installed>()?;
+    let calls = installed.0.calls.borrow_mut().take()?;
+    Some((calls, installed.0.tools.clone()))
+}
+
 /// Stops the installed server as the app quits.
 pub(crate) fn stop(cx: &App) {
     if let Some(installed) = cx.try_global::<Installed>() {
@@ -96,11 +110,16 @@ impl AssistantHosting {
         clock: lib_core::Clock,
     ) -> Self {
         let section = config.ai_assistants_config();
-        let tools = Arc::new(lib_database::AssistantTools::bound(clock));
-        let domains = Rc::new(ToolDomains::of(&AssistantToolbox::tools(&*tools)));
+        let tools = lib_database::AssistantTools::bound(clock);
+        let domains = Rc::new(ToolDomains::of(&AssistantToolbox::tools(&tools)));
+        let (writes, calls) = lib_mcp::write_channel();
         let (server, ledger): (Rc<dyn AssistantServer>, LedgerPath) = match runtime {
             Some(runtime) => {
-                let server = Rc::new(lib_mcp::McpServer::new(tools, runtime));
+                let server = Rc::new(lib_mcp::McpServer::new(
+                    Arc::new(tools.clone()),
+                    runtime,
+                    writes,
+                ));
                 let told = server.clone();
                 (
                     server,
@@ -120,6 +139,8 @@ impl AssistantHosting {
             ledger,
             enabled: section.enabled(),
             port: section.port(),
+            tools,
+            calls: Rc::new(RefCell::new(Some(calls))),
         }
     }
 
@@ -128,14 +149,17 @@ impl AssistantHosting {
     pub fn detached(clock: lib_core::Clock) -> Self {
         let tools = lib_database::AssistantTools::bound(clock);
         Self {
+            domains: Rc::new(ToolDomains::of(&AssistantToolbox::tools(&tools))),
             file: Rc::new(AssistantsConfFile::absent()),
             mint: Rc::new(OsTokenMint),
             server: Rc::new(Unserved::default()),
-            domains: Rc::new(ToolDomains::of(&AssistantToolbox::tools(&tools))),
             switch: Rc::new(ConfSwitch::new(lib_config::ConfigWriter::default())),
             ledger: Rc::new(|_: Option<&Path>| {}),
             enabled: false,
             port: lib_config::AiAssistantsConfig::default().port(),
+            tools,
+            // No server, so no writes to wait for.
+            calls: Rc::new(RefCell::new(None)),
         }
     }
 }
@@ -197,6 +221,18 @@ mod tests {
             .map(|domain| domain.key)
             .collect();
         assert!(keys.contains(&"tags".to_string()), "{keys:?}");
+        let writable: Vec<String> = hosting
+            .domains
+            .domains()
+            .into_iter()
+            .filter(|domain| domain.writes)
+            .map(|domain| domain.key)
+            .collect();
+        assert_eq!(
+            writable,
+            ["tags"],
+            "Read & write is offered for the Tags only"
+        );
         assert_eq!(hosting.file.read(), Err(lib_assistant::Error::NoFile));
         assert!(hosting.switch.write_enabled(true).is_err());
         assert!(!hosting.enabled);

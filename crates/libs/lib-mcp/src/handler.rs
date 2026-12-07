@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use axum::http::request::Parts;
 use lib_assistant::{Access, tool_failure_message};
-use lib_viper::assistant::{AssistantToolbox, ToolAccess, ToolDescriptor, ToolFailure};
+use lib_viper::assistant::{
+    AssistantToolbox, ToolAccess, ToolDescriptor, ToolFailure, WriteAnswer,
+};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -22,6 +24,7 @@ use serde_json::Value;
 use tokio::sync::Semaphore;
 
 use crate::auth::Caller;
+use crate::write::{WriteCall, WriteSender};
 
 /// How many tool calls may load a snapshot at once, server-wide (#1767).
 pub(crate) const SNAPSHOT_SLOTS: usize = 4;
@@ -29,12 +32,16 @@ pub(crate) const SNAPSHOT_SLOTS: usize = 4;
 /// How long a call waits for a snapshot slot before it is refused as busy (#1767).
 pub(crate) const SLOT_WAIT: Duration = Duration::from_secs(10);
 
-/// What every request's handler shares: the tools, the open Ledger and the snapshot slots.
+/// What every request's handler shares: the tools, the open Ledger, the snapshot slots and the
+/// channel writes go to the Client's main thread on.
 pub(crate) struct Tools {
     pub(crate) toolbox: Arc<dyn AssistantToolbox>,
     pub(crate) ledger: RwLock<Option<PathBuf>>,
     pub(crate) slots: Arc<Semaphore>,
     pub(crate) slot_wait: Duration,
+    pub(crate) writes: WriteSender,
+    /// How long a write waits for the main thread's answer (ADR-0074).
+    pub(crate) write_wait: Duration,
 }
 
 /// The `rmcp` handler, built afresh for each request.
@@ -65,21 +72,21 @@ impl Handler {
         arguments: Value,
     ) -> Option<CallToolResult> {
         tracing::debug!(assistant_id = %caller.id, tool = tool.name, "An Assistant called a tool");
-        // A write waits on approval and the Client's main thread, not a snapshot, so it holds no
-        // slot (ADR-0071).
-        let _slot = match tool.access {
-            ToolAccess::Read => match self.slot(caller, tool).await {
-                Some(slot) => Some(slot),
-                None => return Some(failed(&ToolFailure::Busy)),
-            },
-            ToolAccess::Write => None,
-        };
         let ledger = self
             .0
             .ledger
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
+        // A write runs on the Client's main thread, not a snapshot, so it holds no slot
+        // (ADR-0071, ADR-0074).
+        let _slot = match tool.access {
+            ToolAccess::Read => match self.slot(caller, tool).await {
+                Some(slot) => slot,
+                None => return Some(failed(&ToolFailure::Busy)),
+            },
+            ToolAccess::Write => return self.write(caller, tool, arguments, ledger).await,
+        };
         match self
             .0
             .toolbox
@@ -89,6 +96,42 @@ impl Handler {
             Ok(result) => Some(CallToolResult::structured(result)),
             Err(ToolFailure::UnknownTool) => None,
             Err(failure) => Some(failed(&failure)),
+        }
+    }
+
+    /// Sends a write to the Client's main thread and waits up to the write wait for its answer;
+    /// none when the main thread doesn't know the tool. With no Ledger open nothing is sent.
+    async fn write(
+        &self,
+        caller: &Caller,
+        tool: &ToolDescriptor,
+        arguments: Value,
+        ledger: Option<PathBuf>,
+    ) -> Option<CallToolResult> {
+        let Some(ledger) = ledger else {
+            return Some(failed(&ToolFailure::NoLedgerOpen));
+        };
+        let (call, answer) = WriteCall::new(tool.name, arguments, ledger, caller.name.clone());
+        let writes = self.0.writes.clone();
+        let answered = tokio::time::timeout(self.0.write_wait, async move {
+            writes.send(call).await.ok()?;
+            answer.await.ok()
+        })
+        .await;
+        match answered {
+            Ok(Some(WriteAnswer::Wrote(result))) => Some(CallToolResult::structured(result)),
+            Ok(Some(WriteAnswer::Failed(ToolFailure::UnknownTool))) => None,
+            Ok(Some(WriteAnswer::Failed(failure))) => Some(failed(&failure)),
+            // Timed out, or the Client quit: the reply is dropped, so a call still queued is
+            // dropped unrun (ADR-0074).
+            Ok(None) | Err(_) => {
+                tracing::warn!(
+                    assistant_id = %caller.id,
+                    tool = tool.name,
+                    "An Assistant write went unanswered by the Client"
+                );
+                Some(failed(&ToolFailure::NotAnswered))
+            }
         }
     }
 

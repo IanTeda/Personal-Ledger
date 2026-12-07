@@ -534,6 +534,12 @@ impl LedgerPorts {
         self.tags.clone()
     }
 
+    /// The tags ports themselves, which `lib-tags`' write tools borrow for the one change each
+    /// call makes (ADR-0074).
+    pub(crate) fn tags_cell(&self) -> &RefCell<dyn lib_tags::TagsPorts> {
+        &self.tags
+    }
+
     /// The transactions ports, a clone of the one value every page shares.
     #[must_use]
     pub fn transactions(&self) -> lib_transactions::SharedPorts {

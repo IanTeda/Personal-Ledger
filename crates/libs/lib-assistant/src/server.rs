@@ -29,10 +29,12 @@ pub enum Reason {
 }
 
 /// One Assistant as the server checks a request against it: the hash its bearer token must have,
-/// and its level per domain, which filters the tools it is shown and may call (ADR-0070).
+/// and its level per domain, which filters the tools it is shown and may call (ADR-0070), with
+/// the name its changes' Toasts and History entries are labelled by as it is now (ADR-0075).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServedAssistant {
     pub id: AssistantId,
+    pub name: String,
     pub token_hash: TokenHash,
     pub access: AccessLevels,
 }
@@ -46,6 +48,10 @@ pub fn tool_failure_message(failure: &ToolFailure) -> String {
         ToolFailure::BadArguments(detail) => msg::assistant_tool_bad_arguments(detail),
         ToolFailure::Failed => msg::assistant_tool_failed(),
         ToolFailure::Busy => msg::assistant_tool_busy(),
+        // The Interactor's refusal is already its domain's Message (ADR-0072).
+        ToolFailure::Refused(message) => message.clone(),
+        ToolFailure::NotAnswered => msg::assistant_tool_not_answered(),
+        ToolFailure::LedgerChanged => msg::assistant_tool_ledger_changed(),
         unreachable @ ToolFailure::UnknownTool => {
             debug_assert!(
                 false,
@@ -79,5 +85,17 @@ mod tests {
         );
         assert!(tool_failure_message(&ToolFailure::Busy).starts_with("Personal Ledger is busy"));
         assert!(tool_failure_message(&ToolFailure::Failed).contains("couldn't read the Ledger"));
+        assert_eq!(
+            tool_failure_message(&ToolFailure::Refused("gift already exists".into())),
+            "gift already exists"
+        );
+        assert!(
+            tool_failure_message(&ToolFailure::NotAnswered)
+                .starts_with("Personal Ledger didn't answer, so the change wasn't made.")
+        );
+        assert!(
+            tool_failure_message(&ToolFailure::LedgerChanged)
+                .starts_with("The Ledger this change was for isn't open")
+        );
     }
 }

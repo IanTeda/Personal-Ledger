@@ -15,9 +15,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
+use lib_toast::{Notice, Notify, ToastKind};
 use schemars::JsonSchema;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Result;
@@ -179,6 +180,18 @@ pub enum ToolFailure {
     /// transport, never by a toolbox.
     #[error("the server is busy")]
     Busy,
+    /// A write tool's change breaks one of the Ledger's rules: holds the Interactor's refusal as
+    /// its domain's Message, already resolved, which the Assistant is told as it is (ADR-0072).
+    #[error("the change was refused")]
+    Refused(String),
+    /// The Client's main thread didn't answer a write in time, or has quit, so the change wasn't
+    /// made (ADR-0074); raised by the transport.
+    #[error("the Client didn't answer")]
+    NotAnswered,
+    /// The Ledger a write was for isn't the one open now, or none is: nothing was written
+    /// (ADR-0074).
+    #[error("the Ledger the call was for isn't open")]
+    LedgerChanged,
 }
 
 /// A tool call in flight, resolving to its result as JSON or why it has none. A named future
@@ -217,6 +230,239 @@ pub trait AssistantToolbox: Send + Sync {
     /// Runs the tool `name` on `arguments` against the Ledger file at `ledger`, the one the Client
     /// has open, or none.
     fn call(&self, name: &str, arguments: Value, ledger: Option<&Path>) -> ToolCall;
+}
+
+/// One field of an edit tool's input (ADR-0072): left out, it stays as it is; an explicit `null`
+/// clears it; a value sets it, a list replacing the whole list. Declare the field
+/// `#[serde(default)]`, so an omitted field decodes as [`Patch::Keep`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Patch<T> {
+    #[default]
+    Keep,
+    Clear,
+    Set(T),
+}
+
+impl<T> Patch<T> {
+    /// The field as it stands after the edit, from `current`, as it stood before.
+    pub fn merge(self, current: Option<T>) -> Option<T> {
+        match self {
+            Self::Keep => current,
+            Self::Clear => None,
+            Self::Set(value) => Some(value),
+        }
+    }
+}
+
+/// A present field: `null` clears, anything else is the value. An absent field never reaches
+/// here, so it is `#[serde(default)]`'s [`Patch::Keep`].
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Patch<T> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        Ok(Option::<T>::deserialize(deserializer)?.map_or(Self::Clear, Self::Set))
+    }
+}
+
+/// An Assistant is shown the field as an optional `T`.
+impl<T: JsonSchema> JsonSchema for Patch<T> {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        <Option<T>>::schema_name()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        <Option<T>>::json_schema(generator)
+    }
+}
+
+/// What a write tool's handler made of a call: the row as it now stands, in its domain's read
+/// shape, and the change's Toast and History label, the tool's Message naming the Assistant, or
+/// none when the call changed nothing (ADR-0073, ADR-0075).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change<O> {
+    pub row: O,
+    pub label: Option<String>,
+}
+
+/// A write tool's result as an Assistant reads it: the row, with whether the call changed it, so a
+/// no-op shows (ADR-0072).
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ChangedRow<O> {
+    #[serde(flatten)]
+    pub row: O,
+    /// `false` when the call left the row as it was.
+    pub changed: bool,
+}
+
+/// How a write tool's call ended on the Client's main thread: its result, or why it has none.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WriteAnswer {
+    Wrote(Value),
+    Failed(ToolFailure),
+}
+
+/// Runs a write tool over its ports for the Assistant named, raising its Notices on the sink.
+type WriteHandler<P> = Arc<dyn Fn(&P, Value, &str, &mut dyn Notify) -> WriteAnswer + Send + Sync>;
+
+/// One write tool (ADR-0072): it wraps an Interactor a Client already runs, and runs on the
+/// Client's main thread over `LedgerPorts`' ports, never on the read snapshot (ADR-0074). Its name
+/// and description are English constants, as a read tool's are.
+pub struct AssistantWrite<P: ?Sized> {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// The key of the domain whose Read & write level gates the tool.
+    pub domain: &'static str,
+    pub input_schema: Value,
+    /// The schema of the row and its `changed`.
+    pub output_schema: Value,
+    pub annotations: ToolAnnotations,
+    handler: WriteHandler<P>,
+}
+
+impl<P: ?Sized + 'static> AssistantWrite<P> {
+    /// A write tool of `domain` whose `handler` makes one change over `P` for the Assistant it is
+    /// given the name of, `idempotent` where calling it twice changes no more than once (ADR-0073).
+    /// A refusal reaches the Assistant as its `refusal` Message.
+    pub fn new<I, O, E>(
+        name: &'static str,
+        description: &'static str,
+        domain: &'static str,
+        idempotent: bool,
+        handler: fn(&P, I, &str) -> Result<Change<O>, E>,
+        refusal: fn(&E) -> String,
+    ) -> Self
+    where
+        I: DeserializeOwned + JsonSchema + 'static,
+        O: Serialize + JsonSchema + 'static,
+        E: 'static,
+    {
+        Self {
+            name,
+            description,
+            domain,
+            input_schema: schemars::schema_for!(I).to_value(),
+            output_schema: schemars::schema_for!(ChangedRow<O>).to_value(),
+            annotations: ToolAnnotations {
+                read_only: false,
+                destructive: Some(false),
+                idempotent: Some(idempotent),
+                open_world: Some(false),
+            },
+            handler: Arc::new(
+                move |ports: &P, arguments: Value, assistant: &str, notify: &mut dyn Notify| {
+                    let arguments = match arguments {
+                        Value::Null => Value::Object(serde_json::Map::new()),
+                        arguments => arguments,
+                    };
+                    let input = match serde_json::from_value(arguments) {
+                        Ok(input) => input,
+                        Err(error) => {
+                            return WriteAnswer::Failed(ToolFailure::BadArguments(
+                                error.to_string(),
+                            ));
+                        }
+                    };
+                    let change = match handler(ports, input, assistant) {
+                        Ok(change) => change,
+                        Err(refused) => {
+                            return WriteAnswer::Failed(ToolFailure::Refused(refusal(&refused)));
+                        }
+                    };
+                    let changed = change.label.is_some();
+                    if let Some(label) = change.label {
+                        // One label names the History entry and the Toast (ADR-0075).
+                        notify.notify(Notice::Changed(label.clone()));
+                        notify.notify(Notice::Toast(ToastKind::Info, label));
+                    }
+                    match serde_json::to_value(ChangedRow {
+                        row: change.row,
+                        changed,
+                    }) {
+                        Ok(result) => WriteAnswer::Wrote(result),
+                        Err(error) => {
+                            tracing::error!(tool = name, %error, "A write tool's row wouldn't encode");
+                            WriteAnswer::Failed(ToolFailure::Failed)
+                        }
+                    }
+                },
+            ),
+        }
+    }
+
+    /// Runs the tool over `ports` on an Assistant's `arguments`, for the Assistant named
+    /// `assistant`, raising a committed change's `Notice::Changed` and Info Toast on `notify`.
+    pub fn call(
+        &self,
+        ports: &P,
+        arguments: Value,
+        assistant: &str,
+        notify: &mut dyn Notify,
+    ) -> WriteAnswer {
+        (self.handler)(ports, arguments, assistant, notify)
+    }
+
+    /// The same tool over `Q`, which holds the ports `P` that `ports` reaches: how `lib-database`
+    /// binds each domain's write tools to `LedgerPorts`.
+    pub fn bind<Q: ?Sized + 'static>(self, ports: fn(&Q) -> &P) -> AssistantWrite<Q> {
+        let handler = self.handler;
+        AssistantWrite {
+            name: self.name,
+            description: self.description,
+            domain: self.domain,
+            input_schema: self.input_schema,
+            output_schema: self.output_schema,
+            annotations: self.annotations,
+            handler: Arc::new(
+                move |holder: &Q, arguments: Value, assistant: &str, notify: &mut dyn Notify| {
+                    handler(ports(holder), arguments, assistant, notify)
+                },
+            ),
+        }
+    }
+}
+
+impl<P: ?Sized> AssistantWrite<P> {
+    /// The tool as `tools/list` and the page show it, without its handler.
+    pub fn descriptor(&self) -> ToolDescriptor {
+        ToolDescriptor {
+            name: self.name,
+            description: self.description,
+            domain: self.domain,
+            access: ToolAccess::Write,
+            input_schema: self.input_schema.clone(),
+            output_schema: self.output_schema.clone(),
+            annotations: self.annotations,
+        }
+    }
+}
+
+impl<P: ?Sized> Clone for AssistantWrite<P> {
+    fn clone(&self) -> Self {
+        Self {
+            name: self.name,
+            description: self.description,
+            domain: self.domain,
+            input_schema: self.input_schema.clone(),
+            output_schema: self.output_schema.clone(),
+            annotations: self.annotations,
+            handler: Arc::clone(&self.handler),
+        }
+    }
+}
+
+impl<P: ?Sized> fmt::Debug for AssistantWrite<P> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AssistantWrite")
+            .field("name", &self.name)
+            .field("domain", &self.domain)
+            .field("annotations", &self.annotations)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<P: ?Sized> Clone for AssistantTool<P> {
@@ -344,5 +590,163 @@ mod tests {
         assert_eq!(descriptor.annotations, ToolAnnotations::READ);
         assert_eq!(descriptor.input_schema, tool.input_schema);
         assert_eq!(descriptor.output_schema, tool.output_schema);
+    }
+
+    /// A counter's write tool: `bump` adds `by` to the count held, refusing to pass ten.
+    #[derive(Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Bump {
+        by: u32,
+        #[serde(default)]
+        note: Patch<String>,
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct TooMany(u32);
+
+    fn bump(
+        count: &std::cell::RefCell<u32>,
+        input: Bump,
+        assistant: &str,
+    ) -> Result<Change<Total>, TooMany> {
+        let mut count = count.borrow_mut();
+        let total = *count + input.by;
+        if total > 10 {
+            return Err(TooMany(total));
+        }
+        *count = total;
+        Ok(Change {
+            row: Total { total },
+            label: (input.by > 0).then(|| format!("{assistant} bumped the count to {total}")),
+        })
+    }
+
+    fn bumper() -> AssistantWrite<std::cell::RefCell<u32>> {
+        AssistantWrite::new("bump", "Bumps.", "counts", false, bump, |TooMany(total)| {
+            format!("{total} is too many")
+        })
+    }
+
+    #[test]
+    fn a_write_returns_the_row_with_changed_and_raises_its_label_as_changed_and_an_info_toast() {
+        let count = std::cell::RefCell::new(2);
+        let mut notices = Vec::new();
+
+        let answer = bumper().call(&count, json!({ "by": 3 }), "Claude Code", &mut notices);
+
+        assert_eq!(
+            answer,
+            WriteAnswer::Wrote(json!({ "total": 5, "changed": true }))
+        );
+        let label = "Claude Code bumped the count to 5".to_string();
+        assert_eq!(
+            notices,
+            [
+                Notice::Changed(label.clone()),
+                Notice::Toast(ToastKind::Info, label)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_write_that_changes_nothing_is_changed_false_and_raises_nothing() {
+        let count = std::cell::RefCell::new(2);
+        let mut notices = Vec::new();
+
+        let answer = bumper().call(&count, json!({ "by": 0 }), "Claude Code", &mut notices);
+
+        assert_eq!(
+            answer,
+            WriteAnswer::Wrote(json!({ "total": 2, "changed": false }))
+        );
+        assert_eq!(notices, []);
+    }
+
+    #[test]
+    fn a_refused_write_is_its_message_and_bad_arguments_are_bad_arguments() {
+        let count = std::cell::RefCell::new(8);
+        let mut notices = Vec::new();
+
+        let refused = bumper().call(&count, json!({ "by": 3 }), "Claude Code", &mut notices);
+        let bad = bumper().call(
+            &count,
+            json!({ "by": "three" }),
+            "Claude Code",
+            &mut notices,
+        );
+
+        assert_eq!(
+            refused,
+            WriteAnswer::Failed(ToolFailure::Refused("11 is too many".into()))
+        );
+        assert!(
+            matches!(bad, WriteAnswer::Failed(ToolFailure::BadArguments(_))),
+            "{bad:?}"
+        );
+        assert_eq!(*count.borrow(), 8, "nothing was written");
+        assert_eq!(notices, []);
+    }
+
+    #[test]
+    fn a_write_tool_is_write_access_with_the_write_hints_and_its_row_schema_has_changed() {
+        let descriptor = bumper().descriptor();
+
+        assert_eq!(descriptor.access, ToolAccess::Write);
+        assert_eq!(
+            descriptor.annotations,
+            ToolAnnotations {
+                read_only: false,
+                destructive: Some(false),
+                idempotent: Some(false),
+                open_world: Some(false),
+            }
+        );
+        assert!(descriptor.output_schema["properties"]["changed"].is_object());
+        assert!(descriptor.output_schema["properties"]["total"].is_object());
+        assert!(descriptor.input_schema["properties"]["note"].is_object());
+    }
+
+    #[test]
+    fn a_bound_write_reaches_its_ports_through_the_holder() {
+        struct Ledger {
+            count: std::cell::RefCell<u32>,
+        }
+        let bound = bumper().bind(|ledger: &Ledger| &ledger.count);
+        let ledger = Ledger {
+            count: std::cell::RefCell::new(1),
+        };
+
+        let answer = bound.call(&ledger, json!({ "by": 1 }), "Desk", &mut Vec::new());
+
+        assert_eq!(
+            answer,
+            WriteAnswer::Wrote(json!({ "total": 2, "changed": true }))
+        );
+        assert_eq!(*ledger.count.borrow(), 2);
+    }
+
+    #[derive(Deserialize)]
+    struct Patched {
+        #[serde(default)]
+        note: Patch<String>,
+    }
+
+    #[test]
+    fn a_patch_keeps_an_omitted_field_clears_a_null_and_sets_a_value() {
+        let decode = |value: Value| -> Patch<String> {
+            serde_json::from_value::<Patched>(value)
+                .expect("a patch decodes")
+                .note
+        };
+
+        assert_eq!(decode(json!({})), Patch::Keep);
+        assert_eq!(decode(json!({ "note": null })), Patch::Clear);
+        assert_eq!(
+            decode(json!({ "note": "hi" })),
+            Patch::Set("hi".to_string())
+        );
+        assert_eq!(Patch::Keep.merge(Some(1)), Some(1));
+        assert_eq!(Patch::<u32>::Clear.merge(Some(1)), None);
+        assert_eq!(Patch::Set(2).merge(Some(1)), Some(2));
     }
 }

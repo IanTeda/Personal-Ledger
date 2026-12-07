@@ -5026,6 +5026,7 @@ dependencies = [
  "lib_shell",
  "lib_tag_removal",
  "lib_tags",
+ "lib_toast",
  "lib_transaction_import",
  "lib_transactions",
  "lib_unit_deletion",
@@ -5370,6 +5371,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.20",
+ "tracing",
  "unicode-segmentation",
 ]
 

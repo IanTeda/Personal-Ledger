@@ -31,6 +31,7 @@
 //! keystrokes at all.
 
 mod assistant_uses;
+mod assistant_writes;
 mod caret_blink;
 mod commands;
 mod date_clock;
@@ -216,6 +217,7 @@ pub fn build(
     shell.start_toast_clock(cx);
     shell.start_date_clock(cx);
     shell.start_assistant_uses(cx);
+    shell.start_assistant_writes(cx);
     shell.start_caret_blink(cx);
     shell.set_log_capture(
         logs.buffer,

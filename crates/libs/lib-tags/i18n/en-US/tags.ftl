@@ -100,3 +100,15 @@ tags-argument-into-preview = Travel
 ## What History calls each Tags change, for Undo, Redo and the header's list (#1249).
 tags-changed-added = Add tag { $tag }
 tags-changed-edited = Edit tag { $tag }
+
+## An Assistant's change to a Tag (ADR-0073, ADR-0075): the Info Toast it raises and the label of
+## its History entry, naming the Assistant as it is called now. `$assistant` is the Assistant's
+## name, `$tag` the Tag's name as written, `$from` its name before a rename.
+tags-assistant-added = { $assistant } added Tag { $tag }
+tags-assistant-renamed = { $assistant } renamed Tag { $from } to { $tag }
+tags-assistant-recoloured = { $assistant } recoloured Tag { $tag }
+
+## A refusal an Assistant's model reads as its write tool's error, where the form has no words of
+## its own: the form never confirms a blank name, and its Tag is one the person picked.
+tags-assistant-refusal-name-required = A tag needs a name.
+tags-assistant-refusal-not-found = No tag has this id. Call list_tags for the tags' ids.
