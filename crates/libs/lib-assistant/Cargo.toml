@@ -1,0 +1,32 @@
+[package]
+name = "lib_assistant"
+version = "0.1.0"
+edition = "2024"
+# Never published to crates.io; also lets cargo-deny skip licence checks on workspace crates.
+publish = false
+license.workspace = true
+
+[lib]
+# Usage is specified by unit tests, not doctests (see CLAUDE.md Conventions).
+doctest = false
+
+[dependencies]
+## -- Internal Dependencies --
+lib_core = { path = "../lib-core" }
+
+## -- Workspace Dependencies --
+# A token is `plk_` and 32 random bytes, base64url without padding (ADR-0067).
+base64 = { workspace = true }
+secrecy = { workspace = true }
+# Only a token's SHA-256 is kept (ADR-0067).
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[features]
+# The `AssistantsFile` contract suite (`contract`), for each Client to run against its shim over
+# `lib-config`'s assistants file (ADR-0071).
+test-support = []
+
+[lints]
+workspace = true

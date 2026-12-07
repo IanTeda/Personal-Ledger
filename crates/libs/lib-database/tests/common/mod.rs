@@ -51,6 +51,7 @@ pub const SHARED_CRATES: &[&str] = &["lib_shell", "lib_toast", "lib_viper"];
 /// Settings, whose pages reach Configuration and the Ledger through theirs.
 pub const FEATURE_CRATES: &[&str] = &[
     "lib_accounts",
+    "lib_assistant",
     "lib_balance_checks",
     "lib_bills",
     "lib_budgets",

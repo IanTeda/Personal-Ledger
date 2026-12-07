@@ -9,6 +9,7 @@ mod account_deletion;
 mod accounts;
 mod announcer;
 mod assets;
+mod assistant;
 mod bill_payments;
 mod bills;
 mod budgets;

@@ -67,7 +67,7 @@ tui-piechart = { version = "1.0.2" }
 
 # Polls stdin with a timeout for the start-up terminal colour probe (`detect.rs`), safely.
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.4", features = ["event"] }
+rustix = { workspace = true, features = ["event"] }
 
 [dev-dependencies]
 # `reference`, the `docs/commands.md` rows the palette test counts.

@@ -1,0 +1,236 @@
+//! An Assistant (`GLOSSARY.md`): its id, name, access per domain (ADR-0070), the SHA-256 of its
+//! token (ADR-0067), the day it was added and the day it last made a request. The token itself is
+//! made once, shown once and never kept.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use lib_core::Date;
+use secrecy::{ExposeSecret as _, SecretString};
+use sha2::{Digest as _, Sha256};
+
+/// An Assistant's id on this device, one more than the highest kept when it was added.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AssistantId(pub u32);
+
+impl fmt::Display for AssistantId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// What an Assistant may do with one domain's Assistant Tools (ADR-0070).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Access {
+    /// The domain's tools are hidden.
+    #[default]
+    Off,
+    /// The domain's read tools are listed.
+    Read,
+    /// The domain's read and write tools are listed.
+    ReadWrite,
+}
+
+/// An Assistant's level per domain, by the domain's key (`AssistantTool::domain`, such as `tags`).
+/// A domain it doesn't name is [`Access::Off`], so Off is never stored and two equal sets of levels
+/// compare equal however they were built.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccessLevels(BTreeMap<String, Access>);
+
+impl AccessLevels {
+    /// `domain`'s level, Off when it isn't named.
+    pub fn get(&self, domain: &str) -> Access {
+        self.0.get(domain).copied().unwrap_or_default()
+    }
+
+    /// Sets `domain`'s level; Off forgets the domain.
+    pub fn set(&mut self, domain: &str, access: Access) {
+        match access {
+            Access::Off => {
+                self.0.remove(domain);
+            }
+            Access::Read | Access::ReadWrite => {
+                self.0.insert(domain.to_owned(), access);
+            }
+        }
+    }
+
+    /// Each domain whose level isn't Off, by key.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, Access)> {
+        self.0
+            .iter()
+            .map(|(domain, access)| (domain.as_str(), *access))
+    }
+}
+
+impl<'d> FromIterator<(&'d str, Access)> for AccessLevels {
+    fn from_iter<I: IntoIterator<Item = (&'d str, Access)>>(levels: I) -> Self {
+        let mut set = Self::default();
+        for (domain, access) in levels {
+            set.set(domain, access);
+        }
+        set
+    }
+}
+
+/// An Assistant's token: `plk_` and 32 random bytes, base64url without padding (ADR-0067). Shown
+/// once in Add assistant, then dropped; only its [`TokenHash`] is written.
+#[derive(Debug, Clone)]
+pub struct Token(SecretString);
+
+impl Token {
+    /// The token made from 32 random bytes, which the Client's [`crate::TokenMint`] draws from the
+    /// OS random source.
+    pub fn from_bytes(bytes: &[u8; 32]) -> Self {
+        Self(SecretString::from(format!(
+            "plk_{}",
+            URL_SAFE_NO_PAD.encode(bytes)
+        )))
+    }
+
+    /// The token's text, for the one time it is shown.
+    pub fn expose_secret(&self) -> &str {
+        self.0.expose_secret()
+    }
+
+    /// The SHA-256 that is kept in its place.
+    pub fn hash(&self) -> TokenHash {
+        TokenHash::of(self.expose_secret())
+    }
+}
+
+/// The SHA-256 of a token, as 64 lowercase hex digits: what `assistants.conf` keeps. A random
+/// 256-bit token needs no salt, and the hash can't be used to log in (ADR-0067).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TokenHash(String);
+
+impl TokenHash {
+    /// The hash of the token text `token`, as a bearer check computes it from a request.
+    pub fn of(token: &str) -> Self {
+        let digest = Sha256::digest(token.as_bytes());
+        Self(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+
+    /// A hash read back from the file, if it is 64 hex digits; kept lowercase.
+    pub fn from_hex(hex: &str) -> Option<Self> {
+        (hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .then(|| Self(hex.to_ascii_lowercase()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// One Assistant as `assistants.conf` keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Assistant {
+    pub id: AssistantId,
+    pub name: String,
+    pub access: AccessLevels,
+    pub token_sha256: TokenHash,
+    pub created: Date,
+    /// The last day a request passed the bearer check with its token, `None` until one does.
+    pub last_used: Option<Date>,
+}
+
+/// What Add and Edit assistant set: the name and the level per domain.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AssistantDraft {
+    pub name: String,
+    pub access: AccessLevels,
+}
+
+impl AssistantDraft {
+    /// The name as kept: its runs of whitespace, line breaks included, made one space and its ends
+    /// trimmed, so it stays one line of the file; refused when nothing is left.
+    pub(crate) fn name(&self) -> crate::Result<String> {
+        let name = self.name.split_whitespace().collect::<Vec<_>>().join(" ");
+        if name.is_empty() {
+            Err(crate::Error::NameRequired)
+        } else {
+            Ok(name)
+        }
+    }
+}
+
+/// The `chmod` that restricts the folder or the file to its owner (ADR-0067).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chmod {
+    /// `chmod 700`, for the `assistants` folder.
+    Folder,
+    /// `chmod 600`, for `assistants.conf`.
+    File,
+}
+
+impl Chmod {
+    /// The mode, as `chmod` is given it.
+    pub fn mode(self) -> &'static str {
+        match self {
+            Self::Folder => "700",
+            Self::File => "600",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_token_is_plk_and_its_32_bytes_in_base64url_without_padding() {
+        let token = Token::from_bytes(&[0xff; 32]);
+        assert_eq!(token.expose_secret(), format!("plk_{}8", "_".repeat(42)));
+    }
+
+    #[test]
+    fn a_tokens_hash_is_its_sha256_in_lowercase_hex() {
+        assert_eq!(
+            TokenHash::of("abc").as_str(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            Token::from_bytes(&[0; 32]).hash(),
+            TokenHash::of(Token::from_bytes(&[0; 32]).expose_secret())
+        );
+    }
+
+    #[test]
+    fn a_hash_reads_back_only_as_64_hex_digits() {
+        let upper = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD";
+        assert_eq!(TokenHash::from_hex(upper), Some(TokenHash::of("abc")));
+        assert_eq!(TokenHash::from_hex("ba78"), None);
+        assert_eq!(TokenHash::from_hex(&"g".repeat(64)), None);
+    }
+
+    #[test]
+    fn a_token_never_shows_in_debug() {
+        let token = Token::from_bytes(&[7; 32]);
+        assert!(!format!("{token:?}").contains(token.expose_secret()));
+    }
+
+    #[test]
+    fn a_domain_not_named_is_off_and_off_is_never_kept() {
+        let mut levels: AccessLevels = [("tags", Access::Read), ("bills", Access::Off)]
+            .into_iter()
+            .collect();
+        assert_eq!(levels.get("tags"), Access::Read);
+        assert_eq!(levels.get("bills"), Access::Off);
+        assert_eq!(levels.get("payees"), Access::Off);
+
+        levels.set("tags", Access::Off);
+        assert_eq!(levels, AccessLevels::default());
+    }
+
+    #[test]
+    fn a_name_is_one_trimmed_line_and_blank_is_refused() {
+        let draft = |name: &str| AssistantDraft {
+            name: name.into(),
+            access: AccessLevels::default(),
+        };
+        assert_eq!(draft("  Claude\n Code ").name(), Ok("Claude Code".into()));
+        assert_eq!(draft(" \n\t").name(), Err(crate::Error::NameRequired));
+    }
+}

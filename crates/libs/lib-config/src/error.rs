@@ -36,6 +36,40 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    /// A file couldn't be read: `assistants.conf`, which is opened through its permission check
+    /// rather than the `config` crate.
+    #[error("Could not read {path:?}: {source}")]
+    Read {
+        /// The file read.
+        path: std::path::PathBuf,
+        /// Why it failed.
+        source: std::io::Error,
+    },
+
+    /// `assistants.conf` or its folder is open to someone other than the user running Personal
+    /// Ledger, so it is neither read nor written, never repaired (ADR-0067).
+    #[error(
+        "{} must be restricted to its owner: run `chmod {} {}`",
+        path.display(),
+        if *folder { "700" } else { "600" },
+        path.display()
+    )]
+    NotRestricted {
+        /// The folder or file.
+        path: std::path::PathBuf,
+        /// Whether it is the folder (`chmod 700`) rather than the file (`chmod 600`).
+        folder: bool,
+    },
+
+    /// `assistants.conf` holds a line, key or value it can't read.
+    #[error("{path:?} line {line}: an unknown or garbled entry")]
+    Garbled {
+        /// The file read.
+        path: std::path::PathBuf,
+        /// The line, counted from 1.
+        line: usize,
+    },
+
     /// Two commands are bound to the same key, leaving one unreachable.
     #[error("Invalid key binding config: {0}")]
     InvalidKeyBindingConfig(String),

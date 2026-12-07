@@ -727,6 +727,7 @@ dependencies = [
  "gpui-component",
  "lib_account_deletion",
  "lib_accounts",
+ "lib_assistant",
  "lib_balance_checks",
  "lib_bill_payments",
  "lib_bills",
@@ -759,6 +760,7 @@ dependencies = [
  "lib_unit_deletion",
  "lib_units",
  "lib_viper",
+ "rand 0.8.8",
  "serde",
  "serde_json",
  "tempfile",
@@ -4781,6 +4783,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lib_assistant"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "lib_core",
+ "secrecy",
+ "sha2 0.10.9",
+ "thiserror 2.0.20",
+ "tracing",
+]
+
+[[package]]
 name = "lib_balance_checks"
 version = "0.1.0"
 dependencies = [
@@ -4913,6 +4927,7 @@ dependencies = [
  "lib_colour_theme",
  "lib_core",
  "lib_tracing",
+ "rustix 1.1.6",
  "secrecy",
  "serde",
  "serde_json",
