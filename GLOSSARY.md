@@ -509,7 +509,7 @@ A language-model service a Client sends a request to, such as Claude, OpenAI or 
 _Avoid_: AI, LLM, model — a model is the one a Model Provider serves, chosen per Model Provider.
 
 **Assistant**:
-An external AI agent, such as Claude Desktop or Claude Code, connected to a Client's local MCP server with its own revocable token. It has read-only access to the Ledger. Per Client, never synced. See [ADR-0034](docs/adr/0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md).
+An external AI agent, such as Claude Desktop or Claude Code, connected to a Client's local MCP server with its own revocable token. It has read-only access to the Ledger. Belongs to the device: every Client on it shares the device's Assistants, and they never sync. See [ADR-0034](docs/adr/0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md) and [ADR-0067](docs/adr/0067-assistant-tokens-are-kept-as-hashes-in-a-restricted-config-folder.md).
 _Avoid_: Agent, bot, Model Provider — the Client calls out to a Model Provider, while an Assistant calls in to the Client.
 
 **Search**:
