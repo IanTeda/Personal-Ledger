@@ -13,7 +13,7 @@
   | Crate | Tool | Returns |
   | --- | --- | --- |
   | `lib-accounts` | `ledger_overview` | The base Unit, today, Account counts by Account Kind, and Net Worth as the Accounts page shows it: a base-Unit net figure, with other Units listed and never summed |
-  | `lib-accounts` | `list_accounts` | Every Account of all four Account Kinds, with its Unit, Institution, Balance, Outstanding Principal or Quantity, and whether it is closed |
+  | `lib-accounts` | `list_accounts` | Every Account of all four Account Kinds, with its Unit, Institution, and its Balance, Outstanding Principal or Quantity |
   | `lib-categories` | `list_categories` | The Category tree, with each Category's Category Type and parent |
   | `lib-payees` | `list_payees` | Payees and their Payee Aliases |
   | `lib-tags` | `list_tags` | Tags, retired ones included |
@@ -26,9 +26,10 @@
 - **Wire format:** amounts are decimal strings, signed as stored (`"-123.45"`), each with its Unit code beside it, never floats or Locale-formatted. Dates are ISO `YYYY-MM-DD`. Filters take `RowID`s, which the `list_*` tools hand out, never names.
 - **Paging and size:** `search_transactions` returns 100 results by default and 500 at most, newest date first and then by id, paged by an opaque `cursor`, with `total_count` on every response. `bills` and `spending_totals` must have a date range, of at most about 5 years. The `list_*` tools aren't paged.
 - **Figures come from the domain rules.** Balance, Net Worth (`lib_accounts::net_worth`), Budget figures (`lib-budgets`' figures over `BudgetReads`) and Bill status (`lib_bills::status`) are worked out by the domain crates' existing rules over rows loaded into their types, never a second time in SQL, so an Assistant always agrees with the screen.
-- **Today** is the Clock's day, which the Client hands the server, so Bill status and the current month match the UI.
+- **Today** is the Clock's day, which the Client hands the server, so Bill status and the current month match the UI. `lib_database`'s `AssistantTools::bound` takes the `lib_core::Clock` each Client already builds, and each call hands a handler that needs it the day as a `Date`; no handler builds a Clock.
+- **The Accounts tools read today's Account model**, one record with an `AccountType` and one stored `balance`, not the four record shapes the glossary describes. Each Account reports `kind` as an Account Kind with a stable token (`transaction`, `credit_card`, `loan`, `investment`), and a Transaction Account also its `transaction_account_type` (`cash` or `bank`); `ledger_overview` counts all four Kinds, a Kind with no Accounts as 0. Each Account carries exactly one of `balance` (Transaction and Credit Card Accounts), `outstanding_principal` (Loan) or `quantity` (Investment), each the stored `balance` signed as stored, so a debt is negative and the figures add up to `ledger_overview`'s Net Worth. Its Institution is `{ id, name }` and its Unit `{ id, code }`. Accounts have no closed state yet, so `list_accounts` has no closed field; when they gain one, it lists closed Accounts too, marked `closed: true`, never hiding them. Decided in [the Accounts read tools against today's Account model](https://github.com/IanTeda/Personal-Ledger/issues/1766).
 - **Errors:** a bad id or a range that is too long is an MCP tool error carrying a Message, not a protocol error. A tool's name and description are English constants in `assistant.rs`, not Messages, because they are instructions to a model, not text a person reads in a Client.
-- **One list, held by a test:** `docs/settings.md`'s AI assistants section lists every tool and what it returns, and a test in `lib-mcp` checks the registry against that list, as `lib-commands`' `reference` test checks `docs/commands.md`.
+- **One list, held by a test:** `docs/settings.md`'s AI assistants section lists every tool and what it returns, and a test in `lib_database`, which alone holds the bound list, checks it against that list ([lib-mcp's server port and how it runs the bound tools](https://github.com/IanTeda/Personal-Ledger/issues/1765)), as `lib-commands`' `reference` test checks `docs/commands.md`.
 
 ## Considered Options
 
