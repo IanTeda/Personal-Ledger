@@ -45,10 +45,10 @@
 //! Backup are wireframes with nothing behind them yet ([`sync_server`], [`backup`]); each opens an
 //! Edit overlay on `e` (`popup::settings::overlay`), which the View draws over the dimmed page
 //! like the picker and which, like a field open in place, takes every key and shows `INSERT`.
-//! AI Assistants and History are wireframes too, on [`list::Page`] ([`ai_assistants`],
-//! [`history`]): AI Assistants opens the same overlay frame for a model provider's `n` and `e`,
-//! and History's undo keys only open the "not yet built" Dialog, as `u` and `ctrl r` bind nowhere
-//! else.
+//! History is a wireframe too, on [`list::Page`] ([`history`]): its undo keys only open the "not
+//! yet built" Dialog, as `u` and `ctrl r` bind nowhere else. AI Assistants is real, on the same
+//! trait ([`ai_assistants`]): it draws `lib-assistant`'s Presenter, which the Shell holds for the
+//! session, and its Dialogs draw over the frame as Units' do.
 //!
 //! Every page but Units reads its keys from one table ([`keys`]), which both its `handle_key`
 //! and its hint bar are built from, so the two can't drift; Units keeps its Presenter's hints.
@@ -96,6 +96,9 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Clear, Paragraph},
 };
 
+use lib_core::configuration::KeyBindingConfig;
+
+use crate::assistant::AssistantsHost;
 use crate::colours::Colours;
 use crate::format::clip;
 use crate::msg;
@@ -394,6 +397,7 @@ pub struct SettingsView {
     payees: payees::PayeesPage,
     documents: documents::DocumentsPage,
     inventory: inventory::InventoryPage,
+    /// Settings › AI assistants, on the Shell's one page Presenter (`crate::assistant`).
     ai_assistants: ai_assistants::AiAssistantsPage,
     history: history::HistoryPage,
     sync_server: sync_server::SyncServerPage,
@@ -465,13 +469,22 @@ impl SettingsView {
             payees: payees::PayeesPage::new(),
             documents: documents::DocumentsPage::new(),
             inventory: inventory::InventoryPage::new(),
-            ai_assistants: ai_assistants::AiAssistantsPage::new(),
+            ai_assistants: ai_assistants::AiAssistantsPage::new(Rc::new(RefCell::new(
+                AssistantsHost::detached(clock.clone(), &KeyBindingConfig::default()),
+            ))),
             history: history::HistoryPage::new(),
             sync_server: sync_server::SyncServerPage::default(),
             backup: backup::BackupPage::default(),
             logs: logs::LogsPage::new(logs, clock),
             about: about::AboutPage::default(),
         }
+    }
+
+    /// Hosts Settings › AI assistants on `host`, the Shell's one page Presenter, in place of the
+    /// detached page a View starts with.
+    pub fn with_assistants(mut self, host: Rc<RefCell<AssistantsHost>>) -> Self {
+        self.ai_assistants = ai_assistants::AiAssistantsPage::new(host);
+        self
     }
 
     /// With no Ledger open: the this ledger pages are refused, and a remembered one gives way to
@@ -689,14 +702,11 @@ impl SettingsView {
             || self.logs.close_confirm()
             || self.sync_server.close_overlay()
             || self.backup.close_overlay()
-            || self.ai_assistants.close_overlay()
     }
 
     /// Whether a page's Edit overlay is open: Sync Server's, Backup's or AI Assistants'.
     fn overlay_open(&self) -> bool {
-        self.sync_server.overlay_open()
-            || self.backup.overlay_open()
-            || self.ai_assistants.overlay_open()
+        self.sync_server.overlay_open() || self.backup.overlay_open()
     }
 
     /// What a form page reads on this draw.
@@ -726,6 +736,10 @@ impl View for SettingsView {
         if self.editor.is_some() {
             return self.handle_editor_key(key);
         }
+        // An AI assistants Dialog takes every key, `[`, `]` and `p` included.
+        if self.ai_assistants.dialog_open() {
+            return list::Page::handle_key(&mut self.ai_assistants, key);
+        }
         // A Units Dialog and the Unit prices view take every key, `[`, `]` and `p` included.
         if let Some(page) = self
             .units_page
@@ -743,9 +757,6 @@ impl View for SettingsView {
         }
         if self.backup.overlay_open() {
             return self.backup.handle_key(key);
-        }
-        if self.ai_assistants.overlay_open() {
-            return list::Page::handle_key(&mut self.ai_assistants, key);
         }
         if let Some(picker) = &mut self.picker {
             return match picker.handle_key(key) {
@@ -821,15 +832,20 @@ impl View for SettingsView {
         self.editor.is_some() || self.overlay_open()
     }
 
-    /// A Units Dialog opened from Settings › Units, which `Shell` draws over the frame.
+    /// A Units Dialog opened from Settings › Units, or an AI assistants Dialog, which `Shell`
+    /// draws over the frame.
     fn dialog_open(&self) -> bool {
-        self.units_page
-            .as_ref()
-            .is_some_and(units::UnitsPage::dialog_open)
+        self.ai_assistants.dialog_open()
+            || self
+                .units_page
+                .as_ref()
+                .is_some_and(units::UnitsPage::dialog_open)
     }
 
     fn render_dialog(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours) {
-        if let Some(page) = &self.units_page {
+        if self.ai_assistants.dialog_open() {
+            self.ai_assistants.render_dialog(frame, area, c);
+        } else if let Some(page) = &self.units_page {
             page.render_dialog(frame, area, c);
         }
     }
@@ -853,6 +869,7 @@ impl View for SettingsView {
             .as_mut()
             .map(units::UnitsPage::take_toasts)
             .unwrap_or_default();
+        toasts.extend(self.ai_assistants.take_toasts());
         toasts.extend(self.logs.take_toasts());
         toasts
     }
@@ -981,7 +998,6 @@ impl View for SettingsView {
             frame.render_widget(crate::popup::Dim, area);
             self.sync_server.render_overlay(frame, area, c);
             self.backup.render_overlay(frame, area, c);
-            self.ai_assistants.render_overlay(frame, area, c);
         }
     }
 
@@ -1290,6 +1306,25 @@ mod tests {
         text
     }
 
+    /// The open Dialog drawn over the frame as `Shell::draw` does, as text.
+    pub(super) fn render_dialog_at(view: &SettingsView, width: u16, height: u16) -> String {
+        let c = &Colours::default();
+        let mut terminal =
+            Terminal::new(TestBackend::new(width, height)).expect("test backend should initialise");
+        terminal
+            .draw(|frame| view.render_dialog(frame, frame.area(), c))
+            .expect("drawing the dialog should not error");
+        let buffer = terminal.backend().buffer();
+        let mut text = String::new();
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                text.push_str(buffer[(x, y)].symbol());
+            }
+            text.push('\n');
+        }
+        text
+    }
+
     fn render(view: &SettingsView) -> String {
         render_at(view, 96, 28)
     }
@@ -1550,7 +1585,6 @@ mod tests {
             SettingsPage::Payees,
             SettingsPage::Documents,
             SettingsPage::Inventory,
-            SettingsPage::AiAssistants,
         ];
         for page in list_pages {
             let pane = pane_of(&render_at(&at(WindowSize::XLarge, Some(page)), 256, 72));
@@ -1603,14 +1637,6 @@ mod tests {
         let pane = pane_of(&render_at(&view, 256, 72));
         assert!(pane.contains("m merge"), "{pane}");
         assert!(pane.contains("LIKELY DUPLICATE"), "{pane}");
-
-        // `x` removes a provider and revokes an assistant.
-        let mut view = at(WindowSize::XLarge, Some(SettingsPage::AiAssistants));
-        assert!(pane_of(&render_at(&view, 256, 72)).contains("x remove"));
-        press(&mut view, &[KeyCode::Tab]);
-        let pane = pane_of(&render_at(&view, 256, 72));
-        assert!(pane.contains("x revoke"), "{pane}");
-        assert!(pane.contains("ASSISTANT"), "{pane}");
     }
 
     #[test]

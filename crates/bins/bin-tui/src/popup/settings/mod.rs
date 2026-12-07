@@ -9,7 +9,6 @@ pub mod edit;
 pub mod git_backup;
 pub mod guard;
 pub mod overlay;
-pub mod provider;
 pub mod sync_server;
 
 use crate::colours::Colours;

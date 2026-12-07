@@ -3,6 +3,7 @@
 //! detection, and hands the rest to this crate.
 
 mod account;
+pub mod assistant;
 mod category;
 pub mod colours;
 mod error;

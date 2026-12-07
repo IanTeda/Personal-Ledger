@@ -41,6 +41,10 @@ lib_tracing = { path = "../../libs/lib-tracing" }
 lib_units = { path = "../../libs/lib-units" }
 lib_price_feed = { path = "../../libs/lib-price-feed" }
 lib_viper = { path = "../../libs/lib-viper" }
+# Settings › AI assistants hosts its Presenters, and runs the Assistants' loopback MCP server on
+# `main`'s Tokio runtime beside the Open Ledger (ADR-0068, ADR-0071).
+lib_assistant = { path = "../../libs/lib-assistant" }
+lib_mcp = { path = "../../libs/lib-mcp" }
 
 ## -- Workspace Dependencies --
 # OSC 52 carries clipboard text base64-encoded (`link`).
@@ -50,6 +54,8 @@ clap = { workspace = true }
 # The state directory `tui-state.json` lives in (`state`).
 dirs = { workspace = true }
 futures-util = { workspace = true }
+# A new Assistant's token, from the OS random source (ADR-0067).
+rand = { workspace = true }
 regex = { workspace = true }
 secrecy = { workspace = true }
 serde = { workspace = true }
@@ -70,6 +76,8 @@ tui-piechart = { version = "1.0.2" }
 rustix = { workspace = true, features = ["event"] }
 
 [dev-dependencies]
+# The contract suite the `assistant` module runs its `AssistantsFile` shim against.
+lib_assistant = { path = "../../libs/lib-assistant", features = ["test-support"] }
 # `reference`, the `docs/commands.md` rows the palette test counts.
 lib_commands = { path = "../../libs/lib-commands", features = ["test-support"] }
 # The folder picker and footer-hint tests rebind keys through `KeyBindingConfig::overriding`.

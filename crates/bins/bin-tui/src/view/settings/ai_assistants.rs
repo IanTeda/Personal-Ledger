@@ -1,649 +1,513 @@
-//! Settings › AI Assistants (TUI-034): two blocks, each a list with its own add key. Model
-//! providers (PROVIDER · MODEL · KEY · STATUS) over a note that keys stay in the OS keychain, then
-//! Assistant access, the MCP server's address, access and approval over the assistants connected
-//! to it. Everything here stays on this Client and never syncs. Status is a glyph plus a word,
-//! never colour alone, and Assistants are read only: Read & write is drawn dim as "not yet
-//! offered" (ADR-0034). `tab` moves between the blocks.
+//! Settings › AI Assistants (TUI-034): the ASSISTANT ACCESS · MCP SERVER block, the server's
+//! status over the Assistants allowed to read this Ledger, and the Add, Edit and Revoke assistant
+//! Dialogs (TUI-096). Everything here stays on this Client and never syncs. Status is a glyph plus
+//! a word, never colour alone (ADR-0034).
 //!
-//! A wireframe: there is no `lib-mcp` server and no provider client yet, so both lists are
-//! [`PROVIDERS`] and [`ASSISTANTS`], and every key but the movement opens the Shell's "not yet
-//! built" Dialog. `n` and `e` on a provider open the Add / Edit model provider overlay
-//! (`popup::settings::provider`), which the Settings View draws over the page and which takes
-//! every key while open; its API key is masked.
+//! The page draws `lib-assistant`'s Presenter's view model, hosted by `crate::assistant`'s
+//! [`AssistantsHost`], which the Shell holds for the session so the switch and the Assistants
+//! survive Settings being rebuilt. Every key but `[`, `]` and `p` is the Presenter's, so `n`, `e`,
+//! `x` and `s` act here as on the Desktop, `[keybindings]` overrides included, and a Dialog opened
+//! here draws over Settings. It reads no Ledger, so the page is open with none.
 //!
-//! At X-Large the page docks its detail pane (DESKTOP-148, [`super::pane`]) for the selected row of
-//! the block with focus: PROVIDER, or ASSISTANT, then ACTIVITY, from the same fixture.
+//! At X-Large the page docks a detail pane for the selected row, from the same view model.
 
-use crossterm::event::{KeyCode, KeyEvent};
-use lib_core::{Date, TimeOfDay};
-use lib_locale::format::format_time_minutes;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crossterm::event::KeyEvent;
+use lib_assistant::presenter::{AssistantsPageViewModel, ServerState};
+use lib_toast::ToastKind;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
     text::{Line, Span},
-    widgets::Paragraph,
+    widgets::{Paragraph, Wrap},
 };
 
-use super::keys::{self, Binding, Press};
 use super::list::{self, Cell, Column, Row, Table, Tone};
 use super::pane::{Group, Pane};
+use crate::assistant::AssistantsHost;
 use crate::colours::Colours;
 use crate::msg;
-use crate::popup::settings::overlay::Outcome;
-use crate::popup::settings::provider::ProviderPopup;
 use crate::view::Action;
 
-/// Widths of the PROVIDER, MODEL and KEY columns; STATUS takes the rest.
-const PROVIDER_WIDTH: u16 = 24;
-const MODEL_WIDTH: u16 = 20;
-const KEY_WIDTH: u16 = 18;
-/// Widths of the ASSISTANT, ACCESS and LAST SEEN columns.
+/// Widths of the ASSISTANT, ACCESS and ADDED columns; LAST USED takes the rest.
 const ASSISTANT_WIDTH: u16 = 24;
-const ACCESS_WIDTH: u16 = 12;
-const SEEN_WIDTH: u16 = 18;
+const ACCESS_WIDTH: u16 = 24;
+const ADDED_WIDTH: u16 = 14;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Status {
-    Connected,
-    KeyRejected,
-    Idle,
-}
-
-impl Status {
-    /// A glyph and a word, so the state never rests on colour alone.
-    fn cell(self) -> Cell {
-        match self {
-            Self::Connected => Cell::tone(msg::tui_settings_ai_connected(), Tone::Accent),
-            Self::KeyRejected => Cell::tone(msg::tui_settings_ai_key_rejected(), Tone::Negative),
-            Self::Idle => Cell::muted(msg::tui_settings_ai_idle()),
-        }
-    }
-}
-
-// wireframe: TUI-034's three providers. The key is where it lives, never the key.
-struct FixtureProvider {
-    name: &'static str,
-    model: &'static str,
-    key: &'static str,
-    status: Status,
-}
-
-const PROVIDERS: [FixtureProvider; 3] = [
-    FixtureProvider {
-        name: "Claude",
-        model: "claude-sonnet-5-5",
-        key: "keychain",
-        status: Status::Connected,
-    },
-    FixtureProvider {
-        name: "Ollama (local)",
-        model: "llama3.1:8b",
-        key: "localhost:11434",
-        status: Status::Connected,
-    },
-    FixtureProvider {
-        name: "OpenAI",
-        model: "gpt-5",
-        key: "keychain",
-        status: Status::KeyRejected,
-    },
-];
-
-/// wireframe: the provider answers go to unless a conversation picks another.
-const DEFAULT_PROVIDER: usize = 0;
-
-/// wireframe: when an assistant was last seen.
-#[derive(Clone, Copy)]
-enum Seen {
-    Today(TimeOfDay),
-    On(Date),
-}
-
-// wireframe: TUI-034's two connected assistants.
-struct FixtureAssistant {
-    name: &'static str,
-    seen: Seen,
-    status: Status,
-}
-
-const ASSISTANTS: [FixtureAssistant; 2] = [
-    FixtureAssistant {
-        name: "Claude Desktop",
-        seen: Seen::Today(TimeOfDay::hms(14, 2, 0)),
-        status: Status::Connected,
-    },
-    FixtureAssistant {
-        name: "Claude Code",
-        seen: Seen::On(Date::ymd(2026, 9, 12)),
-        status: Status::Idle,
-    },
-];
-
-/// wireframe: where the MCP server listens, on this device only.
-const SERVER_ADDRESS: &str = "127.0.0.1:7421";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Block {
-    Providers,
-    Assistants,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Command {
-    Row,
-    Block,
-    Edit,
-    Test,
-    New,
-    Default,
-    Remove,
-}
-
-/// The page's keys and its hint bar, one table (#898).
-const KEYS: &[Binding<Command>] = &[
-    Binding {
-        keys: keys::ROW_KEYS,
-        label: "j/k",
-        hint: msg::tui_settings_hint_row,
-        command: Command::Row,
-    },
-    Binding {
-        keys: &[Press::key(KeyCode::Tab)],
-        label: "tab",
-        hint: msg::tui_settings_hint_ai_block,
-        command: Command::Block,
-    },
-    Binding {
-        keys: &[Press::char('e')],
-        label: "e",
-        hint: msg::tui_settings_hint_edit,
-        command: Command::Edit,
-    },
-    Binding {
-        keys: &[Press::char('t')],
-        label: "t",
-        hint: msg::tui_settings_hint_test,
-        command: Command::Test,
-    },
-    Binding {
-        keys: &[Press::char('n')],
-        label: "n",
-        hint: msg::tui_settings_hint_add,
-        command: Command::New,
-    },
-    Binding {
-        keys: &[Press::char('D')],
-        label: "D",
-        hint: msg::tui_settings_hint_make_default,
-        command: Command::Default,
-    },
-    Binding {
-        keys: &[Press::char('x')],
-        label: "x",
-        hint: msg::tui_settings_hint_remove_revoke,
-        command: Command::Remove,
-    },
-];
+/// The server's state as its row draws it: a glyph beside the words, so it never rests on colour.
+const ON_GLYPH: &str = "\u{25cf} ";
+const NOT_RUNNING_GLYPH: &str = "\u{25a0} ";
+const OFF_GLYPH: &str = "\u{25cb} ";
 
 pub(super) struct AiAssistantsPage {
-    block: Block,
-    provider: usize,
-    assistant: usize,
-    /// `Some` while the Add / Edit model provider overlay is open.
-    overlay: Option<ProviderPopup>,
+    host: Rc<RefCell<AssistantsHost>>,
 }
 
 impl AiAssistantsPage {
-    pub(super) fn new() -> Self {
-        Self {
-            block: Block::Providers,
-            provider: 0,
-            assistant: 0,
-            overlay: None,
-        }
+    pub(super) fn new(host: Rc<RefCell<AssistantsHost>>) -> Self {
+        Self { host }
     }
 
-    pub(super) fn overlay_open(&self) -> bool {
-        self.overlay.is_some()
+    pub(super) fn dialog_open(&self) -> bool {
+        self.host.borrow().dialog_open()
     }
 
-    /// Closes the overlay, discarding what was typed; `false` when it wasn't open.
-    pub(super) fn close_overlay(&mut self) -> bool {
-        self.overlay.take().is_some()
+    pub(super) fn render_dialog(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours) {
+        self.host.borrow().render_dialog(frame, area, c);
     }
 
-    pub(super) fn render_overlay(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours) {
-        if let Some(overlay) = &self.overlay {
-            overlay.render(frame, area, c);
-        }
+    pub(super) fn take_toasts(&mut self) -> Vec<(ToastKind, String)> {
+        self.host.borrow_mut().take_toasts()
     }
 
-    fn handle_overlay_key(&mut self, key: KeyEvent) -> Option<Action> {
-        let overlay = self.overlay.as_mut()?;
-        Some(match overlay.handle_key(key) {
-            Outcome::Stay => Action::NoOp,
-            Outcome::Cancel => {
-                self.overlay = None;
-                Action::NoOp
-            }
-            Outcome::Save => {
-                self.overlay = None;
-                Action::NotYetBuilt("provider save")
-            }
-        })
+    fn view(&self) -> AssistantsPageViewModel {
+        self.host.borrow().view_model()
+    }
+}
+
+/// The server's status as a cell.
+fn status_cell(view: &AssistantsPageViewModel) -> Cell {
+    let server = &view.server;
+    match server.state {
+        ServerState::On => Cell::tone(format!("{ON_GLYPH}{}", server.status), Tone::Accent),
+        ServerState::NotRunning => Cell::tone(
+            format!("{NOT_RUNNING_GLYPH}{}", server.status),
+            Tone::Negative,
+        ),
+        ServerState::Off => Cell::muted(format!("{OFF_GLYPH}{}", server.status)),
     }
 }
 
 impl list::Page for AiAssistantsPage {
+    /// Every key the Presenter's keymap binds, and the Dialog's while one is open; `None` leaves
+    /// the rest to Settings.
     fn handle_key(&mut self, key: KeyEvent) -> Option<Action> {
-        if self.overlay.is_some() {
-            return self.handle_overlay_key(key);
-        }
-        let providers = self.block == Block::Providers;
-        Some(match keys::lookup(KEYS, key)? {
-            Command::Row => {
-                let step = list::motion(key)?;
-                match self.block {
-                    Block::Providers => {
-                        self.provider = lib_list_cursor::step(self.provider, PROVIDERS.len(), step);
-                    }
-                    Block::Assistants => {
-                        self.assistant =
-                            lib_list_cursor::step(self.assistant, ASSISTANTS.len(), step);
-                    }
-                }
-                Action::NoOp
-            }
-            Command::Block => {
-                self.block = if providers {
-                    Block::Assistants
-                } else {
-                    Block::Providers
-                };
-                Action::NoOp
-            }
-            Command::New if providers => {
-                self.overlay = Some(ProviderPopup::new(PROVIDERS[0].name, "", true));
-                Action::NoOp
-            }
-            Command::Edit if providers => {
-                let provider = &PROVIDERS[self.provider];
-                self.overlay = Some(ProviderPopup::new(provider.name, provider.model, false));
-                Action::NoOp
-            }
-            Command::New => Action::NotYetBuilt("assistant add"),
-            Command::Edit => Action::NotYetBuilt("assistant edit"),
-            Command::Test if providers => Action::NotYetBuilt("provider test"),
-            Command::Test => Action::NotYetBuilt("assistant test"),
-            Command::Default if providers => Action::NotYetBuilt("provider default"),
-            // An assistant has no default to make.
-            Command::Default => Action::NoOp,
-            Command::Remove if providers => Action::NotYetBuilt("provider remove"),
-            Command::Remove => Action::NotYetBuilt("assistant revoke"),
-        })
+        self.host.borrow_mut().handle_key(key)
     }
 
     fn scope_note(&self) -> String {
         msg::tui_settings_scope_ai_assistants_counts(
-            i64::try_from(PROVIDERS.len()).unwrap_or(i64::MAX),
-            i64::try_from(ASSISTANTS.len()).unwrap_or(i64::MAX),
+            i64::try_from(self.view().rows.len()).unwrap_or(i64::MAX),
         )
     }
 
     fn hints(&self) -> Vec<(String, String)> {
-        keys::hints(KEYS)
+        self.view()
+            .hints
+            .into_iter()
+            .map(|hint| (hint.chord, hint.action))
+            .collect()
     }
 
     fn render(&self, frame: &mut Frame<'_>, area: Rect, focused: bool, _pane: bool, c: &Colours) {
-        let providers = Table {
-            heading: msg::tui_settings_ai_providers(),
-            add: vec![("n".into(), msg::tui_settings_ai_add_provider())],
+        let view = self.view();
+        let table = Table {
+            heading: view.server.heading.clone(),
+            add: Vec::new(),
             columns: vec![
                 Column::left(
-                    msg::tui_settings_ai_provider(),
-                    Constraint::Length(PROVIDER_WIDTH),
-                ),
-                Column::left(
-                    msg::tui_settings_ai_model(),
-                    Constraint::Length(MODEL_WIDTH),
-                ),
-                Column::left(msg::tui_settings_ai_key(), Constraint::Length(KEY_WIDTH)),
-                Column::left(msg::tui_settings_ai_status(), Constraint::Min(0)),
-            ],
-            rows: PROVIDERS
-                .iter()
-                .enumerate()
-                .map(|(index, provider)| {
-                    let mut name = vec![(provider.name.to_string(), Tone::Plain)];
-                    if index == DEFAULT_PROVIDER {
-                        name.push((" ".into(), Tone::Plain));
-                        name.push((msg::tui_settings_ai_default(), Tone::Chip(true)));
-                    }
-                    Row::Item {
-                        cells: vec![
-                            Cell(name),
-                            Cell::plain(provider.model),
-                            Cell::muted(provider.key),
-                            provider.status.cell(),
-                        ],
-                        selected: index == self.provider,
-                        dim: false,
-                    }
-                })
-                .collect(),
-        };
-        let assistants = Table {
-            heading: msg::tui_settings_ai_assistants(),
-            add: vec![("n".into(), msg::tui_settings_ai_add_assistant())],
-            columns: vec![
-                Column::left(
-                    msg::tui_settings_ai_assistant(),
+                    view.column_name.clone(),
                     Constraint::Length(ASSISTANT_WIDTH),
                 ),
-                Column::left(
-                    msg::tui_settings_ai_access(),
-                    Constraint::Length(ACCESS_WIDTH),
-                ),
-                Column::left(
-                    msg::tui_settings_ai_last_seen(),
-                    Constraint::Length(SEEN_WIDTH),
-                ),
-                Column::left(msg::tui_settings_ai_status(), Constraint::Min(0)),
+                Column::left(view.column_access.clone(), Constraint::Length(ACCESS_WIDTH)),
+                Column::left(view.column_added.clone(), Constraint::Length(ADDED_WIDTH)),
+                Column::left(view.column_last_used.clone(), Constraint::Min(0)),
             ],
-            rows: ASSISTANTS
+            rows: view
+                .rows
                 .iter()
-                .enumerate()
-                .map(|(index, assistant)| Row::Item {
+                .map(|row| Row::Item {
                     cells: vec![
-                        Cell::plain(assistant.name),
-                        Cell::plain(msg::tui_settings_ai_read_only()),
-                        Cell::muted(seen(assistant.seen)),
-                        assistant.status.cell(),
+                        Cell::plain(row.name.clone()),
+                        Cell::plain(row.access.clone()),
+                        Cell::muted(row.added.clone()),
+                        Cell::muted(row.last_used.clone()),
                     ],
-                    selected: index == self.assistant,
+                    selected: Some(row.id) == view.selected,
                     dim: false,
                 })
                 .collect(),
         };
-        // The MCP server's facts, drawn between the block's rule and its assistants.
-        let lead = [
-            (
-                msg::tui_settings_ai_server(),
-                Cell(vec![
-                    (msg::tui_settings_ai_server_on(), Tone::Accent),
-                    (format!(" · {SERVER_ADDRESS}"), Tone::Plain),
-                ]),
-            ),
-            (
-                msg::tui_settings_ai_access(),
-                Cell(vec![
-                    (msg::tui_settings_ai_read_only(), Tone::Chip(true)),
-                    ("  ".into(), Tone::Plain),
-                    (msg::tui_settings_ai_read_write_not_offered(), Tone::Muted),
-                ]),
-            ),
-            (
-                msg::tui_settings_ai_approval(),
-                Cell::plain(msg::tui_settings_ai_approval_value()),
-            ),
-        ];
-        let [
-            providers_area,
-            providers_note,
-            _,
-            assistants_area,
-            _,
-            server_note,
-        ] = Layout::vertical([
-            Constraint::Length(providers.height_with(0)),
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(assistants.height_with(lead.len())),
+        // The MCP server's facts, drawn between the block's rule and its Assistants.
+        let mut lead = vec![(view.server.label.clone(), status_cell(&view))];
+        for note in [&view.server.reason, &view.server.no_ledger]
+            .into_iter()
+            .flatten()
+        {
+            lead.push((String::new(), Cell::muted(note.clone())));
+        }
+        let note = view
+            .load_error
+            .clone()
+            .or_else(|| view.empty.clone())
+            .map(|text| (text, view.load_error.is_some()));
+        let [table_area, note_area, _, footnote] = Layout::vertical([
+            Constraint::Length(table.height_with(lead.len())),
+            Constraint::Length(if note.is_some() { 2 } else { 0 }),
             Constraint::Min(0),
-            Constraint::Length(1),
+            Constraint::Length(2),
         ])
         .areas(area);
-        providers.render_with(
-            &[],
-            frame,
-            providers_area,
-            focused && self.block == Block::Providers,
-            c,
-        );
+        table.render_with(&lead, frame, table_area, focused, c);
+        if let Some((text, error)) = note {
+            let style = if error { c.negative() } else { c.muted() };
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(text, style))).wrap(Wrap { trim: false }),
+                note_area,
+            );
+        }
         frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                msg::tui_settings_ai_providers_note(),
-                c.muted(),
-            ))),
-            providers_note,
-        );
-        assistants.render_with(
-            &lead,
-            frame,
-            assistants_area,
-            focused && self.block == Block::Assistants,
-            c,
-        );
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                msg::tui_settings_ai_server_note(),
-                c.muted(),
-            ))),
-            server_note,
+            Paragraph::new(Line::from(Span::styled(view.footnote, c.muted())))
+                .wrap(Wrap { trim: false }),
+            footnote,
         );
     }
 
     fn pane(&self) -> Pane {
-        let group = match self.block {
-            Block::Providers => {
-                let provider = &PROVIDERS[self.provider];
-                let default = self.provider == DEFAULT_PROVIDER;
-                let mut title = vec![(provider.name.to_string(), Tone::Plain)];
-                if default {
-                    title.push((" ".into(), Tone::Plain));
-                    title.push((msg::tui_settings_ai_default(), Tone::Chip(true)));
-                }
-                // The default provider has no default to make.
-                let commands: &[Command] = if default {
-                    &[Command::Test, Command::Edit, Command::Remove]
-                } else {
-                    &[
-                        Command::Test,
-                        Command::Edit,
-                        Command::Default,
-                        Command::Remove,
-                    ]
-                };
-                Group::new(msg::tui_settings_pane_provider())
-                    .title(Cell(title))
-                    .fact(msg::tui_settings_ai_model(), provider.model)
-                    .fact(msg::tui_settings_ai_key(), provider.key)
-                    .fact(msg::tui_settings_ai_status(), provider.status.cell())
-                    .keys(relabel(
-                        keys::named(KEYS, commands),
-                        msg::tui_settings_hint_remove(),
-                    ))
-            }
-            Block::Assistants => {
-                let assistant = &ASSISTANTS[self.assistant];
-                Group::new(msg::tui_settings_pane_assistant())
-                    .title(assistant.name)
-                    .fact(
-                        msg::tui_settings_ai_access(),
-                        msg::tui_settings_ai_read_only(),
-                    )
-                    .fact(msg::tui_settings_ai_last_seen(), seen(assistant.seen))
-                    .fact(msg::tui_settings_ai_status(), assistant.status.cell())
-                    .keys(relabel(
-                        keys::named(KEYS, &[Command::Remove]),
-                        msg::tui_settings_pane_revoke(),
-                    ))
-            }
+        let view = self.view();
+        let Some(row) = view.rows.iter().find(|row| Some(row.id) == view.selected) else {
+            return Pane::default();
         };
-        Pane::with_activity(vec![group])
-    }
-}
-
-/// `keys` with `x`'s shared `remove · revoke` hint narrowed to what it does on the selected row.
-fn relabel(keys: Vec<(String, String)>, remove: String) -> Vec<(String, String)> {
-    let shared = msg::tui_settings_hint_remove_revoke();
-    keys.into_iter()
-        .map(|(key, hint)| {
-            if hint == shared {
-                (key, remove.clone())
-            } else {
-                (key, hint)
-            }
-        })
-        .collect()
-}
-
-/// When an assistant was last seen, as its row says it.
-fn seen(seen: Seen) -> String {
-    match seen {
-        Seen::Today(time) => msg::tui_settings_ai_seen_today(&format_time_minutes(time)),
-        Seen::On(date) => crate::format::date(date),
+        let keys: Vec<(String, String)> = view
+            .hints
+            .iter()
+            .skip(2)
+            .map(|hint| (hint.chord.clone(), hint.action.clone()))
+            .collect();
+        // The Presenter raises each outcome as a Toast, so the pane keeps no ACTIVITY.
+        Pane {
+            groups: vec![
+                Group::new(msg::tui_settings_pane_assistant())
+                    .title(row.name.clone())
+                    .fact(view.column_access.clone(), row.access.clone())
+                    .fact(view.column_added.clone(), Cell::muted(row.added.clone()))
+                    .fact(
+                        view.column_last_used.clone(),
+                        Cell::muted(row.last_used.clone()),
+                    )
+                    .keys(keys),
+            ],
+            activity: false,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use crossterm::event::{KeyCode, KeyModifiers};
+    use lib_assistant::fake::{
+        FakeServer, FixedMint, InMemoryAssistantsFile, RecordingClipboard, RecordingSwitch,
+        SampleDomains,
+    };
+    use lib_assistant::{
+        AccessLevels, Assistant, AssistantId, AssistantsFile as _, Reason, TokenHash,
+    };
+    use lib_core::configuration::KeyBindingConfig;
 
     use super::*;
+    use crate::assistant::AssistantHosting;
     use crate::view::View;
-    use crate::view::settings::tests::render_at;
+    use crate::view::settings::tests::{render_at, render_dialog_at};
     use crate::view::settings::{SettingsPage, SettingsView};
 
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
+    /// The fakes behind a hosted page, for a test to read back.
+    struct Fakes {
+        file: Rc<InMemoryAssistantsFile>,
+        server: Rc<FakeServer>,
+        switch: Rc<RecordingSwitch>,
+        clipboard: Rc<RecordingClipboard>,
+        host: Rc<RefCell<AssistantsHost>>,
     }
 
-    fn page() -> SettingsView {
-        let mut view = SettingsView::new();
+    fn day() -> lib_core::Date {
+        lib_core::Date::ymd(2026, 12, 7)
+    }
+
+    fn kept(id: u32, name: &str) -> Assistant {
+        Assistant {
+            id: AssistantId(id),
+            name: name.to_string(),
+            access: AccessLevels::default(),
+            token_sha256: TokenHash::from_hex(&"ab".repeat(32)).expect("a SHA-256"),
+            created: lib_core::Date::ymd(2026, 9, 12),
+            last_used: None,
+        }
+    }
+
+    fn fakes(assistants: Vec<Assistant>, enabled: bool) -> Fakes {
+        crate::locale::init_for_tests();
+        let file = Rc::new(InMemoryAssistantsFile::holding(assistants));
+        let server = Rc::new(FakeServer::default());
+        let switch = Rc::new(RecordingSwitch::default());
+        let clipboard = Rc::new(RecordingClipboard::default());
+        let hosting = AssistantHosting {
+            file: file.clone(),
+            mint: Rc::new(FixedMint([7; 32])),
+            server: server.clone(),
+            domains: Rc::new(SampleDomains),
+            switch: switch.clone(),
+            ledger: Rc::new(|_| {}),
+            enabled,
+            port: 7421,
+        };
+        let host = Rc::new(RefCell::new(AssistantsHost::new(
+            hosting,
+            clipboard.clone(),
+            lib_core::Clock::fixed(day()),
+            &KeyBindingConfig::default(),
+            true,
+        )));
+        Fakes {
+            file,
+            server,
+            switch,
+            clipboard,
+            host,
+        }
+    }
+
+    fn page(fakes: &Fakes) -> SettingsView {
+        let mut view = SettingsView::new().with_assistants(fakes.host.clone());
         view.update(&Action::OpenSettingsPage(SettingsPage::AiAssistants));
         view
     }
 
+    fn press(view: &mut SettingsView, code: KeyCode) {
+        view.handle_key(KeyEvent::new(code, KeyModifiers::NONE));
+    }
+
+    fn type_text(view: &mut SettingsView, text: &str) {
+        for ch in text.chars() {
+            press(view, KeyCode::Char(ch));
+        }
+    }
+
+    fn names(fakes: &Fakes) -> Vec<String> {
+        fakes
+            .file
+            .read()
+            .expect("the file reads")
+            .into_iter()
+            .map(|assistant| assistant.name)
+            .collect()
+    }
+
     #[test]
-    fn at_96_by_30_the_page_draws_tui_034_with_read_and_write_not_yet_offered() {
-        crate::locale::init_for_tests();
-        let text = render_at(&page(), 96, 30);
+    fn the_page_draws_the_presenters_server_and_assistants_with_no_fixture() {
+        let fakes = fakes(vec![kept(1, "Claude Code")], true);
+        fakes.host.borrow_mut().bring_up();
+
+        let text = render_at(&page(&fakes), 96, 30);
+
         for needle in [
             "Settings › AI assistants",
-            "this device · 3 providers · 2 assistants",
-            "MODEL PROVIDERS",
-            "n add provider",
-            "Claude [default]",
-            "claude-sonnet-5-5",
-            "● connected",
-            "■ key rejected",
-            "Keys stay in the OS keychain and never sync.",
-            "ASSISTANT ACCESS · MCP SERVER",
-            "n add assistant",
-            "● on · 127.0.0.1:7421",
-            "[read only]",
-            "read & write · not yet offered",
-            "ask before each change",
-            "Claude Desktop",
-            "today 2:02",
-            "○ idle",
-            "The server listens on this device only.",
+            "this device · 1 assistant",
+            "● On · 127.0.0.1:7421",
+            "Claude Code",
         ] {
             assert!(text.contains(needle), "{needle} missing:\n{text}");
         }
-    }
-
-    #[test]
-    fn tab_moves_between_the_blocks_and_j_k_move_in_the_focused_one() {
-        let mut page = AiAssistantsPage::new();
-        let mut handle = |code| list::Page::handle_key(&mut page, key(code));
-        assert_eq!(handle(KeyCode::Char('j')), Some(Action::NoOp));
-        assert_eq!(handle(KeyCode::Tab), Some(Action::NoOp));
-        assert_eq!(handle(KeyCode::Char('j')), Some(Action::NoOp));
-        assert_eq!(page.provider, 1);
-        assert_eq!((page.block, page.assistant), (Block::Assistants, 1));
-    }
-
-    #[test]
-    fn every_other_key_shows_not_yet_built_by_block() {
-        let mut page = AiAssistantsPage::new();
-        let mut handle = |code| {
-            let modifiers = if code == KeyCode::Char('D') {
-                KeyModifiers::SHIFT
-            } else {
-                KeyModifiers::NONE
-            };
-            list::Page::handle_key(&mut page, KeyEvent::new(code, modifiers))
-        };
-        assert_eq!(
-            handle(KeyCode::Char('t')),
-            Some(Action::NotYetBuilt("provider test"))
-        );
-        assert_eq!(
-            handle(KeyCode::Char('D')),
-            Some(Action::NotYetBuilt("provider default"))
-        );
-        assert_eq!(
-            handle(KeyCode::Char('x')),
-            Some(Action::NotYetBuilt("provider remove"))
-        );
-        handle(KeyCode::Tab);
-        for (code, command) in [
-            (KeyCode::Char('n'), "assistant add"),
-            (KeyCode::Char('e'), "assistant edit"),
-            (KeyCode::Char('t'), "assistant test"),
-            (KeyCode::Char('x'), "assistant revoke"),
-        ] {
-            assert_eq!(handle(code), Some(Action::NotYetBuilt(command)));
+        for gone in ["Claude Desktop", "model providers", "keychain"] {
+            assert!(!text.contains(gone), "{gone} still shows:\n{text}");
         }
     }
 
     #[test]
-    fn e_opens_the_provider_overlay_whose_api_key_renders_masked_and_esc_closes_it_first() {
-        crate::locale::init_for_tests();
-        let mut view = page();
-        view.handle_key(key(KeyCode::Char('e')));
-        assert!(view.popup_open() && view.editing());
-        // Tab to the API key, then type one.
-        view.handle_key(key(KeyCode::Tab));
-        view.handle_key(key(KeyCode::Tab));
-        for ch in "sk-hunter2".chars() {
-            view.handle_key(key(KeyCode::Char(ch)));
-        }
+    fn with_none_kept_the_page_says_how_to_add_one() {
+        let text = render_at(&page(&fakes(Vec::new(), false)), 96, 30);
+
+        assert!(text.contains("○ Off"), "{text}");
+        assert!(text.contains("this device · 0 assistants"), "{text}");
+        assert!(text.contains("Press n"), "{text}");
+    }
+
+    #[test]
+    fn s_switches_the_server_on_and_off_through_the_switch_and_the_server() {
+        let fakes = fakes(vec![kept(1, "Claude Code")], false);
+        let mut view = page(&fakes);
+
+        press(&mut view, KeyCode::Char('s'));
+        assert_eq!(fakes.switch.written(), [true]);
+        assert!(render_at(&view, 96, 30).contains("● On"));
+        assert!(
+            fakes
+                .server
+                .handed()
+                .last()
+                .is_some_and(|handed| handed.len() == 1)
+        );
+
+        press(&mut view, KeyCode::Char('s'));
+        assert_eq!(fakes.switch.written(), [true, false]);
+        assert!(render_at(&view, 96, 30).contains("○ Off"));
+    }
+
+    #[test]
+    fn a_port_in_use_is_not_running_with_its_reason() {
+        let fakes = fakes(Vec::new(), false);
+        fakes.server.answer(Some(Reason::AddrInUse));
+        let mut view = page(&fakes);
+
+        press(&mut view, KeyCode::Char('s'));
+
         let text = render_at(&view, 96, 30);
-        for needle in [
-            "edit model provider",
-            "claude-sonnet-5-5",
-            "••••••••••",
-            "never shown again",
-            "untested",
-        ] {
-            assert!(text.contains(needle), "{needle} missing:\n{text}");
-        }
-        assert!(!text.contains("sk-hunter2"), "the key shows:\n{text}");
+        assert!(text.contains("■ Not running"), "{text}");
+        assert!(text.contains("7421"), "{text}");
+    }
 
-        // A locked Save keeps it open; a passing test unlocks it and Save says it is not yet built.
-        assert_eq!(view.handle_key(key(KeyCode::Enter)), Some(Action::NoOp));
-        view.handle_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL));
-        assert_eq!(
-            view.handle_key(key(KeyCode::Enter)),
-            Some(Action::NotYetBuilt("provider save"))
+    #[test]
+    fn at_launch_a_failed_start_raises_an_error_toast() {
+        let fakes = fakes(Vec::new(), true);
+        fakes.server.answer(Some(Reason::AddrInUse));
+
+        fakes.host.borrow_mut().bring_up();
+
+        let toasts = fakes.host.borrow_mut().take_toasts();
+        assert!(
+            toasts.iter().any(|(kind, _)| *kind == ToastKind::Error),
+            "{toasts:?}"
         );
-        assert!(!view.popup_open());
+    }
 
-        view.handle_key(key(KeyCode::Char('n')));
-        view.handle_key(key(KeyCode::Esc));
-        assert!(!view.popup_open());
+    #[test]
+    fn n_opens_add_whose_create_keeps_the_assistant_and_shows_its_token_once() {
+        let fakes = fakes(Vec::new(), true);
+        let mut view = page(&fakes);
+
+        press(&mut view, KeyCode::Char('n'));
+        assert!(view.dialog_open());
+        // `j` types into the Name; it steps the domain rows only once one has focus.
+        type_text(&mut view, "Claude Code");
+        let form = render_dialog_at(&view, 96, 30);
+        assert!(form.contains("Claude Code"), "{form}");
+        assert!(form.contains("Read & write"), "{form}");
+        press(&mut view, KeyCode::Enter);
+
+        assert_eq!(names(&fakes), ["Claude Code"]);
+        let created = render_dialog_at(&view, 96, 30);
+        assert!(created.contains("plk_"), "the token shows once:\n{created}");
+        assert!(created.contains("http://127.0.0.1:7421/mcp"), "{created}");
+
+        press(&mut view, KeyCode::Char('c'));
+        assert_eq!(fakes.clipboard.copied().len(), 1);
+        press(&mut view, KeyCode::Enter);
+        assert!(!view.dialog_open());
+        let after = render_at(&view, 96, 30);
+        assert!(after.contains("Claude Code"), "{after}");
+        assert!(!after.contains("plk_"), "the token is gone:\n{after}");
+    }
+
+    #[test]
+    fn e_edits_the_selected_assistants_levels_and_x_revokes_it() {
+        let fakes = fakes(
+            vec![kept(1, "Claude Code"), kept(2, "Claude Desktop")],
+            false,
+        );
+        let mut view = page(&fakes);
+
+        press(&mut view, KeyCode::Char('e'));
+        assert!(view.dialog_open());
+        // Tab to the first domain, then `→` steps its level.
+        press(&mut view, KeyCode::Tab);
+        press(&mut view, KeyCode::Right);
+        press(&mut view, KeyCode::Enter);
+        assert!(!view.dialog_open());
+        let edited = fakes.file.read().expect("reads");
+        assert_ne!(edited[0].access, AccessLevels::default());
+
+        press(&mut view, KeyCode::Char('j'));
+        press(&mut view, KeyCode::Char('x'));
+        assert!(view.dialog_open());
+        assert!(render_dialog_at(&view, 96, 30).contains("Claude Desktop"));
+        press(&mut view, KeyCode::Enter);
+        assert_eq!(names(&fakes), ["Claude Code"]);
+        assert!(
+            fakes
+                .server
+                .handed()
+                .last()
+                .is_some_and(|handed| handed.len() == 1),
+            "the server was handed the rest"
+        );
+    }
+
+    #[test]
+    fn esc_cancels_a_dialog_first_and_then_steps_back_to_the_index() {
+        let fakes = fakes(vec![kept(1, "Claude Code")], false);
+        let mut view = page(&fakes);
+
+        press(&mut view, KeyCode::Char('x'));
+        assert!(view.dialog_open());
+        press(&mut view, KeyCode::Esc);
+        assert!(!view.dialog_open());
+        assert_eq!(names(&fakes), ["Claude Code"]);
         assert!(view.back(), "the page steps back to the index");
     }
 
     #[test]
-    fn the_hint_bar_is_the_keys_the_page_takes() {
+    fn a_file_that_wont_read_makes_add_unavailable_and_says_why() {
+        let fakes = fakes(Vec::new(), false);
+        fakes.file.refuse(Some(lib_assistant::Error::Unreadable));
+        fakes.host.borrow_mut().ledger_opened(None);
+        let mut view = page(&fakes);
+
+        press(&mut view, KeyCode::Char('n'));
+
+        assert!(!view.dialog_open());
+    }
+
+    #[test]
+    fn the_hint_bar_is_the_presenters_legend() {
         use list::Page as _;
 
-        keys::tests::assert_the_hints_are_the_keys(KEYS, AiAssistantsPage::new().hints(), |key| {
-            AiAssistantsPage::new().handle_key(key)
+        let fakes = fakes(Vec::new(), false);
+        let page = AiAssistantsPage::new(fakes.host.clone());
+        let hints = page.hints();
+
+        assert_eq!(
+            hints
+                .iter()
+                .map(|(chord, _)| chord.as_str())
+                .collect::<Vec<_>>(),
+            ["j/k", "n", "e", "x", "s"]
+        );
+    }
+
+    #[test]
+    fn at_x_large_the_pane_names_the_selected_assistant_and_the_keys_that_act_on_it() {
+        use list::Page as _;
+
+        let fakes = fakes(vec![kept(1, "Claude Code")], false);
+        let page = AiAssistantsPage::new(fakes.host.clone());
+        let pane = page.pane();
+
+        assert_eq!(pane.groups.len(), 1);
+        assert!(
+            !pane.activity,
+            "the Presenter raises each outcome as a Toast"
+        );
+        let lines = &pane.groups[0].lines;
+        assert!(lines.iter().any(|line| matches!(
+            line,
+            super::super::pane::Line::Title(cell) if *cell == Cell::plain("Claude Code")
+        )));
+        let keys = lines.iter().find_map(|line| match line {
+            super::super::pane::Line::Keys(keys) => Some(keys.clone()),
+            _ => None,
         });
+        let chords: Vec<String> = keys
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(chord, _)| chord)
+            .collect();
+        assert_eq!(chords, ["e", "x", "s"]);
+
+        // No Assistant, no pane.
+        let empty = AiAssistantsPage::new(self::fakes(Vec::new(), false).host);
+        assert!(empty.pane().groups.is_empty());
     }
 }

@@ -21,10 +21,15 @@ pub struct LocaleInfo {
 
 static INFO: OnceLock<LocaleInfo> = OnceLock::new();
 
-/// This bin's own Message layer, the Ledger Creation module's, whose Interactor reads its, and
-/// `lib-commands`', which the palette's descriptions and the Units module's Presenters read.
+/// This bin's own Message layer, the Ledger Creation module's, whose Interactor reads its, the
+/// AI assistants module's, whose Presenters and tool errors read theirs, and `lib-commands`',
+/// which the palette's descriptions and the Units module's Presenters read.
 fn layers() -> Vec<lib_locale::runtime::Layer> {
-    let mut layers = vec![crate::msg::LAYER, lib_ledger_creation::msg::LAYER];
+    let mut layers = vec![
+        crate::msg::LAYER,
+        lib_ledger_creation::msg::LAYER,
+        lib_assistant::msg::LAYER,
+    ];
     layers.extend_from_slice(lib_commands::LAYERS);
     layers
 }

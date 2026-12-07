@@ -38,6 +38,7 @@ use ratatui::{
 };
 use tokio::sync::mpsc;
 
+use crate::assistant::{AssistantHosting, AssistantsHost, ShellClipboard};
 use crate::link::{Outside, System};
 use crate::{
     colours::Colours,
@@ -156,6 +157,9 @@ pub struct Shell {
     logs: LogBuffer,
     /// The browser and clipboard Settings › About's links and Settings › Logs' lines go to.
     outside: Box<dyn Outside>,
+    /// Settings › AI assistants' page Presenter and the Dialog open over it, held here for the
+    /// session since each `:settings` builds a new Settings View (ADR-0068, ADR-0071).
+    assistants: Rc<RefCell<AssistantsHost>>,
     /// The Account-domain popup (`crate::popup::account`) — `Some` while one is open. Owned
     /// here, mirroring `category_popup`: it acts on `AccountsView`'s own fixture, reached via
     /// `View::account_store`, not on anything `Shell` owns directly. Mutually exclusive with
@@ -287,6 +291,10 @@ impl Shell {
             api_key_secret: lib_database::ApiKeySecret::in_memory(None),
             logs: LogBuffer::new(LOG_CAPACITY),
             outside: Box::new(System),
+            assistants: Rc::new(RefCell::new(AssistantsHost::detached(
+                clock.clone(),
+                &keybindings,
+            ))),
             account_popup: None,
             tag_popup: None,
             payee_popup: None,
@@ -322,6 +330,7 @@ impl Shell {
         self.settings_values.borrow_mut().last_ledger = Some(ledger.path.clone());
         self.ledger = Some(ledger);
         self.refresh_palette_entries();
+        self.tell_assistants();
         self
     }
 
@@ -372,6 +381,45 @@ impl Shell {
     pub fn with_log_buffer(mut self, logs: LogBuffer) -> Self {
         self.logs = logs;
         self
+    }
+
+    /// Hosts Settings › AI assistants over `hosting`, whose server `main` runs on its Tokio runtime:
+    /// each Ledger opened or closed from now on is told to it (ADR-0068), and a token copied goes
+    /// through the Shell's own copy. Call [`Self::bring_up_assistants`] once the start-up Ledger is
+    /// open.
+    pub fn with_assistants(mut self, hosting: AssistantHosting) -> Self {
+        let clipboard = Rc::new(ShellClipboard(self.action_tx.clone()));
+        let host = AssistantsHost::new(
+            hosting,
+            clipboard,
+            self.clock.clone(),
+            &self.keybindings,
+            self.ledger.is_some(),
+        );
+        self.assistants = Rc::new(RefCell::new(host));
+        self.tell_assistants();
+        self
+    }
+
+    /// Starts the Assistants' server at launch when `[AI-Assistants] enabled` is on, after the
+    /// Ledger On start names is open (ADR-0068). A failure raises an Error Toast.
+    pub fn bring_up_assistants(&mut self) {
+        self.assistants.borrow_mut().bring_up();
+        self.raise_assistant_toasts();
+    }
+
+    /// Tells the Assistants' server and page which Ledger, if any, is open now.
+    fn tell_assistants(&self) {
+        let path = self.ledger.as_ref().map(|ledger| ledger.path.clone());
+        self.assistants.borrow_mut().ledger_opened(path.as_deref());
+    }
+
+    /// Raises the Toasts the Assistants' page Presenters raised since the last call.
+    fn raise_assistant_toasts(&mut self) {
+        let toasts = self.assistants.borrow_mut().take_toasts();
+        for (kind, text) in toasts {
+            self.raise_toast(kind, text);
+        }
     }
 
     /// Sends links and copied text to `outside` instead of the real browser and clipboard.
@@ -593,6 +641,7 @@ impl Shell {
                 self.settings_values.borrow_mut().last_ledger = Some(ledger.path.clone());
                 self.ledger = Some(ledger);
                 self.refresh_palette_entries();
+                self.tell_assistants();
                 Some(name)
             }
             Err(error) => {
@@ -635,6 +684,7 @@ impl Shell {
             tracing::info!(path = %ledger.path.display(), "Closed the Ledger file");
         }
         self.settings_values.borrow_mut().last_ledger = None;
+        self.tell_assistants();
     }
 
     /// Raises one Error Toast if any write the closing `ledger` sent failed after the last tick
@@ -742,6 +792,8 @@ impl Shell {
         self.quit_view = crate::start_view::noun(self.view.id());
         self.quit_ledger = self.ledger.as_ref().map(|ledger| ledger.path.clone());
         self.close_ledger();
+        // Cancels the Assistants' server, giving in-flight responses its grace (ADR-0068).
+        self.assistants.borrow().stop();
     }
 
     async fn event_loop(&mut self) -> crate::Result<()> {
@@ -1483,6 +1535,7 @@ impl Shell {
         for (kind, text) in self.view.take_toasts() {
             self.raise_toast(kind, text);
         }
+        self.raise_assistant_toasts();
     }
 
     fn apply(&mut self, action: Action) {
@@ -1628,7 +1681,8 @@ impl Shell {
                     self.ledger.as_ref().map(|ledger| &ledger.units),
                     self.logs.clone(),
                     self.clock.clone(),
-                );
+                )
+                .with_assistants(Rc::clone(&self.assistants));
                 self.open(if self.ledger.is_some() {
                     settings
                 } else {
@@ -3257,6 +3311,93 @@ mod tests {
         assert_eq!(
             row.financial_year_start,
             lib_core::FinancialYearStart::JANUARY
+        );
+    }
+
+    /// The Ledgers a recording hosting's server was told of, in order.
+    type Told = Rc<RefCell<Vec<Option<PathBuf>>>>;
+
+    /// Hosting over a fake server and file that record which Ledger the server was told of.
+    fn recording_hosting(
+        enabled: bool,
+    ) -> (AssistantHosting, Rc<lib_assistant::fake::FakeServer>, Told) {
+        use lib_assistant::fake::{
+            FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch, SampleDomains,
+        };
+        let told = Told::default();
+        let server = Rc::new(FakeServer::default());
+        let log = Rc::clone(&told);
+        let hosting = AssistantHosting {
+            file: Rc::new(InMemoryAssistantsFile::holding(Vec::new())),
+            mint: Rc::new(FixedMint([7; 32])),
+            server: server.clone(),
+            domains: Rc::new(SampleDomains),
+            switch: Rc::new(RecordingSwitch::default()),
+            ledger: Rc::new(move |path: Option<&Path>| {
+                log.borrow_mut().push(path.map(Path::to_path_buf));
+            }),
+            enabled,
+            port: 7421,
+        };
+        (hosting, server, told)
+    }
+
+    #[test]
+    fn the_assistants_server_is_told_each_ledger_opened_and_closed_and_stops_on_quit() {
+        crate::locale::init_for_tests();
+        let (hosting, server, told) = recording_hosting(true);
+        let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
+        let mut shell = Shell::new(test_clock())
+            .with_assistants(hosting)
+            .with_open_ledger("test.pldb", stores);
+        shell.bring_up_assistants();
+        assert!(matches!(
+            lib_assistant::AssistantServer::status(&*server),
+            lib_assistant::ServerStatus::On { .. }
+        ));
+
+        shell.update(Action::CloseLedger);
+        shell.quit();
+
+        assert_eq!(
+            *told.borrow(),
+            [None, Some(PathBuf::from("test.pldb")), None, None]
+        );
+        assert_eq!(
+            lib_assistant::AssistantServer::status(&*server),
+            lib_assistant::ServerStatus::Off
+        );
+    }
+
+    #[test]
+    fn a_switched_off_server_is_not_started_at_launch() {
+        crate::locale::init_for_tests();
+        let (hosting, server, _) = recording_hosting(false);
+        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
+
+        shell.bring_up_assistants();
+
+        assert_eq!(
+            lib_assistant::AssistantServer::status(&*server),
+            lib_assistant::ServerStatus::Off
+        );
+    }
+
+    #[test]
+    fn a_failed_launch_start_raises_an_error_toast() {
+        crate::locale::init_for_tests();
+        let (hosting, server, _) = recording_hosting(true);
+        server.answer(Some(lib_assistant::Reason::AddrInUse));
+        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
+
+        shell.bring_up_assistants();
+
+        assert!(
+            shell
+                .toasts
+                .visible()
+                .iter()
+                .any(|toast| toast.kind() == ToastKind::Error)
         );
     }
 
