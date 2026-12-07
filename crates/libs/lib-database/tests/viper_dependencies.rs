@@ -1,5 +1,6 @@
 //! Enforces the VIPER Dependencies rule over `cargo metadata`: a feature crate never depends on
-//! another feature crate, a UI toolkit, `lib_config`, `lib_tracing` or `lib_database`, and a
+//! another feature crate, a UI toolkit, `lib_config`, `lib_tracing`, `lib_database` or the MCP
+//! transport (`rmcp`, `axum`, `tokio`; ADR-0069), and a
 //! cross-domain module depends on the feature crates it writes and nothing else does on it, and
 //! no crate but the bins and `lib_database` depends on `lib_shell`, which hosts the modules, and
 //! no feature or shared crate depends on an adapter crate, and only the two Clients depend on
@@ -61,7 +62,9 @@ const PRICE_FEED_FEATURES: &[&str] = &["lib_units"];
 
 /// Crates no feature crate may depend on besides the other feature crates: the toolkits, and
 /// `lib_config` and `lib_tracing`, which only the bins and `lib_database` reach (a feature crate
-/// takes `KeyBindingConfig` from `lib_core`, #1456).
+/// takes `KeyBindingConfig` from `lib_core`, #1456), and the MCP transport, `rmcp`, `axum` and
+/// `tokio`, which only `lib_mcp` and the bins reach: a feature crate's `assistant.rs` is
+/// transport-free (ADR-0069).
 const FORBIDDEN: &[&str] = &[
     "gpui",
     "gpui-component",
@@ -69,6 +72,9 @@ const FORBIDDEN: &[&str] = &[
     "crossterm",
     "lib_config",
     "lib_tracing",
+    "rmcp",
+    "axum",
+    "tokio",
 ];
 
 /// Whether `dependency` is one `name` may not have: a feature crate (unless `name` is a
@@ -166,7 +172,8 @@ fn feature_crates_depend_on_no_feature_crate_toolkit_or_database() {
     assert!(
         found.is_empty(),
         "VIPER Dependencies rule broken: a feature crate never depends on another feature crate, \
-         a UI toolkit (gpui, gpui-component, ratatui, crossterm), an adapter crate (lib_database, \
+         a UI toolkit (gpui, gpui-component, ratatui, crossterm), the MCP transport (rmcp, axum, \
+         tokio), an adapter crate (lib_database, \
          lib_price_feed) or a cross-domain module, lib_price_feed depends on no feature crate but \
          lib_units, a cross-domain module depends only on the feature crates it writes, and only the \
          bins and lib_database depend on lib_shell or lib_settings, and only the two Clients on \
@@ -206,6 +213,33 @@ fn violations_flags_feature_toolkit_and_database_dependencies_of_every_feature_c
             "lib_units -> lib_database",
             "lib_bills -> lib_payees"
         ]
+    );
+}
+
+#[test]
+fn violations_flags_the_mcp_transport_in_a_feature_crate_but_not_a_bin() {
+    let metadata = serde_json::json!({
+        "packages": [
+            {
+                "name": "lib_tags",
+                "dependencies": [
+                    { "name": "serde" },
+                    { "name": "schemars" },
+                    { "name": "rmcp" },
+                    { "name": "axum" },
+                    { "name": "tokio" },
+                ]
+            },
+            {
+                "name": "bin_desktop",
+                "dependencies": [{ "name": "tokio" }]
+            }
+        ]
+    });
+
+    assert_eq!(
+        violations(&metadata),
+        vec!["lib_tags -> rmcp", "lib_tags -> axum", "lib_tags -> tokio"]
     );
 }
 

@@ -169,7 +169,9 @@ async fn delete(conn: &mut SqliteConnection, id: TagId) -> Result<()> {
     Ok(())
 }
 
-async fn read(conn: &mut SqliteConnection) -> Result<Vec<Tag>> {
+/// Every Tag, in the order they were added: the adapter's load, and the Assistant Tools' read
+/// snapshot (ADR-0071).
+pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Vec<Tag>> {
     sqlx::query!(
         r#"SELECT id AS "id!: TagId", name, color, is_active
            FROM tags

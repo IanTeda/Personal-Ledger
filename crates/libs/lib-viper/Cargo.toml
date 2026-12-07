@@ -15,6 +15,11 @@ doctest = false
 test-support = ["lib_core/test-support"]
 
 [dependencies]
+# An Assistant Tool's schemas, generated from its input and output types (ADR-0069, ADR-0071).
+schemars = { workspace = true }
+# An Assistant Tool's input and output types, decoded and encoded at the descriptor.
+serde = { workspace = true }
+serde_json = { workspace = true }
 # A hidden text field's text (ADR-0063).
 secrecy = { workspace = true }
 thiserror = { workspace = true }

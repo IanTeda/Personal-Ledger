@@ -41,6 +41,8 @@ lib_ledger_creation = { path = "../../../crates/libs/lib-ledger-creation" }
 lib_tag_removal = { path = "../../../crates/libs/lib-tag-removal" }
 lib_category_deletion = { path = "../../../crates/libs/lib-category-deletion" }
 lib_transaction_import = { path = "../../../crates/libs/lib-transaction-import" }
+## The Assistant Tool descriptors `assistant` binds to its read snapshot (ADR-0071).
+lib_viper = { path = "../../../crates/libs/lib-viper" }
 
 ## -- Workspace Shared Dependencies --
 ## The API key secret's key derivation (ADR-0043).
@@ -56,6 +58,8 @@ rand = { workspace = true }
 regex = { workspace = true }
 secrecy = { workspace = true }
 serde = { workspace = true }
+## An Assistant Tool's arguments and result.
+serde_json = { workspace = true }
 ## key_check's HMAC.
 sha2 = { workspace = true }
 sqlx = { workspace = true }
@@ -95,7 +99,6 @@ lib_transaction_import = { path = "../../../crates/libs/lib-transaction-import",
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full", "visit"] }
-serde_json = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

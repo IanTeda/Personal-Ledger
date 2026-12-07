@@ -4,7 +4,8 @@
 //! are built from, the input, Router and keys a module Dialog's Presenter takes, and the Display
 //! Preferences a Presenter draws with, the text-field model every text field edits through
 //! (`text_field`, ADR-0063), and the select model every select chooses through (`select`,
-//! ADR-0064).
+//! ADR-0064), and the transport-free Assistant Tool descriptor each domain's `assistant.rs` declares
+//! its tools with (`assistant`, ADR-0071).
 //!
 //! Its own crate rather than part of the first feature crate that needed them (`lib-units`), so
 //! the next module imports them instead of copying them, and no feature crate depends on another
@@ -13,6 +14,7 @@
 
 mod error;
 
+pub mod assistant;
 pub mod dialog;
 pub mod display;
 pub mod keymap;

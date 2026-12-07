@@ -3,11 +3,12 @@
 //! and sample seed (`entity`), one Interactor per intent (`interactor`), one Presenter per View and
 //! Dialog (`presenter`), the ports and the `TagsRouter` (`protocols`), the page's default keys
 //! (`keymap`) and its Messages (`msg`). `fake` holds the in-memory ports, the sample seed and a
-//! recording Router; `contract` the checks both they and a stored adapter keep (#861). Remove and
+//! recording Router; `assistant` the Tags' Assistant Tools (ADR-0069); `contract` the checks both they and a stored adapter keep (#861). Remove and
 //! merge rewrite other domains' Splits, so they are `lib-tag-removal`'s (#1002), whose Dialogs
 //! close with this crate's [`TagsOutcome`]. No UI toolkit and no I/O; the Desktop draws the view
 //! models (`bin-desktop/src/tags/`).
 
+pub mod assistant;
 #[cfg(feature = "contract-tests")]
 #[expect(
     clippy::expect_used,

@@ -109,6 +109,11 @@ pub mod ledger_folders;
 pub use ledger_folders::FsLedgerFolders;
 pub use ports::LedgerPorts;
 
+/// Every domain's Assistant Tools bound to a per-call read snapshot of the open Ledger file, as
+/// one list for the MCP server and the AI assistants page (ADR-0071).
+pub mod assistant;
+pub use assistant::{AssistantTools, Snapshot};
+
 /// The Sample Ledger, one fixed Ledger for development and tests, and the dev seed that writes it.
 pub mod seed;
 
