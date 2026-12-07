@@ -13,7 +13,7 @@ fn on_about(app: &mut TestAppContext) -> Harness<'_> {
     let mut ui = Harness::new(app);
     ui.press("g s");
     assert_eq!(ui.noun(), Noun::Settings);
-    ui.press("j j j");
+    ui.press("j j j j");
     assert_eq!(ui.settings_frame().page, "About");
     ui
 }
@@ -88,7 +88,7 @@ fn escape_returns_focus_to_the_index_before_reaching_about(app: &mut TestAppCont
     assert!(!after_escape.page_focused);
     assert_eq!(after_escape.page, "General");
 
-    ui.press("j j j");
+    ui.press("j j j j");
     let page = ui.settings_frame();
     assert_eq!(page.page, "About");
     assert!(!page.page_focused);

@@ -2,31 +2,42 @@
 //! implements `AssistantsFile` over `lib_config`'s `assistants.conf`, mapping types only, as
 //! `settings::device` answers `DeviceFile` over `ConfigWriter`; `lib_config` keeps the format, the
 //! writer and the Unix permission check. [`OsTokenMint`] makes each token from the OS random
-//! source. The AI assistants page and its Dialogs, which will hold them, come later (#1735).
+//! source, [`ConfSwitch`] writes `[AI-Assistants] enabled` through the same `ConfigWriter`,
+//! [`DesktopClipboard`] copies through gpui's and [`ToolDomains`] lists the bound tool list's
+//! domains.
 
+use gpui::{AsyncApp, ClipboardItem};
 use lib_assistant::{
-    Access, AccessLevels, Assistant, AssistantId, AssistantsFile, Chmod, Error, Token, TokenHash,
-    TokenMint,
+    Access, AccessLevels, Assistant, AssistantDomain, AssistantDomains, AssistantId,
+    AssistantsFile, Chmod, Clipboard, Error, ServerSwitch, Token, TokenHash, TokenMint,
 };
-use lib_config::{AssistantAccess, AssistantRecord, AssistantsConf};
+use lib_config::{AssistantAccess, AssistantRecord, AssistantsConf, ConfigWriter};
+use lib_core::configuration::ConfigValue;
+use lib_viper::assistant::ToolDescriptor;
 use rand::RngCore as _;
 
 /// The device's `assistants.conf`, or none where the device has no local configuration folder.
 #[derive(Debug, Clone)]
-pub(crate) struct AssistantsConfFile {
+pub struct AssistantsConfFile {
     conf: Option<AssistantsConf>,
 }
 
 impl AssistantsConfFile {
     /// The file every Client on this device shares (ADR-0067).
-    pub(crate) fn device() -> Self {
+    pub fn device() -> Self {
         Self {
             conf: AssistantsConf::device(),
         }
     }
 
-    pub(crate) fn over(conf: AssistantsConf) -> Self {
+    pub fn over(conf: AssistantsConf) -> Self {
         Self { conf: Some(conf) }
+    }
+
+    /// No file at all, every read and write refused as [`Error::NoFile`]: for a Shell with no
+    /// device to keep Assistants on.
+    pub(crate) fn absent() -> Self {
+        Self { conf: None }
     }
 
     fn conf(&self) -> Option<&AssistantsConf> {
@@ -118,13 +129,69 @@ impl AssistantsFile for AssistantsConfFile {
 
 /// Makes each token from 32 bytes of the OS random source (ADR-0067).
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct OsTokenMint;
+pub struct OsTokenMint;
 
 impl TokenMint for OsTokenMint {
     fn mint(&self) -> Token {
         let mut bytes = [0; 32];
         rand::rngs::OsRng.fill_bytes(&mut bytes);
         Token::from_bytes(&bytes)
+    }
+}
+
+/// `personal-ledger.conf`'s `[AI-Assistants] enabled`, written through the device's
+/// [`ConfigWriter`] as Settings' other This device keys are.
+#[derive(Debug, Clone)]
+pub struct ConfSwitch(ConfigWriter);
+
+impl ConfSwitch {
+    pub fn new(writer: ConfigWriter) -> Self {
+        Self(writer)
+    }
+}
+
+impl ServerSwitch for ConfSwitch {
+    fn write_enabled(&self, enabled: bool) -> lib_assistant::Result<()> {
+        self.0
+            .set(ConfigValue::AiAssistantsEnabled(enabled))
+            .map_err(|error| {
+                tracing::error!(%error, enabled, "Couldn't write the Assistant server switch");
+                Error::WriteFailed
+            })
+    }
+}
+
+/// gpui's clipboard, reached from a Presenter that holds no gpui context: each copy is a task on
+/// the foreground executor, which writes once the running update has ended.
+#[derive(Clone)]
+pub(crate) struct DesktopClipboard(pub(crate) AsyncApp);
+
+impl Clipboard for DesktopClipboard {
+    fn copy(&self, text: &str) {
+        let text = text.to_owned();
+        self.0
+            .spawn(async move |cx| {
+                // An app already gone has no clipboard to write.
+                let _ = cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+            })
+            .detach();
+    }
+}
+
+/// The domains of the tool list handed to the MCP server, so the page lists exactly what it
+/// serves (ADR-0071).
+#[derive(Debug, Clone)]
+pub struct ToolDomains(Vec<AssistantDomain>);
+
+impl ToolDomains {
+    pub fn of(tools: &[ToolDescriptor]) -> Self {
+        Self(AssistantDomain::of_tools(tools))
+    }
+}
+
+impl AssistantDomains for ToolDomains {
+    fn domains(&self) -> Vec<AssistantDomain> {
+        self.0.clone()
     }
 }
 
@@ -165,7 +232,7 @@ mod tests {
 
     #[test]
     fn with_no_local_configuration_folder_the_file_is_refused() {
-        let file = AssistantsConfFile { conf: None };
+        let file = AssistantsConfFile::absent();
         assert_eq!(file.read(), Err(Error::NoFile));
         assert_eq!(file.write(&[]), Err(Error::NoFile));
     }

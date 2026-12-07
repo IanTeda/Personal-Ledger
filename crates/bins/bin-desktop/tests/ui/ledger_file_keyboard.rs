@@ -340,7 +340,7 @@ fn stepping_the_settings_index_onto_a_this_ledger_page_is_refused(app: &mut Test
     let mut ui = Harness::without_ledger(app);
     ui.press("g s");
 
-    ui.press("j j j");
+    ui.press("j j j j");
     assert_eq!(
         ui.settings_frame().page,
         "About",
@@ -786,7 +786,7 @@ fn quitting_after_close_remembers_no_last_ledger(app: &mut TestAppContext) {
 fn a_write_that_failed_just_before_close_is_reported(app: &mut TestAppContext) {
     let mut ui = Harness::arrange(app, |fakes| fakes.fails.writes = vec![Domain::Documents]);
     ui.press("g s");
-    ui.press("j j j j j j j j j j j");
+    ui.press("j j j j j j j j j j j j");
     ui.press("l");
     ui.press("n l e a s e s enter");
 

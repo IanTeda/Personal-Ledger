@@ -46,7 +46,7 @@ const HAND_WRITTEN: &[(&str, &[&str])] = &[
 
 /// The keys of the sections Settings writes that it never writes: `file` is set only by hand or
 /// `--file`. Every other key of those sections is a [`ConfigKey`].
-const NOT_WRITTEN: &[KeyId] = &[FILE];
+const NOT_WRITTEN: &[KeyId] = &[FILE, PORT];
 
 /// A key of a section Settings writes, as `(section, name)`: a [`ConfigKey`]'s, or [`FILE`]. What
 /// the overrides report ([`crate::Overrides`]) is kept by, so a flag on a key Settings never writes
@@ -55,6 +55,10 @@ pub(crate) type KeyId = (Section, &'static str);
 
 /// `[General]`'s `file`, which only a hand or `--file` sets.
 pub(crate) const FILE: KeyId = (Section::General, "file");
+
+/// `[AI-Assistants]`' `port`, set only by hand: every Assistant's own configuration holds the URL
+/// too, so it isn't a casual setting (ADR-0068).
+pub(crate) const PORT: KeyId = (Section::AiAssistants, "port");
 
 /// The keys of `section`: its [`ConfigKey`]s in [`ConfigKey::ALL`]'s order, then its
 /// [`NOT_WRITTEN`] keys.
@@ -94,6 +98,7 @@ pub(crate) fn normalised(section: Section) -> &'static str {
         Section::General => "general",
         Section::Display => "display",
         Section::Logs => "logs",
+        Section::AiAssistants => "ai_assistants",
     }
 }
 
@@ -117,7 +122,8 @@ pub(crate) fn spelt(value: &ConfigValue) -> String {
         ConfigValue::Toasts(on)
         | ConfigValue::StartSidebarMinimised(on)
         | ConfigValue::HintBar(on)
-        | ConfigValue::TerminalColours(on) => on.to_string(),
+        | ConfigValue::TerminalColours(on)
+        | ConfigValue::AiAssistantsEnabled(on) => on.to_string(),
         ConfigValue::Locale(tag) | ConfigValue::ColourTheme(tag) => tag.clone(),
         ConfigValue::Data(path) | ConfigValue::LogFilePath(path) => path.display().to_string(),
         ConfigValue::ColourAppearance(appearance) => appearance.key().to_string(),
@@ -152,6 +158,9 @@ pub fn read_value(key: ConfigKey, config: &crate::Config) -> Option<ConfigValue>
         ConfigKey::TerminalColours => ConfigValue::TerminalColours(display.terminal_colours()),
         ConfigKey::Log => ConfigValue::Log(logs.log()),
         ConfigKey::LogFilePath => ConfigValue::LogFilePath(logs.log_file_path()?.to_path_buf()),
+        ConfigKey::AiAssistantsEnabled => {
+            ConfigValue::AiAssistantsEnabled(config.ai_assistants_config().enabled())
+        }
     })
 }
 
@@ -179,6 +188,7 @@ mod tests {
                 (Section::Display, "terminal_colours"),
                 (Section::Logs, "log"),
                 (Section::Logs, "log_file_path"),
+                (Section::AiAssistants, "enabled"),
             ]
         );
         assert_eq!(

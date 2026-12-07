@@ -68,12 +68,12 @@ pub use snapshots::{
     BillRowSnapshot, BillsSnapshot, BudgetRowSnapshot, BudgetsSnapshot, ChipSnapshot,
     DashboardBillSnapshot, DisplayDatesSnapshot, DocumentsSnapshot, HelpGroup, ImportRowSnapshot,
     ImportSnapshot, PageKeysSnapshot, PageSnapshot, PaletteDrawnSnapshot, PaletteSnapshot,
-    SettingsAccountsSnapshot, SettingsBackupsSnapshot, SettingsCategoriesSnapshot,
-    SettingsDisplaySnapshot, SettingsDocumentTypesSnapshot, SettingsGeneralSnapshot,
-    SettingsInstitutionsSnapshot, SettingsInventorySnapshot, SettingsLedgerSnapshot,
-    SettingsLogsSnapshot, SettingsPayeesSnapshot, SettingsSnapshot, SettingsTagsSnapshot,
-    SettingsUnitsSnapshot, StatusSnapshot, ToastSnapshot, ToastsSnapshot, TransactionsSnapshot,
-    UnitPricesSnapshot,
+    SettingsAccountsSnapshot, SettingsAssistantsSnapshot, SettingsBackupsSnapshot,
+    SettingsCategoriesSnapshot, SettingsDisplaySnapshot, SettingsDocumentTypesSnapshot,
+    SettingsGeneralSnapshot, SettingsInstitutionsSnapshot, SettingsInventorySnapshot,
+    SettingsLedgerSnapshot, SettingsLogsSnapshot, SettingsPayeesSnapshot, SettingsSnapshot,
+    SettingsTagsSnapshot, SettingsUnitsSnapshot, StatusSnapshot, ToastSnapshot, ToastsSnapshot,
+    TransactionsSnapshot, UnitPricesSnapshot,
 };
 pub use write_failures::WRITE_FAILURE_POLL;
 
@@ -205,6 +205,12 @@ pub fn build(
         LibrarySort::from_id(persisted.documents_sort.as_deref()),
         cx,
     );
+    // Switched on, the Assistants' server comes up as the Client starts, a failure raising an Error
+    // Toast (ADR-0068).
+    shell
+        .settings
+        .update(cx, |view, cx| view.bring_up_assistants(cx));
+    shell.drain_notices(cx);
     shell.start_toast_clock(cx);
     shell.start_date_clock(cx);
     shell.start_caret_blink(cx);

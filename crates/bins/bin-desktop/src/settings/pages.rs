@@ -18,7 +18,9 @@ use lib_viper::keymap::KeyBindingConfig;
 use crate::{
     accounts::{AccountsPage, accounts_page},
     announcer::Announcer,
+    assistant::{AssistantsPage, AssistantsSetup, assistants_page},
     categories::{CategoriesPage, categories_page},
+    dialog_keys::LiveDialogKeys,
     document_types::{DocumentTypesPage, document_types_page},
     institutions::{InstitutionsPage, institutions_page},
     inventory::{InventoryPage, inventory_page},
@@ -84,6 +86,9 @@ pub struct SettingsPages {
     /// What the capture feed signals the Logs page through.
     pub log_feed: Entity<LogFeed>,
     pub about: Entity<AboutPage>,
+    pub ai_assistants: Entity<AssistantsPage>,
+    /// The Dialog keys the This device pages' Dialogs read as they open, which a rebind replaces.
+    pub dialog_keys: LiveDialogKeys,
     /// The This Ledger pages, `None` with no Ledger open.
     pub ledger: Option<LedgerPages>,
 }
@@ -204,6 +209,10 @@ impl SettingsPages {
         cx: &mut Context<'_, SettingsView>,
     ) -> Self {
         let log_feed = cx.new(|_| LogFeed);
+        let dialog_keys = LiveDialogKeys::new(lib_viper::dialog::DialogKeys::of(
+            &lib_shell::dialog_keymap(config),
+        ));
+        let ai_assistants = ai_assistants_page(&clock, config, dialog_keys.clone(), cx);
         let pages = Self {
             general: cx.new(|cx| general_page(device.clone(), snapshot.clone(), config, cx)),
             display: cx.new(|cx| display_page(device, snapshot.clone(), config, cx)),
@@ -222,6 +231,8 @@ impl SettingsPages {
             }),
             log_feed,
             about: cx.new(|cx| about_page(env!("CARGO_PKG_VERSION"), config, cx)),
+            ai_assistants,
+            dialog_keys,
             ledger: None,
         };
         pages.frame(window_size, cx);
@@ -251,6 +262,7 @@ impl SettingsPages {
             SettingsPage::Display => Some(&self.display),
             SettingsPage::Logs => Some(&self.tracing),
             SettingsPage::About => Some(&self.about),
+            SettingsPage::AiAssistants => Some(&self.ai_assistants),
             SettingsPage::Ledger => ledger.map(|pages| &pages.ledger as &dyn SettingsPageHandle),
             SettingsPage::Units => ledger.map(|pages| &pages.units as &dyn SettingsPageHandle),
             SettingsPage::Institutions => {
@@ -275,7 +287,7 @@ impl SettingsPages {
             }
             SettingsPage::Backups => ledger.map(|pages| &pages.backups as &dyn SettingsPageHandle),
             // Not built in either Client.
-            SettingsPage::AiAssistants | SettingsPage::History => None,
+            SettingsPage::History => None,
         }
     }
 
@@ -290,6 +302,43 @@ impl SettingsPages {
     pub fn all(&self) -> impl Iterator<Item = &dyn SettingsPageHandle> {
         self.each().map(|(_, handle)| handle)
     }
+}
+
+/// Settings › AI assistants over the hosting the composition root installed, its keys from
+/// `config`, dating an Assistant's Added from `clock`. It reads `assistants.conf` and starts
+/// nothing: the Shell brings the server up once it is built.
+fn ai_assistants_page(
+    clock: &lib_core::Clock,
+    config: &KeyBindingConfig,
+    dialog_keys: LiveDialogKeys,
+    cx: &mut Context<'_, SettingsView>,
+) -> Entity<AssistantsPage> {
+    let hosting = crate::assistant::hosting(clock, cx);
+    let ports = lib_assistant::AssistantPorts {
+        file: hosting.file,
+        mint: hosting.mint,
+        server: hosting.server,
+        domains: hosting.domains,
+        switch: hosting.switch,
+        clipboard: Rc::new(crate::assistant::DesktopClipboard(cx.to_async())),
+        clock: clock.clone(),
+    };
+    let presenter = lib_assistant::presenter::AssistantsPagePresenter::new(
+        ports.clone(),
+        hosting.enabled,
+        hosting.port,
+        false,
+        config,
+    );
+    assistants_page(
+        presenter,
+        AssistantsSetup {
+            ports,
+            port: hosting.port,
+            dialog_keys,
+        },
+        cx,
+    )
 }
 
 #[cfg(test)]

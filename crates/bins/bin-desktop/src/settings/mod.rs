@@ -100,8 +100,9 @@ pub fn icon(page: SettingsPage) -> DesktopIcon {
         SettingsPage::Inventory => DesktopIcon::Inventory,
         SettingsPage::SyncServer => DesktopIcon::SettingsSyncServer,
         SettingsPage::Backups => DesktopIcon::SettingsBackups,
-        // Not built, so never drawn: they borrow a built page's icon.
+        // History isn't built, so never drawn: it borrows a built page's icon.
         SettingsPage::Logs | SettingsPage::History => DesktopIcon::SettingsLogs,
+        // No icon of its own is drawn for it yet (16v), so it borrows About's.
         SettingsPage::About | SettingsPage::AiAssistants => DesktopIcon::SettingsAbout,
     }
 }

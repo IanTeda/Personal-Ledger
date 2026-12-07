@@ -77,6 +77,7 @@ Configuration sections group related settings together. The application currentl
 * [General]: the keys Settings › General shows: on_start, start_view, toasts, locale, data and file.
 * [Display]: the keys Settings › Display shows: colour_theme, colour_appearance, date_style, row_density, status_glyphs, start_sidebar_minimised, hint_bar and terminal_colours.
 * [Logs]: the keys Settings › Logs shows: log and log_file_path. Read by all three binaries, the Sync Server included.
+* [AI-Assistants]: whether the Desktop's Assistant server runs, enabled, which Settings › AI assistants switches, and the port it listens on, port. Read by bin-desktop.
 * [Secrets]: the API key secret, api_key_secret, which the Clients encrypt a ledger's Price Source API keys with. No Settings page shows it.
 * [Keybindings]: Navigation and action keybindings.
 * [Theme]: Colour Role overrides laid over the chosen Colour Theme, with [Theme.Light] and [Theme.Dark] for one Colour Variant. Read by bin-tui and bin-desktop.
@@ -327,6 +328,34 @@ Example:
 log_file_path = "/var/log/personal-ledger/personal-ledger.log"
 ```
 
+### AI-Assistants Section
+
+The [AI-Assistants] section holds the Desktop's Assistant server switch and port (see AI assistants below). Only the Desktop reads it.
+
+__enabled:__
+
+Whether the Assistant server starts with the Desktop. Settings › AI assistants' Server switch writes it.
+
+* Type: Boolean
+* Environment Variable: PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED
+* Default: false
+
+__port:__
+
+The port on `127.0.0.1` the server listens on. No Settings page changes it.
+
+* Type: Integer
+* Environment Variable: PERSONAL_LEDGER_AI_ASSISTANTS__PORT
+* Default: 7421
+
+Example:
+
+```ini
+[AI-Assistants]
+enabled = true
+port = 7421
+```
+
 ### Secrets Section
 
 The [Secrets] section holds this device's **API key secret**, which bin-tui and bin-desktop encrypt and read a ledger's Price Source API keys with ([Units](units.md)). The keys sync with the ledger; the secret never does, so every device that should read them needs the same secret in its own file. No Settings page shows or changes it, and the app never prints it, in a log or anywhere else. Settings › Backups shows only its fingerprint, *Encryption key · 3F9A-21C0* or *Not set*, so you can check two devices share the same secret; there is no Copy. If the secret is lost, **Remove all API keys** on that page, after a confirm, deletes every saved key from the ledger, on every device that syncs it, and you enter them again.
@@ -353,14 +382,14 @@ Settings in the Desktop app is paged, and the Settings index, the list of its pa
 - **This device:** General, Display, Logs and About. These belong to the computer you are on and never sync.
 - **This ledger:** Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync server and Backups. These are stored in the open Ledger, or act on its file.
 
-`j`, `k`, `[` and `]` run from the end of This device straight into This ledger, and the page picker lists the pages under the same two headings. The Desktop has no AI assistants page yet, and its History is the header's Undo list, not a Settings page (see History below).
+`j`, `k`, `[` and `]` run from the end of This device straight into This ledger, and the page picker lists the pages under the same two headings. The Desktop's History is the header's Undo list, not a Settings page (see History below).
 
 With no Ledger open, `g` `s` and `settings` still open Settings on the index, its cursor on the page you last left if it is a This device page, otherwise on General. The This ledger pages are drawn dim. Choosing one says "No Ledger open: :open or :new first" and leaves you where you were. If the Ledger closes while a This ledger page is showing, Settings goes back to the index with the cursor on General. That covers `j`, `k`, `G`, `[`, `]`, a click, the picker and `settings units`.
 
 Accounts, Categories, Tags and Payees live here rather than on the main rail. You reach them from the index, with `:settings accounts` (and likewise `categories`, `tags`, `payees`, `documents`, `inventory`), or with the Command alias `:<domain> settings` (`:accounts settings`, `:categories settings`, `:tags settings` and `:payees settings`), which runs the same Command. `:units settings` and `:institutions settings` open their pages the same way.
 
 - Press `g` `s`, type `:settings` or click Settings on the main rail to open Settings on the index, even when a page is already showing. `j` and `k` move the index's cursor; no page opens until you choose one.
-- Press `enter` or `l`, or click an entry in either list, to open the page under the cursor with the keyboard in it. `:settings <page>` (such as `:settings units`), the page picker and a jump from another View to one of a page's records open that page straight away. Page keys such as `e` (edit), `d` (delete), `n` (new), `x` (remove) and `m` (merge) act on the open page. The pages' own actions are Commands too, each opening its page first: `:sync-server sync` (`s`) and `:sync-server edit` (`e`) on Sync server, `:backups create` (`B`), `:backups export` (`X`), `:backups edit-git` (`e`) and `:backups remove-api-keys` (`x`) on Backups, and `:logs clear` (`c`) on Logs. Editing the Sync Server and Git backup aren't built yet, so those two say so. `:settings ai-assistants` and `:settings history` are listed too, but not yet built.
+- Press `enter` or `l`, or click an entry in either list, to open the page under the cursor with the keyboard in it. `:settings <page>` (such as `:settings units`), the page picker and a jump from another View to one of a page's records open that page straight away. Page keys such as `e` (edit), `d` (delete), `n` (new), `x` (remove) and `m` (merge) act on the open page. The pages' own actions are Commands too, each opening its page first: `:sync-server sync` (`s`) and `:sync-server edit` (`e`) on Sync server, `:backups create` (`B`), `:backups export` (`X`), `:backups edit-git` (`e`) and `:backups remove-api-keys` (`x`) on Backups, and `:logs clear` (`c`) on Logs. Editing the Sync Server and Git backup aren't built yet, so those two say so. `:settings history` is listed too, but not yet built.
 - `Esc`, `h` and the left arrow on a page go back to the index, at every window size. `Esc` backs out one step at a time: a dialog or search first, then the page back to the index.
 - In a wider window, clicking an entry in the docked list while a page is showing opens that page and leaves the keyboard on the docked list, its entry selected. `j` and `k` then show each page in turn, `enter`, `l` or the right arrow move the keyboard into the page, and `Esc` goes back to the index. A narrow window docks no list, so there the page takes the keyboard.
 - In the widest (X-Large) window the index also docks a detail pane at the right, which follows the index's cursor. Its **Page** block names the page under the cursor, says whether it belongs to this device or the Ledger, what it is for and its current values, read-only (a list page shows a count and one headline figure, such as the Accounts' net worth), with an **Open** button that opens the page as `enter` does. Its **This device or This Ledger** block says where each kind of setting is kept and whether it syncs. With no Ledger open, a This ledger page's pane shows no values, says "No Ledger open: :open or :new first" and its **Open** does nothing. The pane never takes the keyboard, and no pane shows while a page is open or in a narrower window.
@@ -517,7 +546,15 @@ A Settings field is edited on its page: there is no command that sets one by nam
 
 ## AI assistants
 
-An AI assistant, such as Claude Code, can read your open Ledger through a server Personal Ledger runs on your own computer, at `http://127.0.0.1:7421/mcp`. It reaches only that address on this computer, and only with a token you give it; the page that adds an assistant and hands out its token isn't built yet. With no Ledger open, every tool says so rather than answering.
+An AI assistant, such as Claude Code, can read your open Ledger through a server Personal Ledger runs on your own computer, at `http://127.0.0.1:7421/mcp`. It reaches only that address on this computer, and only with a token you give it. With no Ledger open, every tool says so rather than answering.
+
+In the Desktop app, Settings › AI assistants (`:settings ai-assistants`, under This device) runs the server and keeps the assistants:
+
+- **Server**: the switch, `s` or `:assistants server`, turns the server on or off and saves `enabled` to `personal-ledger.conf`. Switched on, it starts with the app; if it can't, an Error Toast says why and the page shows the reason. Opening, switching or closing a Ledger changes what it reads at once, with no restart.
+- **Add**: the **+**, `n` or `:assistants new` names an assistant and sets Off, Read or Read & write per domain. Create shows its address and token once, with **Copy token**; give both to the assistant, for example with `claude mcp add`.
+- **Edit** (`e`, or double-click a row) changes the name and access, and **Revoke** (`x`) cuts an assistant off at once.
+
+The assistants are kept in this device's `assistants.conf`, which holds only a hash of each token.
 
 An assistant reads through tools, each belonging to one domain. What it may use is set per domain, so it sees only the tools of the domains you let it read:
 

@@ -52,6 +52,8 @@ lib_unit_deletion = { path = "../../libs/lib-unit-deletion" }
 lib_ledger_creation = { path = "../../libs/lib-ledger-creation" }
 lib_units = { path = "../../libs/lib-units" }
 lib_price_feed = { path = "../../libs/lib-price-feed" }
+# The Assistants' loopback MCP server, run on `main`'s Tokio runtime (ADR-0068, ADR-0071).
+lib_mcp = { path = "../../libs/lib-mcp" }
 lib_viper = { path = "../../libs/lib-viper" }
 lib_transactions = { path = "../../libs/lib-transactions" }
 lib_transaction_import = { path = "../../libs/lib-transaction-import" }

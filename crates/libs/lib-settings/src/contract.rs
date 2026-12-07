@@ -100,6 +100,10 @@ fn sample_pairs() -> Vec<(ConfigValue, ConfigValue)> {
             ConfigValue::LogFilePath(PathBuf::from("/home/me/ledger.log")),
             ConfigValue::LogFilePath(PathBuf::from("/home/me/other.log")),
         ),
+        (
+            ConfigValue::AiAssistantsEnabled(true),
+            ConfigValue::AiAssistantsEnabled(false),
+        ),
     ]
 }
 

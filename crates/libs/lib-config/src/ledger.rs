@@ -87,6 +87,11 @@ pub struct LedgerConfig {
     #[serde(default)]
     pub logs: crate::LogsConfig,
 
+    /// Settings › AI assistants' server switch and its hand-set port, from `[AI-Assistants]`
+    /// (ADR-0068).
+    #[serde(default)]
+    pub ai_assistants: crate::AiAssistantsConfig,
+
     /// `[Secrets]`: the API key secret the Clients encrypt the Ledger's Price Source API keys with
     /// (ADR-0043). Redacted in `Debug` and when serialised.
     #[serde(default)]
@@ -272,6 +277,7 @@ impl LedgerConfig {
         for (key, value) in crate::GeneralConfig::default_config_values()
             .into_iter()
             .chain(crate::LogsConfig::default_config_values())
+            .chain(crate::AiAssistantsConfig::default_config_values())
         {
             config_builder = config_builder.set_default(key, value)?;
         }
@@ -519,6 +525,11 @@ impl LedgerConfig {
     /// Settings › Logs' keys, from `[Logs]`.
     pub fn logs_config(&self) -> &crate::LogsConfig {
         &self.logs
+    }
+
+    /// Settings › AI assistants' server switch and port, from `[AI-Assistants]`.
+    pub fn ai_assistants_config(&self) -> crate::AiAssistantsConfig {
+        self.ai_assistants
     }
 }
 
@@ -1399,6 +1410,7 @@ mod tests {
                     "general"
                         | "display"
                         | "logs"
+                        | "ai_assistants"
                         | "keybindings"
                         | "secrets"
                         | "sync_server"

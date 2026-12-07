@@ -14,7 +14,7 @@ fn on_page(app: &mut TestAppContext) -> Harness<'_> {
 
 fn to_page(mut ui: Harness<'_>) -> Harness<'_> {
     ui.press("g s");
-    ui.press(&["j"; 14].join(" "));
+    ui.press(&["j"; 15].join(" "));
     assert_eq!(ui.settings_frame().page, "Backups");
     ui
 }
@@ -65,7 +65,7 @@ fn the_encryption_key_fact_reads_not_set_without_a_secret(app: &mut TestAppConte
 /// leaves `ui` on the Units page, its pane docked at X-Large.
 fn save_coingeckos_key(ui: &mut Harness<'_>) {
     ui.resize_to(WindowSize::XLarge);
-    ui.press("g s j j j j j l tab");
+    ui.press("g s j j j j j j l tab");
     for _ in 0..5 {
         if coingecko_selected(ui) {
             break;

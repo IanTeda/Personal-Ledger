@@ -11,7 +11,7 @@ use gpui::TestAppContext;
 fn on_sync_server(app: &mut TestAppContext) -> Harness<'_> {
     let mut ui = Harness::new(app);
     ui.press("g s");
-    ui.press(&["j"; 13].join(" "));
+    ui.press(&["j"; 14].join(" "));
     assert_eq!(ui.settings_frame().page, "SyncServer");
     ui
 }
@@ -48,7 +48,7 @@ fn a_rebound_frame_key_shows_in_the_plain_page_legend(app: &mut TestAppContext) 
         .insert("settings.focus_index".to_string(), "H".to_string());
     let mut ui = Harness::with_keybindings(app, config);
     ui.press("g s");
-    ui.press(&["ctrl-j"; 13].join(" "));
+    ui.press(&["ctrl-j"; 14].join(" "));
     assert_eq!(ui.settings_frame().page, "SyncServer");
 
     ui.press("l");

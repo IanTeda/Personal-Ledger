@@ -113,10 +113,37 @@ impl SettingsView {
     /// The frame's keys under `config`'s overrides, then every page built.
     fn rebind(&mut self, config: &KeyBindingConfig, cx: &mut Context<'_, Self>) {
         self.frame.rebind(config);
+        self.pages
+            .dialog_keys
+            .set(lib_viper::dialog::DialogKeys::of(
+                &lib_shell::dialog_keymap(config),
+            ));
         for page in self.pages.all() {
             page.rebind(config, cx);
         }
         cx.notify();
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // AI assistants
+    // -----------------------------------------------------------------------------------------
+
+    /// Tells the AI assistants page whether a Ledger is open, which its Server block says.
+    pub fn assistants_ledger_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
+        self.pages.ai_assistants.update(cx, |page, cx| {
+            page.told(
+                lib_assistant::presenter::AssistantsPageEvent::LedgerOpen(open),
+                cx,
+            );
+        });
+    }
+
+    /// The Client started: the AI assistants page brings the server up if it is switched on
+    /// (ADR-0068), queueing an Error Toast for a failure.
+    pub fn bring_up_assistants(&mut self, cx: &mut Context<'_, Self>) {
+        self.pages.ai_assistants.update(cx, |page, cx| {
+            page.told(lib_assistant::presenter::AssistantsPageEvent::BringUp, cx);
+        });
     }
 
     // -----------------------------------------------------------------------------------------
@@ -821,8 +848,11 @@ mod tests {
             (view.page::<P>().entity_id(), P::PAGE)
         }
         match page {
-            SettingsPage::AiAssistants | SettingsPage::History => {
+            SettingsPage::History => {
                 unreachable!("{page:?} is not built, so the test asks for no Entity of it")
+            }
+            SettingsPage::AiAssistants => {
+                found::<lib_assistant::presenter::AssistantsPagePresenter>(view)
             }
             SettingsPage::General => found::<GeneralPresenter>(view),
             SettingsPage::Ledger => found::<LedgerPresenter>(view),

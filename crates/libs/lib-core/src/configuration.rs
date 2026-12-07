@@ -23,11 +23,13 @@ pub enum Section {
     Display,
     /// `[Logs]`: Settings › Logs.
     Logs,
+    /// `[AI-Assistants]`: Settings › AI assistants' server switch (ADR-0068).
+    AiAssistants,
 }
 
 impl Section {
     /// Every section Settings writes.
-    pub const ALL: [Section; 3] = [Self::General, Self::Display, Self::Logs];
+    pub const ALL: [Section; 4] = [Self::General, Self::Display, Self::Logs, Self::AiAssistants];
 
     /// The section's header as a write adds it to a file that lacks it.
     pub fn header(self) -> &'static str {
@@ -35,6 +37,7 @@ impl Section {
             Self::General => "General",
             Self::Display => "Display",
             Self::Logs => "Logs",
+            Self::AiAssistants => "AI-Assistants",
         }
     }
 }
@@ -124,7 +127,8 @@ impl ConfigKey {
             | Self::HintBar
             | Self::TerminalColours
             | Self::Log
-            | Self::LogFilePath => false,
+            | Self::LogFilePath
+            | Self::AiAssistantsEnabled => false,
         }
     }
 }
@@ -163,6 +167,8 @@ config_keys! {
     Log => (Logs, "log", Levels),
     /// `log_file_path`: a file the logs are also written to.
     LogFilePath => (Logs, "log_file_path", PathBuf),
+    /// `enabled`: whether the Assistants' MCP server runs (ADR-0068).
+    AiAssistantsEnabled => (AiAssistants, "enabled", bool),
 }
 
 #[cfg(test)]

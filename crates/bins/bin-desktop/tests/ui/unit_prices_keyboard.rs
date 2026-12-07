@@ -16,7 +16,7 @@ fn on_btc(app: &mut TestAppContext) -> Harness<'_> {
     let mut ui = Harness::new(app);
     ui.press("g s");
     assert_eq!(ui.noun(), Noun::Settings);
-    ui.press("j j j j j");
+    ui.press("j j j j j j");
     assert_eq!(ui.settings_frame().page, "Units");
     ui.press("l");
     ui.press("j");
@@ -184,7 +184,7 @@ fn z_steps_btc_to_daily_prices_fetched_in_place_then_hourly_and_back_to_weekly(
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut ui = Harness::fetching(app, (transport.clone(), responses), btc_priced_now);
     ui.press("g s");
-    ui.press("j j j j j");
+    ui.press("j j j j j j");
     ui.press("l");
     ui.press("j");
     assert_eq!(selected(&mut ui), "BTC");
@@ -242,7 +242,7 @@ fn a_failed_daily_request_says_why_in_place_with_no_toast(app: &mut TestAppConte
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
     let mut ui = Harness::fetching(app, (transport.clone(), responses), btc_priced_now);
     ui.press("g s");
-    ui.press("j j j j j");
+    ui.press("j j j j j j");
     ui.press("l");
     ui.press("j");
     ui.press("enter");

@@ -13,7 +13,7 @@ use gpui::TestAppContext;
 /// Settings on the Inventory page (twelve presses down the index) with focus stepped into it.
 fn in_inventory(ui: &mut Harness<'_>) {
     ui.press("g s");
-    ui.press(&["j"; 12].join(" "));
+    ui.press(&["j"; 13].join(" "));
     assert_eq!(ui.settings_frame().page, "Inventory");
     ui.press("l");
 }

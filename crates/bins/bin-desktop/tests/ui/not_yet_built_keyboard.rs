@@ -14,7 +14,7 @@ use gpui::TestAppContext;
 fn in_categories(app: &mut TestAppContext) -> Harness<'_> {
     let mut ui = Harness::new(app);
     ui.press("g s");
-    ui.press("j j j j j j j j");
+    ui.press("j j j j j j j j j");
     assert_eq!(ui.settings_frame().page, "Categories");
     ui.press("l");
     assert!(ui.settings_frame().page_focused);

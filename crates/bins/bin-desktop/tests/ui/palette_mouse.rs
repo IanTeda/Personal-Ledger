@@ -449,19 +449,19 @@ fn selected(ui: &mut Harness<'_>) -> Option<&'static str> {
 
 #[gpui::test]
 fn a_click_on_a_row_selects_it_and_typing_still_filters(app: &mut TestAppContext) {
-    let mut ui = Harness::new(app);
+    let mut ui = Harness::without_ledger(app);
     ui.press(": s e t t i n g s space");
     let before = ui.read(|s| s.palette_snapshot()).expect("open");
     assert_eq!(before.selected, Some("settings general"));
     assert_eq!(ui.palette_drawn().expect("open").status, None);
 
-    let row = row_of(&mut ui, "settings ai-assistants");
+    let row = row_of(&mut ui, "settings units");
     ui.click(&row);
 
-    assert_eq!(selected(&mut ui), Some("settings ai-assistants"));
+    assert_eq!(selected(&mut ui), Some("settings units"));
     assert_eq!(
         ui.palette_drawn().expect("open").status.as_deref(),
-        Some("unavailable \u{2014} not yet built"),
+        Some("unavailable \u{2014} No Ledger open"),
         "the status line follows the selection"
     );
     let clicked = ui.palette_drawn().expect("open").description;

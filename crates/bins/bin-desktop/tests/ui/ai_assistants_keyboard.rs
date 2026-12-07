@@ -1,0 +1,196 @@
+//! Settings › AI assistants driven by keys (#1755): the palette's `:settings ai-assistants` and
+//! `:assistants …`, `n`, `e`, `x` and `s` on the page, the Add assistant Dialog through to its
+//! token, Revoke, the server coming up at launch, and each Ledger opened, swapped and closed
+//! reaching the server's path without a restart. The server, the file and the switch are fakes
+//! installed before the Shell is built, so no test binds a socket or touches `assistants.conf`.
+
+use super::common;
+use bin_desktop::{
+    Started, persistence::PersistedState, shell::router::SettingsAssistantsSnapshot,
+};
+use common::{AssistantFakes, Harness, config_for, new_ledger};
+use gpui::TestAppContext;
+use lib_assistant::{AssistantsFile as _, Reason};
+
+/// Settings on AI assistants, the page focused.
+fn focused(ui: &mut Harness<'_>) {
+    ui.press(": s e t t i n g s space a i - a s s i s t a n t s enter");
+    assert_eq!(ui.settings_frame().page, "AiAssistants");
+    ui.press("l");
+    assert!(ui.settings_frame().page_focused);
+}
+
+fn page(ui: &mut Harness<'_>) -> SettingsAssistantsSnapshot {
+    ui.settings::<SettingsAssistantsSnapshot>()
+}
+
+#[gpui::test]
+fn the_palette_opens_the_page_on_the_assistants_kept(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = Harness::new(app);
+
+    focused(&mut ui);
+
+    let assistants = page(&mut ui);
+    assert_eq!(assistants.names, ["Claude Code", "Desk"]);
+    assert_eq!(assistants.server_status, "Off");
+    assert!(!assistants.switch_on);
+    assert!(assistants.add_available);
+}
+
+#[gpui::test]
+fn n_adds_an_assistant_and_shows_its_token_once(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+
+    ui.press("n");
+    assert_eq!(ui.dialog(), Some("AddAssistant"));
+    ui.press("D e s k enter");
+
+    assert_eq!(ui.dialog(), Some("AssistantCreated"));
+    let token = ui.dialog_value("token").expect("the token is shown");
+    assert!(!token.is_empty());
+    assert_eq!(
+        ui.dialog_value("address").as_deref(),
+        Some("http://127.0.0.1:7421/mcp")
+    );
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(page(&mut ui).names, ["Desk"]);
+    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+    assert_eq!(
+        fakes.server.handed().last().map(Vec::len),
+        Some(1),
+        "the server serves the new Assistant"
+    );
+}
+
+#[gpui::test]
+fn e_edits_the_selected_assistants_name(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install(app, &["Claude Code"], false);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+
+    ui.press("e");
+    assert_eq!(ui.dialog(), Some("EditAssistant"));
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Claude Code"));
+    ui.press("space 2 enter");
+
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(page(&mut ui).names, ["Claude Code 2"]);
+}
+
+#[gpui::test]
+fn x_revokes_the_selected_assistant_after_its_confirmation(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+
+    ui.press("x");
+    assert_eq!(ui.dialog(), Some("RevokeAssistant"));
+    ui.press("escape");
+    assert_eq!(page(&mut ui).names.len(), 2, "Esc keeps it");
+
+    ui.press("x enter");
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(page(&mut ui).names, ["Desk"]);
+    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+}
+
+#[gpui::test]
+fn s_switches_the_server_on_and_off_saving_the_switch(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+
+    ui.press("s");
+    let assistants = page(&mut ui);
+    assert!(assistants.switch_on);
+    assert_eq!(assistants.server_status, "On · 127.0.0.1:7421");
+    ui.press("s");
+    assert_eq!(page(&mut ui).server_status, "Off");
+    assert_eq!(fakes.switch.written(), [true, false]);
+}
+
+#[gpui::test]
+fn the_palettes_assistants_commands_run_on_the_page(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+
+    ui.press(": a s s i s t a n t s space s e r v e r enter");
+    assert!(page(&mut ui).switch_on);
+    assert_eq!(fakes.switch.written(), [true]);
+
+    ui.press(": a s s i s t a n t s space n e w enter");
+    assert_eq!(ui.dialog(), Some("AddAssistant"));
+}
+
+#[gpui::test]
+fn switched_on_the_server_comes_up_at_launch(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], true);
+    let mut ui = Harness::new(app);
+
+    focused(&mut ui);
+    assert_eq!(page(&mut ui).server_status, "On · 127.0.0.1:7421");
+    assert!(fakes.switch.written().is_empty(), "start-up writes nothing");
+}
+
+#[gpui::test]
+fn a_server_that_wont_come_up_at_launch_is_an_error_toast(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], true);
+    fakes.server.answer(Some(Reason::AddrInUse));
+    let mut ui = Harness::new(app);
+
+    let toast = ui.toasts().visible.pop().expect("a Toast says why");
+    assert_eq!(toast.kind, "Error");
+    assert!(
+        toast.text.starts_with("The Assistant server isn't running"),
+        "{}",
+        toast.text
+    );
+    focused(&mut ui);
+    let assistants = page(&mut ui);
+    assert_eq!(assistants.server_status, "Not running");
+    assert!(assistants.server_reason.is_some());
+}
+
+#[gpui::test]
+fn each_ledger_opened_swapped_and_closed_reaches_the_server(app: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let household = dir.path().join("a-household.pldb");
+    let business = dir.path().join("b-business.pldb");
+    new_ledger(&household);
+    new_ledger(&business);
+    let fakes = AssistantFakes::install(app, &[], true);
+    let started = bin_desktop::start_on(&config_for(&household), common::today());
+    assert!(matches!(started, Started::Opened { .. }));
+    let mut ui = Harness::starting(app, started, PersistedState::default());
+    ui.browse_from(dir.path());
+    assert_eq!(*fakes.ledgers.borrow(), [Some(household.clone())]);
+    focused(&mut ui);
+    assert_eq!(page(&mut ui).no_ledger, None, "a Ledger is open");
+
+    ui.press(": o p e n enter");
+    ui.click("explorer-row-1");
+    ui.click("explorer-open");
+    assert_eq!(ui.ledger_path(), Some(business.clone()));
+    ui.press(": c l o s e enter");
+
+    assert_eq!(
+        *fakes.ledgers.borrow(),
+        [Some(household), Some(business), None],
+        "each open and close reaches the running server"
+    );
+    assert_eq!(
+        page(&mut ui).server_status,
+        "On · 127.0.0.1:7421",
+        "no restart"
+    );
+    focused(&mut ui);
+    assert!(
+        page(&mut ui).no_ledger.is_some(),
+        "the page says none is open"
+    );
+}

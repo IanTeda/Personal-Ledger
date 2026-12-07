@@ -516,7 +516,7 @@ fn a_bills_command_of_the_other_tab_shows_that_tab_first(app: &mut TestAppContex
 #[gpui::test]
 fn a_units_command_closes_an_open_prices_view_first(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
-    ui.press("g s j j j j j l j enter");
+    ui.press("g s j j j j j j l j enter");
     assert!(
         ui.settings::<Option<UnitPricesSnapshot>>().is_some(),
         "enter opens the prices view"
@@ -1352,12 +1352,7 @@ fn the_pages_and_actions_not_built_are_listed_unavailable_and_enter_says_so(
 ) {
     let mut ui = Harness::new(app);
     let at_rest = open_palette(&mut ui);
-    for name in [
-        "settings ai-assistants",
-        "settings history",
-        "sync-server edit",
-        "backups edit-git",
-    ] {
+    for name in ["settings history", "sync-server edit", "backups edit-git"] {
         assert_eq!(
             unavailable_of(&at_rest, name),
             Some(Some(Unavailable::NotYetBuilt)),
@@ -1365,6 +1360,10 @@ fn the_pages_and_actions_not_built_are_listed_unavailable_and_enter_says_so(
         );
     }
     assert_eq!(unavailable_of(&at_rest, "settings logs"), Some(None));
+    assert_eq!(
+        unavailable_of(&at_rest, "settings ai-assistants"),
+        Some(None)
+    );
     ui.press("escape");
 
     open_palette(&mut ui);

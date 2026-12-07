@@ -179,7 +179,7 @@ fn a_rebind_of_paste_replaces_all_its_keys_in_a_text_field(app: &mut TestAppCont
         lib_viper::keymap::PASTE,
         "alt+p",
     ));
-    ui.press("g s j j j j j l tab");
+    ui.press("g s j j j j j j l tab");
     for _ in 0..5 {
         let on_coingecko = ui
             .settings::<SettingsUnitsSnapshot>()

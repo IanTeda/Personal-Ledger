@@ -1,0 +1,79 @@
+//! Settings › AI assistants' View: the `lib-assistant` page Presenter's [`PageView`], which the
+//! generic `ModulePage` hosts as a This device page (ADR-0056). It names the page's Router and how
+//! it draws the view model (`render.rs`); the keymap, the take, send and handle path and the
+//! Dialogs' landing are the generic page's. It reads no Ledger, so nothing repaints it on a write.
+
+mod render;
+
+use gpui::{AnyElement, App, Context, Window};
+use lib_assistant::presenter::{AssistantsPagePresenter, AssistantsPageViewModel};
+use lib_database::Domain;
+
+use crate::assistant::{AssistantsPage, AssistantsSetup, SettingsAssistantsSnapshot};
+use crate::settings::SettingsPage;
+use crate::settings::snapshot::PageSnapshot;
+use crate::shell::view::module_page::{PageDraw, PageView, SettingsPageView};
+use crate::shell::view::page_router::page_router;
+use crate::shell::view::statusline::{PageStatus, StatusRight};
+
+impl PageView for AssistantsPagePresenter {
+    type Setup = AssistantsSetup;
+    type Widgets = ();
+    type Before = ();
+
+    /// The Assistants live in `assistants.conf`, not the Ledger.
+    const REPAINTS: &'static [Domain] = &[];
+
+    page_router!();
+
+    fn render(
+        view: &AssistantsPageViewModel,
+        page: PageDraw<'_, Self>,
+        _window: &mut Window,
+        cx: &mut Context<'_, AssistantsPage>,
+    ) -> AnyElement {
+        render::page(view, page.clicks, page.focused, cx)
+    }
+
+    /// The Presenter's legend, rebound keys included; a This device page names the configuration
+    /// file.
+    fn status(view: &AssistantsPageViewModel) -> PageStatus {
+        PageStatus {
+            hints: view.hints.clone(),
+            right: StatusRight::of_settings_page(SettingsPage::AiAssistants),
+        }
+    }
+
+    fn heading_meta(view: &AssistantsPageViewModel, cx: &App) -> Option<AnyElement> {
+        Some(render::heading_meta(view, cx))
+    }
+}
+
+impl SettingsPageView for AssistantsPagePresenter {
+    const PAGE: SettingsPage = SettingsPage::AiAssistants;
+}
+
+impl PageSnapshot for SettingsAssistantsSnapshot {
+    type Presenter = AssistantsPagePresenter;
+
+    fn read(page: &AssistantsPage, _cx: &App) -> Self {
+        let view = page.view_model();
+        SettingsAssistantsSnapshot {
+            server_status: view.server.status.clone(),
+            switch_on: view.server.switch_on,
+            server_reason: view.server.reason.clone(),
+            no_ledger: view.server.no_ledger.clone(),
+            selected: view
+                .rows
+                .iter()
+                .find(|row| Some(row.id) == view.selected)
+                .map(|row| row.name.clone()),
+            ids: view.rows.iter().map(|row| row.id).collect(),
+            access: view.rows.iter().map(|row| row.access.clone()).collect(),
+            names: view.rows.iter().map(|row| row.name.clone()).collect(),
+            add_available: view.add_available,
+            empty: view.empty.clone(),
+            load_error: view.load_error.clone(),
+        }
+    }
+}

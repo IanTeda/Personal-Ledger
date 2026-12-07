@@ -38,6 +38,7 @@
 //! executable-directory/working-directory tiers don't correspond to anything meaningful
 //! inside a Docker container.
 
+mod ai_assistants;
 mod assistants;
 mod cli;
 mod display;
@@ -59,6 +60,7 @@ pub use error::{Error, Result};
 /// The top-level application configuration type, shared by all three consumers.
 pub use ledger::LedgerConfig as Config;
 
+pub use ai_assistants::AiAssistantsConfig;
 /// The `[General]`, `[Display]` and `[Logs]` sections, one per Settings page (ADR-0057).
 pub use display::{
     DATE_STYLE_DEFAULT, DATE_STYLES, DisplayConfig, date_style_from_key, date_style_key,

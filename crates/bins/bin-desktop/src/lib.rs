@@ -9,7 +9,7 @@ mod account_deletion;
 mod accounts;
 mod announcer;
 mod assets;
-mod assistant;
+pub mod assistant;
 mod bill_payments;
 mod bills;
 mod budgets;
@@ -333,8 +333,11 @@ pub fn run(
 
     // Set once by `start`; the Locale never changes at runtime.
     let locale = locale::info().effective;
-    // `main`'s Tokio runtime, which the price feed sends its requests on.
+    // `main`'s Tokio runtime, which the price feed sends its requests on and the Assistants' MCP
+    // server serves on.
     let runtime = tokio::runtime::Handle::try_current();
+    let assistant_config = config.clone();
+    let assistant_clock = clock.clone();
 
     Application::new()
         .with_assets(assets::Assets)
@@ -351,6 +354,16 @@ pub fn run(
                     tracing::error!(%error, "No Tokio runtime for the price feed; prices won't be fetched");
                 }
             }
+            // Built before the window, so Settings › AI assistants is hosted over it from the start.
+            assistant::install(
+                assistant::AssistantHosting::device(
+                    &assistant_config,
+                    assistant_config.writer().clone(),
+                    runtime.as_ref().ok().cloned(),
+                    assistant_clock,
+                ),
+                cx,
+            );
 
             // Registered once, before any window opens, so every `Font { family: "Archivo".into(),
             // .. }` request resolves against the bundled weights rather than a fallback.
@@ -459,6 +472,8 @@ pub fn run(
             // registered, hence `detach()` (mirroring `cx.spawn(..).detach()` elsewhere in this
             // crate) rather than binding and dropping it.
             cx.on_app_quit(move |cx| {
+                // Cancels the Assistants' server, giving in-flight responses its grace (ADR-0068).
+                assistant::stop(cx);
                 let _ = window_handle.update(cx, |shell, window, cx| {
                     // The writer thread dies with the process, so the Open Ledger's writes land first.
                     shell.flush_ledger();

@@ -1,0 +1,102 @@
+//! Settings › AI assistants driven by clicks (#1755): the index row, the server switch, the
+//! square **+** and the Add assistant Dialog's buttons and access segments through to Done, a
+//! click selecting a row and a double-click editing it, and Revoke's confirm. The server, the file
+//! and the switch are fakes, so no test binds a socket or touches `assistants.conf`.
+
+use super::common;
+use bin_desktop::shell::router::SettingsAssistantsSnapshot;
+use common::{AssistantFakes, Harness};
+use gpui::TestAppContext;
+use lib_assistant::AssistantsFile as _;
+
+fn on_assistants(app: &mut TestAppContext) -> Harness<'_> {
+    let mut ui = Harness::new(app);
+    ui.press("g s");
+    ui.click("settings-index-page-AiAssistants");
+    assert_eq!(ui.settings_frame().page, "AiAssistants");
+    ui
+}
+
+fn page(ui: &mut Harness<'_>) -> SettingsAssistantsSnapshot {
+    ui.settings::<SettingsAssistantsSnapshot>()
+}
+
+#[gpui::test]
+fn the_switch_turns_the_server_on_and_off(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = on_assistants(app);
+
+    ui.click("settings-assistants-switch");
+    assert_eq!(page(&mut ui).server_status, "On · 127.0.0.1:7421");
+    ui.click("settings-assistants-switch");
+    assert_eq!(page(&mut ui).server_status, "Off");
+    assert_eq!(fakes.switch.written(), [true, false]);
+}
+
+#[gpui::test]
+fn the_add_button_opens_the_dialog_and_cancel_closes_it(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = on_assistants(app);
+
+    ui.click("settings-assistants-add");
+    assert_eq!(ui.dialog(), Some("AddAssistant"));
+    ui.click("add-assistant-cancel");
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(0));
+}
+
+#[gpui::test]
+fn add_by_click_sets_a_domains_level_and_done_closes_on_the_new_row(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = on_assistants(app);
+
+    ui.click("settings-assistants-add");
+    ui.click("add-assistant-confirm");
+    assert_eq!(ui.dialog(), Some("AddAssistant"), "inert with no name");
+    ui.press("D e s k");
+    ui.click("assistant-access-accounts-0");
+    assert!(
+        ui.dialog_value("access")
+            .is_some_and(|levels| levels.contains("accounts=Off")),
+        "{:?}",
+        ui.dialog_value("access")
+    );
+    ui.click("add-assistant-confirm");
+    assert_eq!(ui.dialog(), Some("AssistantCreated"));
+    ui.click("assistant-copy-token");
+    ui.click("assistant-done");
+
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(page(&mut ui).names, ["Desk"]);
+    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+}
+
+#[gpui::test]
+fn a_click_selects_a_row_and_a_double_click_edits_it(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = on_assistants(app);
+    let desk = page(&mut ui).ids[1];
+
+    ui.click(&format!("settings-assistants-row-{}", desk.0));
+    assert_eq!(page(&mut ui).selected.as_deref(), Some("Desk"));
+    ui.double_click(&format!("settings-assistants-row-{}", desk.0));
+    assert_eq!(ui.dialog(), Some("EditAssistant"));
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Desk"));
+    ui.click("edit-assistant-cancel");
+    assert_eq!(ui.dialog(), None);
+}
+
+#[gpui::test]
+fn revokes_confirm_button_removes_the_assistant(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code"], false);
+    let mut ui = on_assistants(app);
+
+    ui.press("l x");
+    assert_eq!(ui.dialog(), Some("RevokeAssistant"));
+    ui.click("revoke-assistant-confirm");
+
+    assert_eq!(ui.dialog(), None);
+    assert!(page(&mut ui).names.is_empty());
+    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(0));
+    assert!(ui.is_drawn("settings-assistants-empty"));
+}

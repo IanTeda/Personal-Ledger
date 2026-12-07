@@ -786,7 +786,7 @@ mod tests {
 
         let router = send(&mut frame, [E::Move(Step::Next), E::Move(Step::Next)]);
 
-        assert_eq!(frame.selected(), SettingsPage::Logs);
+        assert_eq!(frame.selected(), SettingsPage::AiAssistants);
         assert!(
             router.pages_changed().is_empty(),
             "history records pages, not the cursor"
@@ -799,7 +799,7 @@ mod tests {
         assert!(frame.view_model().index_page);
         assert_eq!(
             rows(&frame),
-            (vec![], vec![SettingsPage::Logs]),
+            (vec![], vec![SettingsPage::AiAssistants]),
             "no row is selected while the index shows; the cursor's is tinted"
         );
     }
@@ -870,17 +870,15 @@ mod tests {
 
     #[test]
     fn opening_a_page_not_built_does_nothing_even_with_a_ledger_open() {
-        for page in [SettingsPage::AiAssistants, SettingsPage::History] {
-            let mut frame = frame();
-            let before = frame.selected();
+        let mut frame = frame();
+        let before = frame.selected();
 
-            let router = send(&mut frame, [E::OpenPage(page)]);
+        let router = send(&mut frame, [E::OpenPage(SettingsPage::History)]);
 
-            assert_eq!(frame.selected(), before, "{page:?}");
-            assert_eq!(frame.focus(), SettingsFocus::Index, "{page:?}");
-            assert!(router.pages_changed().is_empty(), "{page:?}");
-            assert!(router.statuses().is_empty(), "{page:?}");
-        }
+        assert_eq!(frame.selected(), before);
+        assert_eq!(frame.focus(), SettingsFocus::Index);
+        assert!(router.pages_changed().is_empty());
+        assert!(router.statuses().is_empty());
     }
 
     #[test]
@@ -1076,7 +1074,7 @@ mod tests {
     #[test]
     fn stepping_from_the_last_this_device_page_with_no_ledger_is_refused_and_stays() {
         let mut frame = no_ledger();
-        send(&mut frame, [E::Move(Step::Next); 3]);
+        send(&mut frame, [E::Move(Step::Next); 4]);
         assert_eq!(frame.selected(), SettingsPage::About);
 
         let router = send(&mut frame, [E::Move(Step::Next)]);
@@ -1177,7 +1175,7 @@ mod tests {
     #[test]
     fn a_page_with_nothing_to_focus_opens_like_any_other() {
         let mut frame = frame();
-        send(&mut frame, [E::Move(Step::Next); 3]);
+        send(&mut frame, [E::Move(Step::Next); 4]);
         assert_eq!(frame.selected(), SettingsPage::About);
 
         send(&mut frame, [E::EnterPage]);
@@ -1316,8 +1314,8 @@ mod tests {
         let model = frame.view_model();
         assert!(model.index_page);
         assert_eq!(model.breadcrumb, None);
-        assert_eq!(model.index_count, "15 pages");
-        assert_eq!(model.groups[0].scope_line, "4 pages");
+        assert_eq!(model.index_count, "16 pages");
+        assert_eq!(model.groups[0].scope_line, "5 pages");
 
         send(&mut frame, [E::ClickIndexPage(SettingsPage::Display)]);
         let model = frame.view_model();
@@ -1349,11 +1347,11 @@ mod tests {
             &mut frame,
             [E::StepPage(Step::Next), E::StepPage(Step::Next)],
         );
-        assert_eq!(frame.selected(), SettingsPage::Logs);
+        assert_eq!(frame.selected(), SettingsPage::AiAssistants);
         assert_eq!(frame.focus(), SettingsFocus::Page);
         assert_eq!(
             router.pages_changed(),
-            [SettingsPage::Display, SettingsPage::Logs]
+            [SettingsPage::Display, SettingsPage::AiAssistants]
         );
 
         send(&mut frame, [E::StepPage(Step::Prev)]);
@@ -1392,12 +1390,12 @@ mod tests {
         );
         assert_eq!(
             frame.view_model().picker.and_then(|picker| picker.chosen),
-            Some(SettingsPage::Logs),
+            Some(SettingsPage::AiAssistants),
             "h is swallowed"
         );
 
         let router = send(&mut frame, [E::Select]);
-        assert_eq!(frame.selected(), SettingsPage::Logs);
+        assert_eq!(frame.selected(), SettingsPage::AiAssistants);
         assert_eq!(frame.focus(), SettingsFocus::Page);
         assert!(!frame.picker_open());
         assert_eq!(frame.mode(), None, "closing the picker leaves its mode");
@@ -1405,7 +1403,7 @@ mod tests {
             router.shell(),
             [
                 Routed::PickerClosed,
-                Routed::PageChanged(SettingsPage::Logs)
+                Routed::PageChanged(SettingsPage::AiAssistants)
             ]
         );
     }
@@ -1636,12 +1634,12 @@ mod tests {
         let router = send(&mut frame, [E::Move(Step::Next)]);
         assert_eq!(
             router.keyboard(),
-            [PageSelected(P::Logs)],
+            [PageSelected(P::AiAssistants)],
             "no page held the keyboard, so none loses it"
         );
 
         let router = send(&mut frame, [E::EnterPage]);
-        assert_eq!(router.keyboard(), [KeyboardEntered(P::Logs)]);
+        assert_eq!(router.keyboard(), [KeyboardEntered(P::AiAssistants)]);
     }
 
     #[test]

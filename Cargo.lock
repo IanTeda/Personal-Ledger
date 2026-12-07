@@ -753,6 +753,7 @@ dependencies = [
  "lib_list_cursor",
  "lib_locale",
  "lib_locale_build",
+ "lib_mcp",
  "lib_payees",
  "lib_price_feed",
  "lib_settings",

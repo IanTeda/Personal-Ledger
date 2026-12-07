@@ -19,7 +19,7 @@ fn on_settings(app: &mut TestAppContext) -> Harness<'_> {
 /// Settings on the Ledger page, the first of THIS LEDGER, with focus left on the index.
 fn on_ledger(app: &mut TestAppContext) -> Harness<'_> {
     let mut ui = on_settings(app);
-    ui.press("j j j j");
+    ui.press("j j j j j");
     assert_eq!(ui.settings_frame().page, "Ledger");
     ui
 }

@@ -82,21 +82,22 @@ pub enum SettingsPage {
     Backups,
     Logs,
     About,
-    /// Not built in either Client: listed by `:settings ai-assistants` so the Command exists, and
-    /// left out of [`Self::ALL`], the index and the picker until a page is built.
+    /// `lib-assistant`'s page, which the Desktop hosts (#1755).
     AiAssistants,
-    /// Not built in either Client, as [`Self::AiAssistants`].
+    /// Not built in either Client: listed by `:settings history` so the Command exists, and left
+    /// out of [`Self::ALL`], the index and the picker until a page is built.
     History,
 }
 
 impl SettingsPage {
-    /// Every page, in index order: the mockups' THIS DEVICE group (`General · Display · Logs ·
-    /// About`), then THIS LEDGER (`Ledger · Units · Institutions · Accounts · Categories · Tags ·
-    /// Payees · Documents · Inventory · Sync server · Backup`). The mockups' AI Assistants and
-    /// History have no page yet.
-    pub const ALL: [SettingsPage; 15] = [
+    /// Every page, in index order: the mockups' THIS DEVICE group (`General · Display · AI
+    /// assistants · Logs · About`), then THIS LEDGER (`Ledger · Units · Institutions · Accounts ·
+    /// Categories · Tags · Payees · Documents · Inventory · Sync server · Backup`). The mockups'
+    /// History has no page yet.
+    pub const ALL: [SettingsPage; 16] = [
         SettingsPage::General,
         SettingsPage::Display,
+        SettingsPage::AiAssistants,
         SettingsPage::Logs,
         SettingsPage::About,
         SettingsPage::Ledger,
@@ -274,17 +275,12 @@ mod tests {
     }
 
     #[test]
-    fn the_pages_not_built_have_ids_but_no_place_in_the_index() {
-        for (page, id) in [
-            (SettingsPage::AiAssistants, "ai-assistants"),
-            (SettingsPage::History, "history"),
-        ] {
-            assert_eq!(page.id(), id);
-            assert!(!SettingsPage::ALL.contains(&page));
-            assert_eq!(SettingsPage::from_id(id), SettingsPage::General);
-        }
-        assert!(!SettingsPage::AiAssistants.needs_ledger());
+    fn the_page_not_built_has_an_id_but_no_place_in_the_index() {
+        assert_eq!(SettingsPage::History.id(), "history");
+        assert!(!SettingsPage::ALL.contains(&SettingsPage::History));
+        assert_eq!(SettingsPage::from_id("history"), SettingsPage::General);
         assert!(SettingsPage::History.needs_ledger());
+        assert!(!SettingsPage::AiAssistants.needs_ledger());
     }
 
     #[test]
@@ -301,6 +297,7 @@ mod tests {
             [
                 "general",
                 "display",
+                "ai-assistants",
                 "logs",
                 "about",
                 "ledger",
@@ -328,7 +325,7 @@ mod tests {
             .iter()
             .position(|group| *group == ScopeGroup::ThisLedger)
             .expect("THIS LEDGER has pages");
-        assert_eq!(split, 4);
+        assert_eq!(split, 5);
         assert!(groups[..split].iter().all(|g| *g == ScopeGroup::ThisDevice));
         assert!(groups[split..].iter().all(|g| *g == ScopeGroup::ThisLedger));
         assert!(SettingsPage::ALL[split..].iter().all(|p| p.needs_ledger()));
@@ -338,7 +335,7 @@ mod tests {
     #[test]
     fn each_group_counts_its_own_pages_in_its_scope_line() {
         locale();
-        assert_eq!(ScopeGroup::ThisDevice.scope_line(), "4 pages");
+        assert_eq!(ScopeGroup::ThisDevice.scope_line(), "5 pages");
         assert_eq!(
             ScopeGroup::ThisLedger.scope_line(),
             "11 pages · synced with the Ledger"

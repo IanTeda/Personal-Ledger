@@ -13,11 +13,11 @@ const ELM: &str = "location:12 Elm St contents";
 const STORAGE: &str = "location:Storage unit";
 const HILUX: &str = "location:Hilux";
 
-/// Settings on the Inventory page (twelve presses down the index) with focus stepped into it.
+/// Settings on the Inventory page (thirteen presses down the index) with focus stepped into it.
 fn in_inventory(app: &mut TestAppContext) -> Harness<'_> {
     let mut ui = Harness::new(app);
     ui.press("g s");
-    ui.press(&["j"; 12].join(" "));
+    ui.press(&["j"; 13].join(" "));
     assert_eq!(ui.settings_frame().page, "Inventory");
     ui.press("l");
     assert!(ui.settings_frame().page_focused);
@@ -343,7 +343,7 @@ fn removing_a_location_with_contents_asks_for_its_name_typed(app: &mut TestAppCo
 fn the_last_location_can_be_removed(app: &mut TestAppContext) {
     let mut ui = Harness::arrange(app, empty_inventory);
     ui.press("g s");
-    ui.press("j j j j j j j j j j j j l n o n e enter");
+    ui.press("j j j j j j j j j j j j j l n o n e enter");
     assert_eq!(names(&mut ui), vec!["one".to_string()]);
     ui.press("x enter");
     assert!(names(&mut ui).is_empty());
@@ -381,7 +381,7 @@ fn a_expands_a_collapsed_location_and_works_from_an_area(app: &mut TestAppContex
 fn the_empty_state_ignores_a_e_and_x_but_a_raises_a_toast(app: &mut TestAppContext) {
     let mut ui = Harness::arrange(app, empty_inventory);
     ui.press("g s");
-    ui.press("j j j j j j j j j j j j l");
+    ui.press("j j j j j j j j j j j j j l");
     let inventory_page = ui.settings::<SettingsInventorySnapshot>();
     let page = ui.settings_frame();
     assert_eq!(page.page, "Inventory");
@@ -633,7 +633,7 @@ fn the_status_line_reads_the_live_counts_and_a_adds_an_area(app: &mut TestAppCon
 fn a_failed_write_puts_the_inventory_back_with_an_error_toast(app: &mut TestAppContext) {
     let mut ui = Harness::arrange(app, |fakes| fakes.fails.writes = vec![Domain::Inventory]);
     ui.press("g s");
-    ui.press("j j j j j j j j j j j j");
+    ui.press("j j j j j j j j j j j j j");
     ui.press("l");
     let stored = names(&mut ui);
 
@@ -695,7 +695,7 @@ fn removing_a_location_lands_in_one_commit_and_drops_its_items_document_links(
         "a Payee, a Bill Plan and the Toyota Corolla in 12 Elm St"
     );
     ui.press("g s");
-    ui.press("j j j j j j j j j j j j l");
+    ui.press("j j j j j j j j j j j j j l");
     assert_eq!(ui.settings_frame().page, "Inventory");
     ui.press("x");
     ui.press("1 2 space shift-e l m space shift-s t space c o n t e n t s");

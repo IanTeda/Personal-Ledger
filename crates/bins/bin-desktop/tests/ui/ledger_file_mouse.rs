@@ -619,7 +619,7 @@ fn a_write_that_failed_just_before_a_swap_is_reported(app: &mut TestAppContext) 
     let mut ui = Harness::arrange(app, |fakes| fakes.fails.writes = vec![Domain::Documents]);
     ui.browse_from(folder.path());
     ui.press("g s");
-    ui.press("j j j j j j j j j j j");
+    ui.press("j j j j j j j j j j j j");
     ui.press("l");
     ui.press("n l e a s e s enter");
 

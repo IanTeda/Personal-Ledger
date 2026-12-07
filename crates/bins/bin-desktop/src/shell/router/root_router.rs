@@ -236,6 +236,7 @@ impl ShellRouter for RootRouter<'_, '_> {
         *self.last_ledger_forgotten = true;
         self.settings
             .update(self.cx, |view, cx| view.close_ledger(cx));
+        crate::assistant::ledger_opened(self.settings, None, false, self.cx);
         self.set_last_ledger(None);
     }
 
@@ -459,6 +460,8 @@ impl RootRouter<'_, '_> {
         set_view_keymaps(self.settings, self.open.as_ref(), self.keybindings, self.cx);
         let display = self.display_output();
         push_display_preferences(self.settings, self.open.as_ref(), display, self.cx);
+        let path = self.open.as_ref().and_then(OpenLedger::path);
+        crate::assistant::ledger_opened(self.settings, path, true, self.cx);
     }
 
     /// Flushes the closing Ledger `open` and reports a write that failed since the last poll: each

@@ -190,6 +190,67 @@ pub fn today() -> Date {
     Date::ymd(2026, 6, 15)
 }
 
+/// Settings › AI assistants over fakes, installed before the Shell is built, so no test binds a
+/// socket or touches the device's `assistants.conf` (ADR-0071): an in-memory file, a server that
+/// only records, a switch that keeps what it writes, and every Ledger path the Shell tells the
+/// server, in order.
+pub struct AssistantFakes {
+    pub file: Rc<lib_assistant::fake::InMemoryAssistantsFile>,
+    pub server: Rc<lib_assistant::fake::FakeServer>,
+    pub switch: Rc<lib_assistant::fake::RecordingSwitch>,
+    pub ledgers: Rc<RefCell<Vec<Option<std::path::PathBuf>>>>,
+}
+
+impl AssistantFakes {
+    /// Installs the fakes in `app`, the file keeping an Assistant named each of `names` with Read
+    /// on every domain, added on [`today`], the switch as `enabled` and the port 7421.
+    pub fn install(app: &mut TestAppContext, names: &[&str], enabled: bool) -> Self {
+        use lib_assistant::fake::{FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch};
+        let clock = lib_core::Clock::fixed(today());
+        let mut hosting = bin_desktop::assistant::AssistantHosting::detached(clock);
+        let file = Rc::new(InMemoryAssistantsFile::holding(Vec::new()));
+        let domains = hosting.domains.domains();
+        for (at, name) in names.iter().enumerate() {
+            let at = u8::try_from(at).expect("a few Assistants");
+            lib_assistant::AddAssistant {
+                draft: lib_assistant::AssistantDraft {
+                    name: (*name).to_string(),
+                    access: domains
+                        .iter()
+                        .map(|domain| (domain.key.as_str(), lib_assistant::Access::Read))
+                        .collect(),
+                },
+                today: today(),
+            }
+            .run(&*file, &FixedMint([at; 32]))
+            .expect("the in-memory file keeps it");
+        }
+        let server = Rc::new(FakeServer::default());
+        let switch = Rc::new(RecordingSwitch::default());
+        let ledgers: Rc<RefCell<Vec<Option<std::path::PathBuf>>>> = Rc::default();
+        hosting.file = file.clone();
+        hosting.server = server.clone();
+        hosting.switch = switch.clone();
+        hosting.mint = Rc::new(FixedMint([7; 32]));
+        hosting.ledger = {
+            let ledgers = ledgers.clone();
+            Rc::new(move |path: Option<&std::path::Path>| {
+                ledgers
+                    .borrow_mut()
+                    .push(path.map(std::path::Path::to_path_buf));
+            })
+        };
+        hosting.enabled = enabled;
+        app.update(|cx| bin_desktop::assistant::install(hosting, cx));
+        Self {
+            file,
+            server,
+            switch,
+            ledgers,
+        }
+    }
+}
+
 /// Midday UTC on `day`, the moment the Shell's clock reads as now on that day.
 fn midday(day: Date) -> lib_core::Timestamp {
     lib_core::Clock::fixed(day).now()

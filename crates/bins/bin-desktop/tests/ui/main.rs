@@ -5,6 +5,8 @@ mod common;
 
 mod accounts_keyboard;
 mod accounts_mouse;
+mod ai_assistants_keyboard;
+mod ai_assistants_mouse;
 mod bill_payments_pay_keyboard;
 mod bill_payments_pay_mouse;
 mod bills_keyboard;

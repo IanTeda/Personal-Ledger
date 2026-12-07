@@ -559,6 +559,7 @@ back = \"esc\"
                 ConfigValue::StartSidebarMinimised(on),
                 ConfigValue::HintBar(on),
                 ConfigValue::TerminalColours(on),
+                ConfigValue::AiAssistantsEnabled(on),
             ]);
         }
         values.extend(crate::ON_STARTS.map(ConfigValue::OnStart));

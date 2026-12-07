@@ -111,7 +111,7 @@ pub const OPEN_HISTORY: &str = "settings.open_history";
 /// Every Settings page's Command (`:settings <page>`), each listed with no key (`g s`, which shows
 /// the index, is the Shell's `settings`). A Command alias `:<domain> settings` reaches each This
 /// Ledger page with a domain behind it. The palette lists the whole set, an unbuilt page's
-/// (`ai-assistants`, `history`) included: the Client marks those not yet built.
+/// (`history`) included: the Client marks it not yet built.
 pub const SETTINGS_PAGE_BINDINGS: &[Binding<SettingsFrameEvent>] = &[
     Binding::listed(
         OPEN_GENERAL,
@@ -716,7 +716,7 @@ mod tests {
         lib_locale::init_with_layers("en-US", &[msg::LAYER]);
         let keymap = settings_page_keymap(&KeyBindingConfig::default());
         let mut pages: Vec<_> = SettingsPage::ALL.to_vec();
-        pages.extend([SettingsPage::AiAssistants, SettingsPage::History]);
+        pages.push(SettingsPage::History);
 
         let listed: Vec<_> = keymap.bindings().collect();
         assert_eq!(listed.len(), 17);

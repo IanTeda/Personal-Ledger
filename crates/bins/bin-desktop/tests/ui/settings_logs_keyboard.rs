@@ -13,7 +13,7 @@ use tracing::Level;
 /// Settings with the Logs page focused.
 fn focused(mut ui: Harness<'_>) -> Harness<'_> {
     ui.press("g s");
-    ui.press("j j");
+    ui.press("j j j");
     assert_eq!(ui.settings_frame().page, "Logs");
     ui.press("l");
     assert!(ui.settings_frame().page_focused);

@@ -411,15 +411,14 @@ mod tests {
                 .palette_effect(),
             )
         };
-        assert!(on(Page::AiAssistants));
+        assert!(on(Page::History));
+        assert!(!on(Page::AiAssistants));
         assert!(!on(Page::Logs));
     }
 
     #[test]
     fn every_settings_page_has_a_command() {
-        let pages = SettingsPage::ALL
-            .into_iter()
-            .chain([SettingsPage::AiAssistants, SettingsPage::History]);
+        let pages = SettingsPage::ALL.into_iter().chain([SettingsPage::History]);
         for section in pages {
             let name = format!("settings {}", section.id());
             assert_eq!(
@@ -845,11 +844,30 @@ mod tests {
     }
 
     #[test]
+    fn the_ai_assistants_page_and_its_commands_are_available_with_no_ledger_open() {
+        let entries = palette(&KeyBindingConfig::default(), false)
+            .entries()
+            .to_vec();
+        for name in [
+            "settings ai-assistants",
+            "assistants new",
+            "assistants edit",
+            "assistants revoke",
+            "assistants server",
+        ] {
+            let row = entries
+                .iter()
+                .find(|entry| entry.name == name)
+                .unwrap_or_else(|| panic!("{name} is listed"));
+            assert_eq!(row.unavailable, None, "{name}");
+        }
+    }
+
+    #[test]
     fn the_pages_not_built_and_the_unbuilt_actions_are_unavailable_not_yet_built() {
         let config = KeyBindingConfig::default();
         let entries = palette(&config, true).entries().to_vec();
         for name in [
-            "settings ai-assistants",
             "settings history",
             "sync-server edit",
             "backups edit-git",
