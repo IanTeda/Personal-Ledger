@@ -6,11 +6,13 @@
 //! repository port and the read ports for the other domains' rows in `protocols`, which
 //! `lib-database` implements, their in-memory twins and the sample seed in `fake`, and the contract
 //! both keep in `contract`. Its Presenters, the page's and the filter popover's, are in
-//! `presenter`, the page's keys in `keymap`, and their Messages in `msg`.
+//! `presenter`, the page's keys in `keymap`, their Messages in `msg`, and its Assistant Tools in
+//! `assistant` (ADR-0069).
 //!
 //! A Transaction is a single-entry record of an amount against one Account on a date; its
 //! Splits carry the amounts and Categories, and the Unit is its Account's.
 
+pub mod assistant;
 #[cfg(feature = "contract-tests")]
 #[expect(
     clippy::expect_used,

@@ -526,6 +526,8 @@ An assistant reads through tools, each belonging to one domain. What it may use 
 | `ledger_overview` | Accounts | The base Unit, today's date, how many Accounts there are of each Account Kind, and the Net Worth as the Accounts page shows it: one figure in the base Unit, with other Units listed and never summed |
 | `list_accounts` | Accounts | Every Account, with its Account Kind, Institution, Unit and its Balance, Outstanding Principal or Quantity, signed as stored |
 | `list_tags` | Tags | Every Tag, A to Z, retired ones included |
+| `search_transactions` | Transactions | Transactions with their Splits, filtered by date range, Account, Category (its descendants included), Payee, Tag, Transaction Status, memo text and amount range, newest first, 100 to a page and 500 at most, with how many match in all |
+| `spending_totals` | Transactions | Totals of the Splits over a date range of at most 5 years, grouped by Category, Payee, Tag or month, one total per Unit |
 
 ### Heads up
 

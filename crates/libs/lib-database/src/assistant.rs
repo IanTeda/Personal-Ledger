@@ -18,10 +18,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lib_accounts::fake::{InMemoryAccountInstitutions, InMemoryAccountUnits, InMemoryAccounts};
-use lib_accounts::{AccountInstitutions, AccountRepository, AccountUnits};
+use lib_accounts::{Account, AccountInstitutions, AccountRepository, AccountUnits};
+use lib_categories::Category;
 use lib_core::{Clock, Date};
-use lib_tags::TagRepository;
+use lib_payees::Payee;
 use lib_tags::fake::InMemoryTags;
+use lib_tags::{Tag, TagRepository};
+use lib_transactions::TransactionsPorts;
+use lib_transactions::fake::{InMemoryPorts, InMemoryTransactionReads, InMemoryTransactions};
 use lib_viper::assistant::{
     AssistantTool, AssistantToolbox, ToolCall, ToolDescriptor, ToolFailure,
 };
@@ -29,8 +33,9 @@ use serde_json::Value;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection};
 
-use crate::adapter::{institutions, units};
+use crate::adapter::{accounts, categories, institutions, payees, tags, units};
 use crate::{Error, Result};
+use lib_units::UnitRow;
 
 /// The rows of every domain with Assistant Tools, read from a Ledger file for one call, and the
 /// Clock's day the call was made on. Its fields are private: only [`AssistantTools::call`] builds
@@ -42,7 +47,27 @@ pub struct Snapshot {
     institutions: InMemoryAccountInstitutions,
     /// The Units and the base Unit as the Accounts read them.
     units: InMemoryAccountUnits,
+    /// The Transactions with the Accounts, Categories, Payees, Tags and Units they name, as the
+    /// Transactions page reads them.
+    transactions: InMemoryPorts,
     today: Date,
+}
+
+/// The other domains' rows as the Transactions read them, through the stores' own conversions.
+fn transaction_reads(
+    account_rows: &[Account],
+    category_rows: &[Category],
+    payee_rows: &[Payee],
+    tag_rows: &[Tag],
+    unit_rows: &[UnitRow],
+) -> InMemoryTransactionReads {
+    InMemoryTransactionReads {
+        accounts: accounts::account_refs(account_rows),
+        categories: categories::category_refs(category_rows),
+        payees: payees::payee_refs(payee_rows),
+        tags: tags::transaction_tags(tag_rows),
+        units: units::unit_refs(unit_rows),
+    }
 }
 
 impl Snapshot {
@@ -54,14 +79,29 @@ impl Snapshot {
             .read_only(true)
             .connect()
             .await?;
-        let tags = crate::adapter::tags::read(&mut conn).await?;
-        let accounts = crate::adapter::accounts::read(&mut conn).await?;
+        let tag_rows = tags::read(&mut conn).await?;
+        let account_rows = accounts::read(&mut conn).await?;
         let institution_rows = institutions::read(&mut conn).await?;
         let unit_rows = units::read(&mut conn).await?;
+        let category_rows = categories::read(&mut conn).await?;
+        let payee_rows = payees::read(&mut conn).await?;
+        let transactions = crate::adapter::transactions::read(&mut conn).await?;
         conn.close().await?;
         Ok(Self {
-            tags: InMemoryTags { tags },
-            accounts: InMemoryAccounts { accounts },
+            transactions: InMemoryPorts {
+                transactions: InMemoryTransactions { transactions },
+                reads: transaction_reads(
+                    &account_rows,
+                    &category_rows,
+                    &payee_rows,
+                    &tag_rows,
+                    &unit_rows.units,
+                ),
+            },
+            tags: InMemoryTags { tags: tag_rows },
+            accounts: InMemoryAccounts {
+                accounts: account_rows,
+            },
             institutions: InMemoryAccountInstitutions {
                 institutions: institutions::account_institutions(&institution_rows),
             },
@@ -79,6 +119,16 @@ impl Snapshot {
     fn of(fakes: &crate::FakeStores, today: Date) -> Self {
         let unit_rows = &fakes.units.units.units;
         Self {
+            transactions: InMemoryPorts {
+                transactions: fakes.transactions.clone(),
+                reads: transaction_reads(
+                    &fakes.accounts.accounts.accounts,
+                    &fakes.categories.categories,
+                    &fakes.payees.payees.payees,
+                    &fakes.tags.tags.tags,
+                    unit_rows,
+                ),
+            },
             tags: fakes.tags.tags.clone(),
             accounts: fakes.accounts.accounts.clone(),
             institutions: InMemoryAccountInstitutions {
@@ -98,6 +148,10 @@ impl Snapshot {
 
     fn accounts(&self) -> &(dyn lib_accounts::assistant::AssistantReads + 'static) {
         self
+    }
+
+    fn transactions(&self) -> &(dyn TransactionsPorts + 'static) {
+        &self.transactions
     }
 }
 
@@ -138,8 +192,11 @@ impl AssistantTools {
         let tags = lib_tags::assistant::tools()
             .into_iter()
             .map(|tool| tool.bind(Snapshot::tags));
+        let transactions = lib_transactions::assistant::tools()
+            .into_iter()
+            .map(|tool| tool.bind(Snapshot::transactions));
         Self {
-            tools: accounts.chain(tags).collect(),
+            tools: accounts.chain(tags).chain(transactions).collect(),
             clock,
         }
     }
@@ -316,6 +373,146 @@ mod tests {
         assert_eq!(Money(sum), money(&base["amount"]));
     }
 
+    /// Arguments each tool answers over the whole Sample Ledger with: `spending_totals` must have
+    /// a range, the rest take none.
+    fn sample_arguments(name: &str) -> Value {
+        match name {
+            "spending_totals" => json!({
+                "from": today().add_months(-24).to_string(),
+                "to": today().to_string(),
+                "group_by": "category",
+            }),
+            "search_transactions" => json!({ "limit": 500 }),
+            _ => json!({}),
+        }
+    }
+
+    fn call_over_the_sample(name: &str, arguments: Value) -> Value {
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        tool(&tools, name)
+            .call(
+                &Snapshot::of(&FakeStores::sample(today()), today()),
+                arguments,
+            )
+            .expect("the arguments decode")
+    }
+
+    /// The Sample Ledger's Transactions newest first, with their Units as the page reads them.
+    fn sample_transactions() -> (InMemoryPorts, Vec<lib_transactions::Transaction>) {
+        let snapshot = Snapshot::of(&FakeStores::sample(today()), today());
+        let mut transactions = snapshot.transactions.transactions.transactions.clone();
+        transactions.sort_by(|a, b| b.date.cmp(&a.date).then(a.id.cmp(&b.id)));
+        (snapshot.transactions, transactions)
+    }
+
+    #[test]
+    fn search_transactions_over_the_sample_agrees_with_the_pages_query() {
+        let (ports, transactions) = sample_transactions();
+        let food = ports
+            .reads
+            .categories
+            .iter()
+            .find(|category| category.name == "Food")
+            .expect("the sample has a Food Category")
+            .id;
+        let filters = lib_transactions::query::TransactionFilters::for_category(today(), food);
+        let screen: Vec<(String, String)> =
+            lib_transactions::query::query(&ports, &transactions, &filters, "")
+                .rows
+                .iter()
+                .map(|row| (row.transaction.id.to_string(), row.amount.to_string()))
+                .collect();
+        let from = filters.from.map(|date| date.to_string());
+
+        let mut read = Vec::new();
+        let mut arguments = json!({
+            "category_id": food.to_string(),
+            "from": from,
+            "to": today().to_string(),
+            "limit": 7,
+        });
+        loop {
+            let page = call_over_the_sample("search_transactions", arguments.clone());
+            assert_eq!(page["total_count"], json!(screen.len()));
+            for row in page["transactions"].as_array().expect("a page") {
+                read.push((
+                    row["id"].as_str().unwrap_or_default().to_string(),
+                    row["amount"].as_str().unwrap_or_default().to_string(),
+                ));
+            }
+            match page["next_cursor"].as_str() {
+                Some(cursor) => arguments["cursor"] = json!(cursor),
+                None => break,
+            }
+        }
+
+        assert!(screen.len() > 7, "more than one page of Food");
+        assert_eq!(read, screen);
+    }
+
+    #[test]
+    fn spending_totals_over_the_sample_add_up_to_the_pages_total() {
+        let (ports, transactions) = sample_transactions();
+        let from = today().add_months(-3);
+        let filters = lib_transactions::query::TransactionFilters {
+            from: Some(from),
+            to: Some(today()),
+            ..lib_transactions::query::TransactionFilters::defaults(today())
+        };
+        let lib_core::Total::Single { unit, amount } =
+            lib_transactions::query::query(&ports, &transactions, &filters, "").total
+        else {
+            panic!("the sample's Transactions are all in one Unit");
+        };
+
+        for group_by in ["category", "payee", "month"] {
+            let result = call_over_the_sample(
+                "spending_totals",
+                json!({ "from": from.to_string(), "to": today().to_string(), "group_by": group_by }),
+            );
+
+            let sum = result["groups"]
+                .as_array()
+                .expect("a list of groups")
+                .iter()
+                .map(|group| {
+                    let [total] = group["totals"].as_array().expect("totals").as_slice() else {
+                        panic!("one Unit, found {group}");
+                    };
+                    assert_eq!(total["unit"]["code"], json!(unit), "{group_by}");
+                    money(&total["amount"]).0
+                })
+                .sum::<bigdecimal::BigDecimal>();
+            assert_eq!(Money(sum), amount, "{group_by}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_toolbox_tells_a_bad_id_and_a_range_too_long_as_bad_arguments() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("sample.pldb");
+        seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
+
+        let bad_id = toolbox_call(
+            "search_transactions",
+            json!({ "account_id": "Everyday" }),
+            Some(&path),
+        )
+        .await;
+        let too_long = toolbox_call(
+            "spending_totals",
+            json!({ "from": "2020-01-01", "to": "2026-01-01", "group_by": "month" }),
+            Some(&path),
+        )
+        .await;
+
+        assert!(matches!(bad_id, ToolFailure::BadArguments(_)), "{bad_id:?}");
+        let ToolFailure::BadArguments(detail) = too_long else {
+            panic!("a range too long is bad arguments, found {too_long:?}");
+        };
+        assert!(detail.contains("5 years"), "{detail}");
+    }
+
     fn names(result: &Value) -> Vec<String> {
         result["tags"]
             .as_array()
@@ -478,8 +675,26 @@ mod tests {
 
         let names: Vec<&str> = listed.iter().map(|tool| tool.name).collect();
         let domains: Vec<&str> = listed.iter().map(|tool| tool.domain).collect();
-        assert_eq!(names, ["ledger_overview", "list_accounts", "list_tags"]);
-        assert_eq!(domains, ["accounts", "accounts", "tags"]);
+        assert_eq!(
+            names,
+            [
+                "ledger_overview",
+                "list_accounts",
+                "list_tags",
+                "search_transactions",
+                "spending_totals",
+            ]
+        );
+        assert_eq!(
+            domains,
+            [
+                "accounts",
+                "accounts",
+                "tags",
+                "transactions",
+                "transactions"
+            ]
+        );
     }
 
     #[sqlx::test]
@@ -490,14 +705,15 @@ mod tests {
         let tools = AssistantTools::bound(Clock::fixed(today()));
 
         for tool in tools.tools() {
+            let arguments = sample_arguments(tool.name);
             let from_file = tools
-                .call(tool.name, json!({}), Some(&path))
+                .call(tool.name, arguments.clone(), Some(&path))
                 .await
                 .expect("the file reads");
             let in_memory = tool
                 .call(
                     &Snapshot::of(&FakeStores::sample(today()), today()),
-                    json!({}),
+                    arguments,
                 )
                 .expect("the sample reads");
 

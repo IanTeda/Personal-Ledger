@@ -20,6 +20,9 @@ lib_viper = { path = "../lib-viper" }
 
 ## -- Workspace Dependencies --
 bigdecimal = { workspace = true }
+# `assistant.rs`' types: the wire format and its JSON Schema (ADR-0069).
+schemars = { workspace = true }
+serde = { workspace = true }
 thiserror = { workspace = true }
 
 [features]
@@ -30,6 +33,8 @@ contract-tests = []
 lib_locale_build = { path = "../lib-locale-build" }
 
 [dev-dependencies]
+# `assistant.rs`' tests call the tools as the server does, with JSON.
+serde_json = { workspace = true }
 # `each_marked`, the drift tests over the keymap's marked bindings (#1634).
 lib_viper = { path = "../lib-viper", features = ["test-support"] }
 # `KeyBindingConfig::overriding`, for the keymap tests' rebinds.

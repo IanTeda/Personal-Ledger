@@ -188,7 +188,7 @@ async fn delete(conn: &mut SqliteConnection, id: PayeeId) -> Result<()> {
     Ok(())
 }
 
-async fn read(conn: &mut SqliteConnection) -> Result<Vec<Payee>> {
+pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Vec<Payee>> {
     let mut payees: Vec<Payee> = sqlx::query!(
         r#"SELECT
                id                  AS "id!: PayeeId",

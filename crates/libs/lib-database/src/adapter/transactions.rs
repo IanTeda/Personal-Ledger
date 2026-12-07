@@ -379,7 +379,7 @@ async fn upsert(conn: &mut SqliteConnection, transaction: &Transaction) -> Resul
     Ok(())
 }
 
-async fn read(conn: &mut SqliteConnection) -> Result<Vec<Transaction>> {
+pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Vec<Transaction>> {
     let mut tags: HashMap<(TransactionId, i64), Vec<TagId>> = HashMap::new();
     for row in sqlx::query!(
         r#"SELECT
