@@ -8,11 +8,16 @@ mod add_assistant;
 mod edit_assistant;
 mod record_uses;
 mod revoke_assistant;
+mod start_server;
+mod switch_server;
 
 pub use add_assistant::{AddAssistant, Added};
 pub use edit_assistant::EditAssistant;
 pub use record_uses::RecordUses;
 pub use revoke_assistant::RevokeAssistant;
+pub(crate) use start_server::hand_over;
+pub use start_server::{StartServer, Started};
+pub use switch_server::{SwitchServer, Switched};
 
 #[cfg(test)]
 pub(crate) mod test_support {

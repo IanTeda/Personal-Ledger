@@ -8,9 +8,10 @@ use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
 use lib_viper::view::{DialogFrame, Hint};
 
-use super::{hand_over, refusal_text};
+use super::refusal_text;
 use crate::AssistantId;
 use crate::interactor::RevokeAssistant;
+use crate::interactor::hand_over;
 use crate::msg;
 use crate::protocols::{AssistantChange, AssistantPorts, AssistantsOutcome};
 

@@ -24,7 +24,8 @@ use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{Choice, DialogFrame, Hint, TextFieldView};
 
 use super::access::{approval_label, level_label};
-use super::{access_summary, domain_label, hand_over, refusal_text};
+use super::{access_summary, domain_label, refusal_text};
+use crate::interactor::hand_over;
 use crate::interactor::{AddAssistant, Added, EditAssistant};
 use crate::protocols::{AssistantChange, AssistantDomain, AssistantPorts, AssistantsOutcome};
 use crate::{Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, msg};

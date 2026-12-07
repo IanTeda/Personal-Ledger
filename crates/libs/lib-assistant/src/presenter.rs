@@ -7,7 +7,7 @@
 //! `lib-viper`'s `DialogRouter`.
 //!
 //! The MCP server never reads `assistants.conf`, so every start, Add, Edit and Revoke hands it the
-//! Assistants afresh ([`hand_over`]).
+//! Assistants afresh ([`hand_over`](crate::interactor::hand_over)).
 
 mod access;
 mod assistant_form;
@@ -25,33 +25,7 @@ pub use assistants_page::{
 };
 pub use revoke_assistant::{RevokeAssistantEvent, RevokeAssistantPresenter, RevokeViewModel};
 
-use crate::protocols::AssistantPorts;
-use crate::server::ServedAssistant;
-use crate::{Assistant, Error, msg};
-
-/// Each Assistant as the server checks a request against it.
-fn served(assistants: &[Assistant]) -> Vec<ServedAssistant> {
-    assistants
-        .iter()
-        .map(|assistant| ServedAssistant {
-            id: assistant.id,
-            name: assistant.name.clone(),
-            token_hash: assistant.token_sha256.clone(),
-            access: assistant.access.clone(),
-            approve: assistant.approve,
-        })
-        .collect()
-}
-
-/// Hands the server the Assistants kept now. A file that won't read hands it none, so an
-/// Assistant just revoked can't stay served.
-fn hand_over(ports: &AssistantPorts) {
-    let assistants = ports.file.read().unwrap_or_else(|error| {
-        tracing::warn!(%error, "Handed the Assistant server no Assistants: the file didn't read");
-        Vec::new()
-    });
-    ports.server.set_assistants(served(&assistants));
-}
+use crate::{Error, msg};
 
 /// The Message for a refusal of Add, Edit or Revoke.
 fn refusal_text(error: &Error) -> String {

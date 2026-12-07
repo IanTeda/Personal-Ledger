@@ -23,8 +23,8 @@ use lib_viper::keymap::{EDIT, KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_UP, NEW}
 use lib_viper::presenter::{PagePresenter, Presenter};
 use lib_viper::view::{Hint, count};
 
-use super::{access_summary, hand_over};
-use crate::interactor::RecordUses;
+use super::access_summary;
+use crate::interactor::{RecordUses, StartServer, Started, SwitchServer, Switched};
 use crate::keymap::{REVOKE, SERVER, assistants_page_keymap};
 use crate::protocols::{
     AssistantChange, AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter,
@@ -378,24 +378,26 @@ impl AssistantsPagePresenter {
 
     fn toggle_server(&mut self, router: &mut dyn AssistantsRouter) {
         let enabled = !self.enabled;
-        if let Err(error) = self.ports.switch.write_enabled(enabled) {
-            tracing::warn!(%error, enabled, "The Assistant server switch wasn't saved");
-            router.notify(Notice::Toast(
+        let switch = SwitchServer {
+            enabled,
+            port: self.port,
+        };
+        match switch.run(&self.ports) {
+            Err(_) => router.notify(Notice::Toast(
                 ToastKind::Error,
                 msg::assistant_toast_setting_failed(),
-            ));
-            return;
-        }
-        self.enabled = enabled;
-        if enabled {
-            self.start(router, false);
-        } else {
-            self.ports.server.stop();
-            tracing::info!("Stopped the Assistant server");
-            router.notify(Notice::Toast(
-                ToastKind::Info,
-                msg::assistant_toast_server_off(),
-            ));
+            )),
+            Ok(Switched::Stopped) => {
+                self.enabled = enabled;
+                router.notify(Notice::Toast(
+                    ToastKind::Info,
+                    msg::assistant_toast_server_off(),
+                ));
+            }
+            Ok(Switched::Started(started)) => {
+                self.enabled = enabled;
+                self.started(started, router, false);
+            }
         }
     }
 
@@ -403,19 +405,19 @@ impl AssistantsPagePresenter {
     /// Assistants kept. `at_launch` raises a failure as an Error Toast too; switched on from the
     /// page, a failure shows only in the row.
     fn start(&mut self, router: &mut dyn AssistantsRouter, at_launch: bool) {
-        self.loaded = self.ports.file.read();
-        if let Err(error @ Error::NotRestricted { .. }) = &self.loaded {
-            tracing::warn!(%error, "Didn't start the Assistant server: its file isn't restricted");
-            if at_launch {
-                self.failed(router, load_error_text(error));
+        let started = StartServer { port: self.port }.run(&self.ports);
+        self.started(started, router, at_launch);
+    }
+
+    fn started(&mut self, started: Started, router: &mut dyn AssistantsRouter, at_launch: bool) {
+        self.loaded = started.loaded;
+        match started.status {
+            None => {
+                if at_launch && let Err(error) = &self.loaded {
+                    self.failed(router, load_error_text(error));
+                }
             }
-            return;
-        }
-        let status = self.ports.server.start(self.port);
-        hand_over(&self.ports);
-        match status {
-            ServerStatus::On { port } => {
-                tracing::info!(port, "Started the Assistant server");
+            Some(ServerStatus::On { port }) => {
                 if !at_launch {
                     router.notify(Notice::Toast(
                         ToastKind::Success,
@@ -423,17 +425,12 @@ impl AssistantsPagePresenter {
                     ));
                 }
             }
-            ServerStatus::NotRunning(reason) => {
-                tracing::warn!(
-                    ?reason,
-                    port = self.port,
-                    "The Assistant server didn't start"
-                );
+            Some(ServerStatus::NotRunning(reason)) => {
                 if at_launch {
                     self.failed(router, self.reason_text(reason));
                 }
             }
-            ServerStatus::Off => {}
+            Some(ServerStatus::Off) => {}
         }
     }
 
