@@ -11,7 +11,7 @@ Issue [#466](https://github.com/IanTeda/Personal-Ledger/issues/466) asked whethe
 - **`warn`** is for system trouble that recovered (a Colour Theme pair below contrast, a Configuration fallback), **`error`** for work lost or not done.
 - **A log line carries ids, domain and kind names, counts and dates only:** never a Money amount, a name (Payee, Account, Bill, …), notes or other user-entered text, or a Configuration secret, at any level. The Ledger file path is allowed. This is what makes a log safe to attach to a bug report.
 - **`info` stays the `log` default,** and the Settings › Tracing page keeps recording our crates at `debug` with its level radios as a session view filter.
-- The rule covers the feature crates and both Clients, which run the same Interactors. The Sync Server, read by an operator, keeps its request-level spans. `lib-database`'s per-entity modules, which no Client calls, are legacy and don't set the convention.
+- The rule covers the feature crates and both Clients, which run the same Interactors. The Sync Server, read by an operator, keeps its request-level spans. The MCP server's transport (`lib-mcp`) is a request edge like it: it logs one `debug` line per tool call, with the Assistant's id and the tool's name and never its arguments or results, and a request refused by the bearer check at `warn`, with no token text ([what Last used records](https://github.com/IanTeda/Personal-Ledger/issues/1743)). `lib-database`'s per-entity modules, which no Client calls, are legacy and don't set the convention.
 
 ## Considered Options
 
