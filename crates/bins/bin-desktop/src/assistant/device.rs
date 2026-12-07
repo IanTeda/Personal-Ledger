@@ -8,10 +8,12 @@
 
 use gpui::{AsyncApp, ClipboardItem};
 use lib_assistant::{
-    Access, AccessLevels, Assistant, AssistantDomain, AssistantDomains, AssistantId,
+    Access, AccessLevels, Approval, Assistant, AssistantDomain, AssistantDomains, AssistantId,
     AssistantsFile, Chmod, Clipboard, Error, ServerSwitch, Token, TokenHash, TokenMint,
 };
-use lib_config::{AssistantAccess, AssistantRecord, AssistantsConf, ConfigWriter};
+use lib_config::{
+    AssistantAccess, AssistantApprove, AssistantRecord, AssistantsConf, ConfigWriter,
+};
 use lib_core::configuration::ConfigValue;
 use lib_viper::assistant::ToolDescriptor;
 use rand::RngCore as _;
@@ -76,6 +78,20 @@ fn level(access: Access) -> AssistantAccess {
     }
 }
 
+fn approval(approve: AssistantApprove) -> Approval {
+    match approve {
+        AssistantApprove::Ask => Approval::Ask,
+        AssistantApprove::Auto => Approval::Auto,
+    }
+}
+
+fn approve(approval: Approval) -> AssistantApprove {
+    match approval {
+        Approval::Ask => AssistantApprove::Ask,
+        Approval::Auto => AssistantApprove::Auto,
+    }
+}
+
 /// The Assistant `record` holds, or `None` for a hash `lib_config` would never have read.
 fn assistant(record: AssistantRecord) -> Option<Assistant> {
     Some(Assistant {
@@ -89,6 +105,7 @@ fn assistant(record: AssistantRecord) -> Option<Assistant> {
         token_sha256: TokenHash::from_hex(&record.token_sha256)?,
         created: record.created,
         last_used: record.last_used,
+        approve: approval(record.approve),
     })
 }
 
@@ -99,6 +116,7 @@ fn record(assistant: &Assistant) -> AssistantRecord {
         token_sha256: assistant.token_sha256.as_str().to_owned(),
         created: assistant.created,
         last_used: assistant.last_used,
+        approve: approve(assistant.approve),
         access: assistant
             .access
             .iter()

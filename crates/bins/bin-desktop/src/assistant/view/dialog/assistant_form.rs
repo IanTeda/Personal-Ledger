@@ -1,12 +1,14 @@
 //! Add assistant (16y·new, 16y) and Edit assistant (16y·edit) on the shared `crate::dialog`
 //! frame: Name with its live inline error, then one row per domain with a three-segment Off ·
-//! Read · Read & write, Read & write dim where the domain has no write tool. After Create, the
-//! address and the whole token, shown once, with **Copy token** and **Done**.
+//! Read · Read & write, Read & write dim where the domain has no write tool, then Approve changes,
+//! a two-segment Ask each time · Don't ask, dim while no domain is on Read & write, its hint
+//! replaced by a warning while Don't ask is chosen (ADR-0073). After Create, the address and the
+//! whole token, shown once, with **Copy token** and **Done**.
 
 use gpui::{AnyElement, App, FontWeight, SharedString, div, prelude::*, px};
 use lib_assistant::Access;
 use lib_assistant::presenter::{
-    AccessField, AssistantField, AssistantFormEvent, AssistantFormPresenter,
+    AccessField, ApproveField, AssistantField, AssistantFormEvent, AssistantFormPresenter,
     AssistantFormViewModel, CreatedView, DomainRow,
 };
 
@@ -49,6 +51,7 @@ fn form_card(view: &AssistantFormViewModel, clicks: &Clicks, cx: &App) -> AnyEle
             .children(view.name_error.clone().map(|error| error_line(error, cx)))
             .into_any_element(),
         access_field(&view.access, clicks, cx),
+        approve_field(&view.approve, clicks, cx),
         dialog::info_panel(view.callout.clone(), cx).into_any_element(),
     ];
     fields.extend(view.refusal.clone().map(|text| error_line(text, cx)));
@@ -158,6 +161,81 @@ fn domain_row(
                         })
                         .child(level.label.clone())
                 })),
+        )
+        .into_any_element()
+}
+
+/// Approve changes (16y·new): its label and two segments, then its hint, or the warning while
+/// Don't ask is chosen.
+fn approve_field(approve: &ApproveField, clicks: &Clicks, cx: &App) -> AnyElement {
+    let segments = div()
+        .flex()
+        .w(px(SEGMENTS_WIDTH))
+        .border_1()
+        .border_color(if approve.focused {
+            color::accent(cx)
+        } else {
+            color::divider(cx)
+        })
+        .children(approve.choices.iter().enumerate().map(|(index, choice)| {
+            let chosen = choice.value == approve.value;
+            let selector = format!("assistant-approve-{index}");
+            div()
+                .debug_selector({
+                    let selector = selector.clone();
+                    move || selector.clone()
+                })
+                .id(SharedString::from(selector))
+                .cursor_pointer()
+                .flex_1()
+                .flex()
+                .justify_center()
+                .py(px(6.0))
+                .text_size(px(12.0))
+                .when(index > 0, |this| {
+                    this.border_l(px(1.0)).border_color(color::divider(cx))
+                })
+                .when(chosen && !approve.dim, |this| {
+                    this.bg(color::accent(cx)).text_color(color::background(cx))
+                })
+                .when(approve.dim, |this| this.text_color(color::faint_text(cx)))
+                .when(chosen && approve.dim, |this| this.underline())
+                .on_click({
+                    let send = clicks.send(AssistantFormEvent::SetApprove(choice.value));
+                    move |_event, window, cx| send(window, cx)
+                })
+                .child(choice.label.clone())
+        }));
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::EXTRA_BOLD)
+                        .when(approve.focused, |this| this.underline())
+                        .when(approve.dim, |this| this.text_color(color::faint_text(cx)))
+                        .child(approve.label.clone()),
+                )
+                .child(segments),
+        )
+        .child(
+            div()
+                .debug_selector(|| "assistant-approve-note".to_string())
+                .text_size(px(11.5))
+                .text_color(if approve.warning {
+                    color::negative_text(cx)
+                } else {
+                    color::muted(cx)
+                })
+                .child(approve.note.clone()),
         )
         .into_any_element()
 }
@@ -282,7 +360,7 @@ fn copy_row(label: &str, value: &str, copy: Option<(String, &Clicks)>, cx: &App)
         .into_any_element()
 }
 
-/// The name, each domain's level, the focused field and, after Create, the address and token.
+/// The name, each domain's level, the focused field, Approve changes and, after Create, the address and token.
 pub(super) fn readback(view: &AssistantFormViewModel) -> Vec<(&'static str, String)> {
     let levels = view
         .access
@@ -295,6 +373,9 @@ pub(super) fn readback(view: &AssistantFormViewModel) -> Vec<(&'static str, Stri
         ("name", view.name.text.clone()),
         ("access", levels),
         ("focused", format!("{:?}", view.focused)),
+        ("approve", format!("{:?}", view.approve.value)),
+        ("approve_dim", view.approve.dim.to_string()),
+        ("approve_warning", view.approve.warning.to_string()),
         ("name_error", view.name_error.clone().unwrap_or_default()),
         ("refusal", view.refusal.clone().unwrap_or_default()),
     ];

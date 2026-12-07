@@ -75,6 +75,19 @@ impl<'d> FromIterator<(&'d str, Access)> for AccessLevels {
     }
 }
 
+/// Whether an Assistant's changes are each approved first, in the Assistant (ADR-0073): its
+/// **Approve changes**, Ask each time or Don't ask. It matters only while some domain is on Read &
+/// write.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Approval {
+    /// Ask each time: each change is asked for through an MCP elicitation, and an Assistant whose
+    /// host can't show one is refused.
+    #[default]
+    Ask,
+    /// Don't ask: changes are made as they are called, the decision left to the host.
+    Auto,
+}
+
 /// An Assistant's token: `plk_` and 32 random bytes, base64url without padding (ADR-0067). Shown
 /// once in Add assistant, then dropped; only its [`TokenHash`] is written.
 #[derive(Debug, Clone)]
@@ -134,13 +147,15 @@ pub struct Assistant {
     pub created: Date,
     /// The last day a request passed the bearer check with its token, `None` until one does.
     pub last_used: Option<Date>,
+    pub approve: Approval,
 }
 
-/// What Add and Edit assistant set: the name and the level per domain.
+/// What Add and Edit assistant set: the name, the level per domain and Approve changes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AssistantDraft {
     pub name: String,
     pub access: AccessLevels,
+    pub approve: Approval,
 }
 
 impl AssistantDraft {
@@ -229,6 +244,7 @@ mod tests {
         let draft = |name: &str| AssistantDraft {
             name: name.into(),
             access: AccessLevels::default(),
+            approve: Approval::Ask,
         };
         assert_eq!(draft("  Claude\n Code ").name(), Ok("Claude Code".into()));
         assert_eq!(draft(" \n\t").name(), Err(crate::Error::NameRequired));

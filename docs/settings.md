@@ -551,8 +551,9 @@ An AI assistant, such as Claude Code, can read your open Ledger through a server
 In the Desktop app, Settings › AI assistants (`:settings ai-assistants`, under This device) runs the server and keeps the assistants:
 
 - **Server**: the switch, `s` or `:assistants server`, turns the server on or off and saves `enabled` to `personal-ledger.conf`. Switched on, it starts with the app; if it can't, an Error Toast says why and the page shows the reason. Opening, switching or closing a Ledger changes what it reads at once, with no restart.
-- **Add**: the **+**, `n` or `:assistants new` names an assistant and sets Off, Read or Read & write per domain. Create shows its address and token once, with **Copy token**; give both to the assistant, for example with `claude mcp add`.
-- **Edit** (`e`, or double-click a row) changes the name and access, and **Revoke** (`x`) cuts an assistant off at once.
+- **Add**: the **+**, `n` or `:assistants new` names an assistant, sets Off, Read or Read & write per domain, and sets **Approve changes**. Create shows its address and token once, with **Copy token**; give both to the assistant, for example with `claude mcp add`.
+- **Approve changes** is **Ask each time** (the default) or **Don't ask**, after the domains (`←`/`→` once it's focused). It is dim until some domain is on Read & write, since there is nothing to approve. With **Ask each time**, the assistant asks you in its own window before each change, Approve or Decline. With **Don't ask**, a warning replaces the field's hint and the assistant's ACCESS ends `· no ask`.
+- **Edit** (`e`, or double-click a row) changes the name, access and Approve changes, and **Revoke** (`x`) cuts an assistant off at once.
 
 The assistants are kept in this device's `assistants.conf`, which holds only a hash of each token.
 
@@ -576,6 +577,8 @@ An assistant reads, and where a domain allows it changes, through tools, each be
 
 - A change an assistant makes runs in the app as if you had made it, on the Ledger open now, and raises an Info Toast naming the assistant, such as "Claude Code added Tag holiday". In the Desktop app it is a History entry with that name, so `u` undoes it; the TUI keeps no History. A change for a Ledger that is no longer open is refused, and one the app doesn't answer within 30 seconds isn't made.
 - An assistant changes one thing per call, and never deletes, merges or deactivates anything.
+- On **Ask each time**, each change is approved on its own. The approval names the change and the open Ledger, lasts 10 minutes and can be used once; turning the server off and on voids every approval still open. A change you decline isn't made, and the assistant is told not to try it again unless you ask. A change approved for one Ledger isn't made once another is open.
+- An assistant on **Ask each time** whose app can't show an approval (MCP form elicitation) is refused each change, with a message telling you to set **Don't ask** for it or use an app that can. In `claude -p` and other runs with no window, no approval can show.
 - The server serves at most four tool calls at once. A call that finds it busy for 10 seconds is told so, and the assistant can try again.
 
 ## Toasts

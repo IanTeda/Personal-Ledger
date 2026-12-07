@@ -2,7 +2,8 @@ use crate::entity::{AssistantDraft, AssistantId};
 use crate::protocols::AssistantsFile;
 use crate::{Assistant, Error, Result};
 
-/// Change an Assistant's name and its level per domain, keeping its token (ADR-0070).
+/// Change an Assistant's name, its level per domain and its Approve changes, keeping its token
+/// (ADR-0070, ADR-0073).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditAssistant {
     pub id: AssistantId,
@@ -33,6 +34,7 @@ impl EditAssistant {
             .ok_or(Error::NotFound(self.id))?;
         assistant.name = name;
         assistant.access = self.draft.access;
+        assistant.approve = self.draft.approve;
         let edited = assistant.clone();
         file.write(&assistants)?;
         Ok(edited)
@@ -42,17 +44,20 @@ impl EditAssistant {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::entity::Access;
+    use crate::entity::{Access, Approval};
     use crate::fake::InMemoryAssistantsFile;
     use crate::interactor::test_support::{draft, kept};
 
     #[test]
-    fn editing_changes_the_name_and_levels_and_keeps_the_rest() {
+    fn editing_changes_the_name_levels_and_approve_changes_and_keeps_the_rest() {
         let file = InMemoryAssistantsFile::holding(vec![kept(1, "a"), kept(2, "b")]);
 
         let edited = EditAssistant {
             id: AssistantId(2),
-            draft: draft(" Desk ", &[("bills", Access::ReadWrite)]),
+            draft: AssistantDraft {
+                approve: Approval::Auto,
+                ..draft(" Desk ", &[("bills", Access::ReadWrite)])
+            },
         }
         .run(&file)
         .expect("a kept Assistant");
@@ -60,6 +65,7 @@ mod tests {
         let expected = Assistant {
             name: "Desk".into(),
             access: [("bills", Access::ReadWrite)].into_iter().collect(),
+            approve: Approval::Auto,
             ..kept(2, "b")
         };
         assert_eq!(edited, expected);

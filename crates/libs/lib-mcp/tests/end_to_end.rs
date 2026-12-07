@@ -1,8 +1,9 @@
 //! The MCP server end to end (ADR-0071, testing layer 4): a real listener on port 0, driven by
 //! JSON-RPC posts over `reqwest` as an Assistant makes them, over a fake [`AssistantToolbox`], with
 //! no `lib-database` and no Ledger file. A write tool's call goes over the write channel to a test
-//! thread standing in for the Client's main thread (ADR-0074). It follows `bin-sync-server`'s
-//! `auth_flow.rs`.
+//! thread standing in for the Client's main thread (ADR-0074). An Assistant on Ask each time has
+//! each write approved first through a form elicitation and a signed `requestState` (ADR-0073),
+//! posted as a 2026-07-28 client does. It follows `bin-sync-server`'s `auth_flow.rs`.
 
 #![allow(
     clippy::unwrap_used,
@@ -17,8 +18,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use lib_assistant::{
-    Access, AccessLevels, AssistantId, AssistantServer, Reason, ServedAssistant, ServerStatus,
-    TokenHash, tool_failure_message,
+    Access, AccessLevels, Approval, AssistantId, AssistantServer, Reason, ServedAssistant,
+    ServerStatus, TokenHash, approval_question, tool_failure_message,
 };
 use lib_mcp::{McpServer, WriteCalls, write_channel};
 use lib_viper::assistant::{
@@ -30,7 +31,12 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 const READER: &str = "plk_reader";
+/// At Read & write on Don't ask.
 const WRITER: &str = "plk_writer";
+/// At Read & write on Ask each time.
+const ASKER: &str = "plk_asker";
+/// Another at Read & write on Ask each time.
+const OTHER_ASKER: &str = "plk_other_asker";
 
 /// Tags' `list_tags` and `hold` (which blocks until released), and the write tools `retag`, which
 /// the test thread answering writes doesn't know, and `add_tag`, and Payees' `list_payees`.
@@ -107,36 +113,53 @@ impl AssistantToolbox for FakeToolbox {
     }
 }
 
-fn served(id: u32, token: &str, tags: Access) -> ServedAssistant {
+fn served(id: u32, token: &str, tags: Access, approve: Approval) -> ServedAssistant {
     ServedAssistant {
         id: AssistantId(id),
         name: format!("Assistant {id}"),
         token_hash: TokenHash::of(token),
         access: [("tags", tags)].into_iter().collect::<AccessLevels>(),
+        approve,
     }
 }
 
 /// The Ledger the server is told is open.
 const HOME: &str = "/ledgers/home.pldb";
 
-/// A server On at a port of its own, serving a reader (Tags at Read) and a writer (Tags at Read &
-/// write), with a Ledger open, and the channel its writes reach the Client's main thread on.
+/// A server On at a port of its own, serving a reader (Tags at Read), a writer (Tags at Read &
+/// write, on Don't ask) and two askers (Tags at Read & write, on Ask each time), with a Ledger
+/// open, and the channel its writes reach the Client's main thread on.
 fn serve_writing(
     toolbox: &FakeToolbox,
     slot_wait: Duration,
     write_wait: Duration,
 ) -> (McpServer, String, WriteCalls) {
+    serve_approving(toolbox, slot_wait, write_wait, None)
+}
+
+/// As [`serve_writing`], an approval expiring after `approval_ttl` rather than ten minutes.
+fn serve_approving(
+    toolbox: &FakeToolbox,
+    slot_wait: Duration,
+    write_wait: Duration,
+    approval_ttl: Option<Duration>,
+) -> (McpServer, String, WriteCalls) {
     let (writes, calls) = write_channel();
-    let server = McpServer::new(
+    let mut server = McpServer::new(
         Arc::new(toolbox.clone()),
         tokio::runtime::Handle::current(),
         writes,
     )
     .with_slot_wait(slot_wait)
     .with_write_wait(write_wait);
+    if let Some(ttl) = approval_ttl {
+        server = server.with_approval_ttl(ttl);
+    }
     server.set_assistants(vec![
-        served(1, READER, Access::Read),
-        served(2, WRITER, Access::ReadWrite),
+        served(1, READER, Access::Read, Approval::Ask),
+        served(2, WRITER, Access::ReadWrite, Approval::Auto),
+        served(3, ASKER, Access::ReadWrite, Approval::Ask),
+        served(4, OTHER_ASKER, Access::ReadWrite, Approval::Ask),
     ]);
     server.set_ledger(Some(HOME.into()));
     let ServerStatus::On { port } = server.start(0) else {
@@ -199,6 +222,18 @@ async fn post(url: &str, token: Option<&str>, body: &Value) -> reqwest::Response
         .post(url)
         .header("Accept", "application/json, text/event-stream")
         .json(body);
+    // A 2026-07-28 client names its version, the method and the tool in headers as well as in the
+    // body (SEP-2243).
+    if let Some(version) =
+        body["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"].as_str()
+    {
+        post = post
+            .header("MCP-Protocol-Version", version)
+            .header("Mcp-Method", body["method"].as_str().unwrap());
+        if let Some(name) = body["params"]["name"].as_str() {
+            post = post.header("Mcp-Name", name);
+        }
+    }
     if let Some(token) = token {
         post = post.bearer_auth(token);
     }
@@ -358,7 +393,7 @@ async fn revoke_cuts_an_assistant_off_at_once_its_call_in_flight_included() {
         tokio::task::yield_now().await;
     }
 
-    server.set_assistants(vec![served(2, WRITER, Access::ReadWrite)]);
+    server.set_assistants(vec![served(2, WRITER, Access::ReadWrite, Approval::Auto)]);
 
     assert_eq!(held.await.unwrap(), StatusCode::UNAUTHORIZED);
     let after = post(&url, Some(READER), &call_tool("list_tags")).await;
@@ -557,4 +592,304 @@ fn wait_until_given_up(call: &lib_mcp::WriteCall) {
     while call.is_awaited() {
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// The form elicitation a 2026-07-28 client declares.
+fn eliciting() -> Value {
+    json!({ "elicitation": { "form": {} } })
+}
+
+/// `add_tag` called as a 2026-07-28 client declaring `capabilities` calls it, with the
+/// `requestState` and the approval's answer of a retry.
+fn asked(name: &str, capabilities: Value, state: Option<&str>, answer: Option<Value>) -> Value {
+    let mut params = json!({
+        "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": capabilities,
+        },
+        "name": "add_tag",
+        "arguments": { "name": name },
+    });
+    if let Some(state) = state {
+        params["requestState"] = json!(state);
+    }
+    if let Some(answer) = answer {
+        params["inputResponses"] = json!({ "approve": answer });
+    }
+    request("tools/call", params)
+}
+
+fn accept() -> Option<Value> {
+    Some(json!({ "action": "accept", "content": {} }))
+}
+
+/// The first call's `input_required` result, checked as one form elicitation with no fields, and
+/// its `requestState`.
+async fn ask(url: &str, token: &str, name: &str) -> String {
+    let response = rpc(url, token, &asked(name, eliciting(), None, None)).await;
+    let result = &response["result"];
+    assert_eq!(result["resultType"], json!("input_required"), "{response}");
+    let approve = &result["inputRequests"]["approve"];
+    assert_eq!(approve["method"], json!("elicitation/create"), "{response}");
+    assert_eq!(approve["params"]["mode"], json!("form"));
+    assert_eq!(
+        approve["params"]["requestedSchema"]["properties"],
+        json!({}),
+        "no fields: Approve or Decline only"
+    );
+    result["requestState"]
+        .as_str()
+        .expect("a requestState to echo")
+        .to_owned()
+}
+
+fn failure_text(response: &Value) -> &Value {
+    assert_eq!(response["result"]["isError"], json!(true), "{response}");
+    &response["result"]["content"][0]["text"]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn on_ask_each_time_a_write_asks_first_and_the_approved_retry_makes_it() {
+    let toolbox = FakeToolbox::default();
+    let (_server, url, mut calls) =
+        serve_writing(&toolbox, Duration::from_secs(10), Duration::from_secs(30));
+
+    let response = rpc(&url, ASKER, &asked("holiday", eliciting(), None, None)).await;
+
+    assert_eq!(
+        response["result"]["inputRequests"]["approve"]["params"]["message"],
+        json!(approval_question(
+            "add_tag",
+            r#"{"name":"holiday"}"#,
+            "home.pldb"
+        )),
+        "{response}"
+    );
+    assert!(
+        calls.try_recv().is_err(),
+        "nothing is written before the approval"
+    );
+    let state = ask(&url, ASKER, "holiday").await;
+    answer_on_a_thread(calls, HOME);
+
+    let approved = rpc(
+        &url,
+        ASKER,
+        &asked("holiday", eliciting(), Some(&state), accept()),
+    )
+    .await;
+
+    assert_eq!(approved["result"]["isError"], json!(false), "{approved}");
+    assert_eq!(
+        approved["result"]["structuredContent"],
+        json!({ "name": "holiday", "assistant": "Assistant 3", "changed": true })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_declined_or_dismissed_approval_is_declined_and_nothing_is_written() {
+    let toolbox = FakeToolbox::default();
+    let (_server, url, mut calls) =
+        serve_writing(&toolbox, Duration::from_secs(10), Duration::from_secs(30));
+
+    for answer in [
+        Some(json!({ "action": "decline" })),
+        Some(json!({ "action": "cancel" })),
+        None,
+    ] {
+        let state = ask(&url, ASKER, "holiday").await;
+
+        let response = rpc(
+            &url,
+            ASKER,
+            &asked("holiday", eliciting(), Some(&state), answer),
+        )
+        .await;
+
+        assert_eq!(
+            failure_text(&response),
+            &json!(tool_failure_message(&ToolFailure::Declined))
+        );
+    }
+    assert!(calls.try_recv().is_err(), "nothing was sent to the Client");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replayed_approval_is_refused_as_used() {
+    let (_toolbox, _server, url) = started();
+    let state = ask(&url, ASKER, "holiday").await;
+    let first = rpc(
+        &url,
+        ASKER,
+        &asked("holiday", eliciting(), Some(&state), accept()),
+    )
+    .await;
+    assert_eq!(first["result"]["isError"], json!(false), "{first}");
+
+    let replayed = rpc(
+        &url,
+        ASKER,
+        &asked("holiday", eliciting(), Some(&state), accept()),
+    )
+    .await;
+
+    assert_eq!(
+        failure_text(&replayed),
+        &json!(tool_failure_message(&ToolFailure::ApprovalExpired))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approval_past_its_time_is_refused_as_expired() {
+    let toolbox = FakeToolbox::default();
+    let (_server, url, calls) = serve_approving(
+        &toolbox,
+        Duration::from_secs(10),
+        Duration::from_secs(30),
+        Some(Duration::from_millis(100)),
+    );
+    answer_on_a_thread(calls, HOME);
+    let state = ask(&url, ASKER, "holiday").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let late = rpc(
+        &url,
+        ASKER,
+        &asked("holiday", eliciting(), Some(&state), accept()),
+    )
+    .await;
+
+    assert_eq!(
+        failure_text(&late),
+        &json!(tool_failure_message(&ToolFailure::ApprovalExpired))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tampered_approval_or_one_for_another_call_is_refused_as_expired() {
+    let (_toolbox, server, url) = started();
+    let state = ask(&url, ASKER, "holiday").await;
+    let mut tampered = state.clone().into_bytes();
+    let last = tampered.len() - 1;
+    tampered[last] = if tampered[last] == b'A' { b'B' } else { b'A' };
+    let tampered = String::from_utf8(tampered).unwrap();
+
+    let refusals = [
+        rpc(
+            &url,
+            ASKER,
+            &asked("holiday", eliciting(), Some(&tampered), accept()),
+        )
+        .await,
+        rpc(
+            &url,
+            ASKER,
+            &asked("travel", eliciting(), Some(&state), accept()),
+        )
+        .await,
+        rpc(
+            &url,
+            OTHER_ASKER,
+            &asked("holiday", eliciting(), Some(&state), accept()),
+        )
+        .await,
+        rpc(
+            &url,
+            ASKER,
+            &asked("holiday", eliciting(), Some("rs1.forged.state"), accept()),
+        )
+        .await,
+    ];
+
+    for refused in &refusals {
+        assert_eq!(
+            failure_text(refused),
+            &json!(tool_failure_message(&ToolFailure::ApprovalExpired))
+        );
+    }
+    server.stop();
+    let ServerStatus::On { port } = server.start(0) else {
+        panic!("the server starts again: {:?}", server.status());
+    };
+    let restarted = format!("http://127.0.0.1:{port}/mcp");
+    let after_restart = rpc(
+        &restarted,
+        ASKER,
+        &asked("holiday", eliciting(), Some(&state), accept()),
+    )
+    .await;
+    assert_eq!(
+        failure_text(&after_restart),
+        &json!(tool_failure_message(&ToolFailure::ApprovalExpired)),
+        "a restart voids every open approval"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approval_for_a_ledger_no_longer_open_is_refused_saying_so() {
+    let toolbox = FakeToolbox::default();
+    let (server, url, mut calls) =
+        serve_writing(&toolbox, Duration::from_secs(10), Duration::from_secs(30));
+    let state = ask(&url, ASKER, "holiday").await;
+    server.set_ledger(Some("/ledgers/other.pldb".into()));
+
+    let response = rpc(
+        &url,
+        ASKER,
+        &asked("holiday", eliciting(), Some(&state), accept()),
+    )
+    .await;
+
+    assert_eq!(
+        failure_text(&response),
+        &json!(tool_failure_message(&ToolFailure::LedgerChanged))
+    );
+    assert!(calls.try_recv().is_err(), "nothing was sent to the Client");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_that_cant_show_an_approval_is_refused_naming_dont_ask() {
+    let toolbox = FakeToolbox::default();
+    let (_server, url, mut calls) =
+        serve_writing(&toolbox, Duration::from_secs(10), Duration::from_secs(30));
+
+    let no_elicitation = rpc(&url, ASKER, &asked("holiday", json!({}), None, None)).await;
+    let url_only = rpc(
+        &url,
+        ASKER,
+        &asked(
+            "holiday",
+            json!({ "elicitation": { "url": {} } }),
+            None,
+            None,
+        ),
+    )
+    .await;
+    let legacy = rpc(&url, ASKER, &add_tag("holiday")).await;
+    let tools = rpc(&url, ASKER, &request("tools/list", json!({}))).await;
+
+    for refused in [&no_elicitation, &url_only, &legacy] {
+        assert_eq!(
+            failure_text(refused),
+            &json!(tool_failure_message(&ToolFailure::CantApprove))
+        );
+    }
+    assert!(
+        listed(&tools).contains(&"add_tag"),
+        "its write tools are still listed"
+    );
+    assert!(calls.try_recv().is_err(), "nothing was sent to the Client");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn on_dont_ask_a_write_is_made_without_asking_even_from_a_host_that_can_ask() {
+    let (_toolbox, _server, url) = started();
+
+    let response = rpc(&url, WRITER, &asked("holiday", eliciting(), None, None)).await;
+
+    assert_eq!(response["result"]["isError"], json!(false), "{response}");
+    assert_eq!(
+        response["result"]["structuredContent"]["changed"],
+        json!(true)
+    );
 }

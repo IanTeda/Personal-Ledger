@@ -4,7 +4,7 @@
 
 use lib_viper::assistant::ToolFailure;
 
-use crate::entity::{AccessLevels, AssistantId, TokenHash};
+use crate::entity::{AccessLevels, Approval, AssistantId, TokenHash};
 use crate::msg;
 
 /// Whether the MCP server is serving (ADR-0068). A failed permission check on `assistants.conf`
@@ -30,13 +30,22 @@ pub enum Reason {
 
 /// One Assistant as the server checks a request against it: the hash its bearer token must have,
 /// and its level per domain, which filters the tools it is shown and may call (ADR-0070), with
-/// the name its changes' Toasts and History entries are labelled by as it is now (ADR-0075).
+/// the name its changes' Toasts and History entries are labelled by as it is now (ADR-0075), and
+/// whether each of its changes is asked for first (ADR-0073).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServedAssistant {
     pub id: AssistantId,
     pub name: String,
     pub token_hash: TokenHash,
     pub access: AccessLevels,
+    pub approve: Approval,
+}
+
+/// The question an Assistant's host shows the person before a change by an Assistant on Ask each
+/// time (ADR-0073): the change, as the write tool `tool` and its `arguments` as JSON, and the file
+/// name of the Ledger open, `ledger`.
+pub fn approval_question(tool: &str, arguments: &str, ledger: &str) -> String {
+    msg::assistant_approval_question(ledger, tool, arguments)
 }
 
 /// The Message an Assistant's model reads for a tool call that ended in `failure`, the text of
@@ -52,6 +61,9 @@ pub fn tool_failure_message(failure: &ToolFailure) -> String {
         ToolFailure::Refused(message) => message.clone(),
         ToolFailure::NotAnswered => msg::assistant_tool_not_answered(),
         ToolFailure::LedgerChanged => msg::assistant_tool_ledger_changed(),
+        ToolFailure::Declined => msg::assistant_tool_declined(),
+        ToolFailure::ApprovalExpired => msg::assistant_tool_approval_expired(),
+        ToolFailure::CantApprove => msg::assistant_tool_cant_approve(),
         unreachable @ ToolFailure::UnknownTool => {
             debug_assert!(
                 false,
@@ -96,6 +108,28 @@ mod tests {
         assert!(
             tool_failure_message(&ToolFailure::LedgerChanged)
                 .starts_with("The Ledger this change was for isn't open")
+        );
+        assert!(
+            tool_failure_message(&ToolFailure::Declined)
+                .starts_with("The person declined this change")
+        );
+        assert!(
+            tool_failure_message(&ToolFailure::ApprovalExpired)
+                .starts_with("This change's approval has expired or was already used")
+        );
+        assert!(
+            tool_failure_message(&ToolFailure::CantApprove).contains("Don't ask"),
+            "it names the setting that lets the Assistant write"
+        );
+    }
+
+    #[test]
+    fn the_approval_question_names_the_change_and_the_ledger() {
+        lib_locale::init_with_layers("en-US", &[msg::LAYER]);
+
+        assert_eq!(
+            approval_question("add_tag", r#"{"name":"holiday"}"#, "home.pldb"),
+            r#"Make this change in home.pldb? add_tag {"name":"holiday"}"#
         );
     }
 }

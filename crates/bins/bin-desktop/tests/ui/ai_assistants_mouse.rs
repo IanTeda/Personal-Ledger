@@ -72,6 +72,28 @@ fn add_by_click_sets_a_domains_level_and_done_closes_on_the_new_row(app: &mut Te
 }
 
 #[gpui::test]
+fn a_click_on_dont_ask_does_nothing_while_dim_and_chooses_it_once_a_domain_writes(
+    app: &mut TestAppContext,
+) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = on_assistants(app);
+    ui.click("settings-assistants-add");
+    ui.press("D e s k");
+
+    ui.click("assistant-approve-1");
+    assert_eq!(ui.dialog_value("approve").as_deref(), Some("Ask"), "dim");
+    ui.click("assistant-access-tags-2");
+    ui.click("assistant-approve-1");
+
+    assert_eq!(ui.dialog_value("approve").as_deref(), Some("Auto"));
+    assert_eq!(ui.dialog_value("approve_warning").as_deref(), Some("true"));
+    ui.click("add-assistant-confirm");
+    ui.click("assistant-done");
+    let kept = fakes.file.read().expect("the in-memory file reads");
+    assert_eq!(kept[0].approve, lib_assistant::Approval::Auto);
+}
+
+#[gpui::test]
 fn a_click_selects_a_row_and_a_double_click_edits_it(app: &mut TestAppContext) {
     let _fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
     let mut ui = on_assistants(app);

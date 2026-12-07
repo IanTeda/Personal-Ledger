@@ -18,7 +18,7 @@ pub use revoke_assistant::RevokeAssistant;
 pub(crate) mod test_support {
     use lib_core::Date;
 
-    use crate::entity::{Access, Assistant, AssistantDraft, AssistantId, TokenHash};
+    use crate::entity::{Access, Approval, Assistant, AssistantDraft, AssistantId, TokenHash};
 
     pub fn day(text: &str) -> Date {
         text.parse().expect("an ISO date in a test")
@@ -28,6 +28,7 @@ pub(crate) mod test_support {
         AssistantDraft {
             name: name.into(),
             access: levels.iter().copied().collect(),
+            approve: Approval::Ask,
         }
     }
 
@@ -39,6 +40,7 @@ pub(crate) mod test_support {
             token_sha256: TokenHash::of(name),
             created: day("2026-11-01"),
             last_used: None,
+            approve: Approval::Ask,
         }
     }
 }

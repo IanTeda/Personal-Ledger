@@ -92,7 +92,7 @@ pub use secrets::SecretsConfig;
 
 /// `assistants.conf`, the device's AI Assistants, which each Client answers `lib-assistant`'s
 /// `AssistantsFile` port over (ADR-0071).
-pub use assistants::{AssistantAccess, AssistantRecord, AssistantsConf};
+pub use assistants::{AssistantAccess, AssistantApprove, AssistantRecord, AssistantsConf};
 
 /// Sync-Server-only configuration (bind address and database URI).
 pub use sync_server::SyncServerConfig;

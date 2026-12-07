@@ -27,7 +27,7 @@ pub mod protocols;
 mod server;
 
 pub use entity::{
-    Access, AccessLevels, Assistant, AssistantDraft, AssistantId, Chmod, Token, TokenHash,
+    Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, Chmod, Token, TokenHash,
 };
 pub use error::{Error, Result};
 pub use interactor::{AddAssistant, Added, EditAssistant, RecordUses, RevokeAssistant};
@@ -36,4 +36,4 @@ pub use protocols::{
     AssistantsDialog, AssistantsFile, AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch,
     TokenMint,
 };
-pub use server::{Reason, ServedAssistant, ServerStatus, tool_failure_message};
+pub use server::{Reason, ServedAssistant, ServerStatus, approval_question, tool_failure_message};

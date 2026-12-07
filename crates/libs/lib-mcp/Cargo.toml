@@ -21,16 +21,22 @@ lib_viper = { path = "../lib-viper" }
 
 ## -- Workspace Dependencies --
 axum = { workspace = true }
+# The key an approval's `requestState` is signed with, and its nonce (ADR-0073).
+rand = { workspace = true }
 serde_json = { workspace = true }
+# The arguments' hash an approval is bound to (ADR-0073).
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
 ## -- Library Dependencies --
 # The official MCP SDK, served statelessly on axum. Its default features pull in `chrono`, which
-# `deny.toml` bans, so they are off (the transport research, #1736).
+# `deny.toml` bans, so they are off (the transport research, #1736). `request-state` is its
+# HMAC-signed `requestState` codec, which an approval round trip is sealed with (ADR-0073).
 rmcp = { version = "3.12.1", default-features = false, features = [
   "base64",
+  "request-state",
   "server",
   "transport-streamable-http-server",
 ] }

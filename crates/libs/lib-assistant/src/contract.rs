@@ -6,7 +6,9 @@
 
 use lib_core::Date;
 
-use crate::entity::{Access, AccessLevels, Assistant, AssistantDraft, AssistantId, TokenHash};
+use crate::entity::{
+    Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, TokenHash,
+};
 use crate::fake::FixedMint;
 use crate::interactor::{AddAssistant, EditAssistant, RevokeAssistant};
 use crate::protocols::AssistantsFile;
@@ -49,6 +51,7 @@ fn two_assistants() -> Vec<Assistant> {
             token_sha256: TokenHash::of("plk_first"),
             created: day("2026-11-30"),
             last_used: Some(day("2026-12-06")),
+            approve: Approval::Auto,
         },
         Assistant {
             id: AssistantId(12),
@@ -57,6 +60,7 @@ fn two_assistants() -> Vec<Assistant> {
             token_sha256: TokenHash::of("plk_second"),
             created: day("2026-12-07"),
             last_used: None,
+            approve: Approval::Ask,
         },
     ]
 }
@@ -83,6 +87,7 @@ pub fn add_reads_back(file: &impl AssistantsFile) {
         draft: AssistantDraft {
             name: "Third".into(),
             access: [("payees", Access::Read)].into_iter().collect(),
+            approve: Approval::Auto,
         },
         today: day("2026-12-08"),
     }
@@ -111,6 +116,7 @@ pub fn edit_reads_back(file: &impl AssistantsFile) {
         draft: AssistantDraft {
             name: "Renamed".into(),
             access: [("tags", Access::ReadWrite)].into_iter().collect(),
+            approve: Approval::Ask,
         },
     }
     .run(file)
@@ -119,6 +125,7 @@ pub fn edit_reads_back(file: &impl AssistantsFile) {
     if let Some(first) = expected.first_mut() {
         first.name = "Renamed".into();
         first.access = [("tags", Access::ReadWrite)].into_iter().collect();
+        first.approve = Approval::Ask;
     }
     assert_eq!(read(file), expected);
 }

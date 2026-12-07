@@ -2,11 +2,24 @@
 //! name (16v, ADR-0070).
 
 use crate::protocols::AssistantDomain;
-use crate::{Access, AccessLevels, msg};
+use crate::{Access, AccessLevels, Approval, msg};
 
 /// `read · all`, `read · 4 of 7`, `read & write 1 · read 4 of 7` or `none`, counted over the
-/// domains with Assistant Tools: a level kept for a domain no longer listed isn't counted.
-pub(crate) fn access_summary(levels: &AccessLevels, domains: &[AssistantDomain]) -> String {
+/// domains with Assistant Tools: a level kept for a domain no longer listed isn't counted. An
+/// Assistant on Don't ask has `· no ask` appended (16v, ADR-0073).
+pub(crate) fn access_summary(
+    levels: &AccessLevels,
+    approve: Approval,
+    domains: &[AssistantDomain],
+) -> String {
+    let summary = levels_summary(levels, domains);
+    match approve {
+        Approval::Ask => summary,
+        Approval::Auto => msg::assistant_access_no_ask(&summary),
+    }
+}
+
+fn levels_summary(levels: &AccessLevels, domains: &[AssistantDomain]) -> String {
     let at = |level: Access| {
         domains
             .iter()
@@ -40,6 +53,14 @@ pub(crate) fn domain_label(key: &str) -> String {
     }
 }
 
+/// An Approve changes segment's label.
+pub(crate) fn approval_label(approve: Approval) -> String {
+    match approve {
+        Approval::Ask => msg::assistant_approve_ask(),
+        Approval::Auto => msg::assistant_approve_auto(),
+    }
+}
+
 /// A level's label.
 pub(crate) fn level_label(level: Access) -> String {
     match level {
@@ -58,7 +79,11 @@ mod tests {
 
     fn summary(levels: &[(&str, Access)]) -> String {
         locale();
-        access_summary(&levels.iter().copied().collect(), &SampleDomains.domains())
+        access_summary(
+            &levels.iter().copied().collect(),
+            Approval::Ask,
+            &SampleDomains.domains(),
+        )
     }
 
     #[test]
@@ -96,6 +121,23 @@ mod tests {
             summary(&[("gone", Access::Read)]),
             "none",
             "a domain no longer listed isn't counted"
+        );
+    }
+
+    #[test]
+    fn an_assistant_on_dont_ask_has_no_ask_appended() {
+        locale();
+        let levels = [("transactions", Access::ReadWrite), ("tags", Access::Read)]
+            .into_iter()
+            .collect();
+
+        assert_eq!(
+            access_summary(&levels, Approval::Auto, &SampleDomains.domains()),
+            "read & write 1 · read 1 of 7 · no ask"
+        );
+        assert_eq!(
+            access_summary(&levels, Approval::Ask, &SampleDomains.domains()),
+            "read & write 1 · read 1 of 7"
         );
     }
 

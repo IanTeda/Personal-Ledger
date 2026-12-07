@@ -11,7 +11,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use lib_assistant::{AccessLevels, AssistantId, ServedAssistant, TokenHash};
+use lib_assistant::{AccessLevels, Approval, AssistantId, ServedAssistant, TokenHash};
 use tokio_util::sync::CancellationToken;
 
 /// The Assistant a request passed the bearer check as, put in the request's extensions for the
@@ -22,6 +22,8 @@ pub(crate) struct Caller {
     /// The Assistant's name as last handed, which labels its changes (ADR-0075).
     pub(crate) name: String,
     pub(crate) access: AccessLevels,
+    /// Whether each write is approved first (ADR-0073).
+    pub(crate) approve: Approval,
     revoked: CancellationToken,
 }
 
@@ -50,6 +52,7 @@ impl Assistants {
                     id: assistant.id,
                     name: assistant.name,
                     access: assistant.access,
+                    approve: assistant.approve,
                     revoked,
                 },
             );

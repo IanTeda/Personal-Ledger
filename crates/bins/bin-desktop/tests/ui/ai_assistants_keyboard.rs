@@ -66,6 +66,55 @@ fn n_adds_an_assistant_and_shows_its_token_once(app: &mut TestAppContext) {
     );
 }
 
+/// The index of `key` among the Add or Edit form's domain rows, and how many rows there are.
+fn domain_row(ui: &mut Harness<'_>, key: &str) -> Option<(usize, usize)> {
+    let levels = ui.dialog_value("access")?;
+    let rows: Vec<&str> = levels.split(',').collect();
+    let at = rows
+        .iter()
+        .position(|level| level.starts_with(&format!("{key}=")))?;
+    Some((at, rows.len()))
+}
+
+#[gpui::test]
+fn approve_changes_is_dim_until_a_domain_is_read_and_write_and_dont_ask_is_kept(
+    app: &mut TestAppContext,
+) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+    ui.press("n D e s k");
+    assert_eq!(ui.dialog_value("approve").as_deref(), Some("Ask"));
+    assert_eq!(ui.dialog_value("approve_dim").as_deref(), Some("true"));
+    let (tags, rows) = domain_row(&mut ui, "tags").expect("the form lists the Tags");
+
+    ui.press("tab");
+    for _ in 0..tags {
+        ui.press("j");
+    }
+    ui.press("right");
+    assert_eq!(ui.dialog_value("approve_dim").as_deref(), Some("false"));
+    for _ in tags..rows {
+        ui.press("j");
+    }
+    assert_eq!(ui.dialog_value("focused").as_deref(), Some("Approve"));
+    ui.press("right");
+
+    assert_eq!(ui.dialog_value("approve").as_deref(), Some("Auto"));
+    assert_eq!(ui.dialog_value("approve_warning").as_deref(), Some("true"));
+    ui.press("enter");
+    assert_eq!(ui.dialog(), Some("AssistantCreated"));
+    ui.press("enter");
+    let kept = fakes.file.read().expect("the in-memory file reads");
+    assert_eq!(kept[0].approve, lib_assistant::Approval::Auto);
+    assert_eq!(
+        fakes.server.handed().last().map(|served| served[0].approve),
+        Some(lib_assistant::Approval::Auto)
+    );
+    let access = page(&mut ui).access;
+    assert!(access[0].ends_with(" · no ask"), "{access:?}");
+}
+
 #[gpui::test]
 fn e_edits_the_selected_assistants_name(app: &mut TestAppContext) {
     let _fakes = AssistantFakes::install(app, &["Claude Code"], false);

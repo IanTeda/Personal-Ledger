@@ -55,6 +55,8 @@ assistant-access-read-some = read · { $count } of { $total }
 assistant-access-write-all = read & write · all
 assistant-access-write-some = read & write · { $count } of { $total }
 assistant-access-mixed = read & write { $write } · read { $read } of { $total }
+## An Assistant on Don't ask (ADR-0073): `$summary` is one of the summaries above.
+assistant-access-no-ask = { $summary } · no ask
 
 ## The domains with Assistant Tools, by their key.
 
@@ -72,6 +74,16 @@ assistant-level-off = Off
 assistant-level-read = Read
 assistant-level-read-write = Read & write
 assistant-no-write = Assistants can't change { $domain } yet
+
+## Approve changes (ADR-0073): whether the Assistant asks before each change, dim while no domain
+## is on Read & write. `$name` is the Assistant's name as typed.
+
+assistant-field-approve = Approve changes
+assistant-approve-ask = Ask each time
+assistant-approve-auto = Don't ask
+assistant-approve-hint = With Ask each time, the assistant asks you before each change it makes; an assistant that can't ask is refused.
+assistant-approve-warning = { $name } will change the domains on Read & write without asking. Each change can still be undone.
+assistant-approve-warning-unnamed = This assistant will change the domains on Read & write without asking. Each change can still be undone.
 
 ## The Add and Edit assistant Dialogs.
 

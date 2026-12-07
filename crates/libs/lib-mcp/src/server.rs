@@ -19,6 +19,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
+use crate::approval::{APPROVAL_TTL, Approvals};
 use crate::auth::{Assistants, bearer};
 use crate::handler::{Handler, SLOT_WAIT, SNAPSHOT_SLOTS, Tools};
 use crate::write::{WRITE_WAIT, WriteSender};
@@ -59,6 +60,7 @@ impl McpServer {
                 slot_wait: SLOT_WAIT,
                 writes,
                 write_wait: WRITE_WAIT,
+                approvals: Approvals::new(APPROVAL_TTL),
             }),
             running: Mutex::new(Running {
                 status: ServerStatus::Off,
@@ -77,6 +79,7 @@ impl McpServer {
             slot_wait: wait,
             writes: self.tools.writes.clone(),
             write_wait: self.tools.write_wait,
+            approvals: Approvals::new(self.tools.approvals.ttl()),
         });
         self
     }
@@ -91,6 +94,22 @@ impl McpServer {
             slot_wait: self.tools.slot_wait,
             writes: self.tools.writes.clone(),
             write_wait: wait,
+            approvals: Approvals::new(self.tools.approvals.ttl()),
+        });
+        self
+    }
+
+    /// The same server with an approval expiring after `ttl` rather than ten minutes, so a test of
+    /// the expiry needn't wait the full time. Not a setting (ADR-0073).
+    pub fn with_approval_ttl(mut self, ttl: Duration) -> Self {
+        self.tools = Arc::new(Tools {
+            toolbox: Arc::clone(&self.tools.toolbox),
+            ledger: RwLock::new(None),
+            slots: Arc::clone(&self.tools.slots),
+            slot_wait: self.tools.slot_wait,
+            writes: self.tools.writes.clone(),
+            write_wait: self.tools.write_wait,
+            approvals: Approvals::new(ttl),
         });
         self
     }
@@ -140,6 +159,8 @@ impl McpServer {
             }
         };
         let port = listener.local_addr().map_or(port, |address| address.port());
+        // Each start signs with a key of its own, so a restart voids every open approval.
+        self.tools.approvals.rekey();
         let stop = CancellationToken::new();
         let router = self.router(&stop);
         let stopped = stop.clone();

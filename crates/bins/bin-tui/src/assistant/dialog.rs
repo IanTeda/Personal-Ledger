@@ -1,7 +1,7 @@
 //! The AI assistants Dialogs' View: whichever `lib-assistant` Dialog Presenter is open, the keys
 //! that drive it and the floating window that draws its view model. Every rule and every piece of
 //! text is the Presenter's; what is the TUI's is the widget mechanics (a key types or backspaces,
-//! `←`/`→` step the focused domain's level).
+//! `←`/`→` step the focused domain's level or Approve changes, ADR-0073).
 //!
 //! Keys: a key is looked up first in `lib-shell`'s Dialog keymap, so `[keybindings]` moves it (by
 //! default `Tab`/`Shift-Tab` move between fields, `Enter` confirms and `Esc` cancels). `j`/`k` step
@@ -235,11 +235,47 @@ fn form_lines(view: &AssistantFormViewModel, c: &Colours) -> Vec<Line<'static>> 
         lines.push(Line::from(spans));
     }
     lines.push(Line::default());
+    lines.extend(approve_lines(view, c));
+    lines.push(Line::default());
     lines.push(Line::from(Span::styled(view.callout.clone(), c.muted())));
     if let Some(refusal) = &view.refusal {
         lines.push(Line::from(Span::styled(refusal.clone(), c.negative())));
     }
     lines
+}
+
+/// Approve changes (TUI-096): its segments, all dim while no domain is on Read & write, then its
+/// hint, or the warning while Don't ask is chosen.
+fn approve_lines(view: &AssistantFormViewModel, c: &Colours) -> Vec<Line<'static>> {
+    let approve = &view.approve;
+    let mut spans = vec![label(&approve.label, approve.focused, c)];
+    for (index, choice) in approve.choices.iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::raw("  "));
+        }
+        let chosen = choice.value == approve.value;
+        let text = if chosen {
+            format!("[{}]", choice.label)
+        } else {
+            format!(" {} ", choice.label)
+        };
+        let style = match (approve.dim, chosen, approve.focused) {
+            (true, _, _) => c.muted().add_modifier(Modifier::DIM),
+            (false, true, true) => c.selection(),
+            (false, true, false) => Style::default().add_modifier(Modifier::BOLD),
+            (false, false, _) => c.muted(),
+        };
+        spans.push(Span::styled(text, style));
+    }
+    let note = if approve.warning {
+        c.negative()
+    } else {
+        c.muted()
+    };
+    vec![
+        Line::from(spans),
+        Line::from(Span::styled(approve.note.clone(), note)),
+    ]
 }
 
 fn label(text: &str, focused: bool, c: &Colours) -> Span<'static> {

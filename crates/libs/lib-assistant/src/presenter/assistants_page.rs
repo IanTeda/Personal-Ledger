@@ -254,7 +254,7 @@ impl Presenter for AssistantsPagePresenter {
             .map(|assistant| AssistantRow {
                 id: assistant.id,
                 name: assistant.name.clone(),
-                access: access_summary(&assistant.access, &domains),
+                access: access_summary(&assistant.access, assistant.approve, &domains),
                 added: format_date(assistant.created, self.date_style),
                 last_used: assistant
                     .last_used
@@ -608,6 +608,34 @@ mod tests {
         assert_eq!(rows[0].last_used, "2026-12-06");
         assert_eq!(rows[1].access, "read · 1 of 7");
         assert_eq!(rows[1].last_used, "—");
+    }
+
+    #[test]
+    fn a_row_on_dont_ask_has_no_ask_appended_to_its_access() {
+        let mut auto = kept(1, "Claude Code");
+        auto.access = [("transactions", Access::ReadWrite)].into_iter().collect();
+        auto.approve = crate::Approval::Auto;
+
+        let page = Page::new(vec![auto, kept(2, "Desk")], false);
+
+        let rows = page.view().rows;
+        assert_eq!(rows[0].access, "read & write · 1 of 7 · no ask");
+        assert_eq!(rows[1].access, "read · 1 of 7");
+    }
+
+    #[test]
+    fn the_server_is_handed_each_assistants_approve_changes() {
+        let mut auto = kept(1, "Claude Code");
+        auto.approve = crate::Approval::Auto;
+        let mut page = Page::new(vec![auto, kept(2, "Desk")], true);
+        page.send(AssistantsPageEvent::BringUp);
+
+        let handed = page.fakes.server.handed();
+        let last = handed
+            .last()
+            .expect("the Assistants are handed over on start");
+        let approvals: Vec<_> = last.iter().map(|served| served.approve).collect();
+        assert_eq!(approvals, [crate::Approval::Auto, crate::Approval::Ask]);
     }
 
     #[test]

@@ -192,6 +192,19 @@ pub enum ToolFailure {
     /// (ADR-0074).
     #[error("the Ledger the call was for isn't open")]
     LedgerChanged,
+    /// The person declined the change, or dismissed its approval, in the Assistant (ADR-0073);
+    /// raised by the transport. Distinct from [`Self::Refused`], so the model can tell "the person
+    /// said no" from "the rule said no".
+    #[error("the change was declined")]
+    Declined,
+    /// The approval a call carried had expired, was already used, or wasn't one this server signed
+    /// for this call (ADR-0073); raised by the transport.
+    #[error("the approval expired or was already used")]
+    ApprovalExpired,
+    /// The Assistant is on Ask each time but its host doesn't declare form elicitation, so it can't
+    /// show the approval (ADR-0073); raised by the transport.
+    #[error("the Assistant can't show an approval")]
+    CantApprove,
 }
 
 /// A tool call in flight, resolving to its result as JSON or why it has none. A named future

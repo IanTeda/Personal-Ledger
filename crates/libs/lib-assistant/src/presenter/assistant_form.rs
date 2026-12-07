@@ -6,6 +6,9 @@
 //!   focused row's level. A new Assistant starts every domain on Read.
 //! - Read & write is offered only where the domain declares a write tool; elsewhere it is dim and
 //!   choosing it raises an Info Toast instead.
+//! - Approve changes (ADR-0073), after the domains: Ask each time (a new Assistant's) or Don't
+//!   ask, stepped with `←`/`→` and reached from the last domain with `j`. It is dim, and changes
+//!   nothing, while no domain is on Read & write; with Don't ask chosen a warning replaces its hint.
 //! - The name is required, trimmed, and unique on the device ignoring case, checked live.
 //! - Add writes on Create, then shows the address and the whole token once, with `c` to copy it.
 //!   Closing it any way, `Esc` included, drops the token for good: the Dialog closes with the
@@ -20,14 +23,17 @@ use lib_viper::presenter::{DialogPresenter, Presenter};
 use lib_viper::text_field::{TextEdit, TextField};
 use lib_viper::view::{Choice, DialogFrame, Hint, TextFieldView};
 
-use super::access::level_label;
+use super::access::{approval_label, level_label};
 use super::{access_summary, domain_label, hand_over, refusal_text};
 use crate::interactor::{AddAssistant, Added, EditAssistant};
 use crate::protocols::{AssistantChange, AssistantDomain, AssistantPorts, AssistantsOutcome};
-use crate::{Access, AccessLevels, Assistant, AssistantDraft, AssistantId, msg};
+use crate::{Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, msg};
 
 /// The levels in the order `←`/`→` step them.
 const LEVELS: [Access; 3] = [Access::Off, Access::Read, Access::ReadWrite];
+
+/// Approve changes' segments, in the order `←`/`→` step them.
+const APPROVALS: [Approval; 2] = [Approval::Ask, Approval::Auto];
 
 /// The form's fields, in `Tab` order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -36,6 +42,8 @@ pub enum AssistantField {
     Name,
     /// The domain row at this index of the domain list.
     Domain(usize),
+    /// Approve changes, after the last domain.
+    Approve,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +55,8 @@ pub enum AssistantFormEvent {
     Focus(AssistantField),
     /// A click on a domain row's segment.
     SetLevel(usize, Access),
+    /// A click on an Approve changes segment.
+    SetApprove(Approval),
     /// The Copy token button, after Create.
     CopyToken,
     /// Create or Save on the form; Done after Create.
@@ -61,6 +71,7 @@ pub struct AssistantFormViewModel {
     /// The name's problem, checked live: a name another Assistant has.
     pub name_error: Option<String>,
     pub access: AccessField,
+    pub approve: ApproveField,
     pub callout: String,
     /// Why the last confirm was refused.
     pub refusal: Option<String>,
@@ -89,6 +100,22 @@ pub struct DomainRow {
     pub level: Access,
     /// Why Read & write is dim, for its tooltip; `None` where the domain offers it.
     pub no_write: Option<String>,
+    pub focused: bool,
+}
+
+/// Approve changes (ADR-0073): Ask each time · Don't ask.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApproveField {
+    pub label: String,
+    /// The segments, Ask each time · Don't ask.
+    pub choices: Vec<Choice<Approval>>,
+    pub value: Approval,
+    /// No domain is on Read & write, so the choice changes nothing and can't be changed.
+    pub dim: bool,
+    /// The line under the field: its hint, or the warning while Don't ask is chosen.
+    pub note: String,
+    /// `note` is the Don't ask warning, drawn as one.
+    pub warning: bool,
     pub focused: bool,
 }
 
@@ -122,6 +149,7 @@ pub struct AssistantFormPresenter {
     domains: Vec<AssistantDomain>,
     name: TextField,
     levels: AccessLevels,
+    approve: Approval,
     focused: AssistantField,
     refusal: Option<String>,
     /// Set by Create and dropped as the Dialog closes, so the token is shown once.
@@ -148,6 +176,7 @@ impl AssistantFormPresenter {
             domains,
             name: TextField::single_line(""),
             levels,
+            approve: Approval::Ask,
             focused: AssistantField::Name,
             refusal: None,
             created: None,
@@ -168,6 +197,7 @@ impl AssistantFormPresenter {
             domains,
             name: TextField::single_line(assistant.name),
             levels: assistant.access,
+            approve: assistant.approve,
             focused: AssistantField::Name,
             refusal: None,
             created: None,
@@ -206,6 +236,10 @@ impl Presenter for AssistantFormPresenter {
                     self.focused = AssistantField::Domain(row);
                     self.set_level(row, level, router);
                 }
+            }
+            AssistantFormEvent::SetApprove(approve) => {
+                self.focused = AssistantField::Approve;
+                self.set_approve(approve);
             }
             AssistantFormEvent::CopyToken => {}
             AssistantFormEvent::Confirm => self.save(router),
@@ -270,6 +304,7 @@ impl Presenter for AssistantFormPresenter {
                     })
                     .collect(),
             },
+            approve: self.approve_view(),
             callout,
             refusal: self.refusal.clone(),
             editing: self.editing.is_some(),
@@ -300,9 +335,13 @@ impl DialogPresenter for AssistantFormPresenter {
         self.created.is_some() || (!self.name.text().trim().is_empty() && !self.name_taken())
     }
 
-    /// `j`/`k` step the domain rows while one is focused, rather than typing.
+    /// `j`/`k` step the domain rows while one, or Approve changes, is focused, rather than typing.
     fn steps_list(&self) -> bool {
-        self.created.is_none() && matches!(self.focused, AssistantField::Domain(_))
+        self.created.is_none()
+            && matches!(
+                self.focused,
+                AssistantField::Domain(_) | AssistantField::Approve
+            )
     }
 
     fn text_field(&self) -> Option<TextFieldView> {
@@ -334,7 +373,59 @@ impl AssistantFormPresenter {
     fn fields(&self) -> Vec<AssistantField> {
         std::iter::once(AssistantField::Name)
             .chain((0..self.domains.len()).map(AssistantField::Domain))
+            .chain(std::iter::once(AssistantField::Approve))
             .collect()
+    }
+
+    /// Whether Approve changes is dim: no listed domain is on Read & write, so the Assistant has no
+    /// change to approve.
+    fn approve_dim(&self) -> bool {
+        !self
+            .domains
+            .iter()
+            .any(|domain| self.levels.get(&domain.key) == Access::ReadWrite)
+    }
+
+    /// Sets Approve changes, unless it is dim.
+    fn set_approve(&mut self, approve: Approval) {
+        if !self.approve_dim() {
+            self.approve = approve;
+        }
+    }
+
+    fn approve_view(&self) -> ApproveField {
+        let dim = self.approve_dim();
+        let warning = !dim && self.approve == Approval::Auto;
+        let note = if warning {
+            let name = self
+                .name
+                .text()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if name.is_empty() {
+                msg::assistant_approve_warning_unnamed()
+            } else {
+                msg::assistant_approve_warning(&name)
+            }
+        } else {
+            msg::assistant_approve_hint()
+        };
+        ApproveField {
+            label: msg::assistant_field_approve(),
+            choices: APPROVALS
+                .iter()
+                .map(|approve| Choice {
+                    value: *approve,
+                    label: approval_label(*approve),
+                })
+                .collect(),
+            value: self.approve,
+            dim,
+            note,
+            warning,
+            focused: self.focused == AssistantField::Approve,
+        }
     }
 
     fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<AssistantsOutcome>) {
@@ -344,11 +435,24 @@ impl AssistantFormPresenter {
             DialogInput::SelectNext => self.step_row(true),
             DialogInput::SelectPrevious => self.step_row(false),
             DialogInput::Select | DialogInput::Submit => self.save(router),
-            DialogInput::Left | DialogInput::Right => {
-                if let AssistantField::Domain(row) = self.focused {
+            DialogInput::Left | DialogInput::Right => match self.focused {
+                AssistantField::Domain(row) => {
                     self.step_level(row, input == DialogInput::Right, router);
                 }
-            }
+                AssistantField::Approve => {
+                    let at = APPROVALS
+                        .iter()
+                        .position(|approve| *approve == self.approve)
+                        .unwrap_or(0);
+                    let next = if input == DialogInput::Right {
+                        (at + 1).min(APPROVALS.len() - 1)
+                    } else {
+                        at.saturating_sub(1)
+                    };
+                    self.set_approve(APPROVALS[next]);
+                }
+                AssistantField::Name => {}
+            },
             DialogInput::Text(edit) => {
                 if self.focused == AssistantField::Name {
                     self.name.edit(edit);
@@ -367,15 +471,24 @@ impl AssistantFormPresenter {
         self.focused = fields[(at + by) % fields.len()];
     }
 
-    /// Steps the domain rows, stopping at either end; from Name, down reaches the first.
+    /// Steps the domain rows, stopping at either end: from Name, down reaches the first, and from
+    /// the last, Approve changes.
     fn step_row(&mut self, down: bool) {
-        let last = self.domains.len().saturating_sub(1);
+        let count = self.domains.len();
         self.focused = match (self.focused, down) {
-            (AssistantField::Name, true) if !self.domains.is_empty() => AssistantField::Domain(0),
-            (AssistantField::Name, _) => AssistantField::Name,
-            (AssistantField::Domain(row), true) => AssistantField::Domain((row + 1).min(last)),
+            (AssistantField::Name, true) if count > 0 => AssistantField::Domain(0),
+            (AssistantField::Name, true) => AssistantField::Approve,
+            (AssistantField::Name, false) => AssistantField::Name,
+            (AssistantField::Domain(row), true) if row + 1 < count => {
+                AssistantField::Domain(row + 1)
+            }
+            (AssistantField::Domain(_) | AssistantField::Approve, true) => AssistantField::Approve,
             (AssistantField::Domain(0), false) => AssistantField::Name,
             (AssistantField::Domain(row), false) => AssistantField::Domain(row - 1),
+            (AssistantField::Approve, false) => match count.checked_sub(1) {
+                Some(last) => AssistantField::Domain(last),
+                None => AssistantField::Name,
+            },
         };
     }
 
@@ -430,6 +543,7 @@ impl AssistantFormPresenter {
         let draft = AssistantDraft {
             name: self.name.text().to_owned(),
             access: self.levels.clone(),
+            approve: self.approve,
         };
         let outcome = match &self.editing {
             Some((id, _)) => EditAssistant { id: *id, draft }
@@ -499,7 +613,8 @@ impl AssistantFormPresenter {
             }
             AssistantFormEvent::Input(_)
             | AssistantFormEvent::Focus(_)
-            | AssistantFormEvent::SetLevel(..) => {}
+            | AssistantFormEvent::SetLevel(..)
+            | AssistantFormEvent::SetApprove(_) => {}
         }
     }
 
@@ -507,7 +622,11 @@ impl AssistantFormPresenter {
         CreatedView {
             title: msg::assistant_created_title(&added.assistant.name),
             name: added.assistant.name.clone(),
-            access: access_summary(&added.assistant.access, &self.domains),
+            access: access_summary(
+                &added.assistant.access,
+                added.assistant.approve,
+                &self.domains,
+            ),
             address_label: msg::assistant_field_address(),
             address: format!("http://127.0.0.1:{}/mcp", self.port),
             token_label: msg::assistant_field_token(),
@@ -823,6 +942,135 @@ mod tests {
     fn edit_on_an_assistant_gone_builds_no_dialog() {
         let fakes = fakes(vec![kept(1, "a")]);
         assert!(AssistantFormPresenter::edit(fakes.ports, AssistantId(9), dialog_keys()).is_none());
+    }
+
+    const HINT: &str = "With Ask each time, the assistant asks you before each change it makes; \
+                        an assistant that can't ask is refused.";
+
+    #[test]
+    fn approve_changes_starts_on_ask_each_time_dim_while_no_domain_is_on_read_and_write() {
+        let mut dialog = Dialog::add(Vec::new());
+
+        let approve = dialog.view().approve;
+        assert_eq!(approve.label, "Approve changes");
+        let labels: Vec<_> = approve.choices.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(labels, ["Ask each time", "Don't ask"]);
+        assert_eq!(approve.value, Approval::Ask);
+        assert!(approve.dim, "every domain is on Read");
+        assert_eq!((approve.note.as_str(), approve.warning), (HINT, false));
+
+        dialog.send(AssistantFormEvent::SetApprove(Approval::Auto));
+        dialog.input(DialogInput::Right);
+        assert_eq!(
+            dialog.view().approve.value,
+            Approval::Ask,
+            "dim changes nothing"
+        );
+        assert_eq!(dialog.view().focused, AssistantField::Approve);
+        assert!(dialog.router.notices.is_empty(), "and raises no Toast");
+    }
+
+    #[test]
+    fn dont_ask_with_a_domain_on_read_and_write_replaces_the_hint_with_a_warning() {
+        let mut dialog = Dialog::add(Vec::new());
+        dialog.send(AssistantFormEvent::SetLevel(4, Access::ReadWrite));
+        assert!(!dialog.view().approve.dim);
+
+        dialog.send(AssistantFormEvent::SetApprove(Approval::Auto));
+
+        let approve = dialog.view().approve;
+        assert_eq!(approve.value, Approval::Auto);
+        assert!(approve.warning);
+        assert_eq!(
+            approve.note,
+            "This assistant will change the domains on Read & write without asking. Each change \
+             can still be undone."
+        );
+        dialog.send(AssistantFormEvent::Focus(AssistantField::Name));
+        dialog.type_name(" Claude  Code ");
+        assert_eq!(
+            dialog.view().approve.note,
+            "Claude Code will change the domains on Read & write without asking. Each change can \
+             still be undone."
+        );
+        dialog.send(AssistantFormEvent::Focus(AssistantField::Approve));
+        dialog.input(DialogInput::Left);
+        let approve = dialog.view().approve;
+        assert_eq!(
+            (approve.value, approve.note.as_str()),
+            (Approval::Ask, HINT)
+        );
+    }
+
+    #[test]
+    fn approve_changes_follows_the_last_domain_by_tab_and_by_j_and_steps_with_the_arrows() {
+        let mut dialog = Dialog::add(Vec::new());
+        dialog.send(AssistantFormEvent::SetLevel(4, Access::ReadWrite));
+        dialog.send(AssistantFormEvent::Focus(AssistantField::Domain(6)));
+
+        dialog.input(DialogInput::SelectNext);
+        assert_eq!(dialog.view().focused, AssistantField::Approve);
+        assert!(dialog.presenter.steps_list(), "j/k step rather than type");
+        dialog.input(DialogInput::SelectNext);
+        assert_eq!(
+            dialog.view().focused,
+            AssistantField::Approve,
+            "stops at the end"
+        );
+        dialog.input(DialogInput::Right);
+        assert_eq!(dialog.view().approve.value, Approval::Auto);
+        dialog.input(DialogInput::Right);
+        assert_eq!(
+            dialog.view().approve.value,
+            Approval::Auto,
+            "stops at Don't ask"
+        );
+        dialog.input(DialogInput::SelectPrevious);
+        assert_eq!(dialog.view().focused, AssistantField::Domain(6));
+        dialog.input(DialogInput::NextField);
+        dialog.input(DialogInput::NextField);
+        assert_eq!(
+            dialog.view().focused,
+            AssistantField::Name,
+            "Tab wraps after it"
+        );
+    }
+
+    #[test]
+    fn create_keeps_dont_ask_and_hands_it_to_the_server_and_the_summary_says_no_ask() {
+        let mut dialog = Dialog::add(Vec::new());
+        dialog.type_name("Claude Code");
+        dialog.send(AssistantFormEvent::SetLevel(4, Access::ReadWrite));
+        dialog.send(AssistantFormEvent::SetApprove(Approval::Auto));
+
+        dialog.send(AssistantFormEvent::Confirm);
+
+        let kept = dialog.fakes.file.read().expect("the in-memory file reads");
+        assert_eq!(kept[0].approve, Approval::Auto);
+        assert_eq!(dialog.fakes.server.handed()[0][0].approve, Approval::Auto);
+        assert_eq!(
+            dialog.view().created.expect("the token step").access,
+            "read & write 1 · read 6 of 7 · no ask"
+        );
+    }
+
+    #[test]
+    fn edit_opens_on_the_assistants_approve_changes_and_saves_a_change_to_it() {
+        let auto = Assistant {
+            access: [("transactions", Access::ReadWrite)].into_iter().collect(),
+            approve: Approval::Auto,
+            ..kept(1, "Desk")
+        };
+        let mut dialog = Dialog::edit(vec![auto], 1);
+        let approve = dialog.view().approve;
+        assert_eq!((approve.value, approve.warning), (Approval::Auto, true));
+
+        dialog.send(AssistantFormEvent::SetApprove(Approval::Ask));
+        dialog.send(AssistantFormEvent::Confirm);
+
+        let kept = dialog.fakes.file.read().expect("the in-memory file reads");
+        assert_eq!(kept[0].approve, Approval::Ask);
+        assert_eq!(dialog.fakes.server.handed()[0][0].approve, Approval::Ask);
     }
 
     #[test]

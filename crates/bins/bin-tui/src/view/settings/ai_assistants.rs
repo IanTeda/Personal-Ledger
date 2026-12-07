@@ -31,9 +31,10 @@ use crate::colours::Colours;
 use crate::msg;
 use crate::view::Action;
 
-/// Widths of the ASSISTANT, ACCESS and ADDED columns; LAST USED takes the rest.
+/// Widths of the ASSISTANT, ACCESS and ADDED columns; LAST USED takes the rest. ACCESS fits the
+/// longest summary, `read & write 1 · read 6 of 7 · no ask` (ADR-0073).
 const ASSISTANT_WIDTH: u16 = 24;
-const ACCESS_WIDTH: u16 = 24;
+const ACCESS_WIDTH: u16 = 38;
 const ADDED_WIDTH: u16 = 14;
 
 /// The server's state as its row draws it: a glyph beside the words, so it never rests on colour.
@@ -235,6 +236,7 @@ mod tests {
             token_sha256: TokenHash::from_hex(&"ab".repeat(32)).expect("a SHA-256"),
             created: lib_core::Date::ymd(2026, 9, 12),
             last_used: None,
+            approve: lib_assistant::Approval::Ask,
         }
     }
 
@@ -434,6 +436,47 @@ mod tests {
         let after = render_at(&view, 96, 30);
         assert!(after.contains("Claude Code"), "{after}");
         assert!(!after.contains("plk_"), "the token is gone:\n{after}");
+    }
+
+    #[test]
+    fn approve_changes_warns_on_dont_ask_once_a_domain_writes_and_is_kept() {
+        let fakes = fakes(Vec::new(), true);
+        let mut view = page(&fakes);
+        press(&mut view, KeyCode::Char('n'));
+        type_text(&mut view, "Desk");
+        let form = render_dialog_at(&view, 96, 40);
+        assert!(form.contains("Approve changes"), "{form}");
+        assert!(form.contains("[Ask each time]"), "{form}");
+        assert!(form.contains("With Ask each time"), "the hint:\n{form}");
+
+        // Tab to Transactions, the sample domain that writes, and step it to Read & write.
+        for _ in 0..5 {
+            press(&mut view, KeyCode::Tab);
+        }
+        press(&mut view, KeyCode::Right);
+        // `j` past the last domain reaches Approve changes; `→` chooses Don't ask.
+        for _ in 0..3 {
+            press(&mut view, KeyCode::Char('j'));
+        }
+        press(&mut view, KeyCode::Right);
+
+        let form = render_dialog_at(&view, 96, 40);
+        assert!(form.contains("[Don't ask]"), "{form}");
+        assert!(
+            form.contains("Desk will change the domains"),
+            "the warning:\n{form}"
+        );
+        assert!(
+            !form.contains("With Ask each time"),
+            "the warning replaces the hint"
+        );
+        press(&mut view, KeyCode::Enter);
+        press(&mut view, KeyCode::Enter);
+        assert!(!view.dialog_open());
+        let kept = fakes.file.read().expect("reads");
+        assert_eq!(kept[0].approve, lib_assistant::Approval::Auto);
+        let after = render_at(&view, 120, 30);
+        assert!(after.contains("no ask"), "{after}");
     }
 
     #[test]

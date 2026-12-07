@@ -2,27 +2,29 @@
 //! [`AssistantToolbox`], each filtered by the calling Assistant's access per domain (ADR-0070).
 //! A tool it can't see is answered exactly as one that doesn't exist, a `-32602` protocol error;
 //! every other failure is a tool error whose text is a `lib-assistant` Message, so the model can
-//! correct its call.
+//! correct its call. A write by an Assistant on Ask each time is approved first (ADR-0073,
+//! [`crate::approval`]).
 
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use axum::http::request::Parts;
-use lib_assistant::{Access, tool_failure_message};
+use lib_assistant::{Access, Approval, tool_failure_message};
 use lib_viper::assistant::{
     AssistantToolbox, ToolAccess, ToolDescriptor, ToolFailure, WriteAnswer,
 };
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
-    ToolAnnotations,
+    InputResponses, JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities,
+    ServerConfig, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::Value;
 use tokio::sync::Semaphore;
 
+use crate::approval::{Approvals, Retry, Verdict, can_elicit};
 use crate::auth::Caller;
 use crate::write::{WriteCall, WriteSender};
 
@@ -42,6 +44,25 @@ pub(crate) struct Tools {
     pub(crate) writes: WriteSender,
     /// How long a write waits for the main thread's answer (ADR-0074).
     pub(crate) write_wait: Duration,
+    pub(crate) approvals: Approvals,
+}
+
+/// Where a write by an Assistant on Ask each time goes next.
+enum Gate {
+    /// It was approved: make the change.
+    Write,
+    /// A first call from a host that can show an approval: ask for one.
+    Ask,
+    /// It wasn't approved, and why.
+    Refuse(ToolFailure),
+}
+
+/// What a write's request carries for its approval (ADR-0073): whether its host can show one, and
+/// on a retry the state and the answer.
+pub(crate) struct Asking {
+    pub(crate) can_elicit: bool,
+    pub(crate) state: Option<String>,
+    pub(crate) responses: Option<InputResponses>,
 }
 
 /// The `rmcp` handler, built afresh for each request.
@@ -70,7 +91,8 @@ impl Handler {
         caller: &Caller,
         tool: &ToolDescriptor,
         arguments: Value,
-    ) -> Option<CallToolResult> {
+        asking: Asking,
+    ) -> Option<CallToolResponse> {
         tracing::debug!(assistant_id = %caller.id, tool = tool.name, "An Assistant called a tool");
         let ledger = self
             .0
@@ -83,9 +105,32 @@ impl Handler {
         let _slot = match tool.access {
             ToolAccess::Read => match self.slot(caller, tool).await {
                 Some(slot) => slot,
-                None => return Some(failed(&ToolFailure::Busy)),
+                None => return Some(failed(&ToolFailure::Busy).into()),
             },
-            ToolAccess::Write => return self.write(caller, tool, arguments, ledger).await,
+            ToolAccess::Write => {
+                let Some(ledger) = ledger else {
+                    return Some(failed(&ToolFailure::NoLedgerOpen).into());
+                };
+                if caller.approve == Approval::Ask {
+                    match self.gate(caller, tool, &arguments, &ledger, asking) {
+                        Gate::Write => {}
+                        Gate::Refuse(failure) => return Some(failed(&failure).into()),
+                        Gate::Ask => {
+                            tracing::debug!(assistant_id = %caller.id, tool = tool.name, "Asked an Assistant's host to approve a change");
+                            return Some(
+                                self.0
+                                    .approvals
+                                    .ask(caller.id, tool.name, &arguments, &ledger)
+                                    .into(),
+                            );
+                        }
+                    }
+                }
+                return self
+                    .write(caller, tool, arguments, ledger)
+                    .await
+                    .map(Into::into);
+            }
         };
         match self
             .0
@@ -93,24 +138,54 @@ impl Handler {
             .call(tool.name, arguments, ledger.as_deref())
             .await
         {
-            Ok(result) => Some(CallToolResult::structured(result)),
+            Ok(result) => Some(CallToolResult::structured(result).into()),
             Err(ToolFailure::UnknownTool) => None,
-            Err(failure) => Some(failed(&failure)),
+            Err(failure) => Some(failed(&failure).into()),
+        }
+    }
+
+    /// Whether a write by an Assistant on Ask each time may go ahead: a retry carrying its approved
+    /// state does, a first call is asked about if its host can show an approval, and anything else
+    /// is refused.
+    fn gate(
+        &self,
+        caller: &Caller,
+        tool: &ToolDescriptor,
+        arguments: &Value,
+        ledger: &std::path::Path,
+        asking: Asking,
+    ) -> Gate {
+        match asking.state.as_deref() {
+            Some(state) => match self.0.approvals.check(
+                caller.id,
+                tool.name,
+                arguments,
+                ledger,
+                &Retry {
+                    state,
+                    responses: asking.responses.as_ref(),
+                },
+            ) {
+                Verdict::Approved => Gate::Write,
+                Verdict::Refused(failure) => Gate::Refuse(failure),
+            },
+            None if asking.can_elicit => Gate::Ask,
+            None => {
+                tracing::info!(assistant_id = %caller.id, tool = tool.name, "Refused an Assistant's change: its host can't show an approval");
+                Gate::Refuse(ToolFailure::CantApprove)
+            }
         }
     }
 
     /// Sends a write to the Client's main thread and waits up to the write wait for its answer;
-    /// none when the main thread doesn't know the tool. With no Ledger open nothing is sent.
+    /// none when the main thread doesn't know the tool.
     async fn write(
         &self,
         caller: &Caller,
         tool: &ToolDescriptor,
         arguments: Value,
-        ledger: Option<PathBuf>,
+        ledger: PathBuf,
     ) -> Option<CallToolResult> {
-        let Some(ledger) = ledger else {
-            return Some(failed(&ToolFailure::NoLedgerOpen));
-        };
         let (call, answer) = WriteCall::new(tool.name, arguments, ledger, caller.name.clone());
         let writes = self.0.writes.clone();
         let answered = tokio::time::timeout(self.0.write_wait, async move {
@@ -233,9 +308,16 @@ impl ServerHandler for Handler {
             .find(|tool| tool.name == request.name)
             .ok_or_else(unknown_tool)?;
         let arguments = request.arguments.map_or(Value::Null, Value::Object);
-        self.call(&caller, &tool, arguments)
+        let asking = Asking {
+            can_elicit: can_elicit(
+                context.protocol_version().as_ref(),
+                context.client_capabilities().as_ref(),
+            ),
+            state: request.request_state,
+            responses: request.input_responses,
+        };
+        self.call(&caller, &tool, arguments, asking)
             .await
-            .map(Into::into)
             .ok_or_else(unknown_tool)
     }
 }

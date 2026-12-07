@@ -3528,6 +3528,7 @@ mod tests {
             token_sha256: lib_assistant::TokenHash::of("plk_test"),
             created: SAMPLE_DAY,
             last_used: None,
+            approve: lib_assistant::Approval::Ask,
         };
         let file = Rc::new(lib_assistant::fake::InMemoryAssistantsFile::holding(vec![
             assistant,

@@ -16,7 +16,7 @@ mod revoke_assistant;
 
 use access::{access_summary, domain_label};
 pub use assistant_form::{
-    AccessField, AssistantField, AssistantFormEvent, AssistantFormPresenter,
+    AccessField, ApproveField, AssistantField, AssistantFormEvent, AssistantFormPresenter,
     AssistantFormViewModel, CreatedView, DomainRow,
 };
 pub use assistants_page::{
@@ -38,6 +38,7 @@ fn served(assistants: &[Assistant]) -> Vec<ServedAssistant> {
             name: assistant.name.clone(),
             token_hash: assistant.token_sha256.clone(),
             access: assistant.access.clone(),
+            approve: assistant.approve,
         })
         .collect()
 }

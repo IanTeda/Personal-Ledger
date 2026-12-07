@@ -16,12 +16,14 @@
 //! token_sha256 = <64 hex digits>
 //! created = 2026-12-07
 //! last_used = 2026-12-07
+//! approve = ask
 //! access.tags = read
 //! access.bills = read-write
 //! ```
 //!
 //! A domain is a string key here, since `lib-config` can't name `lib-assistant`'s domains, and one
 //! with no `access.` line is Off. `last_used` is left out until the Assistant's first request.
+//! `approve` is `ask` or `auto` (ADR-0073), and an entry without it, written before it was, asks.
 //!
 //! On Unix every read and write first checks the folder and file (ADR-0067): owned by the effective
 //! user, a directory and a regular file rather than symlinks, and `mode & 0o077 == 0`. The file is
@@ -82,6 +84,32 @@ impl AssistantAccess {
     }
 }
 
+/// Whether an Assistant's changes are each approved in the Assistant first (ADR-0073), as the
+/// file spells it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AssistantApprove {
+    /// `ask`: each change is asked for, and what an entry without the key is.
+    #[default]
+    Ask,
+    /// `auto`: changes are made without asking.
+    Auto,
+}
+
+impl AssistantApprove {
+    fn spelt(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::Auto => "auto",
+        }
+    }
+
+    fn read(text: &str) -> Option<Self> {
+        [Self::Ask, Self::Auto]
+            .into_iter()
+            .find(|approve| approve.spelt() == text)
+    }
+}
+
 /// One Assistant's entry in the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssistantRecord {
@@ -92,6 +120,7 @@ pub struct AssistantRecord {
     pub token_sha256: String,
     pub created: Date,
     pub last_used: Option<Date>,
+    pub approve: AssistantApprove,
     /// Each domain's level by its key; a domain not named is Off.
     pub access: BTreeMap<String, AssistantAccess>,
 }
@@ -350,6 +379,7 @@ fn render(records: &[AssistantRecord]) -> Result<String> {
         if let Some(last_used) = record.last_used {
             let _ = writeln!(text, "last_used = {last_used}");
         }
+        let _ = writeln!(text, "approve = {}", record.approve.spelt());
         for (domain, access) in &record.access {
             if !domain_key(domain) {
                 return Err(invalid(
@@ -371,6 +401,7 @@ struct Entry {
     token_sha256: Option<String>,
     created: Option<Date>,
     last_used: Option<Date>,
+    approve: Option<AssistantApprove>,
     access: BTreeMap<String, AssistantAccess>,
 }
 
@@ -382,6 +413,7 @@ impl Entry {
             token_sha256: self.token_sha256?,
             created: self.created?,
             last_used: self.last_used,
+            approve: self.approve.unwrap_or_default(),
             access: self.access,
         })
     }
@@ -407,6 +439,7 @@ impl Entry {
             ),
             "created" => once(&mut self.created, value.parse().ok()),
             "last_used" => once(&mut self.last_used, value.parse().ok()),
+            "approve" => once(&mut self.approve, AssistantApprove::read(value)),
             _ => {
                 let domain = key
                     .strip_prefix(ACCESS)
@@ -491,6 +524,7 @@ mod tests {
             token_sha256: hash('a'),
             created: day("2026-12-01"),
             last_used: Some(day("2026-12-06")),
+            approve: AssistantApprove::Auto,
             access: [
                 ("bills".to_string(), AssistantAccess::ReadWrite),
                 ("tags".to_string(), AssistantAccess::Read),
@@ -552,7 +586,7 @@ mod tests {
             body,
             format!(
                 "\n[assistant.3]\nname = Claude Code\ntoken_sha256 = {}\ncreated = 2026-12-01\n\
-                 last_used = 2026-12-06\naccess.bills = read-write\naccess.payees = off\n\
+                 last_used = 2026-12-06\napprove = auto\naccess.bills = read-write\naccess.payees = off\n\
                  access.tags = read\n",
                 hash('a')
             )
@@ -603,6 +637,8 @@ mod tests {
             (format!("{entry}access.tags = read\naccess.tags = off\n"), 6),
             (format!("{entry}colour = red\n"), 5),
             (format!("{entry}last_used = yesterday\n"), 5),
+            (format!("{entry}approve = sometimes\n"), 5),
+            (format!("{entry}approve = ask\napprove = auto\n"), 6),
             (format!("{entry}just words\n"), 5),
             (entry.replace("2026-12-01", "2026-13-01"), 4),
             (entry.replace(&hash('b'), "abc"), 3),
@@ -629,6 +665,7 @@ mod tests {
         let read = conf.read().expect("the file reads");
         assert_eq!(read.len(), 1);
         assert_eq!(read[0].last_used, None);
+        assert_eq!(read[0].approve, AssistantApprove::Ask, "no key asks");
     }
 
     #[cfg(unix)]

@@ -45,6 +45,7 @@ impl AddAssistant {
             token_sha256: token.hash(),
             created: self.today,
             last_used: None,
+            approve: self.draft.approve,
         };
         assistants.push(assistant.clone());
         file.write(&assistants)?;
@@ -55,7 +56,7 @@ impl AddAssistant {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::entity::{Access, TokenHash};
+    use crate::entity::{Access, Approval, TokenHash};
     use crate::fake::{FixedMint, InMemoryAssistantsFile};
     use crate::interactor::test_support::{day, draft, kept};
 
@@ -83,9 +84,32 @@ mod tests {
                 token_sha256: TokenHash::of(added.token.expose_secret()),
                 created: day("2026-12-07"),
                 last_used: None,
+                approve: Approval::Ask,
             }]
         );
         assert_eq!(kept.first(), Some(&added.assistant));
+    }
+
+    #[test]
+    fn adding_keeps_approve_changes_as_drafted() {
+        let file = InMemoryAssistantsFile::default();
+
+        let added = AddAssistant {
+            draft: AssistantDraft {
+                approve: Approval::Auto,
+                ..draft("Desk", &[("tags", Access::ReadWrite)])
+            },
+            today: day("2026-12-07"),
+        }
+        .run(&file, &FixedMint([2; 32]))
+        .expect("a named Assistant");
+
+        assert_eq!(added.assistant.approve, Approval::Auto);
+        assert_eq!(
+            file.read()
+                .map(|kept| kept.first().map(|kept| kept.approve)),
+            Ok(Some(Approval::Auto))
+        );
     }
 
     #[test]

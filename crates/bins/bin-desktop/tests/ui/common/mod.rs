@@ -221,6 +221,7 @@ impl AssistantFakes {
                         .iter()
                         .map(|domain| (domain.key.as_str(), lib_assistant::Access::Read))
                         .collect(),
+                    approve: lib_assistant::Approval::Ask,
                 },
                 today: today(),
             }

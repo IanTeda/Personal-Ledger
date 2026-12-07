@@ -5,10 +5,12 @@
 //! tools its access per domain allows, served through `lib-viper`'s [`AssistantToolbox`], which
 //! `lib-database` answers. It holds no rule and no text: [`McpServer`] answers `lib-assistant`'s
 //! [`lib_assistant::AssistantServer`] port, and a tool error's text is a `lib-assistant` Message.
-//! A write tool's call is sent to the Client's main thread as a [`WriteCall`] (ADR-0074).
+//! A write tool's call is sent to the Client's main thread as a [`WriteCall`] (ADR-0074), once an
+//! Assistant on Ask each time has had it approved through elicitation (ADR-0073).
 //!
 //! [`AssistantToolbox`]: lib_viper::assistant::AssistantToolbox
 
+mod approval;
 mod auth;
 mod error;
 mod handler;
