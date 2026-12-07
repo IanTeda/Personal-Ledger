@@ -53,6 +53,7 @@ pub fn init(requested: &str, source: LocaleSource, system: Option<&str>) -> Loca
             lib_dashboard::msg::LAYER,
             lib_settings::msg::LAYER,
             lib_balance_checks::msg::LAYER,
+            lib_assistant::msg::LAYER,
         ],
     );
     let _ = INFO.set(LocaleInfo {
@@ -94,6 +95,7 @@ pub fn init_for_tests() {
             lib_dashboard::msg::LAYER,
             lib_settings::msg::LAYER,
             lib_balance_checks::msg::LAYER,
+            lib_assistant::msg::LAYER,
         ],
     );
 }

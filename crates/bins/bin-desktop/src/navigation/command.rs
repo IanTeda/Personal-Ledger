@@ -51,7 +51,8 @@ pub fn availability() -> lib_shell::Availability<Effect> {
 }
 
 /// Whether the Desktop has no run for `effect`, by what it draws: a jump to a screen it draws as a
-/// [`placeholder`] or any Command on one (Balance checks'), and a Settings page it hasn't built. A module
+/// [`placeholder`] or any Command on one (Balance checks'), and a Settings page it hasn't built or
+/// any Command on one (AI assistants', until the Desktop hosts it). A module
 /// Command whose shared Presenter has no run says so on its binding instead
 /// (`Binding::not_yet_built`), which the listing and the key read beside this (ADR-0065's
 /// 2026-12-03 amendment). The Shell's Presenter is built with it through
@@ -68,7 +69,12 @@ fn not_yet_built(effect: &Effect) -> bool {
             ..
         } => true,
         PaletteEffect::Client {
-            effect: ClientCommand::OpenSettingsPage(page),
+            effect:
+                ClientCommand::OpenSettingsPage(page)
+                | ClientCommand::Module {
+                    page: ActiveView::Settings(page),
+                    ..
+                },
             ..
         } => !SettingsPage::ALL.contains(page),
         _ => false,
@@ -395,6 +401,21 @@ mod tests {
     }
 
     #[test]
+    fn a_command_on_a_settings_page_not_yet_built_is_not_yet_built() {
+        let on = |page| {
+            not_yet_built(
+                &ClientCommand::Module {
+                    page: ActiveView::Settings(page),
+                    command: lib_assistant::keymap::SERVER,
+                }
+                .palette_effect(),
+            )
+        };
+        assert!(on(Page::AiAssistants));
+        assert!(!on(Page::Logs));
+    }
+
+    #[test]
     fn every_settings_page_has_a_command() {
         let pages = SettingsPage::ALL
             .into_iter()
@@ -490,11 +511,12 @@ mod tests {
                 continue;
             };
             // These pages' Commands are named by the page (`logs clear`, `document-types new`,
-            // `locations new`) and have no bare noun, and Units and Institutions live on their
+            // `locations new`, `assistants new`) and have no bare noun, and Units and Institutions live on their
             // Settings page, whose name is `settings <page>`.
             if matches!(
                 page,
                 SettingsPage::Logs
+                    | SettingsPage::AiAssistants
                     | SettingsPage::Documents
                     | SettingsPage::Inventory
                     | SettingsPage::SyncServer

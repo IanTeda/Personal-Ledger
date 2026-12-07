@@ -85,7 +85,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:settings` | `g s` | open the Settings index | no |
 | `:settings general` | — | on start, start view, Toasts, language and data folder | no |
 | `:settings display` | — | date format, row density, glyphs and colours | no |
-| `:settings ai-assistants` | — | Assistants and the server they use | no |
+| `:settings ai-assistants` | — | Assistants that read your Ledger, and the server they connect to | no |
 | `:settings logs` | — | this run's log, filtered by level | no |
 | `:settings about` | — | version, licence and where files are kept | no |
 | `:settings ledger` | — | Ledger name, owner, financial year and base unit | yes |
@@ -107,6 +107,10 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:backups edit-git` | `e` | set up or edit Git backup | yes |
 | `:backups remove-api-keys` | `x` | remove every saved API key, after asking | yes |
 | `:logs clear` | `c` | clear the log list | no |
+| `:assistants new` | `n` | add an Assistant and show its token once | no |
+| `:assistants edit [assistant]` | `e` | edit an Assistant's name and access, the selected one by default | no |
+| `:assistants revoke [assistant]` | `x` | revoke an Assistant, the selected one by default | no |
+| `:assistants server` | `s` | switch the Assistant server on or off | no |
 | `:document-types new [name]` | `n` | add a Document Type | yes |
 | `:document-types edit [document-type]` | `e` | edit a Document Type, the selected one by default | yes |
 | `:document-types remove [document-type]` | `x` | remove a Document Type, the selected one by default | yes |
@@ -130,7 +134,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | — | `right` | expand the selected Location (on Inventory) | yes |
 | — | `left` | collapse the selected Location (on Inventory) | yes |
 
-**Naming rule:** each This ledger page with a domain behind it is also matched as `:<domain> settings`, a Command alias that runs the same Command and isn't listed as its own row. A page's own Commands start with the plural noun of what they manage (`sync-server`, `backups`, `logs`, `document-types`, `locations`, `areas`) and sit in the Settings group. `sync-server` stays singular because a Ledger syncs with one Sync Server. Every Settings page is its own Command rather than an Argument to `:settings`. With no Ledger open, every This ledger page and action is Unavailable, "No Ledger open".
+**Naming rule:** each This ledger page with a domain behind it is also matched as `:<domain> settings`, a Command alias that runs the same Command and isn't listed as its own row. A page's own Commands start with the plural noun of what they manage (`sync-server`, `backups`, `logs`, `assistants`, `document-types`, `locations`, `areas`) and sit in the Settings group. `sync-server` stays singular because a Ledger syncs with one Sync Server. Every Settings page is its own Command rather than an Argument to `:settings`. With no Ledger open, every This ledger page and action is Unavailable, "No Ledger open".
 
 `:set <field> [value]`, which the TUI lists today, is dropped: Settings fields are edited on their pages, and the Colour Theme and Colour Appearance have their own Commands below.
 

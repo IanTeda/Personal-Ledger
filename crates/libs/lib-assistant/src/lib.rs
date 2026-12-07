@@ -3,11 +3,12 @@
 //! hash (ADR-0067, `entity`), the ports it reads and writes the device through (`protocols`), the
 //! Add, Edit and Revoke assistant Interactors (`interactor`), in-memory ports and a fixed mint for
 //! tests (`fake`), the checks every `AssistantsFile` keeps (`contract`), and the MCP server's port,
-//! its types and the Messages its tool errors carry (`server`), which `lib-mcp` answers. No
-//! Presenter yet: the AI assistants page and its Dialogs come later on the map (#1735).
+//! its types and the Messages its tool errors carry (`server`), which `lib-mcp` answers, and the
+//! AI assistants page's and its Add, Edit and Revoke assistant Dialogs' Presenters (`presenter`)
+//! with the page's keys (`keymap`), which both Clients host (#1754).
 //!
 //! Toolkit-free and I/O-free: `lib-config` owns `assistants.conf`, and each Client answers
-//! [`AssistantsFile`] over it and [`TokenMint`] over the OS random source.
+//! [`AssistantsFile`] over it, [`TokenMint`] over the OS random source, and the page's other ports.
 
 #[cfg(any(test, feature = "test-support"))]
 #[expect(
@@ -19,7 +20,9 @@ mod entity;
 mod error;
 pub mod fake;
 pub mod interactor;
+pub mod keymap;
 pub mod msg;
+pub mod presenter;
 pub mod protocols;
 mod server;
 
@@ -28,5 +31,9 @@ pub use entity::{
 };
 pub use error::{Error, Result};
 pub use interactor::{AddAssistant, Added, EditAssistant, RevokeAssistant};
-pub use protocols::{AssistantServer, AssistantsFile, TokenMint};
+pub use protocols::{
+    AssistantChange, AssistantDomain, AssistantDomains, AssistantPorts, AssistantServer,
+    AssistantsDialog, AssistantsFile, AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch,
+    TokenMint,
+};
 pub use server::{Reason, ServedAssistant, ServerStatus, tool_failure_message};

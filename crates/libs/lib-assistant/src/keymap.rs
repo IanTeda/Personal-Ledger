@@ -1,0 +1,180 @@
+//! The AI assistants page's default keys (#1741), built on `lib_viper`'s [`Keymap`]. Movement,
+//! `new` and `edit` are the flat names every module shares; revoke and the server switch are the
+//! module's own, on `x` and `s`.
+
+use lib_core::configuration::KeyBindingConfig;
+use lib_list_cursor::Step;
+use lib_viper::keymap::{
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, EDIT, END, HALF_PAGE_DOWN,
+    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+};
+
+use crate::msg;
+use crate::presenter::AssistantsPageEvent;
+
+/// Revoke the selected Assistant, opening Revoke assistant on it.
+pub const REVOKE: &str = "assistants.revoke";
+/// Switch the server on or off.
+pub const SERVER: &str = "assistants.server";
+
+/// The page's commands, with their default keys. The arrow, Home/End and Page keys move as
+/// `j`/`k`, `g g`/`G` and `ctrl+d`/`ctrl+u` do, each under its own name so an override can move it.
+pub const ASSISTANTS_PAGE_BINDINGS: &[Binding<AssistantsPageEvent>] = &[
+    Binding::hidden(MOVE_DOWN, "j", AssistantsPageEvent::Move(Step::Next)),
+    Binding::hidden(MOVE_UP, "k", AssistantsPageEvent::Move(Step::Prev)),
+    Binding::hidden(MOVE_FIRST, "g g", AssistantsPageEvent::Move(Step::First)),
+    Binding::hidden(MOVE_LAST, "G", AssistantsPageEvent::Move(Step::Last)),
+    Binding::hidden(
+        HALF_PAGE_DOWN,
+        "ctrl+d",
+        AssistantsPageEvent::Move(Step::HalfPageDown),
+    ),
+    Binding::hidden(
+        HALF_PAGE_UP,
+        "ctrl+u",
+        AssistantsPageEvent::Move(Step::HalfPageUp),
+    ),
+    Binding::hidden(ARROW_DOWN, "down", AssistantsPageEvent::Move(Step::Next)),
+    Binding::hidden(ARROW_UP, "up", AssistantsPageEvent::Move(Step::Prev)),
+    Binding::hidden(HOME, "home", AssistantsPageEvent::Move(Step::First)),
+    Binding::hidden(END, "end", AssistantsPageEvent::Move(Step::Last)),
+    Binding::hidden(
+        PAGE_DOWN,
+        "pagedown",
+        AssistantsPageEvent::Move(Step::HalfPageDown),
+    ),
+    Binding::hidden(
+        PAGE_UP,
+        "pageup",
+        AssistantsPageEvent::Move(Step::HalfPageUp),
+    ),
+    Binding::listed(
+        NEW,
+        "n",
+        AssistantsPageEvent::New,
+        "assistants new",
+        msg::assistant_command_new,
+    ),
+    Binding::listed_with_argument(
+        EDIT,
+        "e",
+        AssistantsPageEvent::Edit,
+        edit_named,
+        "assistants edit",
+        msg::assistant_command_edit,
+        ASSISTANT,
+    ),
+    Binding::listed_with_argument(
+        REVOKE,
+        "x",
+        AssistantsPageEvent::Revoke,
+        revoke_named,
+        "assistants revoke",
+        msg::assistant_command_revoke,
+        ASSISTANT,
+    ),
+    Binding::listed(
+        SERVER,
+        "s",
+        AssistantsPageEvent::ToggleServer,
+        "assistants server",
+        msg::assistant_command_server,
+    ),
+];
+
+/// The Assistant edit and revoke take, by name. Assistants belong to the device, not the Ledger,
+/// so the palette's record lookup can't complete them: the name is free text the page resolves.
+const ASSISTANT: &[Argument] = &[Argument {
+    placeholder: "assistant",
+    optional: true,
+    preview: msg::assistant_argument_assistant_preview,
+    values: &[],
+    record: None,
+}];
+
+/// `assistants edit`: the Assistant named; none, the selected row.
+fn edit_named(_command: &'static str, arguments: &[ArgumentValue]) -> AssistantsPageEvent {
+    match ArgumentValue::first_text(arguments).trim() {
+        "" => AssistantsPageEvent::Edit,
+        name => AssistantsPageEvent::EditNamed(name.to_owned()),
+    }
+}
+
+/// `assistants revoke`: the Assistant named; none, the selected row.
+fn revoke_named(_command: &'static str, arguments: &[ArgumentValue]) -> AssistantsPageEvent {
+    match ArgumentValue::first_text(arguments).trim() {
+        "" => AssistantsPageEvent::Revoke,
+        name => AssistantsPageEvent::RevokeNamed(name.to_owned()),
+    }
+}
+
+/// The page's keymap under `config`'s overrides.
+pub fn assistants_page_keymap(config: &KeyBindingConfig) -> Keymap<AssistantsPageEvent> {
+    Keymap::new(ASSISTANTS_PAGE_BINDINGS, config)
+}
+
+#[cfg(test)]
+mod tests {
+    use lib_viper::keymap::Palette;
+
+    use super::*;
+
+    #[test]
+    fn the_listed_commands_are_the_decided_ones_on_n_e_x_s() {
+        let keymap = assistants_page_keymap(&KeyBindingConfig::default());
+        let listed: Vec<_> = keymap
+            .bindings()
+            .filter_map(|bound| match bound.palette {
+                Palette::Listed {
+                    name, arguments, ..
+                } => Some((
+                    name,
+                    bound.chord,
+                    arguments.iter().map(|a| a.placeholder).collect::<Vec<_>>(),
+                )),
+                Palette::Hidden => None,
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("assistants new", "n", vec![]),
+                ("assistants edit", "e", vec!["assistant"]),
+                ("assistants revoke", "x", vec!["assistant"]),
+                ("assistants server", "s", vec![]),
+            ]
+        );
+        assert_eq!(keymap.event("s"), Some(AssistantsPageEvent::ToggleServer));
+        assert_eq!(
+            keymap.event("j"),
+            Some(AssistantsPageEvent::Move(Step::Next))
+        );
+    }
+
+    #[test]
+    fn a_named_assistant_reaches_its_event_and_none_the_selected_rows() {
+        let keymap = assistants_page_keymap(&KeyBindingConfig::default());
+        let named = [ArgumentValue::Text("Claude Code".into())];
+
+        assert_eq!(
+            keymap.palette_event(EDIT, &named),
+            Some(AssistantsPageEvent::EditNamed("Claude Code".into()))
+        );
+        assert_eq!(
+            keymap.palette_event(REVOKE, &named),
+            Some(AssistantsPageEvent::RevokeNamed("Claude Code".into()))
+        );
+        assert_eq!(
+            keymap.palette_event(REVOKE, &[]),
+            Some(AssistantsPageEvent::Revoke)
+        );
+    }
+
+    #[test]
+    fn an_override_moves_the_server_switch() {
+        let keymap = assistants_page_keymap(&KeyBindingConfig::overriding(SERVER, "S"));
+
+        assert_eq!(keymap.event("S"), Some(AssistantsPageEvent::ToggleServer));
+        assert_eq!(keymap.event("s"), None);
+    }
+}

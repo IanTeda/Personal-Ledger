@@ -41,6 +41,7 @@ pub type Effect = PaletteEffect<SettingsPage, ClientCommand<SettingsPage>>;
 pub const LAYERS: &[lib_locale::runtime::Layer] = &[
     lib_settings::msg::LAYER,
     lib_accounts::msg::LAYER,
+    lib_assistant::msg::LAYER,
     lib_balance_checks::msg::LAYER,
     lib_bills::msg::LAYER,
     lib_budgets::msg::LAYER,
@@ -162,6 +163,10 @@ pub fn module_pages(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBindi
         (
             ModulePage::Settings(SettingsPage::Tags),
             PageBinding::all_of(&lib_tags::keymap::tags_page_keymap(config)),
+        ),
+        (
+            ModulePage::Settings(SettingsPage::AiAssistants),
+            PageBinding::all_of(&lib_assistant::keymap::assistants_page_keymap(config)),
         ),
         (
             ModulePage::Settings(SettingsPage::Logs),

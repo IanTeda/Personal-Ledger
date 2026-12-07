@@ -13,9 +13,14 @@ doctest = false
 [dependencies]
 ## -- Internal Dependencies --
 lib_core = { path = "../lib-core" }
-# Its Messages: the text of a tool error an Assistant reads (ADR-0071).
+# The page's row selection and movement.
+lib_list_cursor = { path = "../lib-list-cursor" }
+# Its Messages: the page's and its Dialogs' text, and a tool error's an Assistant reads (ADR-0071).
 lib_locale = { path = "../lib-locale" }
-# The `ToolFailure` a tool error's Message is chosen by.
+# The Toasts the page and its Dialogs raise.
+lib_toast = { path = "../lib-toast" }
+# The `ToolFailure` a tool error's Message is chosen by, the tool list the domains are read from,
+# and the Presenter contract, keymap and Dialog types.
 lib_viper = { path = "../lib-viper" }
 
 ## -- Workspace Dependencies --
@@ -34,6 +39,12 @@ lib_locale_build = { path = "../lib-locale-build" }
 # The `AssistantsFile` contract suite (`contract`), for each Client to run against its shim over
 # `lib-config`'s assistants file (ADR-0071).
 test-support = []
+
+[dev-dependencies]
+# `KeyBindingConfig::overriding`, for the keymap tests' rebinds.
+lib_core = { path = "../lib-core", features = ["test-support"] }
+# A tool descriptor's schemas, for the domain list's test.
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

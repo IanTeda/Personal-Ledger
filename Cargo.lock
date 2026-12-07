@@ -4797,10 +4797,13 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "lib_core",
+ "lib_list_cursor",
  "lib_locale",
  "lib_locale_build",
+ "lib_toast",
  "lib_viper",
  "secrecy",
+ "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.20",
  "tracing",
@@ -4915,6 +4918,7 @@ name = "lib_commands"
 version = "0.1.0"
 dependencies = [
  "lib_accounts",
+ "lib_assistant",
  "lib_balance_checks",
  "lib_bills",
  "lib_budgets",

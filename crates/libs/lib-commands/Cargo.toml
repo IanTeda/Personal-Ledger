@@ -23,6 +23,7 @@ lib_viper = { path = "../lib-viper" }
 lib_shell = { path = "../lib-shell" }
 lib_settings = { path = "../lib-settings" }
 lib_accounts = { path = "../lib-accounts" }
+lib_assistant = { path = "../lib-assistant" }
 lib_balance_checks = { path = "../lib-balance-checks" }
 lib_bills = { path = "../lib-bills" }
 lib_budgets = { path = "../lib-budgets" }

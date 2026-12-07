@@ -1,0 +1,859 @@
+//! Settings › AI assistants (16v, #1741): one Server block, the switch and its three states (Off,
+//! On `127.0.0.1:<port>`, Not running with its reason), over the ASSISTANTS table, A–Z ignoring
+//! case, NAME · ACCESS · ADDED · LAST USED.
+//!
+//! The switch writes `[AI-Assistants] enabled` (ADR-0068) and starts or stops the server at once.
+//! A start reads `assistants.conf` first: a folder or file open to other users isn't served, so the
+//! server isn't started and the row names the `chmod` that fixes it, with Add Unavailable
+//! (ADR-0067, ADR-0071). Otherwise every start hands the server the Assistants kept. A failure
+//! after switching on shows only in the row; one at a Client's start ([`AssistantsPageEvent::BringUp`])
+//! also raises an Error Toast.
+//!
+//! The Assistants are read when the page is built and again after each Dialog closes, not on
+//! every draw, since the file is on disk. The selection is an Assistant id, resolved on every read,
+//! so a revoked Assistant leaves the first row selected.
+
+use lib_core::DateStyle;
+use lib_list_cursor::{Step, resolve, step_id};
+use lib_locale::format::format_date;
+use lib_toast::{Notice, ToastKind};
+use lib_viper::display::PageDisplay;
+use lib_viper::keymap::{EDIT, KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_UP, NEW};
+use lib_viper::presenter::{PagePresenter, Presenter};
+use lib_viper::view::{Hint, count};
+
+use super::{access_summary, hand_over};
+use crate::keymap::{REVOKE, SERVER, assistants_page_keymap};
+use crate::protocols::{
+    AssistantChange, AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter,
+};
+use crate::server::{Reason, ServerStatus};
+use crate::{Assistant, AssistantId, Error, Result, msg};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AssistantsPageEvent {
+    /// `j`/`k`, `g g`, `G`, `Ctrl-d`/`Ctrl-u` and their arrow, Home/End and Page keys.
+    Move(Step),
+    /// A click on a row.
+    Select(AssistantId),
+    /// `n` and the square **+**: opens Add assistant.
+    New,
+    /// `e` and `x`: Edit or Revoke the selected Assistant.
+    Edit,
+    Revoke,
+    /// `assistants edit <name>` and `assistants revoke <name>`: the Assistant named, ignoring
+    /// case.
+    EditNamed(String),
+    RevokeNamed(String),
+    /// A double-click on a row, or its menu's Edit assistant… and Revoke assistant….
+    EditRow(AssistantId),
+    RevokeRow(AssistantId),
+    /// `s` and a click on the switch.
+    ToggleServer,
+    /// The Client started: brings the server up when the switch is on (ADR-0068). A failure
+    /// raises an Error Toast as well as showing in the row.
+    BringUp,
+    /// A Ledger opened or closed: with none open, an Assistant's tools answer with an error, which
+    /// the Server block says.
+    LedgerOpen(bool),
+    /// The open Dialog closed, with what its confirm did or `None` when cancelled.
+    DialogClosed(Option<AssistantsOutcome>),
+}
+
+/// The page as drawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistantsPageViewModel {
+    pub server: ServerBlock,
+    pub table_heading: String,
+    /// `2 assistants`, for the heading's meta and the status line.
+    pub count: String,
+    /// Whether Add assistant can open: not while `assistants.conf` won't read.
+    pub add_available: bool,
+    pub column_name: String,
+    pub column_access: String,
+    pub column_added: String,
+    pub column_last_used: String,
+    /// A–Z, ignoring case.
+    pub rows: Vec<AssistantRow>,
+    /// What shows in place of the table while there are no Assistants.
+    pub empty: Option<String>,
+    /// Why no Assistant shows, while `assistants.conf` won't read.
+    pub load_error: Option<String>,
+    pub footnote: String,
+    pub selected: Option<AssistantId>,
+    pub hints: Vec<Hint>,
+    /// The Dialog the page last opened, until it closes.
+    pub open_dialog: Option<AssistantsDialog>,
+}
+
+/// The server's state as the row draws it, beside its words: never colour alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerState {
+    Off,
+    On,
+    NotRunning,
+}
+
+/// The ASSISTANT ACCESS · MCP SERVER block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerBlock {
+    pub heading: String,
+    pub label: String,
+    pub state: ServerState,
+    /// `Off`, `On · 127.0.0.1:7421` or `Not running`.
+    pub status: String,
+    /// Whether the switch is on, which a Not running server still is.
+    pub switch_on: bool,
+    /// Why a switched-on server isn't running, on a line under the row.
+    pub reason: Option<String>,
+    /// The muted note while the server is on with no Ledger open.
+    pub no_ledger: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistantRow {
+    pub id: AssistantId,
+    pub name: String,
+    /// `read · all`, `read · 4 of 7`, `read & write 1 · read 4 of 7` or `none`.
+    pub access: String,
+    pub added: String,
+    /// `—` until a request passes with its token.
+    pub last_used: String,
+}
+
+pub struct AssistantsPagePresenter {
+    ports: AssistantPorts,
+    keymap: Keymap<AssistantsPageEvent>,
+    /// `[AI-Assistants] enabled`, as read at start and written by the switch.
+    enabled: bool,
+    /// `[AI-Assistants] port`, set by hand in the file.
+    port: u16,
+    ledger_open: bool,
+    /// The Assistants as last read.
+    loaded: Result<Vec<Assistant>>,
+    selected: Option<AssistantId>,
+    open_dialog: Option<AssistantsDialog>,
+    date_style: Option<DateStyle>,
+}
+
+impl AssistantsPagePresenter {
+    /// The page over `ports`, with the switch as `[AI-Assistants]`' `enabled` and `port` hold it
+    /// and its keys built from `config`. It reads `assistants.conf` and starts nothing:
+    /// [`AssistantsPageEvent::BringUp`] does.
+    pub fn new(
+        ports: AssistantPorts,
+        enabled: bool,
+        port: u16,
+        ledger_open: bool,
+        config: &KeyBindingConfig,
+    ) -> Self {
+        let loaded = ports.file.read();
+        Self {
+            ports,
+            keymap: assistants_page_keymap(config),
+            enabled,
+            port,
+            ledger_open,
+            loaded,
+            selected: None,
+            open_dialog: None,
+            date_style: None,
+        }
+    }
+}
+
+impl Presenter for AssistantsPagePresenter {
+    type Event = AssistantsPageEvent;
+    type ViewModel = AssistantsPageViewModel;
+    type Router<'r> = dyn AssistantsRouter + 'r;
+
+    /// Edit and Revoke act on the selected Assistant and Add needs a file it can write, so without
+    /// them the page refuses the key rather than swallowing it.
+    fn takes(&self, event: &AssistantsPageEvent) -> bool {
+        match event {
+            AssistantsPageEvent::New => self.loaded.is_ok(),
+            AssistantsPageEvent::Edit | AssistantsPageEvent::Revoke => self.selected().is_some(),
+            _ => true,
+        }
+    }
+
+    fn handle(&mut self, event: AssistantsPageEvent, router: &mut Self::Router<'_>) {
+        match event {
+            AssistantsPageEvent::Move(step) => {
+                self.selected = step_id(&self.ids(), self.selected(), step);
+            }
+            AssistantsPageEvent::Select(id) => self.select(id),
+            AssistantsPageEvent::New => {
+                if self.loaded.is_ok() {
+                    self.open(AssistantsDialog::AddAssistant, router);
+                }
+            }
+            AssistantsPageEvent::Edit => {
+                if let Some(id) = self.selected() {
+                    self.open(AssistantsDialog::EditAssistant(id), router);
+                }
+            }
+            AssistantsPageEvent::Revoke => {
+                if let Some(id) = self.selected() {
+                    self.open(AssistantsDialog::RevokeAssistant(id), router);
+                }
+            }
+            AssistantsPageEvent::EditNamed(name) => {
+                if let Some(id) = self.named(&name, router) {
+                    self.select(id);
+                    self.open(AssistantsDialog::EditAssistant(id), router);
+                }
+            }
+            AssistantsPageEvent::RevokeNamed(name) => {
+                if let Some(id) = self.named(&name, router) {
+                    self.select(id);
+                    self.open(AssistantsDialog::RevokeAssistant(id), router);
+                }
+            }
+            AssistantsPageEvent::EditRow(id) => {
+                self.select(id);
+                self.open(AssistantsDialog::EditAssistant(id), router);
+            }
+            AssistantsPageEvent::RevokeRow(id) => {
+                self.select(id);
+                self.open(AssistantsDialog::RevokeAssistant(id), router);
+            }
+            AssistantsPageEvent::ToggleServer => self.toggle_server(router),
+            AssistantsPageEvent::BringUp => {
+                if self.enabled {
+                    self.start(router, true);
+                }
+            }
+            AssistantsPageEvent::LedgerOpen(open) => self.ledger_open = open,
+            AssistantsPageEvent::DialogClosed(outcome) => {
+                self.open_dialog = None;
+                self.loaded = self.ports.file.read();
+                if let Some(AssistantsOutcome {
+                    change: AssistantChange::Added | AssistantChange::Edited,
+                    id,
+                }) = outcome
+                {
+                    self.select(id);
+                }
+            }
+        }
+    }
+
+    fn view_model(&self) -> AssistantsPageViewModel {
+        let domains = self.ports.domains.domains();
+        let rows: Vec<AssistantRow> = self
+            .sorted()
+            .into_iter()
+            .map(|assistant| AssistantRow {
+                id: assistant.id,
+                name: assistant.name.clone(),
+                access: access_summary(&assistant.access, &domains),
+                added: format_date(assistant.created, self.date_style),
+                last_used: assistant
+                    .last_used
+                    .map_or_else(msg::assistant_never_used, |day| {
+                        format_date(day, self.date_style)
+                    }),
+            })
+            .collect();
+        let load_error = self.loaded.as_ref().err().map(load_error_text);
+        AssistantsPageViewModel {
+            server: self.server_block(),
+            table_heading: msg::assistant_table_heading(),
+            count: msg::assistant_count(count(rows.len())),
+            add_available: self.loaded.is_ok(),
+            column_name: msg::assistant_column_name(),
+            column_access: msg::assistant_column_access(),
+            column_added: msg::assistant_column_added(),
+            column_last_used: msg::assistant_column_last_used(),
+            selected: resolve(rows.iter().map(|row| row.id), self.selected),
+            empty: (rows.is_empty() && load_error.is_none())
+                .then(|| msg::assistant_empty(self.keymap.hint_chord(NEW))),
+            rows,
+            load_error,
+            footnote: msg::assistant_footnote(),
+            hints: self.hints(),
+            open_dialog: self.open_dialog,
+        }
+    }
+}
+
+impl PagePresenter for AssistantsPagePresenter {
+    type Outcome = AssistantsOutcome;
+
+    fn dialog_closed(outcome: Option<AssistantsOutcome>) -> Option<AssistantsPageEvent> {
+        Some(AssistantsPageEvent::DialogClosed(outcome))
+    }
+
+    fn keymap(&self) -> &Keymap<AssistantsPageEvent> {
+        &self.keymap
+    }
+
+    fn rebind(&mut self, keys: &KeyBindingConfig) {
+        self.keymap = assistants_page_keymap(keys);
+    }
+
+    fn display(&mut self, display: &PageDisplay) {
+        self.date_style = display.date_style;
+    }
+}
+
+impl AssistantsPagePresenter {
+    /// The Assistants as read, A–Z ignoring case; none while the file won't read.
+    fn sorted(&self) -> Vec<&Assistant> {
+        let mut assistants: Vec<&Assistant> = self.loaded.iter().flatten().collect();
+        assistants.sort_by_cached_key(|assistant| (assistant.name.to_lowercase(), assistant.id));
+        assistants
+    }
+
+    fn ids(&self) -> Vec<AssistantId> {
+        self.sorted()
+            .into_iter()
+            .map(|assistant| assistant.id)
+            .collect()
+    }
+
+    /// The selected Assistant: the stored id while it is still kept, else the first row.
+    fn selected(&self) -> Option<AssistantId> {
+        resolve(self.ids(), self.selected)
+    }
+
+    fn select(&mut self, id: AssistantId) {
+        if self.ids().contains(&id) {
+            self.selected = Some(id);
+        }
+    }
+
+    /// The Assistant named `name`, ignoring case, or a status-line note that none is.
+    fn named(&self, name: &str, router: &mut dyn AssistantsRouter) -> Option<AssistantId> {
+        let wanted = name.trim().to_lowercase();
+        let found = self
+            .sorted()
+            .into_iter()
+            .find(|assistant| assistant.name.to_lowercase() == wanted)
+            .map(|assistant| assistant.id);
+        if found.is_none() {
+            router.notify(Notice::Status(msg::assistant_no_such_assistant(name)));
+        }
+        found
+    }
+
+    fn open(&mut self, dialog: AssistantsDialog, router: &mut dyn AssistantsRouter) {
+        if router.open_dialog(dialog) {
+            self.open_dialog = Some(dialog);
+        }
+    }
+
+    /// Writes the switch's new value, then starts or stops the server. A value that won't write
+    /// changes nothing.
+    fn toggle_server(&mut self, router: &mut dyn AssistantsRouter) {
+        let enabled = !self.enabled;
+        if let Err(error) = self.ports.switch.write_enabled(enabled) {
+            tracing::warn!(%error, enabled, "The Assistant server switch wasn't saved");
+            router.notify(Notice::Toast(
+                ToastKind::Error,
+                msg::assistant_toast_setting_failed(),
+            ));
+            return;
+        }
+        self.enabled = enabled;
+        if enabled {
+            self.start(router, false);
+        } else {
+            self.ports.server.stop();
+            tracing::info!("Stopped the Assistant server");
+            router.notify(Notice::Toast(
+                ToastKind::Info,
+                msg::assistant_toast_server_off(),
+            ));
+        }
+    }
+
+    /// Starts the server unless `assistants.conf` is open to other users, then hands it the
+    /// Assistants kept. `at_launch` raises a failure as an Error Toast too; switched on from the
+    /// page, a failure shows only in the row.
+    fn start(&mut self, router: &mut dyn AssistantsRouter, at_launch: bool) {
+        self.loaded = self.ports.file.read();
+        if let Err(error @ Error::NotRestricted { .. }) = &self.loaded {
+            tracing::warn!(%error, "Didn't start the Assistant server: its file isn't restricted");
+            if at_launch {
+                self.failed(router, load_error_text(error));
+            }
+            return;
+        }
+        let status = self.ports.server.start(self.port);
+        hand_over(&self.ports);
+        match status {
+            ServerStatus::On { port } => {
+                tracing::info!(port, "Started the Assistant server");
+                if !at_launch {
+                    router.notify(Notice::Toast(
+                        ToastKind::Success,
+                        msg::assistant_toast_server_on(&port.to_string()),
+                    ));
+                }
+            }
+            ServerStatus::NotRunning(reason) => {
+                tracing::warn!(
+                    ?reason,
+                    port = self.port,
+                    "The Assistant server didn't start"
+                );
+                if at_launch {
+                    self.failed(router, self.reason_text(reason));
+                }
+            }
+            ServerStatus::Off => {}
+        }
+    }
+
+    fn failed(&self, router: &mut dyn AssistantsRouter, reason: String) {
+        router.notify(Notice::Toast(
+            ToastKind::Error,
+            msg::assistant_toast_server_failed(&reason),
+        ));
+    }
+
+    fn reason_text(&self, reason: Reason) -> String {
+        let port = self.port.to_string();
+        match reason {
+            Reason::AddrInUse => msg::assistant_server_port_in_use(&port),
+            Reason::BindFailed => msg::assistant_server_bind_failed(&port),
+        }
+    }
+
+    fn server_block(&self) -> ServerBlock {
+        let (state, status, reason) = if !self.enabled {
+            (ServerState::Off, msg::assistant_server_off(), None)
+        } else if let Err(error @ Error::NotRestricted { .. }) = &self.loaded {
+            (
+                ServerState::NotRunning,
+                msg::assistant_server_not_running(),
+                Some(load_error_text(error)),
+            )
+        } else {
+            match self.ports.server.status() {
+                ServerStatus::Off => (ServerState::Off, msg::assistant_server_off(), None),
+                ServerStatus::On { port } => (
+                    ServerState::On,
+                    msg::assistant_server_on(&port.to_string()),
+                    None,
+                ),
+                ServerStatus::NotRunning(reason) => (
+                    ServerState::NotRunning,
+                    msg::assistant_server_not_running(),
+                    Some(self.reason_text(reason)),
+                ),
+            }
+        };
+        ServerBlock {
+            heading: msg::assistant_server_heading(),
+            label: msg::assistant_server_label(),
+            no_ledger: (state == ServerState::On && !self.ledger_open)
+                .then(msg::assistant_server_no_ledger),
+            state,
+            status,
+            switch_on: self.enabled,
+            reason,
+        }
+    }
+
+    fn hints(&self) -> Vec<Hint> {
+        vec![
+            Hint::new(
+                self.keymap.hint_chords(&[MOVE_DOWN, MOVE_UP]),
+                msg::assistant_hint_row(),
+            ),
+            Hint::new(self.keymap.hint_chord(NEW), msg::assistant_hint_add()),
+            Hint::new(self.keymap.hint_chord(EDIT), msg::assistant_hint_edit()),
+            Hint::new(self.keymap.hint_chord(REVOKE), msg::assistant_hint_revoke()),
+            Hint::new(self.keymap.hint_chord(SERVER), msg::assistant_hint_server()),
+        ]
+    }
+}
+
+/// Why no Assistant shows, for a file that won't read.
+fn load_error_text(error: &Error) -> String {
+    match error {
+        Error::NotRestricted { path, fix } => {
+            msg::assistant_server_not_restricted(&path.display().to_string(), fix.mode())
+        }
+        Error::Unreadable => msg::assistant_unreadable(),
+        Error::NoFile => msg::assistant_no_file(),
+        error @ (Error::NameRequired | Error::NotFound(_) | Error::WriteFailed) => {
+            debug_assert!(false, "a read never refuses so: {error:?}");
+            tracing::error!(
+                error = ?error,
+                "Reading the Assistants was refused with an error it never returns"
+            );
+            msg::assistant_unreadable()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::super::test_support::{Fakes, fakes};
+    use super::*;
+    use crate::fake::RecordingRouter;
+    use crate::interactor::test_support::{day, kept};
+    use crate::protocols::{AssistantServer as _, AssistantsFile as _};
+    use crate::{Access, Chmod, TokenHash};
+
+    struct Page {
+        presenter: AssistantsPagePresenter,
+        router: RecordingRouter,
+        fakes: Fakes,
+    }
+
+    impl Page {
+        fn new(assistants: Vec<Assistant>, enabled: bool) -> Self {
+            let fakes = fakes(assistants);
+            Self {
+                presenter: AssistantsPagePresenter::new(
+                    fakes.ports.clone(),
+                    enabled,
+                    7421,
+                    true,
+                    &KeyBindingConfig::default(),
+                ),
+                router: RecordingRouter::default(),
+                fakes,
+            }
+        }
+
+        fn send(&mut self, event: AssistantsPageEvent) {
+            self.presenter.handle(event, &mut self.router);
+        }
+
+        fn view(&self) -> AssistantsPageViewModel {
+            self.presenter.view_model()
+        }
+
+        fn names(&self) -> Vec<String> {
+            self.view().rows.into_iter().map(|row| row.name).collect()
+        }
+    }
+
+    fn not_restricted() -> Error {
+        Error::NotRestricted {
+            path: PathBuf::from("/home/me/.config/personal-ledger/assistants"),
+            fix: Chmod::Folder,
+        }
+    }
+
+    #[test]
+    fn the_table_runs_a_to_z_ignoring_case() {
+        let page = Page::new(
+            vec![kept(1, "zed"), kept(2, "Claude Code"), kept(3, "aider")],
+            false,
+        );
+
+        assert_eq!(page.names(), ["aider", "Claude Code", "zed"]);
+        let view = page.view();
+        assert_eq!(view.selected, Some(AssistantId(3)));
+        assert_eq!(view.count, "3 assistants");
+        assert_eq!(view.empty, None);
+    }
+
+    #[test]
+    fn a_row_summarises_its_access_and_dates() {
+        let mut used = kept(1, "Claude Code");
+        used.access = [("transactions", Access::ReadWrite), ("tags", Access::Read)]
+            .into_iter()
+            .collect();
+        used.last_used = Some(day("2026-12-06"));
+        let mut page = Page::new(vec![used, kept(2, "Desk")], false);
+        page.presenter.display(&PageDisplay {
+            date_style: Some(DateStyle::Iso),
+            ..PageDisplay::default()
+        });
+
+        let rows = page.view().rows;
+
+        assert_eq!(rows[0].access, "read & write 1 · read 1 of 7");
+        assert_eq!(rows[0].added, "2026-11-01");
+        assert_eq!(rows[0].last_used, "2026-12-06");
+        assert_eq!(rows[1].access, "read · 1 of 7");
+        assert_eq!(rows[1].last_used, "—");
+    }
+
+    #[test]
+    fn with_no_assistants_the_table_says_how_to_add_one() {
+        let page = Page::new(Vec::new(), false);
+
+        let view = page.view();
+
+        assert_eq!(
+            view.empty.as_deref(),
+            Some("No Assistants yet. Press n (or +) to add one.")
+        );
+        assert_eq!(view.selected, None);
+    }
+
+    #[test]
+    fn switched_off_the_server_is_off() {
+        let page = Page::new(Vec::new(), false);
+
+        let server = page.view().server;
+
+        assert_eq!(server.state, ServerState::Off);
+        assert_eq!(server.status, "Off");
+        assert!(!server.switch_on);
+        assert_eq!(server.reason, None);
+    }
+
+    #[test]
+    fn switching_on_writes_the_setting_starts_and_hands_over_the_assistants() {
+        let mut page = Page::new(vec![kept(1, "a")], false);
+
+        page.send(AssistantsPageEvent::ToggleServer);
+
+        assert_eq!(page.fakes.switch.written(), [true]);
+        let server = page.view().server;
+        assert_eq!(server.state, ServerState::On);
+        assert_eq!(server.status, "On · 127.0.0.1:7421");
+        assert!(server.switch_on);
+        let handed = page.fakes.server.handed();
+        assert_eq!(handed.len(), 1);
+        assert_eq!(handed[0][0].id, AssistantId(1));
+        assert_eq!(handed[0][0].token_hash, TokenHash::of("a"));
+        assert_eq!(
+            page.router.notices,
+            [Notice::Toast(
+                ToastKind::Success,
+                "Assistant server on at 127.0.0.1:7421".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn switching_off_writes_the_setting_and_stops() {
+        let mut page = Page::new(Vec::new(), true);
+        page.send(AssistantsPageEvent::BringUp);
+
+        page.send(AssistantsPageEvent::ToggleServer);
+
+        assert_eq!(page.fakes.switch.written(), [false]);
+        assert_eq!(page.fakes.server.status(), ServerStatus::Off);
+        assert_eq!(page.view().server.state, ServerState::Off);
+    }
+
+    #[test]
+    fn a_port_in_use_is_not_running_with_its_reason_in_the_row_only() {
+        let mut page = Page::new(Vec::new(), false);
+        page.fakes.server.answer(Some(Reason::AddrInUse));
+
+        page.send(AssistantsPageEvent::ToggleServer);
+
+        let server = page.view().server;
+        assert_eq!(server.state, ServerState::NotRunning);
+        assert_eq!(server.status, "Not running");
+        assert!(server.switch_on);
+        assert_eq!(
+            server.reason.as_deref(),
+            Some(
+                "Port 7421 is in use, probably by another Personal Ledger Client. Switch off and \
+                 on to retry."
+            )
+        );
+        assert!(page.router.notices.is_empty(), "shown only in the row");
+    }
+
+    #[test]
+    fn a_bind_failure_is_not_running_with_its_reason() {
+        let mut page = Page::new(Vec::new(), false);
+        page.fakes.server.answer(Some(Reason::BindFailed));
+
+        page.send(AssistantsPageEvent::ToggleServer);
+
+        assert_eq!(
+            page.view().server.reason.as_deref(),
+            Some("Couldn't listen on 127.0.0.1:7421. Switch off and on to retry.")
+        );
+    }
+
+    #[test]
+    fn a_loose_folder_starts_nothing_names_the_fix_and_makes_add_unavailable() {
+        let mut page = Page::new(vec![kept(1, "a")], false);
+        page.fakes.file.refuse(Some(not_restricted()));
+
+        page.send(AssistantsPageEvent::ToggleServer);
+
+        let view = page.view();
+        assert_eq!(view.server.state, ServerState::NotRunning);
+        let reason = view.server.reason.expect("the permission reason");
+        assert!(
+            reason.contains("chmod 700 /home/me/.config/personal-ledger/assistants"),
+            "{reason}"
+        );
+        assert_eq!(
+            page.fakes.server.status(),
+            ServerStatus::Off,
+            "never started"
+        );
+        assert!(page.fakes.server.handed().is_empty());
+        assert!(!view.add_available);
+        assert!(!page.presenter.takes(&AssistantsPageEvent::New));
+        page.send(AssistantsPageEvent::New);
+        assert!(page.router.opened.is_empty());
+    }
+
+    #[test]
+    fn at_a_clients_start_a_failure_also_raises_an_error_toast() {
+        let mut page = Page::new(Vec::new(), true);
+        page.fakes.server.answer(Some(Reason::AddrInUse));
+
+        page.send(AssistantsPageEvent::BringUp);
+
+        assert!(matches!(
+            page.router.notices.as_slice(),
+            [Notice::Toast(ToastKind::Error, text)] if text.contains("Port 7421 is in use")
+        ));
+        assert_eq!(
+            page.fakes.server.handed().len(),
+            1,
+            "handed over at every start"
+        );
+    }
+
+    #[test]
+    fn bring_up_starts_nothing_while_switched_off() {
+        let mut page = Page::new(Vec::new(), false);
+
+        page.send(AssistantsPageEvent::BringUp);
+
+        assert_eq!(page.fakes.server.status(), ServerStatus::Off);
+        assert!(page.fakes.server.handed().is_empty());
+    }
+
+    #[test]
+    fn a_switch_that_wont_save_changes_nothing() {
+        let mut page = Page::new(Vec::new(), false);
+        page.fakes.switch.fail();
+
+        page.send(AssistantsPageEvent::ToggleServer);
+
+        assert_eq!(page.view().server.state, ServerState::Off);
+        assert_eq!(page.fakes.server.status(), ServerStatus::Off);
+        assert!(matches!(
+            page.router.notices.as_slice(),
+            [Notice::Toast(ToastKind::Error, _)]
+        ));
+    }
+
+    #[test]
+    fn with_the_server_on_and_no_ledger_open_a_note_says_so() {
+        let mut page = Page::new(Vec::new(), true);
+        page.send(AssistantsPageEvent::BringUp);
+        assert_eq!(page.view().server.no_ledger, None);
+
+        page.send(AssistantsPageEvent::LedgerOpen(false));
+
+        assert_eq!(
+            page.view().server.no_ledger.as_deref(),
+            Some("No Ledger open: Assistants get an error until you open one.")
+        );
+    }
+
+    #[test]
+    fn new_edit_and_revoke_ask_for_their_dialogs() {
+        let mut page = Page::new(vec![kept(1, "a"), kept(2, "b")], false);
+        page.send(AssistantsPageEvent::Move(Step::Next));
+
+        page.send(AssistantsPageEvent::New);
+        page.send(AssistantsPageEvent::Edit);
+        page.send(AssistantsPageEvent::Revoke);
+        page.send(AssistantsPageEvent::EditNamed("A".into()));
+        page.send(AssistantsPageEvent::RevokeRow(AssistantId(2)));
+
+        assert_eq!(
+            page.router.opened,
+            [
+                AssistantsDialog::AddAssistant,
+                AssistantsDialog::EditAssistant(AssistantId(2)),
+                AssistantsDialog::RevokeAssistant(AssistantId(2)),
+                AssistantsDialog::EditAssistant(AssistantId(1)),
+                AssistantsDialog::RevokeAssistant(AssistantId(2)),
+            ]
+        );
+        assert_eq!(
+            page.view().open_dialog,
+            Some(AssistantsDialog::RevokeAssistant(AssistantId(2)))
+        );
+    }
+
+    #[test]
+    fn a_name_matching_no_assistant_says_so_on_the_status_line() {
+        let mut page = Page::new(vec![kept(1, "a")], false);
+
+        page.send(AssistantsPageEvent::RevokeNamed("nobody".into()));
+
+        assert!(page.router.opened.is_empty());
+        assert_eq!(
+            page.router.notices,
+            [Notice::Status("No Assistant is named nobody".into())]
+        );
+    }
+
+    #[test]
+    fn edit_and_revoke_with_no_assistants_are_refused() {
+        let page = Page::new(Vec::new(), false);
+
+        assert!(!page.presenter.takes(&AssistantsPageEvent::Edit));
+        assert!(!page.presenter.takes(&AssistantsPageEvent::Revoke));
+        assert!(page.presenter.takes(&AssistantsPageEvent::New));
+    }
+
+    #[test]
+    fn a_closed_dialog_rereads_the_file_and_selects_what_it_saved() {
+        let mut page = Page::new(vec![kept(1, "a")], false);
+        page.send(AssistantsPageEvent::New);
+        page.fakes
+            .file
+            .write(&[kept(1, "a"), kept(2, "b")])
+            .expect("the in-memory file writes");
+
+        page.send(AssistantsPageEvent::DialogClosed(Some(AssistantsOutcome {
+            change: AssistantChange::Added,
+            id: AssistantId(2),
+        })));
+
+        assert_eq!(page.names(), ["a", "b"]);
+        assert_eq!(page.view().selected, Some(AssistantId(2)));
+        assert_eq!(page.view().open_dialog, None);
+    }
+
+    #[test]
+    fn the_legend_reads_the_decided_keys() {
+        let page = Page::new(Vec::new(), false);
+        let hints: Vec<(String, String)> = page
+            .view()
+            .hints
+            .into_iter()
+            .map(|hint| (hint.chord, hint.action))
+            .collect();
+        let row = |chord: &str, action: &str| (chord.to_string(), action.to_string());
+        assert_eq!(
+            hints,
+            [
+                row("j/k", "assistant"),
+                row("n", "add"),
+                row("e", "edit"),
+                row("x", "revoke"),
+                row("s", "server"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_page_shows_no_token() {
+        let page = Page::new(vec![kept(1, "a")], false);
+
+        let drawn = format!("{:?}", page.view());
+
+        assert!(!drawn.contains("plk_"), "{drawn}");
+    }
+}

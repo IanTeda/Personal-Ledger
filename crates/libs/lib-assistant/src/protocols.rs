@@ -1,9 +1,18 @@
 //! The ports Assistant Access reaches the device through (ADR-0071). Each Client answers them:
 //! [`AssistantsFile`] as a thin shim over `lib-config`'s `assistants.conf`, [`TokenMint`] over the
-//! OS random source; `lib-mcp` answers [`AssistantServer`] directly.
+//! OS random source, [`ServerSwitch`] over `lib-config`'s writer, [`Clipboard`] over its own and
+//! [`AssistantDomains`] from the bound tool list; `lib-mcp` answers [`AssistantServer`] directly.
+//! The page and its Dialogs share them as [`AssistantPorts`] and ask for navigation through
+//! [`AssistantsRouter`].
+
+use std::rc::Rc;
+
+use lib_core::Clock;
+use lib_toast::Notify;
+use lib_viper::assistant::{ToolAccess, ToolDescriptor};
 
 use crate::Result;
-use crate::entity::{Assistant, Token};
+use crate::entity::{Assistant, AssistantId, Token};
 use crate::server::{ServedAssistant, ServerStatus};
 
 /// The device's Assistants, read and written whole. A read checks the folder and file are
@@ -47,4 +56,138 @@ pub trait AssistantServer {
     /// Replaces the Assistants served. One no longer handed over is cut off at once, its open
     /// requests included.
     fn set_assistants(&self, assistants: Vec<ServedAssistant>);
+}
+
+/// One domain with Assistant Tools, as the page lists it (ADR-0070): its key
+/// (`AssistantTool::domain`, such as `tags`) and whether it declares a write tool, without which
+/// its Read & write is dim.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistantDomain {
+    pub key: String,
+    pub writes: bool,
+}
+
+impl AssistantDomain {
+    /// The domains of `tools`, in the order each first appears, a domain writing when any of its
+    /// tools writes: how a Client answers [`AssistantDomains`] from the bound tool list it hands
+    /// `lib-mcp`, so the page and the server never disagree (ADR-0071).
+    pub fn of_tools(tools: &[ToolDescriptor]) -> Vec<Self> {
+        let mut domains: Vec<Self> = Vec::new();
+        for tool in tools {
+            let writes = tool.access == ToolAccess::Write;
+            match domains.iter_mut().find(|domain| domain.key == tool.domain) {
+                Some(domain) => domain.writes |= writes,
+                None => domains.push(Self {
+                    key: tool.domain.to_owned(),
+                    writes,
+                }),
+            }
+        }
+        domains
+    }
+}
+
+/// The domains with Assistant Tools (ADR-0071), which the Client answers from the bound tool list
+/// through [`AssistantDomain::of_tools`].
+pub trait AssistantDomains {
+    /// Each domain, in the tool list's order.
+    fn domains(&self) -> Vec<AssistantDomain>;
+}
+
+/// `personal-ledger.conf`'s `[AI-Assistants] enabled`, which the page's switch writes (ADR-0068).
+/// Each Client answers it over `lib-config`'s writer.
+pub trait ServerSwitch {
+    /// Writes whether the server is switched on, so a Client started later brings it up.
+    ///
+    /// # Errors
+    /// [`crate::Error::WriteFailed`] when the configuration file can't be written.
+    fn write_enabled(&self, enabled: bool) -> Result<()>;
+}
+
+/// The Client's clipboard: Add assistant's one way to hand the token on besides the screen.
+pub trait Clipboard {
+    fn copy(&self, text: &str);
+}
+
+/// Every port the page and its Dialogs reach, shared, with the Clock that dates an Assistant's
+/// Added. Single-threaded, as both Clients' UI threads are.
+#[derive(Clone)]
+pub struct AssistantPorts {
+    pub file: Rc<dyn AssistantsFile>,
+    pub mint: Rc<dyn TokenMint>,
+    pub server: Rc<dyn AssistantServer>,
+    pub domains: Rc<dyn AssistantDomains>,
+    pub switch: Rc<dyn ServerSwitch>,
+    pub clipboard: Rc<dyn Clipboard>,
+    pub clock: Clock,
+}
+
+/// An AI assistants Dialog, as the page asks the Router to open it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssistantsDialog {
+    AddAssistant,
+    EditAssistant(AssistantId),
+    RevokeAssistant(AssistantId),
+}
+
+/// What a Dialog did to an Assistant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssistantChange {
+    Added,
+    Edited,
+    Revoked,
+}
+
+/// What a confirmed Dialog did, handed to the page when the Dialog closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AssistantsOutcome {
+    pub change: AssistantChange,
+    pub id: AssistantId,
+}
+
+/// Navigation out of the page's Presenter, implemented by each Client and lent to each `handle`
+/// call. A Toast or status-line message goes to the Shell through [`Notify`] (ADR-0048).
+pub trait AssistantsRouter: Notify {
+    /// Builds `dialog`'s Presenter and hosts its View. Returns whether it opened: a Dialog on an
+    /// Assistant revoked since it was asked for has no Presenter to build.
+    fn open_dialog(&mut self, dialog: AssistantsDialog) -> bool;
+}
+
+#[cfg(test)]
+mod tests {
+    use lib_viper::assistant::ToolAnnotations;
+    use serde_json::Value;
+
+    use super::*;
+
+    fn tool(name: &'static str, domain: &'static str, access: ToolAccess) -> ToolDescriptor {
+        ToolDescriptor {
+            name,
+            description: "",
+            domain,
+            access,
+            input_schema: Value::Null,
+            output_schema: Value::Null,
+            annotations: ToolAnnotations::READ,
+        }
+    }
+
+    #[test]
+    fn the_domains_are_the_tool_lists_in_order_writing_when_any_tool_writes() {
+        let tools = [
+            tool("ledger_overview", "accounts", ToolAccess::Read),
+            tool("list_tags", "tags", ToolAccess::Read),
+            tool("list_accounts", "accounts", ToolAccess::Read),
+            tool("add_tag", "tags", ToolAccess::Write),
+        ];
+
+        let domain = |key: &str, writes| AssistantDomain {
+            key: key.into(),
+            writes,
+        };
+        assert_eq!(
+            AssistantDomain::of_tools(&tools),
+            [domain("accounts", false), domain("tags", true)]
+        );
+    }
 }

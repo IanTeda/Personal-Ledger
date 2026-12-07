@@ -1,0 +1,848 @@
+//! The Add and Edit assistant Dialogs (16y·new, 16y, 16y·edit): one form, Edit pre-filled from the
+//! Assistant.
+//!
+//! - The fields, in `Tab` order: Name, then one row per domain with Assistant Tools, each Off ·
+//!   Read · Read & write (ADR-0070). `j`/`k` (or `↓`/`↑`) step the domain rows and `←`/`→` the
+//!   focused row's level. A new Assistant starts every domain on Read.
+//! - Read & write is offered only where the domain declares a write tool; elsewhere it is dim and
+//!   choosing it raises an Info Toast instead.
+//! - The name is required, trimmed, and unique on the device ignoring case, checked live.
+//! - Add writes on Create, then shows the address and the whole token once, with `c` to copy it.
+//!   Closing it any way, `Esc` included, drops the token for good: the Dialog closes with the
+//!   Added outcome either way, since the Assistant is already kept.
+//!
+//! Every Add and Edit hands the server the Assistants afresh.
+
+use lib_toast::{Notice, ToastKind};
+use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
+use lib_viper::keymap::{BACK, LIST_NEXT, LIST_PREVIOUS, NEXT_FIELD, SELECT};
+use lib_viper::presenter::{DialogPresenter, Presenter};
+use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::view::{Choice, DialogFrame, Hint, TextFieldView};
+
+use super::access::level_label;
+use super::{access_summary, domain_label, hand_over, refusal_text};
+use crate::interactor::{AddAssistant, Added, EditAssistant};
+use crate::protocols::{AssistantChange, AssistantDomain, AssistantPorts, AssistantsOutcome};
+use crate::{Access, AccessLevels, Assistant, AssistantDraft, AssistantId, msg};
+
+/// The levels in the order `←`/`→` step them.
+const LEVELS: [Access; 3] = [Access::Off, Access::Read, Access::ReadWrite];
+
+/// The form's fields, in `Tab` order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AssistantField {
+    #[default]
+    Name,
+    /// The domain row at this index of the domain list.
+    Domain(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AssistantFormEvent {
+    /// A Dialog command or typed key, read for the focused field (see the module docs). After
+    /// Create, `c` copies the token and `select` closes.
+    Input(DialogInput),
+    /// A click on a field.
+    Focus(AssistantField),
+    /// A click on a domain row's segment.
+    SetLevel(usize, Access),
+    /// The Copy token button, after Create.
+    CopyToken,
+    /// Create or Save on the form; Done after Create.
+    Confirm,
+    Cancel,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssistantFormViewModel {
+    pub frame: DialogFrame,
+    pub name: TextFieldView,
+    /// The name's problem, checked live: a name another Assistant has.
+    pub name_error: Option<String>,
+    pub access: AccessField,
+    pub callout: String,
+    /// Why the last confirm was refused.
+    pub refusal: Option<String>,
+    /// Edit, rather than Add.
+    pub editing: bool,
+    pub focused: AssistantField,
+    /// Add after Create: the connection details, shown this once.
+    pub created: Option<CreatedView>,
+    /// The status line's legend while the Dialog is open.
+    pub hints: Vec<Hint>,
+}
+
+/// The Access field: one row per domain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessField {
+    pub label: String,
+    /// The levels in segment order, Off · Read · Read & write.
+    pub levels: Vec<Choice<Access>>,
+    pub rows: Vec<DomainRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DomainRow {
+    pub key: String,
+    pub label: String,
+    pub level: Access,
+    /// Why Read & write is dim, for its tooltip; `None` where the domain offers it.
+    pub no_write: Option<String>,
+    pub focused: bool,
+}
+
+/// Add assistant after Create (16y).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatedView {
+    pub title: String,
+    pub name: String,
+    pub access: String,
+    pub address_label: String,
+    /// `http://127.0.0.1:<port>/mcp`.
+    pub address: String,
+    pub token_label: String,
+    /// The whole token, shown this once.
+    pub token: String,
+    pub copy: String,
+    pub copy_token: String,
+    pub done: String,
+    pub shown_once: String,
+    pub callout: String,
+}
+
+pub struct AssistantFormPresenter {
+    ports: AssistantPorts,
+    keys: DialogKeys,
+    port: u16,
+    /// The Assistant an Edit saves, with its name as it opened.
+    editing: Option<(AssistantId, String)>,
+    /// Every other Assistant's name, lowercased, for the uniqueness check.
+    others: Vec<String>,
+    domains: Vec<AssistantDomain>,
+    name: TextField,
+    levels: AccessLevels,
+    focused: AssistantField,
+    refusal: Option<String>,
+    /// Set by Create and dropped as the Dialog closes, so the token is shown once.
+    created: Option<Added>,
+}
+
+impl AssistantFormPresenter {
+    /// A fresh Add form, every domain on Read. `port` is the server's, for the address shown after
+    /// Create; `keys` are the Dialog keymap's chords, which its hints show. `None` while
+    /// `assistants.conf` won't read, when Add is Unavailable.
+    pub fn add(ports: AssistantPorts, port: u16, keys: DialogKeys) -> Option<Self> {
+        let others = names(&ports.file.read().ok()?, None);
+        let domains = ports.domains.domains();
+        let levels = domains
+            .iter()
+            .map(|domain| (domain.key.as_str(), Access::Read))
+            .collect();
+        Some(Self {
+            ports,
+            keys,
+            port,
+            editing: None,
+            others,
+            domains,
+            name: TextField::single_line(""),
+            levels,
+            focused: AssistantField::Name,
+            refusal: None,
+            created: None,
+        })
+    }
+
+    /// The Edit form pre-filled from Assistant `id`, or `None` when it is gone or the file won't
+    /// read.
+    pub fn edit(ports: AssistantPorts, id: AssistantId, keys: DialogKeys) -> Option<Self> {
+        let assistants = ports.file.read().ok()?;
+        let assistant = assistants.iter().find(|kept| kept.id == id)?.clone();
+        let domains = ports.domains.domains();
+        Some(Self {
+            others: names(&assistants, Some(id)),
+            port: 0,
+            keys,
+            editing: Some((id, assistant.name.clone())),
+            domains,
+            name: TextField::single_line(assistant.name),
+            levels: assistant.access,
+            focused: AssistantField::Name,
+            refusal: None,
+            created: None,
+            ports,
+        })
+    }
+}
+
+/// The lowercased names of `assistants` but `except`.
+fn names(assistants: &[Assistant], except: Option<AssistantId>) -> Vec<String> {
+    assistants
+        .iter()
+        .filter(|kept| Some(kept.id) != except)
+        .map(|kept| kept.name.to_lowercase())
+        .collect()
+}
+
+impl Presenter for AssistantFormPresenter {
+    type Event = AssistantFormEvent;
+    type ViewModel = AssistantFormViewModel;
+    type Router<'r> = dyn DialogRouter<AssistantsOutcome> + 'r;
+
+    fn handle(&mut self, event: AssistantFormEvent, router: &mut Self::Router<'_>) {
+        if self.created.is_some() {
+            return self.handle_created(event, router);
+        }
+        match event {
+            AssistantFormEvent::Input(input) => self.input(input, router),
+            AssistantFormEvent::Focus(field) => {
+                if self.fields().contains(&field) {
+                    self.focused = field;
+                }
+            }
+            AssistantFormEvent::SetLevel(row, level) => {
+                if row < self.domains.len() {
+                    self.focused = AssistantField::Domain(row);
+                    self.set_level(row, level, router);
+                }
+            }
+            AssistantFormEvent::CopyToken => {}
+            AssistantFormEvent::Confirm => self.save(router),
+            AssistantFormEvent::Cancel => router.close(None),
+        }
+    }
+
+    fn view_model(&self) -> AssistantFormViewModel {
+        let (title, submit, callout) = match &self.editing {
+            Some((_, name)) => (
+                msg::assistant_edit_title(name),
+                msg::assistant_edit_submit(),
+                msg::assistant_edit_callout(),
+            ),
+            None => (
+                msg::assistant_add_title(),
+                msg::assistant_add_submit(),
+                msg::assistant_add_callout(),
+            ),
+        };
+        AssistantFormViewModel {
+            frame: DialogFrame {
+                title,
+                submit,
+                can_confirm: self.can_confirm(),
+                destructive: false,
+                hints: Vec::new(),
+            },
+            name: self.name_view(),
+            name_error: self.name_taken().then(|| {
+                msg::assistant_name_taken(
+                    &self
+                        .name
+                        .text()
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                )
+            }),
+            access: AccessField {
+                label: msg::assistant_field_access(),
+                levels: LEVELS
+                    .iter()
+                    .map(|level| Choice {
+                        value: *level,
+                        label: level_label(*level),
+                    })
+                    .collect(),
+                rows: self
+                    .domains
+                    .iter()
+                    .enumerate()
+                    .map(|(at, domain)| {
+                        let label = domain_label(&domain.key);
+                        DomainRow {
+                            key: domain.key.clone(),
+                            level: self.levels.get(&domain.key),
+                            no_write: (!domain.writes).then(|| msg::assistant_no_write(&label)),
+                            label,
+                            focused: self.focused == AssistantField::Domain(at),
+                        }
+                    })
+                    .collect(),
+            },
+            callout,
+            refusal: self.refusal.clone(),
+            editing: self.editing.is_some(),
+            focused: self.focused,
+            created: self.created.as_ref().map(|added| self.created_view(added)),
+            hints: self.hints(),
+        }
+    }
+}
+
+impl DialogPresenter for AssistantFormPresenter {
+    type Outcome = AssistantsOutcome;
+
+    fn input_event(input: DialogInput) -> AssistantFormEvent {
+        AssistantFormEvent::Input(input)
+    }
+
+    fn confirm_event() -> AssistantFormEvent {
+        AssistantFormEvent::Confirm
+    }
+
+    fn cancel_event() -> AssistantFormEvent {
+        AssistantFormEvent::Cancel
+    }
+
+    /// A named form whose name no other Assistant has; Done, after Create.
+    fn can_confirm(&self) -> bool {
+        self.created.is_some() || (!self.name.text().trim().is_empty() && !self.name_taken())
+    }
+
+    /// `j`/`k` step the domain rows while one is focused, rather than typing.
+    fn steps_list(&self) -> bool {
+        self.created.is_none() && matches!(self.focused, AssistantField::Domain(_))
+    }
+
+    fn text_field(&self) -> Option<TextFieldView> {
+        (self.created.is_none() && self.focused == AssistantField::Name).then(|| self.name_view())
+    }
+}
+
+impl AssistantFormPresenter {
+    fn name_view(&self) -> TextFieldView {
+        self.name.view(
+            msg::assistant_field_name(),
+            msg::assistant_name_placeholder(),
+            self.focused == AssistantField::Name,
+        )
+    }
+
+    /// Whether the name, as it would be kept, is another Assistant's, ignoring case.
+    fn name_taken(&self) -> bool {
+        let name = self
+            .name
+            .text()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        !name.is_empty() && self.others.contains(&name)
+    }
+
+    fn fields(&self) -> Vec<AssistantField> {
+        std::iter::once(AssistantField::Name)
+            .chain((0..self.domains.len()).map(AssistantField::Domain))
+            .collect()
+    }
+
+    fn input(&mut self, input: DialogInput, router: &mut dyn DialogRouter<AssistantsOutcome>) {
+        match input {
+            DialogInput::NextField => self.cycle(1),
+            DialogInput::PreviousField => self.cycle(self.fields().len() - 1),
+            DialogInput::SelectNext => self.step_row(true),
+            DialogInput::SelectPrevious => self.step_row(false),
+            DialogInput::Select | DialogInput::Submit => self.save(router),
+            DialogInput::Left | DialogInput::Right => {
+                if let AssistantField::Domain(row) = self.focused {
+                    self.step_level(row, input == DialogInput::Right, router);
+                }
+            }
+            DialogInput::Text(edit) => {
+                if self.focused == AssistantField::Name {
+                    self.name.edit(edit);
+                    self.refusal = None;
+                }
+            }
+        }
+    }
+
+    fn cycle(&mut self, by: usize) {
+        let fields = self.fields();
+        let at = fields
+            .iter()
+            .position(|field| *field == self.focused)
+            .unwrap_or(0);
+        self.focused = fields[(at + by) % fields.len()];
+    }
+
+    /// Steps the domain rows, stopping at either end; from Name, down reaches the first.
+    fn step_row(&mut self, down: bool) {
+        let last = self.domains.len().saturating_sub(1);
+        self.focused = match (self.focused, down) {
+            (AssistantField::Name, true) if !self.domains.is_empty() => AssistantField::Domain(0),
+            (AssistantField::Name, _) => AssistantField::Name,
+            (AssistantField::Domain(row), true) => AssistantField::Domain((row + 1).min(last)),
+            (AssistantField::Domain(0), false) => AssistantField::Name,
+            (AssistantField::Domain(row), false) => AssistantField::Domain(row - 1),
+        };
+    }
+
+    fn step_level(
+        &mut self,
+        row: usize,
+        right: bool,
+        router: &mut dyn DialogRouter<AssistantsOutcome>,
+    ) {
+        let Some(domain) = self.domains.get(row) else {
+            return;
+        };
+        let at = LEVELS
+            .iter()
+            .position(|level| *level == self.levels.get(&domain.key))
+            .unwrap_or(0);
+        let next = if right {
+            (at + 1).min(LEVELS.len() - 1)
+        } else {
+            at.saturating_sub(1)
+        };
+        self.set_level(row, LEVELS[next], router);
+    }
+
+    /// Sets a domain's level; Read & write on a domain with no write tool raises an Info Toast
+    /// and changes nothing.
+    fn set_level(
+        &mut self,
+        row: usize,
+        level: Access,
+        router: &mut dyn DialogRouter<AssistantsOutcome>,
+    ) {
+        let Some(domain) = self.domains.get(row) else {
+            return;
+        };
+        if level == Access::ReadWrite && !domain.writes {
+            router.notify(Notice::Toast(
+                ToastKind::Info,
+                msg::assistant_no_write(&domain_label(&domain.key)),
+            ));
+            return;
+        }
+        self.levels.set(&domain.key, level);
+    }
+
+    /// Adds or edits through the Interactors and hands the server the Assistants. Add stays open
+    /// on the token; Edit closes. A refusal stays on the form, a file's as an Error Toast too.
+    fn save(&mut self, router: &mut dyn DialogRouter<AssistantsOutcome>) {
+        if !self.can_confirm() {
+            return;
+        }
+        let draft = AssistantDraft {
+            name: self.name.text().to_owned(),
+            access: self.levels.clone(),
+        };
+        let outcome = match &self.editing {
+            Some((id, _)) => EditAssistant { id: *id, draft }
+                .run(&*self.ports.file)
+                .map(|assistant| (assistant, None)),
+            None => AddAssistant {
+                draft,
+                today: self.ports.clock.today(),
+            }
+            .run(&*self.ports.file, &*self.ports.mint)
+            .map(|added| (added.assistant.clone(), Some(added))),
+        };
+        match outcome {
+            Ok((assistant, added)) => {
+                hand_over(&self.ports);
+                match added {
+                    Some(added) => {
+                        router.notify(Notice::Toast(
+                            ToastKind::Success,
+                            msg::assistant_toast_added(&assistant.name),
+                        ));
+                        self.created = Some(added);
+                    }
+                    None => {
+                        router.notify(Notice::Toast(
+                            ToastKind::Success,
+                            msg::assistant_toast_edited(&assistant.name),
+                        ));
+                        router.close(Some(AssistantsOutcome {
+                            change: AssistantChange::Edited,
+                            id: assistant.id,
+                        }));
+                    }
+                }
+            }
+            Err(refusal) => {
+                let text = refusal_text(&refusal);
+                router.notify(Notice::Toast(ToastKind::Error, text.clone()));
+                self.refusal = Some(text);
+            }
+        }
+    }
+
+    /// After Create: `c` or Copy token copies it; anything that closes drops it first.
+    fn handle_created(
+        &mut self,
+        event: AssistantFormEvent,
+        router: &mut dyn DialogRouter<AssistantsOutcome>,
+    ) {
+        match event {
+            AssistantFormEvent::CopyToken
+            | AssistantFormEvent::Input(DialogInput::Text(TextEdit::Insert('c'))) => {
+                if let Some(added) = &self.created {
+                    self.ports.clipboard.copy(added.token.expose_secret());
+                    router.notify(Notice::Status(msg::assistant_token_copied()));
+                }
+            }
+            AssistantFormEvent::Confirm
+            | AssistantFormEvent::Cancel
+            | AssistantFormEvent::Input(DialogInput::Select | DialogInput::Submit) => {
+                if let Some(added) = self.created.take() {
+                    router.close(Some(AssistantsOutcome {
+                        change: AssistantChange::Added,
+                        id: added.assistant.id,
+                    }));
+                }
+            }
+            AssistantFormEvent::Input(_)
+            | AssistantFormEvent::Focus(_)
+            | AssistantFormEvent::SetLevel(..) => {}
+        }
+    }
+
+    fn created_view(&self, added: &Added) -> CreatedView {
+        CreatedView {
+            title: msg::assistant_created_title(&added.assistant.name),
+            name: added.assistant.name.clone(),
+            access: access_summary(&added.assistant.access, &self.domains),
+            address_label: msg::assistant_field_address(),
+            address: format!("http://127.0.0.1:{}/mcp", self.port),
+            token_label: msg::assistant_field_token(),
+            token: added.token.expose_secret().to_owned(),
+            copy: msg::assistant_copy(),
+            copy_token: msg::assistant_copy_token(),
+            done: msg::assistant_done(),
+            shown_once: msg::assistant_shown_once(),
+            callout: msg::assistant_created_callout(),
+        }
+    }
+
+    /// The form's keys (16y·new): the next field, a level, a domain, confirm and cancel; after
+    /// Create, copy the token and close. The level arrows and `c` are no Dialog command, so their
+    /// chords are the keys themselves.
+    fn hints(&self) -> Vec<Hint> {
+        if self.created.is_some() {
+            return vec![
+                Hint::new("c", msg::assistant_hint_copy_token()),
+                self.keys.hint(BACK, msg::assistant_hint_close()),
+            ];
+        }
+        vec![
+            self.keys
+                .hint(NEXT_FIELD, lib_locale::msg::dialog_hint_next_field()),
+            Hint::new("\u{2190}/\u{2192}", msg::assistant_hint_level()),
+            Hint::new(
+                format!(
+                    "{}/{}",
+                    self.keys.chord(LIST_NEXT),
+                    self.keys.chord(LIST_PREVIOUS)
+                ),
+                msg::assistant_hint_domain(),
+            ),
+            self.keys
+                .hint(SELECT, lib_locale::msg::dialog_hint_confirm()),
+            self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::{Fakes, dialog_keys, fakes};
+    use super::*;
+    use crate::fake::{FixedMint, RecordingDialogRouter};
+    use crate::interactor::test_support::{day, kept};
+    use crate::protocols::{AssistantsFile as _, TokenMint as _};
+    use crate::{Error, TokenHash};
+
+    struct Dialog {
+        presenter: AssistantFormPresenter,
+        router: RecordingDialogRouter,
+        fakes: Fakes,
+    }
+
+    impl Dialog {
+        fn add(assistants: Vec<Assistant>) -> Self {
+            let fakes = fakes(assistants);
+            Self {
+                presenter: AssistantFormPresenter::add(fakes.ports.clone(), 7421, dialog_keys())
+                    .expect("the file reads"),
+                router: RecordingDialogRouter::default(),
+                fakes,
+            }
+        }
+
+        fn edit(assistants: Vec<Assistant>, id: u32) -> Self {
+            let fakes = fakes(assistants);
+            Self {
+                presenter: AssistantFormPresenter::edit(
+                    fakes.ports.clone(),
+                    AssistantId(id),
+                    dialog_keys(),
+                )
+                .expect("the Assistant is kept"),
+                router: RecordingDialogRouter::default(),
+                fakes,
+            }
+        }
+
+        fn send(&mut self, event: AssistantFormEvent) {
+            self.presenter.handle(event, &mut self.router);
+        }
+
+        fn input(&mut self, input: DialogInput) {
+            self.send(AssistantFormEvent::Input(input));
+        }
+
+        fn type_name(&mut self, name: &str) {
+            for edit in lib_viper::typed(name) {
+                self.input(DialogInput::Text(edit));
+            }
+        }
+
+        fn view(&self) -> AssistantFormViewModel {
+            self.presenter.view_model()
+        }
+
+        fn level(&self, key: &str) -> Access {
+            self.view()
+                .access
+                .rows
+                .into_iter()
+                .find(|row| row.key == key)
+                .map(|row| row.level)
+                .expect("a listed domain")
+        }
+    }
+
+    fn token() -> String {
+        FixedMint([7; 32]).mint().expose_secret().to_owned()
+    }
+
+    #[test]
+    fn a_new_assistant_starts_every_domain_on_read_with_read_and_write_dim_where_unwritten() {
+        let dialog = Dialog::add(Vec::new());
+
+        let rows = dialog.view().access.rows;
+
+        assert_eq!(rows.len(), 7);
+        assert!(rows.iter().all(|row| row.level == Access::Read));
+        let dim: Vec<(&str, Option<&str>)> = rows
+            .iter()
+            .map(|row| (row.key.as_str(), row.no_write.as_deref()))
+            .collect();
+        assert_eq!(dim[4], ("transactions", None));
+        assert_eq!(
+            dim[5],
+            ("budgets", Some("Assistants can't change Budgets yet"))
+        );
+    }
+
+    #[test]
+    fn choosing_a_dim_read_and_write_raises_an_info_toast_and_keeps_the_level() {
+        let mut dialog = Dialog::add(Vec::new());
+
+        dialog.send(AssistantFormEvent::SetLevel(5, Access::ReadWrite));
+
+        assert_eq!(dialog.level("budgets"), Access::Read);
+        assert_eq!(
+            dialog.router.notices,
+            [Notice::Toast(
+                ToastKind::Info,
+                "Assistants can't change Budgets yet".into()
+            )]
+        );
+        dialog.send(AssistantFormEvent::SetLevel(4, Access::ReadWrite));
+        assert_eq!(dialog.level("transactions"), Access::ReadWrite);
+    }
+
+    #[test]
+    fn the_arrows_step_the_focused_rows_level_and_j_k_the_rows() {
+        let mut dialog = Dialog::add(Vec::new());
+        assert!(!dialog.presenter.steps_list(), "typing on the name");
+
+        dialog.input(DialogInput::SelectNext);
+        assert!(dialog.presenter.steps_list());
+        assert_eq!(dialog.view().focused, AssistantField::Domain(0));
+        dialog.input(DialogInput::Left);
+        assert_eq!(dialog.level("accounts"), Access::Off);
+        dialog.input(DialogInput::Left);
+        assert_eq!(dialog.level("accounts"), Access::Off, "stops at Off");
+        for _ in 0..4 {
+            dialog.input(DialogInput::SelectNext);
+        }
+        dialog.input(DialogInput::Right);
+        assert_eq!(dialog.level("transactions"), Access::ReadWrite);
+        dialog.input(DialogInput::NextField);
+        dialog.input(DialogInput::Right);
+        assert_eq!(dialog.level("budgets"), Access::Read, "dim, so refused");
+    }
+
+    #[test]
+    fn create_adds_hands_over_and_shows_the_token_once() {
+        let mut dialog = Dialog::add(vec![kept(1, "a")]);
+        dialog.type_name(" Claude  Code ");
+        dialog.send(AssistantFormEvent::SetLevel(0, Access::Off));
+
+        dialog.send(AssistantFormEvent::Confirm);
+
+        let kept_now = dialog.fakes.file.read().expect("the in-memory file reads");
+        let added = kept_now.last().expect("the new Assistant");
+        assert_eq!(added.name, "Claude Code");
+        assert_eq!(added.created, day("2026-12-07"));
+        assert_eq!(added.access.get("accounts"), Access::Off);
+        assert_eq!(added.token_sha256, TokenHash::of(&token()));
+        let handed = dialog.fakes.server.handed();
+        assert_eq!(handed.len(), 1, "set_assistants after Add");
+        assert_eq!(handed[0].len(), 2);
+        assert!(dialog.router.closed.is_empty(), "stays open on the token");
+        let created = dialog.view().created.expect("the token step");
+        assert_eq!(created.token, token());
+        assert_eq!(created.address, "http://127.0.0.1:7421/mcp");
+        assert_eq!(created.access, "read · 6 of 7");
+        assert_eq!(
+            dialog.router.notices,
+            [Notice::Toast(
+                ToastKind::Success,
+                "Added Claude Code".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn c_copies_the_token_and_closing_any_way_drops_it_for_good() {
+        for close in [AssistantFormEvent::Cancel, AssistantFormEvent::Confirm] {
+            let mut dialog = Dialog::add(Vec::new());
+            dialog.type_name("Claude Code");
+            dialog.input(DialogInput::Select);
+
+            dialog.input(DialogInput::Text(TextEdit::Insert('c')));
+            assert_eq!(dialog.fakes.clipboard.copied(), [token()]);
+
+            dialog.send(close.clone());
+
+            assert_eq!(
+                dialog.router.closed,
+                [Some(AssistantsOutcome {
+                    change: AssistantChange::Added,
+                    id: AssistantId(1),
+                })],
+                "{close:?} lands the Added outcome"
+            );
+            let view = dialog.view();
+            assert_eq!(view.created, None, "never shown again");
+            assert!(!format!("{view:?}").contains(&token()));
+            dialog.send(AssistantFormEvent::CopyToken);
+            assert_eq!(dialog.fakes.clipboard.copied().len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_blank_or_taken_name_keeps_create_from_confirming() {
+        let mut dialog = Dialog::add(vec![kept(1, "Claude Code")]);
+        assert!(!dialog.presenter.can_confirm());
+
+        dialog.type_name("claude code");
+
+        assert!(!dialog.presenter.can_confirm());
+        assert_eq!(
+            dialog.view().name_error.as_deref(),
+            Some("An Assistant named claude code is already on this device")
+        );
+        dialog.send(AssistantFormEvent::Confirm);
+        assert_eq!(dialog.fakes.file.read().map(|kept| kept.len()), Ok(1));
+        assert!(dialog.fakes.server.handed().is_empty());
+    }
+
+    #[test]
+    fn a_file_that_wont_write_is_an_error_toast_and_the_form_stays() {
+        let mut dialog = Dialog::add(Vec::new());
+        dialog.fakes.file.refuse(Some(Error::WriteFailed));
+        dialog.type_name("Claude Code");
+
+        dialog.send(AssistantFormEvent::Confirm);
+
+        assert_eq!(
+            dialog.router.notices,
+            [Notice::Toast(
+                ToastKind::Error,
+                "The assistants file couldn't be written".into()
+            )]
+        );
+        assert_eq!(dialog.view().created, None);
+        assert!(dialog.router.closed.is_empty());
+        assert!(dialog.fakes.server.handed().is_empty());
+    }
+
+    #[test]
+    fn edit_saves_the_name_and_levels_keeps_the_token_and_hands_over() {
+        let mut dialog = Dialog::edit(vec![kept(1, "a"), kept(2, "b")], 2);
+        assert_eq!(dialog.view().name.text, "b");
+        assert_eq!(dialog.level("tags"), Access::Read);
+        assert_eq!(dialog.level("bills"), Access::Off);
+        dialog.input(DialogInput::Text(TextEdit::Backspace));
+        dialog.type_name("Desk");
+        dialog.send(AssistantFormEvent::SetLevel(4, Access::ReadWrite));
+
+        dialog.input(DialogInput::Submit);
+
+        let edited = dialog.fakes.file.read().expect("the in-memory file reads");
+        assert_eq!(edited[1].name, "Desk");
+        assert_eq!(edited[1].access.get("transactions"), Access::ReadWrite);
+        assert_eq!(edited[1].token_sha256, TokenHash::of("b"));
+        assert_eq!(
+            dialog.fakes.server.handed().len(),
+            1,
+            "set_assistants after Edit"
+        );
+        assert_eq!(
+            dialog.router.closed,
+            [Some(AssistantsOutcome {
+                change: AssistantChange::Edited,
+                id: AssistantId(2),
+            })]
+        );
+        assert_eq!(dialog.view().created, None, "Edit shows no token");
+    }
+
+    #[test]
+    fn edit_may_keep_its_own_name_in_another_case() {
+        let mut dialog = Dialog::edit(vec![kept(1, "Desk")], 1);
+        for _ in 0..4 {
+            dialog.input(DialogInput::Text(TextEdit::Backspace));
+        }
+        dialog.type_name("DESK");
+
+        assert!(dialog.presenter.can_confirm());
+    }
+
+    #[test]
+    fn edit_on_an_assistant_gone_builds_no_dialog() {
+        let fakes = fakes(vec![kept(1, "a")]);
+        assert!(AssistantFormPresenter::edit(fakes.ports, AssistantId(9), dialog_keys()).is_none());
+    }
+
+    #[test]
+    fn the_legends_read_the_decided_keys() {
+        let mut dialog = Dialog::add(Vec::new());
+        let legend = |dialog: &Dialog| {
+            dialog
+                .view()
+                .hints
+                .into_iter()
+                .map(|hint| format!("{} {}", hint.chord, hint.action))
+                .collect::<Vec<_>>()
+                .join(" · ")
+        };
+        assert_eq!(
+            legend(&dialog),
+            "tab next field · \u{2190}/\u{2192} level · j/k domain · enter confirm · esc cancel"
+        );
+        dialog.type_name("x");
+        dialog.input(DialogInput::Select);
+        assert_eq!(legend(&dialog), "c copy token · esc close");
+    }
+}
