@@ -11,6 +11,7 @@
 //! `lib-category-deletion`'s (#1004, #1005); the page only asks its Router to open that Dialog.
 //! No UI toolkit and no I/O; the Desktop draws the view models (`bin-desktop/src/categories/`).
 
+pub mod assistant;
 #[cfg(feature = "contract-tests")]
 #[expect(
     clippy::expect_used,

@@ -20,6 +20,7 @@
 //!   Payee is other domains' rows, read through the [`PayeeUsage`] port.
 //! - A default Category is an optional leaf that only pre-fills new Splits.
 
+pub mod assistant;
 #[cfg(feature = "contract-tests")]
 #[expect(
     clippy::expect_used,

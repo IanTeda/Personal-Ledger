@@ -21,9 +21,11 @@ use lib_accounts::fake::{InMemoryAccountInstitutions, InMemoryAccountUnits, InMe
 use lib_accounts::{Account, AccountInstitutions, AccountRepository, AccountUnits};
 use lib_bills::fake::{InMemoryBillReads, InMemoryBillUnits, InMemoryBills};
 use lib_budgets::fake::{InMemoryBudgetReads, InMemoryBudgets};
-use lib_categories::Category;
+use lib_categories::fake::InMemoryCategories;
+use lib_categories::{Category, CategoryRepository};
 use lib_core::{Clock, Date};
-use lib_payees::Payee;
+use lib_payees::fake::InMemoryPayees;
+use lib_payees::{Payee, PayeeRepository};
 use lib_tags::fake::InMemoryTags;
 use lib_tags::{Tag, TagRepository};
 use lib_transactions::TransactionsPorts;
@@ -46,6 +48,8 @@ use lib_units::UnitRow;
 /// one, so a bound tool runs on nothing else.
 pub struct Snapshot {
     tags: InMemoryTags,
+    categories: InMemoryCategories,
+    payees: InMemoryPayees,
     accounts: InMemoryAccounts,
     /// The Institutions as the Accounts read them, through the stores' own conversion.
     institutions: InMemoryAccountInstitutions,
@@ -201,6 +205,10 @@ impl Snapshot {
                 ),
             },
             tags: InMemoryTags { tags: tag_rows },
+            categories: InMemoryCategories {
+                categories: category_rows,
+            },
+            payees: InMemoryPayees { payees: payee_rows },
             accounts: InMemoryAccounts {
                 accounts: account_rows,
             },
@@ -253,6 +261,8 @@ impl Snapshot {
                 ),
             },
             tags: fakes.tags.tags.clone(),
+            categories: fakes.categories.clone(),
+            payees: fakes.payees.payees.clone(),
             accounts: fakes.accounts.accounts.clone(),
             institutions: InMemoryAccountInstitutions {
                 institutions: institutions::account_institutions(&fakes.institutions.institutions),
@@ -267,6 +277,14 @@ impl Snapshot {
 
     fn tags(&self) -> &(dyn TagRepository + 'static) {
         &self.tags
+    }
+
+    fn categories(&self) -> &(dyn CategoryRepository + 'static) {
+        &self.categories
+    }
+
+    fn payees(&self) -> &(dyn PayeeRepository + 'static) {
+        &self.payees
     }
 
     fn accounts(&self) -> &(dyn lib_accounts::assistant::AssistantReads + 'static) {
@@ -357,6 +375,12 @@ impl AssistantTools {
         let tags = lib_tags::assistant::tools()
             .into_iter()
             .map(|tool| tool.bind(Snapshot::tags));
+        let categories = lib_categories::assistant::tools()
+            .into_iter()
+            .map(|tool| tool.bind(Snapshot::categories));
+        let payees = lib_payees::assistant::tools()
+            .into_iter()
+            .map(|tool| tool.bind(Snapshot::payees));
         let transactions = lib_transactions::assistant::tools()
             .into_iter()
             .map(|tool| tool.bind(Snapshot::transactions));
@@ -368,6 +392,8 @@ impl AssistantTools {
             .map(|tool| tool.bind(Snapshot::bills));
         Self {
             tools: accounts
+                .chain(categories)
+                .chain(payees)
                 .chain(tags)
                 .chain(transactions)
                 .chain(budgets)
@@ -829,6 +855,52 @@ mod tests {
     }
 
     #[test]
+    fn list_categories_over_the_sample_agrees_with_the_settings_tree() {
+        let fakes = FakeStores::sample(today());
+
+        let result = over_the_sample("list_categories");
+
+        let expected: Vec<String> = lib_categories::tree_order(&fakes.categories.categories)
+            .iter()
+            .map(|category| category.id.to_string())
+            .collect();
+        let listed: Vec<String> = result["categories"]
+            .as_array()
+            .expect("an array")
+            .iter()
+            .map(|category| category["id"].as_str().expect("an id").to_string())
+            .collect();
+        assert!(!listed.is_empty());
+        assert_eq!(listed, expected);
+    }
+
+    #[test]
+    fn list_payees_over_the_sample_agrees_with_the_settings_page() {
+        let fakes = FakeStores::sample(today());
+
+        let result = over_the_sample("list_payees");
+
+        let rows = fakes.payees.payees.payees.clone();
+        let expected: Vec<(String, usize)> = lib_payees::sorted_by_name(&rows)
+            .iter()
+            .map(|payee| (payee.name.clone(), payee.aliases.len()))
+            .collect();
+        let listed: Vec<(String, usize)> = result["payees"]
+            .as_array()
+            .expect("an array")
+            .iter()
+            .map(|payee| {
+                (
+                    payee["name"].as_str().expect("a name").to_string(),
+                    payee["aliases"].as_array().expect("aliases").len(),
+                )
+            })
+            .collect();
+        assert!(!listed.is_empty());
+        assert_eq!(listed, expected);
+    }
+
+    #[test]
     fn list_tags_over_the_sample_lists_every_sample_tag_retired_ones_included() {
         let tools = AssistantTools::bound(Clock::fixed(today()));
         let snapshot = Snapshot::of(&FakeStores::sample(today()), today());
@@ -986,6 +1058,8 @@ mod tests {
             [
                 "ledger_overview",
                 "list_accounts",
+                "list_categories",
+                "list_payees",
                 "list_tags",
                 "search_transactions",
                 "spending_totals",
@@ -998,6 +1072,8 @@ mod tests {
             [
                 "accounts",
                 "accounts",
+                "categories",
+                "payees",
                 "tags",
                 "transactions",
                 "transactions",
