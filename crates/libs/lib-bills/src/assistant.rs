@@ -15,7 +15,7 @@ use lib_core::{BillPlanId, Date, TransactionId, UnitId};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat};
 
 use crate::interactor::{MatchBill, SkipBill, UnskipBill};
 use crate::{
@@ -346,7 +346,7 @@ pub fn write_tools() -> Vec<AssistantWrite<dyn AssistantWrites>> {
             MATCH_BILL,
             MATCH_BILL_DESCRIPTION,
             DOMAIN,
-            false,
+            Repeat::Changes,
             match_bill,
             refusal_text,
         ),
@@ -354,7 +354,7 @@ pub fn write_tools() -> Vec<AssistantWrite<dyn AssistantWrites>> {
             SKIP_BILL,
             SKIP_BILL_DESCRIPTION,
             DOMAIN,
-            true,
+            Repeat::Idempotent,
             skip_bill,
             refusal_text,
         ),
@@ -362,7 +362,7 @@ pub fn write_tools() -> Vec<AssistantWrite<dyn AssistantWrites>> {
             UNSKIP_BILL,
             UNSKIP_BILL_DESCRIPTION,
             DOMAIN,
-            true,
+            Repeat::Idempotent,
             unskip_bill,
             refusal_text,
         ),

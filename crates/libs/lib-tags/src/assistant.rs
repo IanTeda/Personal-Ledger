@@ -11,7 +11,7 @@ use lib_core::{HexColor, TagId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat};
 
 use crate::interactor::{AddTag, EditTag};
 use crate::{Error, Result, Tag, TagDraft, TagRepository, TagsPorts, msg, sorted_by_name};
@@ -56,7 +56,7 @@ pub fn write_tools() -> Vec<AssistantWrite<RefCell<dyn TagsPorts>>> {
             ADD_TAG,
             ADD_TAG_DESCRIPTION,
             DOMAIN,
-            false,
+            Repeat::Changes,
             add_tag,
             refusal_text,
         ),
@@ -64,7 +64,7 @@ pub fn write_tools() -> Vec<AssistantWrite<RefCell<dyn TagsPorts>>> {
             EDIT_TAG,
             EDIT_TAG_DESCRIPTION,
             DOMAIN,
-            true,
+            Repeat::Idempotent,
             edit_tag,
             refusal_text,
         ),

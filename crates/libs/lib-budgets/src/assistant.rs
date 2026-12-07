@@ -16,7 +16,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat};
 
 use crate::protocols::SharedPorts;
 use crate::{
@@ -78,7 +78,7 @@ pub fn write_tools() -> Vec<AssistantWrite<dyn AssistantWrites>> {
         SET_MONTHLY_LIMIT,
         SET_MONTHLY_LIMIT_DESCRIPTION,
         DOMAIN,
-        true,
+        Repeat::Idempotent,
         set_monthly_limit,
         refusal_text,
     )]

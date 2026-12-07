@@ -545,8 +545,8 @@ impl AssistantTools {
         )
     }
 
-    /// The tools' descriptors: their names, descriptions, domains, access, schemas and
-    /// annotations, for `tools/list` and the page's domain list.
+    /// The bound tools themselves, for the registry test and the page's domain list. The
+    /// descriptors `tools/list` answers come from [`AssistantToolbox::tools`].
     pub fn tools(&self) -> &[AssistantTool<Snapshot>] {
         &self.tools
     }

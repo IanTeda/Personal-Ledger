@@ -11,7 +11,7 @@ use lib_core::{CategoryId, PayeeId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat};
 
 use crate::interactor::{AddPayee, EditPayee};
 use crate::{Error, Payee, PayeeDraft, PayeeRepository, PayeesPorts, Result, msg, sorted_by_name};
@@ -60,7 +60,7 @@ pub fn write_tools() -> Vec<AssistantWrite<RefCell<dyn PayeesPorts>>> {
             ADD_PAYEE,
             ADD_PAYEE_DESCRIPTION,
             DOMAIN,
-            false,
+            Repeat::Changes,
             add_payee,
             refusal_text,
         ),
@@ -68,7 +68,7 @@ pub fn write_tools() -> Vec<AssistantWrite<RefCell<dyn PayeesPorts>>> {
             EDIT_PAYEE,
             EDIT_PAYEE_DESCRIPTION,
             DOMAIN,
-            true,
+            Repeat::Idempotent,
             edit_payee,
             refusal_text,
         ),

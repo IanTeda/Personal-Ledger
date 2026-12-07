@@ -22,7 +22,7 @@ use std::rc::Rc;
 use crossterm::event::{KeyCode, KeyEvent};
 use lib_assistant::presenter::{
     AssistantFormPresenter, AssistantsPageEvent, AssistantsPagePresenter, AssistantsPageViewModel,
-    RevokeAssistantPresenter,
+    LedgerState, RevokeAssistantPresenter,
 };
 use lib_assistant::{
     AssistantPorts, AssistantServer, AssistantsDialog, AssistantsOutcome, AssistantsRouter,
@@ -85,7 +85,11 @@ impl AssistantsHost {
                 ports.clone(),
                 hosting.enabled,
                 hosting.port,
-                ledger_open,
+                if ledger_open {
+                    LedgerState::Open
+                } else {
+                    LedgerState::Closed
+                },
                 config,
             ),
             ports,

@@ -9,7 +9,7 @@ use lib_core::{CategoryId, CategoryTypes, Date};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat};
 
 use crate::interactor::{AddCategory, BudgetChange, RenameCategory};
 use crate::protocols::{SharedCategories, SharedSavePorts};
@@ -62,7 +62,7 @@ pub fn write_tools() -> Vec<AssistantWrite<dyn AssistantWrites>> {
             ADD_CATEGORY,
             ADD_CATEGORY_DESCRIPTION,
             DOMAIN,
-            false,
+            Repeat::Changes,
             add_category,
             refusal_text,
         ),
@@ -70,7 +70,7 @@ pub fn write_tools() -> Vec<AssistantWrite<dyn AssistantWrites>> {
             RENAME_CATEGORY,
             RENAME_CATEGORY_DESCRIPTION,
             DOMAIN,
-            true,
+            Repeat::Idempotent,
             rename_category,
             refusal_text,
         ),

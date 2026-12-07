@@ -327,7 +327,7 @@ fn ai_assistants_page(
         ports.clone(),
         hosting.enabled,
         hosting.port,
-        false,
+        lib_assistant::presenter::LedgerState::Closed,
         config,
     );
     assistants_page(

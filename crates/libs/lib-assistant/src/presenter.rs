@@ -21,7 +21,7 @@ pub use assistant_form::{
 };
 pub use assistants_page::{
     AssistantRow, AssistantsPageEvent, AssistantsPagePresenter, AssistantsPageViewModel,
-    ServerBlock, ServerState,
+    LedgerState, ServerBlock, ServerState,
 };
 pub use revoke_assistant::{RevokeAssistantEvent, RevokeAssistantPresenter, RevokeViewModel};
 

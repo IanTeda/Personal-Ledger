@@ -319,6 +319,15 @@ pub enum WriteAnswer {
     Failed(ToolFailure),
 }
 
+/// What a second identical call of a write tool does (ADR-0073); it sets the `idempotentHint`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Repeat {
+    /// A second call changes nothing more than the first did.
+    Idempotent,
+    /// A second call changes the Ledger again.
+    Changes,
+}
+
 /// Runs a write tool over its ports for the Assistant named, raising its Notices on the sink.
 type WriteHandler<P> = Arc<dyn Fn(&P, Value, &str, &mut dyn Notify) -> WriteAnswer + Send + Sync>;
 
@@ -339,13 +348,13 @@ pub struct AssistantWrite<P: ?Sized> {
 
 impl<P: ?Sized + 'static> AssistantWrite<P> {
     /// A write tool of `domain` whose `handler` makes one change over `P` for the Assistant it is
-    /// given the name of, `idempotent` where calling it twice changes no more than once (ADR-0073).
+    /// given the name of, `repeat` saying whether calling it twice changes more than once (ADR-0073).
     /// A refusal reaches the Assistant as its `refusal` Message.
     pub fn new<I, O, E>(
         name: &'static str,
         description: &'static str,
         domain: &'static str,
-        idempotent: bool,
+        repeat: Repeat,
         handler: fn(&P, I, &str) -> Result<Change<O>, E>,
         refusal: fn(&E) -> String,
     ) -> Self
@@ -363,7 +372,7 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
             annotations: ToolAnnotations {
                 read_only: false,
                 destructive: Some(false),
-                idempotent: Some(idempotent),
+                idempotent: Some(repeat == Repeat::Idempotent),
                 open_world: Some(false),
             },
             handler: Arc::new(
@@ -635,9 +644,14 @@ mod tests {
     }
 
     fn bumper() -> AssistantWrite<std::cell::RefCell<u32>> {
-        AssistantWrite::new("bump", "Bumps.", "counts", false, bump, |TooMany(total)| {
-            format!("{total} is too many")
-        })
+        AssistantWrite::new(
+            "bump",
+            "Bumps.",
+            "counts",
+            Repeat::Changes,
+            bump,
+            |TooMany(total)| format!("{total} is too many"),
+        )
     }
 
     #[test]

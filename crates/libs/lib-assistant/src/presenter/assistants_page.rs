@@ -127,6 +127,19 @@ pub struct AssistantRow {
     pub last_used: String,
 }
 
+/// Whether a Ledger is open, which the page's no-Ledger note reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LedgerState {
+    Open,
+    Closed,
+}
+
+impl LedgerState {
+    fn from_open(open: bool) -> Self {
+        if open { Self::Open } else { Self::Closed }
+    }
+}
+
 pub struct AssistantsPagePresenter {
     ports: AssistantPorts,
     keymap: Keymap<AssistantsPageEvent>,
@@ -134,7 +147,7 @@ pub struct AssistantsPagePresenter {
     enabled: bool,
     /// `[AI-Assistants] port`, set by hand in the file.
     port: u16,
-    ledger_open: bool,
+    ledger_open: LedgerState,
     /// The Assistants as last read.
     loaded: Result<Vec<Assistant>>,
     selected: Option<AssistantId>,
@@ -150,7 +163,7 @@ impl AssistantsPagePresenter {
         ports: AssistantPorts,
         enabled: bool,
         port: u16,
-        ledger_open: bool,
+        ledger_open: LedgerState,
         config: &KeyBindingConfig,
     ) -> Self {
         let loaded = ports.file.read();
@@ -230,7 +243,9 @@ impl Presenter for AssistantsPagePresenter {
                     self.start(router, true);
                 }
             }
-            AssistantsPageEvent::LedgerOpen(open) => self.ledger_open = open,
+            AssistantsPageEvent::LedgerOpen(open) => {
+                self.ledger_open = LedgerState::from_open(open)
+            }
             AssistantsPageEvent::DialogClosed(outcome) => {
                 self.open_dialog = None;
                 self.loaded = self.ports.file.read();
@@ -476,7 +491,7 @@ impl AssistantsPagePresenter {
         ServerBlock {
             heading: msg::assistant_server_heading(),
             label: msg::assistant_server_label(),
-            no_ledger: (state == ServerState::On && !self.ledger_open)
+            no_ledger: (state == ServerState::On && self.ledger_open == LedgerState::Closed)
                 .then(msg::assistant_server_no_ledger),
             state,
             status,
@@ -543,7 +558,7 @@ mod tests {
                     fakes.ports.clone(),
                     enabled,
                     7421,
-                    true,
+                    LedgerState::Open,
                     &KeyBindingConfig::default(),
                 ),
                 router: RecordingRouter::default(),
