@@ -557,6 +557,55 @@ In the Desktop app, Settings › AI assistants (`:settings ai-assistants`, under
 
 The assistants are kept in this device's `assistants.conf`, which holds only a hash of each token.
 
+### What Assistant Access is
+
+Assistant Access lets an AI assistant work with your open Ledger without you copying figures into a chat. Nothing leaves your computer through Personal Ledger: the server listens only on this computer, and each assistant needs its own token. You decide, per domain, whether an assistant sees nothing (Off), can read (Read) or can read and change (Read & write). Revoking an assistant ends its access at once.
+
+### Access per domain
+
+Each assistant has one level for each domain that offers tools: Accounts, Bills, Budgets, Categories, Payees, Tags and Transactions. Off hides the domain's tools from the assistant entirely. Read shows the reading tools. Read & write adds the changing tools, and is dim for a domain with none (today Accounts and Transactions). The ACCESS column on the page summarises each assistant's levels.
+
+### Undoing an assistant's change
+
+Every change an assistant makes is one History entry named for it, so in the Desktop app `u` undoes it and `ctrl`+`r` redoes it, as for any change of your own (see History below). A Toast names the change as it happens. The TUI keeps no History, so there you undo the change by hand.
+
+### The restricted folder
+
+`assistants.conf` lives in `personal-ledger/assistants/` under your configuration folder, for example `~/.config/personal-ledger/assistants/assistants.conf` on Linux. On Linux and macOS, Personal Ledger only reads it while the folder and the file belong to you and no one else can read or write them. If they are open to others, the server doesn't start and the page names the path and the fix, and Personal Ledger never changes the permissions itself. Run the commands it shows:
+
+```sh
+chmod 700 ~/.config/personal-ledger/assistants
+chmod 600 ~/.config/personal-ledger/assistants/assistants.conf
+```
+
+Windows has no such check.
+
+### Connecting an assistant
+
+Create shows the address and the token once. Copy the token then: it can't be shown again, only replaced by revoking the assistant and adding another.
+
+For Claude Code, run this with your token:
+
+```sh
+claude mcp add --transport http personal-ledger http://127.0.0.1:7421/mcp --header "Authorization: Bearer plk_your_token"
+```
+
+Claude Desktop reaches a server through `mcp-remote`. Add this to its `claude_desktop_config.json`, with `--protocol auto` so approvals pass through to its window:
+
+```json
+{
+  "mcpServers": {
+    "personal-ledger": {
+      "command": "npx",
+      "args": ["mcp-remote", "http://127.0.0.1:7421/mcp", "--protocol", "auto", "--allow-http", "--header", "Authorization:${AUTH}"],
+      "env": { "AUTH": "Bearer plk_your_token" }
+    }
+  }
+}
+```
+
+If Claude Desktop doesn't show the approval, set the assistant to **Don't ask**, or use Claude Code. The address and port are the ones the page shows, so use those if you changed `port`.
+
 An assistant reads, and where a domain allows it changes, through tools, each belonging to one domain. What it may use is set per domain: at Read it sees the domain's reading tools, and at Read & write its changing tools too. Read & write is offered only for a domain with a changing tool, today the Categories, Payees, Tags, Budgets and Bills:
 
 | Tool | Domain | Returns |

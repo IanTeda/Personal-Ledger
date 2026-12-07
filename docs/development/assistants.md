@@ -1,0 +1,40 @@
+# AI assistants (development)
+
+End-user documentation: [Settings › AI assistants](../settings.md#ai-assistants).
+
+## Overview
+
+Assistant Access lets an AI assistant read, and where a domain allows change, the open Ledger through an MCP server the Desktop runs on loopback. The decisions are ADR-0067 to ADR-0075.
+
+## Crates
+
+- `lib-assistant` is the feature crate: the page's Presenter, the Add, Edit and Revoke Dialogs' Presenters, their Interactors, token hashing and the ports `AssistantsFile`, `TokenMint`, `AssistantServer` and `AssistantDomains` (ADR-0071).
+- `lib-mcp` is an adapter crate: rmcp on axum, the bearer and Origin checks, the access filter per request, the approval round trip and the server's lifecycle. It holds no rule and never reads `assistants.conf`: `lib-assistant` hands it the served assistants through `set_assistants`.
+- `lib-config` owns `assistants.conf` (the format, the `0700` folder, the `0600` create-new-and-rename writer and the Unix owner and mode check, ADR-0067), and each bin answers `AssistantsFile` over it.
+- `lib-viper` holds `AssistantTool` and the `AssistantToolbox` trait, which `lib-mcp` reaches the tools through.
+- `lib-database` binds the tools: `AssistantTools` implements `AssistantToolbox`.
+- `viper_dependencies.rs` and `deny.toml` enforce the dependency rules: no feature crate names `rmcp`, `axum` or `tokio`, and only the bins depend on `lib-assistant` or `lib-mcp`.
+
+## The snapshot
+
+A read tool never touches `LedgerPorts`, whose stores are `Rc` and live on the main thread (ADR-0068). For each request, inside one `spawn_blocking`, `lib-database` opens a read-only connection on the open Ledger's path, loads the rows of the domains that have tools through each adapter's existing `read`, builds the same in-memory stores and runs the handler over each crate's existing read ports. Only the JSON result leaves the thread. At most four calls hold a snapshot at once, and one that waits 10 seconds is refused as `Busy`.
+
+## The write path
+
+A write tool wraps an Interactor a Dialog already runs (ADR-0072), one change per call, and never deletes (ADR-0072).
+
+- **Approval.** On Ask each time, `lib-mcp` asks the Assistant's client through MCP form elicitation, naming the change and the open Ledger (ADR-0073). An approval lasts 10 minutes, is used once and is voided when the server restarts. A client that can't elicit is refused with a message to set Don't ask.
+- **Running.** An approved call goes to the Client over a channel and runs on the main thread, through the Interactor on `LedgerPorts`' stores, as one input with one commit (ADR-0074). It waits 30 seconds for the reply, and runs only on the Ledger the approval names. In the Desktop it goes through `input.rs`' `send`.
+- **History.** The change is one History entry named for its Assistant, with an Info Toast (ADR-0075).
+
+## Adding a tool
+
+1. In the domain's feature crate, add the tool to `assistant.rs`: a name, description, input and output types deriving `serde` and `schemars::JsonSchema`, and a handler over the crate's own ports, returned as an `AssistantTool` with its `ToolAccess`. The file stays transport-free (ADR-0069).
+2. A write tool wraps an existing Interactor, merges only the fields sent and returns the row with `changed` (ADR-0072).
+3. Bind it in `lib-database`'s `AssistantTools`: a read tool to the snapshot, a write tool to `LedgerPorts`.
+4. Add the tool to the registry test's list, and to the tool table in `docs/settings.md`. Read & write turns on for the domain by itself once it has a write tool.
+5. Follow ADR-0069's wire format: amounts as signed decimal strings with their Unit code, dates as ISO `YYYY-MM-DD`, references as `RowID`s the read tools hand out.
+
+## Tests
+
+The registry test holds the tool list. `lib-database`'s snapshot tests check the snapshot over `seed::sample_ledger` matches `FakeStores::sample`, and `lib-mcp` has transport tests over the bearer, access filter, approval and the busy limit.

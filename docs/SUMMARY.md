@@ -39,6 +39,7 @@
 - [Needs Attention](development/needs-attention.md)
 - [Payees](development/payees.md)
 - [Settings](development/settings.md)
+- [AI assistants](development/assistants.md)
 - [Tags](development/tags.md)
 - [Ticket labels](agents/ticket-labels.md)
 - [Transactions](development/transactions.md)
