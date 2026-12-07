@@ -317,6 +317,39 @@ mod tests {
     }
 
     #[test]
+    fn a_request_shows_as_last_used_without_reopening_the_page() {
+        let fakes = fakes(vec![kept(1, "Claude Code")], true);
+        fakes.host.borrow_mut().bring_up();
+        let view = page(&fakes);
+        let before = render_at(&view, 96, 30);
+        assert!(!before.contains("Dec 7, 2026"), "{before}");
+
+        fakes.server.used_by(AssistantId(1));
+        fakes.host.borrow_mut().record_uses();
+
+        let after = render_at(&view, 96, 30);
+        assert!(after.contains("Dec 7, 2026"), "{after}");
+        assert_eq!(
+            fakes.file.read().expect("the file reads")[0].last_used,
+            Some(day())
+        );
+    }
+
+    #[test]
+    fn a_use_that_wont_save_changes_nothing_and_raises_no_toast() {
+        let fakes = fakes(vec![kept(1, "Claude Code")], true);
+        fakes.host.borrow_mut().bring_up();
+        fakes.host.borrow_mut().take_toasts();
+        fakes.file.refuse(Some(lib_assistant::Error::WriteFailed));
+
+        fakes.server.used_by(AssistantId(1));
+        fakes.host.borrow_mut().record_uses();
+
+        assert!(!render_at(&page(&fakes), 96, 30).contains("Dec 7, 2026"));
+        assert!(fakes.host.borrow_mut().take_toasts().is_empty());
+    }
+
+    #[test]
     fn with_none_kept_the_page_says_how_to_add_one() {
         let text = render_at(&page(&fakes(Vec::new(), false)), 96, 30);
 

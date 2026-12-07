@@ -1,10 +1,11 @@
 //! The bearer check (ADR-0067): a request names its Assistant by its token, which is hashed and
 //! looked up among the Assistants the server was last handed. A request with no token, or one not
 //! among them, is answered 401 and never reaches `rmcp`. Each Assistant holds a
-//! `CancellationToken`, so Revoke ends its requests still in flight.
+//! `CancellationToken`, so Revoke ends its requests still in flight. A request that passes is
+//! noted as its Assistant's use, which the Client takes and dates (#1757).
 
 use std::collections::HashMap;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
@@ -22,15 +23,19 @@ pub(crate) struct Caller {
     revoked: CancellationToken,
 }
 
-/// The Assistants served, by token hash.
+/// The Assistants served, by token hash, and those a request has passed as since the Client last
+/// took them (#1757).
 #[derive(Debug, Default)]
-pub(crate) struct Assistants(RwLock<HashMap<TokenHash, Caller>>);
+pub(crate) struct Assistants {
+    served: RwLock<HashMap<TokenHash, Caller>>,
+    used: Mutex<Vec<AssistantId>>,
+}
 
 impl Assistants {
     /// Replaces the Assistants served. A hash no longer among them is revoked: its requests in
     /// flight end at once. A hash kept keeps its requests, with its new access from the next one.
     pub(crate) fn set(&self, assistants: Vec<ServedAssistant>) {
-        let mut served = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let mut served = self.served.write().unwrap_or_else(PoisonError::into_inner);
         let mut next = HashMap::with_capacity(assistants.len());
         for assistant in assistants {
             let revoked = served
@@ -52,8 +57,20 @@ impl Assistants {
         *served = next;
     }
 
+    /// Each Assistant a request has passed as since the last call, once each.
+    pub(crate) fn take_uses(&self) -> Vec<AssistantId> {
+        std::mem::take(&mut *self.used.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn used(&self, id: AssistantId) {
+        let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
+        if !used.contains(&id) {
+            used.push(id);
+        }
+    }
+
     fn find(&self, hash: &TokenHash) -> Option<Caller> {
-        self.0
+        self.served
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .get(hash)
@@ -77,6 +94,8 @@ pub(crate) async fn bearer(
         tracing::warn!("Refused an MCP request with no token or one no Assistant holds");
         return unauthorised();
     };
+    // Any request that passes is a use; the Client dates it, at most once a day (#1743).
+    assistants.used(caller.id);
     let revoked = caller.revoked.clone();
     request.extensions_mut().insert(caller);
     tokio::select! {

@@ -194,3 +194,36 @@ fn each_ledger_opened_swapped_and_closed_reaches_the_server(app: &mut TestAppCon
         "the page says none is open"
     );
 }
+
+#[gpui::test]
+fn a_request_dates_its_assistants_last_used_on_the_open_page(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], true);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+    assert_eq!(page(&mut ui).last_used, ["—", "—"]);
+
+    fakes.server.used_by(page(&mut ui).ids[1]);
+    ui.advance_clock(bin_desktop::shell::router::ASSISTANT_USE_POLL);
+
+    assert_eq!(
+        page(&mut ui).last_used,
+        ["—", "Jun 15, 2026"],
+        "without reopening Settings"
+    );
+    let kept = fakes.file.read().expect("the in-memory file reads");
+    assert_eq!(kept[1].last_used, Some(common::today()));
+}
+
+#[gpui::test]
+fn a_use_that_wont_save_changes_nothing_and_raises_no_toast(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code"], true);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+    fakes.file.refuse(Some(lib_assistant::Error::WriteFailed));
+
+    fakes.server.used_by(page(&mut ui).ids[0]);
+    ui.advance_clock(bin_desktop::shell::router::ASSISTANT_USE_POLL);
+
+    assert_eq!(page(&mut ui).last_used, ["—"]);
+    assert!(ui.toast_texts().is_empty(), "{:?}", ui.toast_texts());
+}

@@ -70,6 +70,7 @@ impl PageSnapshot for SettingsAssistantsSnapshot {
                 .map(|row| row.name.clone()),
             ids: view.rows.iter().map(|row| row.id).collect(),
             access: view.rows.iter().map(|row| row.access.clone()).collect(),
+            last_used: view.rows.iter().map(|row| row.last_used.clone()).collect(),
             names: view.rows.iter().map(|row| row.name.clone()).collect(),
             add_available: view.add_available,
             empty: view.empty.clone(),

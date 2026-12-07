@@ -11,8 +11,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use lib_assistant::{
-    AssistantDomains, AssistantServer, AssistantsFile, Reason, ServedAssistant, ServerStatus,
-    ServerSwitch, TokenMint,
+    AssistantDomains, AssistantId, AssistantServer, AssistantsFile, Reason, ServedAssistant,
+    ServerStatus, ServerSwitch, TokenMint,
 };
 use lib_viper::assistant::AssistantToolbox;
 
@@ -105,6 +105,10 @@ impl AssistantServer for Unserved {
     }
 
     fn set_assistants(&self, _assistants: Vec<ServedAssistant>) {}
+
+    fn take_uses(&self) -> Vec<AssistantId> {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]

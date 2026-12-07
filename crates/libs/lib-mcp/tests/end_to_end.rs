@@ -182,6 +182,20 @@ async fn a_request_without_a_token_or_with_a_wrong_one_is_401() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn each_assistant_whose_request_passes_the_bearer_check_is_reported_once_as_a_use() {
+    let (_toolbox, server, url) = started();
+    let list = request("tools/list", json!({}));
+    assert_eq!(server.take_uses(), [], "no request, no use");
+
+    post(&url, Some("plk_wrong"), &list).await;
+    rpc(&url, READER, &list).await;
+    rpc(&url, READER, &call_tool("list_tags")).await;
+
+    assert_eq!(server.take_uses(), [AssistantId(1)]);
+    assert_eq!(server.take_uses(), [], "taken uses are gone");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_request_with_an_origin_is_refused() {
     let (_toolbox, _server, url) = started();
 

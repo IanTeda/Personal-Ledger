@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use gpui::{App, Entity, Global};
 use lib_assistant::{
-    AssistantDomains, AssistantServer, AssistantsFile, Reason, ServedAssistant, ServerStatus,
-    ServerSwitch, TokenMint,
+    AssistantDomains, AssistantId, AssistantServer, AssistantsFile, Reason, ServedAssistant,
+    ServerStatus, ServerSwitch, TokenMint,
 };
 use lib_viper::assistant::AssistantToolbox;
 
@@ -68,6 +68,14 @@ pub(crate) fn ledger_opened(
         (installed.0.ledger)(path);
     }
     settings.update(cx, |view, cx| view.assistants_ledger_open(open, cx));
+}
+
+/// The Assistants a request has passed the installed server's bearer check as since the last
+/// call, each once; none with no server installed (#1757).
+pub(crate) fn take_uses(cx: &App) -> Vec<AssistantId> {
+    cx.try_global::<Installed>()
+        .map(|installed| installed.0.server.take_uses())
+        .unwrap_or_default()
 }
 
 /// Stops the installed server as the app quits.
@@ -156,6 +164,10 @@ impl AssistantServer for Unserved {
     }
 
     fn set_assistants(&self, _assistants: Vec<ServedAssistant>) {}
+
+    fn take_uses(&self) -> Vec<AssistantId> {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]

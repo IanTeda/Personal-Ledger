@@ -30,6 +30,7 @@
 //! (`NavState::focus`), not `gpui`'s native focus system, which we only need once, to receive
 //! keystrokes at all.
 
+mod assistant_uses;
 mod caret_blink;
 mod commands;
 mod date_clock;
@@ -57,6 +58,7 @@ use crate::navigation::nav::NounLabel;
 /// The History row the pointer is over, which the UI tests read back through `Root::undo_hover`.
 #[doc(hidden)]
 pub use crate::shell::view::topbar::HistoryPick;
+pub use assistant_uses::ASSISTANT_USE_POLL;
 pub use date_clock::DATE_POLL;
 pub use key_dispatch::PENDING_G_TIMEOUT;
 use lib_core::configuration::KeyBindingConfig;
@@ -213,6 +215,7 @@ pub fn build(
     shell.drain_notices(cx);
     shell.start_toast_clock(cx);
     shell.start_date_clock(cx);
+    shell.start_assistant_uses(cx);
     shell.start_caret_blink(cx);
     shell.set_log_capture(
         logs.buffer,

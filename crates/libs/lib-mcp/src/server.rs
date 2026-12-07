@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::middleware;
-use lib_assistant::{AssistantServer, Reason, ServedAssistant, ServerStatus};
+use lib_assistant::{AssistantId, AssistantServer, Reason, ServedAssistant, ServerStatus};
 use lib_viper::assistant::AssistantToolbox;
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
@@ -188,6 +188,10 @@ impl AssistantServer for McpServer {
 
     fn set_assistants(&self, assistants: Vec<ServedAssistant>) {
         self.assistants.set(assistants);
+    }
+
+    fn take_uses(&self) -> Vec<AssistantId> {
+        self.assistants.take_uses()
     }
 }
 

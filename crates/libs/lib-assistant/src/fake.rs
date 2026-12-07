@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogRouter;
 
-use crate::entity::{Assistant, Token};
+use crate::entity::{Assistant, AssistantId, Token};
 use crate::protocols::{
     AssistantDomain, AssistantDomains, AssistantServer, AssistantsDialog, AssistantsFile,
     AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch, TokenMint,
@@ -21,6 +21,7 @@ pub struct InMemoryAssistantsFile {
     assistants: RefCell<Vec<Assistant>>,
     /// What every read and write refuses with, as a loosened or garbled file does.
     refusal: RefCell<Option<Error>>,
+    writes: Cell<usize>,
 }
 
 impl InMemoryAssistantsFile {
@@ -29,7 +30,13 @@ impl InMemoryAssistantsFile {
         Self {
             assistants: RefCell::new(assistants),
             refusal: RefCell::new(None),
+            writes: Cell::new(0),
         }
+    }
+
+    /// How many writes have landed.
+    pub fn writes(&self) -> usize {
+        self.writes.get()
     }
 
     /// From now on every read and write refuses with `refusal`, or none with `None`;
@@ -56,6 +63,7 @@ impl AssistantsFile for InMemoryAssistantsFile {
     fn write(&self, assistants: &[Assistant]) -> Result<()> {
         self.refused(true)?;
         *self.assistants.borrow_mut() = assistants.to_vec();
+        self.writes.set(self.writes.get() + 1);
         Ok(())
     }
 }
@@ -79,12 +87,21 @@ pub struct FakeServer {
     refusal: Cell<Option<Reason>>,
     status: Cell<Option<ServerStatus>>,
     handed: RefCell<Vec<Vec<ServedAssistant>>>,
+    used: RefCell<Vec<AssistantId>>,
 }
 
 impl FakeServer {
     /// Each start from now on is Not running for `reason`, or On again with `None`.
     pub fn answer(&self, reason: Option<Reason>) {
         self.refusal.set(reason);
+    }
+
+    /// A request from `id` passed the bearer check, as [`AssistantServer::take_uses`] next reports.
+    pub fn used_by(&self, id: AssistantId) {
+        let mut used = self.used.borrow_mut();
+        if !used.contains(&id) {
+            used.push(id);
+        }
     }
 
     /// Every list of Assistants handed over, oldest first.
@@ -116,6 +133,10 @@ impl AssistantServer for FakeServer {
 
     fn set_assistants(&self, assistants: Vec<ServedAssistant>) {
         self.handed.borrow_mut().push(assistants);
+    }
+
+    fn take_uses(&self) -> Vec<AssistantId> {
+        std::mem::take(&mut *self.used.borrow_mut())
     }
 }
 

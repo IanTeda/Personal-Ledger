@@ -136,6 +136,16 @@ impl AssistantsHost {
         self.send(AssistantsPageEvent::LedgerOpen(path.is_some()));
     }
 
+    /// Hands the page the Assistants a request has passed the server's bearer check as since the
+    /// last call, which dates each one's Last used at most once a day (#1757). Called on each tick,
+    /// since the server runs on Tokio and never writes `assistants.conf` (ADR-0071).
+    pub fn record_uses(&mut self) {
+        let used = self.server.take_uses();
+        if !used.is_empty() {
+            self.send(AssistantsPageEvent::Used(used));
+        }
+    }
+
     /// Stops the server as the Shell quits, giving in-flight responses their grace (ADR-0068).
     pub fn stop(&self) {
         self.server.stop();

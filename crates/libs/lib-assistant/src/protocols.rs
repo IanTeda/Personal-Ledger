@@ -56,6 +56,12 @@ pub trait AssistantServer {
     /// Replaces the Assistants served. One no longer handed over is cut off at once, its open
     /// requests included.
     fn set_assistants(&self, assistants: Vec<ServedAssistant>);
+
+    /// The Assistants a request has passed the bearer check as since the last call, each once:
+    /// what the Client drains on its own thread and hands the page as
+    /// [`AssistantsPageEvent::Used`](crate::presenter::AssistantsPageEvent::Used), so the server
+    /// never writes `assistants.conf` (#1757).
+    fn take_uses(&self) -> Vec<AssistantId>;
 }
 
 /// One domain with Assistant Tools, as the page lists it (ADR-0070): its key

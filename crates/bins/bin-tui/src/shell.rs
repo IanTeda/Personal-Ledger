@@ -1552,6 +1552,7 @@ impl Shell {
                 self.receive_prices();
                 self.check_prices();
                 self.roll_back_failed_writes();
+                self.assistants.borrow_mut().record_uses();
                 self.view.update(&action);
             }
             Action::DismissAllToasts => {
@@ -3367,6 +3368,34 @@ mod tests {
             lib_assistant::AssistantServer::status(&*server),
             lib_assistant::ServerStatus::Off
         );
+    }
+
+    #[test]
+    fn a_tick_dates_the_last_use_of_each_assistant_a_request_passed_as() {
+        crate::locale::init_for_tests();
+        let (mut hosting, server, _) = recording_hosting(true);
+        let assistant = lib_assistant::Assistant {
+            id: lib_assistant::AssistantId(1),
+            name: "Claude Code".into(),
+            access: lib_assistant::AccessLevels::default(),
+            token_sha256: lib_assistant::TokenHash::of("plk_test"),
+            created: SAMPLE_DAY,
+            last_used: None,
+        };
+        let file = Rc::new(lib_assistant::fake::InMemoryAssistantsFile::holding(vec![
+            assistant,
+        ]));
+        hosting.file = file.clone();
+        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
+        shell.bring_up_assistants();
+
+        server.used_by(lib_assistant::AssistantId(1));
+        shell.update(Action::Tick);
+
+        let kept = lib_assistant::AssistantsFile::read(&*file).expect("the in-memory file reads");
+        assert_eq!(kept[0].last_used, Some(test_clock().today()));
+        shell.update(Action::Tick);
+        assert_eq!(file.writes(), 1, "nothing more to date");
     }
 
     #[test]

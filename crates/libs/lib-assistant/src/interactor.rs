@@ -1,14 +1,17 @@
 //! One Interactor per Assistant intent, each a request value whose `run` takes the ports it needs.
 //! Each reads the file, checks its rule, and writes the whole file back only when the rule holds,
 //! so a refusal leaves the file as it was. Each logs its outcome at `info` by the Assistant's id,
-//! never its name or token (ADR-0047).
+//! never its name or token (ADR-0047), but Record uses, a read record, which logs at `debug`
+//! (#1743).
 
 mod add_assistant;
 mod edit_assistant;
+mod record_uses;
 mod revoke_assistant;
 
 pub use add_assistant::{AddAssistant, Added};
 pub use edit_assistant::EditAssistant;
+pub use record_uses::RecordUses;
 pub use revoke_assistant::RevokeAssistant;
 
 #[cfg(test)]

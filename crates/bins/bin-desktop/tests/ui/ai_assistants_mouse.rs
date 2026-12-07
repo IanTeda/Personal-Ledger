@@ -100,3 +100,15 @@ fn revokes_confirm_button_removes_the_assistant(app: &mut TestAppContext) {
     assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(0));
     assert!(ui.is_drawn("settings-assistants-empty"));
 }
+
+#[gpui::test]
+fn a_request_dates_last_used_on_the_page_reached_by_clicks(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code"], true);
+    let mut ui = on_assistants(app);
+    assert_eq!(page(&mut ui).last_used, ["—"]);
+
+    fakes.server.used_by(page(&mut ui).ids[0]);
+    ui.advance_clock(bin_desktop::shell::router::ASSISTANT_USE_POLL);
+
+    assert_eq!(page(&mut ui).last_used, ["Jun 15, 2026"]);
+}

@@ -30,7 +30,7 @@ pub use entity::{
     Access, AccessLevels, Assistant, AssistantDraft, AssistantId, Chmod, Token, TokenHash,
 };
 pub use error::{Error, Result};
-pub use interactor::{AddAssistant, Added, EditAssistant, RevokeAssistant};
+pub use interactor::{AddAssistant, Added, EditAssistant, RecordUses, RevokeAssistant};
 pub use protocols::{
     AssistantChange, AssistantDomain, AssistantDomains, AssistantPorts, AssistantServer,
     AssistantsDialog, AssistantsFile, AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch,

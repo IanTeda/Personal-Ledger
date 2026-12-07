@@ -9,8 +9,9 @@
 //! after switching on shows only in the row; one at a Client's start ([`AssistantsPageEvent::BringUp`])
 //! also raises an Error Toast.
 //!
-//! The Assistants are read when the page is built and again after each Dialog closes, not on
-//! every draw, since the file is on disk. The selection is an Assistant id, resolved on every read,
+//! The Assistants are read when the page is built, again after each Dialog closes and after a use
+//! dates one's Last used ([`AssistantsPageEvent::Used`]), not on every draw, since the file is on
+//! disk. The selection is an Assistant id, resolved on every read,
 //! so a revoked Assistant leaves the first row selected.
 
 use lib_core::DateStyle;
@@ -23,6 +24,7 @@ use lib_viper::presenter::{PagePresenter, Presenter};
 use lib_viper::view::{Hint, count};
 
 use super::{access_summary, hand_over};
+use crate::interactor::RecordUses;
 use crate::keymap::{REVOKE, SERVER, assistants_page_keymap};
 use crate::protocols::{
     AssistantChange, AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter,
@@ -58,6 +60,10 @@ pub enum AssistantsPageEvent {
     LedgerOpen(bool),
     /// The open Dialog closed, with what its confirm did or `None` when cancelled.
     DialogClosed(Option<AssistantsOutcome>),
+    /// Requests from these Assistants passed the server's bearer check, as the Client drained them
+    /// from [`AssistantServer::take_uses`](crate::AssistantServer::take_uses): each is dated last
+    /// used today, at most once a day, and the table shows it at once (#1757).
+    Used(Vec<AssistantId>),
 }
 
 /// The page as drawn.
@@ -236,6 +242,7 @@ impl Presenter for AssistantsPagePresenter {
                     self.select(id);
                 }
             }
+            AssistantsPageEvent::Used(used) => self.record_uses(used),
         }
     }
 
@@ -346,6 +353,29 @@ impl AssistantsPagePresenter {
 
     /// Writes the switch's new value, then starts or stops the server. A value that won't write
     /// changes nothing.
+    /// Dates `used` as last used today. One the table already shows used today is skipped without
+    /// reading the file, so a busy Assistant costs one write a day. A write that fails was logged
+    /// by the Interactor and changes nothing here: the request it records was already answered.
+    fn record_uses(&mut self, used: Vec<AssistantId>) {
+        let today = self.ports.clock.today();
+        let used: Vec<AssistantId> = used
+            .into_iter()
+            .filter(|id| {
+                !self.loaded.as_ref().is_ok_and(|assistants| {
+                    assistants
+                        .iter()
+                        .any(|kept| kept.id == *id && kept.last_used == Some(today))
+                })
+            })
+            .collect();
+        if used.is_empty() {
+            return;
+        }
+        if let Ok(true) = (RecordUses { used, today }).run(&*self.ports.file) {
+            self.loaded = self.ports.file.read();
+        }
+    }
+
     fn toggle_server(&mut self, router: &mut dyn AssistantsRouter) {
         let enabled = !self.enabled;
         if let Err(error) = self.ports.switch.write_enabled(enabled) {
@@ -578,6 +608,38 @@ mod tests {
         assert_eq!(rows[0].last_used, "2026-12-06");
         assert_eq!(rows[1].access, "read · 1 of 7");
         assert_eq!(rows[1].last_used, "—");
+    }
+
+    #[test]
+    fn a_use_shows_today_as_last_used_at_once_and_a_second_the_same_day_writes_nothing() {
+        let mut page = Page::new(vec![kept(1, "Claude Code"), kept(2, "Desk")], true);
+        page.presenter.display(&PageDisplay {
+            date_style: Some(DateStyle::Iso),
+            ..PageDisplay::default()
+        });
+
+        page.send(AssistantsPageEvent::Used(vec![AssistantId(2)]));
+
+        let rows = page.view().rows;
+        assert_eq!(rows[0].last_used, "—");
+        assert_eq!(rows[1].last_used, "2026-12-07");
+        assert_eq!(page.fakes.file.writes(), 1);
+
+        page.send(AssistantsPageEvent::Used(vec![AssistantId(2)]));
+        assert_eq!(page.fakes.file.writes(), 1);
+        assert!(page.router.notices.is_empty(), "a use raises nothing");
+    }
+
+    #[test]
+    fn a_use_that_wont_save_leaves_the_page_and_raises_nothing() {
+        let mut page = Page::new(vec![kept(1, "Claude Code")], true);
+        page.fakes.file.refuse(Some(Error::WriteFailed));
+
+        page.send(AssistantsPageEvent::Used(vec![AssistantId(1)]));
+
+        assert_eq!(page.view().rows[0].last_used, "—");
+        assert!(page.router.notices.is_empty());
+        assert_eq!(page.view().load_error, None);
     }
 
     #[test]

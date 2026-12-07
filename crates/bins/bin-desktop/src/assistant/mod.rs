@@ -19,7 +19,7 @@ mod view;
 pub(crate) use device::DesktopClipboard;
 pub use device::{AssistantsConfFile, ConfSwitch, OsTokenMint, ToolDomains};
 pub use hosting::{AssistantHosting, install};
-pub(crate) use hosting::{hosting, ledger_opened, stop};
+pub(crate) use hosting::{hosting, ledger_opened, stop, take_uses};
 pub(crate) use router::assistants_page;
 
 use lib_assistant::presenter::AssistantsPagePresenter;
@@ -52,6 +52,8 @@ pub struct SettingsAssistantsSnapshot {
     pub names: Vec<String>,
     pub ids: Vec<AssistantId>,
     pub access: Vec<String>,
+    /// Each row's LAST USED: a date, or `—` until a request passes with its token.
+    pub last_used: Vec<String>,
     pub selected: Option<String>,
     pub add_available: bool,
     pub empty: Option<String>,
