@@ -203,6 +203,7 @@ These are the rules Claude follows and a review checks against.
 - The file is transport-free: a feature crate never depends on `rmcp`, `axum` or `tokio`. `lib-mcp` holds the transport, the bearer check and the registry that collects every crate's tools.
 - A tool's figures come from its domain's rules, never a second calculation, so an Assistant always agrees with the screen. Its errors are Messages.
 - A write tool wraps an Interactor a Client already runs, makes one change per call, writes only its own domain and never deletes, and returns the row as its read tool would, with `changed` (ADR-0072). An edit tool takes only the fields to change and merges them into the Interactor's draft.
+- Every tool declares its MCP annotations beside it (`readOnlyHint`, and on a write tool `destructiveHint: false`, `openWorldHint: false` and its own `idempotentHint`), and every write tool one Message for its change, asked as a question in the approval form and stated in the Info Toast after it commits. The approval itself (elicitation, the signed `requestState`) is `lib-mcp`'s, never the tool's (ADR-0073).
 - Every tool is listed in `docs/settings.md`'s AI assistants section, and a test in `lib-mcp` checks the registry against that list.
 
 ### Tracing
