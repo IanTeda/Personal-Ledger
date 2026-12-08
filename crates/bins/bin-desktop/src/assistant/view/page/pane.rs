@@ -1,0 +1,218 @@
+//! The detail pane docked beside Settings › AI assistants at X-Large (DESKTOP-148), drawn from the
+//! page view model's [`AssistantsPane`] as the Units pane is: 400px on the pane background behind
+//! a 2px left rule, each group a caps label over a 2px rule, fact rows, and 112 × 34px buttons
+//! sending their events to the page.
+
+use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
+use lib_assistant::presenter::{
+    AccessGroup, ActivityGroup, AssistantGroup, AssistantsPane, Fact, PaneButton, PaneGroup,
+    ServerGroup,
+};
+
+use crate::assistant::AssistantsPage;
+use crate::shell::view::page_clicks::PageClicks;
+use crate::theme::color;
+
+/// `width:400px` at the View's right edge.
+const PANE_WIDTH: gpui::Pixels = px(400.0);
+/// Every pane button is 112 x 34px, so three fill the 368px row with 8px gaps.
+const PANE_BUTTON_WIDTH: gpui::Pixels = px(112.0);
+const PANE_BUTTON_HEIGHT: gpui::Pixels = px(34.0);
+
+pub fn detail_pane(
+    pane: &AssistantsPane,
+    clicks: &PageClicks<AssistantsPage>,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .debug_selector(|| "settings-assistants-pane".to_string())
+        .id("settings-assistants-pane")
+        .w(PANE_WIDTH)
+        .flex_none()
+        .h_full()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .bg(color::chrome(cx))
+        .border_l(px(2.0))
+        .border_color(color::structural_rule(cx))
+        .children(pane.groups.iter().map(|group| match group {
+            PaneGroup::Assistant(assistant) => assistant_group(assistant, clicks, cx),
+            PaneGroup::Access(access) => access_group(access, cx),
+            PaneGroup::Server(server) => server_group(server, clicks, cx),
+            PaneGroup::Activity(activity) => activity_group(activity, cx),
+        }))
+        .into_any_element()
+}
+
+/// A group: a caps label over a 2px rule, then the body.
+fn pane_group(label: &str, body: impl IntoElement, slug: &'static str, cx: &App) -> AnyElement {
+    div()
+        .debug_selector(move || format!("settings-assistants-pane-{slug}"))
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .px(px(16.0))
+                .pt(px(14.0))
+                .pb(px(8.0))
+                .border_b(px(2.0))
+                .border_color(color::structural_rule(cx))
+                .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                .text_size(px(10.0))
+                .child(lib_locale::format::upper(label)),
+        )
+        .child(
+            div()
+                .px(px(16.0))
+                .pt(px(12.0))
+                .pb(px(16.0))
+                .flex()
+                .flex_col()
+                .child(body),
+        )
+        .into_any_element()
+}
+
+/// A fact row: the label muted, the value right-aligned.
+fn fact(fact: &Fact, cx: &App) -> impl IntoElement {
+    div()
+        .flex()
+        .justify_between()
+        .gap(px(12.0))
+        .py(px(5.0))
+        .border_b(px(1.0))
+        .border_color(color::hairline(cx))
+        .text_size(px(12.0))
+        .child(
+            div()
+                .flex_none()
+                .text_color(color::muted(cx))
+                .child(fact.label.clone()),
+        )
+        .child(
+            div()
+                .min_w(px(0.0))
+                .text_align(gpui::TextAlign::Right)
+                .child(fact.value.clone()),
+        )
+}
+
+fn buttons(
+    buttons: &[PaneButton],
+    clicks: &PageClicks<AssistantsPage>,
+    cx: &App,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_wrap()
+        .gap(px(8.0))
+        .mt(px(12.0))
+        .children(buttons.iter().map(|button| {
+            let id = SharedString::from(format!("settings-assistants-pane-{}", button.slug));
+            let on_click = clicks.send(button.event.clone());
+            div()
+                .debug_selector({
+                    let id = id.clone();
+                    move || id.to_string()
+                })
+                .id(id)
+                .cursor_pointer()
+                .w(PANE_BUTTON_WIDTH)
+                .h(PANE_BUTTON_HEIGHT)
+                .flex()
+                .items_center()
+                .px(px(10.0))
+                .border_1()
+                .border_color(color::border(cx))
+                .bg(color::background(cx))
+                .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                .text_size(px(12.0))
+                .whitespace_nowrap()
+                .on_click(on_click)
+                .child(button.label.clone())
+        }))
+}
+
+/// The Assistant's 15px name over its muted ACCESS summary, its facts, then Edit and Revoke.
+fn assistant_group(
+    group: &AssistantGroup,
+    clicks: &PageClicks<AssistantsPage>,
+    cx: &App,
+) -> AnyElement {
+    let body = div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .mb(px(8.0))
+                .child(
+                    div()
+                        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                        .text_size(px(15.0))
+                        .line_height(gpui::relative(1.25))
+                        .child(group.title.clone()),
+                )
+                .child(
+                    div()
+                        .mt(px(2.0))
+                        .text_size(px(11.5))
+                        .text_color(color::muted(cx))
+                        .child(group.meta.clone()),
+                ),
+        )
+        .children(group.facts.iter().map(|row| fact(row, cx)))
+        .child(buttons(&group.buttons, clicks, cx));
+    pane_group(&group.heading, body, "assistant", cx)
+}
+
+fn access_group(group: &AccessGroup, cx: &App) -> AnyElement {
+    let body = div()
+        .flex()
+        .flex_col()
+        .children(group.facts.iter().map(|row| fact(row, cx)));
+    pane_group(&group.heading, body, "access", cx)
+}
+
+fn server_group(group: &ServerGroup, clicks: &PageClicks<AssistantsPage>, cx: &App) -> AnyElement {
+    let body = div()
+        .flex()
+        .flex_col()
+        .children(group.facts.iter().map(|row| fact(row, cx)))
+        .when(!group.buttons.is_empty(), |this| {
+            this.child(buttons(&group.buttons, clicks, cx))
+        });
+    pane_group(&group.heading, body, "server", cx)
+}
+
+/// This session's outcomes, newest first, each a 12px row with a 38px tabular time.
+fn activity_group(group: &ActivityGroup, cx: &App) -> AnyElement {
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .children(group.lines.iter().map(|line| {
+            div()
+                .flex()
+                .gap(px(8.0))
+                .text_size(px(12.0))
+                .child(
+                    div()
+                        .w(px(38.0))
+                        .flex_none()
+                        .text_color(color::muted(cx))
+                        .child(line.time.clone()),
+                )
+                .child(div().child(line.text.clone()))
+        }))
+        .child(
+            div()
+                .mt(px(6.0))
+                .text_size(px(11.0))
+                .text_color(color::faint_text(cx))
+                .child(group.note.clone()),
+        );
+    pane_group(&group.heading, body, "activity", cx)
+}

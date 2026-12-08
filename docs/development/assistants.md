@@ -19,6 +19,12 @@ Assistant Access lets an AI assistant read, and where a domain allows change, th
 
 `RotateToken` mints a new `plk_` token through `TokenMint` and replaces only the entry's `token_sha256`, keeping the name, `created`, access, `approve` and `last_used`; `token_sha256` stays required, so there is no tokenless entry (#1793). Its Presenter, `RotateTokenPresenter`, hands the server the Assistants afresh, as Revoke does. `lib-mcp`'s served map is keyed by the hash, so the old hash dropping out cancels its requests in flight and refuses it from then on, with the server on or off. An approval's `requestState` is signed against the token's hash as well as the Assistant (ADR-0073), so a rotation voids the Assistant's open approvals. The Info Toast and the one `info` line name the Assistant, the line by its id only, never the token.
 
+## The detail pane
+
+At X-Large the page docks a detail pane (DESKTOP-148), following Units': the Desktop's `cued` turns `PageCue::Framed` into `AssistantsPageEvent::SetDocked`, which the Presenter takes only as a change, and `assistants_pane.rs` builds `AssistantsPageViewModel::pane` (`AssistantsPane`, `None` undocked) from the selected Assistant: ASSISTANT, ACCESS and ACTIVITY, or with none SERVER and Add. Its buttons send `EditRow` and `RevokeRow`, the events the row menu's `MenuAction`s run. The Desktop draws it in `assistant/view/page/pane.rs`; the TUI ignores it.
+
+Every Success and Info outcome lands through the page Presenter's `land`: a Toast undocked, an ACTIVITY line docked. So the Dialogs raise no Success or Info Toast themselves; each closes with its `AssistantsOutcome`, and the page words it on `DialogClosed`, taking a revoked Assistant's name from the list it read before. Errors still toast from wherever they arise (ADR-0027).
+
 ## The snapshot
 
 A read tool never touches `LedgerPorts`, whose stores are `Rc` and live on the main thread (ADR-0068). For each request, inside one `spawn_blocking`, `lib-database` opens a read-only connection on the open Ledger's path, loads the rows of the domains that have tools through each adapter's existing `read`, builds the same in-memory stores and runs the handler over each crate's existing read ports. Only the JSON result leaves the thread. At most four calls hold a snapshot at once, and one that waits 10 seconds is refused as `Busy`.

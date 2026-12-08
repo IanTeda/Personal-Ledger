@@ -2,7 +2,8 @@
 //! then the new token shown once as Add assistant's last step shows it. Rotate writes the new
 //! token's hash and hands the server the Assistants, which refuses the old token at once; Cancel
 //! writes nothing. After Rotate, `c` or Copy token copies the token, and closing the Dialog any
-//! way, `Esc` included, drops it for good with an Info Toast, since the token is already rotated.
+//! way, `Esc` included, drops it for good and closes with the outcome, which the page lands as an Info Toast or an
+//! ACTIVITY line, since the token is already rotated.
 
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
@@ -95,10 +96,6 @@ impl RotateTokenPresenter {
             RotateTokenEvent::Input(input) => TokenAction::of_input(&input),
         };
         if let Some(assistant) = self.rotated.handle(action, router) {
-            router.notify(Notice::Toast(
-                ToastKind::Info,
-                msg::assistant_toast_rotated(&assistant.name),
-            ));
             router.close(Some(AssistantsOutcome {
                 change: AssistantChange::Rotated,
                 id: assistant.id,
@@ -274,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn c_copies_the_token_and_done_closes_with_an_info_toast_dropping_it() {
+    fn c_copies_the_token_and_done_closes_with_the_outcome_dropping_it() {
         let (mut presenter, mut router, fakes) = dialog();
         presenter.handle(RotateTokenEvent::Confirm, &mut router);
 
@@ -287,10 +284,8 @@ mod tests {
         assert_eq!(fakes.clipboard.copied(), [token(&fakes)]);
         assert_eq!(
             router.notices,
-            [
-                Notice::Status("Token copied".into()),
-                Notice::Toast(ToastKind::Info, "Rotated the token for Claude Code".into()),
-            ]
+            [Notice::Status("Token copied".into())],
+            "the page lands the outcome"
         );
         assert_eq!(
             router.closed,
@@ -305,20 +300,20 @@ mod tests {
     }
 
     #[test]
-    fn esc_after_rotate_also_closes_with_the_info_toast() {
+    fn esc_after_rotate_also_closes_with_the_outcome() {
         let (mut presenter, mut router, _) = dialog();
         presenter.handle(RotateTokenEvent::Confirm, &mut router);
 
         presenter.handle(RotateTokenEvent::Cancel, &mut router);
 
+        assert!(router.notices.is_empty(), "the page lands the outcome");
         assert_eq!(
-            router.notices,
-            [Notice::Toast(
-                ToastKind::Info,
-                "Rotated the token for Claude Code".into()
-            )]
+            router.closed,
+            [Some(AssistantsOutcome {
+                change: AssistantChange::Rotated,
+                id: AssistantId(1),
+            })]
         );
-        assert_eq!(router.closed.len(), 1);
     }
 
     #[test]

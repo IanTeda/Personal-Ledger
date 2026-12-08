@@ -58,4 +58,6 @@ pub struct SettingsAssistantsSnapshot {
     pub load_error: Option<String>,
     /// The slugs of the open row menu's entries, `None` while no menu is open.
     pub menu: Option<Vec<&'static str>>,
+    /// The detail pane, while docked at X-Large.
+    pub pane: Option<lib_assistant::presenter::AssistantsPane>,
 }

@@ -1,6 +1,6 @@
 //! The Revoke assistant Dialog (16y·revoke): a plain confirmation with no typed-back name. Revoke
-//! removes the Assistant, hands the server the rest, which cuts it off at once, and raises a
-//! Success Toast; Cancel keeps it.
+//! removes the Assistant, hands the server the rest, which cuts it off at once, and closes with
+//! the outcome the page lands as a Toast or an ACTIVITY line; Cancel keeps it.
 
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
@@ -63,10 +63,6 @@ impl RevokeAssistantPresenter {
         match RevokeAssistant(self.id).run(&*self.ports.file) {
             Ok(()) => {
                 hand_over(&self.ports);
-                router.notify(Notice::Toast(
-                    ToastKind::Success,
-                    msg::assistant_toast_revoked(&self.name),
-                ));
                 router.close(Some(AssistantsOutcome {
                     change: AssistantChange::Revoked,
                     id: self.id,
@@ -153,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn revoke_removes_it_hands_over_the_rest_and_closes_with_a_success_toast() {
+    fn revoke_removes_it_hands_over_the_rest_and_closes_with_the_outcome() {
         let (mut presenter, mut router, fakes) = dialog();
 
         presenter.handle(
@@ -168,13 +164,7 @@ mod tests {
             handed[0].iter().map(|served| served.id).collect::<Vec<_>>(),
             [AssistantId(2)]
         );
-        assert_eq!(
-            router.notices,
-            [Notice::Toast(
-                ToastKind::Success,
-                "Revoked Claude Code".into()
-            )]
-        );
+        assert!(router.notices.is_empty(), "the page lands the outcome");
         assert_eq!(
             router.closed,
             [Some(AssistantsOutcome {

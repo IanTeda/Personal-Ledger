@@ -2,7 +2,9 @@
 //! generic `ModulePage` hosts as a This device page (ADR-0056). It names the page's Router and how
 //! it draws the view model (`render.rs`); the keymap, the take, send and handle path and the
 //! Dialogs' landing are the generic page's. It reads no Ledger, so nothing repaints it on a write.
+//! At X-Large it docks the detail pane on the selected Assistant (`pane.rs`, DESKTOP-148).
 
+mod pane;
 mod render;
 
 use gpui::{AnyElement, App, Context, Pixels, Point, Window};
@@ -14,9 +16,11 @@ use lib_database::Domain;
 use crate::assistant::{AssistantsPage, AssistantsSetup, SettingsAssistantsSnapshot};
 use crate::settings::SettingsPage;
 use crate::settings::snapshot::PageSnapshot;
-use crate::shell::view::module_page::{PageDraw, PageView, SettingsPageView};
+use crate::shell::view::module_page::{PageCue, PageDraw, PageView, SettingsPageView};
+use crate::shell::view::page_clicks::PageClicks;
 use crate::shell::view::page_router::page_router;
 use crate::shell::view::statusline::{PageStatus, StatusRight};
+use crate::shell::view::window_size::WindowSize;
 
 impl PageView for AssistantsPagePresenter {
     type Setup = AssistantsSetup;
@@ -28,6 +32,16 @@ impl PageView for AssistantsPagePresenter {
     const REPAINTS: &'static [Domain] = &[];
 
     page_router!();
+
+    /// X-Large docks the detail pane, which the Presenter takes only as a change.
+    fn cued(cue: PageCue) -> Option<AssistantsPageEvent> {
+        match cue {
+            PageCue::Framed(window_size) => Some(AssistantsPageEvent::SetDocked(
+                window_size == WindowSize::XLarge,
+            )),
+            _ => None,
+        }
+    }
 
     fn render(
         view: &AssistantsPageViewModel,
@@ -49,6 +63,15 @@ impl PageView for AssistantsPagePresenter {
 
     fn heading_meta(view: &AssistantsPageViewModel, cx: &App) -> Option<AnyElement> {
         Some(render::heading_meta(view, cx))
+    }
+
+    /// The detail pane, while docked.
+    fn side_pane(
+        view: &AssistantsPageViewModel,
+        clicks: &PageClicks<AssistantsPage>,
+        cx: &App,
+    ) -> Option<AnyElement> {
+        Some(pane::detail_pane(view.pane.as_ref()?, clicks, cx))
     }
 
     /// `Esc` closes an open row menu; otherwise it is left to Settings.
@@ -96,6 +119,7 @@ impl PageSnapshot for SettingsAssistantsSnapshot {
             add_available: view.add_available,
             empty: view.empty.clone(),
             load_error: view.load_error.clone(),
+            pane: view.pane.clone(),
         }
     }
 }

@@ -557,24 +557,13 @@ impl AssistantFormPresenter {
         match outcome {
             Ok((assistant, added)) => {
                 hand_over(&self.ports);
+                // What it did lands as the Dialog closes: the page Toasts it, or puts it in ACTIVITY.
                 match added {
-                    Some(added) => {
-                        router.notify(Notice::Toast(
-                            ToastKind::Success,
-                            msg::assistant_toast_added(&assistant.name),
-                        ));
-                        self.created.show(added.assistant, added.token);
-                    }
-                    None => {
-                        router.notify(Notice::Toast(
-                            ToastKind::Success,
-                            msg::assistant_toast_edited(&assistant.name),
-                        ));
-                        router.close(Some(AssistantsOutcome {
-                            change: AssistantChange::Edited,
-                            id: assistant.id,
-                        }));
-                    }
+                    Some(added) => self.created.show(added.assistant, added.token),
+                    None => router.close(Some(AssistantsOutcome {
+                        change: AssistantChange::Edited,
+                        id: assistant.id,
+                    })),
                 }
             }
             Err(refusal) => {
@@ -793,12 +782,9 @@ mod tests {
         assert_eq!(created.token, token());
         assert_eq!(created.address, "http://127.0.0.1:7421/mcp");
         assert_eq!(created.access, "read · 6 of 7");
-        assert_eq!(
-            dialog.router.notices,
-            [Notice::Toast(
-                ToastKind::Success,
-                "Added Claude Code".into()
-            )]
+        assert!(
+            dialog.router.notices.is_empty(),
+            "the page lands the outcome as the Dialog closes"
         );
     }
 

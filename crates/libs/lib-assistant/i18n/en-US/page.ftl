@@ -143,3 +143,19 @@ assistant-refusal-write-failed = The assistants file couldn't be written
 
 assistant-menu-edit = Edit assistant…
 assistant-menu-revoke = Revoke assistant…
+
+## The detail pane docked at X-Large (DESKTOP-148): the selected Assistant's ASSISTANT, ACCESS and
+## ACTIVITY groups, or with no Assistants the SERVER group. Its buttons are verbs alone, since the
+## group label names the thing. `$port` is the port the server listens on.
+
+assistant-pane-assistant = ASSISTANT
+assistant-pane-access = ACCESS
+assistant-pane-server = SERVER
+assistant-pane-activity = ACTIVITY
+assistant-pane-activity-note = This session's AI assistants outcomes, newest first. Errors still toast.
+assistant-pane-state = State
+assistant-pane-state-on = On
+assistant-pane-address-on = 127.0.0.1:{ $port }
+assistant-pane-edit = Edit
+assistant-pane-revoke = Revoke
+assistant-pane-add = Add

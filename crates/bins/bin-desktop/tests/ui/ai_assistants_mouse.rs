@@ -1,16 +1,34 @@
 //! Settings › AI assistants driven by clicks (#1755): the index row, the server switch, the
 //! square **+** and the Add assistant Dialog's buttons and access segments through to Done, a
-//! click selecting a row and a double-click editing it, and Revoke's confirm. The server, the file
-//! and the switch are fakes, so no test binds a socket or touches `assistants.conf`.
+//! click selecting a row and a double-click editing it, Revoke's confirm, and at X-Large the docked
+//! detail pane's groups and buttons (DESKTOP-148). The server, the file and the switch are fakes, so
+//! no test binds a socket or touches `assistants.conf`.
+
+#![expect(
+    clippy::expect_used,
+    reason = "test code: a pane missing at X-Large should fail the test loudly"
+)]
 
 use super::common;
+use bin_desktop::WindowSize;
 use bin_desktop::shell::router::SettingsAssistantsSnapshot;
 use common::{AssistantFakes, Harness};
 use gpui::TestAppContext;
 use lib_assistant::AssistantsFile as _;
+use lib_assistant::presenter::PaneGroup;
 
+/// The page at the window's opening size, X-Large.
 fn on_assistants(app: &mut TestAppContext) -> Harness<'_> {
+    to_assistants(Harness::new(app))
+}
+
+fn on_assistants_at(app: &mut TestAppContext, size: WindowSize) -> Harness<'_> {
     let mut ui = Harness::new(app);
+    ui.resize_to(size);
+    to_assistants(ui)
+}
+
+fn to_assistants(mut ui: Harness<'_>) -> Harness<'_> {
     ui.press("g s");
     ui.click("settings-index-page-AiAssistants");
     assert_eq!(ui.settings_frame().page, "AiAssistants");
@@ -185,7 +203,8 @@ fn rotate_tokens_cancel_writes_nothing(app: &mut TestAppContext) {
 #[gpui::test]
 fn rotate_tokens_buttons_rotate_copy_and_close_on_done(app: &mut TestAppContext) {
     let fakes = AssistantFakes::install(app, &["Claude Code"], false);
-    let mut ui = on_assistants(app);
+    // Below X-Large, so the outcome toasts rather than landing in the docked pane's ACTIVITY.
+    let mut ui = on_assistants_at(app, WindowSize::Large);
     let before = fakes.file.read().expect("the in-memory file reads");
 
     ui.press("l r");
@@ -228,4 +247,105 @@ fn a_request_dates_last_used_on_the_page_reached_by_clicks(app: &mut TestAppCont
     ui.cx.run_until_parked();
 
     assert_eq!(page(&mut ui).last_used, ["Jun 15, 2026"]);
+}
+
+/// The docked pane's group slugs and the ASSISTANT group's title.
+fn pane(ui: &mut Harness<'_>) -> (Vec<&'static str>, Option<String>) {
+    let groups = page(ui).pane.expect("docked at X-Large").groups;
+    let title = groups.iter().find_map(|group| match group {
+        PaneGroup::Assistant(assistant) => Some(assistant.title.clone()),
+        _ => None,
+    });
+    (groups.iter().map(PaneGroup::slug).collect(), title)
+}
+
+/// The docked pane's ACTIVITY lines' text, newest first.
+fn activity(ui: &mut Harness<'_>) -> Vec<String> {
+    page(ui)
+        .pane
+        .expect("docked at X-Large")
+        .groups
+        .into_iter()
+        .find_map(|group| match group {
+            PaneGroup::Activity(activity) => Some(activity.lines),
+            _ => None,
+        })
+        .expect("an ACTIVITY group")
+        .into_iter()
+        .map(|line| line.text)
+        .collect()
+}
+
+#[gpui::test]
+fn below_x_large_no_pane_is_drawn(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install(app, &["Claude Code"], false);
+    let mut ui = on_assistants_at(app, WindowSize::Large);
+
+    assert!(!ui.is_drawn("settings-assistants-pane"));
+    assert_eq!(page(&mut ui).pane, None);
+}
+
+#[gpui::test]
+fn at_x_large_the_pane_draws_its_groups_and_follows_a_click(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = on_assistants_at(app, WindowSize::XLarge);
+
+    assert!(ui.is_drawn("settings-assistants-pane"));
+    for group in ["assistant", "access", "activity"] {
+        assert!(
+            ui.is_drawn(&format!("settings-assistants-pane-{group}")),
+            "{group}"
+        );
+    }
+    assert_eq!(
+        pane(&mut ui),
+        (
+            vec!["assistant", "access", "activity"],
+            Some("Claude Code".to_string())
+        )
+    );
+
+    let desk = page(&mut ui).ids[1];
+    ui.click(&format!("settings-assistants-row-{}", desk.0));
+    assert_eq!(pane(&mut ui).1.as_deref(), Some("Desk"));
+}
+
+#[gpui::test]
+fn the_panes_edit_and_revoke_open_their_dialogs_and_revoke_lands_in_activity(
+    app: &mut TestAppContext,
+) {
+    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = on_assistants_at(app, WindowSize::XLarge);
+    let desk = page(&mut ui).ids[1];
+    ui.click(&format!("settings-assistants-row-{}", desk.0));
+
+    ui.click("settings-assistants-pane-edit-assistant");
+    assert_eq!(ui.dialog(), Some("EditAssistant"));
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Desk"));
+    ui.click("edit-assistant-cancel");
+
+    ui.click("settings-assistants-pane-revoke-assistant");
+    assert_eq!(ui.dialog(), Some("RevokeAssistant"));
+    ui.click("revoke-assistant-confirm");
+
+    assert_eq!(page(&mut ui).names, ["Claude Code"]);
+    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+    assert_eq!(activity(&mut ui), ["Revoked Desk"]);
+    assert!(
+        ui.toast_texts().is_empty(),
+        "docked, it raises no Toast: {:?}",
+        ui.toast_texts()
+    );
+}
+
+#[gpui::test]
+fn with_no_assistants_the_panes_add_opens_add_assistant(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = on_assistants_at(app, WindowSize::XLarge);
+
+    assert!(ui.is_drawn("settings-assistants-pane-server"));
+    assert_eq!(pane(&mut ui).0, ["server", "activity"]);
+    ui.click("settings-assistants-pane-add-assistant");
+
+    assert_eq!(ui.dialog(), Some("AddAssistant"));
 }

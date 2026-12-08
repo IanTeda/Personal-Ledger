@@ -1,15 +1,17 @@
 //! Settings › AI assistants driven by keys (#1755): the palette's `:settings ai-assistants` and
 //! `:assistants …`, `n`, `e`, `x`, `r` and `s` on the page, the Add assistant Dialog through to its
 //! token, Revoke, Rotate token through to its new token, the server coming up at launch, and each Ledger opened, swapped and closed
-//! reaching the server's path without a restart. The server, the file and the switch are fakes
+//! reaching the server's path without a restart, and at X-Large the docked detail pane following
+//! `j`/`k` with the outcomes in its ACTIVITY. The server, the file and the switch are fakes
 //! installed before the Shell is built, so no test binds a socket or touches `assistants.conf`.
 
 use super::common;
 use bin_desktop::{
-    Started, persistence::PersistedState, shell::router::SettingsAssistantsSnapshot,
+    Started, WindowSize, persistence::PersistedState, shell::router::SettingsAssistantsSnapshot,
 };
 use common::{AssistantFakes, Harness, config_for, new_ledger};
 use gpui::TestAppContext;
+use lib_assistant::presenter::PaneGroup;
 use lib_assistant::{AssistantsFile as _, Reason};
 
 /// Settings on AI assistants, the page focused.
@@ -151,6 +153,8 @@ fn x_revokes_the_selected_assistant_after_its_confirmation(app: &mut TestAppCont
 fn r_rotates_the_selected_assistants_token_and_shows_the_new_one_once(app: &mut TestAppContext) {
     let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
     let mut ui = Harness::new(app);
+    // Below X-Large, so the outcome toasts rather than landing in the docked pane's ACTIVITY.
+    ui.resize_to(WindowSize::Large);
     focused(&mut ui);
     let before = fakes.file.read().expect("the in-memory file reads");
 
@@ -350,5 +354,98 @@ fn a_use_that_wont_save_changes_nothing_and_raises_no_toast(app: &mut TestAppCon
     ui.cx.run_until_parked();
 
     assert_eq!(page(&mut ui).last_used, ["—"]);
+    assert!(ui.toast_texts().is_empty(), "{:?}", ui.toast_texts());
+}
+
+/// The docked pane's ASSISTANT title and ACTIVITY lines, `None` while undocked.
+fn pane(ui: &mut Harness<'_>) -> Option<(Option<String>, Vec<String>)> {
+    let groups = page(ui).pane?.groups;
+    let title = groups.iter().find_map(|group| match group {
+        PaneGroup::Assistant(assistant) => Some(assistant.title.clone()),
+        _ => None,
+    });
+    let activity = groups
+        .into_iter()
+        .find_map(|group| match group {
+            PaneGroup::Activity(activity) => Some(activity.lines),
+            _ => None,
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(|line| line.text)
+        .collect();
+    Some((title, activity))
+}
+
+#[gpui::test]
+fn at_x_large_the_pane_follows_j_and_k_and_the_switch_lands_in_activity(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = Harness::new(app);
+    ui.resize_to(WindowSize::XLarge);
+    focused(&mut ui);
+    assert!(ui.is_drawn("settings-assistants-pane"));
+    assert_eq!(
+        pane(&mut ui).and_then(|(title, _)| title).as_deref(),
+        Some("Claude Code")
+    );
+
+    ui.press("j");
+    assert_eq!(
+        pane(&mut ui).and_then(|(title, _)| title).as_deref(),
+        Some("Desk")
+    );
+    ui.press("k");
+    assert_eq!(
+        pane(&mut ui).and_then(|(title, _)| title).as_deref(),
+        Some("Claude Code")
+    );
+
+    ui.press("s");
+    ui.press("s");
+    assert_eq!(
+        pane(&mut ui).map(|(_, activity)| activity),
+        Some(vec![
+            "Assistant server off".to_string(),
+            "Assistant server on at 127.0.0.1:7421".to_string(),
+        ])
+    );
+    assert!(ui.toast_texts().is_empty(), "{:?}", ui.toast_texts());
+}
+
+#[gpui::test]
+fn below_x_large_there_is_no_pane_and_the_switch_toasts(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install(app, &["Claude Code"], false);
+    let mut ui = Harness::new(app);
+    ui.resize_to(WindowSize::Large);
+    focused(&mut ui);
+
+    ui.press("s");
+
+    assert_eq!(pane(&mut ui), None);
+    assert!(!ui.is_drawn("settings-assistants-pane"));
+    assert!(
+        ui.toast_texts()
+            .contains(&"Assistant server on at 127.0.0.1:7421".to_string()),
+        "{:?}",
+        ui.toast_texts()
+    );
+}
+
+#[gpui::test]
+fn the_panes_revoke_opens_revoke_assistant_by_keys_at_x_large(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = Harness::new(app);
+    ui.resize_to(WindowSize::XLarge);
+    focused(&mut ui);
+
+    ui.press("j x");
+    assert_eq!(ui.dialog(), Some("RevokeAssistant"));
+    ui.press("enter");
+
+    assert_eq!(page(&mut ui).names, ["Claude Code"]);
+    assert_eq!(
+        pane(&mut ui).map(|(_, activity)| activity),
+        Some(vec!["Revoked Desk".to_string()])
+    );
     assert!(ui.toast_texts().is_empty(), "{:?}", ui.toast_texts());
 }

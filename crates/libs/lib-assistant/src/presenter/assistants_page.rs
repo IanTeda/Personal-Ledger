@@ -13,12 +13,18 @@
 //! dates one's Last used ([`AssistantsPageEvent::Used`]), not on every draw, since the file is on
 //! disk. The selection is an Assistant id, resolved on every read,
 //! so a revoked Assistant leaves the first row selected.
+//!
+//! At X-Large the page docks a detail pane on the selected Assistant (DESKTOP-148,
+//! [`AssistantsPageEvent::SetDocked`]). While it is docked a Success or Info outcome (an Assistant
+//! added, saved, revoked or its token rotated, the server on or off) lands in its ACTIVITY instead
+//! of raising a Toast, as Units' do; an Error still toasts (ADR-0027). The Dialogs raise no
+//! Success Toast themselves: the page lands what each did as it closes.
 
 use std::path::PathBuf;
 
 use lib_core::DateStyle;
 use lib_list_cursor::{Step, resolve, step_id};
-use lib_locale::format::format_date;
+use lib_locale::format::{format_date, format_time_minutes};
 use lib_toast::{Notice, ToastKind};
 use lib_viper::display::PageDisplay;
 use lib_viper::keymap::{EDIT, KeyBindingConfig, Keymap, MOVE_DOWN, MOVE_UP, NEW};
@@ -26,6 +32,7 @@ use lib_viper::presenter::{PagePresenter, Presenter};
 use lib_viper::view::{Hint, count};
 
 use super::access_summary;
+use super::assistants_pane::{ActivityLine, AssistantsPane, PaneInput, assistants_pane};
 use crate::interactor::{RecordUses, StartServer, Started, SwitchServer, Switched};
 use crate::keymap::{REVOKE, ROTATE, SERVER, assistants_page_keymap};
 use crate::protocols::{
@@ -74,6 +81,8 @@ pub enum AssistantsPageEvent {
     },
     /// The open Dialog closed, with what its confirm did or `None` when cancelled.
     DialogClosed(Option<AssistantsOutcome>),
+    /// Whether the detail pane is docked (X-Large), which sends outcomes to ACTIVITY.
+    SetDocked(bool),
     /// A request from this Assistant passed the server's bearer check, as the server sent it to
     /// the Client's main thread (#1787): it is dated last used today, at most once a day, and the
     /// table shows it at once (#1757).
@@ -89,7 +98,7 @@ pub enum MenuAction {
 
 impl MenuAction {
     /// In menu order, the destructive one last.
-    const ALL: [Self; 2] = [Self::EditAssistant, Self::RevokeAssistant];
+    pub(super) const ALL: [Self; 2] = [Self::EditAssistant, Self::RevokeAssistant];
 
     /// A stable name (`edit-assistant`), for a Client's element ids and tests.
     pub fn slug(self) -> &'static str {
@@ -155,6 +164,8 @@ pub struct AssistantsPageViewModel {
     pub open_dialog: Option<AssistantsDialog>,
     /// The menu a right-click opened, until any other event.
     pub menu: Option<RowMenu>,
+    /// The detail pane, while docked; `None` below X-Large.
+    pub pane: Option<AssistantsPane>,
 }
 
 /// The server's state as the row draws it, beside its words: never colour alone.
@@ -220,6 +231,9 @@ pub struct AssistantsPagePresenter {
     /// The row whose menu is open.
     menu: Option<AssistantId>,
     date_style: Option<DateStyle>,
+    docked: bool,
+    /// This session's Success and Info outcomes landed while docked, newest first.
+    activity: Vec<ActivityLine>,
 }
 
 impl AssistantsPagePresenter {
@@ -244,6 +258,8 @@ impl AssistantsPagePresenter {
             open_dialog: None,
             menu: None,
             date_style: None,
+            docked: false,
+            activity: Vec::new(),
         }
     }
 }
@@ -254,13 +270,15 @@ impl Presenter for AssistantsPagePresenter {
     type Router<'r> = dyn AssistantsRouter + 'r;
 
     /// Edit, Revoke and Rotate act on the selected Assistant and Add needs a file it can write, so without
-    /// them the page refuses the key rather than swallowing it.
+    /// them the page refuses the key rather than swallowing it. `SetDocked` is taken only as a
+    /// change.
     fn takes(&self, event: &AssistantsPageEvent) -> bool {
         match event {
             AssistantsPageEvent::New => self.loaded.is_ok(),
             AssistantsPageEvent::Edit
             | AssistantsPageEvent::Revoke
             | AssistantsPageEvent::Rotate => self.selected().is_some(),
+            AssistantsPageEvent::SetDocked(docked) => *docked != self.docked,
             _ => true,
         }
     }
@@ -345,15 +363,25 @@ impl Presenter for AssistantsPagePresenter {
                 self.ledger = state;
                 self.ports.server.set_ledger(path);
             }
+            AssistantsPageEvent::SetDocked(docked) => {
+                self.docked = docked;
+                self.menu = menu;
+            }
             AssistantsPageEvent::DialogClosed(outcome) => {
                 self.open_dialog = None;
+                // A revoked Assistant is gone once the file is read again, so its name is kept.
+                let before = outcome.and_then(|outcome| self.name_of(outcome.id));
                 self.loaded = self.ports.file.read();
-                if let Some(AssistantsOutcome {
-                    change: AssistantChange::Added | AssistantChange::Edited,
-                    id,
-                }) = outcome
-                {
-                    self.select(id);
+                if let Some(outcome) = outcome {
+                    if matches!(
+                        outcome.change,
+                        AssistantChange::Added | AssistantChange::Edited
+                    ) {
+                        self.select(outcome.id);
+                    }
+                    if let Some(name) = self.name_of(outcome.id).or(before) {
+                        self.land_change(outcome.change, &name, router);
+                    }
                 }
             }
             AssistantsPageEvent::Used(used) => self.record_use(used),
@@ -362,9 +390,9 @@ impl Presenter for AssistantsPagePresenter {
 
     fn view_model(&self) -> AssistantsPageViewModel {
         let domains = &self.ports.domains;
-        let rows: Vec<AssistantRow> = self
-            .sorted()
-            .into_iter()
+        let sorted = self.sorted();
+        let rows: Vec<AssistantRow> = sorted
+            .iter()
             .map(|assistant| AssistantRow {
                 id: assistant.id,
                 name: assistant.name.clone(),
@@ -378,8 +406,26 @@ impl Presenter for AssistantsPagePresenter {
             })
             .collect();
         let load_error = self.loaded.as_ref().err().map(load_error_text);
+        let selected = resolve(rows.iter().map(|row| row.id), self.selected);
+        let server = self.server_block();
+        let pane = self.docked.then(|| {
+            let row = rows.iter().find(|row| Some(row.id) == selected);
+            assistants_pane(&PaneInput {
+                selected: sorted
+                    .iter()
+                    .copied()
+                    .find(|assistant| Some(assistant.id) == selected),
+                domains,
+                server: &server,
+                port: self.port,
+                add_available: self.loaded.is_ok(),
+                added: row.map(|row| row.added.clone()).unwrap_or_default(),
+                last_used: row.map(|row| row.last_used.clone()).unwrap_or_default(),
+                activity: &self.activity,
+            })
+        });
         AssistantsPageViewModel {
-            server: self.server_block(),
+            server,
             table_heading: msg::assistant_table_heading(),
             count: msg::assistant_count(count(rows.len())),
             add_available: self.loaded.is_ok(),
@@ -387,7 +433,7 @@ impl Presenter for AssistantsPagePresenter {
             column_access: msg::assistant_column_access(),
             column_added: msg::assistant_column_added(),
             column_last_used: msg::assistant_column_last_used(),
-            selected: resolve(rows.iter().map(|row| row.id), self.selected),
+            selected,
             empty: (rows.is_empty() && load_error.is_none())
                 .then(|| msg::assistant_empty(self.keymap.hint_chord(NEW))),
             rows,
@@ -399,6 +445,7 @@ impl Presenter for AssistantsPagePresenter {
                 row,
                 entries: MenuAction::ALL.into_iter().map(MenuAction::entry).collect(),
             }),
+            pane,
         }
     }
 }
@@ -463,6 +510,44 @@ impl AssistantsPagePresenter {
         found
     }
 
+    /// The name of the Assistant `id` as last read.
+    fn name_of(&self, id: AssistantId) -> Option<String> {
+        self.loaded
+            .as_ref()
+            .ok()?
+            .iter()
+            .find(|kept| kept.id == id)
+            .map(|kept| kept.name.clone())
+    }
+
+    /// What a Dialog did to the Assistant `name`, landed as its Toast or ACTIVITY line.
+    fn land_change(
+        &mut self,
+        change: AssistantChange,
+        name: &str,
+        router: &mut dyn AssistantsRouter,
+    ) {
+        let (kind, text) = match change {
+            AssistantChange::Added => (ToastKind::Success, msg::assistant_toast_added(name)),
+            AssistantChange::Edited => (ToastKind::Success, msg::assistant_toast_edited(name)),
+            AssistantChange::Revoked => (ToastKind::Success, msg::assistant_toast_revoked(name)),
+            AssistantChange::Rotated => (ToastKind::Info, msg::assistant_toast_rotated(name)),
+        };
+        self.land(kind, text, router);
+    }
+
+    /// The docked detail pane is already in view beside the row, so a Success or Info outcome goes
+    /// to ACTIVITY, newest first, instead of raising a Toast (DESKTOP-148), as Units' do.
+    fn land(&mut self, kind: ToastKind, text: String, router: &mut dyn AssistantsRouter) {
+        if self.docked {
+            let clock = &self.ports.clock;
+            let time = format_time_minutes(clock.local_time(clock.now()).time());
+            self.activity.insert(0, ActivityLine { time, text });
+        } else {
+            router.notify(Notice::Toast(kind, text));
+        }
+    }
+
     fn open(&mut self, dialog: AssistantsDialog, router: &mut dyn AssistantsRouter) {
         if router.open_dialog(dialog) {
             self.open_dialog = Some(dialog);
@@ -502,10 +587,7 @@ impl AssistantsPagePresenter {
             )),
             Ok(Switched::Stopped) => {
                 self.enabled = enabled;
-                router.notify(Notice::Toast(
-                    ToastKind::Info,
-                    msg::assistant_toast_server_off(),
-                ));
+                self.land(ToastKind::Info, msg::assistant_toast_server_off(), router);
             }
             Ok(Switched::Started(started)) => {
                 self.enabled = enabled;
@@ -539,10 +621,11 @@ impl AssistantsPagePresenter {
         match status {
             ServerStatus::On { port } => {
                 if !at_launch {
-                    router.notify(Notice::Toast(
+                    self.land(
                         ToastKind::Success,
                         msg::assistant_toast_server_on(&port.to_string()),
-                    ));
+                        router,
+                    );
                 }
             }
             ServerStatus::NotRunning(reason) => {
@@ -646,6 +729,7 @@ fn load_error_text(error: &Error) -> String {
 mod tests {
     use std::path::PathBuf;
 
+    use super::super::assistants_pane::{Fact, PaneGroup};
     use super::super::test_support::{Fakes, fakes};
     use super::*;
     use crate::fake::RecordingRouter;
@@ -1149,6 +1233,303 @@ mod tests {
                 row("s", "server"),
             ]
         );
+    }
+
+    fn docked(assistants: Vec<Assistant>, enabled: bool) -> Page {
+        let mut page = Page::new(assistants, enabled);
+        page.send(AssistantsPageEvent::SetDocked(true));
+        page
+    }
+
+    fn pane(page: &Page) -> Vec<PaneGroup> {
+        page.view().pane.expect("the page is docked").groups
+    }
+
+    fn slugs(groups: &[PaneGroup]) -> Vec<&'static str> {
+        groups.iter().map(PaneGroup::slug).collect()
+    }
+
+    fn facts(facts: &[Fact]) -> Vec<(&str, &str)> {
+        facts
+            .iter()
+            .map(|fact| (fact.label.as_str(), fact.value.as_str()))
+            .collect()
+    }
+
+    fn activity(page: &Page) -> Vec<String> {
+        pane(page)
+            .into_iter()
+            .find_map(|group| match group {
+                PaneGroup::Activity(activity) => Some(activity),
+                _ => None,
+            })
+            .expect("an ACTIVITY group")
+            .lines
+            .into_iter()
+            .map(|line| line.text)
+            .collect()
+    }
+
+    #[test]
+    fn the_pane_is_built_only_while_docked_and_set_docked_is_taken_only_as_a_change() {
+        let mut page = Page::new(vec![kept(1, "a")], false);
+        assert_eq!(page.view().pane, None);
+        assert!(!page.presenter.takes(&AssistantsPageEvent::SetDocked(false)));
+
+        page.send(AssistantsPageEvent::SetDocked(true));
+        assert!(page.view().pane.is_some());
+        assert!(!page.presenter.takes(&AssistantsPageEvent::SetDocked(true)));
+
+        page.send(AssistantsPageEvent::SetDocked(false));
+        assert_eq!(page.view().pane, None);
+    }
+
+    #[test]
+    fn the_pane_shows_the_selected_assistant_its_access_and_activity_and_follows_the_selection() {
+        let mut claude = kept(1, "Claude Code");
+        claude.access = [("transactions", Access::ReadWrite), ("tags", Access::Read)]
+            .into_iter()
+            .collect();
+        claude.last_used = Some(day("2026-12-06"));
+        let mut page = docked(vec![claude, kept(2, "Desk")], true);
+        page.presenter.display(&PageDisplay {
+            date_style: Some(DateStyle::Iso),
+            ..PageDisplay::default()
+        });
+        page.send(AssistantsPageEvent::BringUp);
+
+        let groups = pane(&page);
+        assert_eq!(slugs(&groups), ["assistant", "access", "activity"]);
+        let PaneGroup::Assistant(assistant) = &groups[0] else {
+            panic!("ASSISTANT first: {groups:?}");
+        };
+        assert_eq!(assistant.heading, "ASSISTANT");
+        assert_eq!(assistant.title, "Claude Code");
+        assert_eq!(assistant.meta, "read & write 1 · read 1 of 7");
+        assert_eq!(
+            facts(&assistant.facts),
+            [
+                ("Added", "2026-11-01"),
+                ("Last used", "2026-12-06"),
+                ("Address", "127.0.0.1:7421"),
+            ]
+        );
+        let buttons: Vec<_> = assistant
+            .buttons
+            .iter()
+            .map(|button| (button.slug, button.label.as_str(), button.event.clone()))
+            .collect();
+        assert_eq!(
+            buttons,
+            [
+                (
+                    "edit-assistant",
+                    "Edit",
+                    AssistantsPageEvent::EditRow(AssistantId(1))
+                ),
+                (
+                    "revoke-assistant",
+                    "Revoke",
+                    AssistantsPageEvent::RevokeRow(AssistantId(1))
+                ),
+            ]
+        );
+        let PaneGroup::Access(access) = &groups[1] else {
+            panic!("ACCESS second: {groups:?}");
+        };
+        assert_eq!(
+            facts(&access.facts),
+            [
+                ("Accounts", "Off"),
+                ("Categories", "Off"),
+                ("Payees", "Off"),
+                ("Tags", "Read"),
+                ("Transactions", "Read & write"),
+                ("Budgets", "Off"),
+                ("Bills", "Off"),
+            ]
+        );
+        let PaneGroup::Activity(activity) = &groups[2] else {
+            panic!("ACTIVITY last: {groups:?}");
+        };
+        assert_eq!(
+            activity.note,
+            "This session's AI assistants outcomes, newest first. Errors still toast."
+        );
+
+        page.send(AssistantsPageEvent::Move(Step::Next));
+        let PaneGroup::Assistant(assistant) = &pane(&page)[0] else {
+            panic!("ASSISTANT first");
+        };
+        assert_eq!(assistant.title, "Desk");
+        assert_eq!(
+            assistant.buttons[1].event,
+            AssistantsPageEvent::RevokeRow(AssistantId(2))
+        );
+    }
+
+    #[test]
+    fn the_panes_address_is_the_servers_status_while_it_isnt_on() {
+        let page = docked(vec![kept(1, "a")], false);
+
+        let PaneGroup::Assistant(assistant) = &pane(&page)[0] else {
+            panic!("ASSISTANT first");
+        };
+        assert_eq!(assistant.facts[2].value, "Off");
+    }
+
+    #[test]
+    fn the_panes_buttons_open_the_edit_and_revoke_dialogs() {
+        let mut page = docked(vec![kept(1, "a"), kept(2, "b")], false);
+        page.send(AssistantsPageEvent::Move(Step::Next));
+        let PaneGroup::Assistant(assistant) = &pane(&page)[0] else {
+            panic!("ASSISTANT first");
+        };
+        for button in assistant.buttons.clone() {
+            page.send(button.event);
+        }
+
+        assert_eq!(
+            page.router.opened,
+            [
+                AssistantsDialog::EditAssistant(AssistantId(2)),
+                AssistantsDialog::RevokeAssistant(AssistantId(2)),
+            ]
+        );
+    }
+
+    #[test]
+    fn with_no_assistants_the_pane_shows_the_server_and_add() {
+        let mut page = docked(Vec::new(), true);
+        page.send(AssistantsPageEvent::BringUp);
+
+        let groups = pane(&page);
+        assert_eq!(slugs(&groups), ["server", "activity"]);
+        let PaneGroup::Server(server) = &groups[0] else {
+            panic!("SERVER first: {groups:?}");
+        };
+        assert_eq!(server.heading, "SERVER");
+        assert_eq!(
+            facts(&server.facts),
+            [("State", "On"), ("Address", "127.0.0.1:7421")]
+        );
+        assert_eq!(server.buttons.len(), 1);
+        assert_eq!(
+            (server.buttons[0].slug, server.buttons[0].label.as_str()),
+            ("add-assistant", "Add")
+        );
+
+        page.send(server.buttons[0].event.clone());
+        assert_eq!(page.router.opened, [AssistantsDialog::AddAssistant]);
+    }
+
+    #[test]
+    fn with_a_loose_folder_the_server_group_offers_no_add() {
+        let mut page = docked(Vec::new(), false);
+        page.fakes.file.refuse(Some(not_restricted()));
+        page.send(AssistantsPageEvent::ToggleServer);
+
+        let PaneGroup::Server(server) = &pane(&page)[0] else {
+            panic!("SERVER first");
+        };
+        assert_eq!(server.facts[0].value, "Not running");
+        assert!(server.buttons.is_empty());
+    }
+
+    #[test]
+    fn a_closed_dialogs_outcome_toasts_undocked() {
+        let mut page = Page::new(vec![kept(1, "Claude Code"), kept(2, "Desk")], false);
+        let closed = |change, id| {
+            AssistantsPageEvent::DialogClosed(Some(AssistantsOutcome {
+                change,
+                id: AssistantId(id),
+            }))
+        };
+
+        page.send(closed(AssistantChange::Edited, 1));
+        page.send(closed(AssistantChange::Rotated, 1));
+        page.fakes
+            .file
+            .write(&[kept(1, "Claude Code")])
+            .expect("the in-memory file writes");
+        page.send(closed(AssistantChange::Revoked, 2));
+        page.send(AssistantsPageEvent::DialogClosed(None));
+
+        assert_eq!(
+            page.router.notices,
+            [
+                Notice::Toast(ToastKind::Success, "Saved Claude Code".into()),
+                Notice::Toast(ToastKind::Info, "Rotated the token for Claude Code".into()),
+                Notice::Toast(ToastKind::Success, "Revoked Desk".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn docked_an_outcome_lands_in_activity_newest_first_and_raises_no_toast() {
+        let mut page = docked(vec![kept(1, "Claude Code")], false);
+        page.fakes
+            .file
+            .write(&[kept(1, "Claude Code"), kept(2, "Desk")])
+            .expect("the in-memory file writes");
+
+        page.send(AssistantsPageEvent::DialogClosed(Some(AssistantsOutcome {
+            change: AssistantChange::Added,
+            id: AssistantId(2),
+        })));
+        page.send(AssistantsPageEvent::ToggleServer);
+        page.send(AssistantsPageEvent::ToggleServer);
+
+        assert!(page.router.notices.is_empty(), "{:?}", page.router.notices);
+        assert_eq!(
+            activity(&page),
+            [
+                "Assistant server off",
+                "Assistant server on at 127.0.0.1:7421",
+                "Added Desk",
+            ]
+        );
+        let lines = page.view().pane.expect("docked").groups;
+        let Some(PaneGroup::Activity(group)) = lines.last() else {
+            panic!("ACTIVITY last");
+        };
+        assert!(
+            group.lines.iter().all(|line| !line.time.is_empty()),
+            "each line has its time"
+        );
+    }
+
+    #[test]
+    fn docked_an_error_still_toasts() {
+        let mut page = docked(Vec::new(), false);
+        page.fakes.switch.fail();
+
+        page.send(AssistantsPageEvent::ToggleServer);
+
+        assert!(matches!(
+            page.router.notices.as_slice(),
+            [Notice::Toast(ToastKind::Error, _)]
+        ));
+        assert!(activity(&page).is_empty());
+    }
+
+    #[test]
+    fn undocking_toasts_again_and_redocking_keeps_the_sessions_activity() {
+        let mut page = docked(Vec::new(), false);
+        page.send(AssistantsPageEvent::ToggleServer);
+        page.send(AssistantsPageEvent::SetDocked(false));
+
+        page.send(AssistantsPageEvent::ToggleServer);
+        assert_eq!(
+            page.router.notices,
+            [Notice::Toast(
+                ToastKind::Info,
+                "Assistant server off".into()
+            )]
+        );
+
+        page.send(AssistantsPageEvent::SetDocked(true));
+        assert_eq!(activity(&page), ["Assistant server on at 127.0.0.1:7421"]);
     }
 
     #[test]

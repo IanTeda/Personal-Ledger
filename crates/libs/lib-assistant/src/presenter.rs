@@ -14,11 +14,12 @@ mod access;
 mod assistant_form;
 mod assistants_dialog;
 mod assistants_page;
+mod assistants_pane;
 mod revoke_assistant;
 mod rotate_token;
 mod token_step;
 
-use access::{access_summary, domain_label};
+use access::{access_summary, domain_label, level_label};
 pub use assistant_form::{
     AccessField, ApproveField, AssistantField, AssistantFormEvent, AssistantFormPresenter,
     AssistantFormViewModel, CreatedView, DomainRow,
@@ -27,6 +28,10 @@ pub use assistants_dialog::AssistantsDialogPresenter;
 pub use assistants_page::{
     AssistantRow, AssistantsPageEvent, AssistantsPagePresenter, AssistantsPageViewModel,
     LedgerState, MenuAction, MenuEntry, RowMenu, ServerBlock, ServerState,
+};
+pub use assistants_pane::{
+    AccessGroup, ActivityGroup, ActivityLine, AssistantGroup, AssistantsPane, Fact, PaneButton,
+    PaneGroup, ServerGroup,
 };
 pub use revoke_assistant::{RevokeAssistantEvent, RevokeAssistantPresenter, RevokeViewModel};
 pub use rotate_token::{RotateTokenEvent, RotateTokenPresenter, RotateTokenViewModel};
