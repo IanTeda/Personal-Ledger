@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use lib_viper::assistant::{
-    AssistantTool, AssistantWrite, Change, Patch, Repeat, ToolContext, Wording,
+    AssistantTool, AssistantWrite, Change, NoArguments, Patch, Repeat, ToolContext, Wording,
 };
 
 use crate::interactor::{AddTag, EditTag};
@@ -73,11 +73,6 @@ pub fn write_tools() -> Vec<AssistantWrite<RefCell<dyn TagsPorts>>> {
     ]
 }
 
-/// `list_tags` takes no arguments.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ListTags {}
-
 /// Every Tag, A to Z.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct TagList {
@@ -108,7 +103,7 @@ impl From<&Tag> for AssistantTag {
 }
 
 /// Every Tag, retired ones included, in the Settings page's A to Z order.
-pub fn list_tags(tags: &dyn TagRepository, _: ListTags, _: ToolContext) -> TagList {
+pub fn list_tags(tags: &dyn TagRepository, _: NoArguments, _: ToolContext) -> TagList {
     let rows = tags.tags();
     TagList {
         tags: sorted_by_name(&rows)
@@ -261,7 +256,7 @@ mod tests {
             ],
         };
 
-        let names: Vec<(String, bool)> = list_tags(&tags, ListTags {}, DAY)
+        let names: Vec<(String, bool)> = list_tags(&tags, NoArguments {}, DAY)
             .tags
             .into_iter()
             .map(|tag| (tag.name, tag.is_active))
@@ -283,7 +278,7 @@ mod tests {
         red.color = Some(HexColor::from_rgb(0xec, 0x30, 0x13));
         let tags = InMemoryTags { tags: vec![red] };
 
-        let listed = list_tags(&tags, ListTags {}, DAY);
+        let listed = list_tags(&tags, NoArguments {}, DAY);
 
         assert_eq!(
             listed.tags,
@@ -509,20 +504,5 @@ mod tests {
         assert_eq!(tool.descriptor().name, "list_tags");
         assert_eq!(tool.descriptor().domain, "tags");
         assert!(tool.descriptor().annotations.read_only);
-    }
-
-    #[test]
-    fn list_tags_answers_json_with_no_arguments_and_refuses_unknown_ones() {
-        let tool = tools().remove(0);
-        let tags = InMemoryTags::sample();
-
-        let listed = tool.call(&tags, json!({}), DAY).expect("no arguments");
-        let refused = tool.call(&tags, json!({ "name": "gift" }), DAY);
-
-        assert_eq!(
-            listed["tags"].as_array().map(Vec::len),
-            Some(tags.tags.len())
-        );
-        assert!(refused.is_err(), "{refused:?}");
     }
 }

@@ -15,12 +15,11 @@
 use std::cell::RefCell;
 
 use lib_core::{BudgetId, CategoryId, Date, Money, Period};
-use schemars::{JsonSchema, Schema, SchemaGenerator};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 
 use lib_viper::assistant::{
-    AssistantTool, AssistantWrite, Change, Patch, Repeat, ToolContext, Wording,
+    AssistantTool, AssistantUnit, AssistantWrite, Change, Patch, Repeat, ToolContext, Wording,
 };
 
 use crate::{
@@ -123,24 +122,7 @@ impl TryFrom<BudgetMonthArguments> for BudgetMonthInput {
     }
 }
 
-/// Shown as the arguments it decodes from, so the schema is the one a call is read by.
-impl JsonSchema for BudgetMonthInput {
-    fn schema_name() -> Cow<'static, str> {
-        BudgetMonthArguments::schema_name()
-    }
-
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        BudgetMonthArguments::json_schema(generator)
-    }
-}
-
-/// A Unit as an Assistant reads it: only its id and code.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct AssistantUnit {
-    pub id: String,
-    /// The Unit's code, such as `AUD`, which every amount of the Budget is read in.
-    pub code: String,
-}
+lib_viper::shown_as_arguments!(BudgetMonthInput, BudgetMonthArguments);
 
 /// The Budget the figures are of.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -224,10 +206,7 @@ fn assistant_budget(budget: &Budget, reads: &dyn BudgetReads) -> AssistantBudget
         name: budget.name.clone(),
         is_default: budget.is_default,
         is_archived: budget.is_archived(),
-        unit: AssistantUnit {
-            id: budget.unit.to_string(),
-            code: reads.budget_unit_code(budget.unit).unwrap_or_default(),
-        },
+        unit: AssistantUnit::new(budget.unit, reads.budget_unit_code(budget.unit)),
     }
 }
 

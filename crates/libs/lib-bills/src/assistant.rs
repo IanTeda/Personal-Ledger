@@ -10,14 +10,15 @@
 //! decode, through `serde`'s `try_from`, so it reaches the model as a tool error carrying the
 //! bad-arguments Message, as an id that isn't an id does.
 
-use std::borrow::Cow;
 use std::cell::RefCell;
 
 use lib_core::{BillPlanId, Date, TransactionId, UnitId};
-use schemars::{JsonSchema, Schema, SchemaGenerator};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat, ToolContext, Wording};
+use lib_viper::assistant::{
+    AssistantTool, AssistantUnit, AssistantWrite, Change, DateRange, Repeat, ToolContext, Wording,
+};
 
 use crate::interactor::{MatchBill, SkipBill, UnskipBill};
 use crate::{
@@ -27,10 +28,6 @@ use crate::{
 
 /// The key an Assistant's access to the Bills is set by (ADR-0070).
 pub const DOMAIN: &str = "bills";
-
-/// The longest date range `bills` reads in one call: about 5 years, as months so a range over
-/// leap days is measured as a person would.
-pub const MAX_RANGE_MONTHS: i32 = 60;
 
 const BILLS: &str = "bills";
 
@@ -71,63 +68,34 @@ pub fn tools() -> Vec<AssistantTool<dyn BillsPorts>> {
     vec![AssistantTool::read(BILLS, BILLS_DESCRIPTION, DOMAIN, bills)]
 }
 
-/// Why `bills`' range is refused; reaches the model as the decoder's detail.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum Refused {
-    /// The range's `from` is after its `to`.
-    #[error("`from` is after `to`")]
-    RangeReversed,
-    /// The date range is longer than the tool reads in one call, about 5 years.
-    #[error("the date range is longer than 5 years; ask for a shorter one")]
-    RangeTooLong,
-}
-
 /// `bills`' arguments as an Assistant sends them: the schema it is shown.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BillsArguments {
-    /// The earliest due date, inclusive, `YYYY-MM-DD`.
-    #[schemars(with = "String")]
-    pub from: Date,
-    /// The latest due date, inclusive, `YYYY-MM-DD`, at most 5 years after `from`.
-    #[schemars(with = "String")]
-    pub to: Date,
+    /// The due dates read, a reversed range or one longer than about 5 years refused.
+    #[serde(flatten)]
+    pub range: DateRange,
 }
 
 /// `bills`' arguments, checked: a reversed range or one longer than about 5 years is refused as
-/// it decodes.
+/// it decodes, by [`DateRange`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "BillsArguments")]
+#[serde(from = "BillsArguments")]
 pub struct BillsInput {
     from: Date,
     to: Date,
 }
 
-impl TryFrom<BillsArguments> for BillsInput {
-    type Error = Refused;
-
-    fn try_from(arguments: BillsArguments) -> Result<Self, Refused> {
-        let BillsArguments { from, to } = arguments;
-        if from > to {
-            return Err(Refused::RangeReversed);
+impl From<BillsArguments> for BillsInput {
+    fn from(arguments: BillsArguments) -> Self {
+        Self {
+            from: arguments.range.from(),
+            to: arguments.range.to(),
         }
-        if to > from.add_months(MAX_RANGE_MONTHS) {
-            return Err(Refused::RangeTooLong);
-        }
-        Ok(Self { from, to })
     }
 }
 
-/// Shown as the arguments it decodes from, so the schema is the one a call is read by.
-impl JsonSchema for BillsInput {
-    fn schema_name() -> Cow<'static, str> {
-        BillsArguments::schema_name()
-    }
-
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        BillsArguments::json_schema(generator)
-    }
-}
+lib_viper::shown_as_arguments!(BillsInput, BillsArguments);
 
 /// A Bill Schedule entry's status as a stable token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -194,14 +162,6 @@ impl From<AmountKind> for AssistantAmountKind {
     }
 }
 
-/// A Unit as an Assistant reads it: only its id and code.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct AssistantUnit {
-    pub id: String,
-    /// The Unit's code, such as `AUD`, which every amount beside it is read in.
-    pub code: String,
-}
-
 /// The entries due within the range.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct BillList {
@@ -263,10 +223,7 @@ fn assistant_plan(plan: &BillPlan, units: &dyn BillUnits) -> AssistantBillPlan {
 /// Unit `id`, its code empty only on a hand-edited file, since the foreign keys keep every Unit a
 /// Plan names.
 fn assistant_unit(units: &dyn BillUnits, id: UnitId) -> AssistantUnit {
-    AssistantUnit {
-        id: id.to_string(),
-        code: units.bill_unit_code(id).unwrap_or_default(),
-    }
+    AssistantUnit::new(id, units.bill_unit_code(id))
 }
 
 /// The Bill Schedule entries due from `from` to `to`, by due date, each with its Plan, its [`status`]
@@ -664,6 +621,17 @@ mod tests {
         assert!(too_long.to_string().contains("5 years"), "{too_long}");
         assert!(matches!(reversed, lib_viper::Error::ToolJson(_)));
         assert!(matches!(missing, lib_viper::Error::ToolJson(_)));
+    }
+
+    #[test]
+    fn an_unknown_field_beside_the_range_is_refused_as_it_decodes() {
+        let unknown = call(
+            &reads(),
+            json!({ "from": "2026-01-01", "to": "2026-01-31", "plan_id": "x" }),
+        )
+        .expect_err("an unknown field");
+
+        assert!(unknown.to_string().contains("plan_id"), "{unknown}");
     }
 
     struct Writes {

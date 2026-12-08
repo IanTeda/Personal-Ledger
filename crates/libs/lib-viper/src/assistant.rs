@@ -552,6 +552,129 @@ impl<P: ?Sized> fmt::Debug for AssistantTool<P> {
     }
 }
 
+/// Implements `JsonSchema` for a checked input as the schema of the arguments it decodes from
+/// (`serde(try_from)` or `serde(from)`), title and descriptions included, so the schema an
+/// Assistant is shown is the one a call is read by. `#[schemars(with = ...)]` on the container
+/// isn't enough: it titles and describes the schema after the checked type.
+#[macro_export]
+macro_rules! shown_as_arguments {
+    ($checked:ty, $arguments:ty) => {
+        impl $crate::assistant::schemars::JsonSchema for $checked {
+            fn schema_name() -> ::std::borrow::Cow<'static, str> {
+                <$arguments as $crate::assistant::schemars::JsonSchema>::schema_name()
+            }
+
+            fn json_schema(
+                generator: &mut $crate::assistant::schemars::SchemaGenerator,
+            ) -> $crate::assistant::schemars::Schema {
+                <$arguments as $crate::assistant::schemars::JsonSchema>::json_schema(generator)
+            }
+        }
+    };
+}
+
+/// For [`shown_as_arguments!`], so a crate expanding it needn't name `schemars` itself.
+#[doc(hidden)]
+pub use schemars;
+
+// A tool's input when it takes `{}`, or no arguments, and nothing else. The doc comment below is
+// the schema's description.
+/// Takes no arguments.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NoArguments {}
+
+/// A Unit as an Assistant reads it: only its id and code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct AssistantUnit {
+    pub id: String,
+    /// The Unit's code, such as `AUD`, which every amount beside it is read in.
+    pub code: String,
+}
+
+impl AssistantUnit {
+    /// Unit `id` with its code, which is absent only on a hand-edited file, since the foreign keys
+    /// keep every Unit a row names; it reads as empty then.
+    pub fn new(id: lib_core::UnitId, code: Option<String>) -> Self {
+        Self {
+            id: id.to_string(),
+            code: code.unwrap_or_default(),
+        }
+    }
+
+    /// No Unit at all, its id and code empty: a row naming one that is gone, on a hand-edited file.
+    pub fn missing() -> Self {
+        Self {
+            id: String::new(),
+            code: String::new(),
+        }
+    }
+}
+
+/// The longest date range a tool reads in one call: about 5 years, as months so a range over leap
+/// days is measured as a person would.
+pub const MAX_RANGE_MONTHS: i32 = 60;
+
+/// Why a date range is refused; reaches the model as the decoder's detail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum RangeRefused {
+    /// The range's `from` is after its `to`.
+    #[error("`from` is after `to`")]
+    Reversed,
+    /// The date range is longer than a tool reads in one call, about 5 years.
+    #[error("the date range is longer than 5 years; ask for a shorter one")]
+    TooLong,
+}
+
+/// A required date range as an Assistant sends it: the schema it is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+pub struct DateRangeArguments {
+    /// The earliest date, inclusive, `YYYY-MM-DD`.
+    #[schemars(with = "String")]
+    pub from: Date,
+    /// The latest date, inclusive, `YYYY-MM-DD`, at most 5 years after `from`.
+    #[schemars(with = "String")]
+    pub to: Date,
+}
+
+/// A required date range, checked: a reversed range or one longer than [`MAX_RANGE_MONTHS`] is
+/// refused as it decodes. A range input flattens it beside its own fields; the input's
+/// `deny_unknown_fields` still refuses an unknown field, which a test holds since `serde` doesn't
+/// promise it with `flatten`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "DateRangeArguments")]
+pub struct DateRange {
+    from: Date,
+    to: Date,
+}
+
+impl DateRange {
+    pub fn from(&self) -> Date {
+        self.from
+    }
+
+    pub fn to(&self) -> Date {
+        self.to
+    }
+}
+
+impl TryFrom<DateRangeArguments> for DateRange {
+    type Error = RangeRefused;
+
+    fn try_from(arguments: DateRangeArguments) -> Result<Self, RangeRefused> {
+        let DateRangeArguments { from, to } = arguments;
+        if from > to {
+            return Err(RangeRefused::Reversed);
+        }
+        if to > from.add_months(MAX_RANGE_MONTHS) {
+            return Err(RangeRefused::TooLong);
+        }
+        Ok(Self { from, to })
+    }
+}
+
+shown_as_arguments!(DateRange, DateRangeArguments);
+
 #[cfg(test)]
 mod tests {
     use serde::Deserialize;
@@ -855,5 +978,134 @@ mod tests {
         assert_eq!(Patch::Keep.merge(Some(1)), Some(1));
         assert_eq!(Patch::<u32>::Clear.merge(Some(1)), None);
         assert_eq!(Patch::Set(2).merge(Some(1)), Some(2));
+    }
+
+    /// A range input as a domain declares one: the shared range flattened beside its own field.
+    #[derive(Debug, Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Ranged {
+        #[serde(flatten)]
+        range: DateRange,
+        group: String,
+    }
+
+    fn ranged(value: Value) -> std::result::Result<Ranged, String> {
+        serde_json::from_value(value).map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn a_date_range_reads_its_from_and_to_inclusive_up_to_five_years() {
+        let five_years = ranged(json!({ "from": "2021-01-01", "to": "2026-01-01", "group": "g" }))
+            .expect("exactly 5 years is in range");
+        let one_day = ranged(json!({ "from": "2026-01-01", "to": "2026-01-01", "group": "g" }))
+            .expect("one day is in range");
+
+        assert_eq!(five_years.range.from(), Date::ymd(2021, 1, 1));
+        assert_eq!(five_years.range.to(), Date::ymd(2026, 1, 1));
+        assert_eq!(one_day.group, "g");
+    }
+
+    #[test]
+    fn a_reversed_or_too_long_range_is_refused_with_its_reason() {
+        let reversed = ranged(json!({ "from": "2026-02-01", "to": "2026-01-01", "group": "g" }))
+            .expect_err("reversed");
+        let too_long = ranged(json!({ "from": "2021-01-01", "to": "2026-01-02", "group": "g" }))
+            .expect_err("a day over 5 years");
+        let missing = ranged(json!({ "to": "2026-01-02", "group": "g" })).expect_err("no from");
+
+        assert!(reversed.contains("`from` is after `to`"), "{reversed}");
+        assert!(too_long.contains("longer than 5 years"), "{too_long}");
+        assert!(missing.contains("from"), "{missing}");
+    }
+
+    #[test]
+    fn a_flattened_range_still_refuses_an_unknown_field() {
+        let refused =
+            ranged(json!({ "from": "2026-01-01", "to": "2026-01-31", "group": "g", "extra": 1 }))
+                .expect_err("an unknown field");
+
+        assert!(refused.contains("extra"), "{refused}");
+    }
+
+    #[test]
+    fn a_flattened_range_is_shown_as_its_from_and_to_beside_the_inputs_fields() {
+        let schema = schemars::schema_for!(Ranged).to_value();
+
+        assert_eq!(schema["required"], json!(["from", "to", "group"]));
+        assert_eq!(schema["properties"]["from"]["type"], "string");
+        assert_eq!(
+            schema["properties"]["to"]["description"],
+            "The latest date, inclusive, `YYYY-MM-DD`, at most 5 years after `from`."
+        );
+        assert_eq!(schema["additionalProperties"], json!(false));
+    }
+
+    #[test]
+    fn no_arguments_takes_an_empty_object_and_refuses_any_field() {
+        let tool: AssistantTool<u32> = AssistantTool::read(
+            "none",
+            "Nothing.",
+            "counts",
+            |n: &u32, _: NoArguments, _| *n,
+        );
+
+        assert_eq!(
+            tool.call(&4, json!({}), DAY).expect("no arguments"),
+            json!(4)
+        );
+        assert!(tool.call(&4, json!({ "name": "x" }), DAY).is_err());
+        let schema = &tool.descriptor().input_schema;
+        assert_eq!(schema["title"], "NoArguments");
+        assert_eq!(schema["description"], "Takes no arguments.");
+    }
+
+    #[test]
+    fn an_assistant_unit_is_its_id_and_code_or_empty_on_a_hand_edited_file() {
+        let aud = AssistantUnit::new(lib_core::UnitId::SEED_AUD, Some("AUD".to_string()));
+        let gone = AssistantUnit::new(lib_core::UnitId::SEED_AUD, None);
+
+        assert_eq!(
+            serde_json::to_value(&aud).expect("a Unit encodes"),
+            json!({ "id": lib_core::UnitId::SEED_AUD.to_string(), "code": "AUD" })
+        );
+        assert_eq!(gone.code, "");
+        assert_eq!(
+            AssistantUnit::missing(),
+            AssistantUnit {
+                id: String::new(),
+                code: String::new()
+            }
+        );
+    }
+
+    /// An input checked as it decodes, as a domain's `*Input` is from its `*Arguments`.
+    #[derive(Deserialize)]
+    #[serde(try_from = "Count")]
+    struct Even(u32);
+
+    impl TryFrom<Count> for Even {
+        type Error = String;
+
+        fn try_from(count: Count) -> std::result::Result<Self, String> {
+            if count.add.is_multiple_of(2) {
+                Ok(Self(count.add))
+            } else {
+                Err("odd".to_string())
+            }
+        }
+    }
+
+    crate::shown_as_arguments!(Even, Count);
+
+    #[test]
+    fn a_checked_input_is_shown_as_the_arguments_it_decodes_from() {
+        let tool: AssistantTool<u32> =
+            AssistantTool::read("even", "Evens.", "counts", |_: &u32, even: Even, _| even.0);
+
+        assert_eq!(
+            tool.descriptor().input_schema,
+            schemars::schema_for!(Count).to_value()
+        );
+        assert_eq!(tool.descriptor().input_schema["title"], "Count");
     }
 }

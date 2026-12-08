@@ -9,7 +9,9 @@ use lib_core::{CategoryId, CategoryTypes};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat, ToolContext, Wording};
+use lib_viper::assistant::{
+    AssistantTool, AssistantWrite, Change, NoArguments, Repeat, ToolContext, Wording,
+};
 
 use crate::interactor::{AddCategory, BudgetChange, RenameCategory};
 use crate::protocols::{SharedCategories, SharedSavePorts};
@@ -84,11 +86,6 @@ pub fn tools() -> Vec<AssistantTool<dyn CategoryRepository>> {
     )]
 }
 
-/// `list_categories` takes no arguments.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ListCategories {}
-
 /// Every Category, in tree order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct CategoryList {
@@ -121,7 +118,7 @@ impl From<&Category> for AssistantCategory {
 /// Every Category in the Settings page's tree order.
 pub fn list_categories(
     categories: &dyn CategoryRepository,
-    _: ListCategories,
+    _: NoArguments,
     _: ToolContext,
 ) -> CategoryList {
     CategoryList {
@@ -589,7 +586,7 @@ mod tests {
     fn list_categories_lists_the_tree_in_the_pages_order() {
         let categories = InMemoryCategories::sample();
 
-        let listed = list_categories(&categories, ListCategories {}, DAY);
+        let listed = list_categories(&categories, NoArguments {}, DAY);
 
         let ids: Vec<String> = tree_order(&categories.categories)
             .iter()
@@ -609,7 +606,7 @@ mod tests {
             .find(|category| category.parent.is_some())
             .expect("the sample has a nested Category");
 
-        let listed = list_categories(&categories, ListCategories {}, DAY);
+        let listed = list_categories(&categories, NoArguments {}, DAY);
 
         let read = listed
             .categories
@@ -641,22 +638,5 @@ mod tests {
         assert_eq!(tool.descriptor().name, "list_categories");
         assert_eq!(tool.descriptor().domain, "categories");
         assert!(tool.descriptor().annotations.read_only);
-    }
-
-    #[test]
-    fn list_categories_answers_json_with_no_arguments_and_refuses_unknown_ones() {
-        let tool = tools().remove(0);
-        let categories = InMemoryCategories::sample();
-
-        let listed = tool
-            .call(&categories, json!({}), DAY)
-            .expect("no arguments");
-        let refused = tool.call(&categories, json!({ "name": "Food" }), DAY);
-
-        assert_eq!(
-            listed["categories"].as_array().map(Vec::len),
-            Some(categories.categories.len())
-        );
-        assert!(refused.is_err(), "{refused:?}");
     }
 }

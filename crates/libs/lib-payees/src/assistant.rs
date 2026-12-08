@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use lib_viper::assistant::{
-    AssistantTool, AssistantWrite, Change, Patch, Repeat, ToolContext, Wording,
+    AssistantTool, AssistantWrite, Change, NoArguments, Patch, Repeat, ToolContext, Wording,
 };
 
 use crate::interactor::{AddPayee, EditPayee};
@@ -77,11 +77,6 @@ pub fn write_tools() -> Vec<AssistantWrite<RefCell<dyn PayeesPorts>>> {
     ]
 }
 
-/// `list_payees` takes no arguments.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ListPayees {}
-
 /// Every Payee, A to Z.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct PayeeList {
@@ -115,7 +110,7 @@ impl From<&Payee> for AssistantPayee {
 }
 
 /// Every Payee, retired ones included, in the Settings page's A to Z order.
-pub fn list_payees(payees: &dyn PayeeRepository, _: ListPayees, _: ToolContext) -> PayeeList {
+pub fn list_payees(payees: &dyn PayeeRepository, _: NoArguments, _: ToolContext) -> PayeeList {
     let rows = payees.payees();
     PayeeList {
         payees: sorted_by_name(&rows)
@@ -547,7 +542,7 @@ mod tests {
             payees: crate::sample_payees(),
         };
 
-        let listed = list_payees(&payees, ListPayees {}, DAY);
+        let listed = list_payees(&payees, NoArguments {}, DAY);
 
         let rows = payees.payees();
         let expected: Vec<AssistantPayee> = sorted_by_name(&rows)
@@ -569,7 +564,7 @@ mod tests {
             payees: vec![payee.clone()],
         };
 
-        let listed = list_payees(&payees, ListPayees {}, DAY);
+        let listed = list_payees(&payees, NoArguments {}, DAY);
 
         assert_eq!(
             listed.payees,
@@ -593,22 +588,5 @@ mod tests {
         assert_eq!(tool.descriptor().name, "list_payees");
         assert_eq!(tool.descriptor().domain, "payees");
         assert!(tool.descriptor().annotations.read_only);
-    }
-
-    #[test]
-    fn list_payees_answers_json_with_no_arguments_and_refuses_unknown_ones() {
-        let tool = tools().remove(0);
-        let payees = InMemoryPayees {
-            payees: crate::sample_payees(),
-        };
-
-        let listed = tool.call(&payees, json!({}), DAY).expect("no arguments");
-        let refused = tool.call(&payees, json!({ "name": "Woolworths" }), DAY);
-
-        assert_eq!(
-            listed["payees"].as_array().map(Vec::len),
-            Some(payees.payees.len())
-        );
-        assert!(refused.is_err(), "{refused:?}");
     }
 }

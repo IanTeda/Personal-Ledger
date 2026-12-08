@@ -7,9 +7,9 @@
 
 use lib_core::{AccountType, InstitutionId, UnitId, UnitRef};
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use lib_viper::assistant::{AssistantTool, ToolContext};
+use lib_viper::assistant::{AssistantTool, AssistantUnit, NoArguments, ToolContext};
 
 use crate::{
     Account, AccountInstitution, AccountInstitutions, AccountRepository, AccountUnits,
@@ -63,24 +63,6 @@ pub fn tools() -> Vec<AssistantTool<dyn AssistantReads>> {
             list_accounts,
         ),
     ]
-}
-
-/// `ledger_overview` takes no arguments.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct LedgerOverviewInput {}
-
-/// `list_accounts` takes no arguments.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ListAccounts {}
-
-/// A Unit as an Assistant reads it: only its id and code (ADR-0069 exposes no prices).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct AssistantUnit {
-    pub id: String,
-    /// The Unit's code, such as `aud`, which every amount in it is read in.
-    pub code: String,
 }
 
 /// An Institution as an Assistant reads it.
@@ -192,14 +174,13 @@ fn kind(account_type: &AccountType) -> (AccountKind, Option<TransactionAccountTy
 /// Unit `id` among `units`. The file's foreign keys keep every named Unit, so a missing one, with
 /// an empty code, means a hand-edited file.
 fn unit(units: &[UnitRef], id: UnitId) -> AssistantUnit {
-    AssistantUnit {
-        id: id.to_string(),
-        code: units
+    AssistantUnit::new(
+        id,
+        units
             .iter()
             .find(|unit| unit.id == id)
-            .map(|unit| unit.code.clone())
-            .unwrap_or_default(),
-    }
+            .map(|unit| unit.code.clone()),
+    )
 }
 
 /// Institution `id` among `institutions`, its name empty only on a hand-edited file, as [`unit`]'s.
@@ -217,7 +198,7 @@ fn institution(institutions: &[AccountInstitution], id: InstitutionId) -> Assist
 /// The base Unit, today, the Account counts by Kind and the Net Worth by [`net_worth`].
 pub fn ledger_overview(
     reads: &dyn AssistantReads,
-    _: LedgerOverviewInput,
+    _: NoArguments,
     context: ToolContext,
 ) -> LedgerOverview {
     let accounts = reads.accounts().accounts();
@@ -253,7 +234,7 @@ pub fn ledger_overview(
 }
 
 /// Every Account, in the Accounts page's order, each with its one amount.
-pub fn list_accounts(reads: &dyn AssistantReads, _: ListAccounts, _: ToolContext) -> AccountList {
+pub fn list_accounts(reads: &dyn AssistantReads, _: NoArguments, _: ToolContext) -> AccountList {
     let accounts = reads.accounts().accounts();
     let units = reads.units().account_units();
     let institutions = reads.institutions().account_institutions();
@@ -354,11 +335,7 @@ mod tests {
 
     #[test]
     fn the_overview_reads_the_base_unit_today_and_the_sample_counts() {
-        let overview = ledger_overview(
-            &reads(crate::sample_accounts()),
-            LedgerOverviewInput {},
-            DAY,
-        );
+        let overview = ledger_overview(&reads(crate::sample_accounts()), NoArguments {}, DAY);
 
         assert_eq!(
             overview.base_unit,
@@ -383,7 +360,7 @@ mod tests {
     fn a_kind_with_no_accounts_counts_as_zero() {
         let only_cash = vec![account(1, AccountType::Cash, UnitId::SEED_AUD, "10")];
 
-        let overview = ledger_overview(&reads(only_cash), LedgerOverviewInput {}, DAY);
+        let overview = ledger_overview(&reads(only_cash), NoArguments {}, DAY);
 
         assert_eq!(
             overview.account_counts,
@@ -398,11 +375,7 @@ mod tests {
 
     #[test]
     fn the_net_worth_sums_the_base_unit_and_lists_other_units_unsummed() {
-        let overview = ledger_overview(
-            &reads(crate::sample_accounts()),
-            LedgerOverviewInput {},
-            DAY,
-        );
+        let overview = ledger_overview(&reads(crate::sample_accounts()), NoArguments {}, DAY);
 
         let base = overview.net_worth.base.expect("aud is the base Unit");
         assert_eq!(base.amount, "83995.87");
@@ -421,7 +394,7 @@ mod tests {
         let mut reads = reads(crate::sample_accounts());
         reads.units.base = None;
 
-        let overview = ledger_overview(&reads, LedgerOverviewInput {}, DAY);
+        let overview = ledger_overview(&reads, NoArguments {}, DAY);
 
         assert_eq!(overview.base_unit, None);
         assert_eq!(overview.net_worth.base, None);
@@ -437,7 +410,7 @@ mod tests {
             account(5, AccountType::Investment, UnitId::SEED_BTC, "0.4120"),
         ];
 
-        let listed = serde_json::to_value(list_accounts(&reads(accounts), ListAccounts {}, DAY))
+        let listed = serde_json::to_value(list_accounts(&reads(accounts), NoArguments {}, DAY))
             .expect("the list encodes");
 
         let amounts: Vec<Value> = listed["accounts"]
@@ -480,7 +453,7 @@ mod tests {
             "1240",
         )];
 
-        let listed = list_accounts(&reads(accounts), ListAccounts {}, DAY);
+        let listed = list_accounts(&reads(accounts), NoArguments {}, DAY);
 
         let [vas] = listed.accounts.as_slice() else {
             panic!("one Account, found {listed:?}");
@@ -507,8 +480,8 @@ mod tests {
     fn the_listed_base_unit_amounts_add_up_to_the_net_worth() {
         let reads = reads(crate::sample_accounts());
 
-        let listed = list_accounts(&reads, ListAccounts {}, DAY);
-        let overview = ledger_overview(&reads, LedgerOverviewInput {}, DAY);
+        let listed = list_accounts(&reads, NoArguments {}, DAY);
+        let overview = ledger_overview(&reads, NoArguments {}, DAY);
 
         let base = overview.net_worth.base.expect("aud is the base Unit");
         let sum = listed
@@ -540,19 +513,6 @@ mod tests {
         for tool in &tools {
             assert_eq!(tool.descriptor().domain, "accounts");
             assert!(tool.descriptor().annotations.read_only);
-        }
-    }
-
-    #[test]
-    fn the_tools_answer_json_with_no_arguments_and_refuse_unknown_ones() {
-        let reads = reads(crate::sample_accounts());
-
-        for tool in tools() {
-            let answered = tool.call(&reads, json!({}), DAY).expect("no arguments");
-            let refused = tool.call(&reads, json!({ "id": "x" }), DAY);
-
-            assert!(answered.is_object(), "{}", tool.descriptor().name);
-            assert!(refused.is_err(), "{}: {refused:?}", tool.descriptor().name);
         }
     }
 

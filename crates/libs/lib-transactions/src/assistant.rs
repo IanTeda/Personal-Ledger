@@ -11,16 +11,15 @@
 //! tool error carrying the bad-arguments Message, as an id that isn't an id does. An id that reads
 //! but names no row matches nothing, as on the page.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use lib_core::{
     AccountId, CategoryId, Date, Money, PayeeId, TagId, TransactionId, TransactionStatus, UnitId,
 };
-use schemars::{JsonSchema, Schema, SchemaGenerator};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, ToolContext};
+use lib_viper::assistant::{AssistantTool, AssistantUnit, DateRange, RangeRefused, ToolContext};
 
 use crate::query::{StatusFilter, TransactionFilters, VisibleRow, query};
 use crate::{Error, Result, Transaction, TransactionsPorts};
@@ -33,10 +32,6 @@ pub const DEFAULT_LIMIT: usize = 100;
 
 /// The most Transactions a page holds, whatever `limit` asks for.
 pub const MAX_LIMIT: usize = 500;
-
-/// The longest date range `spending_totals` reads in one call: about 5 years, as months so a range
-/// over leap days is measured as a person would.
-pub const MAX_RANGE_MONTHS: i32 = 60;
 
 const SEARCH_TRANSACTIONS: &str = "search_transactions";
 
@@ -195,16 +190,7 @@ pub struct SearchTransactions {
     after: Option<Cursor>,
 }
 
-/// Shown as the arguments it decodes from, so the schema is the one a call is read by.
-impl JsonSchema for SearchTransactions {
-    fn schema_name() -> Cow<'static, str> {
-        SearchTransactionsArguments::schema_name()
-    }
-
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        SearchTransactionsArguments::json_schema(generator)
-    }
-}
+lib_viper::shown_as_arguments!(SearchTransactions, SearchTransactionsArguments);
 
 fn amount(text: Option<&str>, field: &'static str) -> Result<Option<Money>> {
     text.map(|text| {
@@ -222,7 +208,7 @@ impl TryFrom<SearchTransactionsArguments> for SearchTransactions {
         if let (Some(from), Some(to)) = (arguments.from, arguments.to)
             && from > to
         {
-            return Err(Error::RangeReversed);
+            return Err(Error::Range(RangeRefused::Reversed));
         }
         Ok(Self {
             filters: TransactionFilters {
@@ -250,14 +236,6 @@ impl TryFrom<SearchTransactionsArguments> for SearchTransactions {
                 .transpose()?,
         })
     }
-}
-
-/// A Unit as an Assistant reads it: only its id and code (ADR-0069 exposes no prices).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct AssistantUnit {
-    pub id: String,
-    /// The Unit's code, such as `AUD`, which every amount beside it is read in.
-    pub code: String,
 }
 
 /// One page of matching Transactions.
@@ -318,12 +296,9 @@ fn account_units(ports: &dyn TransactionsPorts) -> BTreeMap<AccountId, UnitId> {
 }
 
 fn assistant_unit(ports: &dyn TransactionsPorts, unit: Option<UnitId>) -> AssistantUnit {
-    AssistantUnit {
-        id: unit.map(|id| id.to_string()).unwrap_or_default(),
-        code: unit
-            .and_then(|id| ports.transaction_unit_code(id))
-            .unwrap_or_default(),
-    }
+    unit.map_or_else(AssistantUnit::missing, |id| {
+        AssistantUnit::new(id, ports.transaction_unit_code(id))
+    })
 }
 
 /// The Transactions, newest date first and then by id: the order the pages and cursor follow.
@@ -439,50 +414,32 @@ pub enum GroupBy {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpendingTotalsArguments {
-    /// The earliest date, inclusive, `YYYY-MM-DD`.
-    #[schemars(with = "String")]
-    pub from: Date,
-    /// The latest date, inclusive, `YYYY-MM-DD`, at most 5 years after `from`.
-    #[schemars(with = "String")]
-    pub to: Date,
+    #[serde(flatten)]
+    pub range: DateRange,
     pub group_by: GroupBy,
 }
 
 /// `spending_totals`' arguments, checked: a reversed range or one longer than about 5 years is
-/// refused as it decodes.
+/// refused as it decodes, by [`DateRange`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "SpendingTotalsArguments")]
+#[serde(from = "SpendingTotalsArguments")]
 pub struct SpendingTotals {
     from: Date,
     to: Date,
     group_by: GroupBy,
 }
 
-impl TryFrom<SpendingTotalsArguments> for SpendingTotals {
-    type Error = Error;
-
-    fn try_from(arguments: SpendingTotalsArguments) -> Result<Self> {
-        let SpendingTotalsArguments { from, to, group_by } = arguments;
-        if from > to {
-            return Err(Error::RangeReversed);
+impl From<SpendingTotalsArguments> for SpendingTotals {
+    fn from(arguments: SpendingTotalsArguments) -> Self {
+        Self {
+            from: arguments.range.from(),
+            to: arguments.range.to(),
+            group_by: arguments.group_by,
         }
-        if to > from.add_months(MAX_RANGE_MONTHS) {
-            return Err(Error::RangeTooLong);
-        }
-        Ok(Self { from, to, group_by })
     }
 }
 
-/// Shown as the arguments it decodes from, as [`SearchTransactions`] is.
-impl JsonSchema for SpendingTotals {
-    fn schema_name() -> Cow<'static, str> {
-        SpendingTotalsArguments::schema_name()
-    }
-
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        SpendingTotalsArguments::json_schema(generator)
-    }
-}
+lib_viper::shown_as_arguments!(SpendingTotals, SpendingTotalsArguments);
 
 /// The totals over a date range, group by group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -1090,6 +1047,16 @@ mod tests {
             )
             .contains("account")
         );
+    }
+
+    #[test]
+    fn totals_refuse_an_unknown_field_beside_the_range() {
+        let detail = refused(
+            1,
+            json!({ "from": "2026-01-01", "to": "2026-02-01", "group_by": "month", "account_id": "x" }),
+        );
+
+        assert!(detail.contains("account_id"), "{detail}");
     }
 
     #[test]
