@@ -425,14 +425,21 @@ impl AssistantsPagePresenter {
     }
 
     fn started(&mut self, started: Started, router: &mut dyn AssistantsRouter, at_launch: bool) {
-        self.loaded = started.loaded;
-        match started.status {
-            None => {
+        let status = match started {
+            Started::Refused(error) => {
+                self.loaded = Err(error);
                 if at_launch && let Err(error) = &self.loaded {
                     self.failed(router, load_error_text(error));
                 }
+                return;
             }
-            Some(ServerStatus::On { port }) => {
+            Started::Ran { loaded, status } => {
+                self.loaded = loaded;
+                status
+            }
+        };
+        match status {
+            ServerStatus::On { port } => {
                 if !at_launch {
                     router.notify(Notice::Toast(
                         ToastKind::Success,
@@ -440,12 +447,12 @@ impl AssistantsPagePresenter {
                     ));
                 }
             }
-            Some(ServerStatus::NotRunning(reason)) => {
+            ServerStatus::NotRunning(reason) => {
                 if at_launch {
                     self.failed(router, self.reason_text(reason));
                 }
             }
-            Some(ServerStatus::Off) => {}
+            ServerStatus::Off => {}
         }
     }
 

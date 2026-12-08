@@ -21,9 +21,16 @@ pub use switch_server::{SwitchServer, Switched};
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use lib_core::Date;
+    use std::rc::Rc;
+
+    use lib_core::{Clock, Date};
 
     use crate::entity::{Access, Approval, Assistant, AssistantDraft, AssistantId, TokenHash};
+    use crate::fake::{
+        FakeServer, FixedMint, InMemoryAssistantsFile, RecordingClipboard, RecordingSwitch,
+        SampleDomains,
+    };
+    use crate::protocols::AssistantPorts;
 
     pub fn day(text: &str) -> Date {
         text.parse().expect("an ISO date in a test")
@@ -46,6 +53,47 @@ pub(crate) mod test_support {
             created: day("2026-11-01"),
             last_used: None,
             approve: Approval::Ask,
+        }
+    }
+
+    /// Composes this crate's layer into the process Locale, which every test that reads text
+    /// needs.
+    pub fn locale() {
+        lib_locale::init_with_layers("en-US", &[crate::msg::LAYER]);
+    }
+
+    /// The fakes behind the ports, for a test to read back.
+    pub struct Fakes {
+        pub file: Rc<InMemoryAssistantsFile>,
+        pub server: Rc<FakeServer>,
+        pub switch: Rc<RecordingSwitch>,
+        pub clipboard: Rc<RecordingClipboard>,
+        pub ports: AssistantPorts,
+    }
+
+    /// The ports over a file holding `assistants`, the seven sample domains with Transactions the
+    /// one that writes, a server that binds, and today 7 December 2026.
+    pub fn fakes(assistants: Vec<Assistant>) -> Fakes {
+        locale();
+        let file = Rc::new(InMemoryAssistantsFile::holding(assistants));
+        let server = Rc::new(FakeServer::default());
+        let switch = Rc::new(RecordingSwitch::default());
+        let clipboard = Rc::new(RecordingClipboard::default());
+        let ports = AssistantPorts {
+            file: file.clone(),
+            mint: Rc::new(FixedMint([7; 32])),
+            server: server.clone(),
+            domains: Rc::new(SampleDomains),
+            switch: switch.clone(),
+            clipboard: clipboard.clone(),
+            clock: Clock::fixed(day("2026-12-07")),
+        };
+        Fakes {
+            file,
+            server,
+            switch,
+            clipboard,
+            ports,
         }
     }
 }

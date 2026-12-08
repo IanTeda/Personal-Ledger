@@ -19,10 +19,7 @@ pub struct SwitchServer {
 
 impl SwitchServer {
     pub fn run(self, ports: &AssistantPorts) -> Result<Switched> {
-        if let Err(error) = ports.switch.write_enabled(self.enabled) {
-            tracing::warn!(%error, enabled = self.enabled, "The Assistant server switch wasn't saved");
-            return Err(error);
-        }
+        ports.switch.write_enabled(self.enabled)?;
         if self.enabled {
             return Ok(Switched::Started(
                 StartServer { port: self.port }.run(ports),
@@ -38,12 +35,12 @@ impl SwitchServer {
 mod tests {
     use super::*;
     use crate::Error;
-    use crate::presenter::test_support::fakes;
+    use crate::interactor::test_support::fakes;
     use crate::protocols::AssistantServer;
     use crate::server::ServerStatus;
 
     #[test]
-    fn a_switch_write_that_fails_starts_and_stops_nothing() {
+    fn a_switch_write_that_fails_stops_nothing() {
         let fakes = fakes(Vec::new());
         fakes.server.start(8123);
         fakes.switch.fail();
@@ -53,21 +50,25 @@ mod tests {
             port: 8123,
         }
         .run(&fakes.ports);
+
         assert_eq!(result, Err(Error::WriteFailed));
         assert_eq!(fakes.server.status(), ServerStatus::On { port: 8123 });
+    }
 
-        let fresh = crate::presenter::test_support::fakes(Vec::new());
-        fresh.switch.fail();
-        assert!(
-            SwitchServer {
-                enabled: true,
-                port: 8123
-            }
-            .run(&fresh.ports)
-            .is_err()
-        );
-        assert_eq!(fresh.server.status(), ServerStatus::Off);
-        assert!(fresh.server.handed().is_empty());
+    #[test]
+    fn a_switch_write_that_fails_starts_nothing() {
+        let fakes = fakes(Vec::new());
+        fakes.switch.fail();
+
+        let result = SwitchServer {
+            enabled: true,
+            port: 8123,
+        }
+        .run(&fakes.ports);
+
+        assert!(result.is_err());
+        assert_eq!(fakes.server.status(), ServerStatus::Off);
+        assert!(fakes.server.handed().is_empty());
     }
 
     #[test]
@@ -82,8 +83,8 @@ mod tests {
         assert_eq!(
             on.map(|switched| matches!(
                 switched,
-                Switched::Started(Started {
-                    status: Some(ServerStatus::On { port: 8123 }),
+                Switched::Started(Started::Ran {
+                    status: ServerStatus::On { port: 8123 },
                     ..
                 })
             )),

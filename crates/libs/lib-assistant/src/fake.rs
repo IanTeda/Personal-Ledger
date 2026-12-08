@@ -22,6 +22,7 @@ pub struct InMemoryAssistantsFile {
     /// What every read and write refuses with, as a loosened or garbled file does.
     refusal: RefCell<Option<Error>>,
     writes: Cell<usize>,
+    reads: Cell<usize>,
 }
 
 impl InMemoryAssistantsFile {
@@ -31,7 +32,13 @@ impl InMemoryAssistantsFile {
             assistants: RefCell::new(assistants),
             refusal: RefCell::new(None),
             writes: Cell::new(0),
+            reads: Cell::new(0),
         }
+    }
+
+    /// How many reads have been made, refused or not.
+    pub fn reads(&self) -> usize {
+        self.reads.get()
     }
 
     /// How many writes have landed.
@@ -56,6 +63,7 @@ impl InMemoryAssistantsFile {
 
 impl AssistantsFile for InMemoryAssistantsFile {
     fn read(&self) -> Result<Vec<Assistant>> {
+        self.reads.set(self.reads.get() + 1);
         self.refused(false)?;
         Ok(self.assistants.borrow().clone())
     }

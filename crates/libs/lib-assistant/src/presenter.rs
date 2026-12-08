@@ -53,60 +53,10 @@ fn refusal_text(error: &Error) -> String {
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use std::rc::Rc;
-
-    use lib_core::Clock;
     use lib_viper::dialog::{DialogKeys, dialog_keymap};
     use lib_viper::keymap::KeyBindingConfig;
 
-    use crate::Assistant;
-    use crate::fake::{
-        FakeServer, FixedMint, InMemoryAssistantsFile, RecordingClipboard, RecordingSwitch,
-        SampleDomains,
-    };
-    use crate::interactor::test_support::day;
-    use crate::protocols::AssistantPorts;
-
-    /// Composes this crate's layer into the process Locale, which every test that reads text
-    /// needs.
-    pub fn locale() {
-        lib_locale::init_with_layers("en-US", &[crate::msg::LAYER]);
-    }
-
-    /// The fakes behind the ports, for a test to read back.
-    pub struct Fakes {
-        pub file: Rc<InMemoryAssistantsFile>,
-        pub server: Rc<FakeServer>,
-        pub switch: Rc<RecordingSwitch>,
-        pub clipboard: Rc<RecordingClipboard>,
-        pub ports: AssistantPorts,
-    }
-
-    /// The ports over a file holding `assistants`, the seven sample domains with Transactions the
-    /// one that writes, a server that binds, and today 7 December 2026.
-    pub fn fakes(assistants: Vec<Assistant>) -> Fakes {
-        locale();
-        let file = Rc::new(InMemoryAssistantsFile::holding(assistants));
-        let server = Rc::new(FakeServer::default());
-        let switch = Rc::new(RecordingSwitch::default());
-        let clipboard = Rc::new(RecordingClipboard::default());
-        let ports = AssistantPorts {
-            file: file.clone(),
-            mint: Rc::new(FixedMint([7; 32])),
-            server: server.clone(),
-            domains: Rc::new(SampleDomains),
-            switch: switch.clone(),
-            clipboard: clipboard.clone(),
-            clock: Clock::fixed(day("2026-12-07")),
-        };
-        Fakes {
-            file,
-            server,
-            switch,
-            clipboard,
-            ports,
-        }
-    }
+    pub use crate::interactor::test_support::{Fakes, fakes, locale};
 
     /// The Dialog keys a Dialog's legend reads, bound as `lib-shell`'s defaults bind them.
     pub fn dialog_keys() -> DialogKeys {

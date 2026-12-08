@@ -17,21 +17,35 @@ fn served(assistants: &[Assistant]) -> Vec<ServedAssistant> {
 }
 
 /// Hands the server the Assistants kept now. A file that won't read hands it none, so an
-/// Assistant just revoked can't stay served.
+/// Assistant just revoked can't stay served. The adapter has logged every failure but a loose
+/// file, which only this logs.
 pub(crate) fn hand_over(ports: &AssistantPorts) {
-    let assistants = ports.file.read().unwrap_or_else(|error| {
-        tracing::warn!(%error, "Handed the Assistant server no Assistants: the file didn't read");
-        Vec::new()
-    });
-    ports.server.set_assistants(served(&assistants));
+    hand_over_loaded(ports, &ports.file.read());
 }
 
-/// What a start found: the file as read, and the server's status, `None` when a loose file
-/// kept it from starting.
+/// [`hand_over`] over a read the caller already made.
+fn hand_over_loaded(ports: &AssistantPorts, loaded: &Result<Vec<Assistant>>) {
+    let assistants = match loaded {
+        Ok(assistants) => assistants.as_slice(),
+        Err(error) => {
+            if matches!(error, Error::NotRestricted { .. }) {
+                tracing::warn!(%error, "Handed the Assistant server no Assistants: the file isn't restricted");
+            }
+            &[]
+        }
+    };
+    ports.server.set_assistants(served(assistants));
+}
+
+/// What a start found: a loose file that kept it from starting, or the file as read and the
+/// server's status.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Started {
-    pub loaded: Result<Vec<Assistant>>,
-    pub status: Option<ServerStatus>,
+pub enum Started {
+    Refused(Error),
+    Ran {
+        loaded: Result<Vec<Assistant>>,
+        status: ServerStatus,
+    },
 }
 
 /// Start the server on `port` unless `assistants.conf` is open to other users, then hand it the
@@ -47,13 +61,10 @@ impl StartServer {
         let loaded = ports.file.read();
         if let Err(error @ Error::NotRestricted { .. }) = &loaded {
             tracing::warn!(%error, "Didn't start the Assistant server: its file isn't restricted");
-            return Started {
-                loaded,
-                status: None,
-            };
+            return Started::Refused(error.clone());
         }
         let status = ports.server.start(self.port);
-        hand_over(ports);
+        hand_over_loaded(ports, &loaded);
         match status {
             ServerStatus::On { port } => tracing::info!(port, "Started the Assistant server"),
             ServerStatus::NotRunning(reason) => {
@@ -65,10 +76,7 @@ impl StartServer {
             }
             ServerStatus::Off => {}
         }
-        Started {
-            loaded,
-            status: Some(status),
-        }
+        Started::Ran { loaded, status }
     }
 }
 
@@ -77,8 +85,8 @@ mod tests {
     use super::*;
     use crate::Reason;
     use crate::entity::{AssistantId, Chmod};
+    use crate::interactor::test_support::fakes;
     use crate::interactor::test_support::kept;
-    use crate::presenter::test_support::fakes;
     use crate::protocols::AssistantServer;
 
     fn loose() -> Error {
@@ -94,8 +102,23 @@ mod tests {
 
         let started = StartServer { port: 8123 }.run(&fakes.ports);
 
-        assert_eq!(started.status, Some(ServerStatus::On { port: 8123 }));
+        assert!(matches!(
+            started,
+            Started::Ran {
+                status: ServerStatus::On { port: 8123 },
+                ..
+            }
+        ));
         assert_eq!(fakes.server.handed()[0][0].id, AssistantId(1));
+    }
+
+    #[test]
+    fn a_start_reads_the_file_once() {
+        let fakes = fakes(vec![kept(1, "a")]);
+
+        StartServer { port: 8123 }.run(&fakes.ports);
+
+        assert_eq!(fakes.file.reads(), 1);
     }
 
     #[test]
@@ -105,8 +128,7 @@ mod tests {
 
         let started = StartServer { port: 8123 }.run(&fakes.ports);
 
-        assert_eq!(started.status, None);
-        assert_eq!(started.loaded, Err(loose()));
+        assert_eq!(started, Started::Refused(loose()));
         assert_eq!(fakes.server.status(), ServerStatus::Off);
         assert!(fakes.server.handed().is_empty());
     }
@@ -118,9 +140,12 @@ mod tests {
 
         let started = StartServer { port: 8123 }.run(&fakes.ports);
 
-        assert_eq!(
-            started.status,
-            Some(ServerStatus::NotRunning(Reason::AddrInUse))
-        );
+        assert!(matches!(
+            started,
+            Started::Ran {
+                status: ServerStatus::NotRunning(Reason::AddrInUse),
+                ..
+            }
+        ));
     }
 }
