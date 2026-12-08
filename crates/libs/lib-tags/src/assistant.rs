@@ -2,7 +2,7 @@
 //! [`TagRepository`] read, and the write tools `add_tag` and `edit_tag` (ADR-0072), each wrapping
 //! the Interactor the Add and Edit tag Dialogs run, over the [`TagsPorts`] the Dialogs share.
 //! Transport-free: the types derive `serde` and `schemars` and the descriptors are `lib-viper`'s,
-//! so `lib-database` binds the read to its read snapshot and the writes to `LedgerPorts`, and
+//! so `lib-database` binds the read to its stores and the writes to `LedgerPorts`, and
 //! `lib-mcp` serves them without this crate knowing either.
 
 use std::cell::RefCell;

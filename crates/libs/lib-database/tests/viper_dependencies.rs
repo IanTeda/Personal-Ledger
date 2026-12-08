@@ -91,7 +91,7 @@ const FORBIDDEN: &[&str] = &[
 /// `lib_tracing`, an adapter crate, a cross-domain module, the Shell (for any crate but
 /// [`SHELL_DEPENDANTS`]), or a composition crate (for any crate but [`COMPOSITION_DEPENDANTS`]).
 /// The price feed may depend on no feature crate but `lib_units`, and the MCP adapter on no
-/// workspace crate but `lib_core`, `lib_viper` and `lib_assistant`.
+/// workspace crate but `lib_core`, `lib_config`, `lib_viper` and `lib_assistant`.
 fn forbidden(name: &str, dependency: &str) -> bool {
     if dependency == name {
         return false;
@@ -188,7 +188,7 @@ fn feature_crates_depend_on_no_feature_crate_toolkit_or_database() {
          a UI toolkit (gpui, gpui-component, ratatui, crossterm), the MCP transport (rmcp, axum, \
          tokio), an adapter crate (lib_database, lib_mcp, \
          lib_price_feed) or a cross-domain module, lib_price_feed depends on no feature crate but \
-         lib_units, lib_mcp on no workspace crate but lib_core, lib_viper and lib_assistant, a \
+         lib_units, lib_mcp on no workspace crate but lib_core, lib_config, lib_viper and lib_assistant, a \
          cross-domain module depends only on the feature crates it writes, and only the \
          bins and lib_database depend on lib_shell or lib_settings, and only the two Clients on \
          lib_commands, which may reach no adapter crate or toolkit. See \
