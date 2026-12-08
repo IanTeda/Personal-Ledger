@@ -124,6 +124,57 @@ fn revokes_confirm_button_removes_the_assistant(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn rotate_tokens_cancel_writes_nothing(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code"], false);
+    let mut ui = on_assistants(app);
+    let before = fakes.file.read().expect("the in-memory file reads");
+
+    ui.press("l r");
+    assert_eq!(ui.dialog(), Some("RotateToken"));
+    ui.click("rotate-token-cancel");
+
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(fakes.file.read(), Ok(before));
+    assert!(fakes.server.handed().is_empty());
+}
+
+#[gpui::test]
+fn rotate_tokens_buttons_rotate_copy_and_close_on_done(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code"], false);
+    let mut ui = on_assistants(app);
+    let before = fakes.file.read().expect("the in-memory file reads");
+
+    ui.press("l r");
+    ui.click("rotate-token-confirm");
+    assert_eq!(ui.dialog(), Some("TokenRotated"));
+    let token = ui.dialog_value("token").expect("the new token is shown");
+    ui.click("assistant-copy");
+    assert_eq!(
+        ui.cx.read_from_clipboard().and_then(|item| item.text()),
+        Some(token.clone())
+    );
+    ui.cx
+        .write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
+    ui.click("assistant-copy-token");
+    assert_eq!(
+        ui.cx.read_from_clipboard().and_then(|item| item.text()),
+        Some(token.clone())
+    );
+    ui.click("assistant-done");
+
+    assert_eq!(ui.dialog(), None);
+    let after = fakes.file.read().expect("the in-memory file reads");
+    assert_ne!(after[0].token_sha256, before[0].token_sha256);
+    assert_eq!(after[0].token_sha256, lib_assistant::TokenHash::of(&token));
+    assert!(
+        ui.toast_texts()
+            .contains(&"Rotated the token for Claude Code".to_string()),
+        "{:?}",
+        ui.toast_texts()
+    );
+}
+
+#[gpui::test]
 fn a_request_dates_last_used_on_the_page_reached_by_clicks(app: &mut TestAppContext) {
     let fakes = AssistantFakes::install(app, &["Claude Code"], true);
     let mut ui = on_assistants(app);

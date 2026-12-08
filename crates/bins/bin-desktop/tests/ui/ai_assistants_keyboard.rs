@@ -1,6 +1,6 @@
 //! Settings › AI assistants driven by keys (#1755): the palette's `:settings ai-assistants` and
-//! `:assistants …`, `n`, `e`, `x` and `s` on the page, the Add assistant Dialog through to its
-//! token, Revoke, the server coming up at launch, and each Ledger opened, swapped and closed
+//! `:assistants …`, `n`, `e`, `x`, `r` and `s` on the page, the Add assistant Dialog through to its
+//! token, Revoke, Rotate token through to its new token, the server coming up at launch, and each Ledger opened, swapped and closed
 //! reaching the server's path without a restart. The server, the file and the switch are fakes
 //! installed before the Shell is built, so no test binds a socket or touches `assistants.conf`.
 
@@ -145,6 +145,82 @@ fn x_revokes_the_selected_assistant_after_its_confirmation(app: &mut TestAppCont
     assert_eq!(ui.dialog(), None);
     assert_eq!(page(&mut ui).names, ["Desk"]);
     assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+}
+
+#[gpui::test]
+fn r_rotates_the_selected_assistants_token_and_shows_the_new_one_once(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+    let before = fakes.file.read().expect("the in-memory file reads");
+
+    ui.press("r");
+    assert_eq!(ui.dialog(), Some("RotateToken"));
+    ui.press("escape");
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(
+        fakes.file.read().as_ref(),
+        Ok(&before),
+        "Esc writes nothing"
+    );
+
+    ui.press("r enter");
+    assert_eq!(ui.dialog(), Some("TokenRotated"));
+    let token = ui.dialog_value("token").expect("the new token is shown");
+    assert!(token.starts_with("plk_"));
+    let after = fakes.file.read().expect("the in-memory file reads");
+    assert_eq!(
+        after[0].token_sha256,
+        lib_assistant::TokenHash::of(&token),
+        "the new token's hash replaces the old"
+    );
+    assert_eq!(after[0].name, before[0].name);
+    assert_eq!(after[0].access, before[0].access);
+    assert_eq!(after[1], before[1], "the other Assistant keeps its token");
+    assert_eq!(
+        fakes
+            .server
+            .handed()
+            .last()
+            .map(|served| served[0].token_hash.clone()),
+        Some(lib_assistant::TokenHash::of(&token)),
+        "the server is handed the new hash"
+    );
+
+    ui.press("c");
+    assert_eq!(
+        ui.cx.read_from_clipboard().and_then(|item| item.text()),
+        Some(token.clone())
+    );
+    ui.press("enter");
+    assert_eq!(ui.dialog(), None);
+    assert!(
+        ui.toast_texts()
+            .contains(&"Rotated the token for Claude Code".to_string()),
+        "{:?}",
+        ui.toast_texts()
+    );
+    assert_eq!(page(&mut ui).names, ["Claude Code", "Desk"]);
+}
+
+#[gpui::test]
+fn the_palettes_assistants_rotate_opens_rotate_token_on_the_assistant_named(
+    app: &mut TestAppContext,
+) {
+    let _fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = Harness::new(app);
+    focused(&mut ui);
+
+    ui.press(": a s s i s t a n t s space r o t a t e space d e s k enter");
+
+    assert_eq!(ui.dialog(), Some("RotateToken"));
+    assert!(
+        ui.dialog_value("warning")
+            .is_some_and(|warning| warning.contains("Desk")),
+        "{:?}",
+        ui.dialog_value("warning")
+    );
+    assert_eq!(page(&mut ui).selected.as_deref(), Some("Desk"));
 }
 
 #[gpui::test]

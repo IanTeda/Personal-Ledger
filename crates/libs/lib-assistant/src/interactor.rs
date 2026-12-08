@@ -8,6 +8,7 @@ mod add_assistant;
 mod edit_assistant;
 mod record_uses;
 mod revoke_assistant;
+mod rotate_token;
 mod start_server;
 mod switch_server;
 
@@ -15,6 +16,7 @@ pub use add_assistant::{AddAssistant, Added};
 pub use edit_assistant::EditAssistant;
 pub use record_uses::RecordUses;
 pub use revoke_assistant::RevokeAssistant;
+pub use rotate_token::{RotateToken, Rotated};
 pub(crate) use start_server::hand_over;
 pub use start_server::{StartServer, Started};
 pub use switch_server::{SwitchServer, Switched};

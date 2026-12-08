@@ -184,7 +184,14 @@ impl Handler {
                 ControlFlow::Break(Some(
                     self.0
                         .approvals
-                        .ask(caller.id, tool.name, arguments, ledger, question)
+                        .ask(
+                            caller.id,
+                            &caller.token_hash,
+                            tool.name,
+                            arguments,
+                            ledger,
+                            question,
+                        )
                         .into(),
                 ))
             }
@@ -208,6 +215,7 @@ impl Handler {
         match asking.state.as_deref() {
             Some(state) => match self.0.approvals.check(
                 caller.id,
+                &caller.token_hash,
                 tool.name,
                 arguments,
                 ledger,

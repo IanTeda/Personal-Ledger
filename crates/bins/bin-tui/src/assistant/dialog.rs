@@ -6,13 +6,14 @@
 //! Keys: a key is looked up first in `lib-shell`'s Dialog keymap, so `[keybindings]` moves it (by
 //! default `Tab`/`Shift-Tab` move between fields, `Enter` confirms and `Esc` cancels). `j`/`k` step
 //! the domain rows while one is focused and type into the Name otherwise, as the Presenter says
-//! (`steps_list`). Printable keys and `Backspace` edit the Name; after Create, `c` copies the
-//! token. The footer names the keys the Presenter says its Dialog takes.
+//! (`steps_list`). Printable keys and `Backspace` edit the Name; after Create, and after Rotate
+//! token's Rotate, `c` copies the token. The footer names the keys the Presenter says its Dialog takes.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use lib_assistant::presenter::{
     AssistantFormEvent, AssistantFormPresenter, AssistantFormViewModel, AssistantsDialogPresenter,
-    RevokeAssistantEvent, RevokeAssistantPresenter,
+    CreatedView, RevokeAssistantEvent, RevokeAssistantPresenter, RotateTokenEvent,
+    RotateTokenPresenter,
 };
 use lib_assistant::{Access, AssistantsOutcome};
 use lib_shell::DialogCommand;
@@ -38,6 +39,7 @@ const LABEL_WIDTH: u16 = 20;
 pub enum Dialog {
     Form(Box<AssistantFormPresenter>),
     Revoke(RevokeAssistantPresenter),
+    Rotate(RotateTokenPresenter),
 }
 
 impl From<AssistantsDialogPresenter> for Dialog {
@@ -46,6 +48,7 @@ impl From<AssistantsDialogPresenter> for Dialog {
         match presenter {
             AssistantsDialogPresenter::Form(form) => Self::Form(form),
             AssistantsDialogPresenter::Revoke(revoke) => Self::Revoke(revoke),
+            AssistantsDialogPresenter::Rotate(rotate) => Self::Rotate(rotate),
         }
     }
 }
@@ -78,6 +81,19 @@ impl Dialog {
                     revoke.handle(event, router);
                 }
             }
+            Self::Rotate(rotate) => {
+                let event = match command {
+                    Some(DialogCommand::Back) => Some(RotateTokenEvent::Cancel),
+                    Some(DialogCommand::Select | DialogCommand::Submit) => {
+                        Some(RotateTokenEvent::Confirm)
+                    }
+                    // `c` copies the new token once it is shown.
+                    _ => edited(key).map(|edit| RotateTokenEvent::Input(DialogInput::Text(edit))),
+                };
+                if let Some(event) = event {
+                    rotate.handle(event, router);
+                }
+            }
         }
     }
 
@@ -103,6 +119,16 @@ impl Dialog {
             Self::Revoke(revoke) => {
                 let view = revoke.view_model();
                 let lines = vec![Line::from(view.warning)];
+                (view.frame, lines, view.hints)
+            }
+            Self::Rotate(rotate) => {
+                let view = rotate.view_model();
+                let lines = match &view.rotated {
+                    Some(rotated) => {
+                        token_lines(rotated, &lib_assistant::msg::assistant_field_access(), c)
+                    }
+                    None => vec![Line::from(view.warning)],
+                };
                 (view.frame, lines, view.hints)
             }
         };
@@ -181,31 +207,35 @@ fn form_event(
     }
 }
 
-fn form_lines(view: &AssistantFormViewModel, c: &Colours) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    if let Some(created) = &view.created {
-        lines.push(Line::from(Span::styled(
+/// The token step Add assistant shows after Create and Rotate token after Rotate: the Assistant,
+/// the address and the whole token, shown once.
+fn token_lines(created: &CreatedView, access_label: &str, c: &Colours) -> Vec<Line<'static>> {
+    vec![
+        Line::from(Span::styled(
             created.title.clone(),
             Style::default().add_modifier(Modifier::BOLD),
-        )));
-        lines.push(Line::from(Span::styled(created.callout.clone(), c.muted())));
-        lines.push(Line::default());
-        lines.push(fact(&view.access.label, &created.access, c));
-        lines.push(fact(&created.address_label, &created.address, c));
-        lines.push(Line::from(vec![
+        )),
+        Line::from(Span::styled(created.callout.clone(), c.muted())),
+        Line::default(),
+        fact(access_label, &created.access, c),
+        fact(&created.address_label, &created.address, c),
+        Line::from(vec![
             label(&created.token_label, true, c),
             Span::styled(
                 created.token.clone(),
                 Style::default().add_modifier(Modifier::BOLD),
             ),
-        ]));
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            created.shown_once.clone(),
-            c.muted(),
-        )));
-        return lines;
+        ]),
+        Line::default(),
+        Line::from(Span::styled(created.shown_once.clone(), c.muted())),
+    ]
+}
+
+fn form_lines(view: &AssistantFormViewModel, c: &Colours) -> Vec<Line<'static>> {
+    if let Some(created) = &view.created {
+        return token_lines(created, &view.access.label, c);
     }
+    let mut lines = Vec::new();
     lines.push(form::text_line(&view.name, LABEL_WIDTH, c));
     if let Some(error) = &view.name_error {
         lines.push(Line::from(Span::styled(error.clone(), c.negative())));

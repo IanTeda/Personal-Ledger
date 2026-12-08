@@ -1,5 +1,5 @@
 //! The AI assistants module's TUI half (ADR-0071, #1756): Settings › AI assistants and its Add,
-//! Edit and Revoke assistant Dialogs, `impl AssistantsRouter`, and the device ports
+//! Edit and Revoke assistant and Rotate token Dialogs, `impl AssistantsRouter`, and the device ports
 //! `lib-assistant`'s Presenters reach. Every rule, every piece of text, the keymap and the hints
 //! are `lib-assistant`'s; this folder turns crossterm keys into Presenter events and the Shell
 //! draws the view models, as the Desktop's `assistant/` does in gpui.

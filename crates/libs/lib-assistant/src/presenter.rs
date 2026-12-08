@@ -1,5 +1,5 @@
-//! One Presenter per AI assistants View (#1741): the page, the Add and Edit assistant form and the
-//! Revoke assistant confirmation. Each takes events through `handle` and builds a plain-data view
+//! One Presenter per AI assistants View (#1741): the page, the Add and Edit assistant form, the
+//! Revoke assistant confirmation and the Rotate token Dialog (#1794). Each takes events through `handle` and builds a plain-data view
 //! model through `view_model`, its text already localised from [`crate::msg`], so a View only
 //! draws, and both Clients host the same Presenters (ADR-0071). They share the ports as
 //! [`AssistantPorts`]; the page asks for its Dialogs through the
@@ -15,6 +15,7 @@ mod assistant_form;
 mod assistants_dialog;
 mod assistants_page;
 mod revoke_assistant;
+mod rotate_token;
 
 use access::{access_summary, domain_label};
 pub use assistant_form::{
@@ -27,10 +28,11 @@ pub use assistants_page::{
     LedgerState, ServerBlock, ServerState,
 };
 pub use revoke_assistant::{RevokeAssistantEvent, RevokeAssistantPresenter, RevokeViewModel};
+pub use rotate_token::{RotateTokenEvent, RotateTokenPresenter, RotateTokenViewModel};
 
 use crate::{Error, msg};
 
-/// The Message for a refusal of Add, Edit or Revoke.
+/// The Message for a refusal of Add, Edit, Revoke or Rotate token.
 fn refusal_text(error: &Error) -> String {
     match error {
         Error::NotFound(_) => msg::assistant_refusal_gone(),

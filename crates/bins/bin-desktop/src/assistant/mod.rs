@@ -1,5 +1,5 @@
 //! The AI assistants module's Desktop half (ADR-0071, #1755): the Views for Settings › AI
-//! assistants and its Add, Edit and Revoke assistant Dialogs, `impl AssistantsRouter`, and the
+//! assistants and its Add, Edit and Revoke assistant and Rotate token Dialogs, `impl AssistantsRouter`, and the
 //! clipboard. Every rule, every piece of text, the keymap and the hints are `lib-assistant`'s, and
 //! the other device ports and the hosting `lib-mcp`'s; this folder draws the view models, routes,
 //! and answers the clipboard.

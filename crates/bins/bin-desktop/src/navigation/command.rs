@@ -853,6 +853,7 @@ mod tests {
             "assistants new",
             "assistants edit",
             "assistants revoke",
+            "assistants rotate",
             "assistants server",
         ] {
             let row = entries

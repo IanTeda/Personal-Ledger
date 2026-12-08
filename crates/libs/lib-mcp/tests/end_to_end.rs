@@ -501,6 +501,34 @@ async fn revoke_cuts_an_assistant_off_at_once_its_call_in_flight_included() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn rotating_refuses_the_old_token_at_once_and_passes_the_new_one() {
+    let (toolbox, server, url) = started();
+    let held = tokio::spawn({
+        let url = url.clone();
+        async move { post(&url, Some(READER), &call_tool("hold")).await.status() }
+    });
+    while toolbox.holding.load(Ordering::SeqCst) < 1 {
+        tokio::task::yield_now().await;
+    }
+
+    server.set_assistants(vec![
+        served(1, "plk_reader_rotated", Access::Read, Approval::Ask),
+        served(2, WRITER, Access::ReadWrite, Approval::Auto),
+    ]);
+
+    assert_eq!(
+        held.await.unwrap(),
+        StatusCode::UNAUTHORIZED,
+        "a request running with the old token ends"
+    );
+    let old = post(&url, Some(READER), &call_tool("list_tags")).await;
+    assert_eq!(old.status(), StatusCode::UNAUTHORIZED);
+    let new = post(&url, Some("plk_reader_rotated"), &call_tool("list_tags")).await;
+    assert_eq!(new.status(), StatusCode::OK);
+    toolbox.release.notify_waiters();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_port_in_use_is_not_running_with_that_reason() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port();
@@ -930,6 +958,30 @@ async fn a_tampered_approval_or_one_for_another_call_is_refused_as_expired() {
         &json!(tool_failure_message(&ToolFailure::ApprovalExpired)),
         "a restart voids every open approval"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approval_asked_under_a_token_since_rotated_is_refused_as_expired() {
+    let toolbox = FakeToolbox::default();
+    let (server, url, mut calls) =
+        serve_writing(&toolbox, Duration::from_secs(10), Duration::from_secs(30));
+    let state = ask(&url, ASKER, "holiday").await;
+    let rotated = "plk_asker_rotated";
+    server.set_assistants(vec![served_widely(3, rotated, Approval::Ask)]);
+
+    let refused = rpc(
+        &url,
+        rotated,
+        &asked("holiday", eliciting(), Some(&state), accept()),
+    )
+    .await;
+
+    assert_eq!(
+        failure_text(&refused),
+        &json!(tool_failure_message(&ToolFailure::ApprovalExpired)),
+        "a rotation voids the Assistant's open approvals"
+    );
+    assert!(calls.try_recv().is_err(), "nothing was sent to the Client");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1665,6 +1665,10 @@ impl Shell {
                     self.view.update(&action);
                 }
             }
+            Action::RunAssistantsCommand(event) => {
+                self.apply(Action::OpenSettingsPage(SettingsPage::AiAssistants));
+                self.assistants.borrow_mut().send(event);
+            }
             Action::SetSetting(field, value) => self.set_setting(field, value),
             Action::RunSettingsCommand(command) => {
                 if self.view.id() != ViewId::Settings {
@@ -3028,7 +3032,8 @@ fn placeholder_view(noun: Noun) -> Option<Action> {
 }
 
 /// What a module Command the TUI hosts runs: a Units Command on the Units View, as its key there
-/// does or with the Unit the palette named, and the Sync server and Backups keys on their pages
+/// does or with the Unit the palette named, an AI assistants Command on its page, as its key there
+/// does or with the Assistant named (#1794), and the Sync server and Backups keys on their pages
 /// (#898). A key's command has no `arguments`.
 fn module_action(
     page: crate::palette::ModulePage,
@@ -3049,6 +3054,11 @@ fn module_action(
                 lib_units::presenter::UnitsPageEvent::New => Action::OpenNewUnitPopup,
                 event => Action::RunUnitsCommand(event),
             });
+        }
+        lib_settings::SettingsPage::AiAssistants => {
+            let event = lib_assistant::keymap::assistants_page_keymap(config)
+                .palette_event(command, arguments)?;
+            return Some(Action::RunAssistantsCommand(event));
         }
         lib_settings::SettingsPage::SyncServer => PageCommand::Sync(
             match settings_keymap::sync_server_keymap(config).event_for(command)? {
@@ -3494,6 +3504,44 @@ mod tests {
     }
 
     #[test]
+    fn the_palettes_assistants_rotate_opens_rotate_token_on_the_assistant_named() {
+        use lib_assistant::fake::{
+            FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch, SampleDomains,
+        };
+        crate::locale::init_for_tests();
+        let file = Rc::new(InMemoryAssistantsFile::default());
+        for name in ["Claude Code", "Desk"] {
+            lib_assistant::AddAssistant {
+                draft: lib_assistant::AssistantDraft {
+                    name: name.into(),
+                    ..lib_assistant::AssistantDraft::default()
+                },
+                today: SAMPLE_DAY,
+            }
+            .run(&*file, &FixedMint([1; 32]))
+            .expect("the in-memory file keeps it");
+        }
+        let hosting = AssistantHosting::detached()
+            .with_file(file)
+            .with_mint(Rc::new(FixedMint([7; 32])))
+            .with_server(Rc::new(FakeServer::default()))
+            .with_domains(Rc::new(SampleDomains))
+            .with_switch(Rc::new(RecordingSwitch::default()))
+            .with_enabled(false);
+        let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
+        let mut shell = Shell::new(test_clock())
+            .with_assistants(hosting)
+            .with_open_ledger("test.pldb", stores);
+
+        let action = ran(&mut shell, "assistants rotate desk").expect("the Command runs");
+        shell.update(action);
+
+        assert!(shell.assistants.borrow().dialog_open());
+        let frame = drawn(&mut shell);
+        assert!(frame.contains("Rotate token for Desk?"), "{frame}");
+    }
+
+    #[test]
     fn the_assistants_server_is_told_each_ledger_opened_and_closed_and_stops_on_quit() {
         crate::locale::init_for_tests();
         let (hosting, server) = recording_hosting(true);
@@ -3694,6 +3742,18 @@ mod tests {
             (
                 "backups edit-git",
                 Action::RunSettingsCommand(PageCommand::Backup(BackupCommand::Git)),
+            ),
+            (
+                "assistants rotate",
+                Action::RunAssistantsCommand(lib_assistant::presenter::AssistantsPageEvent::Rotate),
+            ),
+            (
+                "assistants rotate claude code",
+                Action::RunAssistantsCommand(
+                    lib_assistant::presenter::AssistantsPageEvent::RotateNamed(
+                        "claude code".into(),
+                    ),
+                ),
             ),
         ];
         for (command, expected) in cases {

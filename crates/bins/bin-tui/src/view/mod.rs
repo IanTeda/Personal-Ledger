@@ -91,6 +91,9 @@ pub enum Action {
     /// A Units Command run from the palette: opens the Units view if need be, then sends the page
     /// the event its key there sends.
     RunUnitsCommand(lib_units::presenter::UnitsPageEvent),
+    /// An AI assistants Command run from the palette: opens Settings › AI assistants, then sends
+    /// the page the event its key there sends, or the Assistant the Command named.
+    RunAssistantsCommand(lib_assistant::presenter::AssistantsPageEvent),
     /// `g d` (the `docs/ux/tui-mockups/01-shell/README.md` "Jumps" table's chord), or `Enter` on the command
     /// popup's `dashboard` command — returns to the Dashboard view.
     OpenDashboard,

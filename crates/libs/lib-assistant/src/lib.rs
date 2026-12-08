@@ -1,7 +1,7 @@
 //! Assistant Access as a VIPER module (`docs/development/viper-architecture.md`, ADR-0071): an
 //! Assistant's model with its access per domain (ADR-0070) and its token, kept only as a SHA-256
 //! hash (ADR-0067, `entity`), the ports it reads and writes the device through (`protocols`), the
-//! Add, Edit and Revoke assistant Interactors (`interactor`), in-memory ports and a fixed mint for
+//! Add, Edit and Revoke assistant and Rotate token Interactors (`interactor`), in-memory ports and a fixed mint for
 //! tests (`fake`), the checks every `AssistantsFile` keeps (`contract`), and the MCP server's port,
 //! its types and the Messages its tool errors carry (`server`), which `lib-mcp` answers, and the
 //! AI assistants page's and its Add, Edit and Revoke assistant Dialogs' Presenters (`presenter`)
@@ -30,7 +30,9 @@ pub use entity::{
     Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, Chmod, Token, TokenHash,
 };
 pub use error::{Error, Result};
-pub use interactor::{AddAssistant, Added, EditAssistant, RecordUses, RevokeAssistant};
+pub use interactor::{
+    AddAssistant, Added, EditAssistant, RecordUses, RevokeAssistant, RotateToken, Rotated,
+};
 pub use protocols::{
     AssistantChange, AssistantDomain, AssistantDomains, AssistantPorts, AssistantServer,
     AssistantsDialog, AssistantsFile, AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch,

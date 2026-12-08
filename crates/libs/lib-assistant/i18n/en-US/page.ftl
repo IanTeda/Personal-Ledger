@@ -1,10 +1,11 @@
-## Settings › AI assistants and its Add, Edit and Revoke assistant Dialogs (#1741, ADR-0070).
+## Settings › AI assistants and its Add, Edit and Revoke assistant and Rotate token Dialogs (#1741, #1794, ADR-0070).
 
 ## The page's Commands and their Arguments' previews.
 
 assistant-command-new = add an Assistant and show its token once
 assistant-command-edit = edit an Assistant's name and access, the selected one by default
 assistant-command-revoke = revoke an Assistant, the selected one by default
+assistant-command-rotate = rotate an Assistant's token and show the new one once, the selected one by default
 assistant-command-server = switch the Assistant server on or off
 assistant-argument-assistant-preview = an Assistant's name, such as Claude Code
 
@@ -44,6 +45,7 @@ assistant-hint-row = assistant
 assistant-hint-add = add
 assistant-hint-edit = edit
 assistant-hint-revoke = revoke
+assistant-hint-rotate-token = rotate token
 assistant-hint-server = server
 assistant-no-such-assistant = No Assistant is named { $name }
 
@@ -117,11 +119,20 @@ assistant-revoke-title = Revoke assistant
 assistant-revoke-warning = Revoke { $name }? It stops reading your Ledgers on this device at once. To reconnect it, add it again and paste the new token into its settings.
 assistant-revoke-submit = Revoke
 
-## What Add, Edit and Revoke did, and why one was refused.
+## The Rotate token Dialog (#1794): its confirmation, then the new token shown once.
+
+assistant-rotate-title = Rotate token
+assistant-rotate-warning = Rotate token for { $name }? The current token stops working at once.
+assistant-rotate-submit = Rotate
+assistant-rotated-callout = Paste the new token into { $name }'s settings. Rotating keeps its access, approval and Last used.
+assistant-hint-rotate = rotate
+
+## What Add, Edit, Revoke and Rotate token did, and why one was refused.
 
 assistant-toast-added = Added { $name }
 assistant-toast-edited = Saved { $name }
 assistant-toast-revoked = Revoked { $name }
+assistant-toast-rotated = Rotated the token for { $name }
 assistant-refusal-gone = That Assistant is no longer on this device
 assistant-refusal-not-restricted = { $path } is open to other users. Run chmod { $mode } { $path } first.
 assistant-refusal-unreadable = The assistants file can't be read

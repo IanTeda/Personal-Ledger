@@ -1,6 +1,6 @@
 //! The AI assistants page's default keys (#1741), built on `lib_viper`'s [`Keymap`]. Movement,
-//! `new` and `edit` are the flat names every module shares; revoke and the server switch are the
-//! module's own, on `x` and `s`.
+//! `new` and `edit` are the flat names every module shares; revoke, rotate token and the server
+//! switch are the module's own, on `x`, `r` and `s`.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
@@ -14,6 +14,8 @@ use crate::presenter::AssistantsPageEvent;
 
 /// Revoke the selected Assistant, opening Revoke assistant on it.
 pub const REVOKE: &str = "assistants.revoke";
+/// Rotate the selected Assistant's token, opening Rotate token on it.
+pub const ROTATE: &str = "assistants.rotate";
 /// Switch the server on or off.
 pub const SERVER: &str = "assistants.server";
 
@@ -73,6 +75,15 @@ pub const ASSISTANTS_PAGE_BINDINGS: &[Binding<AssistantsPageEvent>] = &[
         msg::assistant_command_revoke,
         ASSISTANT,
     ),
+    Binding::listed_with_argument(
+        ROTATE,
+        "r",
+        AssistantsPageEvent::Rotate,
+        rotate_named,
+        "assistants rotate",
+        msg::assistant_command_rotate,
+        ASSISTANT,
+    ),
     Binding::listed(
         SERVER,
         "s",
@@ -82,7 +93,7 @@ pub const ASSISTANTS_PAGE_BINDINGS: &[Binding<AssistantsPageEvent>] = &[
     ),
 ];
 
-/// The Assistant edit and revoke take, by name. Assistants belong to the device, not the Ledger,
+/// The Assistant edit, revoke and rotate take, by name. Assistants belong to the device, not the Ledger,
 /// so the palette's record lookup can't complete them: the name is free text the page resolves.
 const ASSISTANT: &[Argument] = &[Argument {
     placeholder: "assistant",
@@ -108,6 +119,14 @@ fn revoke_named(_command: &'static str, arguments: &[ArgumentValue]) -> Assistan
     }
 }
 
+/// `assistants rotate`: the Assistant named; none, the selected row.
+fn rotate_named(_command: &'static str, arguments: &[ArgumentValue]) -> AssistantsPageEvent {
+    match ArgumentValue::first_text(arguments).trim() {
+        "" => AssistantsPageEvent::Rotate,
+        name => AssistantsPageEvent::RotateNamed(name.to_owned()),
+    }
+}
+
 /// The page's keymap under `config`'s overrides.
 pub fn assistants_page_keymap(config: &KeyBindingConfig) -> Keymap<AssistantsPageEvent> {
     Keymap::new(ASSISTANTS_PAGE_BINDINGS, config)
@@ -120,7 +139,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_listed_commands_are_the_decided_ones_on_n_e_x_s() {
+    fn the_listed_commands_are_the_decided_ones_on_n_e_x_r_s() {
         let keymap = assistants_page_keymap(&KeyBindingConfig::default());
         let listed: Vec<_> = keymap
             .bindings()
@@ -141,6 +160,7 @@ mod tests {
                 ("assistants new", "n", vec![]),
                 ("assistants edit", "e", vec!["assistant"]),
                 ("assistants revoke", "x", vec!["assistant"]),
+                ("assistants rotate", "r", vec!["assistant"]),
                 ("assistants server", "s", vec![]),
             ]
         );
@@ -164,6 +184,15 @@ mod tests {
             keymap.palette_event(REVOKE, &named),
             Some(AssistantsPageEvent::RevokeNamed("Claude Code".into()))
         );
+        assert_eq!(
+            keymap.palette_event(ROTATE, &named),
+            Some(AssistantsPageEvent::RotateNamed("Claude Code".into()))
+        );
+        assert_eq!(
+            keymap.palette_event(ROTATE, &[]),
+            Some(AssistantsPageEvent::Rotate)
+        );
+        assert_eq!(keymap.event("r"), Some(AssistantsPageEvent::Rotate));
         assert_eq!(
             keymap.palette_event(REVOKE, &[]),
             Some(AssistantsPageEvent::Revoke)

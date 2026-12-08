@@ -27,7 +27,7 @@ use lib_viper::view::{Hint, count};
 
 use super::access_summary;
 use crate::interactor::{RecordUses, StartServer, Started, SwitchServer, Switched};
-use crate::keymap::{REVOKE, SERVER, assistants_page_keymap};
+use crate::keymap::{REVOKE, ROTATE, SERVER, assistants_page_keymap};
 use crate::protocols::{
     AssistantChange, AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter,
 };
@@ -42,13 +42,15 @@ pub enum AssistantsPageEvent {
     Select(AssistantId),
     /// `n` and the square **+**: opens Add assistant.
     New,
-    /// `e` and `x`: Edit or Revoke the selected Assistant.
+    /// `e`, `x` and `r`: Edit, Revoke or Rotate the token of the selected Assistant.
     Edit,
     Revoke,
-    /// `assistants edit <name>` and `assistants revoke <name>`: the Assistant named, ignoring
-    /// case.
+    Rotate,
+    /// `assistants edit <name>`, `assistants revoke <name>` and `assistants rotate <name>`: the
+    /// Assistant named, ignoring case.
     EditNamed(String),
     RevokeNamed(String),
+    RotateNamed(String),
     /// A double-click on a row, or its menu's Edit assistant… and Revoke assistant….
     EditRow(AssistantId),
     RevokeRow(AssistantId),
@@ -191,12 +193,14 @@ impl Presenter for AssistantsPagePresenter {
     type ViewModel = AssistantsPageViewModel;
     type Router<'r> = dyn AssistantsRouter + 'r;
 
-    /// Edit and Revoke act on the selected Assistant and Add needs a file it can write, so without
+    /// Edit, Revoke and Rotate act on the selected Assistant and Add needs a file it can write, so without
     /// them the page refuses the key rather than swallowing it.
     fn takes(&self, event: &AssistantsPageEvent) -> bool {
         match event {
             AssistantsPageEvent::New => self.loaded.is_ok(),
-            AssistantsPageEvent::Edit | AssistantsPageEvent::Revoke => self.selected().is_some(),
+            AssistantsPageEvent::Edit
+            | AssistantsPageEvent::Revoke
+            | AssistantsPageEvent::Rotate => self.selected().is_some(),
             _ => true,
         }
     }
@@ -222,6 +226,11 @@ impl Presenter for AssistantsPagePresenter {
                     self.open(AssistantsDialog::RevokeAssistant(id), router);
                 }
             }
+            AssistantsPageEvent::Rotate => {
+                if let Some(id) = self.selected() {
+                    self.open(AssistantsDialog::RotateToken(id), router);
+                }
+            }
             AssistantsPageEvent::EditNamed(name) => {
                 if let Some(id) = self.named(&name, router) {
                     self.select(id);
@@ -232,6 +241,12 @@ impl Presenter for AssistantsPagePresenter {
                 if let Some(id) = self.named(&name, router) {
                     self.select(id);
                     self.open(AssistantsDialog::RevokeAssistant(id), router);
+                }
+            }
+            AssistantsPageEvent::RotateNamed(name) => {
+                if let Some(id) = self.named(&name, router) {
+                    self.select(id);
+                    self.open(AssistantsDialog::RotateToken(id), router);
                 }
             }
             AssistantsPageEvent::EditRow(id) => {
@@ -522,6 +537,10 @@ impl AssistantsPagePresenter {
             Hint::new(self.keymap.hint_chord(NEW), msg::assistant_hint_add()),
             Hint::new(self.keymap.hint_chord(EDIT), msg::assistant_hint_edit()),
             Hint::new(self.keymap.hint_chord(REVOKE), msg::assistant_hint_revoke()),
+            Hint::new(
+                self.keymap.hint_chord(ROTATE),
+                msg::assistant_hint_rotate_token(),
+            ),
             Hint::new(self.keymap.hint_chord(SERVER), msg::assistant_hint_server()),
         ]
     }
@@ -907,7 +926,7 @@ mod tests {
     }
 
     #[test]
-    fn new_edit_and_revoke_ask_for_their_dialogs() {
+    fn new_edit_revoke_and_rotate_ask_for_their_dialogs() {
         let mut page = Page::new(vec![kept(1, "a"), kept(2, "b")], false);
         page.send(AssistantsPageEvent::Move(Step::Next));
 
@@ -916,6 +935,8 @@ mod tests {
         page.send(AssistantsPageEvent::Revoke);
         page.send(AssistantsPageEvent::EditNamed("A".into()));
         page.send(AssistantsPageEvent::RevokeRow(AssistantId(2)));
+        page.send(AssistantsPageEvent::Rotate);
+        page.send(AssistantsPageEvent::RotateNamed("A".into()));
 
         assert_eq!(
             page.router.opened,
@@ -925,11 +946,13 @@ mod tests {
                 AssistantsDialog::RevokeAssistant(AssistantId(2)),
                 AssistantsDialog::EditAssistant(AssistantId(1)),
                 AssistantsDialog::RevokeAssistant(AssistantId(2)),
+                AssistantsDialog::RotateToken(AssistantId(2)),
+                AssistantsDialog::RotateToken(AssistantId(1)),
             ]
         );
         assert_eq!(
             page.view().open_dialog,
-            Some(AssistantsDialog::RevokeAssistant(AssistantId(2)))
+            Some(AssistantsDialog::RotateToken(AssistantId(1)))
         );
     }
 
@@ -947,11 +970,12 @@ mod tests {
     }
 
     #[test]
-    fn edit_and_revoke_with_no_assistants_are_refused() {
+    fn edit_revoke_and_rotate_with_no_assistants_are_refused() {
         let page = Page::new(Vec::new(), false);
 
         assert!(!page.presenter.takes(&AssistantsPageEvent::Edit));
         assert!(!page.presenter.takes(&AssistantsPageEvent::Revoke));
+        assert!(!page.presenter.takes(&AssistantsPageEvent::Rotate));
         assert!(page.presenter.takes(&AssistantsPageEvent::New));
     }
 
@@ -991,6 +1015,7 @@ mod tests {
                 row("n", "add"),
                 row("e", "edit"),
                 row("x", "revoke"),
+                row("r", "rotate token"),
                 row("s", "server"),
             ]
         );

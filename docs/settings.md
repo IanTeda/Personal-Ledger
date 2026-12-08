@@ -554,14 +554,15 @@ The page is in both apps. In the Desktop app and in the TUI, Settings › AI ass
 - **Add**: the **+**, `n` or `:assistants new` names an assistant, sets Off, Read or Read & write per domain, and sets **Approve changes**. Create shows its address and token once, with **Copy token**; give both to the assistant, for example with `claude mcp add`.
 - **Approve changes** is **Ask each time** (the default) or **Don't ask**, after the domains (`←`/`→` once it's focused). It is dim until some domain is on Read & write, since there is nothing to approve. With **Ask each time**, the assistant asks you in its own window before each change, Approve or Decline. With **Don't ask**, a warning replaces the field's hint and the assistant's ACCESS ends `· no ask`.
 - **Edit** (`e`, or double-click a row) changes the name, access and Approve changes, and **Revoke** (`x`) cuts an assistant off at once.
+- **Rotate token** (`r` or `:assistants rotate`, on the selected assistant or the one you name) replaces an assistant's token, for example when it has leaked or you are moving the assistant to another computer. Confirm with **Rotate** and the current token stops working at once, with no grace period: requests running with it end, and changes it was waiting for you to approve are void. The new token then shows once, as after Create, with **Copy token**; paste it into the assistant's settings. The name, access, Approve changes, Added and Last used stay as they were. **Cancel** or `Esc` before **Rotate** changes nothing. It works with the server on or off.
 
-In the TUI, reach the page with `:settings ai-assistants` or from the Settings index, then use these keys on it: `s` switches the server on or off, `n` opens Add (type the name, move through the domains and Approve changes, then `Enter` to create), `e` edits the selected assistant, `x` revokes it, and `j`/`k` move the selection; `Esc` cancels a dialog. After Create, the address and token show once and `c` copies the token. The `:assistants` Commands and the mouse are Desktop only.
+In the TUI, reach the page with `:settings ai-assistants` or from the Settings index, then use these keys on it: `s` switches the server on or off, `n` opens Add (type the name, move through the domains and Approve changes, then `Enter` to create), `e` edits the selected assistant, `x` revokes it, `r` rotates its token, and `j`/`k` move the selection; `Esc` cancels a dialog. After Create or Rotate, the address and token show once and `c` copies the token. The `:assistants` Commands run in both apps; the mouse is Desktop only.
 
 The assistants are kept in this device's `assistants.conf`, which holds only a hash of each token.
 
 ### What Assistant Access is
 
-Assistant Access lets an AI assistant work with your open Ledger without you copying figures into a chat. Nothing leaves your computer through Personal Ledger: the server listens only on this computer, and each assistant needs its own token. You decide, per domain, whether an assistant sees nothing (Off), can read (Read) or can read and change (Read & write). Revoking an assistant ends its access at once.
+Assistant Access lets an AI assistant work with your open Ledger without you copying figures into a chat. Nothing leaves your computer through Personal Ledger: the server listens only on this computer, and each assistant needs its own token. You decide, per domain, whether an assistant sees nothing (Off), can read (Read) or can read and change (Read & write). Revoking an assistant ends its access at once, and rotating its token stops the old token at once.
 
 ### Access per domain
 
@@ -584,7 +585,7 @@ Windows has no such check.
 
 ### Connecting an assistant
 
-Create shows the address and the token once. Copy the token then: it can't be shown again, only replaced by revoking the assistant and adding another.
+Create shows the address and the token once. Copy the token then: it can't be shown again, only replaced with a new one through **Rotate token**.
 
 For Claude Code, run this with your token:
 

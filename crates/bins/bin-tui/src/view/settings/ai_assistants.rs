@@ -1,6 +1,6 @@
 //! Settings › AI Assistants (TUI-034): the ASSISTANT ACCESS · MCP SERVER block, the server's
 //! status over the Assistants allowed to read this Ledger, and the Add, Edit and Revoke assistant
-//! Dialogs (TUI-096). Everything here stays on this Client and never syncs. Status is a glyph plus
+//! Dialogs (TUI-096) and Rotate token (TUI-097, TUI-098). Everything here stays on this Client and never syncs. Status is a glyph plus
 //! a word, never colour alone (ADR-0034).
 //!
 //! The page draws `lib-assistant`'s Presenter's view model, hosted by `crate::assistant`'s
@@ -507,6 +507,66 @@ mod tests {
     }
 
     #[test]
+    fn r_rotates_the_selected_assistants_token_keeping_the_rest_and_shows_it_once() {
+        let fakes = fakes(
+            vec![kept(1, "Claude Code"), kept(2, "Claude Desktop")],
+            false,
+        );
+        let mut view = page(&fakes);
+        let before = fakes.file.read().expect("reads");
+
+        press(&mut view, KeyCode::Char('r'));
+        assert!(view.dialog_open());
+        let confirm = render_dialog_at(&view, 96, 30);
+        assert!(
+            confirm.contains("Rotate token for Claude Code?"),
+            "{confirm}"
+        );
+        press(&mut view, KeyCode::Esc);
+        assert!(!view.dialog_open());
+        assert_eq!(
+            fakes.file.read().as_ref(),
+            Ok(&before),
+            "Esc writes nothing"
+        );
+
+        press(&mut view, KeyCode::Char('r'));
+        press(&mut view, KeyCode::Enter);
+        let rotated = render_dialog_at(&view, 96, 30);
+        assert!(
+            rotated.contains("plk_"),
+            "the new token shows once:\n{rotated}"
+        );
+        assert!(rotated.contains("http://127.0.0.1:7421/mcp"), "{rotated}");
+        let after = fakes.file.read().expect("reads");
+        assert_ne!(after[0].token_sha256, before[0].token_sha256);
+        assert_eq!(
+            Assistant {
+                token_sha256: before[0].token_sha256.clone(),
+                ..after[0].clone()
+            },
+            before[0],
+            "only the hash changes"
+        );
+        assert_eq!(after[1], before[1]);
+
+        press(&mut view, KeyCode::Char('c'));
+        assert_eq!(fakes.clipboard.copied().len(), 1);
+        assert!(fakes.clipboard.copied()[0].starts_with("plk_"));
+        press(&mut view, KeyCode::Enter);
+        assert!(!view.dialog_open());
+        assert!(
+            view.take_toasts().contains(&(
+                ToastKind::Info,
+                "Rotated the token for Claude Code".to_string()
+            )),
+            "Done raises the Info Toast"
+        );
+        let page = render_at(&view, 96, 30);
+        assert!(!page.contains("plk_"), "the token is gone:\n{page}");
+    }
+
+    #[test]
     fn esc_cancels_a_dialog_first_and_then_steps_back_to_the_index() {
         let fakes = fakes(vec![kept(1, "Claude Code")], false);
         let mut view = page(&fakes);
@@ -544,7 +604,7 @@ mod tests {
                 .iter()
                 .map(|(chord, _)| chord.as_str())
                 .collect::<Vec<_>>(),
-            ["j/k", "n", "e", "x", "s"]
+            ["j/k", "n", "e", "x", "r", "s"]
         );
     }
 
@@ -575,7 +635,7 @@ mod tests {
             .into_iter()
             .map(|(chord, _)| chord)
             .collect();
-        assert_eq!(chords, ["e", "x", "s"]);
+        assert_eq!(chords, ["e", "x", "r", "s"]);
 
         // No Assistant, no pane.
         let empty = AiAssistantsPage::new(self::fakes(Vec::new(), false).host);

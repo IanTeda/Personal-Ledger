@@ -24,6 +24,7 @@ impl AssistantsRouter for PageRouter<'_, '_, AssistantsPagePresenter> {
         match presenter {
             AssistantsDialogPresenter::Form(form) => self.open(*form),
             AssistantsDialogPresenter::Revoke(revoke) => self.open(revoke),
+            AssistantsDialogPresenter::Rotate(rotate) => self.open(rotate),
         }
         self.cx.emit(ViewEvent::SetStatus(None));
         true

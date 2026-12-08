@@ -5,8 +5,9 @@
 //! keeps no request open and no queue: everything the retry needs is in the state.
 //!
 //! The state is HMAC-signed with a key made each time the server starts and kept only in memory,
-//! so a restart voids every open approval. The signature binds it to the Assistant, the tool and
-//! a SHA-256 of the arguments; the signed payload holds the Ledger's path and a nonce. It expires
+//! so a restart voids every open approval. The signature binds it to the Assistant, the hash of the
+//! token it called with (so rotating the token voids its open approvals), the tool and a SHA-256 of
+//! the arguments; the signed payload holds the Ledger's path and a nonce. It expires
 //! after [`APPROVAL_TTL`], and a nonce once spent is remembered until then, so it is single-use.
 //! Every state that won't open (forged, tampered with, another call's, expired) is answered alike,
 //! as `rmcp`'s codec asks, with the spent ones.
@@ -16,7 +17,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-use lib_assistant::AssistantId;
+use lib_assistant::{AssistantId, TokenHash};
 use lib_viper::assistant::ToolFailure;
 use rand::RngCore as _;
 use rmcp::model::{
@@ -75,12 +76,13 @@ impl Approvals {
     pub(crate) fn ask(
         &self,
         assistant: AssistantId,
+        token: &TokenHash,
         tool: &str,
         arguments: &Value,
         ledger: &Path,
         question: String,
     ) -> InputRequiredResult {
-        let binding = binding(assistant, tool, arguments);
+        let binding = binding(assistant, token, tool, arguments);
         let payload = json!({
             "nonce": nonce(),
             "ledger": ledger.to_string_lossy(),
@@ -116,12 +118,13 @@ impl Approvals {
     pub(crate) fn check(
         &self,
         assistant: AssistantId,
+        token: &TokenHash,
         tool: &str,
         arguments: &Value,
         ledger: &Path,
         retry: &Retry<'_>,
     ) -> Result<(), ToolFailure> {
-        let binding = binding(assistant, tool, arguments);
+        let binding = binding(assistant, token, tool, arguments);
         let opened = self
             .codec
             .read()
@@ -184,11 +187,12 @@ pub(crate) fn can_elicit(
     current && form
 }
 
-/// What the state is signed against besides itself: the Assistant, the tool and the arguments'
-/// SHA-256, so it can't be spent by another Assistant or on another change.
-fn binding(assistant: AssistantId, tool: &str, arguments: &Value) -> String {
+/// What the state is signed against besides itself: the Assistant, its token's hash, the tool and
+/// the arguments' SHA-256, so it can't be spent by another Assistant, under a token rotated since,
+/// or on another change.
+fn binding(assistant: AssistantId, token: &TokenHash, tool: &str, arguments: &Value) -> String {
     let hash = hex(&Sha256::digest(arguments.to_string().as_bytes()));
-    format!("{assistant}\n{tool}\n{hash}")
+    format!("{assistant}\n{}\n{tool}\n{hash}", token.as_str())
 }
 
 /// A codec over 32 bytes from the OS random source, the minimum `rmcp` asks of a key.

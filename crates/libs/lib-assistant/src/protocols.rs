@@ -43,8 +43,8 @@ pub trait TokenMint {
 }
 
 /// The loopback MCP server (ADR-0068). It never reads `assistants.conf`: it serves exactly the
-/// Assistants it was last handed, so [`Self::set_assistants`] follows every start, Add, Edit and
-/// Revoke.
+/// Assistants it was last handed, so [`Self::set_assistants`] follows every start, Add, Edit,
+/// Revoke and Rotate token.
 pub trait AssistantServer {
     /// Binds `127.0.0.1:port` and serves, returning the status that leaves: On, or Not running
     /// with why. Starting a server already on changes nothing.
@@ -138,6 +138,7 @@ pub enum AssistantsDialog {
     AddAssistant,
     EditAssistant(AssistantId),
     RevokeAssistant(AssistantId),
+    RotateToken(AssistantId),
 }
 
 /// What a Dialog did to an Assistant.
@@ -146,6 +147,8 @@ pub enum AssistantChange {
     Added,
     Edited,
     Revoked,
+    /// Its token was rotated: only the kept hash changed.
+    Rotated,
 }
 
 /// What a confirmed Dialog did, handed to the page when the Dialog closes.

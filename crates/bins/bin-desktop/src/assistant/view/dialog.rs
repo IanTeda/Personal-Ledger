@@ -1,15 +1,17 @@
-//! The Add, Edit and Revoke assistant Dialogs' Views: `lib-assistant`'s form and revoke
-//! Presenters' [`DialogView`]s, each hosted in a `ModuleDialog` in the Dialog host (ADR-0056).
+//! The Add, Edit and Revoke assistant and Rotate token Dialogs' Views: `lib-assistant`'s form,
+//! revoke and rotate Presenters' [`DialogView`]s, each hosted in a `ModuleDialog` in the Dialog host (ADR-0056).
 //! Every Dialog command and typed key reaches the Presenter as a `lib-viper` `DialogInput`, which
 //! it reads itself, and every click is a Presenter event; the View draws the view model, hints
 //! included, and nothing else.
 
 mod assistant_form;
 mod revoke;
+mod rotate;
 
 use gpui::{AnyElement, App};
 use lib_assistant::presenter::{
     AssistantFormPresenter, AssistantFormViewModel, RevokeAssistantPresenter, RevokeViewModel,
+    RotateTokenPresenter, RotateTokenViewModel,
 };
 use lib_shell::Hint;
 
@@ -66,6 +68,41 @@ impl DialogView for RevokeAssistantPresenter {
     }
 
     fn hints(view: &RevokeViewModel) -> Vec<Hint> {
+        view.hints.clone()
+    }
+}
+
+impl DialogView for RotateTokenPresenter {
+    type Widgets = ();
+
+    fn kind(view: &RotateTokenViewModel) -> &'static str {
+        if view.rotated.is_some() {
+            "TokenRotated"
+        } else {
+            "RotateToken"
+        }
+    }
+
+    fn render(
+        view: &RotateTokenViewModel,
+        _widgets: &mut (),
+        clicks: &ModuleDialogClicks<Self>,
+        cx: &App,
+    ) -> AnyElement {
+        rotate::render(view, clicks, cx)
+    }
+
+    /// The warning and, after Rotate, the address and the new token.
+    fn readback(view: &RotateTokenViewModel) -> Vec<(&'static str, String)> {
+        let mut values = vec![("warning", view.warning.clone())];
+        if let Some(rotated) = &view.rotated {
+            values.push(("address", rotated.address.clone()));
+            values.push(("token", rotated.token.clone()));
+        }
+        framed(&view.frame, values)
+    }
+
+    fn hints(view: &RotateTokenViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
 }

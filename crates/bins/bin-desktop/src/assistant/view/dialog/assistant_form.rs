@@ -3,7 +3,7 @@
 //! Read · Read & write, Read & write dim where the domain has no write tool, then Approve changes,
 //! a two-segment Ask each time · Don't ask, dim while no domain is on Read & write, its hint
 //! replaced by a warning while Don't ask is chosen (ADR-0073). After Create, the address and the
-//! whole token, shown once, with **Copy token** and **Done**.
+//! whole token, shown once, with **Copy token** and **Done**, a card Rotate token shares.
 
 use gpui::{AnyElement, App, FontWeight, SharedString, div, prelude::*, px};
 use lib_assistant::Access;
@@ -12,7 +12,7 @@ use lib_assistant::presenter::{
     AssistantFormViewModel, CreatedView, DomainRow,
 };
 
-use crate::dialog;
+use crate::dialog::{self, OnClick};
 use crate::form::colour_field::error_line;
 use crate::form::dialog_fields::{editable_text_field, label};
 use crate::shell::view::dialog_entity::ModuleDialogClicks;
@@ -28,7 +28,12 @@ const SEGMENTS_WIDTH: f32 = 300.0;
 
 pub(super) fn render(view: &AssistantFormViewModel, clicks: &Clicks, cx: &App) -> AnyElement {
     match &view.created {
-        Some(created) => created_card(created, clicks, cx),
+        Some(created) => token_card(
+            created,
+            clicks.send(AssistantFormEvent::CopyToken),
+            clicks.confirm.clone(),
+            cx,
+        ),
         None => form_card(view, clicks, cx),
     }
 }
@@ -240,8 +245,15 @@ fn approve_field(approve: &ApproveField, clicks: &Clicks, cx: &App) -> AnyElemen
         .into_any_element()
 }
 
-/// Add assistant after Create (16y): the Assistant as kept, then the connection details.
-fn created_card(created: &CreatedView, clicks: &Clicks, cx: &App) -> AnyElement {
+/// Add assistant after Create (16y), and Rotate token after Rotate (16y·rotated): the Assistant as
+/// kept, then the connection details with the token shown once. `copy` copies the token and `done`
+/// closes.
+pub(super) fn token_card(
+    created: &CreatedView,
+    copy: OnClick,
+    done: OnClick,
+    cx: &App,
+) -> AnyElement {
     let details = div()
         .flex()
         .flex_col()
@@ -251,7 +263,7 @@ fn created_card(created: &CreatedView, clicks: &Clicks, cx: &App) -> AnyElement 
         .child(copy_row(
             &created.token_label,
             &created.token,
-            Some((created.copy.clone(), clicks)),
+            Some((created.copy.clone(), copy.clone())),
             cx,
         ));
     let fields = vec![
@@ -298,10 +310,7 @@ fn created_card(created: &CreatedView, clicks: &Clicks, cx: &App) -> AnyElement 
                     .border_color(color::border(cx))
                     .font_weight(FontWeight::EXTRA_BOLD)
                     .hover(move |style| style.bg(hover))
-                    .on_click({
-                        let send = clicks.send(AssistantFormEvent::CopyToken);
-                        move |_event, window, cx| send(window, cx)
-                    })
+                    .on_click(move |_event, window, cx| copy(window, cx))
                     .child(created.copy_token.clone())
                     .into_any_element(),
                 dialog::confirm_button(
@@ -309,7 +318,7 @@ fn created_card(created: &CreatedView, clicks: &Clicks, cx: &App) -> AnyElement 
                     created.done.clone(),
                     true,
                     false,
-                    clicks.confirm.clone(),
+                    done,
                     cx,
                 )
                 .into_any_element(),
@@ -320,7 +329,7 @@ fn created_card(created: &CreatedView, clicks: &Clicks, cx: &App) -> AnyElement 
 }
 
 /// A connection detail: a 62px label cell, the value whole, and the token's underlined **Copy**.
-fn copy_row(label: &str, value: &str, copy: Option<(String, &Clicks)>, cx: &App) -> AnyElement {
+fn copy_row(label: &str, value: &str, copy: Option<(String, OnClick)>, cx: &App) -> AnyElement {
     div()
         .flex()
         .items_center()
@@ -343,7 +352,7 @@ fn copy_row(label: &str, value: &str, copy: Option<(String, &Clicks)>, cx: &App)
                 .text_size(px(12.0))
                 .child(value.to_owned()),
         )
-        .children(copy.map(|(text, clicks)| {
+        .children(copy.map(|(text, copy)| {
             div()
                 .debug_selector(|| "assistant-copy".to_string())
                 .id("assistant-copy")
@@ -351,10 +360,7 @@ fn copy_row(label: &str, value: &str, copy: Option<(String, &Clicks)>, cx: &App)
                 .px(px(8.0))
                 .underline()
                 .text_size(px(12.0))
-                .on_click({
-                    let send = clicks.send(AssistantFormEvent::CopyToken);
-                    move |_event, window, cx| send(window, cx)
-                })
+                .on_click(move |_event, window, cx| copy(window, cx))
                 .child(text)
         }))
         .into_any_element()

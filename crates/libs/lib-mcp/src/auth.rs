@@ -26,6 +26,9 @@ pub(crate) struct Caller {
     pub(crate) access: AccessLevels,
     /// Whether each write is approved first (ADR-0073).
     pub(crate) approve: Approval,
+    /// The hash the request's token matched, which an approval is bound to so a rotation voids it
+    /// (ADR-0073).
+    pub(crate) token_hash: TokenHash,
     revoked: CancellationToken,
 }
 
@@ -46,8 +49,8 @@ impl Assistants {
         }
     }
 
-    /// Replaces the Assistants served. A hash no longer among them is revoked: its requests in
-    /// flight end at once. A hash kept keeps its requests, with its new access from the next one.
+    /// Replaces the Assistants served. A hash no longer among them, as after a Revoke or a rotated
+    /// token, is revoked: its requests in flight end at once. A hash kept keeps its requests, with its new access from the next one.
     pub(crate) fn set(&self, assistants: Vec<ServedAssistant>) {
         let mut served = self.served.write().unwrap_or_else(PoisonError::into_inner);
         let mut next = HashMap::with_capacity(assistants.len());
@@ -57,12 +60,13 @@ impl Assistants {
                 .map(|caller| caller.revoked)
                 .unwrap_or_default();
             next.insert(
-                assistant.token_hash,
+                assistant.token_hash.clone(),
                 Caller {
                     id: assistant.id,
                     name: assistant.name,
                     access: assistant.access,
                     approve: assistant.approve,
+                    token_hash: assistant.token_hash,
                     revoked,
                 },
             );

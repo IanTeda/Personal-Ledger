@@ -4,15 +4,16 @@
 
 use lib_viper::dialog::DialogKeys;
 
-use super::{AssistantFormPresenter, RevokeAssistantPresenter};
+use super::{AssistantFormPresenter, RevokeAssistantPresenter, RotateTokenPresenter};
 use crate::protocols::{AssistantPorts, AssistantsDialog};
 
 /// An AI assistants Dialog's Presenter, as [`AssistantsDialog::open`] builds it: the Add or Edit
-/// assistant form, or the Revoke assistant confirmation.
+/// assistant form, the Revoke assistant confirmation, or the Rotate token Dialog.
 pub enum AssistantsDialogPresenter {
     /// Boxed, as the form is many times the confirmation's size.
     Form(Box<AssistantFormPresenter>),
     Revoke(RevokeAssistantPresenter),
+    Rotate(RotateTokenPresenter),
 }
 
 impl AssistantsDialog {
@@ -30,6 +31,9 @@ impl AssistantsDialog {
                 .map(|form| AssistantsDialogPresenter::Form(Box::new(form))),
             Self::RevokeAssistant(id) => RevokeAssistantPresenter::new(ports, id, keys)
                 .map(AssistantsDialogPresenter::Revoke),
+            Self::RotateToken(id) => {
+                RotateTokenPresenter::new(ports, id, keys).map(AssistantsDialogPresenter::Rotate)
+            }
         }
     }
 }
@@ -85,8 +89,20 @@ mod tests {
     }
 
     #[test]
+    fn rotate_opens_the_confirmation_naming_the_assistant() {
+        let Some(AssistantsDialogPresenter::Rotate(rotate)) =
+            open(AssistantsDialog::RotateToken(AssistantId(1)))
+        else {
+            panic!("Rotate token opens its confirmation");
+        };
+
+        assert!(rotate.view_model().warning.contains("Claude Code"));
+    }
+
+    #[test]
     fn an_assistant_revoked_since_it_was_asked_for_opens_none() {
         assert!(open(AssistantsDialog::EditAssistant(AssistantId(9))).is_none());
         assert!(open(AssistantsDialog::RevokeAssistant(AssistantId(9))).is_none());
+        assert!(open(AssistantsDialog::RotateToken(AssistantId(9))).is_none());
     }
 }
