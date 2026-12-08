@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogRouter;
 
-use crate::entity::{Assistant, AssistantId, Token};
+use crate::entity::{Assistant, Token};
 use crate::protocols::{
     AssistantDomain, AssistantDomains, AssistantServer, AssistantsDialog, AssistantsFile,
     AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch, TokenMint,
@@ -96,7 +96,6 @@ pub struct FakeServer {
     refusal: Cell<Option<Reason>>,
     status: Cell<Option<ServerStatus>>,
     handed: RefCell<Vec<Vec<ServedAssistant>>>,
-    used: RefCell<Vec<AssistantId>>,
     ledgers: RefCell<Vec<Option<PathBuf>>>,
 }
 
@@ -104,14 +103,6 @@ impl FakeServer {
     /// Each start from now on is Not running for `reason`, or On again with `None`.
     pub fn answer(&self, reason: Option<Reason>) {
         self.refusal.set(reason);
-    }
-
-    /// A request from `id` passed the bearer check, as [`AssistantServer::take_uses`] next reports.
-    pub fn used_by(&self, id: AssistantId) {
-        let mut used = self.used.borrow_mut();
-        if !used.contains(&id) {
-            used.push(id);
-        }
     }
 
     /// Every list of Assistants handed over, oldest first.
@@ -148,10 +139,6 @@ impl AssistantServer for FakeServer {
 
     fn set_assistants(&self, assistants: Vec<ServedAssistant>) {
         self.handed.borrow_mut().push(assistants);
-    }
-
-    fn take_uses(&self) -> Vec<AssistantId> {
-        std::mem::take(&mut *self.used.borrow_mut())
     }
 
     fn set_ledger(&self, ledger: Option<PathBuf>) {

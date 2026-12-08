@@ -18,7 +18,7 @@ mod view;
 
 pub(crate) use clipboard::DesktopClipboard;
 pub use hosting::install;
-pub(crate) use hosting::{hosting, stop, take_uses, take_writes};
+pub(crate) use hosting::{hosting, stop, take_used, take_writes};
 pub(crate) use router::assistants_page;
 
 use lib_assistant::presenter::AssistantsPagePresenter;

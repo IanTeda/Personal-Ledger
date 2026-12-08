@@ -5,8 +5,9 @@
 //! [`AssistantHosting::device`], this crate's server on its Tokio runtime, over the bound tools it
 //! hands in as an [`AssistantToolbox`]; a test builds one over a fake server, so none binds a
 //! socket. A Client given none stands [`AssistantHosting::detached`]: no file, and a server that
-//! never runs. The channel the server sends writes on is here too; the Client keeps the concrete
-//! tools beside the hosting, to run each write on the Open Ledger (ADR-0074).
+//! never runs. The channels the server sends writes and uses on are here too; the Client keeps the
+//! concrete tools beside the hosting, to run each write on the Open Ledger (ADR-0074), and hands
+//! each use to the page, which dates its Last used (#1787).
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -14,13 +15,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use lib_assistant::{
-    AssistantDomains, AssistantId, AssistantPorts, AssistantServer, AssistantsFile, Clipboard,
-    Reason, ServedAssistant, ServerStatus, ServerSwitch, TokenMint,
+    AssistantDomains, AssistantPorts, AssistantServer, AssistantsFile, Clipboard, Reason,
+    ServedAssistant, ServerStatus, ServerSwitch, TokenMint,
 };
 use lib_viper::assistant::AssistantToolbox;
 
 use crate::device::{AssistantsConfFile, ConfSwitch, OsTokenMint, ToolDomains};
-use crate::{McpServer, WriteCalls, write_channel};
+use crate::{McpServer, Uses, WriteCalls, use_channel, write_channel};
 
 /// How the page reaches the device and the server, and the switch as start-up read it.
 #[derive(Clone)]
@@ -36,6 +37,8 @@ pub struct AssistantHosting {
     /// The Client's end of the channel the server sends writes on, shared by every clone so
     /// [`Self::take_calls`] hands it out once.
     calls: Rc<RefCell<Option<WriteCalls>>>,
+    /// The Client's end of the channel the server sends uses on, handed out once as `calls` is.
+    uses: Rc<RefCell<Option<Uses>>>,
 }
 
 impl AssistantHosting {
@@ -50,8 +53,9 @@ impl AssistantHosting {
         let section = config.ai_assistants_config();
         let domains = Rc::new(ToolDomains::of(&toolbox.tools()));
         let (writes, calls) = write_channel();
+        let (used, uses) = use_channel();
         let server: Rc<dyn AssistantServer> = match runtime {
-            Some(runtime) => Rc::new(McpServer::new(toolbox, runtime, writes)),
+            Some(runtime) => Rc::new(McpServer::new(toolbox, runtime, writes, used)),
             None => Rc::new(Unserved::default()),
         };
         Self {
@@ -63,6 +67,7 @@ impl AssistantHosting {
             enabled: section.enabled(),
             port: section.port(),
             calls: Rc::new(RefCell::new(Some(calls))),
+            uses: Rc::new(RefCell::new(Some(uses))),
         }
     }
 
@@ -77,8 +82,9 @@ impl AssistantHosting {
             switch: Rc::new(ConfSwitch::new(lib_config::ConfigWriter::default())),
             enabled: false,
             port: lib_config::AiAssistantsConfig::default().port(),
-            // No server, so no writes to wait for.
+            // No server, so no writes or uses to wait for.
             calls: Rc::new(RefCell::new(None)),
+            uses: Rc::new(RefCell::new(None)),
         }
     }
 
@@ -96,8 +102,7 @@ impl AssistantHosting {
         }
     }
 
-    /// The server the page starts and stops, which the Client also asks for its uses and stops as
-    /// it quits.
+    /// The server the page starts and stops, which the Client also stops as it quits.
     pub fn server(&self) -> Rc<dyn AssistantServer> {
         self.server.clone()
     }
@@ -116,6 +121,12 @@ impl AssistantHosting {
     /// or any clone of it has it, every later one `None`, so only one Shell runs the writes.
     pub fn take_calls(&self) -> Option<WriteCalls> {
         self.calls.borrow_mut().take()
+    }
+
+    /// The Client's end of the channel the server sends uses on: the first call on this hosting or
+    /// any clone of it has it, every later one `None`, so only one Shell dates them.
+    pub fn take_used(&self) -> Option<Uses> {
+        self.uses.borrow_mut().take()
     }
 }
 
@@ -164,6 +175,13 @@ impl AssistantHosting {
         self.calls = Rc::new(RefCell::new(Some(calls)));
         self
     }
+
+    /// A fresh use channel end, so this hosting no longer shares its uses with earlier clones.
+    #[must_use]
+    pub fn with_used(mut self, uses: Uses) -> Self {
+        self.uses = Rc::new(RefCell::new(Some(uses)));
+        self
+    }
 }
 
 /// The server where there is no Tokio runtime to serve on: a start is Not running, since nothing
@@ -190,10 +208,6 @@ impl AssistantServer for Unserved {
     }
 
     fn set_assistants(&self, _assistants: Vec<ServedAssistant>) {}
-
-    fn take_uses(&self) -> Vec<AssistantId> {
-        Vec::new()
-    }
 
     /// Nothing serves, so no tool reads the Ledger.
     fn set_ledger(&self, _ledger: Option<PathBuf>) {}
@@ -280,6 +294,7 @@ mod tests {
         assert!(!hosting.enabled());
         assert_eq!(hosting.port(), 7421);
         assert!(hosting.take_calls().is_none(), "no server, so no writes");
+        assert!(hosting.take_used().is_none(), "no server, so no uses");
     }
 
     #[test]
@@ -293,6 +308,18 @@ mod tests {
         );
         assert!(hosting.take_calls().is_none(), "every later take has none");
         assert!(clone.take_calls().is_none());
+    }
+
+    #[test]
+    fn the_use_channel_is_taken_once_across_clones() {
+        let (_used, uses) = use_channel();
+        let hosting = AssistantHosting::detached(&Tools).with_used(uses);
+        let clone = hosting.clone();
+        assert!(
+            clone.take_used().is_some(),
+            "the first take has the channel"
+        );
+        assert!(hosting.take_used().is_none(), "every later take has none");
     }
 
     #[test]

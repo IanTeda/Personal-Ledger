@@ -251,8 +251,8 @@ fn a_request_dates_its_assistants_last_used_on_the_open_page(app: &mut TestAppCo
     focused(&mut ui);
     assert_eq!(page(&mut ui).last_used, ["—", "—"]);
 
-    fakes.server.used_by(page(&mut ui).ids[1]);
-    ui.advance_clock(bin_desktop::shell::router::ASSISTANT_USE_POLL);
+    fakes.uses.used(page(&mut ui).ids[1]);
+    ui.cx.run_until_parked();
 
     assert_eq!(
         page(&mut ui).last_used,
@@ -270,8 +270,8 @@ fn a_use_that_wont_save_changes_nothing_and_raises_no_toast(app: &mut TestAppCon
     focused(&mut ui);
     fakes.file.refuse(Some(lib_assistant::Error::WriteFailed));
 
-    fakes.server.used_by(page(&mut ui).ids[0]);
-    ui.advance_clock(bin_desktop::shell::router::ASSISTANT_USE_POLL);
+    fakes.uses.used(page(&mut ui).ids[0]);
+    ui.cx.run_until_parked();
 
     assert_eq!(page(&mut ui).last_used, ["—"]);
     assert!(ui.toast_texts().is_empty(), "{:?}", ui.toast_texts());

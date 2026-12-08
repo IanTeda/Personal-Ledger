@@ -19,10 +19,12 @@ mod error;
 mod handler;
 mod hosting;
 mod server;
+mod used;
 mod write;
 
 pub use device::{AssistantsConfFile, ConfSwitch, OsTokenMint, ToolDomains};
 pub use error::{Error, Result};
 pub use hosting::AssistantHosting;
 pub use server::McpServer;
+pub use used::{UseSender, Uses, use_channel};
 pub use write::{WRITE_WAIT, WriteCall, WriteCalls, WriteSender, write_channel};

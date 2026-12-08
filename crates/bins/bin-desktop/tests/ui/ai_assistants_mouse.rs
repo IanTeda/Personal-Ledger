@@ -129,8 +129,8 @@ fn a_request_dates_last_used_on_the_page_reached_by_clicks(app: &mut TestAppCont
     let mut ui = on_assistants(app);
     assert_eq!(page(&mut ui).last_used, ["—"]);
 
-    fakes.server.used_by(page(&mut ui).ids[0]);
-    ui.advance_clock(bin_desktop::shell::router::ASSISTANT_USE_POLL);
+    fakes.uses.used(page(&mut ui).ids[0]);
+    ui.cx.run_until_parked();
 
     assert_eq!(page(&mut ui).last_used, ["Jun 15, 2026"]);
 }

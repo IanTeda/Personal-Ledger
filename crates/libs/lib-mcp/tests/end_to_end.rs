@@ -21,7 +21,7 @@ use lib_assistant::{
     Access, AccessLevels, Approval, AssistantId, AssistantServer, Reason, ServedAssistant,
     ServerStatus, TokenHash, tool_failure_message,
 };
-use lib_mcp::{McpServer, WriteCalls, write_channel};
+use lib_mcp::{McpServer, UseSender, WriteCalls, use_channel, write_channel};
 use lib_viper::assistant::{
     AssistantToolbox, ToolAccess, ToolAnnotations, ToolCall, ToolDescriptor, ToolFailure,
     WriteAnswer,
@@ -193,11 +193,29 @@ fn serve_approving(
     write_wait: Duration,
     approval_ttl: Option<Duration>,
 ) -> (McpServer, String, WriteCalls) {
+    serve_using(
+        toolbox,
+        slot_wait,
+        write_wait,
+        approval_ttl,
+        use_channel().0,
+    )
+}
+
+/// As [`serve_approving`], each use sent on `uses`.
+fn serve_using(
+    toolbox: &FakeToolbox,
+    slot_wait: Duration,
+    write_wait: Duration,
+    approval_ttl: Option<Duration>,
+    uses: UseSender,
+) -> (McpServer, String, WriteCalls) {
     let (writes, calls) = write_channel();
     let mut server = McpServer::new(
         Arc::new(toolbox.clone()),
         tokio::runtime::Handle::current(),
         writes,
+        uses,
     )
     .with_slot_wait(slot_wait)
     .with_write_wait(write_wait);
@@ -323,17 +341,36 @@ async fn a_request_without_a_token_or_with_a_wrong_one_is_401() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn each_assistant_whose_request_passes_the_bearer_check_is_reported_once_as_a_use() {
-    let (_toolbox, server, url) = started();
+async fn each_assistant_whose_request_passes_the_bearer_check_is_sent_once_as_a_use() {
+    let toolbox = FakeToolbox::default();
+    let (sender, mut uses) = use_channel();
+    let (server, url, _calls) = serve_using(
+        &toolbox,
+        Duration::from_secs(10),
+        Duration::from_secs(30),
+        None,
+        sender,
+    );
     let list = request("tools/list", json!({}));
-    assert_eq!(server.take_uses(), [], "no request, no use");
 
     post(&url, Some("plk_wrong"), &list).await;
     rpc(&url, READER, &list).await;
     rpc(&url, READER, &call_tool("list_tags")).await;
 
-    assert_eq!(server.take_uses(), [AssistantId(1)]);
-    assert_eq!(server.take_uses(), [], "taken uses are gone");
+    assert_eq!(uses.recv().await, Some(AssistantId(1)));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), uses.recv())
+            .await
+            .is_err(),
+        "a refused request is no use, and a use waiting is sent once"
+    );
+    rpc(&url, READER, &list).await;
+    assert_eq!(
+        uses.recv().await,
+        Some(AssistantId(1)),
+        "a use received is sent again"
+    );
+    drop(server);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -472,6 +509,7 @@ async fn a_port_in_use_is_not_running_with_that_reason() {
         Arc::new(FakeToolbox::default()),
         tokio::runtime::Handle::current(),
         write_channel().0,
+        use_channel().0,
     );
 
     let status = server.start(port);

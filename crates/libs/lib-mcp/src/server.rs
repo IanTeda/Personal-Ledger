@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::middleware;
-use lib_assistant::{AssistantId, AssistantServer, Reason, ServedAssistant, ServerStatus};
+use lib_assistant::{AssistantServer, Reason, ServedAssistant, ServerStatus};
 use lib_viper::assistant::AssistantToolbox;
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use crate::approval::{APPROVAL_TTL, Approvals};
 use crate::auth::{Assistants, bearer};
 use crate::handler::{Handler, SLOT_WAIT, SNAPSHOT_SLOTS, Tools};
+use crate::used::UseSender;
 use crate::write::{WRITE_WAIT, WriteSender};
 use crate::{Error, Result};
 
@@ -55,11 +56,17 @@ struct Running {
 
 impl McpServer {
     /// A server, Off, serving `toolbox`'s tools on `runtime` once started, sending each write
-    /// tool's call on `writes` to the Client's main thread (ADR-0074).
-    pub fn new(toolbox: Arc<dyn AssistantToolbox>, runtime: Handle, writes: WriteSender) -> Self {
+    /// tool's call on `writes` (ADR-0074) and each Assistant's use on `uses` (#1787) to the
+    /// Client's main thread.
+    pub fn new(
+        toolbox: Arc<dyn AssistantToolbox>,
+        runtime: Handle,
+        writes: WriteSender,
+        uses: UseSender,
+    ) -> Self {
         Self {
             runtime,
-            assistants: Arc::default(),
+            assistants: Arc::new(Assistants::new(uses)),
             tools: Arc::new(Tools {
                 toolbox,
                 ledger: RwLock::new(None),
@@ -220,10 +227,6 @@ impl AssistantServer for McpServer {
 
     fn set_assistants(&self, assistants: Vec<ServedAssistant>) {
         self.assistants.set(assistants);
-    }
-
-    fn take_uses(&self) -> Vec<AssistantId> {
-        self.assistants.take_uses()
     }
 
     fn set_ledger(&self, ledger: Option<PathBuf>) {

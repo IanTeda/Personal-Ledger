@@ -59,12 +59,6 @@ pub trait AssistantServer {
     /// requests included.
     fn set_assistants(&self, assistants: Vec<ServedAssistant>);
 
-    /// The Assistants a request has passed the bearer check as since the last call, each once:
-    /// what the Client drains on its own thread and hands the page as
-    /// [`AssistantsPageEvent::Used`](crate::presenter::AssistantsPageEvent::Used), so the server
-    /// never writes `assistants.conf` (#1757).
-    fn take_uses(&self) -> Vec<AssistantId>;
-
     /// The Ledger file the Client has open, or none: every tool call from now reads it, without a
     /// restart (ADR-0068). The page tells it on each
     /// [`AssistantsPageEvent::Ledger`](crate::presenter::AssistantsPageEvent::Ledger).

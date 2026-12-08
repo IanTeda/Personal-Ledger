@@ -200,6 +200,8 @@ pub struct AssistantFakes {
     pub server: Rc<lib_assistant::fake::FakeServer>,
     pub switch: Rc<lib_assistant::fake::RecordingSwitch>,
     pub writes: lib_mcp::WriteSender,
+    /// The server's end of the use channel, which a test sends an Assistant's request on.
+    pub uses: lib_mcp::UseSender,
 }
 
 impl AssistantFakes {
@@ -232,19 +234,22 @@ impl AssistantFakes {
         let server = Rc::new(FakeServer::default());
         let switch = Rc::new(RecordingSwitch::default());
         let (writes, calls) = lib_mcp::write_channel();
+        let (uses, used) = lib_mcp::use_channel();
         let hosting = lib_mcp::AssistantHosting::detached(&tools)
             .with_file(file.clone())
             .with_server(server.clone())
             .with_switch(switch.clone())
             .with_mint(Rc::new(FixedMint([7; 32])))
             .with_enabled(enabled)
-            .with_calls(calls);
+            .with_calls(calls)
+            .with_used(used);
         app.update(|cx| bin_desktop::assistant::install(hosting, tools, cx));
         Self {
             file,
             server,
             switch,
             writes,
+            uses,
         }
     }
 }

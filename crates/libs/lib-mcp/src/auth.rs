@@ -2,10 +2,10 @@
 //! looked up among the Assistants the server was last handed. A request with no token, or one not
 //! among them, is answered 401 and never reaches `rmcp`. Each Assistant holds a
 //! `CancellationToken`, so Revoke ends its requests still in flight. A request that passes is
-//! noted as its Assistant's use, which the Client takes and dates (#1757).
+//! sent as its Assistant's use to the Client, which dates it (#1757, #1787).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
@@ -13,6 +13,8 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use lib_assistant::{AccessLevels, Approval, AssistantId, ServedAssistant, TokenHash};
 use tokio_util::sync::CancellationToken;
+
+use crate::used::UseSender;
 
 /// The Assistant a request passed the bearer check as, put in the request's extensions for the
 /// tool handlers to filter by.
@@ -27,15 +29,23 @@ pub(crate) struct Caller {
     revoked: CancellationToken,
 }
 
-/// The Assistants served, by token hash, and those a request has passed as since the Client last
-/// took them (#1757).
-#[derive(Debug, Default)]
+/// The Assistants served, by token hash, and the channel each one's use is sent to the Client on
+/// (#1757, #1787).
+#[derive(Debug)]
 pub(crate) struct Assistants {
     served: RwLock<HashMap<TokenHash, Caller>>,
-    used: Mutex<Vec<AssistantId>>,
+    uses: UseSender,
 }
 
 impl Assistants {
+    /// None served yet, each use to come sent on `uses`.
+    pub(crate) fn new(uses: UseSender) -> Self {
+        Self {
+            served: RwLock::default(),
+            uses,
+        }
+    }
+
     /// Replaces the Assistants served. A hash no longer among them is revoked: its requests in
     /// flight end at once. A hash kept keeps its requests, with its new access from the next one.
     pub(crate) fn set(&self, assistants: Vec<ServedAssistant>) {
@@ -61,18 +71,6 @@ impl Assistants {
             gone.revoked.cancel();
         }
         *served = next;
-    }
-
-    /// Each Assistant a request has passed as since the last call, once each.
-    pub(crate) fn take_uses(&self) -> Vec<AssistantId> {
-        std::mem::take(&mut *self.used.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-
-    fn used(&self, id: AssistantId) {
-        let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
-        if !used.contains(&id) {
-            used.push(id);
-        }
     }
 
     fn find(&self, hash: &TokenHash) -> Option<Caller> {
@@ -101,7 +99,7 @@ pub(crate) async fn bearer(
         return unauthorised();
     };
     // Any request that passes is a use; the Client dates it, at most once a day (#1743).
-    assistants.used(caller.id);
+    assistants.uses.used(caller.id);
     let revoked = caller.revoked.clone();
     request.extensions_mut().insert(caller);
     tokio::select! {

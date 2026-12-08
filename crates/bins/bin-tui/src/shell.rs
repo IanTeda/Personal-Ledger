@@ -164,6 +164,8 @@ pub struct Shell {
     /// The channel the Assistants' server sends each write tool's call on, awaited beside the
     /// terminal's events, and the bound tools that run them (ADR-0074). `None` with no server.
     assistant_writes: Option<(lib_mcp::WriteCalls, lib_database::AssistantTools)>,
+    /// The channel the Assistants' server sends each use on, which the event loop awaits (#1787).
+    assistant_uses: Option<lib_mcp::Uses>,
     /// The Account-domain popup (`crate::popup::account`) — `Some` while one is open. Owned
     /// here, mirroring `category_popup`: it acts on `AccountsView`'s own fixture, reached via
     /// `View::account_store`, not on anything `Shell` owns directly. Mutually exclusive with
@@ -300,6 +302,7 @@ impl Shell {
                 &keybindings,
             ))),
             assistant_writes: None,
+            assistant_uses: None,
             account_popup: None,
             tag_popup: None,
             payee_popup: None,
@@ -399,6 +402,7 @@ impl Shell {
     ) -> Self {
         let calls = hosting.take_calls();
         self.assistant_writes = calls.map(|calls| (calls, tools));
+        self.assistant_uses = hosting.take_used();
         let clipboard = Rc::new(ShellClipboard(self.action_tx.clone()));
         let host = AssistantsHost::new(
             hosting,
@@ -866,6 +870,11 @@ impl Shell {
                 Some(action) = self.action_rx.recv() => action,
                 call = next_write(&mut self.assistant_writes) => {
                     self.run_assistant_write(call);
+                    tui.draw(|frame| self.draw(frame))?;
+                    continue;
+                }
+                used = next_use(&mut self.assistant_uses) => {
+                    self.assistants.borrow_mut().record_uses(vec![used]);
                     tui.draw(|frame| self.draw(frame))?;
                     continue;
                 }
@@ -1602,7 +1611,6 @@ impl Shell {
                 self.receive_prices();
                 self.check_prices();
                 self.roll_back_failed_writes();
-                self.assistants.borrow_mut().record_uses();
                 self.view.update(&action);
             }
             Action::DismissAllToasts => {
@@ -3228,6 +3236,18 @@ async fn next_write(
     std::future::pending().await
 }
 
+/// The next Assistant the Assistants' server sends a use of; never, with no server or once it has
+/// gone.
+async fn next_use(uses: &mut Option<lib_mcp::Uses>) -> lib_assistant::AssistantId {
+    if let Some(uses) = uses
+        && let Some(used) = uses.recv().await
+    {
+        return used;
+    }
+    // No server, or its sender is gone: no use can come.
+    std::future::pending().await
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -3507,10 +3527,12 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_tick_dates_the_last_use_of_each_assistant_a_request_passed_as() {
+    #[tokio::test]
+    async fn a_use_the_server_sends_dates_the_assistants_last_use_once_a_day() {
         crate::locale::init_for_tests();
-        let (hosting, server) = recording_hosting(true);
+        let (hosting, _server) = recording_hosting(true);
+        let (sender, uses) = lib_mcp::use_channel();
+        let hosting = hosting.with_used(uses);
         let assistant = lib_assistant::Assistant {
             id: lib_assistant::AssistantId(1),
             name: "Claude Code".into(),
@@ -3528,13 +3550,15 @@ mod tests {
             .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()));
         shell.bring_up_assistants();
 
-        server.used_by(lib_assistant::AssistantId(1));
-        shell.update(Action::Tick);
+        for _ in 0..2 {
+            sender.used(lib_assistant::AssistantId(1));
+            let used = next_use(&mut shell.assistant_uses).await;
+            shell.assistants.borrow_mut().record_uses(vec![used]);
+        }
 
         let kept = lib_assistant::AssistantsFile::read(&*file).expect("the in-memory file reads");
         assert_eq!(kept[0].last_used, Some(test_clock().today()));
-        shell.update(Action::Tick);
-        assert_eq!(file.writes(), 1, "nothing more to date");
+        assert_eq!(file.writes(), 1, "a second use the same day dates nothing");
     }
 
     #[test]

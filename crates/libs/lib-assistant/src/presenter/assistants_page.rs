@@ -66,9 +66,9 @@ pub enum AssistantsPageEvent {
     },
     /// The open Dialog closed, with what its confirm did or `None` when cancelled.
     DialogClosed(Option<AssistantsOutcome>),
-    /// Requests from these Assistants passed the server's bearer check, as the Client drained them
-    /// from [`AssistantServer::take_uses`](crate::AssistantServer::take_uses): each is dated last
-    /// used today, at most once a day, and the table shows it at once (#1757).
+    /// Requests from these Assistants passed the server's bearer check, as the server sent them
+    /// to the Client's main thread (#1787): each is dated last used today, at most once a day, and
+    /// the table shows it at once (#1757).
     Used(Vec<AssistantId>),
 }
 

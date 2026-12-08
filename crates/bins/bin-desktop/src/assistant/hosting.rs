@@ -6,7 +6,6 @@
 //! file, and a server that never runs.
 
 use gpui::{App, Global};
-use lib_assistant::AssistantId;
 use lib_database::AssistantTools;
 use lib_mcp::AssistantHosting;
 
@@ -32,12 +31,10 @@ pub(crate) fn hosting(clock: &lib_core::Clock, cx: &App) -> AssistantHosting {
     )
 }
 
-/// The Assistants a request has passed the installed server's bearer check as since the last
-/// call, each once; none with no server installed (#1757).
-pub(crate) fn take_uses(cx: &App) -> Vec<AssistantId> {
-    cx.try_global::<Installed>()
-        .map(|installed| installed.hosting.server().take_uses())
-        .unwrap_or_default()
+/// The installed hosting's use channel, taken once by the Shell as it starts; none with no
+/// hosting installed, or once taken (#1787).
+pub(crate) fn take_used(cx: &App) -> Option<lib_mcp::Uses> {
+    cx.try_global::<Installed>()?.hosting.take_used()
 }
 
 /// The installed hosting's write channel and bound tools, taken once by the Shell as it starts;
