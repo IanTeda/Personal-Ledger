@@ -3,7 +3,8 @@
 //! model through `view_model`, its text already localised from [`crate::msg`], so a View only
 //! draws, and both Clients host the same Presenters (ADR-0071). They share the ports as
 //! [`AssistantPorts`]; the page asks for its Dialogs through the
-//! [`AssistantsRouter`](crate::protocols::AssistantsRouter), and each Dialog closes through
+//! [`AssistantsRouter`](crate::protocols::AssistantsRouter), which builds the Presenter through
+//! [`AssistantsDialog::open`](crate::AssistantsDialog::open), and each Dialog closes through
 //! `lib-viper`'s `DialogRouter`.
 //!
 //! The MCP server never reads `assistants.conf`, so every start, Add, Edit and Revoke hands it the
@@ -11,6 +12,7 @@
 
 mod access;
 mod assistant_form;
+mod assistants_dialog;
 mod assistants_page;
 mod revoke_assistant;
 
@@ -19,6 +21,7 @@ pub use assistant_form::{
     AccessField, ApproveField, AssistantField, AssistantFormEvent, AssistantFormPresenter,
     AssistantFormViewModel, CreatedView, DomainRow,
 };
+pub use assistants_dialog::AssistantsDialogPresenter;
 pub use assistants_page::{
     AssistantRow, AssistantsPageEvent, AssistantsPagePresenter, AssistantsPageViewModel,
     LedgerState, ServerBlock, ServerState,

@@ -159,10 +159,10 @@ pub struct AssistantFormPresenter {
 }
 
 impl AssistantFormPresenter {
-    /// A fresh Add form, every domain on Read. `port` is the server's, for the address shown after
+    /// A fresh Add form, every domain on Read, showing the server's port in the address after
     /// Create; `keys` are the Dialog keymap's chords, which its hints show. `None` while
     /// `assistants.conf` won't read, when Add is Unavailable.
-    pub fn add(ports: AssistantPorts, port: u16, keys: DialogKeys) -> Option<Self> {
+    pub fn add(ports: AssistantPorts, keys: DialogKeys) -> Option<Self> {
         let others = names(&ports.file.read().ok()?, None);
         let domains = ports.domains.domains();
         let levels = domains
@@ -170,9 +170,9 @@ impl AssistantFormPresenter {
             .map(|domain| (domain.key.as_str(), Access::Read))
             .collect();
         Some(Self {
+            port: ports.port,
             ports,
             keys,
-            port,
             editing: None,
             others,
             domains,
@@ -686,7 +686,7 @@ mod tests {
         fn add(assistants: Vec<Assistant>) -> Self {
             let fakes = fakes(assistants);
             Self {
-                presenter: AssistantFormPresenter::add(fakes.ports.clone(), 7421, dialog_keys())
+                presenter: AssistantFormPresenter::add(fakes.ports.clone(), dialog_keys())
                     .expect("the file reads"),
                 router: RecordingDialogRouter::default(),
                 fakes,

@@ -117,7 +117,7 @@ pub trait Clipboard {
 }
 
 /// Every port the page and its Dialogs reach, shared, with the Clock that dates an Assistant's
-/// Added. Single-threaded, as both Clients' UI threads are.
+/// Added and the server's port. Single-threaded, as both Clients' UI threads are.
 #[derive(Clone)]
 pub struct AssistantPorts {
     pub file: Rc<dyn AssistantsFile>,
@@ -127,6 +127,9 @@ pub struct AssistantPorts {
     pub switch: Rc<dyn ServerSwitch>,
     pub clipboard: Rc<dyn Clipboard>,
     pub clock: Clock,
+    /// `[AI-Assistants] port`, as start-up read it: the page's Server block and the address Add
+    /// shows after Create.
+    pub port: u16,
 }
 
 /// An AI assistants Dialog, as the page asks the Router to open it.

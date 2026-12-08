@@ -3,9 +3,7 @@
 //! landing back on the page.
 
 use gpui::{AppContext as _, Context, Entity};
-use lib_assistant::presenter::{
-    AssistantFormPresenter, AssistantsPagePresenter, RevokeAssistantPresenter,
-};
+use lib_assistant::presenter::{AssistantsDialogPresenter, AssistantsPagePresenter};
 use lib_assistant::{AssistantsDialog, AssistantsRouter};
 
 use super::{AssistantsPage, AssistantsSetup};
@@ -15,28 +13,20 @@ use crate::shell::view::page_router::PageRouter;
 use crate::view::event::ViewEvent;
 
 impl AssistantsRouter for PageRouter<'_, '_, AssistantsPagePresenter> {
-    /// Builds `dialog`'s Presenter on the shared ports: none for an Assistant revoked since, or
-    /// while `assistants.conf` won't read. It clears the status line as the other pages' Dialogs
-    /// do.
+    /// Hosts the Presenter `lib-assistant` builds for `dialog`: none for an Assistant revoked
+    /// since, or while `assistants.conf` won't read. It clears the status line as the other pages'
+    /// Dialogs do.
     fn open_dialog(&mut self, dialog: AssistantsDialog) -> bool {
         let setup = self.setup;
-        let keys = setup.dialog_keys.get();
-        let ports = setup.ports.clone();
-        let opened = match dialog {
-            AssistantsDialog::AddAssistant => {
-                AssistantFormPresenter::add(ports, setup.port, keys).map(|form| self.open(form))
-            }
-            AssistantsDialog::EditAssistant(id) => {
-                AssistantFormPresenter::edit(ports, id, keys).map(|form| self.open(form))
-            }
-            AssistantsDialog::RevokeAssistant(id) => {
-                RevokeAssistantPresenter::new(ports, id, keys).map(|revoke| self.open(revoke))
-            }
+        let Some(presenter) = dialog.open(setup.ports.clone(), setup.dialog_keys.get()) else {
+            return false;
         };
-        if opened.is_some() {
-            self.cx.emit(ViewEvent::SetStatus(None));
+        match presenter {
+            AssistantsDialogPresenter::Form(form) => self.open(*form),
+            AssistantsDialogPresenter::Revoke(revoke) => self.open(revoke),
         }
-        opened.is_some()
+        self.cx.emit(ViewEvent::SetStatus(None));
+        true
     }
 }
 

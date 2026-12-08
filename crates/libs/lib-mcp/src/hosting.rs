@@ -102,6 +102,7 @@ impl AssistantHosting {
             switch: self.switch.clone(),
             clipboard,
             clock,
+            port: self.port,
         }
     }
 

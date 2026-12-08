@@ -162,22 +162,21 @@ pub struct AssistantsPagePresenter {
 }
 
 impl AssistantsPagePresenter {
-    /// The page over `ports`, with the switch as `[AI-Assistants]`' `enabled` and `port` hold it
-    /// and its keys built from `config`. It reads `assistants.conf` and starts nothing:
+    /// The page over `ports`, which carry `[AI-Assistants] port`, with the switch as its `enabled`
+    /// holds it and its keys built from `config`. It reads `assistants.conf` and starts nothing:
     /// [`AssistantsPageEvent::BringUp`] does.
     pub fn new(
         ports: AssistantPorts,
         enabled: bool,
-        port: u16,
         ledger: LedgerState,
         config: &KeyBindingConfig,
     ) -> Self {
         let loaded = ports.file.read();
         Self {
+            port: ports.port,
             ports,
             keymap: assistants_page_keymap(config),
             enabled,
-            port,
             ledger,
             loaded,
             selected: None,
@@ -571,7 +570,6 @@ mod tests {
                 presenter: AssistantsPagePresenter::new(
                     fakes.ports.clone(),
                     enabled,
-                    7421,
                     LedgerState::Open,
                     &KeyBindingConfig::default(),
                 ),

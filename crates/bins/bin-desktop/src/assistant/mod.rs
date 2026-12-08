@@ -30,11 +30,10 @@ use crate::shell::view::module_page::ModulePage;
 /// Settings › AI assistants: the page Presenter in the generic page Entity.
 pub type AssistantsPage = ModulePage<AssistantsPagePresenter>;
 
-/// What the page's Router is built from: the ports its Dialogs share, the server's port for the
-/// address Add shows, and the Dialog keys every Dialog's hints read.
+/// What the page's Router is built from: the ports its Dialogs share and the Dialog keys every
+/// Dialog's hints read.
 pub struct AssistantsSetup {
     pub ports: AssistantPorts,
-    pub port: u16,
     pub dialog_keys: LiveDialogKeys,
 }
 

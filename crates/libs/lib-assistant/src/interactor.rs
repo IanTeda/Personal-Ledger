@@ -87,6 +87,7 @@ pub(crate) mod test_support {
             switch: switch.clone(),
             clipboard: clipboard.clone(),
             clock: Clock::fixed(day("2026-12-07")),
+            port: 7421,
         };
         Fakes {
             file,

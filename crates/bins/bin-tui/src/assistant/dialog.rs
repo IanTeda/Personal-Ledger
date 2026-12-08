@@ -11,8 +11,8 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 use lib_assistant::presenter::{
-    AssistantFormEvent, AssistantFormPresenter, AssistantFormViewModel, RevokeAssistantEvent,
-    RevokeAssistantPresenter,
+    AssistantFormEvent, AssistantFormPresenter, AssistantFormViewModel, AssistantsDialogPresenter,
+    RevokeAssistantEvent, RevokeAssistantPresenter,
 };
 use lib_assistant::{Access, AssistantsOutcome};
 use lib_shell::DialogCommand;
@@ -38,6 +38,16 @@ const LABEL_WIDTH: u16 = 20;
 pub enum Dialog {
     Form(Box<AssistantFormPresenter>),
     Revoke(RevokeAssistantPresenter),
+}
+
+impl From<AssistantsDialogPresenter> for Dialog {
+    /// The View over the Presenter `lib-assistant` built.
+    fn from(presenter: AssistantsDialogPresenter) -> Self {
+        match presenter {
+            AssistantsDialogPresenter::Form(form) => Self::Form(form),
+            AssistantsDialogPresenter::Revoke(revoke) => Self::Revoke(revoke),
+        }
+    }
 }
 
 impl Dialog {

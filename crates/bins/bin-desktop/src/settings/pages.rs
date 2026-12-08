@@ -321,19 +321,10 @@ fn ai_assistants_page(
     let presenter = lib_assistant::presenter::AssistantsPagePresenter::new(
         ports.clone(),
         hosting.enabled(),
-        hosting.port(),
         lib_assistant::presenter::LedgerState::Closed,
         config,
     );
-    assistants_page(
-        presenter,
-        AssistantsSetup {
-            ports,
-            port: hosting.port(),
-            dialog_keys,
-        },
-        cx,
-    )
+    assistants_page(presenter, AssistantsSetup { ports, dialog_keys }, cx)
 }
 
 #[cfg(test)]

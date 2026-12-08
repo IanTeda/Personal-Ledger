@@ -20,8 +20,7 @@ use std::rc::Rc;
 
 use crossterm::event::{KeyCode, KeyEvent};
 use lib_assistant::presenter::{
-    AssistantFormPresenter, AssistantsPageEvent, AssistantsPagePresenter, AssistantsPageViewModel,
-    LedgerState, RevokeAssistantPresenter,
+    AssistantsPageEvent, AssistantsPagePresenter, AssistantsPageViewModel, LedgerState,
 };
 use lib_assistant::{
     AssistantId, AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter, Clipboard,
@@ -48,8 +47,6 @@ use dialog::Dialog;
 pub struct AssistantsHost {
     presenter: AssistantsPagePresenter,
     ports: AssistantPorts,
-    /// The server's port, for the address Add shows after Create.
-    port: u16,
     dialog_keymap: Keymap<DialogCommand>,
     dialog: Option<Dialog>,
     toasts: Vec<(ToastKind, String)>,
@@ -70,12 +67,10 @@ impl AssistantsHost {
             presenter: AssistantsPagePresenter::new(
                 ports.clone(),
                 hosting.enabled(),
-                hosting.port(),
                 ledger,
                 config,
             ),
             ports,
-            port: hosting.port(),
             dialog_keymap: lib_shell::dialog_keymap(config),
             dialog: None,
             toasts: Vec::new(),
@@ -136,12 +131,7 @@ impl AssistantsHost {
 
     /// Runs the page Presenter's `event`, hosting the Dialog it asks for.
     pub fn send(&mut self, event: AssistantsPageEvent) {
-        let mut router = router(
-            &self.ports,
-            self.port,
-            &self.dialog_keymap,
-            &mut self.toasts,
-        );
+        let mut router = router(&self.ports, &self.dialog_keymap, &mut self.toasts);
         self.presenter.handle(event, &mut router);
         let opened = router.opened.take();
         if opened.is_some() {
@@ -166,7 +156,7 @@ impl AssistantsHost {
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
-        let mut router = router(&self.ports, self.port, &keymap, &mut self.toasts);
+        let mut router = router(&self.ports, &keymap, &mut self.toasts);
         dialog.handle_key(key, &keymap, &mut router);
         let closed = router.closed.take();
         match closed {
@@ -202,7 +192,6 @@ impl AssistantsHost {
 /// the host applies once `handle` returns. Built for each call, as the Units' is.
 struct Router<'a> {
     ports: AssistantPorts,
-    port: u16,
     keys: DialogKeys,
     toasts: &'a mut Vec<(ToastKind, String)>,
     opened: Option<Dialog>,
@@ -212,13 +201,11 @@ struct Router<'a> {
 
 fn router<'a>(
     ports: &AssistantPorts,
-    port: u16,
     dialog_keymap: &Keymap<DialogCommand>,
     toasts: &'a mut Vec<(ToastKind, String)>,
 ) -> Router<'a> {
     Router {
         ports: ports.clone(),
-        port,
         keys: DialogKeys::of(dialog_keymap),
         toasts,
         opened: None,
@@ -227,20 +214,12 @@ fn router<'a>(
 }
 
 impl AssistantsRouter for Router<'_> {
-    /// Builds `dialog`'s Presenter on the shared ports: none for an Assistant revoked since, or
-    /// while `assistants.conf` won't read.
+    /// Wraps the Presenter `lib-assistant` builds for `dialog` in its View: none for an Assistant
+    /// revoked since, or while `assistants.conf` won't read.
     fn open_dialog(&mut self, dialog: AssistantsDialog) -> bool {
-        let ports = self.ports.clone();
-        let keys = self.keys.clone();
-        self.opened = match dialog {
-            AssistantsDialog::AddAssistant => AssistantFormPresenter::add(ports, self.port, keys)
-                .map(|form| Dialog::Form(Box::new(form))),
-            AssistantsDialog::EditAssistant(id) => AssistantFormPresenter::edit(ports, id, keys)
-                .map(|form| Dialog::Form(Box::new(form))),
-            AssistantsDialog::RevokeAssistant(id) => {
-                RevokeAssistantPresenter::new(ports, id, keys).map(Dialog::Revoke)
-            }
-        };
+        self.opened = dialog
+            .open(self.ports.clone(), self.keys.clone())
+            .map(Dialog::from);
         self.opened.is_some()
     }
 }
