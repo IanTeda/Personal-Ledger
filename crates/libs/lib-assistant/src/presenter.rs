@@ -16,6 +16,7 @@ mod assistants_dialog;
 mod assistants_page;
 mod revoke_assistant;
 mod rotate_token;
+mod token_step;
 
 use access::{access_summary, domain_label};
 pub use assistant_form::{

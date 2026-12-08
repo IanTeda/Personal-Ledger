@@ -8,12 +8,12 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::TextEdit;
 use lib_viper::view::{DialogFrame, Hint};
 
-use super::{CreatedView, access_summary, refusal_text};
+use super::token_step::{TokenAction, TokenStep};
+use super::{CreatedView, refusal_text};
 use crate::AssistantId;
-use crate::interactor::{RotateToken, Rotated, hand_over};
+use crate::interactor::{RotateToken, hand_over};
 use crate::msg;
 use crate::protocols::{AssistantChange, AssistantPorts, AssistantsOutcome};
 
@@ -45,8 +45,8 @@ pub struct RotateTokenPresenter {
     keys: DialogKeys,
     id: AssistantId,
     name: String,
-    /// Set by Rotate and dropped as the Dialog closes, so the token is shown once.
-    rotated: Option<Rotated>,
+    /// After Rotate, the token shown once.
+    rotated: TokenStep,
 }
 
 impl RotateTokenPresenter {
@@ -60,11 +60,11 @@ impl RotateTokenPresenter {
             .find(|kept| kept.id == id)?
             .name;
         Some(Self {
+            rotated: TokenStep::new(&ports),
             ports,
             keys,
             id,
             name,
-            rotated: None,
         })
     }
 
@@ -74,7 +74,7 @@ impl RotateTokenPresenter {
         match RotateToken(self.id).run(&*self.ports.file, &*self.ports.mint) {
             Ok(rotated) => {
                 hand_over(&self.ports);
-                self.rotated = Some(rotated);
+                self.rotated.show(rotated.assistant, rotated.token);
             }
             Err(refusal) => {
                 router.notify(Notice::Toast(ToastKind::Error, refusal_text(&refusal)));
@@ -89,60 +89,26 @@ impl RotateTokenPresenter {
         event: RotateTokenEvent,
         router: &mut dyn DialogRouter<AssistantsOutcome>,
     ) {
-        match event {
-            RotateTokenEvent::CopyToken
-            | RotateTokenEvent::Input(DialogInput::Text(TextEdit::Insert('c'))) => {
-                if let Some(rotated) = &self.rotated {
-                    self.ports.clipboard.copy(rotated.token.expose_secret());
-                    router.notify(Notice::Status(msg::assistant_token_copied()));
-                }
-            }
-            RotateTokenEvent::Confirm
-            | RotateTokenEvent::Cancel
-            | RotateTokenEvent::Input(DialogInput::Select | DialogInput::Submit) => {
-                if let Some(rotated) = self.rotated.take() {
-                    router.notify(Notice::Toast(
-                        ToastKind::Info,
-                        msg::assistant_toast_rotated(&rotated.assistant.name),
-                    ));
-                    router.close(Some(AssistantsOutcome {
-                        change: AssistantChange::Rotated,
-                        id: rotated.assistant.id,
-                    }));
-                }
-            }
-            RotateTokenEvent::Input(_) => {}
-        }
-    }
-
-    fn rotated_view(&self, rotated: &Rotated) -> CreatedView {
-        let domains = &self.ports.domains;
-        CreatedView {
-            title: msg::assistant_rotate_title(),
-            name: rotated.assistant.name.clone(),
-            access: access_summary(
-                &rotated.assistant.access,
-                rotated.assistant.approve,
-                domains,
-            ),
-            address_label: msg::assistant_field_address(),
-            address: format!("http://127.0.0.1:{}/mcp", self.ports.port),
-            token_label: msg::assistant_field_token(),
-            token: rotated.token.expose_secret().to_owned(),
-            copy: msg::assistant_copy(),
-            copy_token: msg::assistant_copy_token(),
-            done: msg::assistant_done(),
-            shown_once: msg::assistant_shown_once(),
-            callout: msg::assistant_rotated_callout(&rotated.assistant.name),
+        let action = match event {
+            RotateTokenEvent::CopyToken => TokenAction::Copy,
+            RotateTokenEvent::Confirm | RotateTokenEvent::Cancel => TokenAction::Close,
+            RotateTokenEvent::Input(input) => TokenAction::of_input(&input),
+        };
+        if let Some(assistant) = self.rotated.handle(action, router) {
+            router.notify(Notice::Toast(
+                ToastKind::Info,
+                msg::assistant_toast_rotated(&assistant.name),
+            ));
+            router.close(Some(AssistantsOutcome {
+                change: AssistantChange::Rotated,
+                id: assistant.id,
+            }));
         }
     }
 
     fn hints(&self) -> Vec<Hint> {
-        if self.rotated.is_some() {
-            return vec![
-                Hint::new("c", msg::assistant_hint_copy_token()),
-                self.keys.hint(BACK, msg::assistant_hint_close()),
-            ];
+        if self.rotated.is_shown() {
+            return TokenStep::hints(&self.keys);
         }
         vec![
             self.keys.hint(SELECT, msg::assistant_hint_rotate()),
@@ -157,7 +123,7 @@ impl Presenter for RotateTokenPresenter {
     type Router<'r> = dyn DialogRouter<AssistantsOutcome> + 'r;
 
     fn handle(&mut self, event: RotateTokenEvent, router: &mut Self::Router<'_>) {
-        if self.rotated.is_some() {
+        if self.rotated.is_shown() {
             return self.handle_rotated(event, router);
         }
         match event {
@@ -169,10 +135,10 @@ impl Presenter for RotateTokenPresenter {
     }
 
     fn view_model(&self) -> RotateTokenViewModel {
-        let rotated = self
-            .rotated
-            .as_ref()
-            .map(|rotated| self.rotated_view(rotated));
+        let rotated: Option<CreatedView> = self.rotated.view(
+            |_| msg::assistant_rotate_title(),
+            |assistant| msg::assistant_rotated_callout(&assistant.name),
+        );
         RotateTokenViewModel {
             frame: DialogFrame {
                 title: msg::assistant_rotate_title(),
@@ -214,6 +180,8 @@ impl DialogPresenter for RotateTokenPresenter {
 
 #[cfg(test)]
 mod tests {
+    use lib_viper::text_field::TextEdit;
+
     use super::super::test_support::{Fakes, dialog_keys, fakes};
     use super::*;
     use crate::fake::RecordingDialogRouter;
@@ -281,6 +249,16 @@ mod tests {
         assert_eq!(rotated.address, "http://127.0.0.1:7421/mcp");
         assert_eq!(view.frame.submit, "Done");
         assert_eq!(legend(&presenter), "c copy token · esc close");
+    }
+
+    #[test]
+    fn the_token_step_labels_its_access_as_add_assistants_does() {
+        let (mut presenter, mut router, _) = dialog();
+
+        presenter.handle(RotateTokenEvent::Confirm, &mut router);
+
+        let rotated = presenter.view_model().rotated.expect("the token step");
+        assert_eq!(rotated.access_label, "Access");
     }
 
     #[test]

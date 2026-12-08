@@ -124,9 +124,7 @@ impl Dialog {
             Self::Rotate(rotate) => {
                 let view = rotate.view_model();
                 let lines = match &view.rotated {
-                    Some(rotated) => {
-                        token_lines(rotated, &lib_assistant::msg::assistant_field_access(), c)
-                    }
+                    Some(rotated) => token_lines(rotated, c),
                     None => vec![Line::from(view.warning)],
                 };
                 (view.frame, lines, view.hints)
@@ -209,7 +207,7 @@ fn form_event(
 
 /// The token step Add assistant shows after Create and Rotate token after Rotate: the Assistant,
 /// the address and the whole token, shown once.
-fn token_lines(created: &CreatedView, access_label: &str, c: &Colours) -> Vec<Line<'static>> {
+fn token_lines(created: &CreatedView, c: &Colours) -> Vec<Line<'static>> {
     vec![
         Line::from(Span::styled(
             created.title.clone(),
@@ -217,7 +215,7 @@ fn token_lines(created: &CreatedView, access_label: &str, c: &Colours) -> Vec<Li
         )),
         Line::from(Span::styled(created.callout.clone(), c.muted())),
         Line::default(),
-        fact(access_label, &created.access, c),
+        fact(&created.access_label, &created.access, c),
         fact(&created.address_label, &created.address, c),
         Line::from(vec![
             label(&created.token_label, true, c),
@@ -233,7 +231,7 @@ fn token_lines(created: &CreatedView, access_label: &str, c: &Colours) -> Vec<Li
 
 fn form_lines(view: &AssistantFormViewModel, c: &Colours) -> Vec<Line<'static>> {
     if let Some(created) = &view.created {
-        return token_lines(created, &view.access.label, c);
+        return token_lines(created, c);
     }
     let mut lines = Vec::new();
     lines.push(form::text_line(&view.name, LABEL_WIDTH, c));

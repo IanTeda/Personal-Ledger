@@ -23,13 +23,14 @@ use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, LIST_NEXT, LIST_PREVIOUS, NEXT_FIELD, SELECT};
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::text_field::{TextEdit, TextField};
+use lib_viper::text_field::TextField;
 use lib_viper::view::{Choice, DialogFrame, Hint, TextFieldView};
 
 use super::access::{approval_label, level_label};
-use super::{access_summary, domain_label, refusal_text};
+use super::token_step::{TokenAction, TokenStep};
+use super::{domain_label, refusal_text};
 use crate::interactor::hand_over;
-use crate::interactor::{AddAssistant, Added, EditAssistant};
+use crate::interactor::{AddAssistant, EditAssistant};
 use crate::protocols::{AssistantChange, AssistantDomain, AssistantPorts, AssistantsOutcome};
 use crate::{Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, msg};
 
@@ -128,9 +129,10 @@ pub struct ApproveField {
 pub struct CreatedView {
     pub title: String,
     pub name: String,
+    pub access_label: String,
     pub access: String,
     pub address_label: String,
-    /// `http://127.0.0.1:<port>/mcp`.
+    /// The MCP server's loopback address, on the port start-up read.
     pub address: String,
     pub token_label: String,
     /// The whole token, shown this once.
@@ -145,7 +147,6 @@ pub struct CreatedView {
 pub struct AssistantFormPresenter {
     ports: AssistantPorts,
     keys: DialogKeys,
-    port: u16,
     /// The Assistant an Edit saves, with its name as it opened.
     editing: Option<(AssistantId, String)>,
     /// Every other Assistant's name, lowercased, for the uniqueness check.
@@ -156,8 +157,8 @@ pub struct AssistantFormPresenter {
     approve: Approval,
     focused: AssistantField,
     refusal: Option<String>,
-    /// Set by Create and dropped as the Dialog closes, so the token is shown once.
-    created: Option<Added>,
+    /// After Create, the token shown once.
+    created: TokenStep,
 }
 
 impl AssistantFormPresenter {
@@ -172,7 +173,7 @@ impl AssistantFormPresenter {
             .map(|domain| (domain.key.as_str(), Access::Read))
             .collect();
         Some(Self {
-            port: ports.port,
+            created: TokenStep::new(&ports),
             ports,
             keys,
             editing: None,
@@ -183,7 +184,6 @@ impl AssistantFormPresenter {
             approve: Approval::Ask,
             focused: AssistantField::Name,
             refusal: None,
-            created: None,
         })
     }
 
@@ -195,7 +195,7 @@ impl AssistantFormPresenter {
         let domains = Rc::clone(&ports.domains);
         Some(Self {
             others: names(&assistants, Some(id)),
-            port: 0,
+            created: TokenStep::new(&ports),
             keys,
             editing: Some((id, assistant.name.clone())),
             domains,
@@ -204,7 +204,6 @@ impl AssistantFormPresenter {
             approve: assistant.approve,
             focused: AssistantField::Name,
             refusal: None,
-            created: None,
             ports,
         })
     }
@@ -225,7 +224,7 @@ impl Presenter for AssistantFormPresenter {
     type Router<'r> = dyn DialogRouter<AssistantsOutcome> + 'r;
 
     fn handle(&mut self, event: AssistantFormEvent, router: &mut Self::Router<'_>) {
-        if self.created.is_some() {
+        if self.created.is_shown() {
             return self.handle_created(event, router);
         }
         match event {
@@ -313,7 +312,10 @@ impl Presenter for AssistantFormPresenter {
             refusal: self.refusal.clone(),
             editing: self.editing.is_some(),
             focused: self.focused,
-            created: self.created.as_ref().map(|added| self.created_view(added)),
+            created: self.created.view(
+                |assistant| msg::assistant_created_title(&assistant.name),
+                |_| msg::assistant_created_callout(),
+            ),
             hints: self.hints(),
         }
     }
@@ -336,12 +338,12 @@ impl DialogPresenter for AssistantFormPresenter {
 
     /// A named form whose name no other Assistant has; Done, after Create.
     fn can_confirm(&self) -> bool {
-        self.created.is_some() || (!self.name.text().trim().is_empty() && !self.name_taken())
+        self.created.is_shown() || (!self.name.text().trim().is_empty() && !self.name_taken())
     }
 
     /// `j`/`k` step the domain rows while one, or Approve changes, is focused, rather than typing.
     fn steps_list(&self) -> bool {
-        self.created.is_none()
+        !self.created.is_shown()
             && matches!(
                 self.focused,
                 AssistantField::Domain(_) | AssistantField::Approve
@@ -349,7 +351,7 @@ impl DialogPresenter for AssistantFormPresenter {
     }
 
     fn text_field(&self) -> Option<TextFieldView> {
-        (self.created.is_none() && self.focused == AssistantField::Name).then(|| self.name_view())
+        (!self.created.is_shown() && self.focused == AssistantField::Name).then(|| self.name_view())
     }
 }
 
@@ -561,7 +563,7 @@ impl AssistantFormPresenter {
                             ToastKind::Success,
                             msg::assistant_toast_added(&assistant.name),
                         ));
-                        self.created = Some(added);
+                        self.created.show(added.assistant, added.token);
                     }
                     None => {
                         router.notify(Notice::Toast(
@@ -589,49 +591,19 @@ impl AssistantFormPresenter {
         event: AssistantFormEvent,
         router: &mut dyn DialogRouter<AssistantsOutcome>,
     ) {
-        match event {
-            AssistantFormEvent::CopyToken
-            | AssistantFormEvent::Input(DialogInput::Text(TextEdit::Insert('c'))) => {
-                if let Some(added) = &self.created {
-                    self.ports.clipboard.copy(added.token.expose_secret());
-                    router.notify(Notice::Status(msg::assistant_token_copied()));
-                }
-            }
-            AssistantFormEvent::Confirm
-            | AssistantFormEvent::Cancel
-            | AssistantFormEvent::Input(DialogInput::Select | DialogInput::Submit) => {
-                if let Some(added) = self.created.take() {
-                    router.close(Some(AssistantsOutcome {
-                        change: AssistantChange::Added,
-                        id: added.assistant.id,
-                    }));
-                }
-            }
-            AssistantFormEvent::Input(_)
-            | AssistantFormEvent::Focus(_)
+        let action = match event {
+            AssistantFormEvent::CopyToken => TokenAction::Copy,
+            AssistantFormEvent::Confirm | AssistantFormEvent::Cancel => TokenAction::Close,
+            AssistantFormEvent::Input(input) => TokenAction::of_input(&input),
+            AssistantFormEvent::Focus(_)
             | AssistantFormEvent::SetLevel(..)
-            | AssistantFormEvent::SetApprove(_) => {}
-        }
-    }
-
-    fn created_view(&self, added: &Added) -> CreatedView {
-        CreatedView {
-            title: msg::assistant_created_title(&added.assistant.name),
-            name: added.assistant.name.clone(),
-            access: access_summary(
-                &added.assistant.access,
-                added.assistant.approve,
-                &self.domains,
-            ),
-            address_label: msg::assistant_field_address(),
-            address: format!("http://127.0.0.1:{}/mcp", self.port),
-            token_label: msg::assistant_field_token(),
-            token: added.token.expose_secret().to_owned(),
-            copy: msg::assistant_copy(),
-            copy_token: msg::assistant_copy_token(),
-            done: msg::assistant_done(),
-            shown_once: msg::assistant_shown_once(),
-            callout: msg::assistant_created_callout(),
+            | AssistantFormEvent::SetApprove(_) => TokenAction::Ignore,
+        };
+        if let Some(assistant) = self.created.handle(action, router) {
+            router.close(Some(AssistantsOutcome {
+                change: AssistantChange::Added,
+                id: assistant.id,
+            }));
         }
     }
 
@@ -639,11 +611,8 @@ impl AssistantFormPresenter {
     /// Create, copy the token and close. The level arrows and `c` are no Dialog command, so their
     /// chords are the keys themselves.
     fn hints(&self) -> Vec<Hint> {
-        if self.created.is_some() {
-            return vec![
-                Hint::new("c", msg::assistant_hint_copy_token()),
-                self.keys.hint(BACK, msg::assistant_hint_close()),
-            ];
+        if self.created.is_shown() {
+            return TokenStep::hints(&self.keys);
         }
         vec![
             self.keys
@@ -672,6 +641,8 @@ fn towards(right: bool) -> Step {
 #[cfg(test)]
 mod tests {
     use super::super::test_support::{Fakes, dialog_keys, fakes};
+    use lib_viper::text_field::TextEdit;
+
     use super::*;
     use crate::fake::{FixedMint, RecordingDialogRouter};
     use crate::interactor::test_support::{day, kept};
