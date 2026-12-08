@@ -1,5 +1,5 @@
 //! The AI assistants module's Desktop half (ADR-0071, #1755): the Views for Settings › AI
-//! assistants and its Add, Edit and Revoke assistant and Rotate token Dialogs, `impl AssistantsRouter`, and the
+//! assistants and its Add, Edit and Revoke assistant, Rotate token and Change port Dialogs, `impl AssistantsRouter`, and the
 //! clipboard. Every rule, every piece of text, the keymap and the hints are `lib-assistant`'s, and
 //! the other device ports and the hosting `lib-mcp`'s; this folder draws the view models, routes,
 //! and answers the clipboard.
@@ -42,8 +42,13 @@ pub struct AssistantsSetup {
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsAssistantsSnapshot {
-    /// `Off`, `On · 127.0.0.1:7421` or `Not running`.
+    /// `Off`, `On` or `Not running`.
     pub server_status: String,
+    /// The Port row, `7421`, and the Address row, `http://127.0.0.1:7421/mcp`.
+    pub port: String,
+    pub address: String,
+    /// `This device only`.
+    pub reachable: String,
     pub switch_on: bool,
     pub server_reason: Option<String>,
     pub no_ledger: Option<String>,

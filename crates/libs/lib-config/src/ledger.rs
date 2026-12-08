@@ -87,7 +87,7 @@ pub struct LedgerConfig {
     #[serde(default)]
     pub logs: crate::LogsConfig,
 
-    /// Settings › AI assistants' server switch and its hand-set port, from `[AI-Assistants]`
+    /// Settings › AI assistants' server switch and port, from `[AI-Assistants]`
     /// (ADR-0068).
     #[serde(default)]
     pub ai_assistants: crate::AiAssistantsConfig,

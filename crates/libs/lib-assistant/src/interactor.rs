@@ -5,6 +5,7 @@
 //! (#1743).
 
 mod add_assistant;
+mod change_port;
 mod edit_assistant;
 mod record_uses;
 mod revoke_assistant;
@@ -13,6 +14,7 @@ mod start_server;
 mod switch_server;
 
 pub use add_assistant::{AddAssistant, Added};
+pub use change_port::ChangePort;
 pub use edit_assistant::EditAssistant;
 pub use record_uses::RecordUses;
 pub use revoke_assistant::RevokeAssistant;
@@ -23,6 +25,7 @@ pub use switch_server::{SwitchServer, Switched};
 
 #[cfg(test)]
 pub(crate) mod test_support {
+    use std::cell::Cell;
     use std::rc::Rc;
 
     use lib_core::{Clock, Date};
@@ -89,7 +92,7 @@ pub(crate) mod test_support {
             switch: switch.clone(),
             clipboard: clipboard.clone(),
             clock: Clock::fixed(day("2026-12-07")),
-            port: 7421,
+            port: Rc::new(Cell::new(7421)),
         };
         Fakes {
             file,

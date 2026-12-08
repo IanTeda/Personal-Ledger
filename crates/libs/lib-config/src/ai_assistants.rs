@@ -1,8 +1,8 @@
 //! # The `[AI-Assistants]` section
 //!
 //! The Assistants' MCP server (ADR-0068): `enabled`, which Settings › AI assistants' switch
-//! writes, and `port`, set only by hand since every Assistant's own configuration holds the URL
-//! too. The Assistants themselves are kept in `assistants.conf` (`crate::assistants`), not here.
+//! writes, and `port`, which its Change port writes, warning that every Assistant's own
+//! configuration holds the URL too. The Assistants themselves are kept in `assistants.conf` (`crate::assistants`), not here.
 
 /// The port the server binds on `127.0.0.1` unless the file says otherwise (ADR-0034).
 pub const DEFAULT_PORT: u16 = 7421;

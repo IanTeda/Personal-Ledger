@@ -562,6 +562,7 @@ back = \"esc\"
                 ConfigValue::AiAssistantsEnabled(on),
             ]);
         }
+        values.extend([1024, 7421, 65535].map(ConfigValue::AiAssistantsPort));
         values.extend(crate::ON_STARTS.map(ConfigValue::OnStart));
         values.extend(
             [

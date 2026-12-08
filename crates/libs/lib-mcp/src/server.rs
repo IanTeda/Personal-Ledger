@@ -145,17 +145,14 @@ impl McpServer {
 
     /// Binds and starts serving, as [`AssistantServer::start`] reports.
     fn serve(&self, port: u16) -> ServerStatus {
-        let listener = match self.bind(port) {
-            Ok(listener) => listener,
-            Err(Error::Bind(error)) => {
-                let reason = match error.kind() {
-                    io::ErrorKind::AddrInUse => Reason::AddrInUse,
-                    _ => Reason::BindFailed,
-                };
-                tracing::warn!(port, %error, "The MCP server couldn't bind its port");
-                return ServerStatus::NotRunning(reason);
-            }
-        };
+        match self.bind(port) {
+            Ok(listener) => self.run(listener, port),
+            Err(error) => ServerStatus::NotRunning(refused(port, &error)),
+        }
+    }
+
+    /// Serves on `listener`, bound for `port`, from now on: the status is On.
+    fn run(&self, listener: tokio::net::TcpListener, port: u16) -> ServerStatus {
         let port = listener.local_addr().map_or(port, |address| address.port());
         // Each start signs with a key of its own, so a restart voids every open approval.
         self.tools.approvals.rekey();
@@ -194,6 +191,16 @@ impl McpServer {
     }
 }
 
+/// Why `port` couldn't be bound, logging it.
+fn refused(port: u16, error: &Error) -> Reason {
+    let Error::Bind(error) = error;
+    tracing::warn!(port, %error, "The MCP server couldn't bind its port");
+    match error.kind() {
+        io::ErrorKind::AddrInUse => Reason::AddrInUse,
+        _ => Reason::BindFailed,
+    }
+}
+
 impl AssistantServer for McpServer {
     fn start(&self, port: u16) -> ServerStatus {
         if let ServerStatus::On { .. } = self.status() {
@@ -216,6 +223,32 @@ impl AssistantServer for McpServer {
             tracing::info!("The MCP server stopped");
         }
         running.status = ServerStatus::Off;
+    }
+
+    /// Binds the new port while the old still serves, then stops the old one, so a port in use
+    /// never leaves the server down.
+    fn move_to(&self, port: u16) -> lib_assistant::Result<()> {
+        let ServerStatus::On { port: from } = self.status() else {
+            return Ok(());
+        };
+        let listener = self
+            .bind(port)
+            .map_err(|error| lib_assistant::Error::PortTaken {
+                port,
+                reason: refused(port, &error),
+            })?;
+        let old = self
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .stop
+            .take();
+        if let Some(old) = old {
+            old.cancel();
+        }
+        self.run(listener, port);
+        tracing::info!(from, port, "The MCP server moved");
+        Ok(())
     }
 
     fn status(&self) -> ServerStatus {

@@ -12,7 +12,7 @@ use lib_assistant::{
 use lib_config::{
     AssistantAccess, AssistantApprove, AssistantRecord, AssistantsConf, ConfigWriter,
 };
-use lib_core::configuration::ConfigValue;
+use lib_core::configuration::{ConfigKey, ConfigValue};
 use rand::RngCore as _;
 
 /// The device's `assistants.conf`, or none where the device has no local configuration folder.
@@ -154,8 +154,9 @@ impl TokenMint for OsTokenMint {
     }
 }
 
-/// `personal-ledger.conf`'s `[AI-Assistants] enabled`, written through the device's
-/// [`ConfigWriter`] as Settings' other This device keys are.
+/// `personal-ledger.conf`'s `[AI-Assistants] enabled` and `port`, written through the device's
+/// [`ConfigWriter`] as Settings' other This device keys are, which also reports what overrides
+/// the port.
 #[derive(Debug, Clone)]
 pub struct ConfSwitch(ConfigWriter);
 
@@ -173,6 +174,22 @@ impl ServerSwitch for ConfSwitch {
                 tracing::error!(%error, enabled, "Couldn't write the Assistant server switch");
                 Error::WriteFailed
             })
+    }
+
+    fn write_port(&self, port: u16) -> lib_assistant::Result<()> {
+        self.0
+            .set(ConfigValue::AiAssistantsPort(port))
+            .map_err(|error| {
+                tracing::error!(%error, port, "Couldn't write the Assistant server's port");
+                Error::WriteFailed
+            })
+    }
+
+    fn port_override(&self) -> Option<String> {
+        self.0
+            .overrides()
+            .get(ConfigKey::AiAssistantsPort)
+            .map(lib_config::Shadow::source)
     }
 }
 
@@ -236,6 +253,32 @@ mod tests {
                 path: folder,
                 fix: Chmod::Folder
             })
+        );
+    }
+
+    #[test]
+    fn the_port_is_written_into_ai_assistants_and_its_override_named() {
+        let home = tempfile::tempdir().expect("a temporary directory");
+        let path = home.path().join("personal-ledger.conf");
+        let switch = ConfSwitch::new(ConfigWriter::new(Some(path.clone()), Default::default()));
+
+        switch.write_port(7430).expect("the file writes");
+
+        let written = std::fs::read_to_string(&path).expect("the file reads");
+        assert!(written.contains("[AI-Assistants]"), "{written}");
+        assert!(written.contains("port = 7430"), "{written}");
+        assert_eq!(switch.port_override(), None);
+
+        let overridden = ConfSwitch::new(ConfigWriter::new(
+            Some(path),
+            lib_config::Overrides::environment([(
+                "PERSONAL_LEDGER_AI_ASSISTANTS__PORT".to_owned(),
+                "7500".to_owned(),
+            )]),
+        ));
+        assert_eq!(
+            overridden.port_override().as_deref(),
+            Some("PERSONAL_LEDGER_AI_ASSISTANTS__PORT")
         );
     }
 

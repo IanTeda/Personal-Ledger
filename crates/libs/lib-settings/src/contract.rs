@@ -104,6 +104,10 @@ fn sample_pairs() -> Vec<(ConfigValue, ConfigValue)> {
             ConfigValue::AiAssistantsEnabled(true),
             ConfigValue::AiAssistantsEnabled(false),
         ),
+        (
+            ConfigValue::AiAssistantsPort(7500),
+            ConfigValue::AiAssistantsPort(7600),
+        ),
     ]
 }
 

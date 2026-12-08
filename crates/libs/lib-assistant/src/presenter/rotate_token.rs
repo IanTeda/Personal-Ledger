@@ -96,7 +96,7 @@ impl RotateTokenPresenter {
             RotateTokenEvent::Input(input) => TokenAction::of_input(&input),
         };
         if let Some(assistant) = self.rotated.handle(action, router) {
-            router.close(Some(AssistantsOutcome {
+            router.close(Some(AssistantsOutcome::Assistant {
                 change: AssistantChange::Rotated,
                 id: assistant.id,
             }));
@@ -289,7 +289,7 @@ mod tests {
         );
         assert_eq!(
             router.closed,
-            [Some(AssistantsOutcome {
+            [Some(AssistantsOutcome::Assistant {
                 change: AssistantChange::Rotated,
                 id: AssistantId(1),
             })]
@@ -309,7 +309,7 @@ mod tests {
         assert!(router.notices.is_empty(), "the page lands the outcome");
         assert_eq!(
             router.closed,
-            [Some(AssistantsOutcome {
+            [Some(AssistantsOutcome::Assistant {
                 change: AssistantChange::Rotated,
                 id: AssistantId(1),
             })]

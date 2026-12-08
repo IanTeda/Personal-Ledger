@@ -1,6 +1,6 @@
 //! The AI assistants page's default keys (#1741), built on `lib_viper`'s [`Keymap`]. Movement,
 //! `new` and `edit` are the flat names every module shares; revoke, rotate token and the server
-//! switch are the module's own, on `x`, `r` and `s`.
+//! switch are the module's own, on `x`, `r` and `s`, and Change port is a Command with no key.
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
@@ -18,6 +18,9 @@ pub const REVOKE: &str = "assistants.revoke";
 pub const ROTATE: &str = "assistants.rotate";
 /// Switch the server on or off.
 pub const SERVER: &str = "assistants.server";
+/// Change the port the server binds, opening Change port. No default key: `p` is the Desktop's
+/// page picker (ADR-0068).
+pub const PORT: &str = "assistants.port";
 
 /// The page's commands, with their default keys. The arrow, Home/End and Page keys move as
 /// `j`/`k`, `g g`/`G` and `ctrl+d`/`ctrl+u` do, each under its own name so an override can move it.
@@ -91,6 +94,13 @@ pub const ASSISTANTS_PAGE_BINDINGS: &[Binding<AssistantsPageEvent>] = &[
         "assistants server",
         msg::assistant_command_server,
     ),
+    Binding::listed(
+        PORT,
+        "",
+        AssistantsPageEvent::ChangePort,
+        "assistants port",
+        msg::assistant_command_port,
+    ),
 ];
 
 /// The Assistant edit, revoke and rotate take, by name. Assistants belong to the device, not the Ledger,
@@ -139,7 +149,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_listed_commands_are_the_decided_ones_on_n_e_x_r_s() {
+    fn the_listed_commands_are_the_decided_ones_on_n_e_x_r_s_and_port_on_no_key() {
         let keymap = assistants_page_keymap(&KeyBindingConfig::default());
         let listed: Vec<_> = keymap
             .bindings()
@@ -162,9 +172,14 @@ mod tests {
                 ("assistants revoke", "x", vec!["assistant"]),
                 ("assistants rotate", "r", vec!["assistant"]),
                 ("assistants server", "s", vec![]),
+                ("assistants port", "", vec![]),
             ]
         );
         assert_eq!(keymap.event("s"), Some(AssistantsPageEvent::ToggleServer));
+        assert_eq!(
+            keymap.palette_event(PORT, &[]),
+            Some(AssistantsPageEvent::ChangePort)
+        );
         assert_eq!(
             keymap.event("j"),
             Some(AssistantsPageEvent::Move(Step::Next))

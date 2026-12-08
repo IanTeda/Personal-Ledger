@@ -855,6 +855,7 @@ mod tests {
             "assistants revoke",
             "assistants rotate",
             "assistants server",
+            "assistants port",
         ] {
             let row = entries
                 .iter()

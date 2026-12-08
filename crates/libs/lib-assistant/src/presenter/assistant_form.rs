@@ -254,7 +254,7 @@ impl Presenter for AssistantFormPresenter {
             AssistantFormEvent::Cancel => router.close(None),
             AssistantFormEvent::Revoke => {
                 if let Some((id, _)) = &self.editing {
-                    router.close(Some(AssistantsOutcome {
+                    router.close(Some(AssistantsOutcome::Assistant {
                         change: AssistantChange::RevokeAsked,
                         id: *id,
                     }));
@@ -574,7 +574,7 @@ impl AssistantFormPresenter {
                 // What it did lands as the Dialog closes: the page Toasts it, or puts it in ACTIVITY.
                 match added {
                     Some(added) => self.created.show(added.assistant, added.token),
-                    None => router.close(Some(AssistantsOutcome {
+                    None => router.close(Some(AssistantsOutcome::Assistant {
                         change: AssistantChange::Edited,
                         id: assistant.id,
                     })),
@@ -604,7 +604,7 @@ impl AssistantFormPresenter {
             | AssistantFormEvent::SetApprove(_) => TokenAction::Ignore,
         };
         if let Some(assistant) = self.created.handle(action, router) {
-            router.close(Some(AssistantsOutcome {
+            router.close(Some(AssistantsOutcome::Assistant {
                 change: AssistantChange::Added,
                 id: assistant.id,
             }));
@@ -817,7 +817,7 @@ mod tests {
 
             assert_eq!(
                 dialog.router.closed,
-                [Some(AssistantsOutcome {
+                [Some(AssistantsOutcome::Assistant {
                     change: AssistantChange::Added,
                     id: AssistantId(1),
                 })],
@@ -891,7 +891,7 @@ mod tests {
         );
         assert_eq!(
             dialog.router.closed,
-            [Some(AssistantsOutcome {
+            [Some(AssistantsOutcome::Assistant {
                 change: AssistantChange::Edited,
                 id: AssistantId(2),
             })]
@@ -910,7 +910,7 @@ mod tests {
 
         assert_eq!(
             dialog.router.closed,
-            [Some(AssistantsOutcome {
+            [Some(AssistantsOutcome::Assistant {
                 change: AssistantChange::RevokeAsked,
                 id: AssistantId(2),
             })]

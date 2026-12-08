@@ -3744,6 +3744,12 @@ mod tests {
                 Action::RunAssistantsCommand(lib_assistant::presenter::AssistantsPageEvent::Rotate),
             ),
             (
+                "assistants port",
+                Action::RunAssistantsCommand(
+                    lib_assistant::presenter::AssistantsPageEvent::ChangePort,
+                ),
+            ),
+            (
                 "assistants rotate claude code",
                 Action::RunAssistantsCommand(
                     lib_assistant::presenter::AssistantsPageEvent::RotateNamed(

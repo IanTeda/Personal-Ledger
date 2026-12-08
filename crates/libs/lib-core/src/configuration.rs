@@ -23,7 +23,7 @@ pub enum Section {
     Display,
     /// `[Logs]`: Settings › Logs.
     Logs,
-    /// `[AI-Assistants]`: Settings › AI assistants' server switch (ADR-0068).
+    /// `[AI-Assistants]`: Settings › AI assistants' server switch and port (ADR-0068).
     AiAssistants,
 }
 
@@ -128,7 +128,8 @@ impl ConfigKey {
             | Self::TerminalColours
             | Self::Log
             | Self::LogFilePath
-            | Self::AiAssistantsEnabled => false,
+            | Self::AiAssistantsEnabled
+            | Self::AiAssistantsPort => false,
         }
     }
 }
@@ -169,6 +170,9 @@ config_keys! {
     LogFilePath => (Logs, "log_file_path", PathBuf),
     /// `enabled`: whether the Assistants' MCP server runs (ADR-0068).
     AiAssistantsEnabled => (AiAssistants, "enabled", bool),
+    /// `port`: the port the Assistants' MCP server binds on this device, which Change port writes
+    /// (ADR-0068).
+    AiAssistantsPort => (AiAssistants, "port", u16),
 }
 
 #[cfg(test)]

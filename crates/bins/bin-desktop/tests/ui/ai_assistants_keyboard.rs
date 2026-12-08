@@ -1,5 +1,5 @@
 //! Settings › AI assistants driven by keys (#1755): the palette's `:settings ai-assistants` and
-//! `:assistants …`, `n`, `e`, `x`, `r` and `s` on the page, the Add assistant Dialog through to its
+//! `:assistants …` (`:assistants port` opening Change port), `n`, `e`, `x`, `r` and `s` on the page, the Add assistant Dialog through to its
 //! token, Revoke, Rotate token through to its new token, the server coming up at launch, and each Ledger opened, swapped and closed
 //! reaching the server's path without a restart, and at X-Large the docked detail pane following
 //! `j`/`k` with the outcomes in its ACTIVITY. The server, the file and the switch are fakes
@@ -236,10 +236,48 @@ fn s_switches_the_server_on_and_off_saving_the_switch(app: &mut TestAppContext) 
     ui.press("s");
     let assistants = page(&mut ui);
     assert!(assistants.switch_on);
-    assert_eq!(assistants.server_status, "On · 127.0.0.1:7421");
+    assert_eq!(assistants.server_status, "On");
     ui.press("s");
     assert_eq!(page(&mut ui).server_status, "Off");
     assert_eq!(fakes.switch.written(), [true, false]);
+}
+
+#[gpui::test]
+fn the_palettes_assistants_port_opens_change_port_and_enter_saves_it(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = Harness::new(app);
+    ui.resize_to(WindowSize::Large);
+    focused(&mut ui);
+    let assistants = page(&mut ui);
+    assert_eq!(assistants.reachable, "This device only");
+    assert_eq!(assistants.port, "7421");
+    assert_eq!(assistants.address, "http://127.0.0.1:7421/mcp");
+
+    ui.press(": a s s i s t a n t s space p o r t enter");
+    assert_eq!(ui.dialog(), Some("ChangePort"));
+    assert_eq!(ui.dialog_value("port").as_deref(), Some("7421"));
+
+    ui.press("enter");
+    assert_eq!(
+        ui.dialog_value("refusal").as_deref(),
+        Some("The server already uses port 7421."),
+        "the current port is refused in place"
+    );
+    ui.press("backspace 0 enter");
+    assert_eq!(ui.dialog(), None);
+
+    assert_eq!(fakes.switch.ports(), [7420]);
+    let assistants = page(&mut ui);
+    assert_eq!(assistants.port, "7420");
+    assert_eq!(assistants.address, "http://127.0.0.1:7420/mcp");
+    assert!(
+        ui.toast_texts().contains(
+            &"Saved port 7420. Update each Assistant's address to http://127.0.0.1:7420/mcp."
+                .to_string()
+        ),
+        "{:?}",
+        ui.toast_texts()
+    );
 }
 
 #[gpui::test]
@@ -262,7 +300,7 @@ fn switched_on_the_server_comes_up_at_launch(app: &mut TestAppContext) {
     let mut ui = Harness::new(app);
 
     focused(&mut ui);
-    assert_eq!(page(&mut ui).server_status, "On · 127.0.0.1:7421");
+    assert_eq!(page(&mut ui).server_status, "On");
     assert!(fakes.switch.written().is_empty(), "start-up writes nothing");
 }
 
@@ -312,11 +350,7 @@ fn each_ledger_opened_swapped_and_closed_reaches_the_server(app: &mut TestAppCon
         [Some(household), Some(business), None],
         "each open and close reaches the running server"
     );
-    assert_eq!(
-        page(&mut ui).server_status,
-        "On · 127.0.0.1:7421",
-        "no restart"
-    );
+    assert_eq!(page(&mut ui).server_status, "On", "no restart");
     focused(&mut ui);
     assert!(
         page(&mut ui).no_ledger.is_some(),

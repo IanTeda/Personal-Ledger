@@ -614,6 +614,53 @@ async fn stopping_turns_the_server_off_and_closes_its_port() {
     assert!(refused.is_err(), "nothing listens once stopped");
 }
 
+/// A port nothing holds right now, found by binding port 0 and letting it go.
+fn free_port() -> u16 {
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    probe.local_addr().unwrap().port()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_serves_on_the_new_port_and_closes_the_old_one() {
+    let (_toolbox, server, old) = started();
+    let port = free_port();
+
+    server.move_to(port).expect("the free port binds");
+
+    assert_eq!(server.status(), ServerStatus::On { port });
+    let new = format!("http://127.0.0.1:{port}/mcp");
+    let listed = rpc(&new, READER, &request("tools/list", json!({}))).await;
+    assert!(listed["result"]["tools"].is_array(), "{listed}");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let refused = reqwest::Client::new().post(&old).send().await;
+    assert!(
+        refused.is_err(),
+        "nothing listens on the old port once moved"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_to_a_port_in_use_leaves_the_old_one_serving() {
+    let (_toolbox, server, old) = started();
+    let ServerStatus::On { port: from } = server.status() else {
+        panic!("the server is on");
+    };
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+
+    assert_eq!(
+        server.move_to(port),
+        Err(lib_assistant::Error::PortTaken {
+            port,
+            reason: Reason::AddrInUse
+        })
+    );
+
+    assert_eq!(server.status(), ServerStatus::On { port: from });
+    let listed = rpc(&old, READER, &request("tools/list", json!({}))).await;
+    assert!(listed["result"]["tools"].is_array(), "{listed}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn add_tag_goes_to_the_clients_main_thread_and_answers_with_its_row() {
     let (_toolbox, _server, url) = started();

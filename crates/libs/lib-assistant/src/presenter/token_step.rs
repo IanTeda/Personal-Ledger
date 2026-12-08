@@ -42,7 +42,7 @@ pub(super) fn mcp_address(port: u16) -> String {
 pub(super) struct TokenStep {
     clipboard: Rc<dyn Clipboard>,
     domains: Rc<[AssistantDomain]>,
-    /// The MCP server's loopback address, built once from the port start-up read.
+    /// The MCP server's loopback address, built once from the port as the Dialog opened.
     address: String,
     /// Set when the token is first known and taken as the Dialog closes, so it is shown once.
     shown: Option<(Assistant, Token)>,
@@ -53,7 +53,7 @@ impl TokenStep {
         Self {
             clipboard: Rc::clone(&ports.clipboard),
             domains: Rc::clone(&ports.domains),
-            address: mcp_address(ports.port),
+            address: mcp_address(ports.port.get()),
             shown: None,
         }
     }

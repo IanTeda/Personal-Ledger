@@ -4,16 +4,19 @@
 
 use lib_viper::dialog::DialogKeys;
 
-use super::{AssistantFormPresenter, RevokeAssistantPresenter, RotateTokenPresenter};
+use super::{
+    AssistantFormPresenter, ChangePortPresenter, RevokeAssistantPresenter, RotateTokenPresenter,
+};
 use crate::protocols::{AssistantPorts, AssistantsDialog};
 
 /// An AI assistants Dialog's Presenter, as [`AssistantsDialog::open`] builds it: the Add or Edit
-/// assistant form, the Revoke assistant confirmation, or the Rotate token Dialog.
+/// assistant form, the Revoke assistant confirmation, the Rotate token Dialog or Change port.
 pub enum AssistantsDialogPresenter {
     /// Boxed, as the form is many times the confirmation's size.
     Form(Box<AssistantFormPresenter>),
     Revoke(RevokeAssistantPresenter),
     Rotate(RotateTokenPresenter),
+    Port(ChangePortPresenter),
 }
 
 impl AssistantsDialog {
@@ -34,6 +37,9 @@ impl AssistantsDialog {
             Self::RotateToken(id) => {
                 RotateTokenPresenter::new(ports, id, keys).map(AssistantsDialogPresenter::Rotate)
             }
+            Self::ChangePort => Some(AssistantsDialogPresenter::Port(ChangePortPresenter::new(
+                ports, keys,
+            ))),
         }
     }
 }
@@ -97,6 +103,15 @@ mod tests {
         };
 
         assert!(rotate.view_model().warning.contains("Claude Code"));
+    }
+
+    #[test]
+    fn change_port_opens_on_the_current_port() {
+        let Some(AssistantsDialogPresenter::Port(port)) = open(AssistantsDialog::ChangePort) else {
+            panic!("Change port opens its Dialog");
+        };
+
+        assert_eq!(port.view_model().port.text, "7421");
     }
 
     #[test]

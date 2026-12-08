@@ -1,6 +1,6 @@
 //! Settings › AI Assistants (TUI-034): the ASSISTANT ACCESS · MCP SERVER block, the server's
 //! status over the Assistants allowed to read this Ledger, and the Add, Edit and Revoke assistant
-//! Dialogs (TUI-096) and Rotate token (TUI-097, TUI-098). Everything here stays on this Client and never syncs. Status is a glyph plus
+//! Dialogs (TUI-096), Rotate token (TUI-097, TUI-098) and Change port (TUI-099, `:assistants port`). Everything here stays on this Client and never syncs. Status is a glyph plus
 //! a word, never colour alone (ADR-0034).
 //!
 //! The page draws `lib-assistant`'s Presenter's view model, hosted by `crate::assistant`'s
@@ -139,6 +139,19 @@ impl list::Page for AiAssistantsPage {
         {
             lead.push((String::new(), Cell::muted(note.clone())));
         }
+        let server = &view.server;
+        lead.extend([
+            (
+                server.reachable_label.clone(),
+                Cell::plain(server.reachable.clone()),
+            ),
+            (String::new(), Cell::muted(server.reachable_note.clone())),
+            (server.port_label.clone(), Cell::plain(server.port.clone())),
+            (
+                server.address_label.clone(),
+                Cell::plain(server.address.clone()),
+            ),
+        ]);
         let note = view
             .load_error
             .clone()
@@ -310,7 +323,13 @@ mod tests {
         for needle in [
             "Settings › AI assistants",
             "this device · 1 assistant",
-            "● On · 127.0.0.1:7421",
+            "● On",
+            "Reachable from",
+            "This device only",
+            "Assistants on this computer can connect; nothing on your network can.",
+            "Port",
+            "7421",
+            "http://127.0.0.1:7421/mcp",
             "Claude Code",
         ] {
             assert!(text.contains(needle), "{needle} missing:\n{text}");
@@ -570,6 +589,81 @@ mod tests {
         );
         let page = render_at(&view, 96, 30);
         assert!(!page.contains("plk_"), "the token is gone:\n{page}");
+    }
+
+    #[test]
+    fn assistants_port_opens_change_port_whose_enter_moves_the_server_or_says_why_not() {
+        let fakes = fakes(vec![kept(1, "Claude Code")], true);
+        fakes.host.borrow_mut().bring_up();
+        let mut view = page(&fakes);
+
+        fakes
+            .host
+            .borrow_mut()
+            .send(lib_assistant::presenter::AssistantsPageEvent::ChangePort);
+        assert!(view.dialog_open());
+        let opened = render_dialog_at(&view, 96, 30);
+        for needle in ["Change port", "7421", "A whole number from 1024 to 65535"] {
+            assert!(opened.contains(needle), "{needle} missing:\n{opened}");
+        }
+
+        fakes.server.answer(Some(Reason::AddrInUse));
+        press(&mut view, KeyCode::Backspace);
+        type_text(&mut view, "2");
+        press(&mut view, KeyCode::Enter);
+        assert!(view.dialog_open(), "a port in use keeps the overlay open");
+        let refused = render_dialog_at(&view, 96, 30);
+        assert!(
+            refused.contains("Port 7422 is in use by another program."),
+            "{refused}"
+        );
+        assert!(fakes.switch.ports().is_empty(), "nothing is written");
+
+        fakes.server.answer(None);
+        press(&mut view, KeyCode::Enter);
+        assert!(!view.dialog_open());
+        assert_eq!(fakes.switch.ports(), [7422]);
+        assert_eq!(
+            lib_assistant::AssistantServer::status(&*fakes.server),
+            lib_assistant::ServerStatus::On { port: 7422 }
+        );
+        assert!(
+            view.take_toasts().contains(&(
+                ToastKind::Success,
+                "Moved the server to port 7422. Update each Assistant's address to \
+                 http://127.0.0.1:7422/mcp."
+                    .to_string()
+            )),
+            "Save raises the Success Toast"
+        );
+        let page = render_at(&view, 96, 30);
+        assert!(page.contains("http://127.0.0.1:7422/mcp"), "{page}");
+    }
+
+    #[test]
+    fn an_overridden_port_shows_the_note_and_enter_writes_nothing() {
+        let fakes = fakes(Vec::new(), false);
+        fakes
+            .switch
+            .override_port("PERSONAL_LEDGER_AI_ASSISTANTS__PORT");
+        let mut view = page(&fakes);
+
+        fakes
+            .host
+            .borrow_mut()
+            .send(lib_assistant::presenter::AssistantsPageEvent::ChangePort);
+        type_text(&mut view, "9");
+        press(&mut view, KeyCode::Enter);
+
+        assert!(view.dialog_open());
+        let overlay = render_dialog_at(&view, 120, 30);
+        assert!(
+            overlay.contains("PERSONAL_LEDGER_AI_ASSISTANTS__PORT sets 7421"),
+            "{overlay}"
+        );
+        assert!(fakes.switch.ports().is_empty());
+        press(&mut view, KeyCode::Esc);
+        assert!(!view.dialog_open());
     }
 
     #[test]

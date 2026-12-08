@@ -46,7 +46,7 @@ const HAND_WRITTEN: &[(&str, &[&str])] = &[
 
 /// The keys of the sections Settings writes that it never writes: `file` is set only by hand or
 /// `--file`. Every other key of those sections is a [`ConfigKey`].
-const NOT_WRITTEN: &[KeyId] = &[FILE, PORT];
+const NOT_WRITTEN: &[KeyId] = &[FILE];
 
 /// A key of a section Settings writes, as `(section, name)`: a [`ConfigKey`]'s, or [`FILE`]. What
 /// the overrides report ([`crate::Overrides`]) is kept by, so a flag on a key Settings never writes
@@ -55,10 +55,6 @@ pub(crate) type KeyId = (Section, &'static str);
 
 /// `[General]`'s `file`, which only a hand or `--file` sets.
 pub(crate) const FILE: KeyId = (Section::General, "file");
-
-/// `[AI-Assistants]`' `port`, set only by hand: every Assistant's own configuration holds the URL
-/// too, so it isn't a casual setting (ADR-0068).
-pub(crate) const PORT: KeyId = (Section::AiAssistants, "port");
 
 /// The keys of `section`: its [`ConfigKey`]s in [`ConfigKey::ALL`]'s order, then its
 /// [`NOT_WRITTEN`] keys.
@@ -124,6 +120,7 @@ pub(crate) fn spelt(value: &ConfigValue) -> String {
         | ConfigValue::HintBar(on)
         | ConfigValue::TerminalColours(on)
         | ConfigValue::AiAssistantsEnabled(on) => on.to_string(),
+        ConfigValue::AiAssistantsPort(port) => port.to_string(),
         ConfigValue::Locale(tag) | ConfigValue::ColourTheme(tag) => tag.clone(),
         ConfigValue::Data(path) | ConfigValue::LogFilePath(path) => path.display().to_string(),
         ConfigValue::ColourAppearance(appearance) => appearance.key().to_string(),
@@ -161,6 +158,9 @@ pub fn read_value(key: ConfigKey, config: &crate::Config) -> Option<ConfigValue>
         ConfigKey::AiAssistantsEnabled => {
             ConfigValue::AiAssistantsEnabled(config.ai_assistants_config().enabled())
         }
+        ConfigKey::AiAssistantsPort => {
+            ConfigValue::AiAssistantsPort(config.ai_assistants_config().port())
+        }
     })
 }
 
@@ -189,6 +189,7 @@ mod tests {
                 (Section::Logs, "log"),
                 (Section::Logs, "log_file_path"),
                 (Section::AiAssistants, "enabled"),
+                (Section::AiAssistants, "port"),
             ]
         );
         assert_eq!(

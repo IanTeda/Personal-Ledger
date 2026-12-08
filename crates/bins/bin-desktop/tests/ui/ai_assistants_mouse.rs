@@ -1,4 +1,5 @@
-//! Settings › AI assistants driven by clicks (#1755): the index row, the server switch, the
+//! Settings › AI assistants driven by clicks (#1755): the index row, the server switch, the Port
+//! row opening Change port (#1816), the
 //! square **+** and the Add assistant Dialog's buttons and access segments through to Done, a
 //! click selecting a row and a double-click editing it, Revoke's confirm, Edit's **Revoke
 //! assistant…** handing over to Revoke, and at X-Large the docked detail pane's groups and buttons
@@ -46,10 +47,53 @@ fn the_switch_turns_the_server_on_and_off(app: &mut TestAppContext) {
     let mut ui = on_assistants(app);
 
     ui.click("settings-assistants-switch");
-    assert_eq!(page(&mut ui).server_status, "On · 127.0.0.1:7421");
+    assert_eq!(page(&mut ui).server_status, "On");
     ui.click("settings-assistants-switch");
     assert_eq!(page(&mut ui).server_status, "Off");
     assert_eq!(fakes.switch.written(), [true, false]);
+}
+
+#[gpui::test]
+fn a_click_on_port_opens_change_port_whose_save_moves_the_server(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = on_assistants_at(app, WindowSize::Large);
+    ui.click("settings-assistants-switch");
+
+    ui.click("settings-assistants-port");
+    assert_eq!(ui.dialog(), Some("ChangePort"));
+    ui.press("backspace 0");
+    ui.click("change-port-confirm");
+
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(fakes.switch.ports(), [7420]);
+    assert_eq!(
+        lib_assistant::AssistantServer::status(&*fakes.server),
+        lib_assistant::ServerStatus::On { port: 7420 }
+    );
+    assert_eq!(page(&mut ui).port, "7420");
+    assert!(
+        ui.toast_texts().contains(
+            &"Moved the server to port 7420. Update each Assistant's address to \
+              http://127.0.0.1:7420/mcp."
+                .to_string()
+        ),
+        "{:?}",
+        ui.toast_texts()
+    );
+}
+
+#[gpui::test]
+fn change_ports_cancel_writes_nothing(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = on_assistants(app);
+
+    ui.click("settings-assistants-port");
+    ui.press("backspace 0");
+    ui.click("change-port-cancel");
+
+    assert_eq!(ui.dialog(), None);
+    assert!(fakes.switch.ports().is_empty());
+    assert_eq!(page(&mut ui).port, "7421");
 }
 
 #[gpui::test]

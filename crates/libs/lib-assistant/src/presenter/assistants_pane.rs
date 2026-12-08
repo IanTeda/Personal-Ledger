@@ -76,7 +76,7 @@ pub struct AccessGroup {
     pub facts: Vec<Fact>,
 }
 
-/// The server's state and address, with Add while `assistants.conf` reads.
+/// The server's state, port and address, with Add while `assistants.conf` reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerGroup {
     pub heading: String,
@@ -186,6 +186,7 @@ fn server_group(input: &PaneInput<'_>) -> ServerGroup {
         heading: msg::assistant_pane_server(),
         facts: vec![
             Fact::new(msg::assistant_pane_state(), state),
+            Fact::new(msg::assistant_port_label(), input.port.to_string()),
             Fact::new(msg::assistant_field_address(), address(input)),
         ],
         buttons: if input.add_available {

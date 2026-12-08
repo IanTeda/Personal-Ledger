@@ -1,5 +1,5 @@
 //! One Presenter per AI assistants View (#1741): the page, the Add and Edit assistant form, the
-//! Revoke assistant confirmation and the Rotate token Dialog (#1794). Each takes events through `handle` and builds a plain-data view
+//! Revoke assistant confirmation, the Rotate token Dialog (#1794) and Change port (#1816). Each takes events through `handle` and builds a plain-data view
 //! model through `view_model`, its text already localised from [`crate::msg`], so a View only
 //! draws, and both Clients host the same Presenters (ADR-0071). They share the ports as
 //! [`AssistantPorts`]; the page asks for its Dialogs through the
@@ -15,6 +15,7 @@ mod assistant_form;
 mod assistants_dialog;
 mod assistants_page;
 mod assistants_pane;
+mod change_port;
 mod revoke_assistant;
 mod rotate_token;
 mod token_step;
@@ -33,6 +34,7 @@ pub use assistants_pane::{
     AccessGroup, ActivityGroup, ActivityLine, AssistantGroup, AssistantsPane, Fact, PaneButton,
     PaneGroup, ServerGroup,
 };
+pub use change_port::{ChangePortEvent, ChangePortPresenter, ChangePortViewModel};
 pub use revoke_assistant::{RevokeAssistantEvent, RevokeAssistantPresenter, RevokeViewModel};
 pub use rotate_token::{RotateTokenEvent, RotateTokenPresenter, RotateTokenViewModel};
 
@@ -48,7 +50,11 @@ fn refusal_text(error: &Error) -> String {
         Error::Unreadable => msg::assistant_refusal_unreadable(),
         Error::NoFile => msg::assistant_refusal_no_file(),
         Error::WriteFailed => msg::assistant_refusal_write_failed(),
-        error @ Error::NameRequired => {
+        error @ (Error::NameRequired
+        | Error::PortOutOfRange
+        | Error::SamePort(_)
+        | Error::PortOverridden
+        | Error::PortTaken { .. }) => {
             debug_assert!(
                 false,
                 "a blank name only keeps the form from confirming: {error:?}"

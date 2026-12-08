@@ -1,4 +1,4 @@
-## Settings › AI assistants and its Add, Edit and Revoke assistant and Rotate token Dialogs (#1741, #1794, ADR-0070).
+## Settings › AI assistants and its Add, Edit and Revoke assistant, Rotate token and Change port Dialogs (#1741, #1794, ADR-0070).
 
 ## The page's Commands and their Arguments' previews.
 
@@ -7,6 +7,7 @@ assistant-command-edit = edit an Assistant's name and access, the selected one b
 assistant-command-revoke = revoke an Assistant, the selected one by default
 assistant-command-rotate = rotate an Assistant's token and show the new one once, the selected one by default
 assistant-command-server = switch the Assistant server on or off
+assistant-command-port = change the port the Assistant server listens on
 assistant-argument-assistant-preview = an Assistant's name, such as Claude Code
 
 ## The Server block. `$port` is the port the server listens on.
@@ -14,12 +15,17 @@ assistant-argument-assistant-preview = an Assistant's name, such as Claude Code
 assistant-server-heading = ASSISTANT ACCESS · MCP SERVER
 assistant-server-label = Server
 assistant-server-off = Off
-assistant-server-on = On · 127.0.0.1:{ $port }
+assistant-server-on = On
 assistant-server-not-running = Not running
 assistant-server-port-in-use = Port { $port } is in use, probably by another Personal Ledger Client. Switch off and on to retry.
 assistant-server-bind-failed = Couldn't listen on 127.0.0.1:{ $port }. Switch off and on to retry.
 assistant-server-not-restricted = { $path } is open to other users, so no Assistant is served or added. Run chmod { $mode } { $path }, then switch off and on.
 assistant-server-no-ledger = No Ledger open: Assistants get an error until you open one.
+# Where an Assistant can connect from: the server always binds this device (ADR-0034).
+assistant-reachable-label = Reachable from
+assistant-reachable-value = This device only
+assistant-reachable-note = Assistants on this computer can connect; nothing on your network can.
+assistant-port-label = Port
 assistant-toast-server-on = Assistant server on at 127.0.0.1:{ $port }
 assistant-toast-server-off = Assistant server off
 assistant-toast-server-failed = The Assistant server isn't running: { $reason }
@@ -140,6 +146,27 @@ assistant-refusal-not-restricted = { $path } is open to other users. Run chmod {
 assistant-refusal-unreadable = The assistants file can't be read
 assistant-refusal-no-file = There is no folder to keep Assistants in on this device
 assistant-refusal-write-failed = The assistants file couldn't be written
+
+## The Change port Dialog (16y·port, ADR-0068). `$port` is a port, `$current` the one the server
+## has now, `$address` the full URL an Assistant pastes and `$source` the flag or environment
+## variable that sets the port.
+
+assistant-port-title = Change port
+assistant-port-submit = Save
+assistant-port-submit-hint = save
+assistant-port-help = A whole number from 1024 to 65535. Now { $current }.
+assistant-port-warning = Every Assistant's saved address changes to { $address }. Update each one's settings after you save.
+assistant-port-warning-unnamed = Every Assistant's saved address changes. Update each one's settings after you save.
+assistant-port-footer = With the server on, Save moves it to the new port.
+assistant-port-out-of-range = Enter a whole number from 1024 to 65535.
+assistant-port-same = The server already uses port { $port }.
+assistant-port-in-use = Port { $port } is in use by another program. The server stays on { $current }; choose another port.
+assistant-port-bind-failed = Couldn't listen on port { $port }. The server stays on { $current }; choose another port.
+assistant-port-write-failed = Couldn't save the port to the configuration file
+assistant-port-overridden = { $source } sets { $port } until it is unset, so the server listens there. Unset it to change the port here.
+assistant-port-overridden-footer = Nothing to save while the port is overridden.
+assistant-toast-port-moved = Moved the server to port { $port }. Update each Assistant's address to { $address }.
+assistant-toast-port-saved = Saved port { $port }. Update each Assistant's address to { $address }.
 
 ## The row's right-click menu.
 

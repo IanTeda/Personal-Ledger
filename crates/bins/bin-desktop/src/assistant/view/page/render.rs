@@ -1,6 +1,7 @@
 //! Draws Settings › AI assistants (16v, DESKTOP-161) from the Presenter's view model: the
 //! ASSISTANT ACCESS · MCP SERVER block, a Server row with its state dot, words and a 36×18 switch,
-//! the reason and the no-Ledger note under it, then the ASSISTANTS block with its square **+**
+//! the reason and the no-Ledger note under it, Reachable from, the Port (a click opens Change port)
+//! and the full Address, then the ASSISTANTS block with its square **+**
 //! over the NAME · ACCESS · ADDED · LAST USED table, and the footnote.
 //!
 //! Every click is an event sent to the Presenter, so the keys (`s`, `n`, `e`, `x`) and the mouse
@@ -134,6 +135,59 @@ fn server_block(
                 .text_color(color::muted(cx))
                 .child(note)
         }))
+        .child(server_row(
+            &server.reachable_label,
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .font_weight(FontWeight::EXTRA_BOLD)
+                        .child(server.reachable.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(color::muted(cx))
+                        .child(server.reachable_note.clone()),
+                ),
+            cx,
+        ))
+        .child(server_row(
+            &server.port_label,
+            div()
+                .debug_selector(|| "settings-assistants-port".to_string())
+                .id("settings-assistants-port")
+                .cursor_pointer()
+                .underline()
+                .on_click(clicks.send(AssistantsPageEvent::ChangePort))
+                .child(server.port.clone()),
+            cx,
+        ))
+        .child(server_row(
+            &server.address_label,
+            div()
+                .debug_selector(|| "settings-assistants-address".to_string())
+                .child(server.address.clone()),
+            cx,
+        ))
+}
+
+/// A label / value row under Server: its 160px label, then the value.
+fn server_row(label: &str, value: impl IntoElement, cx: &App) -> impl IntoElement {
+    div()
+        .flex()
+        .items_start()
+        .gap(px(12.0))
+        .mt(px(10.0))
+        .child(
+            div()
+                .flex_none()
+                .w(px(160.0))
+                .text_color(color::muted(cx))
+                .child(label.to_owned()),
+        )
+        .child(div().flex_1().child(value))
 }
 
 /// The 36×18 switch, filled with its knob at the right while on.

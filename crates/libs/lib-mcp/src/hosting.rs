@@ -36,9 +36,11 @@ pub struct AssistantHosting {
     /// (ADR-0071).
     domains: Rc<[AssistantDomain]>,
     switch: Rc<dyn ServerSwitch>,
-    /// `[AI-Assistants] enabled` and `port`, as start-up read them.
+    /// `[AI-Assistants] enabled`, as start-up read it.
     enabled: bool,
-    port: u16,
+    /// `[AI-Assistants] port`, as start-up read it until Change port sets another: one cell every
+    /// clone and every [`Self::ports`] shares, so the page and its Dialogs read the same port.
+    port: Rc<Cell<u16>>,
     /// The Client's end of the channel the server sends writes on, with the tools that run them,
     /// shared by every clone so [`Self::take_writes`] hands it out once.
     writes: Rc<RefCell<Option<AssistantWrites>>>,
@@ -70,7 +72,7 @@ impl AssistantHosting {
             domains,
             switch: Rc::new(ConfSwitch::new(config.writer().clone())),
             enabled: section.enabled(),
-            port: section.port(),
+            port: Rc::new(Cell::new(section.port())),
             writes: Rc::new(RefCell::new(Some(AssistantWrites::new(calls, toolbox)))),
             uses: Rc::new(RefCell::new(Some(uses))),
         }
@@ -86,7 +88,7 @@ impl AssistantHosting {
             server: Rc::new(Unserved::default()),
             switch: Rc::new(ConfSwitch::new(lib_config::ConfigWriter::default())),
             enabled: false,
-            port: lib_config::AiAssistantsConfig::default().port(),
+            port: Rc::new(Cell::new(lib_config::AiAssistantsConfig::default().port())),
             // No server, so no writes or uses to wait for.
             writes: Rc::new(RefCell::new(None)),
             uses: Rc::new(RefCell::new(None)),
@@ -104,7 +106,7 @@ impl AssistantHosting {
             switch: self.switch.clone(),
             clipboard,
             clock,
-            port: self.port,
+            port: Rc::clone(&self.port),
         }
     }
 
@@ -118,9 +120,10 @@ impl AssistantHosting {
         self.enabled
     }
 
-    /// `[AI-Assistants] port`, as start-up read it.
+    /// The port the server binds: `[AI-Assistants] port` as start-up read it, or the one Change
+    /// port set since.
     pub fn port(&self) -> u16 {
-        self.port
+        self.port.get()
     }
 
     /// The Client's end of the channel the server sends writes on, with the tools that run them:
@@ -208,6 +211,11 @@ impl AssistantServer for Unserved {
 
     fn stop(&self) {
         self.status.set(None);
+    }
+
+    /// Never On, so there is nothing to move.
+    fn move_to(&self, _port: u16) -> lib_assistant::Result<()> {
+        Ok(())
     }
 
     fn status(&self) -> ServerStatus {
@@ -347,6 +355,25 @@ mod tests {
             "the first take has the channel"
         );
         assert!(hosting.take_used().is_none(), "every later take has none");
+    }
+
+    #[test]
+    fn every_ports_of_a_hosting_and_its_clones_shares_one_port() {
+        let hosting = AssistantHosting::detached();
+        let clock = lib_core::Clock::fixed(lib_core::Date::ymd(2026, 12, 9));
+        let page = hosting.ports(
+            Rc::new(lib_assistant::fake::RecordingClipboard::default()),
+            clock.clone(),
+        );
+        let dialogs = hosting.clone().ports(
+            Rc::new(lib_assistant::fake::RecordingClipboard::default()),
+            clock,
+        );
+
+        page.port.set(7430);
+
+        assert_eq!(dialogs.port.get(), 7430);
+        assert_eq!(hosting.port(), 7430);
     }
 
     #[test]

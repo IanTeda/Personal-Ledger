@@ -112,6 +112,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:assistants revoke [assistant]` | `x` | revoke an Assistant, the selected one by default | no |
 | `:assistants rotate [assistant]` | `r` | rotate an Assistant's token and show the new one once, the selected one by default | no |
 | `:assistants server` | `s` | switch the Assistant server on or off | no |
+| `:assistants port` | — | change the port the Assistant server listens on | no |
 | `:document-types new [name]` | `n` | add a Document Type | yes |
 | `:document-types edit [document-type]` | `e` | edit a Document Type, the selected one by default | yes |
 | `:document-types remove [document-type]` | `x` | remove a Document Type, the selected one by default | yes |

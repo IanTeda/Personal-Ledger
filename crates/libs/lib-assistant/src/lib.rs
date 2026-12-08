@@ -31,7 +31,8 @@ pub use entity::{
 };
 pub use error::{Error, Result};
 pub use interactor::{
-    AddAssistant, Added, EditAssistant, RecordUses, RevokeAssistant, RotateToken, Rotated,
+    AddAssistant, Added, ChangePort, EditAssistant, RecordUses, RevokeAssistant, RotateToken,
+    Rotated,
 };
 pub use protocols::{
     AssistantChange, AssistantDomain, AssistantPorts, AssistantServer, AssistantsDialog,

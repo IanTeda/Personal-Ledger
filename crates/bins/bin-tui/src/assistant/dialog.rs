@@ -7,13 +7,13 @@
 //! default `Tab`/`Shift-Tab` move between fields, `Enter` confirms and `Esc` cancels). `j`/`k` step
 //! the domain rows while one is focused and type into the Name otherwise, as the Presenter says
 //! (`steps_list`). Printable keys and `Backspace` edit the Name; after Create, and after Rotate
-//! token's Rotate, `c` copies the token. The footer names the keys the Presenter says its Dialog takes.
+//! token's Rotate, `c` copies the token. Change port's printable keys and `Backspace` edit the port. The footer names the keys the Presenter says its Dialog takes.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use lib_assistant::presenter::{
     AssistantFormEvent, AssistantFormPresenter, AssistantFormViewModel, AssistantsDialogPresenter,
-    CreatedView, RevokeAssistantEvent, RevokeAssistantPresenter, RotateTokenEvent,
-    RotateTokenPresenter,
+    ChangePortEvent, ChangePortPresenter, ChangePortViewModel, CreatedView, RevokeAssistantEvent,
+    RevokeAssistantPresenter, RotateTokenEvent, RotateTokenPresenter,
 };
 use lib_assistant::{Access, AssistantsOutcome};
 use lib_shell::DialogCommand;
@@ -40,6 +40,7 @@ pub enum Dialog {
     Form(Box<AssistantFormPresenter>),
     Revoke(RevokeAssistantPresenter),
     Rotate(RotateTokenPresenter),
+    Port(ChangePortPresenter),
 }
 
 impl From<AssistantsDialogPresenter> for Dialog {
@@ -49,6 +50,7 @@ impl From<AssistantsDialogPresenter> for Dialog {
             AssistantsDialogPresenter::Form(form) => Self::Form(form),
             AssistantsDialogPresenter::Revoke(revoke) => Self::Revoke(revoke),
             AssistantsDialogPresenter::Rotate(rotate) => Self::Rotate(rotate),
+            AssistantsDialogPresenter::Port(port) => Self::Port(port),
         }
     }
 }
@@ -94,6 +96,18 @@ impl Dialog {
                     rotate.handle(event, router);
                 }
             }
+            Self::Port(port) => {
+                let event = match command {
+                    Some(DialogCommand::Back) => Some(ChangePortEvent::Cancel),
+                    Some(DialogCommand::Select | DialogCommand::Submit) => {
+                        Some(ChangePortEvent::Confirm)
+                    }
+                    _ => edited(key).map(|edit| ChangePortEvent::Input(DialogInput::Text(edit))),
+                };
+                if let Some(event) = event {
+                    port.handle(event, router);
+                }
+            }
         }
     }
 
@@ -127,6 +141,11 @@ impl Dialog {
                     Some(rotated) => token_lines(rotated, c),
                     None => vec![Line::from(view.warning)],
                 };
+                (view.frame, lines)
+            }
+            Self::Port(port) => {
+                let view = port.view_model();
+                let lines = port_lines(&view, c);
                 (view.frame, lines)
             }
         };
@@ -220,6 +239,37 @@ fn token_lines(created: &CreatedView, c: &Colours) -> Vec<Line<'static>> {
         ]),
         Line::default(),
         Line::from(Span::styled(created.shown_once.clone(), c.muted())),
+    ]
+}
+
+/// Change port (TUI-099): the field, its help or refusal on the dim line under it, then the
+/// warning, or the override note while a flag or the environment sets the port.
+fn port_lines(view: &ChangePortViewModel, c: &Colours) -> Vec<Line<'static>> {
+    let field = if view.overridden.is_some() {
+        Line::from(vec![
+            label(&view.port.label, false, c),
+            Span::styled(
+                view.port.text.clone(),
+                c.muted().add_modifier(Modifier::DIM),
+            ),
+        ])
+    } else {
+        form::text_line(&view.port, LABEL_WIDTH, c)
+    };
+    let under = match &view.refusal {
+        Some(refusal) => Span::styled(format!("\u{25a0} {refusal}"), c.negative()),
+        None => Span::styled(view.help.clone(), c.muted()),
+    };
+    vec![
+        field,
+        Line::from(under),
+        Line::default(),
+        Line::from(
+            view.overridden
+                .clone()
+                .unwrap_or_else(|| view.warning.clone()),
+        ),
+        Line::from(Span::styled(view.footer.clone(), c.muted())),
     ]
 }
 

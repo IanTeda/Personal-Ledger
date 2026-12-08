@@ -6,6 +6,7 @@
 //! The page and its Dialogs share them as [`AssistantPorts`] and ask for navigation through
 //! [`AssistantsRouter`].
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -53,6 +54,13 @@ pub trait AssistantServer {
     /// Stops serving, giving in-flight responses about a second; the status is then Off.
     fn stop(&self);
 
+    /// Moves a server that is On to `127.0.0.1:port`, binding it before the old port is released,
+    /// so open requests on the old port end (ADR-0068). A server not On is left as it is.
+    ///
+    /// # Errors
+    /// [`crate::Error::PortTaken`] when `port` can't be bound: the server stays on its old port.
+    fn move_to(&self, port: u16) -> Result<()>;
+
     fn status(&self) -> ServerStatus;
 
     /// Replaces the Assistants served. One no longer handed over is cut off at once, its open
@@ -94,14 +102,24 @@ impl AssistantDomain {
     }
 }
 
-/// `personal-ledger.conf`'s `[AI-Assistants] enabled`, which the page's switch writes (ADR-0068).
-/// Each Client answers it over `lib-config`'s writer.
+/// `personal-ledger.conf`'s `[AI-Assistants]`: `enabled`, which the page's switch writes, and
+/// `port`, which Change port writes (ADR-0068). `lib-mcp` answers it over `lib-config`'s writer.
 pub trait ServerSwitch {
     /// Writes whether the server is switched on, so a Client started later brings it up.
     ///
     /// # Errors
     /// [`crate::Error::WriteFailed`] when the configuration file can't be written.
     fn write_enabled(&self, enabled: bool) -> Result<()>;
+
+    /// Writes the port the server binds.
+    ///
+    /// # Errors
+    /// [`crate::Error::WriteFailed`] when the configuration file can't be written.
+    fn write_port(&self, port: u16) -> Result<()>;
+
+    /// The flag or environment variable that sets the port above the file, as Settings names it
+    /// (`PERSONAL_LEDGER_AI_ASSISTANTS__PORT`), or `None` when a write of the port applies.
+    fn port_override(&self) -> Option<String>;
 }
 
 /// The Client's clipboard: Add assistant's one way to hand the token on besides the screen.
@@ -122,9 +140,10 @@ pub struct AssistantPorts {
     pub switch: Rc<dyn ServerSwitch>,
     pub clipboard: Rc<dyn Clipboard>,
     pub clock: Clock,
-    /// `[AI-Assistants] port`, as start-up read it: the page's Server block and the address Add
-    /// shows after Create.
-    pub port: u16,
+    /// The port the server binds: `[AI-Assistants] port` as start-up read it, until Change port
+    /// sets another. Shared by every clone, so the page, its Dialogs and the address Add and
+    /// Rotate token show after a change all read the new one.
+    pub port: Rc<Cell<u16>>,
 }
 
 /// An AI assistants Dialog, as the page asks the Router to open it.
@@ -134,6 +153,8 @@ pub enum AssistantsDialog {
     EditAssistant(AssistantId),
     RevokeAssistant(AssistantId),
     RotateToken(AssistantId),
+    /// Change port: the port the server binds.
+    ChangePort,
 }
 
 /// What a Dialog did to an Assistant.
@@ -151,9 +172,14 @@ pub enum AssistantChange {
 
 /// What a confirmed Dialog did, handed to the page when the Dialog closes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AssistantsOutcome {
-    pub change: AssistantChange,
-    pub id: AssistantId,
+pub enum AssistantsOutcome {
+    /// Add, Edit, Revoke assistant or Rotate token, on the Assistant `id`.
+    Assistant {
+        change: AssistantChange,
+        id: AssistantId,
+    },
+    /// Change port wrote `port`, and `moved` the server there when it was on.
+    PortChanged { port: u16, moved: bool },
 }
 
 /// Navigation out of the page's Presenter, implemented by each Client and lent to each `handle`

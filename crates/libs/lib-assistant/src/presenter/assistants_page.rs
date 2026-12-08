@@ -1,6 +1,9 @@
 //! Settings › AI assistants (16v, #1741): one Server block, the switch and its three states (Off,
-//! On `127.0.0.1:<port>`, Not running with its reason), over the ASSISTANTS table, A–Z ignoring
-//! case, NAME · ACCESS · ADDED · LAST USED.
+//! On, Not running with its reason), Reachable from (this device only, ADR-0034), the Port and the
+//! full Address, over the ASSISTANTS table, A–Z ignoring case, NAME · ACCESS · ADDED · LAST USED.
+//!
+//! `:assistants port` and a click on the Port row open Change port (#1816, ADR-0068); there is no
+//! letter key. The port it sets is the ports' shared one, so the page reads it on every draw.
 //!
 //! The switch writes `[AI-Assistants] enabled` (ADR-0068) and starts or stops the server at once.
 //! A start reads `assistants.conf` first: a folder or file open to other users isn't served, so the
@@ -33,6 +36,7 @@ use lib_viper::view::{Hint, count};
 
 use super::access_summary;
 use super::assistants_pane::{ActivityLine, AssistantsPane, PaneInput, assistants_pane};
+use super::token_step::mcp_address;
 use crate::interactor::{RecordUses, StartServer, Started, SwitchServer, Switched};
 use crate::keymap::{REVOKE, ROTATE, SERVER, assistants_page_keymap};
 use crate::protocols::{
@@ -69,6 +73,8 @@ pub enum AssistantsPageEvent {
     Menu(MenuAction),
     /// `s` and a click on the switch.
     ToggleServer,
+    /// `:assistants port` and, on the Desktop, a click on the Port row: opens Change port.
+    ChangePort,
     /// The Client started: brings the server up when the switch is on (ADR-0068). A failure
     /// raises an Error Toast as well as showing in the row.
     BringUp,
@@ -198,7 +204,7 @@ pub struct ServerBlock {
     pub heading: String,
     pub label: String,
     pub state: ServerState,
-    /// `Off`, `On · 127.0.0.1:7421` or `Not running`.
+    /// `Off`, `On` or `Not running`.
     pub status: String,
     /// Whether the switch is on, which a Not running server still is.
     pub switch_on: bool,
@@ -206,6 +212,16 @@ pub struct ServerBlock {
     pub reason: Option<String>,
     /// The muted note while the server is on with no Ledger open.
     pub no_ledger: Option<String>,
+    /// `Reachable from` · `This device only`, with its muted line: the server binds no network.
+    pub reachable_label: String,
+    pub reachable: String,
+    pub reachable_note: String,
+    /// `Port` · `7421`, which a click opens Change port on.
+    pub port_label: String,
+    pub port: String,
+    /// `Address` · the full URL an Assistant pastes, `http://127.0.0.1:7421/mcp`.
+    pub address_label: String,
+    pub address: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,8 +253,6 @@ pub struct AssistantsPagePresenter {
     keymap: Keymap<AssistantsPageEvent>,
     /// `[AI-Assistants] enabled`, as read at start and written by the switch.
     enabled: bool,
-    /// `[AI-Assistants] port`, set by hand in the file.
-    port: u16,
     ledger: LedgerState,
     /// The Assistants as last read.
     loaded: Result<Vec<Assistant>>,
@@ -264,7 +278,6 @@ impl AssistantsPagePresenter {
     ) -> Self {
         let loaded = ports.file.read();
         Self {
-            port: ports.port,
             ports,
             keymap: assistants_page_keymap(config),
             enabled,
@@ -366,6 +379,7 @@ impl Presenter for AssistantsPagePresenter {
                 }
             }
             AssistantsPageEvent::ToggleServer => self.toggle_server(router),
+            AssistantsPageEvent::ChangePort => self.open(AssistantsDialog::ChangePort, router),
             AssistantsPageEvent::BringUp => {
                 if self.enabled {
                     self.start(router, true);
@@ -382,24 +396,37 @@ impl Presenter for AssistantsPagePresenter {
             AssistantsPageEvent::DialogClosed(outcome) => {
                 self.open_dialog = None;
                 // A revoked Assistant is gone once the file is read again, so its name is kept.
-                let before = outcome.and_then(|outcome| self.name_of(outcome.id));
+                let before = match outcome {
+                    Some(AssistantsOutcome::Assistant { id, .. }) => self.name_of(id),
+                    _ => None,
+                };
                 self.loaded = self.ports.file.read();
-                if let Some(outcome) = outcome {
-                    // Edit's Revoke assistant… hands over to Revoke, as `RevokeRow` opens it.
-                    if outcome.change == AssistantChange::RevokeAsked {
-                        self.select(outcome.id);
-                        self.open(AssistantsDialog::RevokeAssistant(outcome.id), router);
-                        return;
+                match outcome {
+                    Some(AssistantsOutcome::Assistant { change, id }) => {
+                        // Edit's Revoke assistant… hands over to Revoke, as `RevokeRow` opens it.
+                        if change == AssistantChange::RevokeAsked {
+                            self.select(id);
+                            self.open(AssistantsDialog::RevokeAssistant(id), router);
+                            return;
+                        }
+                        if matches!(change, AssistantChange::Added | AssistantChange::Edited) {
+                            self.select(id);
+                        }
+                        if let Some(name) = self.name_of(id).or(before) {
+                            self.land_change(change, &name, router);
+                        }
                     }
-                    if matches!(
-                        outcome.change,
-                        AssistantChange::Added | AssistantChange::Edited
-                    ) {
-                        self.select(outcome.id);
+                    Some(AssistantsOutcome::PortChanged { port, moved }) => {
+                        let address = mcp_address(port);
+                        let port = port.to_string();
+                        let text = if moved {
+                            msg::assistant_toast_port_moved(&port, &address)
+                        } else {
+                            msg::assistant_toast_port_saved(&port, &address)
+                        };
+                        self.land(ToastKind::Success, text, router);
                     }
-                    if let Some(name) = self.name_of(outcome.id).or(before) {
-                        self.land_change(outcome.change, &name, router);
-                    }
+                    None => {}
                 }
             }
             AssistantsPageEvent::Used(used) => self.record_use(used),
@@ -435,7 +462,7 @@ impl Presenter for AssistantsPagePresenter {
                     .find(|assistant| Some(assistant.id) == selected),
                 domains,
                 server: &server,
-                port: self.port,
+                port: self.ports.port.get(),
                 add_available: self.loaded.is_ok(),
                 added: row.map(|row| row.added.clone()).unwrap_or_default(),
                 last_used: row.map(|row| row.last_used.clone()).unwrap_or_default(),
@@ -598,7 +625,7 @@ impl AssistantsPagePresenter {
         let enabled = !self.enabled;
         let switch = SwitchServer {
             enabled,
-            port: self.port,
+            port: self.ports.port.get(),
         };
         match switch.run(&self.ports) {
             Err(_) => router.notify(Notice::Toast(
@@ -620,7 +647,10 @@ impl AssistantsPagePresenter {
     /// Assistants kept. `at_launch` raises a failure as an Error Toast too; switched on from the
     /// page, a failure shows only in the row.
     fn start(&mut self, router: &mut dyn AssistantsRouter, at_launch: bool) {
-        let started = StartServer { port: self.port }.run(&self.ports);
+        let started = StartServer {
+            port: self.ports.port.get(),
+        }
+        .run(&self.ports);
         self.started(started, router, at_launch);
     }
 
@@ -665,7 +695,7 @@ impl AssistantsPagePresenter {
     }
 
     fn reason_text(&self, reason: Reason) -> String {
-        let port = self.port.to_string();
+        let port = self.ports.port.get().to_string();
         match reason {
             Reason::AddrInUse => msg::assistant_server_port_in_use(&port),
             Reason::BindFailed => msg::assistant_server_bind_failed(&port),
@@ -684,11 +714,7 @@ impl AssistantsPagePresenter {
         } else {
             match self.ports.server.status() {
                 ServerStatus::Off => (ServerState::Off, msg::assistant_server_off(), None),
-                ServerStatus::On { port } => (
-                    ServerState::On,
-                    msg::assistant_server_on(&port.to_string()),
-                    None,
-                ),
+                ServerStatus::On { .. } => (ServerState::On, msg::assistant_server_on(), None),
                 ServerStatus::NotRunning(reason) => (
                     ServerState::NotRunning,
                     msg::assistant_server_not_running(),
@@ -705,6 +731,13 @@ impl AssistantsPagePresenter {
             status,
             switch_on: self.enabled,
             reason,
+            reachable_label: msg::assistant_reachable_label(),
+            reachable: msg::assistant_reachable_value(),
+            reachable_note: msg::assistant_reachable_note(),
+            port_label: msg::assistant_port_label(),
+            port: self.ports.port.get().to_string(),
+            address_label: msg::assistant_field_address(),
+            address: mcp_address(self.ports.port.get()),
         }
     }
 
@@ -734,7 +767,13 @@ fn load_error_text(error: &Error) -> String {
         }
         Error::Unreadable => msg::assistant_unreadable(),
         Error::NoFile => msg::assistant_no_file(),
-        error @ (Error::NameRequired | Error::NotFound(_) | Error::WriteFailed) => {
+        error @ (Error::NameRequired
+        | Error::NotFound(_)
+        | Error::WriteFailed
+        | Error::PortOutOfRange
+        | Error::SamePort(_)
+        | Error::PortOverridden
+        | Error::PortTaken { .. }) => {
             debug_assert!(false, "a read never refuses so: {error:?}");
             tracing::error!(
                 error = ?error,
@@ -973,6 +1012,84 @@ mod tests {
     }
 
     #[test]
+    fn the_server_block_says_this_device_only_and_shows_the_port_and_full_address() {
+        let page = Page::new(Vec::new(), false);
+
+        let server = page.view().server;
+
+        assert_eq!(
+            (server.reachable_label.as_str(), server.reachable.as_str()),
+            ("Reachable from", "This device only")
+        );
+        assert_eq!(
+            server.reachable_note,
+            "Assistants on this computer can connect; nothing on your network can."
+        );
+        assert_eq!(
+            (server.port_label.as_str(), server.port.as_str()),
+            ("Port", "7421")
+        );
+        assert_eq!(
+            (server.address_label.as_str(), server.address.as_str()),
+            ("Address", "http://127.0.0.1:7421/mcp")
+        );
+    }
+
+    #[test]
+    fn change_port_opens_its_dialog_and_a_saved_port_lands_and_shows() {
+        let mut page = Page::new(Vec::new(), false);
+
+        page.send(AssistantsPageEvent::ChangePort);
+        assert_eq!(page.router.opened, [AssistantsDialog::ChangePort]);
+        assert_eq!(page.view().open_dialog, Some(AssistantsDialog::ChangePort));
+
+        // The Dialog sets the shared port as it saves.
+        page.fakes.ports.port.set(7430);
+        page.send(AssistantsPageEvent::DialogClosed(Some(
+            AssistantsOutcome::PortChanged {
+                port: 7430,
+                moved: false,
+            },
+        )));
+
+        let server = page.view().server;
+        assert_eq!(server.port, "7430");
+        assert_eq!(server.address, "http://127.0.0.1:7430/mcp");
+        assert_eq!(
+            page.router.notices,
+            [Notice::Toast(
+                ToastKind::Success,
+                "Saved port 7430. Update each Assistant's address to http://127.0.0.1:7430/mcp."
+                    .into()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_server_moved_to_a_new_port_lands_in_activity_while_docked() {
+        let mut page = docked(Vec::new(), true);
+        page.send(AssistantsPageEvent::BringUp);
+
+        page.send(AssistantsPageEvent::DialogClosed(Some(
+            AssistantsOutcome::PortChanged {
+                port: 7430,
+                moved: true,
+            },
+        )));
+
+        assert!(page.router.notices.is_empty(), "no Toast while docked");
+        let groups = pane(&page);
+        let Some(PaneGroup::Activity(activity)) = groups.last() else {
+            panic!("ACTIVITY last: {groups:?}");
+        };
+        assert_eq!(
+            activity.lines[0].text,
+            "Moved the server to port 7430. Update each Assistant's address to \
+             http://127.0.0.1:7430/mcp."
+        );
+    }
+
+    #[test]
     fn switching_on_writes_the_setting_starts_and_hands_over_the_assistants() {
         let mut page = Page::new(vec![kept(1, "a")], false);
 
@@ -981,7 +1098,7 @@ mod tests {
         assert_eq!(page.fakes.switch.written(), [true]);
         let server = page.view().server;
         assert_eq!(server.state, ServerState::On);
-        assert_eq!(server.status, "On · 127.0.0.1:7421");
+        assert_eq!(server.status, "On");
         assert!(server.switch_on);
         let handed = page.fakes.server.handed();
         assert_eq!(handed.len(), 1);
@@ -1222,10 +1339,12 @@ mod tests {
             .write(&[kept(1, "a"), kept(2, "b")])
             .expect("the in-memory file writes");
 
-        page.send(AssistantsPageEvent::DialogClosed(Some(AssistantsOutcome {
-            change: AssistantChange::Added,
-            id: AssistantId(2),
-        })));
+        page.send(AssistantsPageEvent::DialogClosed(Some(
+            AssistantsOutcome::Assistant {
+                change: AssistantChange::Added,
+                id: AssistantId(2),
+            },
+        )));
 
         assert_eq!(page.names(), ["a", "b"]);
         assert_eq!(page.view().selected, Some(AssistantId(2)));
@@ -1431,7 +1550,11 @@ mod tests {
         assert_eq!(server.heading, "Server");
         assert_eq!(
             facts(&server.facts),
-            [("State", "On"), ("Address", "http://127.0.0.1:7421/mcp")]
+            [
+                ("State", "On"),
+                ("Port", "7421"),
+                ("Address", "http://127.0.0.1:7421/mcp")
+            ]
         );
         assert_eq!(server.buttons.len(), 1);
         assert_eq!(
@@ -1461,10 +1584,12 @@ mod tests {
         let mut page = Page::new(vec![kept(1, "a"), kept(2, "b")], false);
         page.send(AssistantsPageEvent::EditRow(AssistantId(2)));
 
-        page.send(AssistantsPageEvent::DialogClosed(Some(AssistantsOutcome {
-            change: AssistantChange::RevokeAsked,
-            id: AssistantId(2),
-        })));
+        page.send(AssistantsPageEvent::DialogClosed(Some(
+            AssistantsOutcome::Assistant {
+                change: AssistantChange::RevokeAsked,
+                id: AssistantId(2),
+            },
+        )));
 
         assert_eq!(
             page.router.opened,
@@ -1491,7 +1616,7 @@ mod tests {
     fn a_closed_dialogs_outcome_toasts_undocked() {
         let mut page = Page::new(vec![kept(1, "Claude Code"), kept(2, "Desk")], false);
         let closed = |change, id| {
-            AssistantsPageEvent::DialogClosed(Some(AssistantsOutcome {
+            AssistantsPageEvent::DialogClosed(Some(AssistantsOutcome::Assistant {
                 change,
                 id: AssistantId(id),
             }))
@@ -1524,10 +1649,12 @@ mod tests {
             .write(&[kept(1, "Claude Code"), kept(2, "Desk")])
             .expect("the in-memory file writes");
 
-        page.send(AssistantsPageEvent::DialogClosed(Some(AssistantsOutcome {
-            change: AssistantChange::Added,
-            id: AssistantId(2),
-        })));
+        page.send(AssistantsPageEvent::DialogClosed(Some(
+            AssistantsOutcome::Assistant {
+                change: AssistantChange::Added,
+                id: AssistantId(2),
+            },
+        )));
         page.send(AssistantsPageEvent::ToggleServer);
         page.send(AssistantsPageEvent::ToggleServer);
 

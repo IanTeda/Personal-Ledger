@@ -134,6 +134,18 @@ impl AssistantServer for FakeServer {
         self.status.set(None);
     }
 
+    /// Refused as [`Self::answer`]'s reason says, leaving the server where it was.
+    fn move_to(&self, port: u16) -> Result<()> {
+        if !matches!(self.status.get(), Some(ServerStatus::On { .. })) {
+            return Ok(());
+        }
+        if let Some(reason) = self.refusal.get() {
+            return Err(Error::PortTaken { port, reason });
+        }
+        self.status.set(Some(ServerStatus::On { port }));
+        Ok(())
+    }
+
     fn status(&self) -> ServerStatus {
         self.status.get().unwrap_or(ServerStatus::Off)
     }
@@ -168,11 +180,14 @@ pub fn sample_domains() -> Rc<[AssistantDomain]> {
     .collect()
 }
 
-/// The server switch, keeping each value written; [`Self::fail`] makes the writes refuse.
+/// The server switch and port, keeping each value written; [`Self::fail`] makes the writes
+/// refuse, and [`Self::override_port`] sets the port above the file.
 #[derive(Debug, Default)]
 pub struct RecordingSwitch {
     written: RefCell<Vec<bool>>,
+    ports: RefCell<Vec<u16>>,
     fails: Cell<bool>,
+    port_override: RefCell<Option<String>>,
 }
 
 impl RecordingSwitch {
@@ -180,19 +195,44 @@ impl RecordingSwitch {
         self.fails.set(true);
     }
 
-    /// Each value written, oldest first.
+    /// Each switch value written, oldest first.
     pub fn written(&self) -> Vec<bool> {
         self.written.borrow().clone()
+    }
+
+    /// Each port written, oldest first.
+    pub fn ports(&self) -> Vec<u16> {
+        self.ports.borrow().clone()
+    }
+
+    /// From now on `source`, such as `PERSONAL_LEDGER_AI_ASSISTANTS__PORT`, sets the port.
+    pub fn override_port(&self, source: &str) {
+        *self.port_override.borrow_mut() = Some(source.to_owned());
+    }
+
+    fn refused(&self) -> Result<()> {
+        if self.fails.get() {
+            return Err(Error::WriteFailed);
+        }
+        Ok(())
     }
 }
 
 impl ServerSwitch for RecordingSwitch {
     fn write_enabled(&self, enabled: bool) -> Result<()> {
-        if self.fails.get() {
-            return Err(Error::WriteFailed);
-        }
+        self.refused()?;
         self.written.borrow_mut().push(enabled);
         Ok(())
+    }
+
+    fn write_port(&self, port: u16) -> Result<()> {
+        self.refused()?;
+        self.ports.borrow_mut().push(port);
+        Ok(())
+    }
+
+    fn port_override(&self) -> Option<String> {
+        self.port_override.borrow().clone()
     }
 }
 

@@ -63,7 +63,7 @@ impl RevokeAssistantPresenter {
         match RevokeAssistant(self.id).run(&*self.ports.file) {
             Ok(()) => {
                 hand_over(&self.ports);
-                router.close(Some(AssistantsOutcome {
+                router.close(Some(AssistantsOutcome::Assistant {
                     change: AssistantChange::Revoked,
                     id: self.id,
                 }));
@@ -167,7 +167,7 @@ mod tests {
         assert!(router.notices.is_empty(), "the page lands the outcome");
         assert_eq!(
             router.closed,
-            [Some(AssistantsOutcome {
+            [Some(AssistantsOutcome::Assistant {
                 change: AssistantChange::Revoked,
                 id: AssistantId(1),
             })]

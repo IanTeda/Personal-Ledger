@@ -1,17 +1,18 @@
-//! The Add, Edit and Revoke assistant and Rotate token Dialogs' Views: `lib-assistant`'s form,
-//! revoke and rotate Presenters' [`DialogView`]s, each hosted in a `ModuleDialog` in the Dialog host (ADR-0056).
+//! The Add, Edit and Revoke assistant, Rotate token and Change port Dialogs' Views:
+//! `lib-assistant`'s form, revoke, rotate and port Presenters' [`DialogView`]s, each hosted in a `ModuleDialog` in the Dialog host (ADR-0056).
 //! Every Dialog command and typed key reaches the Presenter as a `lib-viper` `DialogInput`, which
 //! it reads itself, and every click is a Presenter event; the View draws the view model, hints
 //! included, and nothing else.
 
 mod assistant_form;
+mod port;
 mod revoke;
 mod rotate;
 
 use gpui::{AnyElement, App};
 use lib_assistant::presenter::{
-    AssistantFormPresenter, AssistantFormViewModel, RevokeAssistantPresenter, RevokeViewModel,
-    RotateTokenPresenter, RotateTokenViewModel,
+    AssistantFormPresenter, AssistantFormViewModel, ChangePortPresenter, ChangePortViewModel,
+    RevokeAssistantPresenter, RevokeViewModel, RotateTokenPresenter, RotateTokenViewModel,
 };
 use lib_shell::Hint;
 
@@ -103,6 +104,42 @@ impl DialogView for RotateTokenPresenter {
     }
 
     fn hints(view: &RotateTokenViewModel) -> Vec<Hint> {
+        view.hints.clone()
+    }
+}
+
+impl DialogView for ChangePortPresenter {
+    type Widgets = ();
+
+    fn kind(_view: &ChangePortViewModel) -> &'static str {
+        "ChangePort"
+    }
+
+    fn render(
+        view: &ChangePortViewModel,
+        _widgets: &mut (),
+        clicks: &ModuleDialogClicks<Self>,
+        cx: &App,
+    ) -> AnyElement {
+        port::render(view, clicks, cx)
+    }
+
+    /// The port typed, its refusal, and the warning or the override note.
+    fn readback(view: &ChangePortViewModel) -> Vec<(&'static str, String)> {
+        let mut values = vec![("port", view.port.text.clone())];
+        if let Some(refusal) = &view.refusal {
+            values.push(("refusal", refusal.clone()));
+        }
+        values.push((
+            "warning",
+            view.overridden
+                .clone()
+                .unwrap_or_else(|| view.warning.clone()),
+        ));
+        framed(&view.frame, values)
+    }
+
+    fn hints(view: &ChangePortViewModel) -> Vec<Hint> {
         view.hints.clone()
     }
 }
