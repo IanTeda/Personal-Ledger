@@ -79,6 +79,24 @@ impl StoredCategoriesPorts {
         }
     }
 
+    /// The Categories' save ports over `source`'s stores: the Categories with the Budgets, the
+    /// tree the Budgets rules read and the rows that name a Category. Over a source that loads on each
+    /// ask, wrap it in [`LoadOnce`](crate::LoadOnce) so the parts share each store (#1783).
+    pub(crate) fn from_source<S: crate::StoreSource + ?Sized>(
+        source: &S,
+    ) -> Result<Self, S::Error> {
+        Ok(Self::new(
+            source.categories()?,
+            source.budgets()?,
+            StoredBudgetReads::from_source(source)?,
+            StoredCategoryRows {
+                transactions: source.transactions()?,
+                bills: source.bills()?,
+                payees: source.payees()?,
+            },
+        ))
+    }
+
     /// The Budgets as the Budgets store holds them.
     fn stored_budgets(&self) -> Budgets {
         Budgets::from_stored(self.budgets.borrow().budgets().budgets())

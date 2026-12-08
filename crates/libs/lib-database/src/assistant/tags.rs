@@ -1,10 +1,14 @@
 //! The Tags' tools: the list, reading the Tags store alone, and the add and edit, bound to the
 //! Open Ledger's Tags ports.
 
-use lib_tags::TagRepository;
+use std::cell::RefCell;
+use std::rc::Rc;
 
-use super::{DomainTools, WriteHost, bind_reads};
-use crate::ports::StoredTagRepository;
+use lib_tags::{TagRepository, TagsPorts};
+
+use super::{DomainTools, Source, bind_reads, bind_writes, shared};
+use crate::ports::{StoredTagRepository, StoredTagsPorts};
+use crate::{LedgerPorts, Result};
 
 /// The Tags' read and write tools.
 pub(super) fn tools() -> DomainTools {
@@ -16,9 +20,18 @@ pub(super) fn tools() -> DomainTools {
             StoredTagRepository::from_source,
         )
         .collect(),
-        writes: lib_tags::assistant::write_tools()
-            .into_iter()
-            .map(|tool| tool.bind(WriteHost::tags))
-            .collect(),
+        writes: bind_writes(
+            lib_tags::assistant::write_tools()
+                .into_iter()
+                .map(|tool| tool.bind(shared::<dyn TagsPorts>)),
+            load,
+            LedgerPorts::tags,
+        )
+        .collect(),
     }
+}
+
+/// A dry run's ports: the Tags page's, over only the stores they hold.
+fn load(source: &Source) -> Result<lib_tags::SharedPorts> {
+    Ok(Rc::new(RefCell::new(StoredTagsPorts::from_source(source)?)))
 }

@@ -1,10 +1,14 @@
 //! The Payees' tools: the list, reading the Payees store alone, and the add and edit, bound to
 //! the Open Ledger's Payees ports.
 
-use lib_payees::PayeeRepository;
+use std::cell::RefCell;
+use std::rc::Rc;
 
-use super::{DomainTools, WriteHost, bind_reads};
-use crate::ports::StoredPayeeRepository;
+use lib_payees::{PayeeRepository, PayeesPorts};
+
+use super::{DomainTools, Source, bind_reads, bind_writes, shared};
+use crate::ports::{StoredPayeeRepository, StoredPayeesPorts};
+use crate::{LedgerPorts, Result};
 
 /// The Payees' read and write tools.
 pub(super) fn tools() -> DomainTools {
@@ -18,9 +22,20 @@ pub(super) fn tools() -> DomainTools {
             StoredPayeeRepository::from_source,
         )
         .collect(),
-        writes: lib_payees::assistant::write_tools()
-            .into_iter()
-            .map(|tool| tool.bind(WriteHost::payees))
-            .collect(),
+        writes: bind_writes(
+            lib_payees::assistant::write_tools()
+                .into_iter()
+                .map(|tool| tool.bind(shared::<dyn PayeesPorts>)),
+            load,
+            LedgerPorts::payees,
+        )
+        .collect(),
     }
+}
+
+/// A dry run's ports: the Payees page's, over only the stores they hold.
+fn load(source: &Source) -> Result<lib_payees::SharedPorts> {
+    Ok(Rc::new(RefCell::new(StoredPayeesPorts::from_source(
+        source,
+    )?)))
 }

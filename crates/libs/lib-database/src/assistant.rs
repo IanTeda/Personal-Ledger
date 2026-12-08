@@ -18,9 +18,14 @@
 //! per call means an Assistant sees every committed write with no cache to invalidate; it never
 //! sees one still in the Client writer's open transaction.
 //!
+//! A write's dry run (ADR-0073) loads the same way, through the pool, only the stores its domain's
+//! `Stored<Domain>Ports` hold, built through that bundle's `from_source` over a [`LoadOnce`], so
+//! the parts of the bundle share each store as the Client's do (#1783).
+//!
 //! Each domain's tools live in `assistant/<domain>.rs`, its reads bound to the `from_source` of
-//! what they read and its writes to [`WriteHost`], as one [`DomainTools`]. A new domain joins by
-//! its file and a line in [`DOMAINS`], the list [`AssistantTools::bound`] walks.
+//! what they read and its writes to the `from_source` of its ports for a dry run and to its ports
+//! on [`LedgerPorts`] for the write, as one [`DomainTools`]. A new domain joins by its file and a
+//! line in [`DOMAINS`], the list [`AssistantTools::bound`] walks.
 
 mod accounts;
 mod bills;
@@ -38,8 +43,6 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use lib_bills::BillsPorts;
-use lib_budgets::BudgetsPorts;
 use lib_core::Clock;
 use lib_toast::Notify;
 use lib_viper::assistant::{
@@ -50,8 +53,7 @@ use serde_json::Value;
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
-use crate::ports::WriteStores;
-use crate::{Error, LedgerPorts, PendingWrites, Result, StoreSource, Writer};
+use crate::{Error, LedgerPorts, LoadOnce, PendingWrites, Result, StoreSource, Writer};
 
 /// Where a call's reads take their stores from: in the toolbox the Ledger file, each store loaded
 /// through the shared read-only pool, or in a test the in-memory Sample Ledger's.
@@ -100,11 +102,76 @@ fn bind_reads<H: 'static>(
     })
 }
 
-/// One domain's tools, bound: its reads to the load of the stores they read, its writes to
-/// [`WriteHost`].
+/// How a bound write tool's dry run runs: its domain's ports built over a source, then its
+/// handler on them, the load's failure told as the handler's are.
+type PreviewRun = Arc<
+    dyn Fn(&Source, Value, ToolContext, Wording<'_>) -> Result<Option<String>, ToolFailure>
+        + Send
+        + Sync,
+>;
+
+/// How a bound write tool runs for real: on its domain's ports out of the Open Ledger's
+/// [`LedgerPorts`], on the Client's main thread.
+type WriteRun = Arc<
+    dyn Fn(&LedgerPorts, Value, ToolContext, Wording<'_>, &mut dyn Notify) -> WriteAnswer
+        + Send
+        + Sync,
+>;
+
+/// One write tool bound to its domain's ports: built over a source for a dry run, or taken from
+/// [`LedgerPorts`] for the write.
+#[derive(Clone)]
+struct WriteTool {
+    descriptor: ToolDescriptor,
+    preview: PreviewRun,
+    write: WriteRun,
+}
+
+impl fmt::Debug for WriteTool {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("WriteTool").field(&self.descriptor).finish()
+    }
+}
+
+impl WriteTool {
+    fn name(&self) -> &'static str {
+        self.descriptor.name
+    }
+}
+
+/// `tools`, each previewed over what `load`, the `from_source` of its domain's ports, builds for
+/// the dry run and nothing else, and written over what `held` takes from [`LedgerPorts`].
+fn bind_writes<H: 'static>(
+    tools: impl IntoIterator<Item = AssistantWrite<H>>,
+    load: fn(&Source) -> Result<H>,
+    held: fn(&LedgerPorts) -> H,
+) -> impl Iterator<Item = WriteTool> {
+    tools.into_iter().map(move |tool| {
+        let tool = Arc::new(tool);
+        let previewed = Arc::clone(&tool);
+        WriteTool {
+            descriptor: tool.descriptor(),
+            preview: Arc::new(move |source, arguments, context, wording| {
+                let ports = load(source).map_err(|error| failure(previewed.name, error))?;
+                previewed.preview(&ports, arguments, context, wording)
+            }),
+            write: Arc::new(move |ports, arguments, context, wording, notify| {
+                tool.call(&held(ports), arguments, context, wording, notify)
+            }),
+        }
+    })
+}
+
+/// The shared ports' own cell, which a domain's write tools take.
+fn shared<T: ?Sized>(ports: &Rc<RefCell<T>>) -> &RefCell<T> {
+    ports
+}
+
+/// One domain's tools, bound: its reads to the load of the stores they read, its writes to its
+/// ports.
 struct DomainTools {
     reads: Vec<ReadTool>,
-    writes: Vec<AssistantWrite<WriteHost>>,
+    writes: Vec<WriteTool>,
 }
 
 /// Every domain with tools, in the order `tools/list` answers them.
@@ -118,83 +185,14 @@ const DOMAINS: [fn() -> DomainTools; 7] = [
     bills::tools,
 ];
 
-/// What the write tools run over for one call: the Open Ledger's ports they borrow, shared out of
-/// [`LedgerPorts`], so a write lands in the same stores and commit as the Dialogs'. Owned, so a
-/// tool bound to it is `'static`.
-pub(crate) struct WriteHost {
-    pub(crate) tags: lib_tags::SharedPorts,
-    pub(crate) payees: lib_payees::SharedPorts,
-    pub(crate) categories: lib_categories::SharedCategories,
-    pub(crate) category_save: lib_categories::SharedSavePorts,
-    pub(crate) budgets: lib_budgets::SharedPorts,
-    pub(crate) bills: lib_bills::SharedPorts,
-}
-
-impl WriteHost {
-    /// A dry run's host (ADR-0073): the write tools' ports over the stores `source` loads, as
-    /// [`LedgerPorts`] builds them over its own. Nothing run on it is committed.
-    fn load(source: &Source) -> Result<Self> {
-        let stores = WriteStores {
-            institutions: source.institutions()?,
-            tags: source.tags()?,
-            payees: source.payees()?,
-            categories: source.categories()?,
-            transactions: source.transactions()?,
-            accounts: source.accounts()?,
-            units: source.units()?,
-            bills: source.bills()?,
-            budgets: source.budgets()?,
-            ledger: source.ledger()?,
-        };
-        let category_save = stores.category_save();
-        Ok(Self {
-            tags: Rc::new(RefCell::new(stores.tags())),
-            payees: Rc::new(RefCell::new(stores.payees())),
-            categories: Rc::new(RefCell::new(category_save.clone())),
-            category_save: Rc::new(RefCell::new(category_save)),
-            budgets: Rc::new(RefCell::new(stores.budgets())),
-            bills: Rc::new(RefCell::new(stores.bills())),
-        })
-    }
-
-    fn tags(&self) -> &RefCell<dyn lib_tags::TagsPorts> {
-        &self.tags
-    }
-
-    fn payees(&self) -> &RefCell<dyn lib_payees::PayeesPorts> {
-        &self.payees
-    }
-
-    fn categories_writes(&self) -> &(dyn lib_categories::assistant::AssistantWrites + 'static) {
-        self
-    }
-
-    fn budgets(&self) -> &RefCell<dyn BudgetsPorts> {
-        &self.budgets
-    }
-
-    fn bills(&self) -> &RefCell<dyn BillsPorts> {
-        &self.bills
-    }
-}
-
-impl lib_categories::assistant::AssistantWrites for WriteHost {
-    fn categories(&self) -> lib_categories::SharedCategories {
-        self.categories.clone()
-    }
-
-    fn save_ports(&self) -> lib_categories::SharedSavePorts {
-        self.category_save.clone()
-    }
-}
-
 /// Every Assistant Tool: the read tools bound to their domains' loaders, with the Clock a call
-/// reads its day from, and the write tools bound to `LedgerPorts`. Cheap to clone, and `Send` and
-/// `Sync`, so the server holds it across its workers; only the Client's main thread runs a write.
+/// reads its day from, and the write tools bound to their domains' ports. Cheap to clone, and
+/// `Send` and `Sync`, so the server holds it across its workers; only the Client's main thread
+/// runs a write.
 #[derive(Debug, Clone)]
 pub struct AssistantTools {
     tools: Arc<[ReadTool]>,
-    writes: Arc<[AssistantWrite<WriteHost>]>,
+    writes: Arc<[WriteTool]>,
     /// Every tool's descriptor, each domain's writes after its reads.
     descriptors: Arc<[ToolDescriptor]>,
     clock: Clock,
@@ -220,9 +218,9 @@ impl AssistantTools {
         for write in &writes {
             let after = descriptors
                 .iter()
-                .rposition(|tool| tool.domain == write.domain)
+                .rposition(|tool| tool.domain == write.descriptor.domain)
                 .map_or(descriptors.len(), |at| at + 1);
-            descriptors.insert(after, write.descriptor());
+            descriptors.insert(after, write.descriptor.clone());
         }
         Self {
             tools: tools.into(),
@@ -325,9 +323,10 @@ impl AssistantToolbox for AssistantTools {
         })
     }
 
-    /// A dry run (ADR-0073): as a read tool's call does, it loads the stores the write tools reach
-    /// through the Ledger's shared read-only pool in one blocking task, runs the tool's own handler on
-    /// them and drops them uncommitted, so it writes nothing. Call it on a tokio runtime.
+    /// A dry run (ADR-0073): as a read tool's call does, it loads the stores its domain's ports hold
+    /// through the Ledger's shared read-only pool in one blocking task, each once, runs the tool's
+    /// own handler on them and drops them uncommitted, so it writes nothing. Call it on a tokio
+    /// runtime.
     #[tracing::instrument(name = "Preview an Assistant write", level = "debug", skip_all)]
     fn preview(
         &self,
@@ -336,11 +335,11 @@ impl AssistantToolbox for AssistantTools {
         ledger: &Path,
         assistant: &str,
     ) -> ToolCall<Option<String>> {
-        let Some(at) = self.writes.iter().position(|tool| tool.name == name) else {
+        let Some(at) = self.writes.iter().position(|tool| tool.name() == name) else {
             return ToolCall::new(async { Err(ToolFailure::UnknownTool) });
         };
         let writes = Arc::clone(&self.writes);
-        let name = writes[at].name;
+        let name = writes[at].name();
         tracing::debug!(tool = name, "Assistant write previewed");
         let ledger = ledger.to_path_buf();
         let assistant = assistant.to_owned();
@@ -349,12 +348,8 @@ impl AssistantToolbox for AssistantTools {
         ToolCall::new(async move {
             let writer = snapshot.writer(&ledger);
             let ran = tokio::task::spawn_blocking(move || {
-                let host = match WriteHost::load(&PendingWrites::new(writer)) {
-                    Ok(host) => host,
-                    Err(error) => return Err(failure(name, error)),
-                };
-                writes[at].preview(
-                    &host,
+                (writes[at].preview)(
+                    &LoadOnce::new(PendingWrites::new(writer)),
                     arguments,
                     context,
                     Wording {
@@ -384,19 +379,19 @@ impl AssistantToolbox for AssistantTools {
         ledger: &Path,
         notify: &mut dyn Notify,
     ) -> WriteAnswer {
-        let Some(tool) = self.writes.iter().find(|tool| tool.name == name) else {
+        let Some(tool) = self.writes.iter().find(|tool| tool.name() == name) else {
             return Err(ToolFailure::UnknownTool);
         };
         let Some(ports) = ports.downcast_ref::<LedgerPorts>() else {
             tracing::error!(
-                tool = tool.name,
+                tool = tool.name(),
                 "An Assistant write was handed no LedgerPorts"
             );
             return Err(ToolFailure::Failed);
         };
-        tracing::debug!(tool = tool.name, "Assistant write called");
-        tool.call(
-            &ports.assistant_writes(),
+        tracing::debug!(tool = tool.name(), "Assistant write called");
+        (tool.write)(
+            ports,
             arguments,
             self.context(),
             Wording {
@@ -426,6 +421,7 @@ mod tests {
     use lib_core::{Date, Money, TagId, UnitId};
     use serde_json::json;
 
+    use lib_budgets::BudgetsPorts;
     use lib_transactions::{TransactionCategories, TransactionsPorts};
 
     use super::*;
@@ -1668,5 +1664,82 @@ mod tests {
         );
         assert_eq!(after, before);
         assert!(!names(&after).contains(&"holiday".to_string()));
+    }
+
+    /// The Sample Ledger as a file in `dir` with `table` dropped, which no store the preview under
+    /// test loads should read.
+    fn sample_without(dir: &Path, table: &str) -> PathBuf {
+        let path = dir.join("sample.pldb");
+        seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
+        let (writer, _failures) = Writer::open_ledger(&path).expect("the Ledger opens");
+        let drop = format!("DROP TABLE {table}");
+        writer
+            .run(|pool| async move {
+                sqlx::query("PRAGMA foreign_keys = OFF")
+                    .execute(&pool)
+                    .await?;
+                sqlx::query(&drop).execute(&pool).await?;
+                Ok(())
+            })
+            .expect("the table drops");
+        writer.close().expect("the writer closes");
+        path
+    }
+
+    /// A write's dry run loads only the stores its domain's ports hold (#1783): `add_tag` with
+    /// no Bills, `edit_payee` with no Budgets and `add_category` with no Tags each still ask.
+    #[sqlx::test]
+    async fn a_preview_loads_only_the_stores_its_domains_ports_hold() {
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        messages();
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = sample_without(dir.path(), "bill_plans");
+        let add_tag = tools
+            .preview(
+                "add_tag",
+                json!({ "name": "holiday" }),
+                &path,
+                "Claude Code",
+            )
+            .await;
+        assert_eq!(
+            add_tag,
+            Ok(Some("Add Tag holiday in sample.pldb?".to_string()))
+        );
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = sample_without(dir.path(), "budgets");
+        let coles = listed(&tools, &path, "list_payees", "payees", "Coles").await;
+        let edit_payee = tools
+            .preview(
+                "edit_payee",
+                json!({ "id": coles["id"], "name": "Coles Central" }),
+                &path,
+                "Claude Code",
+            )
+            .await;
+        assert_eq!(
+            edit_payee,
+            Ok(Some(
+                "Rename Payee Coles to Coles Central in sample.pldb?".to_string()
+            ))
+        );
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = sample_without(dir.path(), "tags");
+        let food = listed(&tools, &path, "list_categories", "categories", "Food").await;
+        let add_category = tools
+            .preview(
+                "add_category",
+                json!({ "name": "Takeaway", "parent_id": food["id"] }),
+                &path,
+                "Claude Code",
+            )
+            .await;
+        assert!(
+            matches!(&add_category, Ok(Some(question)) if question.contains("Takeaway")),
+            "{add_category:?}"
+        );
     }
 }

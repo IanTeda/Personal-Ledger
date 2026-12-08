@@ -51,6 +51,22 @@ impl StoredTagsPorts {
             usage,
         }
     }
+
+    /// The Tags page's ports over `source`'s stores: the Tags with the Transactions, Accounts and
+    /// Units that carry each, and no other store, which is all an Assistant's dry run of a Tags
+    /// write loads (#1783).
+    pub(crate) fn from_source<S: crate::StoreSource + ?Sized>(
+        source: &S,
+    ) -> Result<Self, S::Error> {
+        Ok(Self::new(
+            source.tags()?,
+            StoredTagReads {
+                transactions: source.transactions()?,
+                accounts: source.accounts()?,
+                units: source.units()?,
+            },
+        ))
+    }
 }
 
 impl TagRepository for StoredTagsPorts {
