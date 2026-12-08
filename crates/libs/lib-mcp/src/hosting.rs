@@ -4,10 +4,11 @@
 //! it. A Client builds
 //! [`AssistantHosting::device`], this crate's server on its Tokio runtime, over the bound tools it
 //! hands in as an [`AssistantToolbox`]; a test builds one over a fake server, so none binds a
-//! socket. A Client given none stands [`AssistantHosting::detached`]: no file, and a server that
-//! never runs. The channels the server sends writes and uses on are here too; the Client keeps the
-//! concrete tools beside the hosting, to run each write on the Open Ledger (ADR-0074), and hands
-//! each use to the page, which dates its Last used (#1787).
+//! socket. A Client given none stands [`AssistantHosting::detached`]: no file, a server that never
+//! runs and no tools bound, so it lists no domains. The channels the server sends writes and uses
+//! on are here too: the write channel with the tools that run each write on the Open Ledger
+//! (ADR-0074, #1788), and the use channel, whose uses the Client hands to the page to date its
+//! Last used (#1787).
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -20,8 +21,10 @@ use lib_assistant::{
 };
 use lib_viper::assistant::AssistantToolbox;
 
+#[cfg(any(test, feature = "test-support"))]
+use crate::WriteCalls;
 use crate::device::{AssistantsConfFile, ConfSwitch, OsTokenMint, ToolDomains};
-use crate::{McpServer, Uses, WriteCalls, use_channel, write_channel};
+use crate::{AssistantWrites, McpServer, Uses, use_channel, write_channel};
 
 /// How the page reaches the device and the server, and the switch as start-up read it.
 #[derive(Clone)]
@@ -34,9 +37,9 @@ pub struct AssistantHosting {
     /// `[AI-Assistants] enabled` and `port`, as start-up read them.
     enabled: bool,
     port: u16,
-    /// The Client's end of the channel the server sends writes on, shared by every clone so
-    /// [`Self::take_calls`] hands it out once.
-    calls: Rc<RefCell<Option<WriteCalls>>>,
+    /// The Client's end of the channel the server sends writes on, with the tools that run them,
+    /// shared by every clone so [`Self::take_writes`] hands it out once.
+    writes: Rc<RefCell<Option<AssistantWrites>>>,
     /// The Client's end of the channel the server sends uses on, handed out once as `calls` is.
     uses: Rc<RefCell<Option<Uses>>>,
 }
@@ -55,7 +58,7 @@ impl AssistantHosting {
         let (writes, calls) = write_channel();
         let (used, uses) = use_channel();
         let server: Rc<dyn AssistantServer> = match runtime {
-            Some(runtime) => Rc::new(McpServer::new(toolbox, runtime, writes, used)),
+            Some(runtime) => Rc::new(McpServer::new(Arc::clone(&toolbox), runtime, writes, used)),
             None => Rc::new(Unserved::default()),
         };
         Self {
@@ -66,16 +69,16 @@ impl AssistantHosting {
             switch: Rc::new(ConfSwitch::new(config.writer().clone())),
             enabled: section.enabled(),
             port: section.port(),
-            calls: Rc::new(RefCell::new(Some(calls))),
+            writes: Rc::new(RefCell::new(Some(AssistantWrites::new(calls, toolbox)))),
             uses: Rc::new(RefCell::new(Some(uses))),
         }
     }
 
-    /// No device to keep Assistants on: no file, a server that never runs and a switch with no
-    /// file to write, over `toolbox`'s domains.
-    pub fn detached(toolbox: &dyn AssistantToolbox) -> Self {
+    /// No device to keep Assistants on: no file, a server that never runs, a switch with no file
+    /// to write, and no tools bound, so no domains to list (#1788).
+    pub fn detached() -> Self {
         Self {
-            domains: Rc::new(ToolDomains::of(&toolbox.tools())),
+            domains: Rc::new(ToolDomains::of(&[])),
             file: Rc::new(AssistantsConfFile::absent()),
             mint: Rc::new(OsTokenMint),
             server: Rc::new(Unserved::default()),
@@ -83,7 +86,7 @@ impl AssistantHosting {
             enabled: false,
             port: lib_config::AiAssistantsConfig::default().port(),
             // No server, so no writes or uses to wait for.
-            calls: Rc::new(RefCell::new(None)),
+            writes: Rc::new(RefCell::new(None)),
             uses: Rc::new(RefCell::new(None)),
         }
     }
@@ -117,10 +120,11 @@ impl AssistantHosting {
         self.port
     }
 
-    /// The Client's end of the channel the server sends writes on: the first call on this hosting
-    /// or any clone of it has it, every later one `None`, so only one Shell runs the writes.
-    pub fn take_calls(&self) -> Option<WriteCalls> {
-        self.calls.borrow_mut().take()
+    /// The Client's end of the channel the server sends writes on, with the tools that run them:
+    /// the first call on this hosting or any clone of it has it, every later one `None`, so only
+    /// one Shell runs the writes.
+    pub fn take_writes(&self) -> Option<AssistantWrites> {
+        self.writes.borrow_mut().take()
     }
 
     /// The Client's end of the channel the server sends uses on: the first call on this hosting or
@@ -169,10 +173,11 @@ impl AssistantHosting {
         self
     }
 
-    /// A fresh channel end, so this hosting no longer shares its calls with earlier clones.
+    /// A fresh channel end with the tools that run its calls, so this hosting no longer shares its
+    /// writes with earlier clones.
     #[must_use]
-    pub fn with_calls(mut self, calls: WriteCalls) -> Self {
-        self.calls = Rc::new(RefCell::new(Some(calls)));
+    pub fn with_writes(mut self, calls: WriteCalls, toolbox: Arc<dyn AssistantToolbox>) -> Self {
+        self.writes = Rc::new(RefCell::new(Some(AssistantWrites::new(calls, toolbox))));
         self
     }
 
@@ -276,44 +281,51 @@ mod tests {
     }
 
     #[test]
-    fn detached_hosting_lists_the_toolbox_domains_and_keeps_no_file() {
-        let hosting = AssistantHosting::detached(&Tools);
-        let domains: Vec<(String, bool)> = hosting
-            .domains
-            .domains()
-            .into_iter()
-            .map(|domain| (domain.key, domain.writes))
-            .collect();
-        assert_eq!(
-            domains,
-            [("tags".to_string(), true), ("payees".to_string(), false)],
-            "Read & write is offered for the domains with a write tool"
+    fn detached_hosting_binds_no_tools_and_keeps_no_file() {
+        let hosting = AssistantHosting::detached();
+        assert!(
+            hosting.domains.domains().is_empty(),
+            "no tools, so no domains"
         );
         assert_eq!(hosting.file.read(), Err(lib_assistant::Error::NoFile));
         assert!(hosting.switch.write_enabled(true).is_err());
         assert!(!hosting.enabled());
         assert_eq!(hosting.port(), 7421);
-        assert!(hosting.take_calls().is_none(), "no server, so no writes");
+        assert!(hosting.take_writes().is_none(), "no server, so no writes");
         assert!(hosting.take_used().is_none(), "no server, so no uses");
     }
 
     #[test]
     fn the_write_channel_is_taken_once_across_clones() {
         let (_writes, calls) = write_channel();
-        let hosting = AssistantHosting::detached(&Tools).with_calls(calls);
+        let hosting = AssistantHosting::detached().with_writes(calls, Arc::new(Tools));
         let clone = hosting.clone();
         assert!(
-            clone.take_calls().is_some(),
+            clone.take_writes().is_some(),
             "the first take has the channel"
         );
-        assert!(hosting.take_calls().is_none(), "every later take has none");
-        assert!(clone.take_calls().is_none());
+        assert!(hosting.take_writes().is_none(), "every later take has none");
+        assert!(clone.take_writes().is_none());
+    }
+
+    #[test]
+    fn the_writes_taken_carry_the_toolbox_that_runs_them() {
+        let (_writes, calls) = write_channel();
+        let hosting = AssistantHosting::detached().with_writes(calls, Arc::new(Tools));
+        let writes = hosting.take_writes().expect("the hosting has writes");
+        let names: Vec<&str> = writes
+            .tools()
+            .tools()
+            .iter()
+            .map(|tool| tool.name)
+            .collect();
+        assert_eq!(names, ["list_tags", "add_tag", "list_payees"]);
     }
 
     #[test]
     fn the_use_channel_is_taken_once_across_clones() {
         let (_used, uses) = use_channel();
-        let hosting = AssistantHosting::detached(&Tools).with_used(uses);
+        let hosting = AssistantHosting::detached().with_used(uses);
         let clone = hosting.clone();
         assert!(
             clone.take_used().is_some(),
@@ -325,7 +337,7 @@ mod tests {
     #[test]
     fn the_ports_copy_through_the_clipboard_handed_in() {
         let clipboard = Rc::new(lib_assistant::fake::RecordingClipboard::default());
-        let ports = AssistantHosting::detached(&Tools).ports(
+        let ports = AssistantHosting::detached().ports(
             clipboard.clone(),
             lib_core::Clock::fixed(lib_core::Date::ymd(2026, 12, 8)),
         );

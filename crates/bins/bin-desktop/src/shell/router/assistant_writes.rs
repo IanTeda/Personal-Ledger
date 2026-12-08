@@ -14,11 +14,11 @@ impl Root {
     /// inputs, never inside one; stops once the window has gone or no server can send any more.
     /// Called once, by `shell::router::build`.
     pub fn start_assistant_writes(&self, cx: &mut Context<'_, Self>) {
-        let Some((mut calls, tools)) = crate::assistant::take_writes(cx) else {
+        let Some(mut writes) = crate::assistant::take_writes(cx) else {
             return;
         };
         cx.spawn(async move |this, cx| {
-            while let Some(call) = calls.recv().await {
+            while let Some(call) = writes.next().await {
                 let ran = this.update(cx, |shell, cx| {
                     let path = shell.ledger_path().map(std::path::Path::to_path_buf);
                     let open = shell
@@ -28,7 +28,14 @@ impl Root {
                         .map(|(ledger, path)| (path, (ledger, path)));
                     call.answer(open, |(ledger, path), tool, arguments, assistant| {
                         crate::input::send(cx, |_| {
-                            tools.write(&ledger.ports, tool, arguments, assistant, path, &mut Queue)
+                            writes.tools().write(
+                                &ledger.ports,
+                                tool,
+                                arguments,
+                                assistant,
+                                path,
+                                &mut Queue,
+                            )
                         })
                     });
                 });

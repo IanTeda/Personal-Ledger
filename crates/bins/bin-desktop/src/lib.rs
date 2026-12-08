@@ -355,14 +355,12 @@ pub fn run(
                 }
             }
             // Built before the window, so Settings › AI assistants is hosted over it from the start.
-            let assistant_tools = lib_database::AssistantTools::bound(assistant_clock);
             assistant::install(
                 lib_mcp::AssistantHosting::device(
                     &assistant_config,
                     runtime.as_ref().ok().cloned(),
-                    std::sync::Arc::new(assistant_tools.clone()),
+                    std::sync::Arc::new(lib_database::AssistantTools::bound(assistant_clock)),
                 ),
-                assistant_tools,
                 cx,
             );
 

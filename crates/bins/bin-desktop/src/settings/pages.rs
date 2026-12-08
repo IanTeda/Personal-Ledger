@@ -313,7 +313,7 @@ fn ai_assistants_page(
     dialog_keys: LiveDialogKeys,
     cx: &mut Context<'_, SettingsView>,
 ) -> Entity<AssistantsPage> {
-    let hosting = crate::assistant::hosting(clock, cx);
+    let hosting = crate::assistant::hosting(cx);
     let ports = hosting.ports(
         Rc::new(crate::assistant::DesktopClipboard(cx.to_async())),
         clock.clone(),

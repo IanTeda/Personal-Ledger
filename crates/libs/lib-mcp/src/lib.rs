@@ -27,4 +27,4 @@ pub use error::{Error, Result};
 pub use hosting::AssistantHosting;
 pub use server::McpServer;
 pub use used::{UseSender, Uses, use_channel};
-pub use write::{WRITE_WAIT, WriteCall, WriteCalls, WriteSender, write_channel};
+pub use write::{AssistantWrites, WRITE_WAIT, WriteCall, WriteCalls, WriteSender, write_channel};

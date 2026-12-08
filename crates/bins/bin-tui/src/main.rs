@@ -74,7 +74,7 @@ async fn main() -> Result<()> {
     // none open behind its Error Toast. Then the TUI lands on the View Start view names. The Shell flushes the Open Ledger's writes as it quits, and
     // the file it had open and the View showing are remembered for the next start.
     let kept = state::load();
-    let assistant_tools = lib_database::AssistantTools::bound(clock.clone());
+    let assistant_tools = std::sync::Arc::new(lib_database::AssistantTools::bound(clock.clone()));
     let mut shell = build_shell(
         config.keybindings_config().clone(),
         colours,
@@ -85,14 +85,11 @@ async fn main() -> Result<()> {
     .with_log_buffer(logs)
     .with_price_feeds(bin_tui::price_feed::http(tokio::runtime::Handle::current()))
     // The Assistants' loopback MCP server runs on this runtime, over every bound tool (ADR-0068).
-    .with_assistants(
-        lib_mcp::AssistantHosting::device(
-            &config,
-            Some(tokio::runtime::Handle::current()),
-            std::sync::Arc::new(assistant_tools.clone()),
-        ),
+    .with_assistants(lib_mcp::AssistantHosting::device(
+        &config,
+        Some(tokio::runtime::Handle::current()),
         assistant_tools,
-    );
+    ));
     shell.open_on_start(kept.last_ledger.as_deref());
     shell.bring_up_assistants();
     shell.land_on_start(kept.last_view.as_deref());

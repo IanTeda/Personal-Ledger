@@ -86,7 +86,7 @@ impl AssistantsHost {
     /// one.
     pub fn detached(clock: lib_core::Clock, config: &KeyBindingConfig) -> Self {
         Self::new(
-            AssistantHosting::detached(&lib_database::AssistantTools::bound(clock.clone())),
+            AssistantHosting::detached(),
             Rc::new(NoClipboard),
             clock,
             config,

@@ -52,20 +52,19 @@ pub struct UnitsSetup {
     /// The Open Ledger's record names, which the palette's record Arguments complete and resolve
     /// to (`LedgerPorts::palette_records()`).
     pub records: Rc<dyn lib_shell::PaletteRecords>,
-    /// The Open Ledger's ports, which an Assistant's write runs on (ADR-0074).
-    pub ledger: Rc<LedgerPorts>,
 }
 
 impl UnitsSetup {
     /// The Units of the Ledger `stores` hold, dated by `clock`, under `config`'s key bindings, their
-    /// Price Source keys read with `api_key_secret`, with the writer's failed writes. The stores are shared out here so a clone of them stays
+    /// Price Source keys read with `api_key_secret`, with the Ledger's ports they were taken from
+    /// and the writer's failed writes. The stores are shared out here so a clone of them stays
     /// beside the ports, which `LedgerPorts` keeps to itself (#1212).
     pub fn on(
         stores: Stores,
         clock: lib_core::Clock,
         config: &KeyBindingConfig,
         api_key_secret: lib_database::ApiKeySecret,
-    ) -> (Self, mpsc::Receiver<WriteFailure>) {
+    ) -> (Self, LedgerPorts, mpsc::Receiver<WriteFailure>) {
         let shared = stores.share();
         let stores = shared.stores.clone();
         let (ledger, failures) = LedgerPorts::over(shared, api_key_secret);
@@ -79,9 +78,8 @@ impl UnitsSetup {
             fetching: None,
             clock,
             records: ledger.palette_records(),
-            ledger: Rc::new(ledger),
         };
-        (setup, failures)
+        (setup, ledger, failures)
     }
 
     /// The sample seed in memory as of [`SAMPLE_DAY`], for a `Shell` built without storage.

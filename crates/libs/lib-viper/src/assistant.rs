@@ -8,6 +8,7 @@
 //! of every input and output type alike; the typed handler and its schemas are fixed together in
 //! [`AssistantTool::read`], so the schema an Assistant is shown is the type that decodes its call.
 
+use std::any::Any;
 use std::fmt;
 use std::future::Future;
 use std::path::Path;
@@ -254,6 +255,25 @@ pub trait AssistantToolbox: Send + Sync {
         ledger: &Path,
         assistant: &str,
     ) -> ToolCall<Option<String>>;
+
+    /// Runs the write tool `name` on an Assistant's `arguments` over `ports`, the Client's handle
+    /// on its Open Ledger, whose file is at `ledger`, for the Assistant named `assistant`, raising
+    /// the change's Notices on `notify` (ADR-0074). Call it on the Client's main thread inside one
+    /// input, whose commit writes the change. `ports` is erased because the toolbox's own crate is
+    /// the only one that names the Client's handle, so the hosting can carry the runner without
+    /// naming it (#1788). A toolbox with no write tools refuses every name.
+    fn write(
+        &self,
+        ports: &dyn Any,
+        name: &str,
+        arguments: Value,
+        assistant: &str,
+        ledger: &Path,
+        notify: &mut dyn Notify,
+    ) -> WriteAnswer {
+        let _ = (ports, name, arguments, assistant, ledger, notify);
+        WriteAnswer::Failed(ToolFailure::UnknownTool)
+    }
 }
 
 /// One field of an edit tool's input (ADR-0072): left out, it stays as it is; an explicit `null`

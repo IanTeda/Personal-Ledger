@@ -14,7 +14,7 @@ use lib_colour_theme::ColourAppearance;
 use lib_config::{ConfigValue, ConfigWriter};
 use lib_core::Clock;
 use lib_core::configuration::KeyBindingConfig;
-use lib_database::{Domain, Stores, WriteFailure, Writer};
+use lib_database::{Domain, LedgerPorts, Stores, WriteFailure, Writer};
 use lib_locale::format::upper;
 use lib_shell::palette::{PaletteCommand, palette_keymap};
 use lib_shell::window_size::{MIN_COLUMNS, MIN_ROWS};
@@ -162,8 +162,8 @@ pub struct Shell {
     /// session since each `:settings` builds a new Settings View (ADR-0068, ADR-0071).
     assistants: Rc<RefCell<AssistantsHost>>,
     /// The channel the Assistants' server sends each write tool's call on, awaited beside the
-    /// terminal's events, and the bound tools that run them (ADR-0074). `None` with no server.
-    assistant_writes: Option<(lib_mcp::WriteCalls, lib_database::AssistantTools)>,
+    /// terminal's events, with the tools that run them (ADR-0074). `None` with no server.
+    assistant_writes: Option<lib_mcp::AssistantWrites>,
     /// The channel the Assistants' server sends each use on, which the event loop awaits (#1787).
     assistant_uses: Option<lib_mcp::Uses>,
     /// The Account-domain popup (`crate::popup::account`) — `Some` while one is open. Owned
@@ -240,6 +240,8 @@ struct OpenLedger {
     path: PathBuf,
     /// The Units ports and keymap every Units View is built on, so each one shows the same rows.
     units: UnitsSetup,
+    /// The Ledger's ports, which an Assistant's write runs on (ADR-0074).
+    ports: LedgerPorts,
     /// The writer's failure reports, polled on each tick: a failed Units write puts the Units back
     /// as stored (ADR-0046). `None` once the writer has gone.
     failures: Option<std::sync::mpsc::Receiver<WriteFailure>>,
@@ -392,16 +394,11 @@ impl Shell {
     }
 
     /// Hosts Settings › AI assistants over `hosting`, whose server `main` runs on its Tokio runtime
-    /// over `tools`, which the Shell runs each write through: each Ledger opened or closed from now
-    /// on is told to it (ADR-0068), and a token copied goes through the Shell's own copy. Call
-    /// [`Self::bring_up_assistants`] once the start-up Ledger is open.
-    pub fn with_assistants(
-        mut self,
-        hosting: AssistantHosting,
-        tools: lib_database::AssistantTools,
-    ) -> Self {
-        let calls = hosting.take_calls();
-        self.assistant_writes = calls.map(|calls| (calls, tools));
+    /// over the tools it carries, which the Shell runs each write through: each Ledger opened or
+    /// closed from now on is told to it (ADR-0068), and a token copied goes through the Shell's own
+    /// copy. Call [`Self::bring_up_assistants`] once the start-up Ledger is open.
+    pub fn with_assistants(mut self, hosting: AssistantHosting) -> Self {
+        self.assistant_writes = hosting.take_writes();
         self.assistant_uses = hosting.take_used();
         let clipboard = Rc::new(ShellClipboard(self.action_tx.clone()));
         let host = AssistantsHost::new(
@@ -428,7 +425,7 @@ impl Shell {
     /// keeps no History, so its label goes nowhere else (ADR-0075); the Views still drawing
     /// fixtures show the change once they run on `LedgerPorts`.
     pub fn run_assistant_write(&mut self, call: lib_mcp::WriteCall) {
-        let Some((_, tools)) = &self.assistant_writes else {
+        let Some(writes) = &self.assistant_writes else {
             return;
         };
         let open = self
@@ -437,8 +434,8 @@ impl Shell {
             .map(|ledger| (ledger.path.as_path(), ledger));
         let mut notices: Vec<Notice> = Vec::new();
         call.answer(open, |ledger, tool, arguments, assistant| {
-            let answer = tools.write(
-                &ledger.units.ledger,
+            let answer = writes.tools().write(
+                &ledger.ports,
                 tool,
                 arguments,
                 assistant,
@@ -519,7 +516,7 @@ impl Shell {
     fn open_ledger_on(&self, path: PathBuf, stores: Stores, writer: Option<Writer>) -> OpenLedger {
         // The Shell's Clock, for the Ledger's ports, its price fetching and its Units.
         let clock = self.clock.clone();
-        let (mut units, failures) = UnitsSetup::on(
+        let (mut units, ports, failures) = UnitsSetup::on(
             stores,
             clock.clone(),
             &self.keybindings,
@@ -540,6 +537,7 @@ impl Shell {
         OpenLedger {
             path,
             units,
+            ports,
             failures: Some(failures),
             writer,
             prices,
@@ -868,7 +866,7 @@ impl Shell {
                     None => continue,
                 },
                 Some(action) = self.action_rx.recv() => action,
-                call = next_write(&mut self.assistant_writes) => {
+                Some(call) = next_write(self.assistant_writes.as_mut()) => {
                     self.run_assistant_write(call);
                     tui.draw(|frame| self.draw(frame))?;
                     continue;
@@ -3223,17 +3221,10 @@ fn map_colour_popup_key(key: KeyEvent) -> Option<Action> {
     }
 }
 
-/// The next write call the Assistants' server sends; never, with no server or once it has gone.
-async fn next_write(
-    writes: &mut Option<(lib_mcp::WriteCalls, lib_database::AssistantTools)>,
-) -> lib_mcp::WriteCall {
-    if let Some((calls, _)) = writes
-        && let Some(call) = calls.recv().await
-    {
-        return call;
-    }
-    // No server, or its sender is gone: no write can come.
-    std::future::pending().await
+/// The next write call the Assistants' server sends; `None`, which disables the event loop's
+/// branch, with no server or once it has gone.
+async fn next_write(writes: Option<&mut lib_mcp::AssistantWrites>) -> Option<lib_mcp::WriteCall> {
+    writes?.next().await
 }
 
 /// The next Assistant the Assistants' server sends a use of; never, with no server or once it has
@@ -3405,14 +3396,13 @@ mod tests {
             FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch, SampleDomains,
         };
         let server = Rc::new(FakeServer::default());
-        let hosting =
-            AssistantHosting::detached(&lib_database::AssistantTools::bound(test_clock()))
-                .with_file(Rc::new(InMemoryAssistantsFile::holding(Vec::new())))
-                .with_mint(Rc::new(FixedMint([7; 32])))
-                .with_server(server.clone())
-                .with_domains(Rc::new(SampleDomains))
-                .with_switch(Rc::new(RecordingSwitch::default()))
-                .with_enabled(enabled);
+        let hosting = AssistantHosting::detached()
+            .with_file(Rc::new(InMemoryAssistantsFile::holding(Vec::new())))
+            .with_mint(Rc::new(FixedMint([7; 32])))
+            .with_server(server.clone())
+            .with_domains(Rc::new(SampleDomains))
+            .with_switch(Rc::new(RecordingSwitch::default()))
+            .with_enabled(enabled);
         (hosting, server)
     }
 
@@ -3437,10 +3427,13 @@ mod tests {
         crate::locale::init_for_tests();
         let (hosting, _server) = recording_hosting(false);
         let (_writes, calls) = lib_mcp::write_channel();
-        let hosting = hosting.with_calls(calls);
+        let hosting = hosting.with_writes(
+            calls,
+            std::sync::Arc::new(lib_database::AssistantTools::bound(test_clock())),
+        );
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
         let shell = Shell::new(test_clock())
-            .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()))
+            .with_assistants(hosting)
             .with_open_ledger("test.pldb", stores);
         let shared = shell
             .ledger
@@ -3506,7 +3499,7 @@ mod tests {
         let (hosting, server) = recording_hosting(true);
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
         let mut shell = Shell::new(test_clock())
-            .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()))
+            .with_assistants(hosting)
             .with_open_ledger("test.pldb", stores);
         shell.bring_up_assistants();
         assert!(matches!(
@@ -3546,8 +3539,7 @@ mod tests {
             assistant,
         ]));
         let hosting = hosting.with_file(file.clone());
-        let mut shell = Shell::new(test_clock())
-            .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()));
+        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
         shell.bring_up_assistants();
 
         for _ in 0..2 {
@@ -3565,8 +3557,7 @@ mod tests {
     fn a_switched_off_server_is_not_started_at_launch() {
         crate::locale::init_for_tests();
         let (hosting, server) = recording_hosting(false);
-        let mut shell = Shell::new(test_clock())
-            .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()));
+        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
 
         shell.bring_up_assistants();
 
@@ -3581,8 +3572,7 @@ mod tests {
         crate::locale::init_for_tests();
         let (hosting, server) = recording_hosting(true);
         server.answer(Some(lib_assistant::Reason::AddrInUse));
-        let mut shell = Shell::new(test_clock())
-            .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()));
+        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
 
         shell.bring_up_assistants();
 

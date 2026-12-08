@@ -235,15 +235,18 @@ impl AssistantFakes {
         let switch = Rc::new(RecordingSwitch::default());
         let (writes, calls) = lib_mcp::write_channel();
         let (uses, used) = lib_mcp::use_channel();
-        let hosting = lib_mcp::AssistantHosting::detached(&tools)
+        let hosting = lib_mcp::AssistantHosting::detached()
+            .with_domains(Rc::new(lib_mcp::ToolDomains::of(
+                &lib_viper::assistant::AssistantToolbox::tools(&tools),
+            )))
             .with_file(file.clone())
             .with_server(server.clone())
             .with_switch(switch.clone())
             .with_mint(Rc::new(FixedMint([7; 32])))
             .with_enabled(enabled)
-            .with_calls(calls)
+            .with_writes(calls, Arc::new(tools))
             .with_used(used);
-        app.update(|cx| bin_desktop::assistant::install(hosting, tools, cx));
+        app.update(|cx| bin_desktop::assistant::install(hosting, cx));
         Self {
             file,
             server,

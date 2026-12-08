@@ -4,10 +4,12 @@
 //! [`WRITE_WAIT`] for the answer; the main thread drops a call the server has given up on, and
 //! refuses one whose Ledger isn't the one open, so a timeout never hides a change that was made.
 
+use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
-use lib_viper::assistant::{ToolFailure, WriteAnswer};
+use lib_viper::assistant::{AssistantToolbox, ToolFailure, WriteAnswer};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
@@ -27,6 +29,36 @@ pub type WriteCalls = mpsc::Receiver<WriteCall>;
 /// The channel a bin builds beside the server: the server's sender and the main thread's receiver.
 pub fn write_channel() -> (WriteSender, WriteCalls) {
     mpsc::channel(QUEUED_WRITES)
+}
+
+/// The Client's end of the write channel with the tools that run each call on its Open Ledger
+/// (ADR-0074): one thing, so a Client never holds the concrete tools beside its hosting (#1788).
+pub struct AssistantWrites {
+    calls: WriteCalls,
+    toolbox: Arc<dyn AssistantToolbox>,
+}
+
+impl AssistantWrites {
+    pub(crate) fn new(calls: WriteCalls, toolbox: Arc<dyn AssistantToolbox>) -> Self {
+        Self { calls, toolbox }
+    }
+
+    /// The next call the server sends; `None` once it can send no more.
+    pub async fn next(&mut self) -> Option<WriteCall> {
+        self.calls.recv().await
+    }
+
+    /// The tools that run each call: their `write`, called inside one input from
+    /// [`WriteCall::answer`]'s `run`, makes the change on the Client's Open Ledger.
+    pub fn tools(&self) -> &dyn AssistantToolbox {
+        &*self.toolbox
+    }
+}
+
+impl fmt::Debug for AssistantWrites {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AssistantWrites").finish_non_exhaustive()
+    }
 }
 
 /// One write tool's call on its way to the Client's main thread: the tool, the arguments the
