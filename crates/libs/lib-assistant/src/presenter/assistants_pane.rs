@@ -130,7 +130,7 @@ pub(super) fn assistants_pane(input: &PaneInput<'_>) -> AssistantsPane {
 }
 
 fn address(input: &PaneInput<'_>) -> String {
-    msg::assistant_pane_address_on(&input.port.to_string())
+    super::token_step::mcp_address(input.port)
 }
 
 fn assistant_group(input: &PaneInput<'_>, assistant: &Assistant) -> AssistantGroup {
@@ -153,14 +153,8 @@ fn assistant_group(input: &PaneInput<'_>, assistant: &Assistant) -> AssistantGro
             .into_iter()
             .map(|action| PaneButton {
                 slug: action.slug(),
-                label: match action {
-                    MenuAction::EditAssistant => msg::assistant_pane_edit(),
-                    MenuAction::RevokeAssistant => msg::assistant_pane_revoke(),
-                },
-                event: match action {
-                    MenuAction::EditAssistant => AssistantsPageEvent::EditRow(assistant.id),
-                    MenuAction::RevokeAssistant => AssistantsPageEvent::RevokeRow(assistant.id),
-                },
+                label: action.pane_label(),
+                event: action.event(assistant.id),
             })
             .collect(),
     }

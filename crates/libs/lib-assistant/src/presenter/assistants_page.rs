@@ -108,6 +108,22 @@ impl MenuAction {
         }
     }
 
+    /// The event this action raises for the Assistant `id`.
+    pub(super) fn event(self, id: AssistantId) -> AssistantsPageEvent {
+        match self {
+            Self::EditAssistant => AssistantsPageEvent::EditRow(id),
+            Self::RevokeAssistant => AssistantsPageEvent::RevokeRow(id),
+        }
+    }
+
+    /// The pane's button label, a verb alone.
+    pub(super) fn pane_label(self) -> String {
+        match self {
+            Self::EditAssistant => msg::assistant_pane_edit(),
+            Self::RevokeAssistant => msg::assistant_pane_revoke(),
+        }
+    }
+
     fn entry(self) -> MenuEntry {
         match self {
             Self::EditAssistant => MenuEntry {
@@ -346,11 +362,7 @@ impl Presenter for AssistantsPagePresenter {
             AssistantsPageEvent::CloseMenu => {}
             AssistantsPageEvent::Menu(action) => {
                 if let Some(id) = menu {
-                    let event = match action {
-                        MenuAction::EditAssistant => AssistantsPageEvent::EditRow(id),
-                        MenuAction::RevokeAssistant => AssistantsPageEvent::RevokeRow(id),
-                    };
-                    self.handle(event, router);
+                    self.handle(action.event(id), router);
                 }
             }
             AssistantsPageEvent::ToggleServer => self.toggle_server(router),
@@ -1311,7 +1323,7 @@ mod tests {
         let PaneGroup::Assistant(assistant) = &groups[0] else {
             panic!("ASSISTANT first: {groups:?}");
         };
-        assert_eq!(assistant.heading, "ASSISTANT");
+        assert_eq!(assistant.heading, "Assistant");
         assert_eq!(assistant.title, "Claude Code");
         assert_eq!(assistant.meta, "read & write 1 · read 1 of 7");
         assert_eq!(
@@ -1319,7 +1331,7 @@ mod tests {
             [
                 ("Added", "2026-11-01"),
                 ("Last used", "2026-12-06"),
-                ("Address", "127.0.0.1:7421"),
+                ("Address", "http://127.0.0.1:7421/mcp"),
             ]
         );
         let buttons: Vec<_> = assistant
@@ -1416,10 +1428,10 @@ mod tests {
         let PaneGroup::Server(server) = &groups[0] else {
             panic!("SERVER first: {groups:?}");
         };
-        assert_eq!(server.heading, "SERVER");
+        assert_eq!(server.heading, "Server");
         assert_eq!(
             facts(&server.facts),
-            [("State", "On"), ("Address", "127.0.0.1:7421")]
+            [("State", "On"), ("Address", "http://127.0.0.1:7421/mcp")]
         );
         assert_eq!(server.buttons.len(), 1);
         assert_eq!(

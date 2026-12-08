@@ -649,11 +649,11 @@ pub struct DateRange {
 }
 
 impl DateRange {
-    pub fn from(&self) -> Date {
+    pub fn start(&self) -> Date {
         self.from
     }
 
-    pub fn to(&self) -> Date {
+    pub fn end(&self) -> Date {
         self.to
     }
 }
@@ -1000,8 +1000,8 @@ mod tests {
         let one_day = ranged(json!({ "from": "2026-01-01", "to": "2026-01-01", "group": "g" }))
             .expect("one day is in range");
 
-        assert_eq!(five_years.range.from(), Date::ymd(2021, 1, 1));
-        assert_eq!(five_years.range.to(), Date::ymd(2026, 1, 1));
+        assert_eq!(five_years.range.start(), Date::ymd(2021, 1, 1));
+        assert_eq!(five_years.range.end(), Date::ymd(2026, 1, 1));
         assert_eq!(one_day.group, "g");
     }
 

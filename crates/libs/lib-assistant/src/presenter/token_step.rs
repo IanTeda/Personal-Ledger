@@ -34,6 +34,11 @@ impl TokenAction {
     }
 }
 
+/// The MCP server's loopback address an Assistant connects to, shown by the token step and the pane.
+pub(super) fn mcp_address(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/mcp")
+}
+
 pub(super) struct TokenStep {
     clipboard: Rc<dyn Clipboard>,
     domains: Rc<[AssistantDomain]>,
@@ -48,7 +53,7 @@ impl TokenStep {
         Self {
             clipboard: Rc::clone(&ports.clipboard),
             domains: Rc::clone(&ports.domains),
-            address: format!("http://127.0.0.1:{}/mcp", ports.port),
+            address: mcp_address(ports.port),
             shown: None,
         }
     }

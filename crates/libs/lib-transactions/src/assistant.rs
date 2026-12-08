@@ -432,8 +432,8 @@ pub struct SpendingTotals {
 impl From<SpendingTotalsArguments> for SpendingTotals {
     fn from(arguments: SpendingTotalsArguments) -> Self {
         Self {
-            from: arguments.range.from(),
-            to: arguments.range.to(),
+            from: arguments.range.start(),
+            to: arguments.range.end(),
             group_by: arguments.group_by,
         }
     }

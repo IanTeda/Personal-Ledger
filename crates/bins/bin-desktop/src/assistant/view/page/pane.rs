@@ -37,10 +37,10 @@ pub fn detail_pane(
         .border_l(px(2.0))
         .border_color(color::structural_rule(cx))
         .children(pane.groups.iter().map(|group| match group {
-            PaneGroup::Assistant(assistant) => assistant_group(assistant, clicks, cx),
-            PaneGroup::Access(access) => access_group(access, cx),
-            PaneGroup::Server(server) => server_group(server, clicks, cx),
-            PaneGroup::Activity(activity) => activity_group(activity, cx),
+            PaneGroup::Assistant(assistant) => assistant_group(assistant, group.slug(), clicks, cx),
+            PaneGroup::Access(access) => access_group(access, group.slug(), cx),
+            PaneGroup::Server(server) => server_group(server, group.slug(), clicks, cx),
+            PaneGroup::Activity(activity) => activity_group(activity, group.slug(), cx),
         }))
         .into_any_element()
 }
@@ -137,6 +137,7 @@ fn buttons(
 /// The Assistant's 15px name over its muted ACCESS summary, its facts, then Edit and Revoke.
 fn assistant_group(
     group: &AssistantGroup,
+    slug: &'static str,
     clicks: &PageClicks<AssistantsPage>,
     cx: &App,
 ) -> AnyElement {
@@ -165,18 +166,23 @@ fn assistant_group(
         )
         .children(group.facts.iter().map(|row| fact(row, cx)))
         .child(buttons(&group.buttons, clicks, cx));
-    pane_group(&group.heading, body, "assistant", cx)
+    pane_group(&group.heading, body, slug, cx)
 }
 
-fn access_group(group: &AccessGroup, cx: &App) -> AnyElement {
+fn access_group(group: &AccessGroup, slug: &'static str, cx: &App) -> AnyElement {
     let body = div()
         .flex()
         .flex_col()
         .children(group.facts.iter().map(|row| fact(row, cx)));
-    pane_group(&group.heading, body, "access", cx)
+    pane_group(&group.heading, body, slug, cx)
 }
 
-fn server_group(group: &ServerGroup, clicks: &PageClicks<AssistantsPage>, cx: &App) -> AnyElement {
+fn server_group(
+    group: &ServerGroup,
+    slug: &'static str,
+    clicks: &PageClicks<AssistantsPage>,
+    cx: &App,
+) -> AnyElement {
     let body = div()
         .flex()
         .flex_col()
@@ -184,11 +190,11 @@ fn server_group(group: &ServerGroup, clicks: &PageClicks<AssistantsPage>, cx: &A
         .when(!group.buttons.is_empty(), |this| {
             this.child(buttons(&group.buttons, clicks, cx))
         });
-    pane_group(&group.heading, body, "server", cx)
+    pane_group(&group.heading, body, slug, cx)
 }
 
 /// This session's outcomes, newest first, each a 12px row with a 38px tabular time.
-fn activity_group(group: &ActivityGroup, cx: &App) -> AnyElement {
+fn activity_group(group: &ActivityGroup, slug: &'static str, cx: &App) -> AnyElement {
     let body = div()
         .flex()
         .flex_col()
@@ -214,5 +220,5 @@ fn activity_group(group: &ActivityGroup, cx: &App) -> AnyElement {
                 .text_color(color::faint_text(cx))
                 .child(group.note.clone()),
         );
-    pane_group(&group.heading, body, "activity", cx)
+    pane_group(&group.heading, body, slug, cx)
 }

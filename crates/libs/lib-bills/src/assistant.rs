@@ -89,8 +89,8 @@ pub struct BillsInput {
 impl From<BillsArguments> for BillsInput {
     fn from(arguments: BillsArguments) -> Self {
         Self {
-            from: arguments.range.from(),
-            to: arguments.range.to(),
+            from: arguments.range.start(),
+            to: arguments.range.end(),
         }
     }
 }

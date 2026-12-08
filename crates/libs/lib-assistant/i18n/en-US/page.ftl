@@ -150,14 +150,13 @@ assistant-menu-revoke = Revoke assistant…
 ## ACTIVITY groups, or with no Assistants the SERVER group. Its buttons are verbs alone, since the
 ## group label names the thing. `$port` is the port the server listens on.
 
-assistant-pane-assistant = ASSISTANT
-assistant-pane-access = ACCESS
-assistant-pane-server = SERVER
-assistant-pane-activity = ACTIVITY
+assistant-pane-assistant = Assistant
+assistant-pane-access = Access
+assistant-pane-server = Server
+assistant-pane-activity = Activity
 assistant-pane-activity-note = This session's AI assistants outcomes, newest first. Errors still toast.
 assistant-pane-state = State
 assistant-pane-state-on = On
-assistant-pane-address-on = 127.0.0.1:{ $port }
 assistant-pane-edit = Edit
 assistant-pane-revoke = Revoke
 assistant-pane-add = Add
