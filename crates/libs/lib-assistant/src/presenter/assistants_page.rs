@@ -68,10 +68,10 @@ pub enum AssistantsPageEvent {
     },
     /// The open Dialog closed, with what its confirm did or `None` when cancelled.
     DialogClosed(Option<AssistantsOutcome>),
-    /// Requests from these Assistants passed the server's bearer check, as the server sent them
-    /// to the Client's main thread (#1787): each is dated last used today, at most once a day, and
-    /// the table shows it at once (#1757).
-    Used(Vec<AssistantId>),
+    /// A request from this Assistant passed the server's bearer check, as the server sent it to
+    /// the Client's main thread (#1787): it is dated last used today, at most once a day, and the
+    /// table shows it at once (#1757).
+    Used(AssistantId),
 }
 
 /// The page as drawn.
@@ -278,7 +278,7 @@ impl Presenter for AssistantsPagePresenter {
                     self.select(id);
                 }
             }
-            AssistantsPageEvent::Used(used) => self.record_uses(used),
+            AssistantsPageEvent::Used(used) => self.record_use(used),
         }
     }
 
@@ -387,24 +387,17 @@ impl AssistantsPagePresenter {
         }
     }
 
-    /// Writes the switch's new value, then starts or stops the server. A value that won't write
-    /// changes nothing.
     /// Dates `used` as last used today. One the table already shows used today is skipped without
     /// reading the file, so a busy Assistant costs one write a day. A write that fails was logged
     /// by the Interactor and changes nothing here: the request it records was already answered.
-    fn record_uses(&mut self, used: Vec<AssistantId>) {
+    fn record_use(&mut self, used: AssistantId) {
         let today = self.ports.clock.today();
-        let used: Vec<AssistantId> = used
-            .into_iter()
-            .filter(|id| {
-                !self.loaded.as_ref().is_ok_and(|assistants| {
-                    assistants
-                        .iter()
-                        .any(|kept| kept.id == *id && kept.last_used == Some(today))
-                })
-            })
-            .collect();
-        if used.is_empty() {
+        let shown_today = self.loaded.as_ref().is_ok_and(|assistants| {
+            assistants
+                .iter()
+                .any(|kept| kept.id == used && kept.last_used == Some(today))
+        });
+        if shown_today {
             return;
         }
         if let Ok(true) = (RecordUses { used, today }).run(&*self.ports.file) {
@@ -412,6 +405,8 @@ impl AssistantsPagePresenter {
         }
     }
 
+    /// Writes the switch's new value, then starts or stops the server. A value that won't write
+    /// changes nothing.
     fn toggle_server(&mut self, router: &mut dyn AssistantsRouter) {
         let enabled = !self.enabled;
         let switch = SwitchServer {
@@ -689,14 +684,14 @@ mod tests {
             ..PageDisplay::default()
         });
 
-        page.send(AssistantsPageEvent::Used(vec![AssistantId(2)]));
+        page.send(AssistantsPageEvent::Used(AssistantId(2)));
 
         let rows = page.view().rows;
         assert_eq!(rows[0].last_used, "—");
         assert_eq!(rows[1].last_used, "2026-12-07");
         assert_eq!(page.fakes.file.writes(), 1);
 
-        page.send(AssistantsPageEvent::Used(vec![AssistantId(2)]));
+        page.send(AssistantsPageEvent::Used(AssistantId(2)));
         assert_eq!(page.fakes.file.writes(), 1);
         assert!(page.router.notices.is_empty(), "a use raises nothing");
     }
@@ -706,7 +701,7 @@ mod tests {
         let mut page = Page::new(vec![kept(1, "Claude Code")], true);
         page.fakes.file.refuse(Some(Error::WriteFailed));
 
-        page.send(AssistantsPageEvent::Used(vec![AssistantId(1)]));
+        page.send(AssistantsPageEvent::Used(AssistantId(1)));
 
         assert_eq!(page.view().rows[0].last_used, "—");
         assert!(page.router.notices.is_empty());

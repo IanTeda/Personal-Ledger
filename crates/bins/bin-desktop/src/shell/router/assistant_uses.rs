@@ -19,7 +19,7 @@ impl Root {
                 let handed = this.update(cx, |shell, cx| {
                     shell
                         .settings
-                        .update(cx, |view, cx| view.assistants_used(vec![used], cx));
+                        .update(cx, |view, cx| view.assistants_used(used, cx));
                 });
                 if handed.is_err() {
                     break;

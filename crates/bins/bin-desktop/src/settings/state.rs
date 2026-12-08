@@ -145,11 +145,11 @@ impl SettingsView {
         });
     }
 
-    /// Requests from `used` passed the server's bearer check: the AI assistants page dates each
-    /// one's Last used, at most once a day, and redraws it at once (#1757).
+    /// A request from `used` passed the server's bearer check: the AI assistants page dates the
+    /// Assistant's Last used, at most once a day, and redraws it at once (#1757).
     pub fn assistants_used(
         &mut self,
-        used: Vec<lib_assistant::AssistantId>,
+        used: lib_assistant::AssistantId,
         cx: &mut Context<'_, Self>,
     ) {
         self.pages.ai_assistants.update(cx, |page, cx| {

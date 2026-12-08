@@ -871,8 +871,8 @@ impl Shell {
                     tui.draw(|frame| self.draw(frame))?;
                     continue;
                 }
-                used = next_use(&mut self.assistant_uses) => {
-                    self.assistants.borrow_mut().record_uses(vec![used]);
+                Some(used) = next_use(&mut self.assistant_uses) => {
+                    self.assistants.borrow_mut().record_uses(used);
                     tui.draw(|frame| self.draw(frame))?;
                     continue;
                 }
@@ -3237,16 +3237,10 @@ async fn next_write(writes: Option<&mut lib_mcp::AssistantWrites>) -> Option<lib
     writes?.next().await
 }
 
-/// The next Assistant the Assistants' server sends a use of; never, with no server or once it has
-/// gone.
-async fn next_use(uses: &mut Option<lib_mcp::Uses>) -> lib_assistant::AssistantId {
-    if let Some(uses) = uses
-        && let Some(used) = uses.recv().await
-    {
-        return used;
-    }
-    // No server, or its sender is gone: no use can come.
-    std::future::pending().await
+/// The next Assistant the Assistants' server sends a use of; `None`, which disables the event
+/// loop's branch, with no server or once it has gone.
+async fn next_use(uses: &mut Option<lib_mcp::Uses>) -> Option<lib_assistant::AssistantId> {
+    uses.as_mut()?.recv().await
 }
 
 #[cfg(test)]
@@ -3592,8 +3586,10 @@ mod tests {
 
         for _ in 0..2 {
             sender.used(lib_assistant::AssistantId(1));
-            let used = next_use(&mut shell.assistant_uses).await;
-            shell.assistants.borrow_mut().record_uses(vec![used]);
+            let used = next_use(&mut shell.assistant_uses)
+                .await
+                .expect("the server sends the use");
+            shell.assistants.borrow_mut().record_uses(used);
         }
 
         let kept = lib_assistant::AssistantsFile::read(&*file).expect("the in-memory file reads");

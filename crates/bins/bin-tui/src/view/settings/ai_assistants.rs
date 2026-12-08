@@ -328,7 +328,7 @@ mod tests {
         let before = render_at(&view, 96, 30);
         assert!(!before.contains("Dec 7, 2026"), "{before}");
 
-        fakes.host.borrow_mut().record_uses(vec![AssistantId(1)]);
+        fakes.host.borrow_mut().record_uses(AssistantId(1));
 
         let after = render_at(&view, 96, 30);
         assert!(after.contains("Dec 7, 2026"), "{after}");
@@ -345,7 +345,7 @@ mod tests {
         fakes.host.borrow_mut().take_toasts();
         fakes.file.refuse(Some(lib_assistant::Error::WriteFailed));
 
-        fakes.host.borrow_mut().record_uses(vec![AssistantId(1)]);
+        fakes.host.borrow_mut().record_uses(AssistantId(1));
 
         assert!(!render_at(&page(&fakes), 96, 30).contains("Dec 7, 2026"));
         assert!(fakes.host.borrow_mut().take_toasts().is_empty());

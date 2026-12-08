@@ -117,10 +117,10 @@ impl AssistantsHost {
         });
     }
 
-    /// Hands the page the Assistants a request has passed the server's bearer check as, which
-    /// dates each one's Last used at most once a day (#1757). Called as the server sends each use,
-    /// since the server runs on Tokio and never writes `assistants.conf` (ADR-0071, #1787).
-    pub fn record_uses(&mut self, used: Vec<AssistantId>) {
+    /// Hands the page the Assistant a request has passed the server's bearer check as, which dates
+    /// its Last used at most once a day (#1757). Called as the server sends each use, since the
+    /// server runs on Tokio and never writes `assistants.conf` (ADR-0071, #1787).
+    pub fn record_uses(&mut self, used: AssistantId) {
         self.send(AssistantsPageEvent::Used(used));
     }
 
