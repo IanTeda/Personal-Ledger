@@ -217,7 +217,7 @@ fn each_ledger_opened_swapped_and_closed_reaches_the_server(app: &mut TestAppCon
     assert!(matches!(started, Started::Opened { .. }));
     let mut ui = Harness::starting(app, started, PersistedState::default());
     ui.browse_from(dir.path());
-    assert_eq!(*fakes.ledgers.borrow(), [Some(household.clone())]);
+    assert_eq!(fakes.server.ledgers(), [Some(household.clone())]);
     focused(&mut ui);
     assert_eq!(page(&mut ui).no_ledger, None, "a Ledger is open");
 
@@ -228,7 +228,7 @@ fn each_ledger_opened_swapped_and_closed_reaches_the_server(app: &mut TestAppCon
     ui.press(": c l o s e enter");
 
     assert_eq!(
-        *fakes.ledgers.borrow(),
+        fakes.server.ledgers(),
         [Some(household), Some(business), None],
         "each open and close reaches the running server"
     );

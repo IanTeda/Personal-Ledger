@@ -6,6 +6,7 @@
 //! The page and its Dialogs share them as [`AssistantPorts`] and ask for navigation through
 //! [`AssistantsRouter`].
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use lib_core::Clock;
@@ -63,6 +64,11 @@ pub trait AssistantServer {
     /// [`AssistantsPageEvent::Used`](crate::presenter::AssistantsPageEvent::Used), so the server
     /// never writes `assistants.conf` (#1757).
     fn take_uses(&self) -> Vec<AssistantId>;
+
+    /// The Ledger file the Client has open, or none: every tool call from now reads it, without a
+    /// restart (ADR-0068). The page tells it on each
+    /// [`AssistantsPageEvent::Ledger`](crate::presenter::AssistantsPageEvent::Ledger).
+    fn set_ledger(&self, ledger: Option<PathBuf>);
 }
 
 /// One domain with Assistant Tools, as the page lists it (ADR-0070): its key

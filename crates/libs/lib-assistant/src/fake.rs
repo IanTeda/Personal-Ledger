@@ -3,6 +3,7 @@
 //! ports and Routers, for the Presenters' tests and a Client's UI tests.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogRouter;
@@ -87,7 +88,7 @@ impl TokenMint for FixedMint {
 }
 
 /// An in-memory MCP server: it answers each start with [`Self::answer`]'s status (On by default),
-/// and keeps every list of Assistants it is handed, for a test to read back. No socket is bound,
+/// and keeps every list of Assistants and every Ledger it is handed, for a test to read back. No socket is bound,
 /// so a UI test can switch it on (ADR-0071).
 #[derive(Debug, Default)]
 pub struct FakeServer {
@@ -96,6 +97,7 @@ pub struct FakeServer {
     status: Cell<Option<ServerStatus>>,
     handed: RefCell<Vec<Vec<ServedAssistant>>>,
     used: RefCell<Vec<AssistantId>>,
+    ledgers: RefCell<Vec<Option<PathBuf>>>,
 }
 
 impl FakeServer {
@@ -115,6 +117,11 @@ impl FakeServer {
     /// Every list of Assistants handed over, oldest first.
     pub fn handed(&self) -> Vec<Vec<ServedAssistant>> {
         self.handed.borrow().clone()
+    }
+
+    /// Every Ledger the server was pointed at, oldest first, `None` for none open.
+    pub fn ledgers(&self) -> Vec<Option<PathBuf>> {
+        self.ledgers.borrow().clone()
     }
 }
 
@@ -145,6 +152,10 @@ impl AssistantServer for FakeServer {
 
     fn take_uses(&self) -> Vec<AssistantId> {
         std::mem::take(&mut *self.used.borrow_mut())
+    }
+
+    fn set_ledger(&self, ledger: Option<PathBuf>) {
+        self.ledgers.borrow_mut().push(ledger);
     }
 }
 

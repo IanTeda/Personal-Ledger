@@ -23,6 +23,6 @@ mod write;
 
 pub use device::{AssistantsConfFile, ConfSwitch, OsTokenMint, ToolDomains};
 pub use error::{Error, Result};
-pub use hosting::{AssistantHosting, LedgerPath};
+pub use hosting::AssistantHosting;
 pub use server::McpServer;
 pub use write::{WRITE_WAIT, WriteCall, WriteCalls, WriteSender, write_channel};

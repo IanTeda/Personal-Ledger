@@ -14,6 +14,8 @@
 //! disk. The selection is an Assistant id, resolved on every read,
 //! so a revoked Assistant leaves the first row selected.
 
+use std::path::PathBuf;
+
 use lib_core::DateStyle;
 use lib_list_cursor::{Step, resolve, step_id};
 use lib_locale::format::format_date;
@@ -55,9 +57,13 @@ pub enum AssistantsPageEvent {
     /// The Client started: brings the server up when the switch is on (ADR-0068). A failure
     /// raises an Error Toast as well as showing in the row.
     BringUp,
-    /// A Ledger opened or closed: with none open, an Assistant's tools answer with an error, which
-    /// the Server block says.
-    Ledger(LedgerState),
+    /// A Ledger opened or closed: the server reads `path` from now on, without a restart
+    /// (ADR-0068), and with none open an Assistant's tools answer with an error, which the Server
+    /// block says. A Ledger can be open with no file, as a test's in-memory one is.
+    Ledger {
+        state: LedgerState,
+        path: Option<PathBuf>,
+    },
     /// The open Dialog closed, with what its confirm did or `None` when cancelled.
     DialogClosed(Option<AssistantsOutcome>),
     /// Requests from these Assistants passed the server's bearer check, as the Client drained them
@@ -243,7 +249,10 @@ impl Presenter for AssistantsPagePresenter {
                     self.start(router, true);
                 }
             }
-            AssistantsPageEvent::Ledger(state) => self.ledger = state,
+            AssistantsPageEvent::Ledger { state, path } => {
+                self.ledger = state;
+                self.ports.server.set_ledger(path);
+            }
             AssistantsPageEvent::DialogClosed(outcome) => {
                 self.open_dialog = None;
                 self.loaded = self.ports.file.read();
@@ -857,12 +866,46 @@ mod tests {
         page.send(AssistantsPageEvent::BringUp);
         assert_eq!(page.view().server.no_ledger, None);
 
-        page.send(AssistantsPageEvent::Ledger(LedgerState::Closed));
+        page.send(AssistantsPageEvent::Ledger {
+            state: LedgerState::Closed,
+            path: None,
+        });
 
         assert_eq!(
             page.view().server.no_ledger.as_deref(),
             Some("No Ledger open: Assistants get an error until you open one.")
         );
+    }
+
+    #[test]
+    fn the_server_is_pointed_at_each_ledger_opened_and_at_none_on_close() {
+        let mut page = Page::new(Vec::new(), true);
+        let household = PathBuf::from("/ledgers/household.pldb");
+
+        page.send(AssistantsPageEvent::Ledger {
+            state: LedgerState::Open,
+            path: Some(household.clone()),
+        });
+        page.send(AssistantsPageEvent::Ledger {
+            state: LedgerState::Closed,
+            path: None,
+        });
+
+        assert_eq!(page.fakes.server.ledgers(), [Some(household), None]);
+    }
+
+    #[test]
+    fn a_ledger_open_with_no_file_points_the_server_at_none_and_reads_as_open() {
+        let mut page = Page::new(Vec::new(), true);
+        page.send(AssistantsPageEvent::BringUp);
+
+        page.send(AssistantsPageEvent::Ledger {
+            state: LedgerState::Open,
+            path: None,
+        });
+
+        assert_eq!(page.fakes.server.ledgers(), [None]);
+        assert_eq!(page.view().server.no_ledger, None);
     }
 
     #[test]

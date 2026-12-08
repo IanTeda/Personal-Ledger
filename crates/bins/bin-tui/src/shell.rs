@@ -3379,19 +3379,12 @@ mod tests {
         );
     }
 
-    /// The Ledgers a recording hosting's server was told of, in order.
-    type Told = Rc<RefCell<Vec<Option<PathBuf>>>>;
-
     /// Hosting over a fake server and file that record which Ledger the server was told of.
-    fn recording_hosting(
-        enabled: bool,
-    ) -> (AssistantHosting, Rc<lib_assistant::fake::FakeServer>, Told) {
+    fn recording_hosting(enabled: bool) -> (AssistantHosting, Rc<lib_assistant::fake::FakeServer>) {
         use lib_assistant::fake::{
             FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch, SampleDomains,
         };
-        let told = Told::default();
         let server = Rc::new(FakeServer::default());
-        let log = Rc::clone(&told);
         let hosting =
             AssistantHosting::detached(&lib_database::AssistantTools::bound(test_clock()))
                 .with_file(Rc::new(InMemoryAssistantsFile::holding(Vec::new())))
@@ -3399,11 +3392,8 @@ mod tests {
                 .with_server(server.clone())
                 .with_domains(Rc::new(SampleDomains))
                 .with_switch(Rc::new(RecordingSwitch::default()))
-                .with_ledger(Rc::new(move |path: Option<&Path>| {
-                    log.borrow_mut().push(path.map(Path::to_path_buf));
-                }))
                 .with_enabled(enabled);
-        (hosting, server, told)
+        (hosting, server)
     }
 
     /// An Assistant's `add_tag` for the Ledger open, as the server sends it, with the reply.
@@ -3425,7 +3415,7 @@ mod tests {
     /// A Shell on the sample stores as `test.pldb`, hosting Assistants whose writes it runs.
     fn writing_shell() -> (Shell, lib_database::SharedStores) {
         crate::locale::init_for_tests();
-        let (hosting, _server, _told) = recording_hosting(false);
+        let (hosting, _server) = recording_hosting(false);
         let (_writes, calls) = lib_mcp::write_channel();
         let hosting = hosting.with_calls(calls);
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
@@ -3493,7 +3483,7 @@ mod tests {
     #[test]
     fn the_assistants_server_is_told_each_ledger_opened_and_closed_and_stops_on_quit() {
         crate::locale::init_for_tests();
-        let (hosting, server, told) = recording_hosting(true);
+        let (hosting, server) = recording_hosting(true);
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
         let mut shell = Shell::new(test_clock())
             .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()))
@@ -3508,7 +3498,7 @@ mod tests {
         shell.quit();
 
         assert_eq!(
-            *told.borrow(),
+            server.ledgers(),
             [None, Some(PathBuf::from("test.pldb")), None, None]
         );
         assert_eq!(
@@ -3520,7 +3510,7 @@ mod tests {
     #[test]
     fn a_tick_dates_the_last_use_of_each_assistant_a_request_passed_as() {
         crate::locale::init_for_tests();
-        let (hosting, server, _) = recording_hosting(true);
+        let (hosting, server) = recording_hosting(true);
         let assistant = lib_assistant::Assistant {
             id: lib_assistant::AssistantId(1),
             name: "Claude Code".into(),
@@ -3550,7 +3540,7 @@ mod tests {
     #[test]
     fn a_switched_off_server_is_not_started_at_launch() {
         crate::locale::init_for_tests();
-        let (hosting, server, _) = recording_hosting(false);
+        let (hosting, server) = recording_hosting(false);
         let mut shell = Shell::new(test_clock())
             .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()));
 
@@ -3565,7 +3555,7 @@ mod tests {
     #[test]
     fn a_failed_launch_start_raises_an_error_toast() {
         crate::locale::init_for_tests();
-        let (hosting, server, _) = recording_hosting(true);
+        let (hosting, server) = recording_hosting(true);
         server.answer(Some(lib_assistant::Reason::AddrInUse));
         let mut shell = Shell::new(test_clock())
             .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()));

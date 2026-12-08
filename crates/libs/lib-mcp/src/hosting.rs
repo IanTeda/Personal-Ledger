@@ -1,6 +1,7 @@
 //! What the AI assistants page is hosted over, for both Clients (ADR-0068, ADR-0071): the device's
-//! ports, the MCP server each Client holds beside `LedgerPorts` as it holds the price feed, how to
-//! tell that server which Ledger is open, and `[AI-Assistants]` as start-up read it. A Client builds
+//! ports, the MCP server each Client holds beside `LedgerPorts` as it holds the price feed, which
+//! the page Presenter tells of each Ledger opened or closed, and `[AI-Assistants]` as start-up read
+//! it. A Client builds
 //! [`AssistantHosting::device`], this crate's server on its Tokio runtime, over the bound tools it
 //! hands in as an [`AssistantToolbox`]; a test builds one over a fake server, so none binds a
 //! socket. A Client given none stands [`AssistantHosting::detached`]: no file, and a server that
@@ -8,7 +9,7 @@
 //! tools beside the hosting, to run each write on the Open Ledger (ADR-0074).
 
 use std::cell::{Cell, RefCell};
-use std::path::Path;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -21,9 +22,6 @@ use lib_viper::assistant::AssistantToolbox;
 use crate::device::{AssistantsConfFile, ConfSwitch, OsTokenMint, ToolDomains};
 use crate::{McpServer, WriteCalls, write_channel};
 
-/// Tells the server the Ledger file now open, or none.
-pub type LedgerPath = Rc<dyn Fn(Option<&Path>)>;
-
 /// How the page reaches the device and the server, and the switch as start-up read it.
 #[derive(Clone)]
 pub struct AssistantHosting {
@@ -32,8 +30,6 @@ pub struct AssistantHosting {
     server: Rc<dyn AssistantServer>,
     domains: Rc<dyn AssistantDomains>,
     switch: Rc<dyn ServerSwitch>,
-    /// Tells the server the Ledger file now open, or none, on each open and close (ADR-0068).
-    ledger: LedgerPath,
     /// `[AI-Assistants] enabled` and `port`, as start-up read them.
     enabled: bool,
     port: u16,
@@ -54,18 +50,9 @@ impl AssistantHosting {
         let section = config.ai_assistants_config();
         let domains = Rc::new(ToolDomains::of(&toolbox.tools()));
         let (writes, calls) = write_channel();
-        let (server, ledger): (Rc<dyn AssistantServer>, LedgerPath) = match runtime {
-            Some(runtime) => {
-                let server = Rc::new(McpServer::new(toolbox, runtime, writes));
-                let told = server.clone();
-                (
-                    server,
-                    Rc::new(move |path: Option<&Path>| {
-                        told.set_ledger(path.map(Path::to_path_buf));
-                    }),
-                )
-            }
-            None => (Rc::new(Unserved::default()), Rc::new(|_: Option<&Path>| {})),
+        let server: Rc<dyn AssistantServer> = match runtime {
+            Some(runtime) => Rc::new(McpServer::new(toolbox, runtime, writes)),
+            None => Rc::new(Unserved::default()),
         };
         Self {
             file: Rc::new(AssistantsConfFile::device()),
@@ -73,7 +60,6 @@ impl AssistantHosting {
             server,
             domains,
             switch: Rc::new(ConfSwitch::new(config.writer().clone())),
-            ledger,
             enabled: section.enabled(),
             port: section.port(),
             calls: Rc::new(RefCell::new(Some(calls))),
@@ -89,7 +75,6 @@ impl AssistantHosting {
             mint: Rc::new(OsTokenMint),
             server: Rc::new(Unserved::default()),
             switch: Rc::new(ConfSwitch::new(lib_config::ConfigWriter::default())),
-            ledger: Rc::new(|_: Option<&Path>| {}),
             enabled: false,
             port: lib_config::AiAssistantsConfig::default().port(),
             // No server, so no writes to wait for.
@@ -125,11 +110,6 @@ impl AssistantHosting {
     /// `[AI-Assistants] port`, as start-up read it.
     pub fn port(&self) -> u16 {
         self.port
-    }
-
-    /// Tells the server the Ledger file now open, or none.
-    pub fn ledger(&self) -> LedgerPath {
-        self.ledger.clone()
     }
 
     /// The Client's end of the channel the server sends writes on: the first call on this hosting
@@ -169,12 +149,6 @@ impl AssistantHosting {
     #[must_use]
     pub fn with_switch(mut self, switch: Rc<dyn ServerSwitch>) -> Self {
         self.switch = switch;
-        self
-    }
-
-    #[must_use]
-    pub fn with_ledger(mut self, ledger: LedgerPath) -> Self {
-        self.ledger = ledger;
         self
     }
 
@@ -220,6 +194,9 @@ impl AssistantServer for Unserved {
     fn take_uses(&self) -> Vec<AssistantId> {
         Vec::new()
     }
+
+    /// Nothing serves, so no tool reads the Ledger.
+    fn set_ledger(&self, _ledger: Option<PathBuf>) {}
 }
 
 #[cfg(test)]

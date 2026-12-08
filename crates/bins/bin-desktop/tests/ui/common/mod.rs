@@ -192,14 +192,13 @@ pub fn today() -> Date {
 
 /// Settings › AI assistants over fakes, installed before the Shell is built, so no test binds a
 /// socket or touches the device's `assistants.conf` (ADR-0071): an in-memory file, a server that
-/// only records, a switch that keeps what it writes, every Ledger path the Shell tells the
-/// server, in order, and the server's end of the channel its writes reach the Shell on
+/// only records (every Ledger path the page tells it, in order, among the rest), a switch that
+/// keeps what it writes, and the server's end of the channel its writes reach the Shell on
 /// (ADR-0074).
 pub struct AssistantFakes {
     pub file: Rc<lib_assistant::fake::InMemoryAssistantsFile>,
     pub server: Rc<lib_assistant::fake::FakeServer>,
     pub switch: Rc<lib_assistant::fake::RecordingSwitch>,
-    pub ledgers: Rc<RefCell<Vec<Option<std::path::PathBuf>>>>,
     pub writes: lib_mcp::WriteSender,
 }
 
@@ -232,18 +231,12 @@ impl AssistantFakes {
         }
         let server = Rc::new(FakeServer::default());
         let switch = Rc::new(RecordingSwitch::default());
-        let ledgers: Rc<RefCell<Vec<Option<std::path::PathBuf>>>> = Rc::default();
         let (writes, calls) = lib_mcp::write_channel();
-        let told = ledgers.clone();
         let hosting = lib_mcp::AssistantHosting::detached(&tools)
             .with_file(file.clone())
             .with_server(server.clone())
             .with_switch(switch.clone())
             .with_mint(Rc::new(FixedMint([7; 32])))
-            .with_ledger(Rc::new(move |path: Option<&std::path::Path>| {
-                told.borrow_mut()
-                    .push(path.map(std::path::Path::to_path_buf));
-            }))
             .with_enabled(enabled)
             .with_calls(calls);
         app.update(|cx| bin_desktop::assistant::install(hosting, tools, cx));
@@ -251,7 +244,6 @@ impl AssistantFakes {
             file,
             server,
             switch,
-            ledgers,
             writes,
         }
     }

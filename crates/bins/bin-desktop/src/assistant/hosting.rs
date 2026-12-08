@@ -5,14 +5,10 @@
 //! test binds a socket. With none installed the page stands [`AssistantHosting::detached`]: no
 //! file, and a server that never runs.
 
-use std::path::Path;
-
-use gpui::{App, Entity, Global};
+use gpui::{App, Global};
 use lib_assistant::AssistantId;
 use lib_database::AssistantTools;
 use lib_mcp::AssistantHosting;
-
-use crate::settings::state::SettingsView;
 
 struct Installed {
     hosting: AssistantHosting,
@@ -34,21 +30,6 @@ pub(crate) fn hosting(clock: &lib_core::Clock, cx: &App) -> AssistantHosting {
         || AssistantHosting::detached(&AssistantTools::bound(clock.clone())),
         |installed| installed.hosting.clone(),
     )
-}
-
-/// A Ledger opened, at `path` (none for a test's in-memory stores), or closed (`open` false):
-/// tells the installed server which file to read from now on, without a restart, and the page
-/// whether a Ledger is open (ADR-0068).
-pub(crate) fn ledger_opened(
-    settings: &Entity<SettingsView>,
-    path: Option<&Path>,
-    open: bool,
-    cx: &mut App,
-) {
-    if let Some(installed) = cx.try_global::<Installed>() {
-        (installed.hosting.ledger())(path);
-    }
-    settings.update(cx, |view, cx| view.assistants_ledger_open(open.into(), cx));
 }
 
 /// The Assistants a request has passed the installed server's bearer check as since the last

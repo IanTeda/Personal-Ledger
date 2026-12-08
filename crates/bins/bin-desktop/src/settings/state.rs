@@ -128,15 +128,18 @@ impl SettingsView {
     // AI assistants
     // -----------------------------------------------------------------------------------------
 
-    /// Tells the AI assistants page whether a Ledger is open, which its Server block says.
-    pub fn assistants_ledger_open(
+    /// A Ledger opened, at `path` (none for a test's in-memory stores), or closed: the AI
+    /// assistants page tells the server which file to read from now on, without a restart, and
+    /// its Server block says whether one is open (ADR-0068).
+    pub fn assistants_ledger(
         &mut self,
-        open: lib_assistant::presenter::LedgerState,
+        state: lib_assistant::presenter::LedgerState,
+        path: Option<PathBuf>,
         cx: &mut Context<'_, Self>,
     ) {
         self.pages.ai_assistants.update(cx, |page, cx| {
             page.told(
-                lib_assistant::presenter::AssistantsPageEvent::Ledger(open),
+                lib_assistant::presenter::AssistantsPageEvent::Ledger { state, path },
                 cx,
             );
         });

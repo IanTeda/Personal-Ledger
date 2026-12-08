@@ -114,15 +114,6 @@ impl McpServer {
         self
     }
 
-    /// The Ledger file the Client has open, or none: every tool call from now reads it (ADR-0068).
-    pub fn set_ledger(&self, ledger: Option<PathBuf>) {
-        *self
-            .tools
-            .ledger
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = ledger;
-    }
-
     fn router(&self, stop: &CancellationToken) -> Router {
         let config = StreamableHttpServerConfig::default()
             .with_legacy_session_mode(false)
@@ -233,6 +224,14 @@ impl AssistantServer for McpServer {
 
     fn take_uses(&self) -> Vec<AssistantId> {
         self.assistants.take_uses()
+    }
+
+    fn set_ledger(&self, ledger: Option<PathBuf>) {
+        *self
+            .tools
+            .ledger
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = ledger;
     }
 }
 

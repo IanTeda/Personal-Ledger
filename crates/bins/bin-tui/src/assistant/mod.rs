@@ -28,7 +28,7 @@ use lib_assistant::{
 };
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
-use lib_mcp::{AssistantHosting, LedgerPath};
+use lib_mcp::AssistantHosting;
 use lib_shell::DialogCommand;
 use lib_toast::{Notice, Notify, ToastKind};
 use lib_viper::dialog::{DialogKeys, DialogRouter};
@@ -50,7 +50,6 @@ pub struct AssistantsHost {
     ports: AssistantPorts,
     /// The server's port, for the address Add shows after Create.
     port: u16,
-    ledger: LedgerPath,
     dialog_keymap: Keymap<DialogCommand>,
     dialog: Option<Dialog>,
     toasts: Vec<(ToastKind, String)>,
@@ -77,7 +76,6 @@ impl AssistantsHost {
             ),
             ports,
             port: hosting.port(),
-            ledger: hosting.ledger(),
             dialog_keymap: lib_shell::dialog_keymap(config),
             dialog: None,
             toasts: Vec::new(),
@@ -115,13 +113,13 @@ impl AssistantsHost {
         self.send(AssistantsPageEvent::BringUp);
     }
 
-    /// A Ledger opened at `path`, or closed: tells the server which file to read from now on,
-    /// without a restart, and the page whether one is open (ADR-0068).
+    /// A Ledger opened at `path`, or closed: the page tells the server which file to read from
+    /// now on, without a restart, and says whether one is open (ADR-0068).
     pub fn ledger_opened(&mut self, path: Option<&Path>) {
-        (self.ledger)(path);
-        self.send(AssistantsPageEvent::Ledger(LedgerState::from(
-            path.is_some(),
-        )));
+        self.send(AssistantsPageEvent::Ledger {
+            state: LedgerState::from(path.is_some()),
+            path: path.map(Path::to_path_buf),
+        });
     }
 
     /// Hands the page the Assistants a request has passed the server's bearer check as since the
