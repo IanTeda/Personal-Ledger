@@ -438,14 +438,9 @@ mod tests {
     use lib_transactions::{TransactionCategories, TransactionsPorts};
 
     use super::*;
-    use crate::adapter::store::{
-        SharedAccountsStore, SharedBillsStore, SharedBudgetsStore, SharedCategoriesStore,
-        SharedDocumentsStore, SharedInstitutionsStore, SharedInventoryStore, SharedLedgerStore,
-        SharedPayeesStore, SharedStores, SharedTagsStore, SharedTransactionsStore,
-        SharedUnitsStore,
-    };
+    use crate::adapter::store::SharedStores;
     use crate::ports::{StoredBudgetsPorts, StoredTransactionsPorts};
-    use crate::{FakeStores, seed};
+    use crate::{FakeStores, Fallible, seed};
 
     fn today() -> Date {
         Date::ymd(2026, 3, 15)
@@ -471,77 +466,9 @@ mod tests {
             .stores
     }
 
-    /// The in-memory Sample Ledger as a source a bound read tool runs over, as it runs over the
-    /// file: the stores never fail to load, but the tool takes a source that can.
-    struct InMemory(SharedStores);
-
-    impl StoreSource for InMemory {
-        type Error = Error;
-
-        fn tags(&self) -> Result<SharedTagsStore> {
-            let Ok(store) = self.0.tags();
-            Ok(store)
-        }
-
-        fn categories(&self) -> Result<SharedCategoriesStore> {
-            let Ok(store) = self.0.categories();
-            Ok(store)
-        }
-
-        fn payees(&self) -> Result<SharedPayeesStore> {
-            let Ok(store) = self.0.payees();
-            Ok(store)
-        }
-
-        fn accounts(&self) -> Result<SharedAccountsStore> {
-            let Ok(store) = self.0.accounts();
-            Ok(store)
-        }
-
-        fn institutions(&self) -> Result<SharedInstitutionsStore> {
-            let Ok(store) = self.0.institutions();
-            Ok(store)
-        }
-
-        fn units(&self) -> Result<SharedUnitsStore> {
-            let Ok(store) = self.0.units();
-            Ok(store)
-        }
-
-        fn transactions(&self) -> Result<SharedTransactionsStore> {
-            let Ok(store) = self.0.transactions();
-            Ok(store)
-        }
-
-        fn budgets(&self) -> Result<SharedBudgetsStore> {
-            let Ok(store) = self.0.budgets();
-            Ok(store)
-        }
-
-        fn bills(&self) -> Result<SharedBillsStore> {
-            let Ok(store) = self.0.bills();
-            Ok(store)
-        }
-
-        fn ledger(&self) -> Result<SharedLedgerStore> {
-            let Ok(store) = self.0.ledger();
-            Ok(store)
-        }
-
-        fn documents(&self) -> Result<SharedDocumentsStore> {
-            let Ok(store) = self.0.documents();
-            Ok(store)
-        }
-
-        fn inventory(&self) -> Result<SharedInventoryStore> {
-            let Ok(store) = self.0.inventory();
-            Ok(store)
-        }
-    }
-
     /// The in-memory Sample Ledger as the source a read tool runs over.
-    fn in_memory() -> InMemory {
-        InMemory(sample_stores())
+    fn in_memory() -> Fallible {
+        Fallible(sample_stores())
     }
 
     /// The Sample Ledger's tool results for `name`, called with no arguments.

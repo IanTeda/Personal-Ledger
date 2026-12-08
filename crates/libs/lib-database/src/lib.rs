@@ -105,6 +105,8 @@ pub mod ports;
 /// Where a `Stored*` bundle takes its stores from: the stores a Client holds, or each loaded from
 /// the file (#1796).
 mod store_source;
+#[cfg(test)]
+pub(crate) use store_source::Fallible;
 pub(crate) use store_source::{LoadOnce, StoreSource};
 
 /// The `std::fs` adapter for `lib_shell`'s `LedgerFolders` port, shared by both Clients.
