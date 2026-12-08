@@ -524,7 +524,7 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
 
 <!-- ═════════ TUI-034 AI Assistants ═════════ -->
 <div class="dv-opt" id="TUI-034" data-local-id="4f">
-<div class="dv-olabel"><a class="dv-oid" href="#TUI-034">TUI-034</a><span><b>Settings › AI assistants</b>, Assistant Access only (map #1735; Model providers are out of scope). One block, so <code>tab</code> goes. <b>server</b> reads <code>○ off</code>, <code>● on · 127.0.0.1:&lt;port&gt;</code> or <code>■ not running</code> with its reason on the dim line below (port in use, probably by another Personal Ledger Client; the permission check failed, naming the path and the <code>chmod</code> that fixes it, with <code>n</code> Unavailable; or the bind error), and <code>s</code> switches it (ADR-0068). No page-wide approval row: each assistant has its own <b>approve changes</b> (TUI-096), and the assistant asks before each change (ADR-0073). No page-wide access row: access is per assistant, per domain (ADR-0070), summarised in ACCESS. A–Z. LAST USED waits on its own ticket (<code>—</code> until then). <code>n</code> opens Add assistant (TUI-096), <code>e</code> Edit assistant (the same overlay), <code>x</code> a plain revoke confirmation, <code>r</code> Rotate token (TUI-097, TUI-098). With no Ledger open and the server on, a dim line under server reads &#8220;no Ledger open: assistants get an error until you open one&#8221;; with no assistants the list reads &#8220;no assistants yet · n to add one&#8221;. The X-Large pane follows DESKTOP-148: assistant, access, activity.</span></div>
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-034">TUI-034</a><span><b>Settings › AI assistants</b>, Assistant Access only (map #1735; Model providers are out of scope). One block, so <code>tab</code> goes. <b>server</b> reads <code>○ off</code>, <code>● on</code> or <code>■ not running</code> with its reason on the dim line below (port in use, probably by another Personal Ledger Client; the permission check failed, naming the path and the <code>chmod</code> that fixes it, with <code>n</code> Unavailable; or the bind error), and <code>s</code> switches it (ADR-0068). Then, as DESKTOP-072: <b>reachable from</b> <code>this device only</code> with the dim line &#8220;assistants on this computer can connect; nothing on your network can&#8221; (ADR-0034); <b>port</b> <code>7421</code>, changed through <code>:assistants port</code> (TUI-099), with no letter key; and <b>address</b>, the full URL to paste, <code>http://127.0.0.1:7421/mcp</code>. <code>127.0.0.1</code> is never a label. No page-wide approval row: each assistant has its own <b>approve changes</b> (TUI-096), and the assistant asks before each change (ADR-0073). No page-wide access row: access is per assistant, per domain (ADR-0070), summarised in ACCESS. A–Z. LAST USED waits on its own ticket (<code>—</code> until then). <code>n</code> opens Add assistant (TUI-096), <code>e</code> Edit assistant (the same overlay), <code>x</code> a plain revoke confirmation, <code>r</code> Rotate token (TUI-097, TUI-098). With no Ledger open and the server on, a dim line under server reads &#8220;no Ledger open: assistants get an error until you open one&#8221;; with no assistants the list reads &#8220;no assistants yet · n to add one&#8221;. The X-Large pane follows DESKTOP-148: assistant, access, activity.</span></div>
 <div class="dv-card" style="width:700px">
 <div class="t" style="height:470px">
   <div class="tbar"><span><b>Personal Ledger</b></span><span>✓ Synced 14:22</span></div>
@@ -532,7 +532,11 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
     <div class="pane">
       <div class="ph"><b><span class="mut">Settings ›</span> AI assistants</b><span>this device · 2 assistants</span></div>
       <div class="hd">assistant access · mcp server <span><span class="k">s</span>server</span></div>
-      <div class="row f"><span class="mut">server</span><span>● on · 127.0.0.1:7421</span></div>
+      <div class="row f"><span class="mut">server</span><span>● on</span></div>
+      <div class="row f"><span class="mut">reachable from</span><span>this device only</span></div>
+      <div class="row f"><span></span><span class="mut">assistants on this computer can connect; nothing on your network can</span></div>
+      <div class="row f"><span class="mut">port</span><span>7421 <span class="mut">· :assistants port</span></span></div>
+      <div class="row f"><span class="mut">address</span><span>http://127.0.0.1:7421/mcp</span></div>
       <div class="hd tight">assistants <span><span class="k">n</span>add assistant</span></div>
       <div class="row" style="grid-template-columns:1fr 32ch 12ch 12ch;padding:0"><span class="mut">NAME</span><span class="mut">ACCESS</span><span class="mut">ADDED</span><span class="mut">LAST USED</span></div>
       <div class="row sel" style="grid-template-columns:1fr 32ch 12ch 12ch"><span>Claude Code</span><span>read &amp; write 1 · read 4 of 7</span><span class="mut">12 sep 2026</span><span class="mut">12 sep 2026</span></div>
@@ -555,7 +559,7 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
     <div class="pane" style="opacity:.3">
       <div class="ph"><b><span class="mut">Settings ›</span> AI assistants</b><span>this device · 2 assistants</span></div>
       <div class="hd">assistant access · mcp server</div>
-      <div class="row f"><span class="mut">server</span><span>● on · 127.0.0.1:7421</span></div>
+      <div class="row f"><span class="mut">server</span><span>● on</span></div><div class="row f"><span class="mut">port</span><span>7421</span></div>
       <div class="hd tight">assistants</div>
       <div class="row"><span>Claude Code</span></div>
       <div class="row"><span>Claude Desktop</span></div>
@@ -587,7 +591,7 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
     <div class="pane" style="opacity:.3">
       <div class="ph"><b><span class="mut">Settings ›</span> AI assistants</b><span>this device · 2 assistants</span></div>
       <div class="hd">assistant access · mcp server</div>
-      <div class="row f"><span class="mut">server</span><span>● on · 127.0.0.1:7421</span></div>
+      <div class="row f"><span class="mut">server</span><span>● on</span></div><div class="row f"><span class="mut">port</span><span>7421</span></div>
       <div class="hd tight">assistants</div>
       <div class="row"><span>Claude Code</span></div>
       <div class="row"><span>Claude Desktop</span></div>
@@ -615,7 +619,7 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
     <div class="pane" style="opacity:.3">
       <div class="ph"><b><span class="mut">Settings ›</span> AI assistants</b><span>this device · 2 assistants</span></div>
       <div class="hd">assistant access · mcp server</div>
-      <div class="row f"><span class="mut">server</span><span>● on · 127.0.0.1:7421</span></div>
+      <div class="row f"><span class="mut">server</span><span>● on</span></div><div class="row f"><span class="mut">port</span><span>7421</span></div>
       <div class="hd tight">assistants</div>
       <div class="row"><span>Claude Code</span></div>
       <div class="row"><span>Claude Desktop</span></div>
@@ -634,6 +638,40 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
     </div>
   </div>
   <div class="tk"><span><span class="k">c</span>copy token</span><span><span class="k">enter</span>done</span><span><span class="k">esc</span>close</span></div>
+</div>
+</div>
+</div>
+
+<!-- ═════════ TUI-099 Change port ═════════ -->
+<div class="dv-opt" id="TUI-099">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-099">TUI-099</a><span><b>Change port</b> over TUI-034, opened by <code>:assistants port</code> with the server on or off, as 16y·port (DESKTOP-223); there is no letter key. <b>port</b> takes a whole number from 1024 to 65535; anything else, and the current port, is refused on the dim line under it. The warning says every assistant&#8217;s saved address changes. With the server on, <code>enter</code> binds the new port first: free, the server moves (open requests on the old port end), the port is written to <code>personal-ledger.conf</code> and a Success Toast says to update each assistant&#8217;s address; in use, nothing changes and the overlay says why in place, drawn here (DESKTOP-224). With the server off, <code>enter</code> only writes. When <code>PERSONAL_LEDGER_AI_ASSISTANTS__PORT</code> or a flag overrides the port, the overlay shows General&#8217;s override note (TUI-063) in place of the warning, the field is dim and <code>enter</code> writes nothing (DESKTOP-225). <code>esc</code> writes nothing (ADR-0068).</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>✓ Synced 14:22</span></div>
+  <div class="tbody">
+    <div class="pane" style="opacity:.3">
+      <div class="ph"><b><span class="mut">Settings ›</span> AI assistants</b><span>this device · 2 assistants</span></div>
+      <div class="hd">assistant access · mcp server</div>
+      <div class="row f"><span class="mut">server</span><span>● on</span></div>
+      <div class="row f"><span class="mut">reachable from</span><span>this device only</span></div>
+      <div class="row f"><span class="mut">port</span><span>7421</span></div>
+      <div class="row f"><span class="mut">address</span><span>http://127.0.0.1:7421/mcp</span></div>
+      <div class="hd tight">assistants</div>
+      <div class="row"><span>Claude Code</span></div>
+      <div class="row"><span>Claude Desktop</span></div>
+    </div>
+  </div>
+  <div class="ovl pick" style="width:460px">
+    <div class="pkh"><b>Change port</b><span class="mut">:assistants port</span></div>
+    <div class="pkb">
+      <div class="row" style="grid-template-columns:14ch 1fr;padding:0"><span class="mut">port</span><span style="border-bottom:1px solid #201e1d">7422</span></div>
+      <div class="row" style="grid-template-columns:14ch 1fr;padding:0"><span></span><span class="neg">■ port 7422 is in use by another program; the server stays on 7421</span></div>
+      <div class="row" style="grid-template-columns:14ch 1fr;padding:0"><span></span><span class="mut">a whole number from 1024 to 65535 · now 7421</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:6px 0 0"><span>Every assistant&#8217;s saved address changes to http://127.0.0.1:&lt;port&gt;/mcp. Update each one&#8217;s settings after you save.</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:6px 0 0;text-align:right"><span>[ cancel ] &nbsp;<b>[ save ]</b></span></div>
+    </div>
+  </div>
+  <div class="tk"><span><span class="k">enter</span>save</span><span><span class="k">esc</span>cancel</span></div>
 </div>
 </div>
 </div>
