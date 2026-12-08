@@ -87,19 +87,26 @@ impl ReadTool {
     }
 }
 
-/// `tools`, each run over what `load`, the `from_source` of what they read, builds for the call
-/// and nothing else.
-fn bind_reads<H: 'static>(
-    tools: impl IntoIterator<Item = AssistantTool<H>>,
+/// `tools`, each run over the ports `project` reaches in what `load`, the `from_source` of what
+/// they read, builds for the call and nothing else.
+fn bind_reads<H: 'static, P: ?Sized + 'static>(
+    tools: Vec<AssistantTool<P>>,
+    project: fn(&H) -> &P,
     load: fn(&Source) -> Result<H>,
-) -> impl Iterator<Item = ReadTool> {
-    tools.into_iter().map(move |tool| ReadTool {
-        descriptor: tool.descriptor(),
-        run: Arc::new(move |source, arguments, context| {
-            let reads = load(source)?;
-            Ok(tool.call(&reads, arguments, context)?)
-        }),
-    })
+) -> Vec<ReadTool> {
+    tools
+        .into_iter()
+        .map(|tool| {
+            let tool = tool.bind(project);
+            ReadTool {
+                descriptor: tool.descriptor().clone(),
+                run: Arc::new(move |source, arguments, context| {
+                    let reads = load(source)?;
+                    Ok(tool.call(&reads, arguments, context)?)
+                }),
+            }
+        })
+        .collect()
 }
 
 /// How a bound write tool's dry run runs: its domain's ports built over a source, then its
@@ -139,27 +146,33 @@ impl WriteTool {
     }
 }
 
-/// `tools`, each previewed over what `load`, the `from_source` of its domain's ports, builds for
-/// the dry run and nothing else, and written over what `held` takes from [`LedgerPorts`].
-fn bind_writes<H: 'static>(
-    tools: impl IntoIterator<Item = AssistantWrite<H>>,
+/// `tools`, each run over the ports `project` reaches in its domain's: previewed over what `load`,
+/// the `from_source` of those ports, builds for the dry run and nothing else, and written over
+/// what `held` takes from [`LedgerPorts`].
+fn bind_writes<H: 'static, P: ?Sized + 'static>(
+    tools: Vec<AssistantWrite<P>>,
+    project: fn(&H) -> &P,
     load: fn(&Source) -> Result<H>,
     held: fn(&LedgerPorts) -> H,
-) -> impl Iterator<Item = WriteTool> {
-    tools.into_iter().map(move |tool| {
-        let tool = Arc::new(tool);
-        let previewed = Arc::clone(&tool);
-        WriteTool {
-            descriptor: tool.descriptor(),
-            preview: Arc::new(move |source, arguments, context, wording| {
-                let ports = load(source).map_err(|error| failure(previewed.name, error))?;
-                previewed.preview(&ports, arguments, context, wording)
-            }),
-            write: Arc::new(move |ports, arguments, context, wording, notify| {
-                tool.call(&held(ports), arguments, context, wording, notify)
-            }),
-        }
-    })
+) -> Vec<WriteTool> {
+    tools
+        .into_iter()
+        .map(|tool| {
+            let tool = Arc::new(tool.bind(project));
+            let previewed = Arc::clone(&tool);
+            WriteTool {
+                descriptor: tool.descriptor().clone(),
+                preview: Arc::new(move |source, arguments, context, wording| {
+                    let name = previewed.descriptor().name;
+                    let ports = load(source).map_err(|error| failure(name, error))?;
+                    previewed.preview(&ports, arguments, context, wording)
+                }),
+                write: Arc::new(move |ports, arguments, context, wording, notify| {
+                    tool.call(&held(ports), arguments, context, wording, notify)
+                }),
+            }
+        })
+        .collect()
 }
 
 /// The shared ports' own cell, which a domain's write tools take.

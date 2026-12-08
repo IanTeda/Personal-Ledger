@@ -30,7 +30,7 @@ pub(crate) mod test_support {
     use crate::entity::{Access, Approval, Assistant, AssistantDraft, AssistantId, TokenHash};
     use crate::fake::{
         FakeServer, FixedMint, InMemoryAssistantsFile, RecordingClipboard, RecordingSwitch,
-        SampleDomains,
+        sample_domains,
     };
     use crate::protocols::AssistantPorts;
 
@@ -85,7 +85,7 @@ pub(crate) mod test_support {
             file: file.clone(),
             mint: Rc::new(FixedMint([7; 32])),
             server: server.clone(),
-            domains: Rc::new(SampleDomains),
+            domains: sample_domains(),
             switch: switch.clone(),
             clipboard: clipboard.clone(),
             clock: Clock::fixed(day("2026-12-07")),

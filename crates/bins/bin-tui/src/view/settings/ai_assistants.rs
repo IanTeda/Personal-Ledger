@@ -202,7 +202,6 @@ mod tests {
     use crossterm::event::{KeyCode, KeyModifiers};
     use lib_assistant::fake::{
         FakeServer, FixedMint, InMemoryAssistantsFile, RecordingClipboard, RecordingSwitch,
-        SampleDomains,
     };
     use lib_assistant::{
         AccessLevels, Assistant, AssistantId, AssistantsFile as _, Reason, TokenHash,
@@ -246,17 +245,23 @@ mod tests {
         let server = Rc::new(FakeServer::default());
         let switch = Rc::new(RecordingSwitch::default());
         let clipboard = Rc::new(RecordingClipboard::default());
+        let clock = lib_core::Clock::fixed(day());
+        // The bound tools, so the page lists the real domains; no write reaches this page.
+        let (_writes, calls) = lib_mcp::write_channel();
         let hosting = AssistantHosting::detached()
             .with_file(file.clone())
             .with_mint(Rc::new(FixedMint([7; 32])))
             .with_server(server.clone())
-            .with_domains(Rc::new(SampleDomains))
+            .with_writes(
+                calls,
+                std::sync::Arc::new(lib_database::AssistantTools::bound(clock.clone())),
+            )
             .with_switch(switch.clone())
             .with_enabled(enabled);
         let host = Rc::new(RefCell::new(AssistantsHost::new(
             hosting,
             clipboard.clone(),
-            lib_core::Clock::fixed(day()),
+            clock,
             &KeyBindingConfig::default(),
             lib_assistant::presenter::LedgerState::Open,
         )));
@@ -442,13 +447,14 @@ mod tests {
         assert!(form.contains("[Ask each time]"), "{form}");
         assert!(form.contains("With Ask each time"), "the hint:\n{form}");
 
-        // Tab to Transactions, the sample domain that writes, and step it to Read & write.
-        for _ in 0..5 {
+        // Tab to Categories, the first domain with a write tool (ADR-0072), past Accounts, and
+        // step it to Read & write.
+        for _ in 0..2 {
             press(&mut view, KeyCode::Tab);
         }
         press(&mut view, KeyCode::Right);
-        // `j` past the last domain reaches Approve changes; `→` chooses Don't ask.
-        for _ in 0..3 {
+        // `j` past the five domains after it reaches Approve changes; `→` chooses Don't ask.
+        for _ in 0..6 {
             press(&mut view, KeyCode::Char('j'));
         }
         press(&mut view, KeyCode::Right);

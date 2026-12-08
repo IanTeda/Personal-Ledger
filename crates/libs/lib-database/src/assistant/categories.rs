@@ -5,7 +5,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use lib_categories::CategoryRepository;
 use lib_categories::assistant::AssistantWrites;
 
 use super::{DomainTools, Source, bind_reads, bind_writes};
@@ -16,22 +15,16 @@ use crate::{LedgerPorts, Result};
 pub(super) fn tools() -> DomainTools {
     DomainTools {
         reads: bind_reads(
-            lib_categories::assistant::tools().into_iter().map(|tool| {
-                tool.bind(|categories: &StoredCategoryRepository| {
-                    categories as &(dyn CategoryRepository + 'static)
-                })
-            }),
+            lib_categories::assistant::tools(),
+            |categories: &StoredCategoryRepository| categories as _,
             StoredCategoryRepository::from_source,
-        )
-        .collect(),
+        ),
         writes: bind_writes(
-            lib_categories::assistant::write_tools()
-                .into_iter()
-                .map(|tool| tool.bind(CategoryWrites::writes)),
+            lib_categories::assistant::write_tools(),
+            CategoryWrites::writes,
             CategoryWrites::load,
             CategoryWrites::held,
-        )
-        .collect(),
+        ),
     }
 }
 

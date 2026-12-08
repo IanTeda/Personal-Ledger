@@ -34,8 +34,7 @@ pub use interactor::{
     AddAssistant, Added, EditAssistant, RecordUses, RevokeAssistant, RotateToken, Rotated,
 };
 pub use protocols::{
-    AssistantChange, AssistantDomain, AssistantDomains, AssistantPorts, AssistantServer,
-    AssistantsDialog, AssistantsFile, AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch,
-    TokenMint,
+    AssistantChange, AssistantDomain, AssistantPorts, AssistantServer, AssistantsDialog,
+    AssistantsFile, AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch, TokenMint,
 };
 pub use server::{Reason, ServedAssistant, ServerStatus, tool_failure_message};

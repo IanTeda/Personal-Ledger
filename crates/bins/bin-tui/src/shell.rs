@@ -3400,17 +3400,22 @@ mod tests {
         );
     }
 
-    /// Hosting over a fake server and file that record which Ledger the server was told of.
+    /// The bound Assistant Tools, whose domains a test hosting lists.
+    fn assistant_tools() -> std::sync::Arc<lib_database::AssistantTools> {
+        std::sync::Arc::new(lib_database::AssistantTools::bound(test_clock()))
+    }
+
+    /// Hosting over a fake server and file that record which Ledger the server was told of, and
+    /// the bound tools, whose domains it lists.
     fn recording_hosting(enabled: bool) -> (AssistantHosting, Rc<lib_assistant::fake::FakeServer>) {
-        use lib_assistant::fake::{
-            FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch, SampleDomains,
-        };
+        use lib_assistant::fake::{FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch};
         let server = Rc::new(FakeServer::default());
+        let (_writes, calls) = lib_mcp::write_channel();
         let hosting = AssistantHosting::detached()
             .with_file(Rc::new(InMemoryAssistantsFile::holding(Vec::new())))
             .with_mint(Rc::new(FixedMint([7; 32])))
             .with_server(server.clone())
-            .with_domains(Rc::new(SampleDomains))
+            .with_writes(calls, assistant_tools())
             .with_switch(Rc::new(RecordingSwitch::default()))
             .with_enabled(enabled);
         (hosting, server)
@@ -3437,10 +3442,7 @@ mod tests {
         crate::locale::init_for_tests();
         let (hosting, _server) = recording_hosting(false);
         let (_writes, calls) = lib_mcp::write_channel();
-        let hosting = hosting.with_writes(
-            calls,
-            std::sync::Arc::new(lib_database::AssistantTools::bound(test_clock())),
-        );
+        let hosting = hosting.with_writes(calls, assistant_tools());
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
         let shell = Shell::new(test_clock())
             .with_assistants(hosting)
@@ -3505,9 +3507,7 @@ mod tests {
 
     #[test]
     fn the_palettes_assistants_rotate_opens_rotate_token_on_the_assistant_named() {
-        use lib_assistant::fake::{
-            FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch, SampleDomains,
-        };
+        use lib_assistant::fake::{FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch};
         crate::locale::init_for_tests();
         let file = Rc::new(InMemoryAssistantsFile::default());
         for name in ["Claude Code", "Desk"] {
@@ -3525,7 +3525,7 @@ mod tests {
             .with_file(file)
             .with_mint(Rc::new(FixedMint([7; 32])))
             .with_server(Rc::new(FakeServer::default()))
-            .with_domains(Rc::new(SampleDomains))
+            .with_writes(lib_mcp::write_channel().1, assistant_tools())
             .with_switch(Rc::new(RecordingSwitch::default()))
             .with_enabled(false);
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));

@@ -16,6 +16,8 @@
 //!
 //! Every Add and Edit hands the server the Assistants afresh.
 
+use std::rc::Rc;
+
 use lib_list_cursor::{Step, step};
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
@@ -148,7 +150,7 @@ pub struct AssistantFormPresenter {
     editing: Option<(AssistantId, String)>,
     /// Every other Assistant's name, lowercased, for the uniqueness check.
     others: Vec<String>,
-    domains: Vec<AssistantDomain>,
+    domains: Rc<[AssistantDomain]>,
     name: TextField,
     levels: AccessLevels,
     approve: Approval,
@@ -164,7 +166,7 @@ impl AssistantFormPresenter {
     /// `assistants.conf` won't read, when Add is Unavailable.
     pub fn add(ports: AssistantPorts, keys: DialogKeys) -> Option<Self> {
         let others = names(&ports.file.read().ok()?, None);
-        let domains = ports.domains.domains();
+        let domains = Rc::clone(&ports.domains);
         let levels = domains
             .iter()
             .map(|domain| (domain.key.as_str(), Access::Read))
@@ -190,7 +192,7 @@ impl AssistantFormPresenter {
     pub fn edit(ports: AssistantPorts, id: AssistantId, keys: DialogKeys) -> Option<Self> {
         let assistants = ports.file.read().ok()?;
         let assistant = assistants.iter().find(|kept| kept.id == id)?.clone();
-        let domains = ports.domains.domains();
+        let domains = Rc::clone(&ports.domains);
         Some(Self {
             others: names(&assistants, Some(id)),
             port: 0,

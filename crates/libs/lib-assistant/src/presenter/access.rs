@@ -74,24 +74,22 @@ pub(crate) fn level_label(level: Access) -> String {
 mod tests {
     use super::super::test_support::locale;
     use super::*;
-    use crate::fake::SampleDomains;
-    use crate::protocols::AssistantDomains as _;
+    use crate::fake::sample_domains;
 
     fn summary(levels: &[(&str, Access)]) -> String {
         locale();
         access_summary(
             &levels.iter().copied().collect(),
             Approval::Ask,
-            &SampleDomains.domains(),
+            &sample_domains(),
         )
     }
 
     #[test]
     fn the_summary_counts_each_level_over_the_listed_domains() {
-        let all_read: Vec<_> = SampleDomains
-            .domains()
-            .into_iter()
-            .map(|domain| (domain.key, Access::Read))
+        let all_read: Vec<_> = sample_domains()
+            .iter()
+            .map(|domain| (domain.key.clone(), Access::Read))
             .collect();
         let all_read: Vec<(&str, Access)> = all_read
             .iter()
@@ -132,11 +130,11 @@ mod tests {
             .collect();
 
         assert_eq!(
-            access_summary(&levels, Approval::Auto, &SampleDomains.domains()),
+            access_summary(&levels, Approval::Auto, &sample_domains()),
             "read & write 1 · read 1 of 7 · no ask"
         );
         assert_eq!(
-            access_summary(&levels, Approval::Ask, &SampleDomains.domains()),
+            access_summary(&levels, Approval::Ask, &sample_domains()),
             "read & write 1 · read 1 of 7"
         );
     }

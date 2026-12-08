@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use lib_tags::{TagRepository, TagsPorts};
+use lib_tags::TagsPorts;
 
 use super::{DomainTools, Source, bind_reads, bind_writes, shared};
 use crate::ports::{StoredTagRepository, StoredTagsPorts};
@@ -14,20 +14,16 @@ use crate::{LedgerPorts, Result};
 pub(super) fn tools() -> DomainTools {
     DomainTools {
         reads: bind_reads(
-            lib_tags::assistant::tools().into_iter().map(|tool| {
-                tool.bind(|tags: &StoredTagRepository| tags as &(dyn TagRepository + 'static))
-            }),
+            lib_tags::assistant::tools(),
+            |tags: &StoredTagRepository| tags as _,
             StoredTagRepository::from_source,
-        )
-        .collect(),
+        ),
         writes: bind_writes(
-            lib_tags::assistant::write_tools()
-                .into_iter()
-                .map(|tool| tool.bind(shared::<dyn TagsPorts>)),
+            lib_tags::assistant::write_tools(),
+            shared::<dyn TagsPorts>,
             load,
             LedgerPorts::tags,
-        )
-        .collect(),
+        ),
     }
 }
 

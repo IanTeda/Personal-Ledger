@@ -403,7 +403,6 @@ fn refusal_text(error: &Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use lib_viper::assistant::ToolAccess;
     use serde_json::{Value, json};
 
     use super::*;
@@ -589,10 +588,14 @@ mod tests {
         );
 
         assert_eq!(
-            (tool.name, tool.domain, tool.annotations.idempotent),
+            (
+                tool.descriptor().name,
+                tool.descriptor().domain,
+                tool.descriptor().annotations.idempotent
+            ),
             ("set_monthly_limit", "budgets", Some(true))
         );
-        assert!(!tool.annotations.read_only);
+        assert!(!tool.descriptor().annotations.read_only);
         let Ok(row) = wrote else {
             panic!("the limit is written: {wrote:?}");
         };
@@ -604,10 +607,9 @@ mod tests {
         let tools = tools();
         let tool = tools.first().expect("a tool");
 
-        assert_eq!(tool.name, "budget_month");
-        assert_eq!(tool.domain, "budgets");
-        assert_eq!(tool.access, ToolAccess::Read);
-        assert!(tool.annotations.read_only);
+        assert_eq!(tool.descriptor().name, "budget_month");
+        assert_eq!(tool.descriptor().domain, "budgets");
+        assert!(tool.descriptor().annotations.read_only);
     }
 
     #[test]

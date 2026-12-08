@@ -116,14 +116,14 @@ impl RotateTokenPresenter {
     }
 
     fn rotated_view(&self, rotated: &Rotated) -> CreatedView {
-        let domains = self.ports.domains.domains();
+        let domains = &self.ports.domains;
         CreatedView {
             title: msg::assistant_rotate_title(),
             name: rotated.assistant.name.clone(),
             access: access_summary(
                 &rotated.assistant.access,
                 rotated.assistant.approve,
-                &domains,
+                domains,
             ),
             address_label: msg::assistant_field_address(),
             address: format!("http://127.0.0.1:{}/mcp", self.ports.port),

@@ -4,14 +4,15 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use lib_toast::{Notice, Notify};
 use lib_viper::dialog::DialogRouter;
 
 use crate::entity::{Assistant, Token};
 use crate::protocols::{
-    AssistantDomain, AssistantDomains, AssistantServer, AssistantsDialog, AssistantsFile,
-    AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch, TokenMint,
+    AssistantDomain, AssistantServer, AssistantsDialog, AssistantsFile, AssistantsOutcome,
+    AssistantsRouter, Clipboard, ServerSwitch, TokenMint,
 };
 use crate::server::{Reason, ServedAssistant, ServerStatus};
 use crate::{Error, Result};
@@ -146,29 +147,25 @@ impl AssistantServer for FakeServer {
     }
 }
 
-/// The seven domains with Assistant Tools (ADR-0070), Transactions declaring a write tool, as the
-/// mockups draw them, so a test sees Read & write offered on one and dim on the rest.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SampleDomains;
-
-impl AssistantDomains for SampleDomains {
-    fn domains(&self) -> Vec<AssistantDomain> {
-        [
-            "accounts",
-            "categories",
-            "payees",
-            "tags",
-            "transactions",
-            "budgets",
-            "bills",
-        ]
-        .into_iter()
-        .map(|key| AssistantDomain {
-            key: key.to_owned(),
-            writes: key == "transactions",
-        })
-        .collect()
-    }
+/// A Presenter fixture: seven domains with Assistant Tools (ADR-0070), Transactions alone writing,
+/// so a test sees Read & write offered on one and dim on the rest. Not the real list, which comes
+/// from the bound tools; only this crate's tests read it.
+pub fn sample_domains() -> Rc<[AssistantDomain]> {
+    [
+        "accounts",
+        "categories",
+        "payees",
+        "tags",
+        "transactions",
+        "budgets",
+        "bills",
+    ]
+    .into_iter()
+    .map(|key| AssistantDomain {
+        key: key.to_owned(),
+        writes: key == "transactions",
+    })
+    .collect()
 }
 
 /// The server switch, keeping each value written; [`Self::fail`] makes the writes refuse.

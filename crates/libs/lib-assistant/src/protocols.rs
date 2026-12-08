@@ -1,8 +1,8 @@
 //! The ports Assistant Access reaches the device through (ADR-0071). `lib-mcp`, the Assistant host,
 //! answers them for both Clients: [`AssistantsFile`] over `lib-config`'s `assistants.conf`,
-//! [`TokenMint`] over the OS random source, [`ServerSwitch`] over `lib-config`'s writer,
-//! [`AssistantDomains`] from the bound tool list and [`AssistantServer`] directly; each Client
-//! answers only [`Clipboard`], over its own.
+//! [`TokenMint`] over the OS random source, [`ServerSwitch`] over `lib-config`'s writer and
+//! [`AssistantServer`] directly; each Client answers only [`Clipboard`], over its own. The domains
+//! with tools are no port but data, fixed when the hosting is built from the bound tool list.
 //! The page and its Dialogs share them as [`AssistantPorts`] and ask for navigation through
 //! [`AssistantsRouter`].
 
@@ -76,8 +76,8 @@ pub struct AssistantDomain {
 
 impl AssistantDomain {
     /// The domains of `tools`, in the order each first appears, a domain writing when any of its
-    /// tools writes: how a Client answers [`AssistantDomains`] from the bound tool list it hands
-    /// `lib-mcp`, so the page and the server never disagree (ADR-0071).
+    /// tools writes: how the hosting fills [`AssistantPorts::domains`] from the bound tool list it
+    /// serves, so the page and the server never disagree (ADR-0071).
     pub fn of_tools(tools: &[ToolDescriptor]) -> Vec<Self> {
         let mut domains: Vec<Self> = Vec::new();
         for tool in tools {
@@ -92,13 +92,6 @@ impl AssistantDomain {
         }
         domains
     }
-}
-
-/// The domains with Assistant Tools (ADR-0071), which the Client answers from the bound tool list
-/// through [`AssistantDomain::of_tools`].
-pub trait AssistantDomains {
-    /// Each domain, in the tool list's order.
-    fn domains(&self) -> Vec<AssistantDomain>;
 }
 
 /// `personal-ledger.conf`'s `[AI-Assistants] enabled`, which the page's switch writes (ADR-0068).
@@ -123,7 +116,9 @@ pub struct AssistantPorts {
     pub file: Rc<dyn AssistantsFile>,
     pub mint: Rc<dyn TokenMint>,
     pub server: Rc<dyn AssistantServer>,
-    pub domains: Rc<dyn AssistantDomains>,
+    /// The domains with Assistant Tools, in the tool list's order (ADR-0071): fixed at start-up,
+    /// from [`AssistantDomain::of_tools`] over the bound tool list.
+    pub domains: Rc<[AssistantDomain]>,
     pub switch: Rc<dyn ServerSwitch>,
     pub clipboard: Rc<dyn Clipboard>,
     pub clock: Clock,

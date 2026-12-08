@@ -283,14 +283,14 @@ impl Presenter for AssistantsPagePresenter {
     }
 
     fn view_model(&self) -> AssistantsPageViewModel {
-        let domains = self.ports.domains.domains();
+        let domains = &self.ports.domains;
         let rows: Vec<AssistantRow> = self
             .sorted()
             .into_iter()
             .map(|assistant| AssistantRow {
                 id: assistant.id,
                 name: assistant.name.clone(),
-                access: access_summary(&assistant.access, assistant.approve, &domains),
+                access: access_summary(&assistant.access, assistant.approve, domains),
                 added: format_date(assistant.created, self.date_style),
                 last_used: assistant
                     .last_used

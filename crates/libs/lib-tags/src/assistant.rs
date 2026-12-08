@@ -233,7 +233,6 @@ fn refusal_text(error: &Error) -> String {
 #[cfg(test)]
 mod tests {
     use lib_core::{HexColor, TagId};
-    use lib_viper::assistant::ToolAccess;
     use serde_json::json;
 
     use super::*;
@@ -467,7 +466,12 @@ mod tests {
 
         let names: Vec<(&str, Option<bool>)> = tools
             .iter()
-            .map(|tool| (tool.name, tool.annotations.idempotent))
+            .map(|tool| {
+                (
+                    tool.descriptor().name,
+                    tool.descriptor().annotations.idempotent,
+                )
+            })
             .collect();
         let added = tools[0].call(
             ports,
@@ -479,7 +483,7 @@ mod tests {
         let refused = tools[0].call(ports, json!({ "name": "  " }), DAY, CLAUDE, &mut Vec::new());
 
         assert_eq!(names, [("add_tag", Some(false)), ("edit_tag", Some(true))]);
-        assert!(tools.iter().all(|tool| tool.domain == "tags"));
+        assert!(tools.iter().all(|tool| tool.descriptor().domain == "tags"));
         let Ok(added) = added else {
             panic!("the add is written: {added:?}");
         };
@@ -502,10 +506,9 @@ mod tests {
         let [tool] = tools.as_slice() else {
             panic!("one tool, found {tools:?}");
         };
-        assert_eq!(tool.name, "list_tags");
-        assert_eq!(tool.domain, "tags");
-        assert_eq!(tool.access, ToolAccess::Read);
-        assert!(tool.annotations.read_only);
+        assert_eq!(tool.descriptor().name, "list_tags");
+        assert_eq!(tool.descriptor().domain, "tags");
+        assert!(tool.descriptor().annotations.read_only);
     }
 
     #[test]

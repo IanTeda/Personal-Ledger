@@ -22,7 +22,7 @@ mod server;
 mod used;
 mod write;
 
-pub use device::{AssistantsConfFile, ConfSwitch, OsTokenMint, ToolDomains};
+pub use device::{AssistantsConfFile, ConfSwitch, OsTokenMint};
 pub use error::{Error, Result};
 pub use hosting::AssistantHosting;
 pub use server::McpServer;

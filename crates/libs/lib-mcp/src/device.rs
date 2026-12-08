@@ -2,18 +2,17 @@
 //! [`AssistantsConfFile`] implements `AssistantsFile` over `lib_config`'s `assistants.conf`, mapping
 //! types only; `lib_config` keeps the format, the writer and the Unix permission check.
 //! [`OsTokenMint`] makes each token from the OS random source, [`ConfSwitch`] writes
-//! `[AI-Assistants] enabled` through the device's `ConfigWriter` and [`ToolDomains`] lists the
-//! bound tool list's domains. Each Client keeps only its clipboard.
+//! `[AI-Assistants] enabled` through the device's `ConfigWriter`. Each Client keeps only its
+//! clipboard.
 
 use lib_assistant::{
-    Access, AccessLevels, Approval, Assistant, AssistantDomain, AssistantDomains, AssistantId,
-    AssistantsFile, Chmod, Error, ServerSwitch, Token, TokenHash, TokenMint,
+    Access, AccessLevels, Approval, Assistant, AssistantId, AssistantsFile, Chmod, Error,
+    ServerSwitch, Token, TokenHash, TokenMint,
 };
 use lib_config::{
     AssistantAccess, AssistantApprove, AssistantRecord, AssistantsConf, ConfigWriter,
 };
 use lib_core::configuration::ConfigValue;
-use lib_viper::assistant::ToolDescriptor;
 use rand::RngCore as _;
 
 /// The device's `assistants.conf`, or none where the device has no local configuration folder.
@@ -174,23 +173,6 @@ impl ServerSwitch for ConfSwitch {
                 tracing::error!(%error, enabled, "Couldn't write the Assistant server switch");
                 Error::WriteFailed
             })
-    }
-}
-
-/// The domains of the tool list handed to the MCP server, so the page lists exactly what it
-/// serves (ADR-0071).
-#[derive(Debug, Clone)]
-pub struct ToolDomains(Vec<AssistantDomain>);
-
-impl ToolDomains {
-    pub fn of(tools: &[ToolDescriptor]) -> Self {
-        Self(AssistantDomain::of_tools(tools))
-    }
-}
-
-impl AssistantDomains for ToolDomains {
-    fn domains(&self) -> Vec<AssistantDomain> {
-        self.0.clone()
     }
 }
 

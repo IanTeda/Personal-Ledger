@@ -591,7 +591,6 @@ pub fn spending_totals(
 #[cfg(test)]
 mod tests {
     use lib_core::{AccountRef, CategoryRef, CategoryTypes, PayeeRef, UnitRef};
-    use lib_viper::assistant::ToolAccess;
     use serde_json::{Value, json};
 
     use super::*;
@@ -1097,18 +1096,22 @@ mod tests {
     fn both_are_read_tools_of_the_transactions_domain_with_their_arguments_schema() {
         let tools = tools();
 
-        let names: Vec<&str> = tools.iter().map(|tool| tool.name).collect();
+        let names: Vec<&str> = tools.iter().map(|tool| tool.descriptor().name).collect();
         assert_eq!(names, ["search_transactions", "spending_totals"]);
         for tool in &tools {
-            assert_eq!(tool.domain, "transactions");
-            assert_eq!(tool.access, ToolAccess::Read);
-            assert!(tool.annotations.read_only);
-            assert_eq!(tool.input_schema["type"], "object", "{}", tool.name);
+            assert_eq!(tool.descriptor().domain, "transactions");
+            assert!(tool.descriptor().annotations.read_only);
+            assert_eq!(
+                tool.descriptor().input_schema["type"],
+                "object",
+                "{}",
+                tool.descriptor().name
+            );
         }
-        assert!(tools[0].input_schema["properties"]["cursor"].is_object());
-        assert!(tools[1].input_schema["properties"]["group_by"].is_object());
+        assert!(tools[0].descriptor().input_schema["properties"]["cursor"].is_object());
+        assert!(tools[1].descriptor().input_schema["properties"]["group_by"].is_object());
         assert_eq!(
-            tools[1].input_schema["required"],
+            tools[1].descriptor().input_schema["required"],
             json!(["from", "to", "group_by"])
         );
     }

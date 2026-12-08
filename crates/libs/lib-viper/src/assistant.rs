@@ -73,17 +73,17 @@ type Handler<P> = Arc<dyn Fn(&P, Value, ToolContext) -> Result<Value> + Send + S
 /// One Assistant Tool. Its name and description are English constants, not Messages: they are
 /// instructions to a model, not text a person reads in a Client (ADR-0069).
 pub struct AssistantTool<P: ?Sized> {
-    pub name: &'static str,
-    pub description: &'static str,
-    /// The key of the domain whose level gates the tool, such as `tags`.
-    pub domain: &'static str,
-    pub access: ToolAccess,
-    /// The JSON Schema of the arguments, always an object, as MCP's `inputSchema` asks.
-    pub input_schema: Value,
-    /// The JSON Schema of the `structuredContent` the tool returns.
-    pub output_schema: Value,
-    pub annotations: ToolAnnotations,
+    descriptor: ToolDescriptor,
     handler: Handler<P>,
+}
+
+/// An Assistant's `arguments` as a tool's input `I`, absent or `null` arguments as `{}`.
+fn decode<I: DeserializeOwned>(arguments: Value) -> Result<I> {
+    let arguments = match arguments {
+        Value::Null => Value::Object(serde_json::Map::new()),
+        arguments => arguments,
+    };
+    Ok(serde_json::from_value(arguments)?)
 }
 
 impl<P: ?Sized + 'static> AssistantTool<P> {
@@ -100,20 +100,18 @@ impl<P: ?Sized + 'static> AssistantTool<P> {
         O: Serialize + JsonSchema + 'static,
     {
         Self {
-            name,
-            description,
-            domain,
-            access: ToolAccess::Read,
-            input_schema: schemars::schema_for!(I).to_value(),
-            output_schema: schemars::schema_for!(O).to_value(),
-            annotations: ToolAnnotations::READ,
+            descriptor: ToolDescriptor {
+                name,
+                description,
+                domain,
+                access: ToolAccess::Read,
+                input_schema: schemars::schema_for!(I).to_value(),
+                output_schema: schemars::schema_for!(O).to_value(),
+                annotations: ToolAnnotations::READ,
+            },
             handler: Arc::new(move |ports: &P, arguments: Value, context: ToolContext| {
-                let arguments = match arguments {
-                    Value::Null => Value::Object(serde_json::Map::new()),
-                    arguments => arguments,
-                };
-                let input = serde_json::from_value(arguments)?;
-                Ok(serde_json::to_value(handler(ports, input, context))?)
+                let output = handler(ports, decode(arguments)?, context);
+                Ok(serde_json::to_value(output)?)
             }),
         }
     }
@@ -132,13 +130,7 @@ impl<P: ?Sized + 'static> AssistantTool<P> {
     pub fn bind<Q: ?Sized + 'static>(self, ports: fn(&Q) -> &P) -> AssistantTool<Q> {
         let handler = self.handler;
         AssistantTool {
-            name: self.name,
-            description: self.description,
-            domain: self.domain,
-            access: self.access,
-            input_schema: self.input_schema,
-            output_schema: self.output_schema,
-            annotations: self.annotations,
+            descriptor: self.descriptor,
             handler: Arc::new(move |holder: &Q, arguments: Value, context: ToolContext| {
                 handler(ports(holder), arguments, context)
             }),
@@ -148,16 +140,8 @@ impl<P: ?Sized + 'static> AssistantTool<P> {
 
 impl<P: ?Sized> AssistantTool<P> {
     /// The tool as `tools/list` and the page show it, without its handler.
-    pub fn descriptor(&self) -> ToolDescriptor {
-        ToolDescriptor {
-            name: self.name,
-            description: self.description,
-            domain: self.domain,
-            access: self.access,
-            input_schema: self.input_schema.clone(),
-            output_schema: self.output_schema.clone(),
-            annotations: self.annotations,
-        }
+    pub fn descriptor(&self) -> &ToolDescriptor {
+        &self.descriptor
     }
 }
 
@@ -168,9 +152,13 @@ impl<P: ?Sized> AssistantTool<P> {
 pub struct ToolDescriptor {
     pub name: &'static str,
     pub description: &'static str,
+    /// The key of the domain whose level gates the tool, such as `tags`.
     pub domain: &'static str,
     pub access: ToolAccess,
+    /// The JSON Schema of the arguments, always an object, as MCP's `inputSchema` asks.
     pub input_schema: Value,
+    /// The JSON Schema of the `structuredContent` the tool returns; a write tool's is the row and
+    /// its `changed`.
     pub output_schema: Value,
     pub annotations: ToolAnnotations,
 }
@@ -407,14 +395,7 @@ type WriteHandler<P> = Arc<dyn Fn(&P, Value, ToolContext, Wording<'_>) -> Ran + 
 /// Client's main thread over `LedgerPorts`' ports, never on the read snapshot (ADR-0074). Its name
 /// and description are English constants, as a read tool's are.
 pub struct AssistantWrite<P: ?Sized> {
-    pub name: &'static str,
-    pub description: &'static str,
-    /// The key of the domain whose Read & write level gates the tool.
-    pub domain: &'static str,
-    pub input_schema: Value,
-    /// The schema of the row and its `changed`.
-    pub output_schema: Value,
-    pub annotations: ToolAnnotations,
+    descriptor: ToolDescriptor,
     handler: WriteHandler<P>,
 }
 
@@ -436,16 +417,19 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
         E: 'static,
     {
         Self {
-            name,
-            description,
-            domain,
-            input_schema: schemars::schema_for!(I).to_value(),
-            output_schema: schemars::schema_for!(ChangedRow<O>).to_value(),
-            annotations: ToolAnnotations {
-                read_only: false,
-                destructive: Some(false),
-                idempotent: Some(repeat == Repeat::Idempotent),
-                open_world: Some(false),
+            descriptor: ToolDescriptor {
+                name,
+                description,
+                domain,
+                access: ToolAccess::Write,
+                input_schema: schemars::schema_for!(I).to_value(),
+                output_schema: schemars::schema_for!(ChangedRow<O>).to_value(),
+                annotations: ToolAnnotations {
+                    read_only: false,
+                    destructive: Some(false),
+                    idempotent: Some(repeat == Repeat::Idempotent),
+                    open_world: Some(false),
+                },
             },
             handler: Arc::new(
                 move |ports: &P,
@@ -453,12 +437,10 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
                       context: ToolContext,
                       wording: Wording<'_>|
                       -> Ran {
-                    let arguments = match arguments {
-                        Value::Null => Value::Object(serde_json::Map::new()),
-                        arguments => arguments,
-                    };
-                    let input = serde_json::from_value(arguments)
-                        .map_err(|error| ToolFailure::BadArguments(error.to_string()))?;
+                    // The decoder's own detail, so the model can correct its call.
+                    let input = decode(arguments).map_err(|crate::Error::ToolJson(error)| {
+                        ToolFailure::BadArguments(error.to_string())
+                    })?;
                     let change = handler(ports, input, context, wording)
                         .map_err(|refused| ToolFailure::Refused(refusal(&refused)))?;
                     let changed = change.label.is_some();
@@ -518,12 +500,7 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
     pub fn bind<Q: ?Sized + 'static>(self, ports: fn(&Q) -> &P) -> AssistantWrite<Q> {
         let handler = self.handler;
         AssistantWrite {
-            name: self.name,
-            description: self.description,
-            domain: self.domain,
-            input_schema: self.input_schema,
-            output_schema: self.output_schema,
-            annotations: self.annotations,
+            descriptor: self.descriptor,
             handler: Arc::new(
                 move |holder: &Q, arguments: Value, context: ToolContext, wording: Wording<'_>| {
                     handler(ports(holder), arguments, context, wording)
@@ -535,28 +512,16 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
 
 impl<P: ?Sized> AssistantWrite<P> {
     /// The tool as `tools/list` and the page show it, without its handler.
-    pub fn descriptor(&self) -> ToolDescriptor {
-        ToolDescriptor {
-            name: self.name,
-            description: self.description,
-            domain: self.domain,
-            access: ToolAccess::Write,
-            input_schema: self.input_schema.clone(),
-            output_schema: self.output_schema.clone(),
-            annotations: self.annotations,
-        }
+    pub fn descriptor(&self) -> &ToolDescriptor {
+        &self.descriptor
     }
 }
 
+// By hand, as a derive would ask `P: Clone` and `P: Debug` of ports that are often `dyn`.
 impl<P: ?Sized> Clone for AssistantWrite<P> {
     fn clone(&self) -> Self {
         Self {
-            name: self.name,
-            description: self.description,
-            domain: self.domain,
-            input_schema: self.input_schema.clone(),
-            output_schema: self.output_schema.clone(),
-            annotations: self.annotations,
+            descriptor: self.descriptor.clone(),
             handler: Arc::clone(&self.handler),
         }
     }
@@ -564,24 +529,16 @@ impl<P: ?Sized> Clone for AssistantWrite<P> {
 
 impl<P: ?Sized> fmt::Debug for AssistantWrite<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AssistantWrite")
-            .field("name", &self.name)
-            .field("domain", &self.domain)
-            .field("annotations", &self.annotations)
-            .finish_non_exhaustive()
+        f.debug_tuple("AssistantWrite")
+            .field(&self.descriptor)
+            .finish()
     }
 }
 
 impl<P: ?Sized> Clone for AssistantTool<P> {
     fn clone(&self) -> Self {
         Self {
-            name: self.name,
-            description: self.description,
-            domain: self.domain,
-            access: self.access,
-            input_schema: self.input_schema.clone(),
-            output_schema: self.output_schema.clone(),
-            annotations: self.annotations,
+            descriptor: self.descriptor.clone(),
             handler: Arc::clone(&self.handler),
         }
     }
@@ -589,12 +546,9 @@ impl<P: ?Sized> Clone for AssistantTool<P> {
 
 impl<P: ?Sized> fmt::Debug for AssistantTool<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AssistantTool")
-            .field("name", &self.name)
-            .field("domain", &self.domain)
-            .field("access", &self.access)
-            .field("annotations", &self.annotations)
-            .finish_non_exhaustive()
+        f.debug_tuple("AssistantTool")
+            .field(&self.descriptor)
+            .finish()
     }
 }
 
@@ -670,6 +624,7 @@ mod tests {
     #[test]
     fn a_read_tool_is_read_access_with_the_read_only_hint() {
         let tool = counter();
+        let tool = tool.descriptor();
 
         assert_eq!(tool.access, ToolAccess::Read);
         assert!(tool.annotations.read_only);
@@ -679,6 +634,7 @@ mod tests {
     #[test]
     fn the_schemas_are_the_input_and_output_types() {
         let tool = counter();
+        let tool = tool.descriptor();
 
         assert_eq!(tool.input_schema["type"], "object");
         assert!(tool.input_schema["properties"]["add"].is_object());
@@ -696,7 +652,7 @@ mod tests {
             .call(&Snapshot { start: 10 }, json!({ "add": 1 }), DAY)
             .expect("valid arguments");
 
-        assert_eq!(bound.name, "count");
+        assert_eq!(bound.descriptor().name, "count");
         assert_eq!(result, json!({ "total": 11 }));
     }
 
@@ -710,8 +666,6 @@ mod tests {
         assert_eq!(descriptor.domain, "counts");
         assert_eq!(descriptor.access, ToolAccess::Read);
         assert_eq!(descriptor.annotations, ToolAnnotations::READ);
-        assert_eq!(descriptor.input_schema, tool.input_schema);
-        assert_eq!(descriptor.output_schema, tool.output_schema);
     }
 
     /// A counter's write tool: `bump` adds `by` to the count held, refusing to pass ten.
@@ -844,7 +798,8 @@ mod tests {
 
     #[test]
     fn a_write_tool_is_write_access_with_the_write_hints_and_its_row_schema_has_changed() {
-        let descriptor = bumper().descriptor();
+        let tool = bumper();
+        let descriptor = tool.descriptor();
 
         assert_eq!(descriptor.access, ToolAccess::Write);
         assert_eq!(

@@ -294,7 +294,6 @@ fn assistant_account(
 #[cfg(test)]
 mod tests {
     use lib_core::{AccountId, Date, Money};
-    use lib_viper::assistant::ToolAccess;
     use serde_json::{Value, json};
 
     use super::*;
@@ -536,12 +535,11 @@ mod tests {
     fn both_are_read_tools_of_the_accounts_domain() {
         let tools = tools();
 
-        let names: Vec<&str> = tools.iter().map(|tool| tool.name).collect();
+        let names: Vec<&str> = tools.iter().map(|tool| tool.descriptor().name).collect();
         assert_eq!(names, ["ledger_overview", "list_accounts"]);
         for tool in &tools {
-            assert_eq!(tool.domain, "accounts");
-            assert_eq!(tool.access, ToolAccess::Read);
-            assert!(tool.annotations.read_only);
+            assert_eq!(tool.descriptor().domain, "accounts");
+            assert!(tool.descriptor().annotations.read_only);
         }
     }
 
@@ -553,15 +551,15 @@ mod tests {
             let answered = tool.call(&reads, json!({}), DAY).expect("no arguments");
             let refused = tool.call(&reads, json!({ "id": "x" }), DAY);
 
-            assert!(answered.is_object(), "{}", tool.name);
-            assert!(refused.is_err(), "{}: {refused:?}", tool.name);
+            assert!(answered.is_object(), "{}", tool.descriptor().name);
+            assert!(refused.is_err(), "{}: {refused:?}", tool.descriptor().name);
         }
     }
 
     #[test]
     fn each_amount_field_states_its_sign_in_the_schema() {
         let tool = tools().remove(1);
-        let schema = tool.output_schema.to_string();
+        let schema = tool.descriptor().output_schema.to_string();
 
         for field in ["balance", "outstanding_principal", "quantity"] {
             assert!(schema.contains(field), "{field}");

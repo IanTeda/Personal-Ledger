@@ -536,7 +536,6 @@ fn refusal_text(error: &Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use lib_viper::assistant::ToolAccess;
     use serde_json::{Value, json};
 
     use super::*;
@@ -571,10 +570,9 @@ mod tests {
         let tools = tools();
         let tool = tools.first().expect("a tool");
 
-        assert_eq!(tool.name, "bills");
-        assert_eq!(tool.domain, "bills");
-        assert_eq!(tool.access, ToolAccess::Read);
-        assert!(tool.annotations.read_only);
+        assert_eq!(tool.descriptor().name, "bills");
+        assert_eq!(tool.descriptor().domain, "bills");
+        assert!(tool.descriptor().annotations.read_only);
     }
 
     #[test]
@@ -686,7 +684,10 @@ mod tests {
 
     fn write(writes: &Writes, name: &str, arguments: Value) -> lib_viper::assistant::WriteAnswer {
         let tools = write_tools();
-        let tool = tools.iter().find(|tool| tool.name == name).expect("a tool");
+        let tool = tools
+            .iter()
+            .find(|tool| tool.descriptor().name == name)
+            .expect("a tool");
         tool.call(&*writes.shared, arguments, DAY, CLAUDE, &mut Vec::new())
     }
 
@@ -728,12 +729,12 @@ mod tests {
             .iter()
             .map(|tool| {
                 (
-                    tool.name,
-                    tool.domain,
-                    tool.annotations.read_only,
-                    tool.annotations.destructive,
-                    tool.annotations.idempotent,
-                    tool.annotations.open_world,
+                    tool.descriptor().name,
+                    tool.descriptor().domain,
+                    tool.descriptor().annotations.read_only,
+                    tool.descriptor().annotations.destructive,
+                    tool.descriptor().annotations.idempotent,
+                    tool.descriptor().annotations.open_world,
                 )
             })
             .collect();

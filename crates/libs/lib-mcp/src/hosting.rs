@@ -16,14 +16,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use lib_assistant::{
-    AssistantDomains, AssistantPorts, AssistantServer, AssistantsFile, Clipboard, Reason,
+    AssistantDomain, AssistantPorts, AssistantServer, AssistantsFile, Clipboard, Reason,
     ServedAssistant, ServerStatus, ServerSwitch, TokenMint,
 };
 use lib_viper::assistant::AssistantToolbox;
 
 #[cfg(any(test, feature = "test-support"))]
 use crate::WriteCalls;
-use crate::device::{AssistantsConfFile, ConfSwitch, OsTokenMint, ToolDomains};
+use crate::device::{AssistantsConfFile, ConfSwitch, OsTokenMint};
 use crate::{AssistantWrites, McpServer, Uses, use_channel, write_channel};
 
 /// How the page reaches the device and the server, and the switch as start-up read it.
@@ -32,7 +32,9 @@ pub struct AssistantHosting {
     file: Rc<dyn AssistantsFile>,
     mint: Rc<dyn TokenMint>,
     server: Rc<dyn AssistantServer>,
-    domains: Rc<dyn AssistantDomains>,
+    /// The domains of the tools served, so the page lists exactly what the server serves
+    /// (ADR-0071).
+    domains: Rc<[AssistantDomain]>,
     switch: Rc<dyn ServerSwitch>,
     /// `[AI-Assistants] enabled` and `port`, as start-up read them.
     enabled: bool,
@@ -54,7 +56,7 @@ impl AssistantHosting {
         toolbox: Arc<dyn AssistantToolbox>,
     ) -> Self {
         let section = config.ai_assistants_config();
-        let domains = Rc::new(ToolDomains::of(&toolbox.tools()));
+        let domains = domains_of(toolbox.as_ref());
         let (writes, calls) = write_channel();
         let (used, uses) = use_channel();
         let server: Rc<dyn AssistantServer> = match runtime {
@@ -78,7 +80,7 @@ impl AssistantHosting {
     /// to write, and no tools bound, so no domains to list (#1788).
     pub fn detached() -> Self {
         Self {
-            domains: Rc::new(ToolDomains::of(&[])),
+            domains: Rc::new([]),
             file: Rc::new(AssistantsConfFile::absent()),
             mint: Rc::new(OsTokenMint),
             server: Rc::new(Unserved::default()),
@@ -157,12 +159,6 @@ impl AssistantHosting {
     }
 
     #[must_use]
-    pub fn with_domains(mut self, domains: Rc<dyn AssistantDomains>) -> Self {
-        self.domains = domains;
-        self
-    }
-
-    #[must_use]
     pub fn with_switch(mut self, switch: Rc<dyn ServerSwitch>) -> Self {
         self.switch = switch;
         self
@@ -175,9 +171,11 @@ impl AssistantHosting {
     }
 
     /// A fresh channel end with the tools that run its calls, so this hosting no longer shares its
-    /// writes with earlier clones.
+    /// writes with earlier clones. It also lists `toolbox`'s domains, as [`Self::device`] does, so
+    /// a test's page lists the domains of the tools it hands in.
     #[must_use]
     pub fn with_writes(mut self, calls: WriteCalls, toolbox: Arc<dyn AssistantToolbox>) -> Self {
+        self.domains = domains_of(toolbox.as_ref());
         self.writes = Rc::new(RefCell::new(Some(AssistantWrites::new(calls, toolbox))));
         self
     }
@@ -188,6 +186,11 @@ impl AssistantHosting {
         self.uses = Rc::new(RefCell::new(Some(uses)));
         self
     }
+}
+
+/// The domains of `toolbox`'s tools, in its list's order.
+fn domains_of(toolbox: &dyn AssistantToolbox) -> Rc<[AssistantDomain]> {
+    AssistantDomain::of_tools(&toolbox.tools()).into()
 }
 
 /// The server where there is no Tokio runtime to serve on: a start is Not running, since nothing
@@ -284,10 +287,7 @@ mod tests {
     #[test]
     fn detached_hosting_binds_no_tools_and_keeps_no_file() {
         let hosting = AssistantHosting::detached();
-        assert!(
-            hosting.domains.domains().is_empty(),
-            "no tools, so no domains"
-        );
+        assert!(hosting.domains.is_empty(), "no tools, so no domains");
         assert_eq!(hosting.file.read(), Err(lib_assistant::Error::NoFile));
         assert!(hosting.switch.write_enabled(true).is_err());
         assert!(!hosting.enabled());
@@ -321,6 +321,20 @@ mod tests {
             .map(|tool| tool.name)
             .collect();
         assert_eq!(names, ["list_tags", "add_tag", "list_payees"]);
+    }
+
+    #[test]
+    fn a_hosting_with_writes_lists_its_toolboxs_domains() {
+        let (_writes, calls) = write_channel();
+        let hosting = AssistantHosting::detached().with_writes(calls, Arc::new(Tools));
+        let domain = |key: &str, writes| AssistantDomain {
+            key: key.into(),
+            writes,
+        };
+        assert_eq!(
+            *hosting.domains,
+            [domain("tags", true), domain("payees", false)]
+        );
     }
 
     #[test]

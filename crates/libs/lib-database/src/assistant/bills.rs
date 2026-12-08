@@ -14,20 +14,16 @@ use crate::{LedgerPorts, Result};
 pub(super) fn tools() -> DomainTools {
     DomainTools {
         reads: bind_reads(
-            lib_bills::assistant::tools().into_iter().map(|tool| {
-                tool.bind(|ports: &StoredBillsPorts| ports as &(dyn BillsPorts + 'static))
-            }),
+            lib_bills::assistant::tools(),
+            |ports: &StoredBillsPorts| ports as _,
             StoredBillsPorts::from_source,
-        )
-        .collect(),
+        ),
         writes: bind_writes(
-            lib_bills::assistant::write_tools()
-                .into_iter()
-                .map(|tool| tool.bind(shared::<dyn BillsPorts>)),
+            lib_bills::assistant::write_tools(),
+            shared::<dyn BillsPorts>,
             load,
             LedgerPorts::bills,
-        )
-        .collect(),
+        ),
     }
 }
 

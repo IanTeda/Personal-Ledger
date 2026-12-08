@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use lib_payees::{PayeeRepository, PayeesPorts};
+use lib_payees::PayeesPorts;
 
 use super::{DomainTools, Source, bind_reads, bind_writes, shared};
 use crate::ports::{StoredPayeeRepository, StoredPayeesPorts};
@@ -14,22 +14,16 @@ use crate::{LedgerPorts, Result};
 pub(super) fn tools() -> DomainTools {
     DomainTools {
         reads: bind_reads(
-            lib_payees::assistant::tools().into_iter().map(|tool| {
-                tool.bind(|payees: &StoredPayeeRepository| {
-                    payees as &(dyn PayeeRepository + 'static)
-                })
-            }),
+            lib_payees::assistant::tools(),
+            |payees: &StoredPayeeRepository| payees as _,
             StoredPayeeRepository::from_source,
-        )
-        .collect(),
+        ),
         writes: bind_writes(
-            lib_payees::assistant::write_tools()
-                .into_iter()
-                .map(|tool| tool.bind(shared::<dyn PayeesPorts>)),
+            lib_payees::assistant::write_tools(),
+            shared::<dyn PayeesPorts>,
             load,
             LedgerPorts::payees,
-        )
-        .collect(),
+        ),
     }
 }
 

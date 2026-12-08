@@ -12,12 +12,10 @@ use crate::ports::StoredAccountRepository;
 pub(super) fn tools() -> DomainTools {
     DomainTools {
         reads: bind_reads(
-            lib_accounts::assistant::tools()
-                .into_iter()
-                .map(|tool| tool.bind(|reads: &AccountsReads| reads as _)),
+            lib_accounts::assistant::tools(),
+            |reads: &AccountsReads| reads as _,
             AccountsReads::from_source,
-        )
-        .collect(),
+        ),
         writes: Vec::new(),
     }
 }

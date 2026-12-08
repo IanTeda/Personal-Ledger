@@ -212,9 +212,9 @@ impl AssistantFakes {
         let clock = lib_core::Clock::fixed(today());
         let tools = lib_database::AssistantTools::bound(clock);
         let file = Rc::new(InMemoryAssistantsFile::holding(Vec::new()));
-        let domains = lib_assistant::AssistantDomains::domains(&lib_mcp::ToolDomains::of(
+        let domains = lib_assistant::AssistantDomain::of_tools(
             &lib_viper::assistant::AssistantToolbox::tools(&tools),
-        ));
+        );
         for (at, name) in names.iter().enumerate() {
             let at = u8::try_from(at).expect("a few Assistants");
             lib_assistant::AddAssistant {
@@ -236,9 +236,6 @@ impl AssistantFakes {
         let (writes, calls) = lib_mcp::write_channel();
         let (uses, used) = lib_mcp::use_channel();
         let hosting = lib_mcp::AssistantHosting::detached()
-            .with_domains(Rc::new(lib_mcp::ToolDomains::of(
-                &lib_viper::assistant::AssistantToolbox::tools(&tools),
-            )))
             .with_file(file.clone())
             .with_server(server.clone())
             .with_switch(switch.clone())
