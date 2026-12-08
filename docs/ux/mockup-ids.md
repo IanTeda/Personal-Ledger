@@ -100,6 +100,8 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | TUI-094 | — | `tui-mockups/09-new-ledger/Ledger TUI New Ledger.dc.html` |
 | TUI-095 | — | `tui-mockups/08-command-palette/Ledger TUI Command Palette.dc.html` |
 | TUI-096 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
+| TUI-097 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
+| TUI-098 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
 | DESKTOP-001 | 1a | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-002 | 1b | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-003 | 1c | `desktop-mockups/01-shell/Shell.dc.html` |
@@ -313,3 +315,5 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | DESKTOP-218 | 16y·new | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-219 | 16y·edit | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-220 | 16y·revoke | `desktop-mockups/16-settings/Settings.dc.html` |
+| DESKTOP-221 | 16y·rotate | `desktop-mockups/16-settings/Settings.dc.html` |
+| DESKTOP-222 | 16y·rotated | `desktop-mockups/16-settings/Settings.dc.html` |

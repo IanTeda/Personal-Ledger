@@ -524,7 +524,7 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
 
 <!-- ═════════ TUI-034 AI Assistants ═════════ -->
 <div class="dv-opt" id="TUI-034" data-local-id="4f">
-<div class="dv-olabel"><a class="dv-oid" href="#TUI-034">TUI-034</a><span><b>Settings › AI assistants</b>, Assistant Access only (map #1735; Model providers are out of scope). One block, so <code>tab</code> goes. <b>server</b> reads <code>○ off</code>, <code>● on · 127.0.0.1:&lt;port&gt;</code> or <code>■ not running</code> with its reason on the dim line below (port in use, probably by another Personal Ledger Client; the permission check failed, naming the path and the <code>chmod</code> that fixes it, with <code>n</code> Unavailable; or the bind error), and <code>s</code> switches it (ADR-0068). No page-wide approval row: each assistant has its own <b>approve changes</b> (TUI-096), and the assistant asks before each change (ADR-0073). No page-wide access row: access is per assistant, per domain (ADR-0070), summarised in ACCESS. A–Z. LAST USED waits on its own ticket (<code>—</code> until then). <code>n</code> opens Add assistant (TUI-096), <code>e</code> Edit assistant (the same overlay), <code>x</code> a plain revoke confirmation. With no Ledger open and the server on, a dim line under server reads &#8220;no Ledger open: assistants get an error until you open one&#8221;; with no assistants the list reads &#8220;no assistants yet · n to add one&#8221;. The X-Large pane follows DESKTOP-148: assistant, access, activity.</span></div>
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-034">TUI-034</a><span><b>Settings › AI assistants</b>, Assistant Access only (map #1735; Model providers are out of scope). One block, so <code>tab</code> goes. <b>server</b> reads <code>○ off</code>, <code>● on · 127.0.0.1:&lt;port&gt;</code> or <code>■ not running</code> with its reason on the dim line below (port in use, probably by another Personal Ledger Client; the permission check failed, naming the path and the <code>chmod</code> that fixes it, with <code>n</code> Unavailable; or the bind error), and <code>s</code> switches it (ADR-0068). No page-wide approval row: each assistant has its own <b>approve changes</b> (TUI-096), and the assistant asks before each change (ADR-0073). No page-wide access row: access is per assistant, per domain (ADR-0070), summarised in ACCESS. A–Z. LAST USED waits on its own ticket (<code>—</code> until then). <code>n</code> opens Add assistant (TUI-096), <code>e</code> Edit assistant (the same overlay), <code>x</code> a plain revoke confirmation, <code>r</code> Rotate token (TUI-097, TUI-098). With no Ledger open and the server on, a dim line under server reads &#8220;no Ledger open: assistants get an error until you open one&#8221;; with no assistants the list reads &#8220;no assistants yet · n to add one&#8221;. The X-Large pane follows DESKTOP-148: assistant, access, activity.</span></div>
 <div class="dv-card" style="width:700px">
 <div class="t" style="height:470px">
   <div class="tbar"><span><b>Personal Ledger</b></span><span>✓ Synced 14:22</span></div>
@@ -540,14 +540,14 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
       <div class="row" style="grid-template-columns:1fr;padding:4px 0 0"><span class="mut">The server listens on this device only and serves whichever Ledger is open. Each assistant reads only the domains you allow it; an id from a domain it can&#8217;t read can still appear in another&#8217;s results, never its names or figures. Revoking ends its access at once.</span></div>
     </div>
   </div>
-  <div class="tk"><span><span class="k">j/k</span>assistant</span><span><span class="k">n</span>add</span><span><span class="k">e</span>edit</span><span><span class="k">x</span>revoke</span><span><span class="k">s</span>server</span><span><span class="k">[/]</span>pages</span><span><span class="k">p</span>picker</span><span><span class="k">esc</span>settings</span></div>
+  <div class="tk"><span><span class="k">j/k</span>assistant</span><span><span class="k">n</span>add</span><span><span class="k">e</span>edit</span><span><span class="k">x</span>revoke</span><span><span class="k">r</span>rotate token</span><span><span class="k">s</span>server</span><span><span class="k">[/]</span>pages</span><span><span class="k">p</span>picker</span><span><span class="k">esc</span>settings</span></div>
 </div>
 </div>
 </div>
 
 <!-- ═════════ TUI-096 Add / Edit assistant ═════════ -->
 <div class="dv-opt" id="TUI-096">
-<div class="dv-olabel"><a class="dv-oid" href="#TUI-096">TUI-096</a><span><b>Edit assistant</b> over TUI-034, and Add assistant&#8217;s first step, which is the same overlay titled Add assistant with every domain on <b>read</b> and the footer <code>enter create</code>. <b>name</b> (required, trimmed, unique on this device ignoring case; a duplicate is refused on the dim line under it), then one row per domain that has Assistant Tools: <code>j/k</code> moves between rows and <code>←/→</code> chooses <b>off · read · read &amp; write</b>. Read &amp; write is offered only where the domain declares a write tool, drawn here as if Transactions does; elsewhere it is dim, and choosing it raises an Info Toast, &#8220;Assistants can&#8217;t change Budgets yet&#8221;. Then <b>approve changes</b>, <b>ask each time</b> (the default) or <b>don&#8217;t ask</b>, dim while no domain is on read &amp; write; <b>don&#8217;t ask</b> swaps the dim line for a warning (ADR-0073). Edit keeps the token. After Create the overlay shows the address and the whole token once, with <code>c</code> copying it to the clipboard, as 16y; closing hides it for good (ADR-0067, ADR-0070).</span></div>
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-096">TUI-096</a><span><b>Edit assistant</b> over TUI-034, and Add assistant&#8217;s first step, which is the same overlay titled Add assistant with every domain on <b>read</b> and the footer <code>enter create</code>. <b>name</b> (required, trimmed, unique on this device ignoring case; a duplicate is refused on the dim line under it), then one row per domain that has Assistant Tools: <code>j/k</code> moves between rows and <code>←/→</code> chooses <b>off · read · read &amp; write</b>. Read &amp; write is offered only where the domain declares a write tool, drawn here as if Transactions does; elsewhere it is dim, and choosing it raises an Info Toast, &#8220;Assistants can&#8217;t change Budgets yet&#8221;. Then <b>approve changes</b>, <b>ask each time</b> (the default) or <b>don&#8217;t ask</b>, dim while no domain is on read &amp; write; <b>don&#8217;t ask</b> swaps the dim line for a warning (ADR-0073). Edit keeps the token. After Create the overlay shows the address and the whole token once, with <code>c</code> copying it to the clipboard, as 16y (drawn on Rotate token, TUI-098); closing hides it for good (ADR-0067, ADR-0070).</span></div>
 <div class="dv-card" style="width:700px">
 <div class="t" style="height:470px;position:relative">
   <div class="tbar"><span><b>Personal Ledger</b></span><span>✓ Synced 14:22</span></div>
@@ -573,6 +573,67 @@ a{color:var(--color-accent,#ec3013);text-underline-offset:3px}a:hover{color:var(
     </div>
   </div>
   <div class="tk"><span><span class="k">tab</span>next field</span><span><span class="k">j/k</span>domain</span><span><span class="k">←/→</span>level</span><span><span class="k">enter</span>save</span><span><span class="k">esc</span>cancel</span></div>
+</div>
+</div>
+</div>
+
+<!-- ═════════ TUI-097 Rotate token ═════════ -->
+<div class="dv-opt" id="TUI-097">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-097">TUI-097</a><span><b>Rotate token</b> over TUI-034, opened by <code>r</code> or <code>:assistants rotate &lt;name&gt;</code> on the selected assistant, with the server on or off. A plain confirmation, as 16y·rotate (DESKTOP-221). <code>enter</code> rotates: a new <code>plk_</code> token replaces the stored hash, so the current token stops working at once, with no grace period, and its open approvals are void (ADR-0067, ADR-0073). The name, added, access, approve changes and last used stay. <code>esc</code> writes nothing.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>✓ Synced 14:22</span></div>
+  <div class="tbody">
+    <div class="pane" style="opacity:.3">
+      <div class="ph"><b><span class="mut">Settings ›</span> AI assistants</b><span>this device · 2 assistants</span></div>
+      <div class="hd">assistant access · mcp server</div>
+      <div class="row f"><span class="mut">server</span><span>● on · 127.0.0.1:7421</span></div>
+      <div class="hd tight">assistants</div>
+      <div class="row"><span>Claude Code</span></div>
+      <div class="row"><span>Claude Desktop</span></div>
+    </div>
+  </div>
+  <div class="ovl pick" style="width:420px">
+    <div class="pkh"><b>Rotate token</b><span class="mut">:assistants rotate</span></div>
+    <div class="pkb">
+      <div class="row" style="grid-template-columns:1fr;padding:2px 0 4px"><span>Rotate token for <b>Claude Code</b>? The current token stops working at once.</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:2px 0 0;text-align:right"><span>[ cancel ] &nbsp;<b class="neg">[ rotate ]</b></span></div>
+    </div>
+  </div>
+  <div class="tk"><span><span class="k">enter</span>rotate</span><span><span class="k">esc</span>cancel</span></div>
+</div>
+</div>
+</div>
+
+<!-- ═════════ TUI-098 Rotate token, the new token ═════════ -->
+<div class="dv-opt" id="TUI-098">
+<div class="dv-olabel"><a class="dv-oid" href="#TUI-098">TUI-098</a><span><b>Rotate token</b>, after <code>enter</code> (TUI-097): the address and the whole new token, shown once as Add assistant&#8217;s last step shows it (16y·rotated, DESKTOP-222). <code>c</code> copies the token to the clipboard; closing any way hides it for good. Done closes with an Info Toast, &#8220;Rotated the token for Claude Code&#8221;.</span></div>
+<div class="dv-card" style="width:700px">
+<div class="t" style="height:470px;position:relative">
+  <div class="tbar"><span><b>Personal Ledger</b></span><span>✓ Synced 14:22</span></div>
+  <div class="tbody">
+    <div class="pane" style="opacity:.3">
+      <div class="ph"><b><span class="mut">Settings ›</span> AI assistants</b><span>this device · 2 assistants</span></div>
+      <div class="hd">assistant access · mcp server</div>
+      <div class="row f"><span class="mut">server</span><span>● on · 127.0.0.1:7421</span></div>
+      <div class="hd tight">assistants</div>
+      <div class="row"><span>Claude Code</span></div>
+      <div class="row"><span>Claude Desktop</span></div>
+    </div>
+  </div>
+  <div class="ovl pick" style="width:460px">
+    <div class="pkh"><b>Rotate token</b><span class="mut">token not shown again</span></div>
+    <div class="pkb">
+      <div class="row" style="grid-template-columns:14ch 1fr;padding:0"><span class="mut">name</span><span>Claude Code</span></div>
+      <div class="row" style="grid-template-columns:14ch 1fr;padding:0"><span class="mut">access</span><span>read &amp; write 1 · read 4 of 7</span></div>
+      <div class="hd tight">connection details</div>
+      <div class="row" style="grid-template-columns:14ch 1fr;padding:0"><span class="mut">address</span><span>http://127.0.0.1:7421/mcp</span></div>
+      <div class="row" style="grid-template-columns:14ch 1fr;padding:0"><span class="mut">token</span><span>plk_4bW8nT2rKq6Yd0Hs9LmXa3VcJ7eUf5Gp1ZoQiR8y20d</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:4px 0 0"><span class="neg">Shown once. Copy the token now.</span></div>
+      <div class="row" style="grid-template-columns:1fr;padding:2px 0 0"><span class="mut">Paste the new token into Claude Code&#8217;s settings. Access and approval stay the same.</span></div>
+    </div>
+  </div>
+  <div class="tk"><span><span class="k">c</span>copy token</span><span><span class="k">enter</span>done</span><span><span class="k">esc</span>close</span></div>
 </div>
 </div>
 </div>
