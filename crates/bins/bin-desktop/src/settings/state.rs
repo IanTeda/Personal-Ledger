@@ -129,10 +129,14 @@ impl SettingsView {
     // -----------------------------------------------------------------------------------------
 
     /// Tells the AI assistants page whether a Ledger is open, which its Server block says.
-    pub fn assistants_ledger_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
+    pub fn assistants_ledger_open(
+        &mut self,
+        open: lib_assistant::presenter::LedgerState,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.pages.ai_assistants.update(cx, |page, cx| {
             page.told(
-                lib_assistant::presenter::AssistantsPageEvent::LedgerOpen(open),
+                lib_assistant::presenter::AssistantsPageEvent::Ledger(open),
                 cx,
             );
         });

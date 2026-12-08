@@ -406,7 +406,7 @@ impl Shell {
             clipboard,
             self.clock.clone(),
             &self.keybindings,
-            self.ledger.is_some(),
+            lib_assistant::presenter::LedgerState::from(self.ledger.is_some()),
         );
         self.assistants = Rc::new(RefCell::new(host));
         self.tell_assistants();

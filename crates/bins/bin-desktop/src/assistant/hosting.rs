@@ -48,7 +48,7 @@ pub(crate) fn ledger_opened(
     if let Some(installed) = cx.try_global::<Installed>() {
         (installed.hosting.ledger)(path);
     }
-    settings.update(cx, |view, cx| view.assistants_ledger_open(open, cx));
+    settings.update(cx, |view, cx| view.assistants_ledger_open(open.into(), cx));
 }
 
 /// The Assistants a request has passed the installed server's bearer check as since the last

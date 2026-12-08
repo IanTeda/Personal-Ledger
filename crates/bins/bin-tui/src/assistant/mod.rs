@@ -60,13 +60,13 @@ pub struct AssistantsHost {
 
 impl AssistantsHost {
     /// The page over `hosting`, copying through `clipboard`, dating each Assistant from `clock`,
-    /// its keys built from `config`, and told whether a Ledger is `ledger_open`.
+    /// its keys built from `config`, and told whether a Ledger is `ledger`.
     pub fn new(
         hosting: AssistantHosting,
         clipboard: Rc<dyn Clipboard>,
         clock: lib_core::Clock,
         config: &KeyBindingConfig,
-        ledger_open: bool,
+        ledger: LedgerState,
     ) -> Self {
         let ports = hosting.ports(clipboard, clock);
         Self {
@@ -74,11 +74,7 @@ impl AssistantsHost {
                 ports.clone(),
                 hosting.enabled,
                 hosting.port,
-                if ledger_open {
-                    LedgerState::Open
-                } else {
-                    LedgerState::Closed
-                },
+                ledger,
                 config,
             ),
             ports,
@@ -99,7 +95,7 @@ impl AssistantsHost {
             Rc::new(NoClipboard),
             clock,
             config,
-            false,
+            LedgerState::Closed,
         )
     }
 
@@ -126,7 +122,9 @@ impl AssistantsHost {
     /// without a restart, and the page whether one is open (ADR-0068).
     pub fn ledger_opened(&mut self, path: Option<&Path>) {
         (self.ledger)(path);
-        self.send(AssistantsPageEvent::LedgerOpen(path.is_some()));
+        self.send(AssistantsPageEvent::Ledger(LedgerState::from(
+            path.is_some(),
+        )));
     }
 
     /// Hands the page the Assistants a request has passed the server's bearer check as since the

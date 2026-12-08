@@ -262,7 +262,7 @@ mod tests {
             clipboard.clone(),
             lib_core::Clock::fixed(day()),
             &KeyBindingConfig::default(),
-            true,
+            lib_assistant::presenter::LedgerState::Open,
         )));
         Fakes {
             file,

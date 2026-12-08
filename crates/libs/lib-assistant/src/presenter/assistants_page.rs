@@ -57,7 +57,7 @@ pub enum AssistantsPageEvent {
     BringUp,
     /// A Ledger opened or closed: with none open, an Assistant's tools answer with an error, which
     /// the Server block says.
-    LedgerOpen(bool),
+    Ledger(LedgerState),
     /// The open Dialog closed, with what its confirm did or `None` when cancelled.
     DialogClosed(Option<AssistantsOutcome>),
     /// Requests from these Assistants passed the server's bearer check, as the Client drained them
@@ -134,8 +134,8 @@ pub enum LedgerState {
     Closed,
 }
 
-impl LedgerState {
-    fn from_open(open: bool) -> Self {
+impl From<bool> for LedgerState {
+    fn from(open: bool) -> Self {
         if open { Self::Open } else { Self::Closed }
     }
 }
@@ -147,7 +147,7 @@ pub struct AssistantsPagePresenter {
     enabled: bool,
     /// `[AI-Assistants] port`, set by hand in the file.
     port: u16,
-    ledger_open: LedgerState,
+    ledger: LedgerState,
     /// The Assistants as last read.
     loaded: Result<Vec<Assistant>>,
     selected: Option<AssistantId>,
@@ -163,7 +163,7 @@ impl AssistantsPagePresenter {
         ports: AssistantPorts,
         enabled: bool,
         port: u16,
-        ledger_open: LedgerState,
+        ledger: LedgerState,
         config: &KeyBindingConfig,
     ) -> Self {
         let loaded = ports.file.read();
@@ -172,7 +172,7 @@ impl AssistantsPagePresenter {
             keymap: assistants_page_keymap(config),
             enabled,
             port,
-            ledger_open,
+            ledger,
             loaded,
             selected: None,
             open_dialog: None,
@@ -243,9 +243,7 @@ impl Presenter for AssistantsPagePresenter {
                     self.start(router, true);
                 }
             }
-            AssistantsPageEvent::LedgerOpen(open) => {
-                self.ledger_open = LedgerState::from_open(open)
-            }
+            AssistantsPageEvent::Ledger(state) => self.ledger = state,
             AssistantsPageEvent::DialogClosed(outcome) => {
                 self.open_dialog = None;
                 self.loaded = self.ports.file.read();
@@ -498,7 +496,7 @@ impl AssistantsPagePresenter {
         ServerBlock {
             heading: msg::assistant_server_heading(),
             label: msg::assistant_server_label(),
-            no_ledger: (state == ServerState::On && self.ledger_open == LedgerState::Closed)
+            no_ledger: (state == ServerState::On && self.ledger == LedgerState::Closed)
                 .then(msg::assistant_server_no_ledger),
             state,
             status,
@@ -859,7 +857,7 @@ mod tests {
         page.send(AssistantsPageEvent::BringUp);
         assert_eq!(page.view().server.no_ledger, None);
 
-        page.send(AssistantsPageEvent::LedgerOpen(false));
+        page.send(AssistantsPageEvent::Ledger(LedgerState::Closed));
 
         assert_eq!(
             page.view().server.no_ledger.as_deref(),
