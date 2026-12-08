@@ -400,7 +400,11 @@ impl Presenter for AssistantsPagePresenter {
                     Some(AssistantsOutcome::Assistant { id, .. }) => self.name_of(id),
                     _ => None,
                 };
-                self.loaded = self.ports.file.read();
+                // Change port writes the config file, not `assistants.conf`, so there is nothing
+                // to read again.
+                if !matches!(outcome, Some(AssistantsOutcome::PortChanged { .. })) {
+                    self.loaded = self.ports.file.read();
+                }
                 match outcome {
                     Some(AssistantsOutcome::Assistant { change, id }) => {
                         // Edit's Revoke assistant… hands over to Revoke, as `RevokeRow` opens it.

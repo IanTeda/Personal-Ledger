@@ -455,11 +455,16 @@ impl Shell {
             ledger.units.commit();
             answer
         });
+        self.land_notices(notices);
+    }
+
+    /// Lands the Notices of work that runs outside any page (an Assistant's write, the price
+    /// feed, `:new`): a Toast is raised, and a status reaches the status line, since no page
+    /// Router is there to turn it into a Toast. The TUI keeps no History, so `Changed` is dropped.
+    fn land_notices(&mut self, notices: Vec<Notice>) {
         for notice in notices {
             match notice {
                 Notice::Toast(kind, text) => self.raise_toast(kind, text),
-                // A status reaches the status line here: this write runs outside any page, so no
-                // page Router turns it into a Toast.
                 Notice::Status(text) => self.status_message = Some(text),
                 Notice::Changed(_) => {}
             }
@@ -598,15 +603,7 @@ impl Shell {
             ledger.units.commit();
         }
         prices.pump(&mut notices);
-        for notice in notices {
-            match notice {
-                Notice::Toast(kind, text) => self.raise_toast(kind, text),
-                // A status reaches the status line here: this write runs outside any page, so no
-                // page Router turns it into a Toast.
-                Notice::Status(text) => self.status_message = Some(text),
-                Notice::Changed(_) => {}
-            }
-        }
+        self.land_notices(notices);
     }
 
     /// `:open`: opens the configured Ledger file (the palette gives no path, so `path` is `None`).
@@ -666,16 +663,7 @@ impl Shell {
             &mut lib_database::LedgerCreationAdapter::new(),
             &mut notices,
         );
-        for notice in notices {
-            match notice {
-                Notice::Toast(kind, text) => self.raise_toast(kind, text),
-                // A status reaches the status line here: this write runs outside any page, so no
-                // page Router turns it into a Toast.
-                Notice::Status(text) => self.status_message = Some(text),
-                // The TUI keeps no History.
-                Notice::Changed(_) => {}
-            }
-        }
+        self.land_notices(notices);
         if created.is_err() {
             return;
         }

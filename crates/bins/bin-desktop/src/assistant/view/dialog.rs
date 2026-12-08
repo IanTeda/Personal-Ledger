@@ -130,12 +130,7 @@ impl DialogView for ChangePortPresenter {
         if let Some(refusal) = &view.refusal {
             values.push(("refusal", refusal.clone()));
         }
-        values.push((
-            "warning",
-            view.overridden
-                .clone()
-                .unwrap_or_else(|| view.warning.clone()),
-        ));
+        values.push(("warning", view.note.clone()));
         framed(&view.frame, values)
     }
 

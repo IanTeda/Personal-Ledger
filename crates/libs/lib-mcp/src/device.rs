@@ -186,10 +186,7 @@ impl ServerSwitch for ConfSwitch {
     }
 
     fn port_override(&self) -> Option<String> {
-        self.0
-            .overrides()
-            .get(ConfigKey::AiAssistantsPort)
-            .map(lib_config::Shadow::source)
+        self.0.shadow(ConfigKey::AiAssistantsPort)
     }
 }
 

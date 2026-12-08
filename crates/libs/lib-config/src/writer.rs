@@ -46,6 +46,12 @@ impl ConfigWriter {
         &self.overrides
     }
 
+    /// The source that outranks the target for `key` (a flag, an environment variable or a file
+    /// above it), if any: the name a Settings row or Dialog shows in place of saving.
+    pub fn shadow(&self, key: ConfigKey) -> Option<String> {
+        self.overrides.get(key).map(crate::Shadow::source)
+    }
+
     /// The file a write goes to.
     pub fn target(&self) -> Option<&Path> {
         self.target.as_deref()

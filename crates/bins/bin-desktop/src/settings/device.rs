@@ -50,10 +50,7 @@ impl DeviceFile for DeviceConfigFile {
     }
 
     fn shadow(&self, key: ConfigKey) -> Option<String> {
-        self.writer
-            .overrides()
-            .get(key)
-            .map(lib_config::Shadow::source)
+        self.writer.shadow(key)
     }
 
     fn stored_all(&self) -> Vec<(ConfigKey, ConfigValue)> {

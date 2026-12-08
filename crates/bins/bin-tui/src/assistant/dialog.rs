@@ -245,7 +245,7 @@ fn token_lines(created: &CreatedView, c: &Colours) -> Vec<Line<'static>> {
 /// Change port (TUI-099): the field, its help or refusal on the dim line under it, then the
 /// warning, or the override note while a flag or the environment sets the port.
 fn port_lines(view: &ChangePortViewModel, c: &Colours) -> Vec<Line<'static>> {
-    let field = if view.overridden.is_some() {
+    let field = if view.overridden {
         Line::from(vec![
             label(&view.port.label, false, c),
             Span::styled(
@@ -264,11 +264,7 @@ fn port_lines(view: &ChangePortViewModel, c: &Colours) -> Vec<Line<'static>> {
         field,
         Line::from(under),
         Line::default(),
-        Line::from(
-            view.overridden
-                .clone()
-                .unwrap_or_else(|| view.warning.clone()),
-        ),
+        Line::from(view.note.clone()),
         Line::from(Span::styled(view.footer.clone(), c.muted())),
     ]
 }

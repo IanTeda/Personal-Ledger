@@ -34,12 +34,13 @@ pub struct ChangePortViewModel {
     pub help: String,
     /// Why the last Save was refused, under the field.
     pub refusal: Option<String>,
-    /// That every Assistant's saved address changes, to the typed port's while it is one.
-    pub warning: String,
+    /// That every Assistant's saved address changes, to the typed port's while it is one; or,
+    /// while a flag or the environment sets the port, the override note in its place.
+    pub note: String,
     /// The footer's note: Save moves a server that is on; nothing to save while overridden.
     pub footer: String,
-    /// The override note, in place of the warning, while a flag or the environment sets the port.
-    pub overridden: Option<String>,
+    /// Whether a flag or the environment sets the port, so the field is read-only.
+    pub overridden: bool,
     /// The status line's legend while the Dialog is open.
     pub hints: Vec<Hint>,
 }
@@ -167,14 +168,11 @@ impl Presenter for ChangePortPresenter {
 
     fn view_model(&self) -> ChangePortViewModel {
         let current = self.ports.port.get().to_string();
-        let warning = match self.typed() {
-            Some(port) => msg::assistant_port_warning(&mcp_address(port)),
-            None => msg::assistant_port_warning_unnamed(),
+        let note = match (&self.overridden, self.typed()) {
+            (Some(source), _) => msg::assistant_port_overridden(source, &current),
+            (None, Some(port)) => msg::assistant_port_warning(&mcp_address(port)),
+            (None, None) => msg::assistant_port_warning_unnamed(),
         };
-        let overridden = self
-            .overridden
-            .as_ref()
-            .map(|source| msg::assistant_port_overridden(source, &current));
         ChangePortViewModel {
             frame: DialogFrame {
                 title: msg::assistant_port_title(),
@@ -186,13 +184,13 @@ impl Presenter for ChangePortPresenter {
             port: self.port_view(),
             help: msg::assistant_port_help(&current),
             refusal: self.refusal.clone(),
-            warning,
-            footer: if overridden.is_some() {
+            note,
+            footer: if self.overridden.is_some() {
                 msg::assistant_port_overridden_footer()
             } else {
                 msg::assistant_port_footer()
             },
-            overridden,
+            overridden: self.overridden.is_some(),
             hints: self.hints(),
         }
     }
@@ -276,7 +274,7 @@ mod tests {
         assert!(view.frame.can_confirm);
         assert_eq!(view.port.text, "7421");
         assert_eq!(view.help, "A whole number from 1024 to 65535. Now 7421.");
-        assert_eq!(view.overridden, None);
+        assert!(!view.overridden);
         assert_eq!(
             view.footer,
             "With the server on, Save moves it to the new port."
@@ -289,7 +287,7 @@ mod tests {
             );
         }
         assert_eq!(
-            dialog.view().warning,
+            dialog.view().note,
             "Every Assistant's saved address changes to http://127.0.0.1:7430/mcp. Update each \
              one's settings after you save."
         );
@@ -322,12 +320,12 @@ mod tests {
         let mut dialog = Dialog::open(fakes(Vec::new()));
         dialog.save("80");
 
-        dialog.presenter.handle(
-            ChangePortEvent::Input(DialogInput::Text(lib_viper::text_field::TextEdit::Insert(
-                '0',
-            ))),
-            &mut dialog.router,
-        );
+        for edit in lib_viper::text_field::typed("0") {
+            dialog.presenter.handle(
+                ChangePortEvent::Input(DialogInput::Text(edit)),
+                &mut dialog.router,
+            );
+        }
 
         assert_eq!(dialog.view().refusal, None);
     }
@@ -341,12 +339,11 @@ mod tests {
         let mut dialog = Dialog::open(fakes);
 
         let view = dialog.view();
+        assert!(view.overridden);
         assert_eq!(
-            view.overridden.as_deref(),
-            Some(
-                "PERSONAL_LEDGER_AI_ASSISTANTS__PORT sets 7421 until it is unset, so the server \
-                 listens there. Unset it to change the port here."
-            )
+            view.note,
+            "PERSONAL_LEDGER_AI_ASSISTANTS__PORT sets 7421 until it is unset, so the server \
+             listens there. Unset it to change the port here."
         );
         assert_eq!(view.footer, "Nothing to save while the port is overridden.");
         assert!(!view.frame.can_confirm);

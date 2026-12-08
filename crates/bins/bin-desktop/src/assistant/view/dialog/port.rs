@@ -21,7 +21,7 @@ pub(super) fn render(
     clicks: &ModuleDialogClicks<ChangePortPresenter>,
     cx: &App,
 ) -> AnyElement {
-    let field = if view.overridden.is_some() {
+    let field = if view.overridden {
         let noop: dialog::OnClick = std::rc::Rc::new(|_window, _cx| {});
         text_field(
             "change-port-field",
@@ -51,15 +51,7 @@ pub(super) fn render(
             .child(error_line(refusal, cx))
             .into_any_element()
     }));
-    fields.push(
-        dialog::info_panel(
-            view.overridden
-                .clone()
-                .unwrap_or_else(|| view.warning.clone()),
-            cx,
-        )
-        .into_any_element(),
-    );
+    fields.push(dialog::info_panel(view.note.clone(), cx).into_any_element());
     fields.push(muted(view.footer.clone(), cx));
     let card = div()
         .flex()
