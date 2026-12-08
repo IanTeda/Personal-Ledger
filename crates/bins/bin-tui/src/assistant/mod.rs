@@ -24,8 +24,7 @@ use lib_assistant::presenter::{
     LedgerState, RevokeAssistantPresenter,
 };
 use lib_assistant::{
-    AssistantPorts, AssistantServer, AssistantsDialog, AssistantsOutcome, AssistantsRouter,
-    Clipboard,
+    AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter, Clipboard,
 };
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
@@ -51,7 +50,6 @@ pub struct AssistantsHost {
     ports: AssistantPorts,
     /// The server's port, for the address Add shows after Create.
     port: u16,
-    server: Rc<dyn AssistantServer>,
     ledger: LedgerPath,
     dialog_keymap: Keymap<DialogCommand>,
     dialog: Option<Dialog>,
@@ -79,7 +77,6 @@ impl AssistantsHost {
             ),
             ports,
             port: hosting.port(),
-            server: hosting.server(),
             ledger: hosting.ledger(),
             dialog_keymap: lib_shell::dialog_keymap(config),
             dialog: None,
@@ -131,7 +128,7 @@ impl AssistantsHost {
     /// last call, which dates each one's Last used at most once a day (#1757). Called on each tick,
     /// since the server runs on Tokio and never writes `assistants.conf` (ADR-0071).
     pub fn record_uses(&mut self) {
-        let used = self.server.take_uses();
+        let used = self.ports.server.take_uses();
         if !used.is_empty() {
             self.send(AssistantsPageEvent::Used(used));
         }
@@ -139,7 +136,7 @@ impl AssistantsHost {
 
     /// Stops the server as the Shell quits, giving in-flight responses their grace (ADR-0068).
     pub fn stop(&self) {
-        self.server.stop();
+        self.ports.server.stop();
     }
 
     /// Runs the page Presenter's `event`, hosting the Dialog it asks for.

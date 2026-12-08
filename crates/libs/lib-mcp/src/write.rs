@@ -69,20 +69,28 @@ impl WriteCall {
         !self.reply.is_closed()
     }
 
-    /// Answers the call on the Client's main thread, with `open` the Ledger file open there now.
-    /// A call the server has given up on is dropped unrun; one for a Ledger that isn't `open` is
-    /// refused with nothing written; otherwise `run` makes the change, given the tool, the
-    /// arguments and the Assistant's name, and its answer is sent.
-    pub fn answer(self, open: Option<&Path>, run: impl FnOnce(&str, Value, &str) -> WriteAnswer) {
+    /// Answers the call on the Client's main thread, with `open` the Ledger file open there now
+    /// and the Client's handle on it. A call the server has given up on is dropped unrun; one for
+    /// a Ledger that isn't `open` is refused with nothing written; otherwise `run` makes the
+    /// change on the handle, given the tool, the arguments and the Assistant's name, and its
+    /// answer is sent.
+    pub fn answer<L>(
+        self,
+        open: Option<(&Path, L)>,
+        run: impl FnOnce(L, &str, Value, &str) -> WriteAnswer,
+    ) {
         if !self.is_awaited() {
             tracing::debug!(tool = %self.tool, "Dropped an Assistant write the server gave up on");
             return;
         }
-        let answer = if open == Some(self.ledger.as_path()) {
-            run(&self.tool, self.arguments, &self.assistant)
-        } else {
-            tracing::info!(tool = %self.tool, "Refused an Assistant write for a Ledger not open");
-            WriteAnswer::Failed(ToolFailure::LedgerChanged)
+        let answer = match open {
+            Some((path, ledger)) if path == self.ledger => {
+                run(ledger, &self.tool, self.arguments, &self.assistant)
+            }
+            _ => {
+                tracing::info!(tool = %self.tool, "Refused an Assistant write for a Ledger not open");
+                WriteAnswer::Failed(ToolFailure::LedgerChanged)
+            }
         };
         // The server may give up while the change runs: the change stands, as a later one would.
         if self.reply.send(answer).is_err() {
@@ -112,8 +120,8 @@ mod tests {
         let mut ran = None;
 
         call.answer(
-            Some(Path::new("/ledgers/home.pldb")),
-            |tool, arguments, assistant| {
+            Some((Path::new("/ledgers/home.pldb"), ())),
+            |(), tool, arguments, assistant| {
                 ran = Some((tool.to_string(), arguments, assistant.to_string()));
                 WriteAnswer::Wrote(json!({ "changed": true }))
             },
@@ -135,10 +143,10 @@ mod tests {
 
     #[test]
     fn a_call_for_another_ledger_or_none_is_refused_unrun() {
-        for open in [Some(Path::new("/ledgers/other.pldb")), None] {
+        for open in [Some((Path::new("/ledgers/other.pldb"), ())), None] {
             let (call, mut answer) = call();
 
-            call.answer(open, |_, _, _| {
+            call.answer(open, |(), _, _, _| {
                 panic!("a call for a Ledger not open never runs")
             });
 
@@ -155,8 +163,9 @@ mod tests {
         drop(answer);
 
         assert!(!call.is_awaited());
-        call.answer(Some(Path::new("/ledgers/home.pldb")), |_, _, _| {
-            panic!("a call no one awaits never runs")
-        });
+        call.answer(
+            Some((Path::new("/ledgers/home.pldb"), ())),
+            |(), _, _, _| panic!("a call no one awaits never runs"),
+        );
     }
 }

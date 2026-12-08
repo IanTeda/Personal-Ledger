@@ -16,6 +16,7 @@
 //!
 //! Every Add and Edit hands the server the Assistants afresh.
 
+use lib_list_cursor::{Step, step};
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::{BACK, LIST_NEXT, LIST_PREVIOUS, NEXT_FIELD, SELECT};
@@ -445,11 +446,7 @@ impl AssistantFormPresenter {
                         .iter()
                         .position(|approve| *approve == self.approve)
                         .unwrap_or(0);
-                    let next = if input == DialogInput::Right {
-                        (at + 1).min(APPROVALS.len() - 1)
-                    } else {
-                        at.saturating_sub(1)
-                    };
+                    let next = step(at, APPROVALS.len(), towards(input == DialogInput::Right));
                     self.set_approve(APPROVALS[next]);
                 }
                 AssistantField::Name => {}
@@ -506,11 +503,7 @@ impl AssistantFormPresenter {
             .iter()
             .position(|level| *level == self.levels.get(&domain.key))
             .unwrap_or(0);
-        let next = if right {
-            (at + 1).min(LEVELS.len() - 1)
-        } else {
-            at.saturating_sub(1)
-        };
+        let next = step(at, LEVELS.len(), towards(right));
         self.set_level(row, LEVELS[next], router);
     }
 
@@ -667,6 +660,11 @@ impl AssistantFormPresenter {
             self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),
         ]
     }
+}
+
+/// Right steps along a choice, Left back, clamped at either end.
+fn towards(right: bool) -> Step {
+    if right { Step::Next } else { Step::Prev }
 }
 
 #[cfg(test)]

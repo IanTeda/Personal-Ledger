@@ -478,11 +478,7 @@ pub fn skip_bill(
     let mut ports = shared.borrow_mut();
     let entry = arguments.id();
     if is_skipped(&*ports, entry) {
-        return Ok(Change {
-            row: row(&*ports, entry, writes.today())?,
-            label: None,
-            question: None,
-        });
+        return Ok(Change::unchanged(row(&*ports, entry, writes.today())?));
     }
     SkipBill { entry }.run(ports.split_mut().bills)?;
     let (plan, due) = (plan_name(&*ports, entry), entry.due.to_string());
@@ -513,11 +509,7 @@ pub fn unskip_bill(
         .iter()
         .any(|found| found.id() == entry && !found.superseded && found.is_unresolved());
     if open {
-        return Ok(Change {
-            row: row(&*ports, entry, writes.today())?,
-            label: None,
-            question: None,
-        });
+        return Ok(Change::unchanged(row(&*ports, entry, writes.today())?));
     }
     UnskipBill { entry }.run(ports.split_mut().bills)?;
     let (plan, due) = (plan_name(&*ports, entry), entry.due.to_string());

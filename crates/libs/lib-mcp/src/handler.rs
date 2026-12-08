@@ -5,7 +5,8 @@
 //! correct its call. A write by an Assistant on Ask each time is approved first (ADR-0073,
 //! [`crate::approval`]).
 
-use std::path::PathBuf;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -70,18 +71,13 @@ pub(crate) struct Asking {
 pub(crate) struct Handler(pub(crate) Arc<Tools>);
 
 impl Handler {
-    /// The tools `caller` may see: a read tool of a domain at Read or Read & write, a write tool
-    /// only at Read & write.
-    fn visible(&self, caller: &Caller) -> Vec<ToolDescriptor> {
-        self.0
-            .toolbox
-            .tools()
-            .into_iter()
-            .filter(|tool| match (caller.access.get(tool.domain), tool.access) {
-                (Access::Off, _) | (Access::Read, ToolAccess::Write) => false,
-                (Access::Read, ToolAccess::Read) | (Access::ReadWrite, _) => true,
-            })
-            .collect()
+    /// Whether `caller` may see `tool`: a read tool of a domain at Read or Read & write, a write
+    /// tool only at Read & write.
+    fn sees(caller: &Caller, tool: &ToolDescriptor) -> bool {
+        match (caller.access.get(tool.domain), tool.access) {
+            (Access::Off, _) | (Access::Read, ToolAccess::Write) => false,
+            (Access::Read, ToolAccess::Read) | (Access::ReadWrite, _) => true,
+        }
     }
 
     /// The tool's result, or none when the toolbox doesn't know it, which is answered as for a
@@ -102,62 +98,25 @@ impl Handler {
             .clone();
         // A write runs on the Client's main thread, not a snapshot, so it holds no slot
         // (ADR-0071, ADR-0074).
-        let _slot = match tool.access {
-            ToolAccess::Read => match self.slot(caller, tool).await {
-                Some(slot) => slot,
-                None => return Some(failed(&ToolFailure::Busy).into()),
-            },
+        match tool.access {
+            ToolAccess::Read => self.read(caller, tool, arguments, ledger).await,
             ToolAccess::Write => {
-                let Some(ledger) = ledger else {
-                    return Some(failed(&ToolFailure::NoLedgerOpen).into());
-                };
-                if caller.approve == Approval::Ask {
-                    match self.gate(caller, tool, &arguments, &ledger, asking) {
-                        Gate::Write => {}
-                        Gate::Refuse(failure) => return Some(failed(&failure).into()),
-                        // A dry run words the question, holding a snapshot slot as a read does
-                        // (ADR-0073).
-                        Gate::Ask => {
-                            let previewed = match self.slot(caller, tool).await {
-                                None => Err(ToolFailure::Busy),
-                                Some(_slot) => {
-                                    self.0
-                                        .toolbox
-                                        .preview(
-                                            tool.name,
-                                            arguments.clone(),
-                                            &ledger,
-                                            &caller.name,
-                                        )
-                                        .await
-                                }
-                            };
-                            match previewed {
-                                Ok(Some(question)) => {
-                                    tracing::debug!(assistant_id = %caller.id, tool = tool.name, "Asked an Assistant's host to approve a change");
-                                    return Some(
-                                        self.0
-                                            .approvals
-                                            .ask(
-                                                caller.id, tool.name, &arguments, &ledger, question,
-                                            )
-                                            .into(),
-                                    );
-                                }
-                                // A change of nothing asks nothing: it runs, answering
-                                // `changed: false`.
-                                Ok(None) => {}
-                                Err(ToolFailure::UnknownTool) => return None,
-                                Err(failure) => return Some(failed(&failure).into()),
-                            }
-                        }
-                    }
-                }
-                return self
-                    .write(caller, tool, arguments, ledger)
+                self.gated_write(caller, tool, arguments, ledger, asking)
                     .await
-                    .map(Into::into);
             }
+        }
+    }
+
+    /// A read tool's result, run on a snapshot while holding a slot.
+    async fn read(
+        &self,
+        caller: &Caller,
+        tool: &ToolDescriptor,
+        arguments: Value,
+        ledger: Option<PathBuf>,
+    ) -> Option<CallToolResponse> {
+        let Some(_slot) = self.slot(caller, tool).await else {
+            return Some(failed(&ToolFailure::Busy).into());
         };
         match self
             .0
@@ -171,6 +130,72 @@ impl Handler {
         }
     }
 
+    /// A write tool's result, or the approval its Assistant's host is asked for first.
+    async fn gated_write(
+        &self,
+        caller: &Caller,
+        tool: &ToolDescriptor,
+        arguments: Value,
+        ledger: Option<PathBuf>,
+        asking: Asking,
+    ) -> Option<CallToolResponse> {
+        let Some(ledger) = ledger else {
+            return Some(failed(&ToolFailure::NoLedgerOpen).into());
+        };
+        if caller.approve == Approval::Ask {
+            match self.gate(caller, tool, &arguments, &ledger, asking) {
+                Gate::Write => {}
+                Gate::Refuse(failure) => return Some(failed(&failure).into()),
+                Gate::Ask => {
+                    if let ControlFlow::Break(answer) =
+                        self.ask(caller, tool, &arguments, &ledger).await
+                    {
+                        return answer;
+                    }
+                }
+            }
+        }
+        self.write(caller, tool, arguments, ledger)
+            .await
+            .map(Into::into)
+    }
+
+    /// Asks the Assistant's host to approve a write, worded by a dry run holding a snapshot slot as
+    /// a read does (ADR-0073): `Break` with the call's answer (the question, a failure, or none for
+    /// a tool not on the list), or `Continue` when the change is of nothing, which asks nothing and
+    /// runs, answering `changed: false`.
+    async fn ask(
+        &self,
+        caller: &Caller,
+        tool: &ToolDescriptor,
+        arguments: &Value,
+        ledger: &Path,
+    ) -> ControlFlow<Option<CallToolResponse>> {
+        let previewed = match self.slot(caller, tool).await {
+            None => Err(ToolFailure::Busy),
+            Some(_slot) => {
+                self.0
+                    .toolbox
+                    .preview(tool.name, arguments.clone(), ledger, &caller.name)
+                    .await
+            }
+        };
+        match previewed {
+            Ok(Some(question)) => {
+                tracing::debug!(assistant_id = %caller.id, tool = tool.name, "Asked an Assistant's host to approve a change");
+                ControlFlow::Break(Some(
+                    self.0
+                        .approvals
+                        .ask(caller.id, tool.name, arguments, ledger, question)
+                        .into(),
+                ))
+            }
+            Ok(None) => ControlFlow::Continue(()),
+            Err(ToolFailure::UnknownTool) => ControlFlow::Break(None),
+            Err(failure) => ControlFlow::Break(Some(failed(&failure).into())),
+        }
+    }
+
     /// Whether a write by an Assistant on Ask each time may go ahead: a retry carrying its approved
     /// state does, a first call is asked about if its host can show an approval, and anything else
     /// is refused.
@@ -179,7 +204,7 @@ impl Handler {
         caller: &Caller,
         tool: &ToolDescriptor,
         arguments: &Value,
-        ledger: &std::path::Path,
+        ledger: &Path,
         asking: Asking,
     ) -> Gate {
         match asking.state.as_deref() {
@@ -318,7 +343,15 @@ impl ServerHandler for Handler {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let tools = caller(&context)
-            .map(|caller| self.visible(&caller).iter().map(tool).collect())
+            .map(|caller| {
+                self.0
+                    .toolbox
+                    .tools()
+                    .iter()
+                    .filter(|descriptor| Self::sees(&caller, descriptor))
+                    .map(tool)
+                    .collect()
+            })
             .unwrap_or_default();
         Ok(ListToolsResult::with_all_items(tools))
     }
@@ -329,10 +362,10 @@ impl ServerHandler for Handler {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let caller = caller(&context).ok_or_else(unknown_tool)?;
-        let tool = self
-            .visible(&caller)
-            .into_iter()
-            .find(|tool| tool.name == request.name)
+        let tools = self.0.toolbox.tools();
+        let tool = tools
+            .iter()
+            .find(|tool| tool.name == request.name && Self::sees(&caller, tool))
             .ok_or_else(unknown_tool)?;
         let arguments = request.arguments.map_or(Value::Null, Value::Object);
         let asking = Asking {
@@ -343,7 +376,7 @@ impl ServerHandler for Handler {
             state: request.request_state,
             responses: request.input_responses,
         };
-        self.call(&caller, &tool, arguments, asking)
+        self.call(&caller, tool, arguments, asking)
             .await
             .ok_or_else(unknown_tool)
     }

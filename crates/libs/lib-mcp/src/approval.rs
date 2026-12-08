@@ -194,8 +194,7 @@ pub(crate) fn can_elicit(
 /// What the state is signed against besides itself: the Assistant, the tool and the arguments'
 /// SHA-256, so it can't be spent by another Assistant or on another change.
 fn binding(assistant: AssistantId, tool: &str, arguments: &Value) -> String {
-    let digest = Sha256::digest(arguments.to_string().as_bytes());
-    let hash: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hash = hex(&Sha256::digest(arguments.to_string().as_bytes()));
     format!("{assistant}\n{tool}\n{hash}")
 }
 
@@ -209,5 +208,10 @@ fn fresh_codec() -> RequestStateCodec {
 fn nonce() -> String {
     let mut bytes = [0_u8; 16];
     rand::rngs::OsRng.fill_bytes(&mut bytes);
+    hex(&bytes)
+}
+
+/// `bytes` as lowercase hex digits, two to a byte.
+fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

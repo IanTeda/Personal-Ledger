@@ -5,7 +5,6 @@
 //! Assistant, raised on the bin's Notice queue. An `impl Root` block.
 
 use gpui::Context;
-use lib_viper::assistant::{ToolFailure, WriteAnswer};
 
 use super::Root;
 use crate::notices::Queue;
@@ -21,19 +20,15 @@ impl Root {
         cx.spawn(async move |this, cx| {
             while let Some(call) = calls.recv().await {
                 let ran = this.update(cx, |shell, cx| {
-                    let open = shell.ledger_path().map(std::path::Path::to_path_buf);
-                    call.answer(open.as_deref(), |tool, arguments, assistant| {
-                        crate::input::send(cx, |_| match (&shell.open, open.as_deref()) {
-                            (Some(ledger), Some(path)) => tools.write(
-                                &ledger.ports,
-                                tool,
-                                arguments,
-                                assistant,
-                                path,
-                                &mut Queue,
-                            ),
-                            // `answer` only runs a call for the Ledger open now.
-                            _ => WriteAnswer::Failed(ToolFailure::LedgerChanged),
+                    let path = shell.ledger_path().map(std::path::Path::to_path_buf);
+                    let open = shell
+                        .open
+                        .as_ref()
+                        .zip(path.as_deref())
+                        .map(|(ledger, path)| (path, (ledger, path)));
+                    call.answer(open, |(ledger, path), tool, arguments, assistant| {
+                        crate::input::send(cx, |_| {
+                            tools.write(&ledger.ports, tool, arguments, assistant, path, &mut Queue)
                         })
                     });
                 });

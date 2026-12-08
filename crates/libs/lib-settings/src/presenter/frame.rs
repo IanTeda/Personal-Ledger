@@ -315,7 +315,7 @@ impl SettingsFramePresenter {
     }
 
     /// Whether `page` can show: every This device page, and a This Ledger page only with a Ledger
-    /// open. A page not built (AI assistants, History) never does.
+    /// open. A page not built (History) never does.
     pub fn can_show(&self, page: SettingsPage) -> bool {
         SettingsPage::ALL.contains(&page) && (self.ledger_open || !page.needs_ledger())
     }

@@ -26,7 +26,6 @@ use lib_shell::{
 use lib_toast::{Display, Notice, ToastKind, Toasts};
 use lib_tracing::{LOG_CAPACITY, LogBuffer};
 use lib_units::presenter::PRICE_CHECK;
-use lib_viper::assistant::{ToolFailure, WriteAnswer};
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::keymap::{ArgumentValue, Keymap};
 use lib_viper::presenter::Presenter as _;
@@ -428,25 +427,22 @@ impl Shell {
         let Some((_, tools)) = &self.assistant_writes else {
             return;
         };
-        let open = self.ledger.as_ref().map(|ledger| ledger.path.clone());
+        let open = self
+            .ledger
+            .as_ref()
+            .map(|ledger| (ledger.path.as_path(), ledger));
         let mut notices: Vec<Notice> = Vec::new();
-        call.answer(open.as_deref(), |tool, arguments, assistant| {
-            match &self.ledger {
-                Some(ledger) => {
-                    let answer = tools.write(
-                        &ledger.units.ledger,
-                        tool,
-                        arguments,
-                        assistant,
-                        &ledger.path,
-                        &mut notices,
-                    );
-                    ledger.units.commit();
-                    answer
-                }
-                // `answer` only runs a call for the Ledger open now.
-                None => WriteAnswer::Failed(ToolFailure::LedgerChanged),
-            }
+        call.answer(open, |ledger, tool, arguments, assistant| {
+            let answer = tools.write(
+                &ledger.units.ledger,
+                tool,
+                arguments,
+                assistant,
+                &ledger.path,
+                &mut notices,
+            );
+            ledger.units.commit();
+            answer
         });
         for notice in notices {
             match notice {
@@ -3266,6 +3262,7 @@ mod tests {
 
     use super::*;
     use crate::units::SAMPLE_DAY;
+    use lib_viper::assistant::{ToolFailure, WriteAnswer};
 
     /// The Clock every test's Shell reads: the sample seed's day, so no test reads the real time.
     fn test_clock() -> Clock {

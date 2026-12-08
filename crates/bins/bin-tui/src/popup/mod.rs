@@ -11,6 +11,7 @@
 pub mod account;
 pub mod category;
 pub mod folder_picker;
+pub(crate) mod form;
 pub mod payee;
 pub mod settings;
 pub mod tag;

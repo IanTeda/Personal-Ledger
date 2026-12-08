@@ -249,12 +249,12 @@ mod tests {
     }
 
     impl AssistantToolbox for Tools {
-        fn tools(&self) -> Vec<ToolDescriptor> {
-            vec![
+        fn tools(&self) -> Arc<[ToolDescriptor]> {
+            Arc::new([
                 descriptor("list_tags", "tags", ToolAccess::Read),
                 descriptor("add_tag", "tags", ToolAccess::Write),
                 descriptor("list_payees", "payees", ToolAccess::Read),
-            ]
+            ])
         }
 
         fn call(&self, _name: &str, _arguments: Value, _ledger: Option<&Path>) -> ToolCall {

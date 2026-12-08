@@ -254,11 +254,7 @@ pub fn rename_category(
         .ok_or(Error::NotFound)?;
     let name = clean_name(&rows, Some(before.id), before.parent, &arguments.name)?;
     if name == before.name {
-        return Ok(Change {
-            row: AssistantCategory::from(&before),
-            label: None,
-            question: None,
-        });
+        return Ok(Change::unchanged(AssistantCategory::from(&before)));
     }
     let category = RenameCategory {
         id: before.id,

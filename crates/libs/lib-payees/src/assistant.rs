@@ -222,11 +222,7 @@ pub fn edit_payee(
         && draft.default_category == before.default_category
         && draft.aliases == before.aliases
     {
-        return Ok(Change {
-            row: AssistantPayee::from(&before),
-            label: None,
-            question: None,
-        });
+        return Ok(Change::unchanged(AssistantPayee::from(&before)));
     }
     let payee = EditPayee {
         id: before.id,
@@ -268,11 +264,12 @@ pub fn edit_payee(
 fn refusal_text(error: &Error) -> String {
     match error {
         Error::NameRequired => msg::payees_assistant_refusal_name_required(),
-        Error::DuplicateName(name) => msg::payees_error_name_taken(name),
-        Error::AliasTaken { alias, owner } => msg::payees_error_alias_taken(alias, owner),
         Error::NotFound => msg::payees_assistant_refusal_not_found(),
         Error::DefaultCategoryNotALeaf => msg::payees_assistant_refusal_not_a_leaf(),
         Error::InUse(_) => msg::payees_refusal_gone(),
+        other @ (Error::DuplicateName(_) | Error::AliasTaken { .. }) => {
+            crate::presenter::refusal_text(other)
+        }
     }
 }
 

@@ -21,7 +21,7 @@ use crate::{Error, msg};
 
 /// A name's problem as the form words it, or the refusal it shows in its place: a blank name only
 /// keeps Save from confirming, so it has no text of its own here.
-fn name_error_text(error: &Error) -> String {
+pub(crate) fn name_error_text(error: &Error) -> String {
     match error {
         Error::DuplicateName(name) => msg::tags_error_name_taken(name),
         Error::NoLetterOrDigit => msg::tags_error_no_letter_or_digit(),

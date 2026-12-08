@@ -40,6 +40,13 @@ pub struct McpServer {
     running: Mutex<Running>,
 }
 
+/// The waits a test shortens through the `with_` builders.
+struct Timings {
+    slot_wait: Duration,
+    write_wait: Duration,
+    approval_ttl: Duration,
+}
+
 /// The status, and while On the token that stops it.
 struct Running {
     status: ServerStatus,
@@ -71,45 +78,38 @@ impl McpServer {
 
     /// The same server with a call waiting `wait` for a snapshot slot rather than ten seconds, so a
     /// test of the busy refusal needn't wait the full time. Not a setting (#1767).
-    pub fn with_slot_wait(mut self, wait: Duration) -> Self {
-        self.tools = Arc::new(Tools {
-            toolbox: Arc::clone(&self.tools.toolbox),
-            ledger: RwLock::new(None),
-            slots: Arc::clone(&self.tools.slots),
-            slot_wait: wait,
-            writes: self.tools.writes.clone(),
-            write_wait: self.tools.write_wait,
-            approvals: Approvals::new(self.tools.approvals.ttl()),
-        });
-        self
+    pub fn with_slot_wait(self, wait: Duration) -> Self {
+        self.retimed(|timings| timings.slot_wait = wait)
     }
 
     /// The same server with a write waiting `wait` for the Client's answer rather than thirty
     /// seconds, so a test of the timeout needn't wait the full time. Not a setting (ADR-0074).
-    pub fn with_write_wait(mut self, wait: Duration) -> Self {
-        self.tools = Arc::new(Tools {
-            toolbox: Arc::clone(&self.tools.toolbox),
-            ledger: RwLock::new(None),
-            slots: Arc::clone(&self.tools.slots),
-            slot_wait: self.tools.slot_wait,
-            writes: self.tools.writes.clone(),
-            write_wait: wait,
-            approvals: Approvals::new(self.tools.approvals.ttl()),
-        });
-        self
+    pub fn with_write_wait(self, wait: Duration) -> Self {
+        self.retimed(|timings| timings.write_wait = wait)
     }
 
     /// The same server with an approval expiring after `ttl` rather than ten minutes, so a test of
     /// the expiry needn't wait the full time. Not a setting (ADR-0073).
-    pub fn with_approval_ttl(mut self, ttl: Duration) -> Self {
+    pub fn with_approval_ttl(self, ttl: Duration) -> Self {
+        self.retimed(|timings| timings.approval_ttl = ttl)
+    }
+
+    /// The same server with the waits `change` sets, for a `with_` builder run before it starts.
+    fn retimed(mut self, change: impl FnOnce(&mut Timings)) -> Self {
+        let mut timings = Timings {
+            slot_wait: self.tools.slot_wait,
+            write_wait: self.tools.write_wait,
+            approval_ttl: self.tools.approvals.ttl(),
+        };
+        change(&mut timings);
         self.tools = Arc::new(Tools {
             toolbox: Arc::clone(&self.tools.toolbox),
             ledger: RwLock::new(None),
             slots: Arc::clone(&self.tools.slots),
-            slot_wait: self.tools.slot_wait,
+            slot_wait: timings.slot_wait,
             writes: self.tools.writes.clone(),
-            write_wait: self.tools.write_wait,
-            approvals: Approvals::new(ttl),
+            write_wait: timings.write_wait,
+            approvals: Approvals::new(timings.approval_ttl),
         });
         self
     }

@@ -82,8 +82,8 @@ fn descriptor(name: &'static str, domain: &'static str, access: ToolAccess) -> T
 }
 
 impl AssistantToolbox for FakeToolbox {
-    fn tools(&self) -> Vec<ToolDescriptor> {
-        vec![
+    fn tools(&self) -> Arc<[ToolDescriptor]> {
+        Arc::new([
             descriptor("list_tags", "tags", ToolAccess::Read),
             descriptor("hold", "tags", ToolAccess::Read),
             descriptor("retag", "tags", ToolAccess::Write),
@@ -92,7 +92,7 @@ impl AssistantToolbox for FakeToolbox {
             descriptor("list_payees", "payees", ToolAccess::Read),
             descriptor("edit_payee", "payees", ToolAccess::Write),
             descriptor("add_category", "categories", ToolAccess::Write),
-        ]
+        ])
     }
 
     fn preview(
@@ -232,8 +232,8 @@ fn answer_on_a_thread(mut calls: WriteCalls, open: &'static str) {
     std::thread::spawn(move || {
         while let Some(call) = calls.blocking_recv() {
             call.answer(
-                Some(Path::new(open)),
-                |tool, arguments, assistant| match tool {
+                Some((Path::new(open), ())),
+                |(), tool, arguments, assistant| match tool {
                     "add_tag" => WriteAnswer::Wrote(json!({
                         "name": arguments["name"],
                         "assistant": assistant,
@@ -621,7 +621,7 @@ async fn a_write_the_client_doesnt_answer_in_time_is_not_answered_and_never_runs
         busy_until.send(()).expect("the test waits for the call");
         wait_until_given_up(&call);
         let mut ran = false;
-        call.answer(Some(Path::new(HOME)), |_, _, _| {
+        call.answer(Some((Path::new(HOME), ())), |(), _, _, _| {
             ran = true;
             WriteAnswer::Wrote(json!({ "changed": true }))
         });

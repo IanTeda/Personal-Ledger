@@ -125,13 +125,6 @@ pub struct AssistantRecord {
     pub access: BTreeMap<String, AssistantAccess>,
 }
 
-impl AssistantRecord {
-    /// `domain`'s level, Off when the entry doesn't name it.
-    pub fn access(&self, domain: &str) -> AssistantAccess {
-        self.access.get(domain).copied().unwrap_or_default()
-    }
-}
-
 /// The device's `assistants.conf`, read and written whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssistantsConf {
@@ -572,7 +565,7 @@ mod tests {
         ];
         conf.write(&records).expect("the records write");
         assert_eq!(conf.read().expect("the file reads"), records);
-        assert_eq!(records[1].access("tags"), AssistantAccess::Off);
+        assert_eq!(records[1].access.get("tags"), None);
     }
 
     #[test]

@@ -306,14 +306,15 @@ pub struct AssistantSplit {
     pub tag_ids: Vec<String>,
 }
 
-/// The Unit of Account `account`, its code empty only on a hand-edited file, since the foreign
+/// Each Account's Unit, read once per tool call rather than once per row, since every read of the
+/// Accounts builds them all. A Unit's code is empty only on a hand-edited file, since the foreign
 /// keys keep every Unit an Account names.
-fn account_unit(ports: &dyn TransactionsPorts, account: AccountId) -> Option<UnitId> {
+fn account_units(ports: &dyn TransactionsPorts) -> BTreeMap<AccountId, UnitId> {
     ports
         .transaction_accounts()
         .into_iter()
-        .find(|row| row.id == account)
-        .map(|row| row.unit)
+        .map(|row| (row.id, row.unit))
+        .collect()
 }
 
 fn assistant_unit(ports: &dyn TransactionsPorts, unit: Option<UnitId>) -> AssistantUnit {
@@ -380,10 +381,11 @@ pub fn search_transactions(
     let next_cursor = (start + page.len() < total_count)
         .then(|| page.last().map(|row| Cursor::of(row.transaction).encode()))
         .flatten();
+    let units = account_units(ports);
     TransactionPage {
         transactions: page
             .into_iter()
-            .map(|row| assistant_transaction(ports, row))
+            .map(|row| assistant_transaction(ports, &units, row))
             .collect(),
         total_count,
         next_cursor,
@@ -392,6 +394,7 @@ pub fn search_transactions(
 
 fn assistant_transaction(
     ports: &dyn TransactionsPorts,
+    units: &BTreeMap<AccountId, UnitId>,
     row: &VisibleRow<'_>,
 ) -> AssistantTransaction {
     let transaction = row.transaction;
@@ -405,7 +408,7 @@ fn assistant_transaction(
         amount: row.amount.to_string(),
         partial: row.partial,
         total: transaction.total().to_string(),
-        unit: assistant_unit(ports, account_unit(ports, transaction.account_id)),
+        unit: assistant_unit(ports, units.get(&transaction.account_id).copied()),
         splits: transaction
             .splits
             .iter()
@@ -541,8 +544,9 @@ pub fn spending_totals(ports: &dyn TransactionsPorts, totals: SpendingTotals) ->
     let visible = query(ports, &transactions, &filters, "");
     // The null key sorts last: `true` after `false`.
     let mut groups: BTreeMap<(bool, String), BTreeMap<Option<UnitId>, Money>> = BTreeMap::new();
+    let units = account_units(ports);
     for row in &visible.rows {
-        let unit = account_unit(ports, row.transaction.account_id);
+        let unit = units.get(&row.transaction.account_id).copied();
         for split in &row.transaction.splits {
             for key in keys(totals.group_by, row.transaction, split) {
                 let by_unit = groups
@@ -551,7 +555,7 @@ pub fn spending_totals(ports: &dyn TransactionsPorts, totals: SpendingTotals) ->
                 let sum = by_unit
                     .entry(unit)
                     .or_insert_with(|| Money(bigdecimal::BigDecimal::from(0)));
-                *sum = Money(sum.0.clone() + split.amount.0.clone());
+                sum.0 += &split.amount.0;
             }
         }
     }

@@ -19,7 +19,6 @@ use lib_shell::DialogCommand;
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::keymap::{Keymap, SELECT};
 use lib_viper::presenter::{DialogPresenter as _, Presenter as _};
-use lib_viper::view::{DialogFrame, Hint, TextFieldView};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -30,16 +29,10 @@ use ratatui::{
 
 use crate::colours::Colours;
 use crate::keys::{chord, edited};
-use crate::popup::REFERENCE_TERMINAL_WIDTH;
-
-/// The window's width: ~88% of the reference terminal, as the unit forms take.
-const POPUP_WIDTH: u16 = (REFERENCE_TERMINAL_WIDTH as u32 * 88 / 100) as u16;
+use crate::popup::form::{self, POPUP_WIDTH, footer_line, popup_rect};
 
 /// The label column, wide enough for the longest domain name and the Name label with a gap.
 const LABEL_WIDTH: u16 = 20;
-
-/// What separates one footer key from the next.
-const FOOTER_SEPARATOR: &str = " \u{b7} ";
 
 /// The open Dialog: its Presenter, the form boxed as the larger.
 pub enum Dialog {
@@ -135,8 +128,15 @@ impl Dialog {
         frame.render_widget(Block::new().borders(Borders::BOTTOM), rule);
         frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body);
         frame.render_widget(Block::new().borders(Borders::BOTTOM), footer_rule);
+        // The submit leads the footer, so a hint of its chord isn't drawn twice.
+        let confirm = keymap.hint_chord(SELECT);
         frame.render_widget(
-            Paragraph::new(footer_line(&dialog, &hints, keymap, c)),
+            Paragraph::new(footer_line(
+                &dialog,
+                hints.into_iter().filter(|hint| hint.chord != confirm),
+                keymap,
+                c,
+            )),
             footer,
         );
     }
@@ -196,7 +196,7 @@ fn form_lines(view: &AssistantFormViewModel, c: &Colours) -> Vec<Line<'static>> 
         )));
         return lines;
     }
-    lines.push(text_line(&view.name, c));
+    lines.push(form::text_line(&view.name, LABEL_WIDTH, c));
     if let Some(error) = &view.name_error {
         lines.push(Line::from(Span::styled(error.clone(), c.negative())));
     }
@@ -279,76 +279,9 @@ fn approve_lines(view: &AssistantFormViewModel, c: &Colours) -> Vec<Line<'static
 }
 
 fn label(text: &str, focused: bool, c: &Colours) -> Span<'static> {
-    let style = if focused {
-        Style::default().add_modifier(Modifier::BOLD)
-    } else {
-        c.muted()
-    };
-    Span::styled(
-        format!("{text:<width$}", width = usize::from(LABEL_WIDTH)),
-        style,
-    )
+    form::label(text, focused, LABEL_WIDTH, c)
 }
 
 fn fact(name: &str, value: &str, c: &Colours) -> Line<'static> {
     Line::from(vec![label(name, false, c), Span::raw(value.to_owned())])
-}
-
-fn text_line(field: &TextFieldView, c: &Colours) -> Line<'static> {
-    let drawn = field.drawn();
-    let empty = drawn.is_empty();
-    let value = if empty {
-        Span::styled(field.placeholder.clone(), c.muted())
-    } else {
-        Span::raw(drawn.into_owned())
-    };
-    let mut spans = vec![label(&field.label, field.focused, c)];
-    if field.focused && empty {
-        spans.push(Span::styled(" ", c.cursor()));
-        spans.push(value);
-    } else {
-        spans.push(value);
-        if field.focused {
-            spans.push(Span::styled(" ", c.cursor()));
-        }
-    }
-    Line::from(spans)
-}
-
-fn footer_line<'a>(
-    dialog: &DialogFrame,
-    hints: &[Hint],
-    keymap: &Keymap<DialogCommand>,
-    c: &Colours,
-) -> Line<'a> {
-    let submit = if !dialog.can_confirm {
-        c.muted()
-    } else if dialog.destructive {
-        c.negative().add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().add_modifier(Modifier::BOLD)
-    };
-    let confirm = keymap.hint_chord(SELECT);
-    let mut spans = vec![Span::styled(format!("{confirm} {}", dialog.submit), submit)];
-    for hint in hints.iter().filter(|hint| hint.chord != confirm) {
-        spans.push(Span::styled(
-            format!("{FOOTER_SEPARATOR}{} {}", hint.chord, hint.action),
-            c.muted(),
-        ));
-    }
-    Line::from(spans)
-}
-
-fn popup_rect(area: Rect, content_rows: u16) -> Rect {
-    let width = POPUP_WIDTH.min(area.width);
-    let x = area.x + area.width.saturating_sub(width) / 2;
-    let height = content_rows.saturating_add(2).min(area.height);
-    let anchor_y = area.y + (area.height / 6).max(1);
-    let y = anchor_y.min(area.y + area.height.saturating_sub(height));
-    Rect {
-        x,
-        y,
-        width,
-        height,
-    }
 }

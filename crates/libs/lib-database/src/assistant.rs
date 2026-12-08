@@ -21,7 +21,7 @@
 
 use std::cell::RefCell;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -590,7 +590,7 @@ impl AssistantTools {
             arguments,
             Wording {
                 assistant,
-                ledger: &ledger_name(ledger),
+                ledger: &lib_shell::explorer::display_name(ledger),
             },
             notify,
         )
@@ -602,31 +602,6 @@ impl AssistantTools {
     fn tools(&self) -> &[ReadTool] {
         &self.tools
     }
-
-    /// Runs the tool `name` on an Assistant's `arguments` against the Ledger file at `ledger`, the
-    /// one its Client has open, returning the tool's result as JSON. Call it on a tokio runtime:
-    /// the load, through a read-only writer of the call's own, and the handler run in one blocking
-    /// task, and the writer stops when it ends.
-    ///
-    /// # Errors
-    /// Returns [`Error::NoLedgerOpen`] with no Ledger open, [`Error::UnknownAssistantTool`] for a
-    /// name not on the list, [`Error::AssistantTool`] for arguments the tool's input refuses,
-    /// [`Error::Sqlx`] if the file can't be read, or [`Error::SnapshotStopped`] if the task
-    /// stops.
-    #[tracing::instrument(name = "Run an Assistant tool", level = "debug", skip_all)]
-    pub async fn call(&self, name: &str, arguments: Value, ledger: Option<&Path>) -> Result<Value> {
-        let ledger: PathBuf = ledger.ok_or(Error::NoLedgerOpen)?.to_path_buf();
-        let tool = self
-            .tools
-            .iter()
-            .find(|tool| tool.name() == name)
-            .ok_or_else(|| Error::UnknownAssistantTool(name.to_string()))?
-            .clone();
-        tracing::debug!(tool = tool.name(), "Assistant tool called");
-        let today = self.clock.today();
-        tokio::task::spawn_blocking(move || tool.run(&read_only(&ledger)?, today, arguments))
-            .await?
-    }
 }
 
 /// A read-only writer of a call's own on the Ledger file at `ledger`, the pending batch its stores
@@ -637,29 +612,41 @@ fn read_only(ledger: &Path) -> Result<PendingWrites> {
     Ok(PendingWrites::new(writer))
 }
 
-/// The name an approval question and a change call the Ledger at `ledger` by: its file name.
-fn ledger_name(ledger: &Path) -> String {
-    ledger
-        .file_name()
-        .map_or_else(|| ledger.to_string_lossy(), |name| name.to_string_lossy())
-        .into_owned()
-}
-
 /// How the transport reaches the tools (ADR-0071): each failure becomes the [`ToolFailure`] the
 /// Assistant is told, and a failure the Assistant can't correct is logged here, at `error`.
 impl AssistantToolbox for AssistantTools {
-    fn tools(&self) -> Vec<ToolDescriptor> {
-        self.descriptors.to_vec()
+    fn tools(&self) -> Arc<[ToolDescriptor]> {
+        Arc::clone(&self.descriptors)
     }
 
+    /// Runs the tool `name` on an Assistant's `arguments` against the Ledger file at `ledger`, the
+    /// one its Client has open, returning the tool's result as JSON. Call it on a tokio runtime:
+    /// the load, through a read-only writer of the call's own, and the handler run in one blocking
+    /// task, and the writer stops when it ends. It fails as [`ToolFailure::NoLedgerOpen`] with no
+    /// Ledger open, [`ToolFailure::UnknownTool`] for a name not on the list,
+    /// [`ToolFailure::BadArguments`] for arguments the tool's input refuses, or
+    /// [`ToolFailure::Failed`], logged, if the file can't be read or the task stops.
+    #[tracing::instrument(name = "Run an Assistant tool", level = "debug", skip_all)]
     fn call(&self, name: &str, arguments: Value, ledger: Option<&Path>) -> ToolCall {
-        let tools = self.clone();
-        let name = name.to_owned();
-        let ledger = ledger.map(Path::to_path_buf);
+        let Some(ledger) = ledger.map(Path::to_path_buf) else {
+            return ToolCall::new(async { Err(ToolFailure::NoLedgerOpen) });
+        };
+        let Some(at) = self.tools.iter().position(|tool| tool.name() == name) else {
+            return ToolCall::new(async { Err(ToolFailure::UnknownTool) });
+        };
+        // The shared list moves into the task, not a copy of the tool and its schemas.
+        let tools = Arc::clone(&self.tools);
+        let name = tools[at].name();
+        tracing::debug!(tool = name, "Assistant tool called");
+        let today = self.clock.today();
         ToolCall::new(async move {
-            AssistantTools::call(&tools, &name, arguments, ledger.as_deref())
-                .await
-                .map_err(|error| failure(&name, error))
+            tokio::task::spawn_blocking(move || {
+                tools[at].run(&read_only(&ledger)?, today, arguments)
+            })
+            .await
+            .map_err(Error::from)
+            .flatten()
+            .map_err(|error| failure(name, error))
         })
     }
 
@@ -674,27 +661,28 @@ impl AssistantToolbox for AssistantTools {
         ledger: &Path,
         assistant: &str,
     ) -> ToolCall<Option<String>> {
-        let Some(tool) = self.writes.iter().find(|tool| tool.name == name).cloned() else {
+        let Some(at) = self.writes.iter().position(|tool| tool.name == name) else {
             return ToolCall::new(async { Err(ToolFailure::UnknownTool) });
         };
-        tracing::debug!(tool = tool.name, "Assistant write previewed");
+        let writes = Arc::clone(&self.writes);
+        let name = writes[at].name;
+        tracing::debug!(tool = name, "Assistant write previewed");
         let ledger = ledger.to_path_buf();
         let assistant = assistant.to_owned();
         let today = self.clock.today();
         ToolCall::new(async move {
-            let name = tool.name;
             let ran = tokio::task::spawn_blocking(move || {
                 let host =
                     match read_only(&ledger).and_then(|pending| WriteHost::load(&pending, today)) {
                         Ok(host) => host,
                         Err(error) => return Preview::Failed(failure(name, error)),
                     };
-                tool.preview(
+                writes[at].preview(
                     &host,
                     arguments,
                     Wording {
                         assistant: &assistant,
-                        ledger: &ledger_name(&ledger),
+                        ledger: &lib_shell::explorer::display_name(&ledger),
                     },
                 )
             })
@@ -712,8 +700,6 @@ impl AssistantToolbox for AssistantTools {
 /// The [`ToolFailure`] an Assistant is told for `error`, from the tool `name`.
 fn failure(name: &str, error: Error) -> ToolFailure {
     match error {
-        Error::NoLedgerOpen => ToolFailure::NoLedgerOpen,
-        Error::UnknownAssistantTool(_) => ToolFailure::UnknownTool,
         Error::AssistantTool(lib_viper::Error::ToolJson(detail)) => {
             ToolFailure::BadArguments(detail.to_string())
         }
@@ -1182,28 +1168,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_call_with_no_ledger_open_is_refused_as_such() {
-        let error = AssistantTools::bound(Clock::fixed(today()))
-            .call("list_tags", json!({}), None)
-            .await
-            .expect_err("no Ledger is open");
-
-        assert_eq!(error, Error::NoLedgerOpen);
-    }
-
-    #[tokio::test]
-    async fn a_call_to_a_tool_not_on_the_list_is_an_unknown_tool() {
-        let dir = tempfile::tempdir().expect("a temporary directory");
-
-        let error = AssistantTools::bound(Clock::fixed(today()))
-            .call("drop_tables", json!({}), Some(&dir.path().join("x.pldb")))
-            .await
-            .expect_err("no such tool");
-
-        assert_eq!(error, Error::UnknownAssistantTool("drop_tables".into()));
-    }
-
     async fn toolbox_call(name: &str, arguments: Value, ledger: Option<&Path>) -> ToolFailure {
         let toolbox: Arc<dyn AssistantToolbox> =
             Arc::new(AssistantTools::bound(Clock::fixed(today())));
@@ -1469,7 +1433,7 @@ mod tests {
         let tools = AssistantTools::bound(Clock::fixed(today()));
 
         let writes: Vec<(&str, &str)> = AssistantToolbox::tools(&tools)
-            .into_iter()
+            .iter()
             .filter(|tool| tool.access == lib_viper::assistant::ToolAccess::Write)
             .map(|tool| (tool.name, tool.domain))
             .collect();

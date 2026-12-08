@@ -19,7 +19,7 @@ use lib_units::presenter::{
 };
 use lib_units::{SharedFetching, SharedPorts, UnitsDialog as Which};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
-use lib_viper::keymap::{Keymap, SELECT};
+use lib_viper::keymap::Keymap;
 use lib_viper::presenter::Presenter as _;
 use lib_viper::text_field::TextEdit;
 use lib_viper::view::{DialogFrame, SelectView, TextFieldView};
@@ -33,17 +33,10 @@ use ratatui::{
 
 use crate::colours::Colours;
 use crate::keys::{chord, edited};
-use crate::popup::REFERENCE_TERMINAL_WIDTH;
-
-/// The window's width: the ~88% of the reference terminal the unit forms have always taken
-/// (`docs/ux/tui-mockups/07-units/README.md` "The forms").
-const POPUP_WIDTH: u16 = (REFERENCE_TERMINAL_WIDTH as u32 * 88 / 100) as u16;
+use crate::popup::form::{self, POPUP_WIDTH, footer_line, popup_rect};
 
 /// The field label column, wide enough for the longest English label with a gap.
 const LABEL_WIDTH: u16 = 18;
-
-/// What separates one footer key from the next.
-const FOOTER_SEPARATOR: &str = " \u{b7} ";
 
 /// The open Units Dialog: its Presenter. The two form Presenters, the largest by far, are boxed so
 /// every Dialog isn't their size.
@@ -265,7 +258,10 @@ impl Dialog {
             body,
         );
         frame.render_widget(Block::new().borders(Borders::BOTTOM), footer_rule);
-        frame.render_widget(Paragraph::new(footer_line(&dialog, keymap, c)), footer);
+        frame.render_widget(
+            Paragraph::new(footer_line(&dialog, dialog.legend(keymap), keymap, c)),
+            footer,
+        );
     }
 
     fn items(&self) -> (DialogFrame, Vec<Item>) {
@@ -641,40 +637,9 @@ fn select<T: PartialEq>(view: &SelectView<T>) -> Item {
 }
 
 fn item_line<'a>(item: &'a Item, c: &Colours) -> Line<'a> {
-    let label = |text: &str, focused: bool| {
-        let style = if focused {
-            Style::default().add_modifier(Modifier::BOLD)
-        } else {
-            c.muted()
-        };
-        Span::styled(
-            format!("{text:<width$}", width = usize::from(LABEL_WIDTH)),
-            style,
-        )
-    };
+    let label = |text: &str, focused: bool| form::label(text, focused, LABEL_WIDTH, c);
     match item {
-        Item::Text(field) => {
-            // A hidden field (the API key) draws its dots.
-            let drawn = field.drawn();
-            let empty = drawn.is_empty();
-            let value = if empty {
-                Span::styled(field.placeholder.clone(), c.muted())
-            } else {
-                Span::raw(drawn.into_owned())
-            };
-            let mut spans = vec![label(&field.label, field.focused)];
-            if field.focused && empty {
-                // The caret sits before the placeholder, which typing replaces.
-                spans.push(Span::styled(" ", c.cursor()));
-                spans.push(value);
-            } else {
-                spans.push(value);
-                if field.focused {
-                    spans.push(Span::styled(" ", c.cursor()));
-                }
-            }
-            Line::from(spans)
-        }
+        Item::Text(field) => form::text_line(field, LABEL_WIDTH, c),
         Item::Select {
             label: text,
             value,
@@ -708,44 +673,6 @@ fn item_line<'a>(item: &'a Item, c: &Colours) -> Line<'a> {
             },
         )),
         Item::Response(text) => Line::from(Span::styled(text.as_str(), c.muted())),
-    }
-}
-
-/// `enter Add · tab next field · up/down choose · esc cancel`: the submit, dimmed while it can't
-/// confirm and in the danger colour when it destroys something, then the keys the Presenter says
-/// the Dialog takes, each chord read from `keymap`.
-fn footer_line<'a>(dialog: &DialogFrame, keymap: &Keymap<DialogCommand>, c: &Colours) -> Line<'a> {
-    let submit = if !dialog.can_confirm {
-        c.muted()
-    } else if dialog.destructive {
-        c.negative().add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().add_modifier(Modifier::BOLD)
-    };
-    let confirm = keymap.hint_chord(SELECT);
-    let mut spans = vec![Span::styled(format!("{confirm} {}", dialog.submit), submit)];
-    for hint in dialog.legend(keymap) {
-        spans.push(Span::styled(
-            format!("{FOOTER_SEPARATOR}{} {}", hint.chord, hint.action),
-            c.muted(),
-        ));
-    }
-    Line::from(spans)
-}
-
-/// A window `content_rows` tall plus its border, centred across `area` and anchored in its top
-/// third, shrunk to fit a short terminal.
-fn popup_rect(area: Rect, content_rows: u16) -> Rect {
-    let width = POPUP_WIDTH.min(area.width);
-    let x = area.x + area.width.saturating_sub(width) / 2;
-    let height = content_rows.saturating_add(2).min(area.height);
-    let anchor_y = area.y + (area.height / 6).max(1);
-    let y = anchor_y.min(area.y + area.height.saturating_sub(height));
-    Rect {
-        x,
-        y,
-        width,
-        height,
     }
 }
 

@@ -144,20 +144,6 @@ pub enum Error {
     #[error("The Ledger file couldn't be created: {0}")]
     LedgerCreation(#[from] lib_ledger_creation::Error),
 
-    /// No Ledger open
-    ///
-    /// An Assistant called a tool while its Client has no Ledger open (ADR-0068): the server stays
-    /// up and each call is refused with this, as an MCP tool error.
-    #[error("No Ledger is open in Personal Ledger")]
-    NoLedgerOpen,
-
-    /// An Assistant Tool that isn't on the bound list
-    ///
-    /// Holds the name the Assistant asked for. The server answers it as an unknown tool, the same
-    /// as a tool its Assistant's access hides (ADR-0070).
-    #[error("There is no Assistant tool named {0:?}")]
-    UnknownAssistantTool(String),
-
     /// An Assistant Tool's arguments or result
     ///
     /// The arguments don't match the tool's input schema, or its result couldn't be encoded.
@@ -226,8 +212,6 @@ impl PartialEq for Error {
             (Error::WriterStopped, Error::WriterStopped) => true,
             (Error::NotALedger, Error::NotALedger) => true,
             (Error::IncompleteLedger, Error::IncompleteLedger) => true,
-            (Error::NoLedgerOpen, Error::NoLedgerOpen) => true,
-            (Error::UnknownAssistantTool(a), Error::UnknownAssistantTool(b)) => a == b,
             (Error::LedgerCreation(a), Error::LedgerCreation(b)) => a == b,
             _ => false,
         }

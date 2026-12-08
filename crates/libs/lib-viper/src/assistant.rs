@@ -237,8 +237,8 @@ impl<T> fmt::Debug for ToolCall<T> {
 /// answers it, and a bin hands `lib-mcp` an `Arc<dyn AssistantToolbox>`. Runtime-free, so it names
 /// no executor; the future a call returns runs on whichever the transport runs.
 pub trait AssistantToolbox: Send + Sync {
-    /// Each tool's descriptor, in the list's order.
-    fn tools(&self) -> Vec<ToolDescriptor>;
+    /// Each tool's descriptor, in the list's order, shared rather than copied for each request.
+    fn tools(&self) -> Arc<[ToolDescriptor]>;
 
     /// Runs the tool `name` on `arguments` against the Ledger file at `ledger`, the one the Client
     /// has open, or none.
@@ -313,6 +313,17 @@ pub struct Change<O> {
     pub row: O,
     pub label: Option<String>,
     pub question: Option<String>,
+}
+
+impl<O> Change<O> {
+    /// A call that left `row` as it was: nothing to label or ask.
+    pub fn unchanged(row: O) -> Self {
+        Self {
+            row,
+            label: None,
+            question: None,
+        }
+    }
 }
 
 /// Who a write tool's call is worded for: the Assistant making it, which its label names, and the

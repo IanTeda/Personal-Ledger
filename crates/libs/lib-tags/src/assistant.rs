@@ -177,11 +177,7 @@ pub fn edit_tag(
         color: arguments.color.merge(before.color.clone()),
     };
     if draft.name == before.name && draft.color == before.color {
-        return Ok(Change {
-            row: AssistantTag::from(&before),
-            label: None,
-            question: None,
-        });
+        return Ok(Change::unchanged(AssistantTag::from(&before)));
     }
     let tag = EditTag {
         id: before.id,
@@ -223,9 +219,10 @@ pub fn edit_tag(
 fn refusal_text(error: &Error) -> String {
     match error {
         Error::NameRequired => msg::tags_assistant_refusal_name_required(),
-        Error::NoLetterOrDigit => msg::tags_error_no_letter_or_digit(),
-        Error::DuplicateName(name) => msg::tags_error_name_taken(name),
         Error::NotFound => msg::tags_assistant_refusal_not_found(),
+        other @ (Error::NoLetterOrDigit | Error::DuplicateName(_)) => {
+            crate::presenter::name_error_text(other)
+        }
     }
 }
 
