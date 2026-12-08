@@ -37,8 +37,8 @@ use lib_tags::TagRepository;
 use lib_toast::Notify;
 use lib_transactions::TransactionsPorts;
 use lib_viper::assistant::{
-    AssistantTool, AssistantToolbox, AssistantWrite, Preview, ToolCall, ToolDescriptor,
-    ToolFailure, Wording, WriteAnswer,
+    AssistantTool, AssistantToolbox, AssistantWrite, ToolCall, ToolDescriptor, ToolFailure,
+    Wording, WriteAnswer,
 };
 use serde_json::Value;
 use sqlx::SqlitePool;
@@ -684,7 +684,7 @@ impl AssistantToolbox for AssistantTools {
             let ran = tokio::task::spawn_blocking(move || {
                 let host = match WriteHost::load(&PendingWrites::new(writer), today) {
                     Ok(host) => host,
-                    Err(error) => return Preview::Failed(failure(name, error)),
+                    Err(error) => return Err(failure(name, error)),
                 };
                 writes[at].preview(
                     &host,
@@ -696,12 +696,8 @@ impl AssistantToolbox for AssistantTools {
                 )
             })
             .await;
-            match ran {
-                Ok(Preview::Ask(question)) => Ok(Some(question)),
-                Ok(Preview::Unchanged) => Ok(None),
-                Ok(Preview::Failed(failure)) => Err(failure),
-                Err(error) => Err(failure(name, Error::from(error))),
-            }
+            ran.map_err(|error| failure(name, Error::from(error)))
+                .flatten()
         })
     }
 
@@ -721,14 +717,14 @@ impl AssistantToolbox for AssistantTools {
         notify: &mut dyn Notify,
     ) -> WriteAnswer {
         let Some(tool) = self.writes.iter().find(|tool| tool.name == name) else {
-            return WriteAnswer::Failed(ToolFailure::UnknownTool);
+            return Err(ToolFailure::UnknownTool);
         };
         let Some(ports) = ports.downcast_ref::<LedgerPorts>() else {
             tracing::error!(
                 tool = tool.name,
                 "An Assistant write was handed no LedgerPorts"
             );
-            return WriteAnswer::Failed(ToolFailure::Failed);
+            return Err(ToolFailure::Failed);
         };
         tracing::debug!(tool = tool.name, "Assistant write called");
         tool.call(
@@ -1584,7 +1580,7 @@ mod tests {
             ledger(),
             &mut notices,
         );
-        let WriteAnswer::Wrote(row) = answer else {
+        let Ok(row) = answer else {
             panic!("{name} is written: {answer:?}");
         };
         (row, notices)
@@ -1702,7 +1698,7 @@ mod tests {
             &mut Vec::new(),
         );
 
-        assert_eq!(answer, WriteAnswer::Failed(ToolFailure::Failed));
+        assert_eq!(answer, Err(ToolFailure::Failed));
         assert!(wrapped.commit().commit().wrote.is_empty());
     }
 
@@ -1720,10 +1716,7 @@ mod tests {
             &mut Vec::new(),
         );
 
-        assert!(
-            matches!(answer, WriteAnswer::Failed(ToolFailure::Refused(_))),
-            "{answer:?}"
-        );
+        assert!(matches!(answer, Err(ToolFailure::Refused(_))), "{answer:?}");
         assert!(ports.commit().commit().wrote.is_empty());
     }
 
@@ -1746,7 +1739,7 @@ mod tests {
                 &mut notices,
             );
 
-            let WriteAnswer::Wrote(row) = answer else {
+            let Ok(row) = answer else {
                 panic!("the add is written: {answer:?}");
             };
             assert_eq!(
@@ -1780,7 +1773,7 @@ mod tests {
         for name in ["drop_tables", "list_tags"] {
             assert_eq!(
                 tools.write(&ports, name, json!({}), "Desk", ledger(), &mut Vec::new()),
-                WriteAnswer::Failed(ToolFailure::UnknownTool),
+                Err(ToolFailure::UnknownTool),
                 "{name}"
             );
         }

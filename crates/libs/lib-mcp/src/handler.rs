@@ -12,9 +12,7 @@ use std::time::Duration;
 
 use axum::http::request::Parts;
 use lib_assistant::{Access, Approval, tool_failure_message};
-use lib_viper::assistant::{
-    AssistantToolbox, ToolAccess, ToolDescriptor, ToolFailure, WriteAnswer,
-};
+use lib_viper::assistant::{AssistantToolbox, ToolAccess, ToolDescriptor, ToolFailure};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     InputResponses, JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities,
@@ -25,7 +23,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::Value;
 use tokio::sync::Semaphore;
 
-use crate::approval::{Approvals, Retry, Verdict, can_elicit};
+use crate::approval::{Approvals, Retry, can_elicit};
 use crate::auth::Caller;
 use crate::write::{WriteCall, WriteSender};
 
@@ -218,8 +216,8 @@ impl Handler {
                     responses: asking.responses.as_ref(),
                 },
             ) {
-                Verdict::Approved => Gate::Write,
-                Verdict::Refused(failure) => Gate::Refuse(failure),
+                Ok(()) => Gate::Write,
+                Err(failure) => Gate::Refuse(failure),
             },
             None if asking.can_elicit => Gate::Ask,
             None => {
@@ -246,9 +244,9 @@ impl Handler {
         })
         .await;
         match answered {
-            Ok(Some(WriteAnswer::Wrote(result))) => Some(CallToolResult::structured(result)),
-            Ok(Some(WriteAnswer::Failed(ToolFailure::UnknownTool))) => None,
-            Ok(Some(WriteAnswer::Failed(failure))) => Some(failed(&failure)),
+            Ok(Some(Ok(result))) => Some(CallToolResult::structured(result)),
+            Ok(Some(Err(ToolFailure::UnknownTool))) => None,
+            Ok(Some(Err(failure))) => Some(failed(&failure)),
             // Timed out, or the Client quit: the reply is dropped, so a call still queued is
             // dropped unrun (ADR-0074).
             Ok(None) | Err(_) => {

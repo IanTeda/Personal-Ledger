@@ -40,13 +40,6 @@ pub(crate) struct Approvals {
     ttl: Duration,
 }
 
-/// What a retry's approval allows: the change, or nothing and why.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Verdict {
-    Approved,
-    Refused(ToolFailure),
-}
-
 /// A retry's approval as its request carries it.
 pub(crate) struct Retry<'r> {
     pub(crate) state: &'r str,
@@ -127,7 +120,7 @@ impl Approvals {
         arguments: &Value,
         ledger: &Path,
         retry: &Retry<'_>,
-    ) -> Verdict {
+    ) -> Result<(), ToolFailure> {
         let binding = binding(assistant, tool, arguments);
         let opened = self
             .codec
@@ -138,17 +131,17 @@ impl Approvals {
             Ok(payload) => payload,
             Err(error) => {
                 tracing::info!(%assistant, tool, %error, "Refused an Assistant's change: its approval won't open");
-                return Verdict::Refused(ToolFailure::ApprovalExpired);
+                return Err(ToolFailure::ApprovalExpired);
             }
         };
         let nonce = payload["nonce"].as_str().unwrap_or_default();
         if !self.spend(nonce) {
             tracing::info!(%assistant, tool, "Refused an Assistant's change: its approval was used");
-            return Verdict::Refused(ToolFailure::ApprovalExpired);
+            return Err(ToolFailure::ApprovalExpired);
         }
         if payload["ledger"].as_str() != Some(&*ledger.to_string_lossy()) {
             tracing::info!(%assistant, tool, "Refused an Assistant's change: approved for a Ledger not open");
-            return Verdict::Refused(ToolFailure::LedgerChanged);
+            return Err(ToolFailure::LedgerChanged);
         }
         let approved = retry
             .responses
@@ -156,10 +149,10 @@ impl Approvals {
             .and_then(|answer| serde_json::from_value::<ElicitResult>(answer.clone()).ok())
             .is_some_and(|answer| answer.action == ElicitationAction::Accept);
         if approved {
-            Verdict::Approved
+            Ok(())
         } else {
             tracing::info!(%assistant, tool, "An Assistant's change was declined");
-            Verdict::Refused(ToolFailure::Declined)
+            Err(ToolFailure::Declined)
         }
     }
 

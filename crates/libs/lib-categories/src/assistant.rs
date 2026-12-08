@@ -554,7 +554,7 @@ mod tests {
             ]
         );
         assert!(tools.iter().all(|tool| tool.domain == "categories"));
-        let lib_viper::assistant::WriteAnswer::Wrote(added) = added else {
+        let Ok(added) = added else {
             panic!("the add is written: {added:?}");
         };
         assert_eq!(
@@ -563,7 +563,7 @@ mod tests {
         );
         assert_eq!(
             refused,
-            lib_viper::assistant::WriteAnswer::Failed(lib_viper::assistant::ToolFailure::Refused(
+            Err(lib_viper::assistant::ToolFailure::Refused(
                 "A category needs a name.".into()
             ))
         );

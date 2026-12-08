@@ -121,7 +121,7 @@ impl WriteCall {
             }
             _ => {
                 tracing::info!(tool = %self.tool, "Refused an Assistant write for a Ledger not open");
-                WriteAnswer::Failed(ToolFailure::LedgerChanged)
+                Err(ToolFailure::LedgerChanged)
             }
         };
         // The server may give up while the change runs: the change stands, as a later one would.
@@ -155,7 +155,7 @@ mod tests {
             Some((Path::new("/ledgers/home.pldb"), ())),
             |(), tool, arguments, assistant| {
                 ran = Some((tool.to_string(), arguments, assistant.to_string()));
-                WriteAnswer::Wrote(json!({ "changed": true }))
+                Ok(json!({ "changed": true }))
             },
         );
 
@@ -167,10 +167,7 @@ mod tests {
                 "Claude Code".to_string()
             ))
         );
-        assert_eq!(
-            answer.try_recv().ok(),
-            Some(WriteAnswer::Wrote(json!({ "changed": true })))
-        );
+        assert_eq!(answer.try_recv().ok(), Some(Ok(json!({ "changed": true }))));
     }
 
     #[test]
@@ -184,7 +181,7 @@ mod tests {
 
             assert_eq!(
                 answer.try_recv().ok(),
-                Some(WriteAnswer::Failed(ToolFailure::LedgerChanged))
+                Some(Err(ToolFailure::LedgerChanged))
             );
         }
     }

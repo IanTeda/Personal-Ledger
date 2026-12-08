@@ -24,7 +24,6 @@ use lib_assistant::{
 use lib_mcp::{McpServer, UseSender, WriteCalls, use_channel, write_channel};
 use lib_viper::assistant::{
     AssistantToolbox, ToolAccess, ToolAnnotations, ToolCall, ToolDescriptor, ToolFailure,
-    WriteAnswer,
 };
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -252,16 +251,16 @@ fn answer_on_a_thread(mut calls: WriteCalls, open: &'static str) {
             call.answer(
                 Some((Path::new(open), ())),
                 |(), tool, arguments, assistant| match tool {
-                    "add_tag" => WriteAnswer::Wrote(json!({
+                    "add_tag" => Ok(json!({
                         "name": arguments["name"],
                         "assistant": assistant,
                         "changed": true,
                     })),
-                    "edit_tag" => WriteAnswer::Wrote(json!({
+                    "edit_tag" => Ok(json!({
                         "name": arguments["name"],
                         "changed": false,
                     })),
-                    _ => WriteAnswer::Failed(ToolFailure::UnknownTool),
+                    _ => Err(ToolFailure::UnknownTool),
                 },
             );
         }
@@ -661,7 +660,7 @@ async fn a_write_the_client_doesnt_answer_in_time_is_not_answered_and_never_runs
         let mut ran = false;
         call.answer(Some((Path::new(HOME), ())), |(), _, _, _| {
             ran = true;
-            WriteAnswer::Wrote(json!({ "changed": true }))
+            Ok(json!({ "changed": true }))
         });
         ran
     });

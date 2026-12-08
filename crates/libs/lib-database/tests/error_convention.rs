@@ -70,6 +70,9 @@ const VALUE_ERRORS: &[(&str, &str)] = &[
     ("lib_core", "ParseLevelError"),
     ("lib_core", "RowIDError"),
     ("lib_core", "TimeParseError"),
+    // Not a value error by the definition above, but the one answer every Assistant Tool call
+    // carries across crates, its write tool's and approval's results included (#1790).
+    ("lib_viper", "ToolFailure"),
     ("lib_core", "TransactionStatusError"),
     ("lib_core", "UnitKindError"),
     ("lib_core", "UrlSlugError"),

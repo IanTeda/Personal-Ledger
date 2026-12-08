@@ -272,7 +272,7 @@ pub trait AssistantToolbox: Send + Sync {
         notify: &mut dyn Notify,
     ) -> WriteAnswer {
         let _ = (ports, name, arguments, assistant, ledger, notify);
-        WriteAnswer::Failed(ToolFailure::UnknownTool)
+        Err(ToolFailure::UnknownTool)
     }
 }
 
@@ -365,11 +365,7 @@ pub struct ChangedRow<O> {
 }
 
 /// How a write tool's call ended on the Client's main thread: its result, or why it has none.
-#[derive(Debug, Clone, PartialEq)]
-pub enum WriteAnswer {
-    Wrote(Value),
-    Failed(ToolFailure),
-}
+pub type WriteAnswer = Result<Value, ToolFailure>;
 
 /// What a second identical call of a write tool does (ADR-0073); it sets the `idempotentHint`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -381,22 +377,10 @@ pub enum Repeat {
 }
 
 /// What a write tool's handler made of a call: the change, its row as JSON, or why it made none.
-enum Ran {
-    Changed(Change<Value>),
-    Failed(ToolFailure),
-}
+type Ran = Result<Change<Value>, ToolFailure>;
 
 /// Runs a write tool's handler over its ports on an Assistant's arguments, worded for the call.
 type WriteHandler<P> = Arc<dyn Fn(&P, Value, Wording<'_>) -> Ran + Send + Sync>;
-
-/// What a dry run of a write tool makes of a call (ADR-0073): the question to ask before the
-/// change, nothing to ask because it changes nothing, or the failure the call would meet.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Preview {
-    Ask(String),
-    Unchanged,
-    Failed(ToolFailure),
-}
 
 /// One write tool (ADR-0072): it wraps an Interactor a Client already runs, and runs on the
 /// Client's main thread over `LedgerPorts`' ports, never on the read snapshot (ADR-0074). Its name
@@ -442,35 +426,32 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
                 idempotent: Some(repeat == Repeat::Idempotent),
                 open_world: Some(false),
             },
-            handler: Arc::new(move |ports: &P, arguments: Value, wording: Wording<'_>| {
-                let arguments = match arguments {
-                    Value::Null => Value::Object(serde_json::Map::new()),
-                    arguments => arguments,
-                };
-                let input = match serde_json::from_value(arguments) {
-                    Ok(input) => input,
-                    Err(error) => return Ran::Failed(ToolFailure::BadArguments(error.to_string())),
-                };
-                let change = match handler(ports, input, wording) {
-                    Ok(change) => change,
-                    Err(refused) => return Ran::Failed(ToolFailure::Refused(refusal(&refused))),
-                };
-                let changed = change.label.is_some();
-                match serde_json::to_value(ChangedRow {
-                    row: change.row,
-                    changed,
-                }) {
-                    Ok(row) => Ran::Changed(Change {
+            handler: Arc::new(
+                move |ports: &P, arguments: Value, wording: Wording<'_>| -> Ran {
+                    let arguments = match arguments {
+                        Value::Null => Value::Object(serde_json::Map::new()),
+                        arguments => arguments,
+                    };
+                    let input = serde_json::from_value(arguments)
+                        .map_err(|error| ToolFailure::BadArguments(error.to_string()))?;
+                    let change = handler(ports, input, wording)
+                        .map_err(|refused| ToolFailure::Refused(refusal(&refused)))?;
+                    let changed = change.label.is_some();
+                    let row = serde_json::to_value(ChangedRow {
+                        row: change.row,
+                        changed,
+                    })
+                    .map_err(|error| {
+                        tracing::error!(tool = name, %error, "A write tool's row wouldn't encode");
+                        ToolFailure::Failed
+                    })?;
+                    Ok(Change {
                         row,
                         label: change.label,
                         question: change.question,
-                    }),
-                    Err(error) => {
-                        tracing::error!(tool = name, %error, "A write tool's row wouldn't encode");
-                        Ran::Failed(ToolFailure::Failed)
-                    }
-                }
-            }),
+                    })
+                },
+            ),
         }
     }
 
@@ -483,32 +464,26 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
         wording: Wording<'_>,
         notify: &mut dyn Notify,
     ) -> WriteAnswer {
-        match (self.handler)(ports, arguments, wording) {
-            Ran::Changed(change) => {
-                if let Some(label) = change.label {
-                    // One label names the History entry and the Toast (ADR-0075).
-                    notify.notify(Notice::Changed(label.clone()));
-                    notify.notify(Notice::Toast(ToastKind::Info, label));
-                }
-                WriteAnswer::Wrote(change.row)
-            }
-            Ran::Failed(failure) => WriteAnswer::Failed(failure),
+        let change = (self.handler)(ports, arguments, wording)?;
+        if let Some(label) = change.label {
+            // One label names the History entry and the Toast (ADR-0075).
+            notify.notify(Notice::Changed(label.clone()));
+            notify.notify(Notice::Toast(ToastKind::Info, label));
         }
+        Ok(change.row)
     }
 
     /// Runs the tool over `ports` as a dry run (ADR-0073): its approval question, nothing to ask
     /// when the call changes nothing, or the failure the call would meet, such as
     /// [`ToolFailure::Refused`]. It raises no Notice; the caller runs it over ports it never
     /// commits.
-    pub fn preview(&self, ports: &P, arguments: Value, wording: Wording<'_>) -> Preview {
-        match (self.handler)(ports, arguments, wording) {
-            Ran::Changed(Change {
-                question: Some(question),
-                ..
-            }) => Preview::Ask(question),
-            Ran::Changed(_) => Preview::Unchanged,
-            Ran::Failed(failure) => Preview::Failed(failure),
-        }
+    pub fn preview(
+        &self,
+        ports: &P,
+        arguments: Value,
+        wording: Wording<'_>,
+    ) -> Result<Option<String>, ToolFailure> {
+        (self.handler)(ports, arguments, wording).map(|change| change.question)
     }
 
     /// The same tool over `Q`, which holds the ports `P` that `ports` reaches: how `lib-database`
@@ -749,10 +724,7 @@ mod tests {
 
         let answer = bumper().call(&count, json!({ "by": 3 }), CLAUDE, &mut notices);
 
-        assert_eq!(
-            answer,
-            WriteAnswer::Wrote(json!({ "total": 5, "changed": true }))
-        );
+        assert_eq!(answer, Ok(json!({ "total": 5, "changed": true })));
         let label = "Claude Code bumped the count to 5".to_string();
         assert_eq!(
             notices,
@@ -770,10 +742,7 @@ mod tests {
 
         let answer = bumper().call(&count, json!({ "by": 0 }), CLAUDE, &mut notices);
 
-        assert_eq!(
-            answer,
-            WriteAnswer::Wrote(json!({ "total": 2, "changed": false }))
-        );
+        assert_eq!(answer, Ok(json!({ "total": 2, "changed": false })));
         assert_eq!(notices, []);
     }
 
@@ -785,14 +754,8 @@ mod tests {
         let refused = bumper().call(&count, json!({ "by": 3 }), CLAUDE, &mut notices);
         let bad = bumper().call(&count, json!({ "by": "three" }), CLAUDE, &mut notices);
 
-        assert_eq!(
-            refused,
-            WriteAnswer::Failed(ToolFailure::Refused("11 is too many".into()))
-        );
-        assert!(
-            matches!(bad, WriteAnswer::Failed(ToolFailure::BadArguments(_))),
-            "{bad:?}"
-        );
+        assert_eq!(refused, Err(ToolFailure::Refused("11 is too many".into())));
+        assert!(matches!(bad, Err(ToolFailure::BadArguments(_))), "{bad:?}");
         assert_eq!(*count.borrow(), 8, "nothing was written");
         assert_eq!(notices, []);
     }
@@ -803,11 +766,11 @@ mod tests {
 
         assert_eq!(
             bumper().preview(&count, json!({ "by": 3 }), CLAUDE),
-            Preview::Ask("Bump the count to 5 in home.pldb?".to_string())
+            Ok(Some("Bump the count to 5 in home.pldb?".to_string()))
         );
         assert_eq!(
             bumper().preview(&count, json!({ "by": 0 }), CLAUDE),
-            Preview::Unchanged
+            Ok(None)
         );
         assert_eq!(
             *count.borrow(),
@@ -822,11 +785,11 @@ mod tests {
 
         assert_eq!(
             bumper().preview(&count, json!({ "by": 3 }), CLAUDE),
-            Preview::Failed(ToolFailure::Refused("11 is too many".into()))
+            Err(ToolFailure::Refused("11 is too many".into()))
         );
         assert!(matches!(
             bumper().preview(&count, json!({ "by": "three" }), CLAUDE),
-            Preview::Failed(ToolFailure::BadArguments(_))
+            Err(ToolFailure::BadArguments(_))
         ));
     }
 
@@ -861,10 +824,7 @@ mod tests {
 
         let answer = bound.call(&ledger, json!({ "by": 1 }), CLAUDE, &mut Vec::new());
 
-        assert_eq!(
-            answer,
-            WriteAnswer::Wrote(json!({ "total": 2, "changed": true }))
-        );
+        assert_eq!(answer, Ok(json!({ "total": 2, "changed": true })));
         assert_eq!(*ledger.count.borrow(), 2);
     }
 

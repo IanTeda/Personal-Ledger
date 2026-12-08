@@ -762,16 +762,14 @@ mod tests {
 
     fn wrote(answer: lib_viper::assistant::WriteAnswer) -> Value {
         match answer {
-            lib_viper::assistant::WriteAnswer::Wrote(row) => row,
+            Ok(row) => row,
             other => panic!("a write: {other:?}"),
         }
     }
 
     fn refused(answer: lib_viper::assistant::WriteAnswer) -> String {
         match answer {
-            lib_viper::assistant::WriteAnswer::Failed(
-                lib_viper::assistant::ToolFailure::Refused(text),
-            ) => text,
+            Err(lib_viper::assistant::ToolFailure::Refused(text)) => text,
             other => panic!("a refusal: {other:?}"),
         }
     }

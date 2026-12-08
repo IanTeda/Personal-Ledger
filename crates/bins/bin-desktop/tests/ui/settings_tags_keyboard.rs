@@ -426,7 +426,8 @@ fn in_a_ledger_files_tags<'a>(
 /// Shell run it; the answer it sent back.
 #[expect(
     clippy::expect_used,
-    reason = "a call the Shell never answered fails the test"
+    clippy::unwrap_in_result,
+    reason = "a call the Shell never answered fails the test; the answer is the call's own Result"
 )]
 fn assistant_adds(
     ui: &mut Harness<'_>,
@@ -465,7 +466,7 @@ fn an_assistants_add_repaints_the_page_toasts_and_u_undoes_it(app: &mut TestAppC
 
     let answer = assistant_adds(&mut ui, &fakes, path, "holiday");
 
-    let lib_viper::assistant::WriteAnswer::Wrote(row) = answer else {
+    let Ok(row) = answer else {
         panic!("the add is written: {answer:?}");
     };
     assert_eq!(row["name"], serde_json::json!("holiday"));
@@ -510,7 +511,7 @@ fn an_assistants_add_for_another_ledger_is_refused(app: &mut TestAppContext) {
 
     assert_eq!(
         answer,
-        lib_viper::assistant::WriteAnswer::Failed(lib_viper::assistant::ToolFailure::LedgerChanged)
+        Err(lib_viper::assistant::ToolFailure::LedgerChanged)
     );
     assert_eq!(ui.settings::<SettingsTagsSnapshot>().tag_names, before);
 }

@@ -3461,7 +3461,7 @@ mod tests {
 
         shell.run_assistant_write(call);
 
-        let Ok(WriteAnswer::Wrote(row)) = answer.try_recv() else {
+        let Ok(Ok(row)) = answer.try_recv() else {
             panic!("the add is answered as written");
         };
         assert_eq!(row["name"], serde_json::json!("holiday"));
@@ -3484,7 +3484,7 @@ mod tests {
 
         assert_eq!(
             answer.try_recv().ok(),
-            Some(WriteAnswer::Failed(ToolFailure::LedgerChanged))
+            Some(Err(ToolFailure::LedgerChanged))
         );
         assert_eq!(stored_tag_names(&stores), before);
         assert!(

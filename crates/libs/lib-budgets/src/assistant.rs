@@ -462,7 +462,6 @@ mod tests {
     use std::rc::Rc;
 
     use crate::presenter::test_support as presenter;
-    use lib_viper::assistant::WriteAnswer;
 
     const GROCERIES: CategoryId = CategoryId::seed(7);
     const FOOD: CategoryId = CategoryId::seed(6);
@@ -629,7 +628,7 @@ mod tests {
             ("set_monthly_limit", "budgets", Some(true))
         );
         assert!(!tool.annotations.read_only);
-        let WriteAnswer::Wrote(row) = wrote else {
+        let Ok(row) = wrote else {
             panic!("the limit is written: {wrote:?}");
         };
         assert_eq!(row["changed"], json!(true));

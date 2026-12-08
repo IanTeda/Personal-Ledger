@@ -494,7 +494,7 @@ mod tests {
             [("add_payee", Some(false)), ("edit_payee", Some(true))]
         );
         assert!(tools.iter().all(|tool| tool.domain == "payees"));
-        let lib_viper::assistant::WriteAnswer::Wrote(added) = added else {
+        let Ok(added) = added else {
             panic!("the add is written: {added:?}");
         };
         assert_eq!(
@@ -503,7 +503,7 @@ mod tests {
         );
         assert_eq!(
             refused,
-            lib_viper::assistant::WriteAnswer::Failed(lib_viper::assistant::ToolFailure::Refused(
+            Err(lib_viper::assistant::ToolFailure::Refused(
                 "A payee needs a name.".into()
             ))
         );
