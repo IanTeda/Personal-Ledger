@@ -6,8 +6,8 @@
 //! hands in as an [`AssistantToolbox`]; a test builds one over a fake server, so none binds a
 //! socket. A Client given none stands [`AssistantHosting::detached`]: no file, a server that never
 //! runs and no tools bound, so it lists no domains. The channels the server sends writes and uses
-//! on are here too: the write channel with the tools that run each write on the Open Ledger
-//! (ADR-0074, #1788), and the use channel, whose uses the Client hands to the page to date its
+//! on are here too: the write channel, whose calls the Client runs on its own tools over the Open
+//! Ledger (ADR-0074), and the use channel, whose uses the Client hands to the page to date its
 //! Last used (#1787).
 
 use std::cell::{Cell, RefCell};
@@ -21,10 +21,8 @@ use lib_assistant::{
 };
 use lib_viper::assistant::AssistantToolbox;
 
-#[cfg(any(test, feature = "test-support"))]
-use crate::WriteCalls;
 use crate::device::{AssistantsConfFile, ConfSwitch, OsTokenMint};
-use crate::{AssistantWrites, McpServer, Uses, use_channel, write_channel};
+use crate::{McpServer, Uses, WriteCalls, use_channel, write_channel};
 
 /// How the page reaches the device and the server, and the switch as start-up read it.
 #[derive(Clone)]
@@ -41,9 +39,9 @@ pub struct AssistantHosting {
     /// `[AI-Assistants] port`, as start-up read it until Change port sets another: one cell every
     /// clone and every [`Self::ports`] shares, so the page and its Dialogs read the same port.
     port: Rc<Cell<u16>>,
-    /// The Client's end of the channel the server sends writes on, with the tools that run them,
-    /// shared by every clone so [`Self::take_writes`] hands it out once.
-    writes: Rc<RefCell<Option<AssistantWrites>>>,
+    /// The Client's end of the channel the server sends writes on, shared by every clone so
+    /// [`Self::take_writes`] hands it out once.
+    writes: Rc<RefCell<Option<WriteCalls>>>,
     /// The Client's end of the channel the server sends uses on, handed out once as `calls` is.
     uses: Rc<RefCell<Option<Uses>>>,
 }
@@ -62,7 +60,7 @@ impl AssistantHosting {
         let (writes, calls) = write_channel();
         let (used, uses) = use_channel();
         let server: Rc<dyn AssistantServer> = match runtime {
-            Some(runtime) => Rc::new(McpServer::new(Arc::clone(&toolbox), runtime, writes, used)),
+            Some(runtime) => Rc::new(McpServer::new(toolbox, runtime, writes, used)),
             None => Rc::new(Unserved::default()),
         };
         Self {
@@ -73,7 +71,7 @@ impl AssistantHosting {
             switch: Rc::new(ConfSwitch::new(config.writer().clone())),
             enabled: section.enabled(),
             port: Rc::new(Cell::new(section.port())),
-            writes: Rc::new(RefCell::new(Some(AssistantWrites::new(calls, toolbox)))),
+            writes: Rc::new(RefCell::new(Some(calls))),
             uses: Rc::new(RefCell::new(Some(uses))),
         }
     }
@@ -126,10 +124,10 @@ impl AssistantHosting {
         self.port.get()
     }
 
-    /// The Client's end of the channel the server sends writes on, with the tools that run them:
-    /// the first call on this hosting or any clone of it has it, every later one `None`, so only
-    /// one Shell runs the writes.
-    pub fn take_writes(&self) -> Option<AssistantWrites> {
+    /// The Client's end of the channel the server sends writes on, which the Client runs on its
+    /// own `lib_database::AssistantTools` (ADR-0074): the first call on this hosting or any clone
+    /// of it has it, every later one `None`, so only one Shell runs the writes.
+    pub fn take_writes(&self) -> Option<WriteCalls> {
         self.writes.borrow_mut().take()
     }
 
@@ -173,13 +171,13 @@ impl AssistantHosting {
         self
     }
 
-    /// A fresh channel end with the tools that run its calls, so this hosting no longer shares its
-    /// writes with earlier clones. It also lists `toolbox`'s domains, as [`Self::device`] does, so
-    /// a test's page lists the domains of the tools it hands in.
+    /// A fresh write channel end, so this hosting no longer shares its writes with earlier clones.
+    /// It also lists `toolbox`'s domains, as [`Self::device`] does, so a test's page lists the
+    /// domains of the tools it hands in.
     #[must_use]
     pub fn with_writes(mut self, calls: WriteCalls, toolbox: Arc<dyn AssistantToolbox>) -> Self {
         self.domains = domains_of(toolbox.as_ref());
-        self.writes = Rc::new(RefCell::new(Some(AssistantWrites::new(calls, toolbox))));
+        self.writes = Rc::new(RefCell::new(Some(calls)));
         self
     }
 
@@ -315,20 +313,6 @@ mod tests {
         );
         assert!(hosting.take_writes().is_none(), "every later take has none");
         assert!(clone.take_writes().is_none());
-    }
-
-    #[test]
-    fn the_writes_taken_carry_the_toolbox_that_runs_them() {
-        let (_writes, calls) = write_channel();
-        let hosting = AssistantHosting::detached().with_writes(calls, Arc::new(Tools));
-        let writes = hosting.take_writes().expect("the hosting has writes");
-        let names: Vec<&str> = writes
-            .tools()
-            .tools()
-            .iter()
-            .map(|tool| tool.name)
-            .collect();
-        assert_eq!(names, ["list_tags", "add_tag", "list_payees"]);
     }
 
     #[test]

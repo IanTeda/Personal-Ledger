@@ -7,6 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -162,8 +163,11 @@ pub struct Shell {
     /// session since each `:settings` builds a new Settings View (ADR-0068, ADR-0071).
     assistants: Rc<RefCell<AssistantsHost>>,
     /// The channel the Assistants' server sends each write tool's call on, awaited beside the
-    /// terminal's events, with the tools that run them (ADR-0074). `None` with no server.
-    assistant_writes: Option<lib_mcp::AssistantWrites>,
+    /// terminal's events (ADR-0074). `None` with no server.
+    assistant_writes: Option<lib_mcp::WriteCalls>,
+    /// The bound tools the server serves, which run each write call on the Open Ledger's ports
+    /// (ADR-0074). `None` until [`Self::with_assistants`] hands them in.
+    assistant_tools: Option<Arc<lib_database::AssistantTools>>,
     /// The channel the Assistants' server sends each use on, which the event loop awaits (#1787).
     assistant_uses: Option<lib_mcp::Uses>,
     /// The Account-domain popup (`crate::popup::account`) — `Some` while one is open. Owned
@@ -304,6 +308,7 @@ impl Shell {
                 &keybindings,
             ))),
             assistant_writes: None,
+            assistant_tools: None,
             assistant_uses: None,
             account_popup: None,
             tag_popup: None,
@@ -394,11 +399,16 @@ impl Shell {
     }
 
     /// Hosts Settings › AI assistants over `hosting`, whose server `main` runs on its Tokio runtime
-    /// over the tools it carries, which the Shell runs each write through: each Ledger opened or
-    /// closed from now on is told to it (ADR-0068), and a token copied goes through the Shell's own
-    /// copy. Call [`Self::bring_up_assistants`] once the start-up Ledger is open.
-    pub fn with_assistants(mut self, hosting: AssistantHosting) -> Self {
+    /// over `tools`, which the Shell runs each write through: each Ledger opened or closed from now
+    /// on is told to it (ADR-0068), and a token copied goes through the Shell's own copy. Call
+    /// [`Self::bring_up_assistants`] once the start-up Ledger is open.
+    pub fn with_assistants(
+        mut self,
+        hosting: AssistantHosting,
+        tools: Arc<lib_database::AssistantTools>,
+    ) -> Self {
         self.assistant_writes = hosting.take_writes();
+        self.assistant_tools = Some(tools);
         self.assistant_uses = hosting.take_used();
         let clipboard = Rc::new(ShellClipboard(self.action_tx.clone()));
         let host = AssistantsHost::new(
@@ -425,7 +435,7 @@ impl Shell {
     /// keeps no History, so its label goes nowhere else (ADR-0075); the Views still drawing
     /// fixtures show the change once they run on `LedgerPorts`.
     pub fn run_assistant_write(&mut self, call: lib_mcp::WriteCall) {
-        let Some(writes) = &self.assistant_writes else {
+        let Some(tools) = &self.assistant_tools else {
             return;
         };
         let open = self
@@ -434,7 +444,7 @@ impl Shell {
             .map(|ledger| (ledger.path.as_path(), ledger));
         let mut notices: Vec<Notice> = Vec::new();
         call.answer(open, |ledger, tool, arguments, assistant| {
-            let answer = writes.tools().write(
+            let answer = tools.write(
                 &ledger.ports,
                 tool,
                 arguments,
@@ -3239,8 +3249,8 @@ fn map_colour_popup_key(key: KeyEvent) -> Option<Action> {
 
 /// The next write call the Assistants' server sends; `None`, which disables the event loop's
 /// branch, with no server or once it has gone.
-async fn next_write(writes: Option<&mut lib_mcp::AssistantWrites>) -> Option<lib_mcp::WriteCall> {
-    writes?.next().await
+async fn next_write(writes: Option<&mut lib_mcp::WriteCalls>) -> Option<lib_mcp::WriteCall> {
+    writes?.recv().await
 }
 
 /// The next Assistant the Assistants' server sends a use of; `None`, which disables the event
@@ -3401,8 +3411,8 @@ mod tests {
     }
 
     /// The bound Assistant Tools, whose domains a test hosting lists.
-    fn assistant_tools() -> std::sync::Arc<lib_database::AssistantTools> {
-        std::sync::Arc::new(lib_database::AssistantTools::bound(test_clock()))
+    fn assistant_tools() -> Arc<lib_database::AssistantTools> {
+        Arc::new(lib_database::AssistantTools::bound(test_clock()))
     }
 
     /// Hosting over a fake server and file that record which Ledger the server was told of, and
@@ -3445,7 +3455,7 @@ mod tests {
         let hosting = hosting.with_writes(calls, assistant_tools());
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
         let shell = Shell::new(test_clock())
-            .with_assistants(hosting)
+            .with_assistants(hosting, assistant_tools())
             .with_open_ledger("test.pldb", stores);
         let shared = shell
             .ledger
@@ -3530,7 +3540,7 @@ mod tests {
             .with_enabled(false);
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
         let mut shell = Shell::new(test_clock())
-            .with_assistants(hosting)
+            .with_assistants(hosting, assistant_tools())
             .with_open_ledger("test.pldb", stores);
 
         let action = ran(&mut shell, "assistants rotate desk").expect("the Command runs");
@@ -3547,7 +3557,7 @@ mod tests {
         let (hosting, server) = recording_hosting(true);
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
         let mut shell = Shell::new(test_clock())
-            .with_assistants(hosting)
+            .with_assistants(hosting, assistant_tools())
             .with_open_ledger("test.pldb", stores);
         shell.bring_up_assistants();
         assert!(matches!(
@@ -3587,7 +3597,7 @@ mod tests {
             assistant,
         ]));
         let hosting = hosting.with_file(file.clone());
-        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
+        let mut shell = Shell::new(test_clock()).with_assistants(hosting, assistant_tools());
         shell.bring_up_assistants();
 
         for _ in 0..2 {
@@ -3607,7 +3617,7 @@ mod tests {
     fn a_switched_off_server_is_not_started_at_launch() {
         crate::locale::init_for_tests();
         let (hosting, server) = recording_hosting(false);
-        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
+        let mut shell = Shell::new(test_clock()).with_assistants(hosting, assistant_tools());
 
         shell.bring_up_assistants();
 
@@ -3622,7 +3632,7 @@ mod tests {
         crate::locale::init_for_tests();
         let (hosting, server) = recording_hosting(true);
         server.answer(Some(lib_assistant::Reason::AddrInUse));
-        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
+        let mut shell = Shell::new(test_clock()).with_assistants(hosting, assistant_tools());
 
         shell.bring_up_assistants();
 

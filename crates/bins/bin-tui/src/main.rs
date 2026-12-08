@@ -85,11 +85,14 @@ async fn main() -> Result<()> {
     .with_log_buffer(logs)
     .with_price_feeds(bin_tui::price_feed::http(tokio::runtime::Handle::current()))
     // The Assistants' loopback MCP server runs on this runtime, over every bound tool (ADR-0068).
-    .with_assistants(lib_mcp::AssistantHosting::device(
-        &config,
-        Some(tokio::runtime::Handle::current()),
+    .with_assistants(
+        lib_mcp::AssistantHosting::device(
+            &config,
+            Some(tokio::runtime::Handle::current()),
+            assistant_tools.clone(),
+        ),
         assistant_tools,
-    ));
+    );
     shell.open_on_start(kept.last_ledger.as_deref());
     shell.bring_up_assistants();
     shell.land_on_start(kept.last_view.as_deref());

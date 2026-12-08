@@ -35,7 +35,6 @@ mod payees;
 mod tags;
 mod transactions;
 
-use std::any::Any;
 use std::cell::RefCell;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -376,16 +375,18 @@ impl AssistantToolbox for AssistantTools {
                 .flatten()
         })
     }
+}
 
+impl AssistantTools {
     /// Runs the write tool `name` on an Assistant's `arguments` over `ports`, the Open Ledger's
     /// [`LedgerPorts`], whose file is at `ledger`, for the Assistant named `assistant`, raising a
     /// change's `Notice::Changed` and Info Toast on `notify` (ADR-0074). Call it on the Client's
-    /// main thread inside one input, whose commit writes the change. `ports` that aren't a
-    /// [`LedgerPorts`] are a Client's wiring bug: logged, and the call fails.
+    /// main thread inside one input, whose commit writes the change. Each Client holds these tools
+    /// itself, so the ports are typed here rather than carried through the toolbox (#1821).
     #[tracing::instrument(name = "Run an Assistant write", level = "debug", skip_all)]
-    fn write(
+    pub fn write(
         &self,
-        ports: &dyn Any,
+        ports: &LedgerPorts,
         name: &str,
         arguments: Value,
         assistant: &str,
@@ -394,13 +395,6 @@ impl AssistantToolbox for AssistantTools {
     ) -> WriteAnswer {
         let Some(tool) = self.writes.iter().find(|tool| tool.name() == name) else {
             return Err(ToolFailure::UnknownTool);
-        };
-        let Some(ports) = ports.downcast_ref::<LedgerPorts>() else {
-            tracing::error!(
-                tool = tool.name(),
-                "An Assistant write was handed no LedgerPorts"
-            );
-            return Err(ToolFailure::Failed);
         };
         tracing::debug!(tool = tool.name(), "Assistant write called");
         (tool.write)(
@@ -1391,24 +1385,6 @@ mod tests {
         let (unskipped, _) = run_write(&tools, &ports, "unskip_bill", arguments);
         assert_eq!(unskipped["changed"], json!(true));
         assert_eq!(ports.commit().commit().wrote, [crate::Domain::Bills]);
-    }
-
-    #[test]
-    fn a_write_handed_anything_but_ledger_ports_fails_and_writes_nothing() {
-        let tools = AssistantTools::bound(Clock::fixed(today()));
-        let wrapped = Rc::new(crate::ports::test_support::fakes());
-
-        let answer = tools.write(
-            &wrapped,
-            "add_tag",
-            json!({ "name": "holiday" }),
-            "Claude Code",
-            ledger(),
-            &mut Vec::new(),
-        );
-
-        assert_eq!(answer, Err(ToolFailure::Failed));
-        assert!(wrapped.commit().commit().wrote.is_empty());
     }
 
     #[test]

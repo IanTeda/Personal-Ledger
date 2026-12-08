@@ -210,10 +210,10 @@ impl AssistantFakes {
     pub fn install(app: &mut TestAppContext, names: &[&str], enabled: bool) -> Self {
         use lib_assistant::fake::{FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch};
         let clock = lib_core::Clock::fixed(today());
-        let tools = lib_database::AssistantTools::bound(clock);
+        let tools = Arc::new(lib_database::AssistantTools::bound(clock));
         let file = Rc::new(InMemoryAssistantsFile::holding(Vec::new()));
         let domains = lib_assistant::AssistantDomain::of_tools(
-            &lib_viper::assistant::AssistantToolbox::tools(&tools),
+            &lib_viper::assistant::AssistantToolbox::tools(&*tools),
         );
         for (at, name) in names.iter().enumerate() {
             let at = u8::try_from(at).expect("a few Assistants");
@@ -241,9 +241,9 @@ impl AssistantFakes {
             .with_switch(switch.clone())
             .with_mint(Rc::new(FixedMint([7; 32])))
             .with_enabled(enabled)
-            .with_writes(calls, Arc::new(tools))
+            .with_writes(calls, tools.clone())
             .with_used(used);
-        app.update(|cx| bin_desktop::assistant::install(hosting, cx));
+        app.update(|cx| bin_desktop::assistant::install(hosting, tools, cx));
         Self {
             file,
             server,

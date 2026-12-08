@@ -5,8 +5,8 @@
 //! and answers the clipboard.
 //!
 //! - `clipboard.rs` answers the `Clipboard` port over gpui's.
-//! - `hosting.rs` installs `lib-mcp`'s `AssistantHosting`, which carries the bound tools with its
-//!   write channel, as a gpui `Global`, which the Shell tells of each Ledger opened or closed.
+//! - `hosting.rs` installs `lib-mcp`'s `AssistantHosting` with the bound tools the Shell runs its
+//!   writes on, as a gpui `Global`, which the Shell tells of each Ledger opened or closed.
 //! - `view/page.rs` is the page Presenter's `PageView`, hosted in the generic `ModulePage` as a
 //!   This device page; `view/dialog.rs` is the Dialogs' `DialogView`s.
 //! - `router.rs` is the Router and the module's entry point ([`assistants_page`]).
