@@ -209,7 +209,7 @@ pub struct AssistantTools {
     /// Every tool's descriptor, each domain's writes after its reads.
     descriptors: Arc<[ToolDescriptor]>,
     clock: Clock,
-    snapshot: Arc<Snapshot>,
+    pool: Arc<SharedPool>,
 }
 
 impl AssistantTools {
@@ -240,7 +240,7 @@ impl AssistantTools {
             writes: writes.into(),
             descriptors: descriptors.into(),
             clock,
-            snapshot: Arc::default(),
+            pool: Arc::default(),
         }
     }
 
@@ -262,13 +262,13 @@ impl AssistantTools {
 /// The read-only pool the calls on the Open Ledger share (ADR-0068), keyed by the file it reads, so
 /// the first call after the Client opens or switches Ledger re-points it with no hook of its own.
 #[derive(Debug, Default)]
-struct Snapshot(Mutex<Option<(PathBuf, SqlitePool)>>);
+struct SharedPool(Mutex<Option<(PathBuf, SqlitePool)>>);
 
-/// How long a snapshot connection may sit idle before it closes, so a Ledger the Client has closed
+/// How long a pooled connection may sit idle before it closes, so a Ledger the Client has closed
 /// isn't held open for long, while an Assistant paging through a search reuses one connection.
-const SNAPSHOT_IDLE: Duration = Duration::from_secs(60);
+const POOL_IDLE: Duration = Duration::from_secs(60);
 
-impl Snapshot {
+impl SharedPool {
     /// The pool on the file at `ledger`, opened if the pool held is on another file or none is.
     /// Call it on the server's runtime, which owns the pool: it connects only when a call first
     /// reads, so a file that won't open fails that read.
@@ -280,7 +280,7 @@ impl Snapshot {
             return pool.clone();
         }
         let pool = SqlitePoolOptions::new()
-            .idle_timeout(SNAPSHOT_IDLE)
+            .idle_timeout(POOL_IDLE)
             .connect_lazy_with(SqliteConnectOptions::new().filename(ledger).read_only(true));
         if let Some((_, replaced)) = held.replace((ledger.to_path_buf(), pool.clone())) {
             tokio::spawn(async move { replaced.close().await });
@@ -323,9 +323,9 @@ impl AssistantToolbox for AssistantTools {
         let name = tools[at].name();
         tracing::debug!(tool = name, "Assistant tool called");
         let context = self.context();
-        let snapshot = Arc::clone(&self.snapshot);
+        let pool = Arc::clone(&self.pool);
         ToolCall::new(async move {
-            let writer = snapshot.writer(&ledger);
+            let writer = pool.writer(&ledger);
             tokio::task::spawn_blocking(move || {
                 tools[at].run(&PendingWrites::new(writer), arguments, context)
             })
@@ -357,9 +357,9 @@ impl AssistantToolbox for AssistantTools {
         let ledger = ledger.to_path_buf();
         let assistant = assistant.to_owned();
         let context = self.context();
-        let snapshot = Arc::clone(&self.snapshot);
+        let pool = Arc::clone(&self.pool);
         ToolCall::new(async move {
-            let writer = snapshot.writer(&ledger);
+            let writer = pool.writer(&ledger);
             let ran = tokio::task::spawn_blocking(move || {
                 (writes[at].preview)(
                     &LoadOnce::new(PendingWrites::new(writer)),
@@ -1269,7 +1269,7 @@ mod tests {
         let during = tools
             .call("list_tags", json!({}), Some(&path))
             .await
-            .expect("the snapshot reads while the write is held");
+            .expect("the shared pool reads while the write is held");
         commit.send(()).expect("the writer waits to commit");
         held.join()
             .expect("the writer's caller finishes")
@@ -1277,7 +1277,7 @@ mod tests {
         let after = tools
             .call("list_tags", json!({}), Some(&path))
             .await
-            .expect("the snapshot reads the committed write");
+            .expect("the shared pool reads the committed write");
 
         assert!(!names(&during).contains(&"pending".to_string()));
         assert!(names(&after).contains(&"pending".to_string()));
