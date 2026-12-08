@@ -26,7 +26,7 @@ pub use assistant_form::{
 pub use assistants_dialog::AssistantsDialogPresenter;
 pub use assistants_page::{
     AssistantRow, AssistantsPageEvent, AssistantsPagePresenter, AssistantsPageViewModel,
-    LedgerState, ServerBlock, ServerState,
+    LedgerState, MenuAction, MenuEntry, RowMenu, ServerBlock, ServerState,
 };
 pub use revoke_assistant::{RevokeAssistantEvent, RevokeAssistantPresenter, RevokeViewModel};
 pub use rotate_token::{RotateTokenEvent, RotateTokenPresenter, RotateTokenViewModel};

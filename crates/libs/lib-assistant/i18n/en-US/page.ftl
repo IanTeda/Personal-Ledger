@@ -138,3 +138,8 @@ assistant-refusal-not-restricted = { $path } is open to other users. Run chmod {
 assistant-refusal-unreadable = The assistants file can't be read
 assistant-refusal-no-file = There is no folder to keep Assistants in on this device
 assistant-refusal-write-failed = The assistants file couldn't be written
+
+## The row's right-click menu.
+
+assistant-menu-edit = Edit assistant…
+assistant-menu-revoke = Revoke assistant…

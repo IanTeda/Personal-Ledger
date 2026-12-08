@@ -109,6 +109,50 @@ fn a_click_selects_a_row_and_a_double_click_edits_it(app: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_right_click_opens_the_rows_menu_whose_edit_opens_the_edit_dialog(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = on_assistants(app);
+    let desk = page(&mut ui).ids[1];
+
+    ui.right_click(&format!("settings-assistants-row-{}", desk.0));
+    assert!(ui.is_drawn("settings-assistants-menu"));
+    assert_eq!(
+        page(&mut ui).menu,
+        Some(vec!["edit-assistant", "revoke-assistant"])
+    );
+    assert_eq!(page(&mut ui).selected.as_deref(), Some("Desk"));
+    ui.click("settings-assistants-menu-edit-assistant");
+
+    assert_eq!(page(&mut ui).menu, None);
+    assert_eq!(ui.dialog(), Some("EditAssistant"));
+    assert_eq!(ui.dialog_value("name").as_deref(), Some("Desk"));
+}
+
+#[gpui::test]
+fn the_menus_revoke_confirmed_removes_the_row_and_a_click_elsewhere_closes_the_menu(
+    app: &mut TestAppContext,
+) {
+    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = on_assistants(app);
+    let ids = page(&mut ui).ids;
+
+    // The menu opens below the pointer, so the row above is clear of it.
+    ui.right_click(&format!("settings-assistants-row-{}", ids[1].0));
+    assert!(page(&mut ui).menu.is_some());
+    ui.click(&format!("settings-assistants-row-{}", ids[0].0));
+    assert_eq!(page(&mut ui).menu, None);
+
+    ui.right_click(&format!("settings-assistants-row-{}", ids[1].0));
+    ui.click("settings-assistants-menu-revoke-assistant");
+    assert_eq!(ui.dialog(), Some("RevokeAssistant"));
+    ui.click("revoke-assistant-confirm");
+
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(page(&mut ui).names, ["Claude Code"]);
+    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+}
+
+#[gpui::test]
 fn revokes_confirm_button_removes_the_assistant(app: &mut TestAppContext) {
     let fakes = AssistantFakes::install(app, &["Claude Code"], false);
     let mut ui = on_assistants(app);

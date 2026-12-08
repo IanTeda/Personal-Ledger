@@ -54,6 +54,12 @@ pub enum AssistantsPageEvent {
     /// A double-click on a row, or its menu's Edit assistant… and Revoke assistant….
     EditRow(AssistantId),
     RevokeRow(AssistantId),
+    /// A right-click on a row: selects it and opens its menu.
+    OpenMenu(AssistantId),
+    /// `Esc` or a click elsewhere while a menu is open.
+    CloseMenu,
+    /// An entry of the open menu, run on the menu's row.
+    Menu(MenuAction),
     /// `s` and a click on the switch.
     ToggleServer,
     /// The Client started: brings the server up when the switch is on (ADR-0068). A failure
@@ -72,6 +78,55 @@ pub enum AssistantsPageEvent {
     /// the Client's main thread (#1787): it is dated last used today, at most once a day, and the
     /// table shows it at once (#1757).
     Used(AssistantId),
+}
+
+/// An action a row's menu offers. Rotate token stays on `r` and `:assistants rotate`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuAction {
+    EditAssistant,
+    RevokeAssistant,
+}
+
+impl MenuAction {
+    /// In menu order, the destructive one last.
+    const ALL: [Self; 2] = [Self::EditAssistant, Self::RevokeAssistant];
+
+    /// A stable name (`edit-assistant`), for a Client's element ids and tests.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::EditAssistant => "edit-assistant",
+            Self::RevokeAssistant => "revoke-assistant",
+        }
+    }
+
+    fn entry(self) -> MenuEntry {
+        match self {
+            Self::EditAssistant => MenuEntry {
+                action: self,
+                label: msg::assistant_menu_edit(),
+                destructive: false,
+            },
+            Self::RevokeAssistant => MenuEntry {
+                action: self,
+                label: msg::assistant_menu_revoke(),
+                destructive: true,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuEntry {
+    pub action: MenuAction,
+    pub label: String,
+    pub destructive: bool,
+}
+
+/// The menu open on a row, its entries in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowMenu {
+    pub row: AssistantId,
+    pub entries: Vec<MenuEntry>,
 }
 
 /// The page as drawn.
@@ -98,6 +153,8 @@ pub struct AssistantsPageViewModel {
     pub hints: Vec<Hint>,
     /// The Dialog the page last opened, until it closes.
     pub open_dialog: Option<AssistantsDialog>,
+    /// The menu a right-click opened, until any other event.
+    pub menu: Option<RowMenu>,
 }
 
 /// The server's state as the row draws it, beside its words: never colour alone.
@@ -160,6 +217,8 @@ pub struct AssistantsPagePresenter {
     loaded: Result<Vec<Assistant>>,
     selected: Option<AssistantId>,
     open_dialog: Option<AssistantsDialog>,
+    /// The row whose menu is open.
+    menu: Option<AssistantId>,
     date_style: Option<DateStyle>,
 }
 
@@ -183,6 +242,7 @@ impl AssistantsPagePresenter {
             loaded,
             selected: None,
             open_dialog: None,
+            menu: None,
             date_style: None,
         }
     }
@@ -206,6 +266,8 @@ impl Presenter for AssistantsPagePresenter {
     }
 
     fn handle(&mut self, event: AssistantsPageEvent, router: &mut Self::Router<'_>) {
+        // Any event but the menu's own closes it, as a key or click elsewhere does.
+        let menu = self.menu.take();
         match event {
             AssistantsPageEvent::Move(step) => {
                 self.selected = step_id(&self.ids(), self.selected(), step);
@@ -256,6 +318,22 @@ impl Presenter for AssistantsPagePresenter {
             AssistantsPageEvent::RevokeRow(id) => {
                 self.select(id);
                 self.open(AssistantsDialog::RevokeAssistant(id), router);
+            }
+            AssistantsPageEvent::OpenMenu(id) => {
+                if self.ids().contains(&id) {
+                    self.select(id);
+                    self.menu = Some(id);
+                }
+            }
+            AssistantsPageEvent::CloseMenu => {}
+            AssistantsPageEvent::Menu(action) => {
+                if let Some(id) = menu {
+                    let event = match action {
+                        MenuAction::EditAssistant => AssistantsPageEvent::EditRow(id),
+                        MenuAction::RevokeAssistant => AssistantsPageEvent::RevokeRow(id),
+                    };
+                    self.handle(event, router);
+                }
             }
             AssistantsPageEvent::ToggleServer => self.toggle_server(router),
             AssistantsPageEvent::BringUp => {
@@ -317,6 +395,10 @@ impl Presenter for AssistantsPagePresenter {
             footnote: msg::assistant_footnote(),
             hints: self.hints(),
             open_dialog: self.open_dialog,
+            menu: self.menu.map(|row| RowMenu {
+                row,
+                entries: MenuAction::ALL.into_iter().map(MenuAction::entry).collect(),
+            }),
         }
     }
 }
@@ -610,6 +692,59 @@ mod tests {
             path: PathBuf::from("/home/me/.config/personal-ledger/assistants"),
             fix: Chmod::Folder,
         }
+    }
+
+    #[test]
+    fn a_right_click_selects_the_row_and_opens_its_menu_whose_entry_runs_on_it() {
+        let mut page = Page::new(vec![kept(1, "aider"), kept(2, "Claude Code")], false);
+
+        page.send(AssistantsPageEvent::OpenMenu(AssistantId(2)));
+
+        let view = page.view();
+        let menu = view.menu.expect("the menu is open");
+        assert_eq!(menu.row, AssistantId(2));
+        let labels: Vec<_> = menu
+            .entries
+            .iter()
+            .map(|entry| (entry.label.as_str(), entry.action.slug(), entry.destructive))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                ("Edit assistant\u{2026}", "edit-assistant", false),
+                ("Revoke assistant\u{2026}", "revoke-assistant", true)
+            ]
+        );
+        assert_eq!(view.selected, Some(AssistantId(2)));
+
+        page.send(AssistantsPageEvent::Menu(MenuAction::EditAssistant));
+        assert_eq!(
+            page.router.opened,
+            [AssistantsDialog::EditAssistant(AssistantId(2))]
+        );
+        assert_eq!(page.view().menu, None);
+    }
+
+    #[test]
+    fn the_menus_revoke_opens_the_revoke_dialog_and_any_other_event_closes_the_menu() {
+        let mut page = Page::new(vec![kept(1, "aider"), kept(2, "Claude Code")], false);
+
+        page.send(AssistantsPageEvent::OpenMenu(AssistantId(2)));
+        page.send(AssistantsPageEvent::Menu(MenuAction::RevokeAssistant));
+        assert_eq!(
+            page.router.opened,
+            [AssistantsDialog::RevokeAssistant(AssistantId(2))]
+        );
+
+        page.send(AssistantsPageEvent::OpenMenu(AssistantId(2)));
+        page.send(AssistantsPageEvent::Move(Step::Next));
+        assert_eq!(page.view().menu, None);
+        page.send(AssistantsPageEvent::Menu(MenuAction::EditAssistant));
+        assert_eq!(
+            page.router.opened.len(),
+            1,
+            "with no menu open an entry does nothing"
+        );
     }
 
     #[test]

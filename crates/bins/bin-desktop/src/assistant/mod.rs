@@ -56,4 +56,6 @@ pub struct SettingsAssistantsSnapshot {
     pub add_available: bool,
     pub empty: Option<String>,
     pub load_error: Option<String>,
+    /// The slugs of the open row menu's entries, `None` while no menu is open.
+    pub menu: Option<Vec<&'static str>>,
 }

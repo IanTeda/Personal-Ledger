@@ -5,8 +5,10 @@
 
 mod render;
 
-use gpui::{AnyElement, App, Context, Window};
-use lib_assistant::presenter::{AssistantsPagePresenter, AssistantsPageViewModel};
+use gpui::{AnyElement, App, Context, Pixels, Point, Window};
+use lib_assistant::presenter::{
+    AssistantsPageEvent, AssistantsPagePresenter, AssistantsPageViewModel,
+};
 use lib_database::Domain;
 
 use crate::assistant::{AssistantsPage, AssistantsSetup, SettingsAssistantsSnapshot};
@@ -18,7 +20,8 @@ use crate::shell::view::statusline::{PageStatus, StatusRight};
 
 impl PageView for AssistantsPagePresenter {
     type Setup = AssistantsSetup;
-    type Widgets = ();
+    /// Where the open row menu is drawn: the pointer that opened it, in window coordinates.
+    type Widgets = Point<Pixels>;
     type Before = ();
 
     /// The Assistants live in `assistants.conf`, not the Ledger.
@@ -32,7 +35,7 @@ impl PageView for AssistantsPagePresenter {
         _window: &mut Window,
         cx: &mut Context<'_, AssistantsPage>,
     ) -> AnyElement {
-        render::page(view, page.clicks, page.focused, cx)
+        render::page(view, page.clicks, page.focused, *page.widgets, cx)
     }
 
     /// The Presenter's legend, rebound keys included; a This device page names the configuration
@@ -47,6 +50,18 @@ impl PageView for AssistantsPagePresenter {
     fn heading_meta(view: &AssistantsPageViewModel, cx: &App) -> Option<AnyElement> {
         Some(render::heading_meta(view, cx))
     }
+
+    /// `Esc` closes an open row menu; otherwise it is left to Settings.
+    fn escape(view: &AssistantsPageViewModel) -> Option<AssistantsPageEvent> {
+        view.menu
+            .is_some()
+            .then_some(AssistantsPageEvent::CloseMenu)
+    }
+
+    /// The open row menu is drawn where the pointer opened it.
+    fn menu_at(widgets: &mut Point<Pixels>, at: Point<Pixels>) {
+        *widgets = at;
+    }
 }
 
 impl SettingsPageView for AssistantsPagePresenter {
@@ -59,6 +74,12 @@ impl PageSnapshot for SettingsAssistantsSnapshot {
     fn read(page: &AssistantsPage, _cx: &App) -> Self {
         let view = page.view_model();
         SettingsAssistantsSnapshot {
+            menu: view.menu.as_ref().map(|menu| {
+                menu.entries
+                    .iter()
+                    .map(|entry| entry.action.slug())
+                    .collect()
+            }),
             server_status: view.server.status.clone(),
             switch_on: view.server.switch_on,
             server_reason: view.server.reason.clone(),

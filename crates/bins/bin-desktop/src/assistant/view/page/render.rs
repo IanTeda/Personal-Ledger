@@ -6,9 +6,13 @@
 //! Every click is an event sent to the Presenter, so the keys (`s`, `n`, `e`, `x`) and the mouse
 //! reach the same handlers: a click selects a row, a double-click edits it.
 
-use gpui::{AnyElement, App, ClickEvent, FontWeight, Rgba, SharedString, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, BoxShadow, ClickEvent, FontWeight, MouseButton, MouseDownEvent, Pixels, Point,
+    Rgba, SharedString, div, point, prelude::*, px,
+};
 use lib_assistant::presenter::{
-    AssistantRow, AssistantsPageEvent, AssistantsPageViewModel, ServerBlock, ServerState,
+    AssistantRow, AssistantsPageEvent, AssistantsPageViewModel, MenuEntry, RowMenu, ServerBlock,
+    ServerState,
 };
 use lib_locale::format::upper;
 
@@ -17,6 +21,8 @@ use crate::shell::view::page_clicks::PageClicks;
 use crate::theme::color;
 
 /// ACCESS, ADDED and LAST USED's widths; NAME takes the rest (16v).
+/// The context menu's width (`width:190px`), as Units' is.
+const MENU_WIDTH: f32 = 190.0;
 const ACCESS_WIDTH: f32 = 260.0;
 const ADDED_WIDTH: f32 = 120.0;
 const LAST_USED_WIDTH: f32 = 130.0;
@@ -33,6 +39,7 @@ pub(super) fn page(
     view: &AssistantsPageViewModel,
     clicks: &PageClicks<AssistantsPage>,
     focused: bool,
+    menu_at: Point<Pixels>,
     cx: &App,
 ) -> AnyElement {
     div()
@@ -41,6 +48,11 @@ pub(super) fn page(
         .gap(px(32.0))
         .child(server_block(&view.server, clicks, cx))
         .child(assistants_block(view, clicks, focused, cx))
+        .children(
+            view.menu
+                .clone()
+                .map(|menu| row_menu(menu, menu_at, clicks, cx)),
+        )
         .child(
             div()
                 .max_w(px(640.0))
@@ -265,6 +277,7 @@ fn assistant_row(
     };
     let select = clicks.row(AssistantsPageEvent::Select(id));
     let edit = clicks.row(AssistantsPageEvent::EditRow(id));
+    let open_menu = clicks.menu(AssistantsPageEvent::OpenMenu(id));
     let selector = format!("settings-assistants-row-{}", id.0);
     div()
         .debug_selector({
@@ -293,6 +306,13 @@ fn assistant_row(
                 select(event, window, cx);
             }
         })
+        .on_mouse_down(
+            MouseButton::Right,
+            move |event: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                open_menu(event, window, cx);
+            },
+        )
         .child(
             div()
                 .flex_1()
@@ -314,4 +334,81 @@ fn assistant_row(
                 .text_color(secondary)
                 .child(row.last_used.clone()),
         )
+}
+
+/// The row's context menu at the pointer, drawn as Units' is: `190px`, `border:2px solid`, the
+/// dialog shadow, the destructive entry last in red below a 1px rule. A press anywhere outside it
+/// closes it.
+fn row_menu(
+    menu: RowMenu,
+    at: Point<Pixels>,
+    clicks: &PageClicks<AssistantsPage>,
+    cx: &App,
+) -> AnyElement {
+    let hover = color::hover(cx);
+    let items = menu.entries.into_iter().map(
+        |MenuEntry {
+             action,
+             label,
+             destructive,
+         }| {
+            let on_click = clicks.send(AssistantsPageEvent::Menu(action));
+            let id = SharedString::from(format!("settings-assistants-menu-{}", action.slug()));
+            let item = div()
+                .debug_selector({
+                    let id = id.clone();
+                    move || id.to_string()
+                })
+                .id(id)
+                .cursor_pointer()
+                .py(px(7.0))
+                .px(px(12.0))
+                .text_size(px(12.5))
+                .text_color(if destructive {
+                    color::accent_text(cx)
+                } else {
+                    color::foreground(cx)
+                })
+                .hover(move |style| style.bg(hover).font_weight(FontWeight::EXTRA_BOLD))
+                .on_click(on_click)
+                .child(label);
+            if destructive {
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(div().h(px(1.0)).my(px(4.0)).bg(color::hairline(cx)))
+                    .child(item)
+                    .into_any_element()
+            } else {
+                item.into_any_element()
+            }
+        },
+    );
+    let dismiss = clicks.send(AssistantsPageEvent::CloseMenu);
+    gpui::deferred(
+        gpui::anchored().position(at).snap_to_window().child(
+            div()
+                .debug_selector(|| "settings-assistants-menu".to_string())
+                .id("settings-assistants-menu")
+                .occlude()
+                .w(px(MENU_WIDTH))
+                .flex()
+                .flex_col()
+                .py(px(4.0))
+                .bg(color::background(cx))
+                .border_2()
+                .border_color(color::foreground(cx))
+                .shadow(vec![BoxShadow {
+                    color: color::dialog_shadow(cx).into(),
+                    offset: point(px(0.0), px(16.0)),
+                    blur_radius: px(48.0),
+                    spread_radius: px(0.0),
+                }])
+                .font_weight(FontWeight::NORMAL)
+                .on_mouse_down_out(dismiss)
+                .children(items),
+        ),
+    )
+    .with_priority(1)
+    .into_any_element()
 }
