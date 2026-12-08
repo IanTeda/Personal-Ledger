@@ -1980,6 +1980,16 @@ pub(crate) struct StoredTagRemovalReads {
     pub transactions: SharedTransactionsStore,
 }
 
+impl StoredTagRemovalReads {
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            tags: source.tags()?,
+            transactions: source.transactions()?,
+        })
+    }
+}
+
 impl TagRemovalReads for StoredTagRemovalReads {
     fn tags_by_usage(&self) -> Vec<TagCount> {
         let counts =
@@ -2015,6 +2025,17 @@ pub(crate) struct StoredCategoryDeletionReads {
     pub categories: SharedCategoriesStore,
     pub transactions: SharedTransactionsStore,
     pub budgets: SharedBudgetsStore,
+}
+
+impl StoredCategoryDeletionReads {
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            categories: source.categories()?,
+            transactions: source.transactions()?,
+            budgets: source.budgets()?,
+        })
+    }
 }
 
 impl CategoryDeletionReads for StoredCategoryDeletionReads {
@@ -2176,6 +2197,16 @@ pub(crate) struct StoredDashboardReads {
     pub budget_reads: StoredBudgetReads,
 }
 
+impl StoredDashboardReads {
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            budgets: source.budgets()?,
+            budget_reads: StoredBudgetReads::from_source(source)?,
+        })
+    }
+}
+
 impl DashboardBills for StoredDashboardReads {
     fn attention_bills(&self, today: lib_core::Date) -> Vec<DashboardBill> {
         let BillsAttention {
@@ -2255,6 +2286,20 @@ pub(crate) struct StoredShellReads {
     pub institutions: SharedInstitutionsStore,
     pub tags: SharedTagsStore,
     pub inventory: SharedInventoryStore,
+}
+
+impl StoredShellReads {
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            budgets: source.budgets()?,
+            documents: source.documents()?,
+            budget_reads: StoredBudgetReads::from_source(source)?,
+            institutions: source.institutions()?,
+            tags: source.tags()?,
+            inventory: source.inventory()?,
+        })
+    }
 }
 
 impl PaletteRecords for StoredShellReads {
@@ -2539,6 +2584,16 @@ pub(crate) struct StoredAccountReads {
     pub budgets: SharedBudgetsStore,
 }
 
+impl StoredAccountReads {
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            transactions: source.transactions()?,
+            budgets: source.budgets()?,
+        })
+    }
+}
+
 impl AccountUsage for StoredAccountReads {
     fn account_usage(&self, id: AccountId) -> AccountUse {
         let counts = transactions::account_transaction_counts(
@@ -2774,6 +2829,21 @@ pub(crate) struct StoredDocumentReads {
     pub bills: SharedBillsStore,
     pub inventory: SharedInventoryStore,
     pub ledger: SharedLedgerStore,
+}
+
+impl StoredDocumentReads {
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            transactions: source.transactions()?,
+            payees: source.payees()?,
+            accounts: source.accounts()?,
+            institutions: source.institutions()?,
+            bills: source.bills()?,
+            inventory: source.inventory()?,
+            ledger: source.ledger()?,
+        })
+    }
 }
 
 impl DocumentTransactions for StoredDocumentReads {
@@ -3234,10 +3304,10 @@ mod tests {
         let budgets: SharedBudgetsStore = Rc::new(RefCell::new(InMemoryBudgets {
             budgets: sample.budgets.budgets.clone(),
         }));
-        let reads = StoredAccountReads {
-            transactions: transactions.clone(),
-            budgets,
-        };
+        let mut source = crate::test_support::sample_shared_stores();
+        source.transactions = transactions.clone();
+        source.budgets = budgets;
+        let Ok(reads) = StoredAccountReads::from_source(&source);
         let everyday = AccountId::seed(2);
         let before = reads.account_usage(everyday);
         assert!(before.transactions > 0);
@@ -3528,13 +3598,13 @@ mod tests {
         let world = lib_tag_removal::fake::world::world();
         let transactions: SharedTransactionsStore =
             Rc::new(RefCell::new(world.transactions.clone()));
-        let reads = StoredTagRemovalReads {
-            tags: Rc::new(RefCell::new(lib_tags::fake::InMemoryPorts {
-                tags: world.tags.clone(),
-                ..Default::default()
-            })),
-            transactions: transactions.clone(),
-        };
+        let mut source = crate::test_support::sample_shared_stores();
+        source.tags = Rc::new(RefCell::new(lib_tags::fake::InMemoryPorts {
+            tags: world.tags.clone(),
+            ..Default::default()
+        }));
+        source.transactions = transactions.clone();
+        let Ok(reads) = StoredTagRemovalReads::from_source(&source);
 
         lib_tag_removal::contract::the_reads_rank_every_tag_by_usage(&reads);
         lib_tag_removal::contract::the_reads_count_one_tag(&reads);
@@ -3561,11 +3631,11 @@ mod tests {
         let world = world();
         let transactions: SharedTransactionsStore =
             Rc::new(RefCell::new(world.transactions.clone()));
-        let reads = StoredCategoryDeletionReads {
-            categories: Rc::new(RefCell::new(world.categories.clone())),
-            transactions: transactions.clone(),
-            budgets: Rc::new(RefCell::new(world.budgets.clone())),
-        };
+        let mut source = crate::test_support::sample_shared_stores();
+        source.categories = Rc::new(RefCell::new(world.categories.clone()));
+        source.transactions = transactions.clone();
+        source.budgets = Rc::new(RefCell::new(world.budgets.clone()));
+        let Ok(reads) = StoredCategoryDeletionReads::from_source(&source);
 
         lib_category_deletion::contract::the_reads_quote_a_category_in_use(&reads);
 
@@ -3668,10 +3738,10 @@ mod dashboard_reads_tests {
         } else {
             Vec::new()
         };
-        StoredDashboardReads {
-            budgets: Rc::new(RefCell::new(InMemoryBudgets { budgets })),
-            budget_reads: crate::test_support::in_memory_budget_reads(today(), now()),
-        }
+        let mut source = crate::test_support::in_memory_stores(today(), now());
+        source.budgets = Rc::new(RefCell::new(InMemoryBudgets { budgets }));
+        let Ok(reads) = StoredDashboardReads::from_source(&source);
+        reads
     }
 
     /// The Sample Ledger seeded into a test database, then loaded with fresh adapters as start-up does.
@@ -3692,13 +3762,7 @@ mod dashboard_reads_tests {
                 .expect("the default is cleared");
         }
         let pending = PendingWrites::new(writer);
-        let budget_reads =
-            StoredBudgetReads::from_source(&pending).expect("the Budgets' reads load");
-        let budgets = BudgetsAdapter::load(pending).expect("the Budgets load");
-        StoredDashboardReads {
-            budgets: Rc::new(RefCell::new(budgets)),
-            budget_reads,
-        }
+        StoredDashboardReads::from_source(&pending).expect("the Dashboard's reads load")
     }
 
     /// Needs Attention rows come in `attention_entries` order with their Plan's name, Unit code and
@@ -3824,17 +3888,17 @@ mod shell_reads_tests {
         } else {
             Vec::new()
         };
-        StoredShellReads {
-            budgets: Rc::new(RefCell::new(InMemoryBudgets { budgets })),
-            documents: Rc::new(RefCell::new(InMemoryDocuments {
-                documents: crate::seed::sample_documents(today(), &[]),
-                types: lib_documents::types::default_types(),
-            })),
-            budget_reads: crate::test_support::in_memory_budget_reads(today(), now()),
-            institutions: Rc::new(RefCell::new(InMemoryInstitutions::sample())),
-            tags: Rc::new(RefCell::new(lib_tags::fake::InMemoryPorts::sample())),
-            inventory: Rc::new(RefCell::new(InMemoryInventory::sample(today()))),
-        }
+        let mut source = crate::test_support::in_memory_stores(today(), now());
+        source.budgets = Rc::new(RefCell::new(InMemoryBudgets { budgets }));
+        source.documents = Rc::new(RefCell::new(InMemoryDocuments {
+            documents: crate::seed::sample_documents(today(), &[]),
+            types: lib_documents::types::default_types(),
+        }));
+        source.institutions = Rc::new(RefCell::new(InMemoryInstitutions::sample()));
+        source.tags = Rc::new(RefCell::new(lib_tags::fake::InMemoryPorts::sample()));
+        source.inventory = Rc::new(RefCell::new(InMemoryInventory::sample(today())));
+        let Ok(reads) = StoredShellReads::from_source(&source);
+        reads
     }
 
     /// The Sample Ledger seeded into a test database, Documents included, then loaded with fresh adapters as
@@ -3853,22 +3917,7 @@ mod shell_reads_tests {
                 .expect("the default is cleared");
         }
         let pending = PendingWrites::new(writer);
-        let budget_reads =
-            StoredBudgetReads::from_source(&pending).expect("the Budgets' reads load");
-        let documents = DocumentsAdapter::load(pending.clone()).expect("the Documents load");
-        let institutions =
-            InstitutionsAdapter::load(pending.clone()).expect("the Institutions load");
-        let tags = TagsAdapter::load(pending.clone()).expect("the Tags load");
-        let inventory = InventoryAdapter::load(pending.clone()).expect("the Inventory loads");
-        let budgets = BudgetsAdapter::load(pending).expect("the Budgets load");
-        StoredShellReads {
-            institutions: Rc::new(RefCell::new(institutions)),
-            tags: Rc::new(RefCell::new(tags)),
-            inventory: Rc::new(RefCell::new(inventory)),
-            budgets: Rc::new(RefCell::new(budgets)),
-            documents: Rc::new(RefCell::new(documents)),
-            budget_reads,
-        }
+        StoredShellReads::from_source(&pending).expect("the Shell's reads load")
     }
 
     /// Each count is its domain's rule over the sample: Needs Attention, the default Budget's

@@ -12,12 +12,13 @@ use std::rc::Rc;
 
 use crate::adapter::store::{
     SharedAccountsStore, SharedBillsStore, SharedBudgetsStore, SharedCategoriesStore,
-    SharedInstitutionsStore, SharedLedgerStore, SharedPayeesStore, SharedStores, SharedTagsStore,
-    SharedTransactionsStore, SharedUnitsStore,
+    SharedDocumentsStore, SharedInstitutionsStore, SharedInventoryStore, SharedLedgerStore,
+    SharedPayeesStore, SharedStores, SharedTagsStore, SharedTransactionsStore, SharedUnitsStore,
 };
 use crate::{
-    AccountsAdapter, BillsAdapter, BudgetsAdapter, CategoriesAdapter, InstitutionsAdapter,
-    LedgerAdapter, PayeesAdapter, PendingWrites, TagsAdapter, TransactionsAdapter, UnitsAdapter,
+    AccountsAdapter, BillsAdapter, BudgetsAdapter, CategoriesAdapter, DocumentsAdapter,
+    InstitutionsAdapter, InventoryAdapter, LedgerAdapter, PayeesAdapter, PendingWrites,
+    TagsAdapter, TransactionsAdapter, UnitsAdapter,
 };
 
 /// Where a bundle's `from_source` takes each store from: the stores a Client holds, or each loaded
@@ -37,6 +38,8 @@ pub(crate) trait StoreSource {
     fn budgets(&self) -> Result<SharedBudgetsStore, Self::Error>;
     fn bills(&self) -> Result<SharedBillsStore, Self::Error>;
     fn ledger(&self) -> Result<SharedLedgerStore, Self::Error>;
+    fn documents(&self) -> Result<SharedDocumentsStore, Self::Error>;
+    fn inventory(&self) -> Result<SharedInventoryStore, Self::Error>;
 }
 
 /// Each store loaded from the file by its own adapter, as a Client opening the Ledger loads it, on
@@ -89,6 +92,14 @@ impl StoreSource for PendingWrites {
     fn ledger(&self) -> crate::Result<SharedLedgerStore> {
         Ok(Rc::new(RefCell::new(LedgerAdapter::load(self.clone())?)))
     }
+
+    fn documents(&self) -> crate::Result<SharedDocumentsStore> {
+        Ok(Rc::new(RefCell::new(DocumentsAdapter::load(self.clone())?)))
+    }
+
+    fn inventory(&self) -> crate::Result<SharedInventoryStore> {
+        Ok(Rc::new(RefCell::new(InventoryAdapter::load(self.clone())?)))
+    }
 }
 
 /// The stores a Client already holds, shared: a bundle over them never fails.
@@ -134,6 +145,14 @@ impl StoreSource for SharedStores {
     fn ledger(&self) -> Result<SharedLedgerStore, Infallible> {
         Ok(self.ledger.clone())
     }
+
+    fn documents(&self) -> Result<SharedDocumentsStore, Infallible> {
+        Ok(self.documents.clone())
+    }
+
+    fn inventory(&self) -> Result<SharedInventoryStore, Infallible> {
+        Ok(self.inventory.clone())
+    }
 }
 
 /// A source that loads each store at most once, however many parts of a bundle ask for it, and
@@ -152,6 +171,8 @@ pub(crate) struct LoadOnce<S> {
     budgets: OnceCell<SharedBudgetsStore>,
     bills: OnceCell<SharedBillsStore>,
     ledger: OnceCell<SharedLedgerStore>,
+    documents: OnceCell<SharedDocumentsStore>,
+    inventory: OnceCell<SharedInventoryStore>,
 }
 
 impl<S: StoreSource> LoadOnce<S> {
@@ -168,6 +189,8 @@ impl<S: StoreSource> LoadOnce<S> {
             budgets: OnceCell::new(),
             bills: OnceCell::new(),
             ledger: OnceCell::new(),
+            documents: OnceCell::new(),
+            inventory: OnceCell::new(),
         }
     }
 }
@@ -222,5 +245,13 @@ impl<S: StoreSource> StoreSource for LoadOnce<S> {
 
     fn ledger(&self) -> Result<SharedLedgerStore, S::Error> {
         once(&self.ledger, || self.source.ledger())
+    }
+
+    fn documents(&self) -> Result<SharedDocumentsStore, S::Error> {
+        once(&self.documents, || self.source.documents())
+    }
+
+    fn inventory(&self) -> Result<SharedInventoryStore, S::Error> {
+        once(&self.inventory, || self.source.inventory())
     }
 }

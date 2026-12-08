@@ -208,7 +208,10 @@ mod tests {
         let factory = AdapterFactory::new(options);
         let (tags, transactions) = factory.stores(world());
 
-        let reads = StoredTagRemovalReads { tags, transactions };
+        let mut source = crate::test_support::sample_shared_stores();
+        source.tags = tags;
+        source.transactions = transactions;
+        let Ok(reads) = StoredTagRemovalReads::from_source(&source);
         contract::the_reads_rank_every_tag_by_usage(&reads);
         contract::the_reads_count_one_tag(&reads);
     }

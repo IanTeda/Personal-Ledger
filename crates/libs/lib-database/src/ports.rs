@@ -196,43 +196,26 @@ impl LedgerPorts {
         )));
         let account_ports = || {
             let Ok(refs) = StoredAccountRefs::from_source(&stores);
-            StoredAccountsPorts::new(
-                stores.accounts.clone(),
-                refs,
-                StoredAccountReads {
-                    transactions: stores.transactions.clone(),
-                    budgets: stores.budgets.clone(),
-                },
-            )
+            StoredAccountsPorts::new(stores.accounts.clone(), refs, {
+                let Ok(reads) = StoredAccountReads::from_source(&stores);
+                reads
+            })
         };
         let account_reads = Rc::new(account_ports());
         let Ok(transactions) = StoredTransactionsPorts::from_source(&stores);
-        let dashboard_reads = Rc::new(StoredDashboardReads {
-            budgets: stores.budgets.clone(),
-            budget_reads: (*budget_reads).clone(),
-        });
-        let shell_reads = Rc::new(StoredShellReads {
-            budgets: stores.budgets.clone(),
-            documents: stores.documents.clone(),
-            budget_reads: (*budget_reads).clone(),
-            institutions: stores.institutions.clone(),
-            tags: stores.tags.clone(),
-            inventory: stores.inventory.clone(),
-        });
+        let Ok(dashboard_reads) = StoredDashboardReads::from_source(&stores);
+        let dashboard_reads = Rc::new(dashboard_reads);
+        let Ok(shell_reads) = StoredShellReads::from_source(&stores);
+        let shell_reads = Rc::new(shell_reads);
         let ports = Self {
             inventory_reads: Rc::new(StoredInventoryReads {
                 units: stores.units.clone(),
                 inventory: stores.inventory.clone(),
                 documents: stores.documents.clone(),
             }),
-            document_reads: Rc::new(StoredDocumentReads {
-                transactions: stores.transactions.clone(),
-                payees: stores.payees.clone(),
-                accounts: stores.accounts.clone(),
-                institutions: stores.institutions.clone(),
-                bills: stores.bills.clone(),
-                inventory: stores.inventory.clone(),
-                ledger: stores.ledger.clone(),
+            document_reads: Rc::new({
+                let Ok(reads) = StoredDocumentReads::from_source(&stores);
+                reads
             }),
             settings_reads: Rc::new(StoredSettingsReads::over(&stores)),
             ledger_preferences: Rc::new(LedgerPreferencesAdapter::new(
@@ -287,10 +270,9 @@ impl LedgerPorts {
                 stores.payees.clone(),
                 stores.budgets.clone(),
             ))),
-            category_deletion_reads: Rc::new(StoredCategoryDeletionReads {
-                categories: stores.categories.clone(),
-                transactions: stores.transactions.clone(),
-                budgets: stores.budgets.clone(),
+            category_deletion_reads: Rc::new({
+                let Ok(reads) = StoredCategoryDeletionReads::from_source(&stores);
+                reads
             }),
             category_budget_months: Rc::new(StoredCategoryBudgetMonths {
                 budgets: stores.budgets.clone(),
@@ -320,9 +302,9 @@ impl LedgerPorts {
                 stores.tags.clone(),
                 stores.transactions.clone(),
             ))),
-            tag_removal_reads: Rc::new(StoredTagRemovalReads {
-                tags: stores.tags.clone(),
-                transactions: stores.transactions.clone(),
+            tag_removal_reads: Rc::new({
+                let Ok(reads) = StoredTagRemovalReads::from_source(&stores);
+                reads
             }),
             stores,
             journal,

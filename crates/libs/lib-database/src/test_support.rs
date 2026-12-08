@@ -84,33 +84,8 @@ pub(crate) fn store_sample_but_documents(writer: &Writer, today: lib_core::Date)
 /// The records a Link may name, read from the stores loaded on `pending`'s file as the Desktop's
 /// Documents View reads them.
 pub(crate) fn stored_link_records(pending: &PendingWrites) -> lib_documents::LinkRecords {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    let reads = crate::adapter::store::StoredDocumentReads {
-        transactions: Rc::new(RefCell::new(
-            crate::TransactionsAdapter::load(pending.clone()).expect("the Transactions load"),
-        )),
-        payees: Rc::new(RefCell::new(
-            crate::PayeesAdapter::load(pending.clone()).expect("the Payees load"),
-        )),
-        accounts: Rc::new(RefCell::new(
-            crate::AccountsAdapter::load(pending.clone()).expect("the Accounts load"),
-        )),
-        institutions: Rc::new(RefCell::new(
-            crate::InstitutionsAdapter::load(pending.clone()).expect("the Institutions load"),
-        )),
-        bills: Rc::new(RefCell::new(
-            crate::BillsAdapter::load(pending.clone()).expect("the Bills load"),
-        )),
-        inventory: Rc::new(RefCell::new(
-            crate::InventoryAdapter::load(pending.clone()).expect("the Inventory loads"),
-        )),
-        ledger: Rc::new(RefCell::new(
-            crate::adapter::ledger::LedgerAdapter::load(pending.clone())
-                .expect("the Ledger row loads"),
-        )),
-    };
+    let reads =
+        crate::adapter::store::StoredDocumentReads::from_source(pending).expect("the stores load");
     lib_documents::LinkRecords::read(&reads)
 }
 
@@ -248,12 +223,12 @@ pub(crate) fn fixed_now() -> lib_core::Timestamp {
     )
 }
 
-/// The Budgets' reads over the Sample Ledger's rows in memory for `today`, its Units stamped
-/// `now`: the same rows the seed writes to the file.
-pub(crate) fn in_memory_budget_reads(
+/// The stores the Budgets' reads watch, over the Sample Ledger's rows in memory for `today`, its
+/// Units stamped `now`: the same rows the seed writes to the file.
+pub(crate) fn in_memory_stores(
     today: lib_core::Date,
     now: lib_core::Timestamp,
-) -> crate::adapter::store::StoredBudgetReads {
+) -> crate::adapter::store::SharedStores {
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -272,6 +247,15 @@ pub(crate) fn in_memory_budget_reads(
         transactions: crate::seed::sample_transactions(today),
     }));
     source.payees = Rc::new(RefCell::new(lib_payees::fake::InMemoryPorts::sample()));
-    let Ok(reads) = crate::adapter::store::StoredBudgetReads::from_source(&source);
+    source
+}
+
+/// The Budgets' reads over [`in_memory_stores`].
+pub(crate) fn in_memory_budget_reads(
+    today: lib_core::Date,
+    now: lib_core::Timestamp,
+) -> crate::adapter::store::StoredBudgetReads {
+    let Ok(reads) =
+        crate::adapter::store::StoredBudgetReads::from_source(&in_memory_stores(today, now));
     reads
 }

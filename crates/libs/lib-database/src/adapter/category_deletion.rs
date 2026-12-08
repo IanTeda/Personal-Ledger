@@ -337,10 +337,11 @@ mod tests {
             ..
         } = factory.stores(world());
 
-        contract::the_reads_quote_a_category_in_use(&StoredCategoryDeletionReads {
-            categories,
-            transactions,
-            budgets,
-        });
+        let mut source = crate::test_support::sample_shared_stores();
+        source.categories = categories;
+        source.transactions = transactions;
+        source.budgets = budgets;
+        let Ok(reads) = StoredCategoryDeletionReads::from_source(&source);
+        contract::the_reads_quote_a_category_in_use(&reads);
     }
 }

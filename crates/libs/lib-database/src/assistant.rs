@@ -440,8 +440,9 @@ mod tests {
     use super::*;
     use crate::adapter::store::{
         SharedAccountsStore, SharedBillsStore, SharedBudgetsStore, SharedCategoriesStore,
-        SharedInstitutionsStore, SharedLedgerStore, SharedPayeesStore, SharedStores,
-        SharedTagsStore, SharedTransactionsStore, SharedUnitsStore,
+        SharedDocumentsStore, SharedInstitutionsStore, SharedInventoryStore, SharedLedgerStore,
+        SharedPayeesStore, SharedStores, SharedTagsStore, SharedTransactionsStore,
+        SharedUnitsStore,
     };
     use crate::ports::{StoredBudgetsPorts, StoredTransactionsPorts};
     use crate::{FakeStores, seed};
@@ -478,43 +479,63 @@ mod tests {
         type Error = Error;
 
         fn tags(&self) -> Result<SharedTagsStore> {
-            Ok(self.0.tags.clone())
+            let Ok(store) = self.0.tags();
+            Ok(store)
         }
 
         fn categories(&self) -> Result<SharedCategoriesStore> {
-            Ok(self.0.categories.clone())
+            let Ok(store) = self.0.categories();
+            Ok(store)
         }
 
         fn payees(&self) -> Result<SharedPayeesStore> {
-            Ok(self.0.payees.clone())
+            let Ok(store) = self.0.payees();
+            Ok(store)
         }
 
         fn accounts(&self) -> Result<SharedAccountsStore> {
-            Ok(self.0.accounts.clone())
+            let Ok(store) = self.0.accounts();
+            Ok(store)
         }
 
         fn institutions(&self) -> Result<SharedInstitutionsStore> {
-            Ok(self.0.institutions.clone())
+            let Ok(store) = self.0.institutions();
+            Ok(store)
         }
 
         fn units(&self) -> Result<SharedUnitsStore> {
-            Ok(self.0.units.clone())
+            let Ok(store) = self.0.units();
+            Ok(store)
         }
 
         fn transactions(&self) -> Result<SharedTransactionsStore> {
-            Ok(self.0.transactions.clone())
+            let Ok(store) = self.0.transactions();
+            Ok(store)
         }
 
         fn budgets(&self) -> Result<SharedBudgetsStore> {
-            Ok(self.0.budgets.clone())
+            let Ok(store) = self.0.budgets();
+            Ok(store)
         }
 
         fn bills(&self) -> Result<SharedBillsStore> {
-            Ok(self.0.bills.clone())
+            let Ok(store) = self.0.bills();
+            Ok(store)
         }
 
         fn ledger(&self) -> Result<SharedLedgerStore> {
-            Ok(self.0.ledger.clone())
+            let Ok(store) = self.0.ledger();
+            Ok(store)
+        }
+
+        fn documents(&self) -> Result<SharedDocumentsStore> {
+            let Ok(store) = self.0.documents();
+            Ok(store)
+        }
+
+        fn inventory(&self) -> Result<SharedInventoryStore> {
+            let Ok(store) = self.0.inventory();
+            Ok(store)
         }
     }
 

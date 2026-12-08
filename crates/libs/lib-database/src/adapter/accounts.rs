@@ -449,14 +449,13 @@ mod tests {
             )));
             let Ok(refs) = StoredAccountRefs::from_source(&others);
             AdapterPorts {
-                ports: StoredAccountsPorts::new(
-                    adapter.clone(),
-                    refs,
-                    StoredAccountReads {
-                        transactions: transactions.clone(),
-                        budgets: self.budgets.clone(),
-                    },
-                ),
+                ports: StoredAccountsPorts::new(adapter.clone(), refs, {
+                    let mut source = others.clone();
+                    source.transactions = transactions.clone();
+                    source.budgets = self.budgets.clone();
+                    let Ok(reads) = StoredAccountReads::from_source(&source);
+                    reads
+                }),
                 adapter,
                 transactions,
             }
