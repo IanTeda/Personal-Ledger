@@ -398,7 +398,7 @@ mod tests {
             },
             today: SAMPLE_DAY,
         }
-        .run(&*file, &FixedMint([1; 32]))
+        .run(&*file, &FixedMint([1; 32]), &FakeServer::default())
         .expect("the in-memory file keeps it");
         AssistantHosting::detached()
             .with_file(file)

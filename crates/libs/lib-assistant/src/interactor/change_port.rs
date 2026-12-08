@@ -1,4 +1,6 @@
-use crate::protocols::AssistantPorts;
+use std::cell::Cell;
+
+use crate::protocols::{AssistantServer, ServerSwitch};
 use crate::server::ServerStatus;
 use crate::{Error, Result};
 
@@ -21,9 +23,14 @@ impl ChangePort {
     /// [`Error::PortOverridden`], [`Error::PortOutOfRange`] and [`Error::SamePort`] before
     /// anything is tried; [`Error::PortTaken`] when the server can't bind the port, and
     /// [`Error::WriteFailed`] when it can't be written, each leaving the server where it was.
-    pub fn run(self, ports: &AssistantPorts) -> Result<bool> {
-        let current = ports.port.get();
-        if ports.switch.port_override().is_some() {
+    pub fn run(
+        self,
+        switch: &dyn ServerSwitch,
+        server: &dyn AssistantServer,
+        port: &Cell<u16>,
+    ) -> Result<bool> {
+        let current = port.get();
+        if switch.port_override().is_some() {
             return Err(Error::PortOverridden);
         }
         if !PORTS.contains(&self.port) {
@@ -32,18 +39,18 @@ impl ChangePort {
         if self.port == current {
             return Err(Error::SamePort(current));
         }
-        let moved = matches!(ports.server.status(), ServerStatus::On { .. });
-        if moved && let Err(error) = ports.server.move_to(self.port) {
+        let moved = matches!(server.status(), ServerStatus::On { .. });
+        if moved && let Err(error) = server.move_to(self.port) {
             tracing::warn!(%error, port = self.port, "The Assistant server stayed on its port");
             return Err(error);
         }
-        if let Err(error) = ports.switch.write_port(self.port) {
-            if moved && let Err(back) = ports.server.move_to(current) {
+        if let Err(error) = switch.write_port(self.port) {
+            if moved && let Err(back) = server.move_to(current) {
                 tracing::error!(error = %back, port = current, "The Assistant server couldn't move back to its port");
             }
             return Err(error);
         }
-        ports.port.set(self.port);
+        port.set(self.port);
         tracing::info!(
             port = self.port,
             moved,
@@ -58,7 +65,6 @@ mod tests {
     use super::*;
     use crate::Reason;
     use crate::interactor::test_support::fakes;
-    use crate::protocols::AssistantServer as _;
 
     #[test]
     fn a_port_outside_1024_to_65535_or_the_current_one_is_refused_writing_nothing() {
@@ -66,13 +72,13 @@ mod tests {
 
         for port in [0, 80, 1023] {
             assert_eq!(
-                ChangePort { port }.run(&fakes.ports),
+                ChangePort { port }.run(&*fakes.switch, &*fakes.server, &fakes.ports.port),
                 Err(Error::PortOutOfRange),
                 "{port}"
             );
         }
         assert_eq!(
-            ChangePort { port: 7421 }.run(&fakes.ports),
+            ChangePort { port: 7421 }.run(&*fakes.switch, &*fakes.server, &fakes.ports.port),
             Err(Error::SamePort(7421))
         );
         assert!(fakes.switch.ports().is_empty());
@@ -87,7 +93,7 @@ mod tests {
             .override_port("PERSONAL_LEDGER_AI_ASSISTANTS__PORT");
 
         assert_eq!(
-            ChangePort { port: 7430 }.run(&fakes.ports),
+            ChangePort { port: 7430 }.run(&*fakes.switch, &*fakes.server, &fakes.ports.port),
             Err(Error::PortOverridden)
         );
         assert!(fakes.switch.ports().is_empty());
@@ -97,7 +103,10 @@ mod tests {
     fn with_the_server_off_the_port_is_only_written() {
         let fakes = fakes(Vec::new());
 
-        assert_eq!(ChangePort { port: 7430 }.run(&fakes.ports), Ok(false));
+        assert_eq!(
+            ChangePort { port: 7430 }.run(&*fakes.switch, &*fakes.server, &fakes.ports.port),
+            Ok(false)
+        );
 
         assert_eq!(fakes.switch.ports(), [7430]);
         assert_eq!(fakes.ports.port.get(), 7430);
@@ -109,7 +118,10 @@ mod tests {
         let fakes = fakes(Vec::new());
         fakes.server.start(7421);
 
-        assert_eq!(ChangePort { port: 7430 }.run(&fakes.ports), Ok(true));
+        assert_eq!(
+            ChangePort { port: 7430 }.run(&*fakes.switch, &*fakes.server, &fakes.ports.port),
+            Ok(true)
+        );
 
         assert_eq!(fakes.server.status(), ServerStatus::On { port: 7430 });
         assert_eq!(fakes.switch.ports(), [7430]);
@@ -123,7 +135,7 @@ mod tests {
         fakes.server.answer(Some(Reason::AddrInUse));
 
         assert_eq!(
-            ChangePort { port: 7422 }.run(&fakes.ports),
+            ChangePort { port: 7422 }.run(&*fakes.switch, &*fakes.server, &fakes.ports.port),
             Err(Error::PortTaken {
                 port: 7422,
                 reason: Reason::AddrInUse
@@ -142,7 +154,7 @@ mod tests {
         fakes.switch.fail();
 
         assert_eq!(
-            ChangePort { port: 7430 }.run(&fakes.ports),
+            ChangePort { port: 7430 }.run(&*fakes.switch, &*fakes.server, &fakes.ports.port),
             Err(Error::WriteFailed)
         );
 

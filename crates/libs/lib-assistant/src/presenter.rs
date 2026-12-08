@@ -7,8 +7,8 @@
 //! [`AssistantsDialog::open`](crate::AssistantsDialog::open), and each Dialog closes through
 //! `lib-viper`'s `DialogRouter`.
 //!
-//! The MCP server never reads `assistants.conf`, so every start, Add, Edit and Revoke hands it the
-//! Assistants afresh ([`hand_over`](crate::interactor::hand_over)).
+//! The MCP server never reads `assistants.conf`; the Interactors hand it the Assistants afresh on
+//! every start, Add, Edit, Revoke and Rotate, so no Presenter does.
 
 mod access;
 mod assistant_form;

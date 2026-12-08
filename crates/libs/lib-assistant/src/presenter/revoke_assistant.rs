@@ -11,7 +11,6 @@ use lib_viper::view::{DialogFrame, DialogHint, Hint};
 use super::refusal_text;
 use crate::AssistantId;
 use crate::interactor::RevokeAssistant;
-use crate::interactor::hand_over;
 use crate::msg;
 use crate::protocols::{AssistantChange, AssistantPorts, AssistantsOutcome};
 
@@ -57,12 +56,11 @@ impl RevokeAssistantPresenter {
         })
     }
 
-    /// Revokes, hands the server the Assistants left and closes. A refusal is an Error Toast, and
+    /// Revokes and closes. A refusal is an Error Toast, and
     /// the Dialog closes having changed nothing.
     fn revoke(&mut self, router: &mut dyn DialogRouter<AssistantsOutcome>) {
-        match RevokeAssistant(self.id).run(&*self.ports.file) {
+        match RevokeAssistant(self.id).run(&*self.ports.file, &*self.ports.server) {
             Ok(()) => {
-                hand_over(&self.ports);
                 router.close(Some(AssistantsOutcome::Assistant {
                     change: AssistantChange::Revoked,
                     id: self.id,

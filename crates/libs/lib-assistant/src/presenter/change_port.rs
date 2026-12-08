@@ -77,7 +77,7 @@ impl ChangePortPresenter {
         }
         let result = match self.typed() {
             Some(port) => ChangePort { port }
-                .run(&self.ports)
+                .run(&*self.ports.switch, &*self.ports.server, &self.ports.port)
                 .map(|moved| AssistantsOutcome::PortChanged { port, moved }),
             None => Err(Error::PortOutOfRange),
         };

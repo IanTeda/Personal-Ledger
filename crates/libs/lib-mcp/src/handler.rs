@@ -11,7 +11,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use axum::http::request::Parts;
-use lib_assistant::{Access, Approval, tool_failure_message};
+use lib_assistant::{Approval, tool_failure_message};
 use lib_viper::assistant::{AssistantToolbox, ToolAccess, ToolDescriptor, ToolFailure};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -72,10 +72,7 @@ impl Handler {
     /// Whether `caller` may see `tool`: a read tool of a domain at Read or Read & write, a write
     /// tool only at Read & write.
     fn sees(caller: &Caller, tool: &ToolDescriptor) -> bool {
-        match (caller.access.get(tool.domain), tool.access) {
-            (Access::Off, _) | (Access::Read, ToolAccess::Write) => false,
-            (Access::Read, ToolAccess::Read) | (Access::ReadWrite, _) => true,
-        }
+        caller.access.get(tool.domain).allows(tool.access)
     }
 
     /// The tool's result, or none when the toolbox doesn't know it, which is answered as for a

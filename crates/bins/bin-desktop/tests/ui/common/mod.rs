@@ -228,7 +228,7 @@ impl AssistantFakes {
                 },
                 today: today(),
             }
-            .run(&*file, &FixedMint([at; 32]))
+            .run(&*file, &FixedMint([at; 32]), &FakeServer::default())
             .expect("the in-memory file keeps it");
         }
         let server = Rc::new(FakeServer::default());

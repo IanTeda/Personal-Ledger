@@ -1,6 +1,6 @@
 use super::start_server::{StartServer, Started};
 use crate::Result;
-use crate::protocols::AssistantPorts;
+use crate::protocols::{AssistantServer, AssistantsFile, ServerSwitch};
 
 /// What a switch did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,14 +18,19 @@ pub struct SwitchServer {
 }
 
 impl SwitchServer {
-    pub fn run(self, ports: &AssistantPorts) -> Result<Switched> {
-        ports.switch.write_enabled(self.enabled)?;
+    pub fn run(
+        self,
+        switch: &dyn ServerSwitch,
+        file: &dyn AssistantsFile,
+        server: &dyn AssistantServer,
+    ) -> Result<Switched> {
+        switch.write_enabled(self.enabled)?;
         if self.enabled {
             return Ok(Switched::Started(
-                StartServer { port: self.port }.run(ports),
+                StartServer { port: self.port }.run(file, server),
             ));
         }
-        ports.server.stop();
+        server.stop();
         tracing::info!("Stopped the Assistant server");
         Ok(Switched::Stopped)
     }
@@ -36,7 +41,6 @@ mod tests {
     use super::*;
     use crate::Error;
     use crate::interactor::test_support::fakes;
-    use crate::protocols::AssistantServer;
     use crate::server::ServerStatus;
 
     #[test]
@@ -49,7 +53,7 @@ mod tests {
             enabled: false,
             port: 8123,
         }
-        .run(&fakes.ports);
+        .run(&*fakes.switch, &*fakes.file, &*fakes.server);
 
         assert_eq!(result, Err(Error::WriteFailed));
         assert_eq!(fakes.server.status(), ServerStatus::On { port: 8123 });
@@ -64,7 +68,7 @@ mod tests {
             enabled: true,
             port: 8123,
         }
-        .run(&fakes.ports);
+        .run(&*fakes.switch, &*fakes.file, &*fakes.server);
 
         assert!(result.is_err());
         assert_eq!(fakes.server.status(), ServerStatus::Off);
@@ -79,7 +83,7 @@ mod tests {
             enabled: true,
             port: 8123,
         }
-        .run(&fakes.ports);
+        .run(&*fakes.switch, &*fakes.file, &*fakes.server);
         assert_eq!(
             on.map(|switched| matches!(
                 switched,
@@ -95,7 +99,7 @@ mod tests {
                 enabled: false,
                 port: 8123
             }
-            .run(&fakes.ports),
+            .run(&*fakes.switch, &*fakes.file, &*fakes.server),
             Ok(Switched::Stopped)
         );
         assert_eq!(fakes.switch.written(), vec![true, false]);

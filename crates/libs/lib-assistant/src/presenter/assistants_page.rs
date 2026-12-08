@@ -627,7 +627,7 @@ impl AssistantsPagePresenter {
             enabled,
             port: self.ports.port.get(),
         };
-        match switch.run(&self.ports) {
+        match switch.run(&*self.ports.switch, &*self.ports.file, &*self.ports.server) {
             Err(_) => router.notify(Notice::Toast(
                 ToastKind::Error,
                 msg::assistant_toast_setting_failed(),
@@ -650,7 +650,7 @@ impl AssistantsPagePresenter {
         let started = StartServer {
             port: self.ports.port.get(),
         }
-        .run(&self.ports);
+        .run(&*self.ports.file, &*self.ports.server);
         self.started(started, router, at_launch);
     }
 

@@ -8,6 +8,7 @@ use std::fmt;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use lib_core::Date;
+use lib_viper::assistant::ToolAccess;
 use secrecy::{ExposeSecret as _, SecretString};
 use sha2::{Digest as _, Sha256};
 
@@ -31,6 +32,17 @@ pub enum Access {
     Read,
     /// The domain's read and write tools are listed.
     ReadWrite,
+}
+
+impl Access {
+    /// Whether a domain at this level lists `tool`: a read tool at Read or Read & write, a write
+    /// tool only at Read & write (ADR-0070).
+    pub fn allows(self, tool: ToolAccess) -> bool {
+        match (self, tool) {
+            (Self::Off, _) | (Self::Read, ToolAccess::Write) => false,
+            (Self::Read, ToolAccess::Read) | (Self::ReadWrite, _) => true,
+        }
+    }
 }
 
 /// An Assistant's level per domain, by the domain's key (`AssistantTool::domain`, such as `tags`).
@@ -193,6 +205,18 @@ impl Chmod {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn off_allows_nothing_read_only_reads_and_read_write_both() {
+        let allowed = |access: Access, tool| access.allows(tool);
+
+        assert!(!allowed(Access::Off, ToolAccess::Read));
+        assert!(!allowed(Access::Off, ToolAccess::Write));
+        assert!(allowed(Access::Read, ToolAccess::Read));
+        assert!(!allowed(Access::Read, ToolAccess::Write));
+        assert!(allowed(Access::ReadWrite, ToolAccess::Read));
+        assert!(allowed(Access::ReadWrite, ToolAccess::Write));
+    }
 
     #[test]
     fn a_token_is_plk_and_its_32_bytes_in_base64url_without_padding() {

@@ -1,7 +1,8 @@
 use lib_core::Date;
 
+use super::hand_over;
 use crate::entity::{Assistant, AssistantDraft, AssistantId, Token};
-use crate::protocols::{AssistantsFile, TokenMint};
+use crate::protocols::{AssistantServer, AssistantsFile, TokenMint};
 use crate::{Error, Result};
 
 /// Add the Assistant a draft describes, on `today`, with a newly minted token (ADR-0067).
@@ -20,9 +21,15 @@ pub struct Added {
 
 impl AddAssistant {
     /// Writes the Assistant under one more than the highest id kept, keeping only the token's hash,
-    /// and returns it with the token. Refuses a blank name, or a file that won't read or write.
-    pub fn run(self, file: &dyn AssistantsFile, mint: &dyn TokenMint) -> Result<Added> {
-        let outcome = self.apply(file, mint);
+    /// hands the server every Assistant kept, and returns it with the token. Refuses a blank name,
+    /// or a file that won't read or write.
+    pub fn run(
+        self,
+        file: &dyn AssistantsFile,
+        mint: &dyn TokenMint,
+        server: &dyn AssistantServer,
+    ) -> Result<Added> {
+        let outcome = self.apply(file, mint, server);
         match &outcome {
             Ok(added) => {
                 tracing::info!(assistant_id = %added.assistant.id, "Added an Assistant");
@@ -32,7 +39,12 @@ impl AddAssistant {
         outcome
     }
 
-    fn apply(self, file: &dyn AssistantsFile, mint: &dyn TokenMint) -> Result<Added> {
+    fn apply(
+        self,
+        file: &dyn AssistantsFile,
+        mint: &dyn TokenMint,
+        server: &dyn AssistantServer,
+    ) -> Result<Added> {
         let name = self.draft.name()?;
         let mut assistants = file.read()?;
         let highest = assistants.iter().map(|kept| kept.id.0).max().unwrap_or(0);
@@ -49,6 +61,7 @@ impl AddAssistant {
         };
         assistants.push(assistant.clone());
         file.write(&assistants)?;
+        hand_over(server, &assistants);
         Ok(Added { assistant, token })
     }
 }
@@ -57,8 +70,34 @@ impl AddAssistant {
 mod tests {
     use super::*;
     use crate::entity::{Access, Approval, TokenHash};
-    use crate::fake::{FixedMint, InMemoryAssistantsFile};
+    use crate::fake::{FakeServer, FixedMint, InMemoryAssistantsFile};
     use crate::interactor::test_support::{day, draft, kept};
+
+    #[test]
+    fn adding_hands_the_server_every_assistant_with_the_new_tokens_hash() {
+        let file = InMemoryAssistantsFile::holding(vec![kept(1, "a")]);
+        let server = FakeServer::default();
+
+        let added = AddAssistant {
+            draft: draft("b", &[("tags", Access::Read)]),
+            today: day("2026-12-07"),
+        }
+        .run(&file, &FixedMint([4; 32]), &server)
+        .expect("a named Assistant");
+
+        let handed = server.handed();
+        assert_eq!(handed.len(), 1);
+        assert_eq!(
+            handed[0]
+                .iter()
+                .map(|served| (served.id, served.token_hash.clone()))
+                .collect::<Vec<_>>(),
+            [
+                (AssistantId(1), TokenHash::of("a")),
+                (AssistantId(2), added.token.hash())
+            ]
+        );
+    }
 
     #[test]
     fn adding_keeps_the_tokens_hash_and_returns_the_token_once() {
@@ -69,7 +108,7 @@ mod tests {
             draft: draft(" Claude Code ", &[("tags", Access::Read)]),
             today: day("2026-12-07"),
         }
-        .run(&file, &mint)
+        .run(&file, &mint, &FakeServer::default())
         .expect("a named Assistant");
 
         assert!(added.token.expose_secret().starts_with("plk_"));
@@ -101,7 +140,7 @@ mod tests {
             },
             today: day("2026-12-07"),
         }
-        .run(&file, &FixedMint([2; 32]))
+        .run(&file, &FixedMint([2; 32]), &FakeServer::default())
         .expect("a named Assistant");
 
         assert_eq!(added.assistant.approve, Approval::Auto);
@@ -120,7 +159,7 @@ mod tests {
             draft: draft("c", &[]),
             today: day("2026-12-07"),
         }
-        .run(&file, &FixedMint([1; 32]))
+        .run(&file, &FixedMint([1; 32]), &FakeServer::default())
         .expect("a named Assistant");
 
         assert_eq!(added.assistant.id, AssistantId(5));
@@ -130,14 +169,16 @@ mod tests {
     #[test]
     fn a_blank_name_is_refused_and_nothing_is_written() {
         let file = InMemoryAssistantsFile::holding(vec![kept(1, "a")]);
+        let server = FakeServer::default();
 
         let refused = AddAssistant {
             draft: draft("  ", &[("tags", Access::Read)]),
             today: day("2026-12-07"),
         }
-        .run(&file, &FixedMint([1; 32]));
+        .run(&file, &FixedMint([1; 32]), &server);
 
         assert!(matches!(refused, Err(Error::NameRequired)));
+        assert!(server.handed().is_empty());
         assert_eq!(file.read(), Ok(vec![kept(1, "a")]));
     }
 }

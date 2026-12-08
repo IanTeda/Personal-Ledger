@@ -19,9 +19,46 @@ pub use edit_assistant::EditAssistant;
 pub use record_uses::RecordUses;
 pub use revoke_assistant::RevokeAssistant;
 pub use rotate_token::{RotateToken, Rotated};
-pub(crate) use start_server::hand_over;
 pub use start_server::{StartServer, Started};
 pub use switch_server::{SwitchServer, Switched};
+
+use crate::protocols::AssistantServer;
+use crate::server::ServedAssistant;
+use crate::{Assistant, Error, Result};
+
+/// Hands the server `assistants`, the list just written. The MCP server never reads
+/// `assistants.conf`, so each Interactor that changes it hands the server the new list itself, and
+/// a token revoked or rotated stops passing the bearer check at once, whoever ran it.
+fn hand_over(server: &dyn AssistantServer, assistants: &[Assistant]) {
+    server.set_assistants(
+        assistants
+            .iter()
+            .map(|assistant| ServedAssistant {
+                id: assistant.id,
+                name: assistant.name.clone(),
+                token_hash: assistant.token_sha256.clone(),
+                access: assistant.access.clone(),
+                approve: assistant.approve,
+            })
+            .collect(),
+    );
+}
+
+/// [`hand_over`] over a read of the file. A file that won't read hands the server none, so an
+/// Assistant just revoked can't stay served. The adapter has logged every failure but a loose file,
+/// which only this logs.
+fn hand_over_loaded(server: &dyn AssistantServer, loaded: &Result<Vec<Assistant>>) {
+    let assistants = match loaded {
+        Ok(assistants) => assistants.as_slice(),
+        Err(error) => {
+            if matches!(error, Error::NotRestricted { .. }) {
+                tracing::warn!(%error, "Handed the Assistant server no Assistants: the file isn't restricted");
+            }
+            &[]
+        }
+    };
+    hand_over(server, assistants);
+}
 
 #[cfg(test)]
 pub(crate) mod test_support {

@@ -14,7 +14,7 @@ use lib_viper::view::{DialogFrame, DialogHint, Hint};
 use super::token_step::{TokenAction, TokenStep};
 use super::{CreatedView, refusal_text};
 use crate::AssistantId;
-use crate::interactor::{RotateToken, hand_over};
+use crate::interactor::RotateToken;
 use crate::msg;
 use crate::protocols::{AssistantChange, AssistantPorts, AssistantsOutcome};
 
@@ -69,12 +69,11 @@ impl RotateTokenPresenter {
         })
     }
 
-    /// Rotates and hands the server the Assistants, staying open on the new token. A refusal is an
+    /// Rotates, staying open on the new token. A refusal is an
     /// Error Toast, and the Dialog closes having changed nothing.
     fn rotate(&mut self, router: &mut dyn DialogRouter<AssistantsOutcome>) {
-        match RotateToken(self.id).run(&*self.ports.file, &*self.ports.mint) {
+        match RotateToken(self.id).run(&*self.ports.file, &*self.ports.mint, &*self.ports.server) {
             Ok(rotated) => {
-                hand_over(&self.ports);
                 self.rotated.show(rotated.assistant, rotated.token);
             }
             Err(refusal) => {

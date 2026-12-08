@@ -29,7 +29,6 @@ use lib_viper::view::{Choice, DialogFrame, DialogHint, Hint, TextFieldView};
 use super::access::{approval_label, level_label};
 use super::token_step::{TokenAction, TokenStep};
 use super::{domain_label, refusal_text};
-use crate::interactor::hand_over;
 use crate::interactor::{AddAssistant, EditAssistant};
 use crate::protocols::{AssistantChange, AssistantDomain, AssistantPorts, AssistantsOutcome};
 use crate::{Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, msg};
@@ -559,18 +558,17 @@ impl AssistantFormPresenter {
         };
         let outcome = match &self.editing {
             Some((id, _)) => EditAssistant { id: *id, draft }
-                .run(&*self.ports.file)
+                .run(&*self.ports.file, &*self.ports.server)
                 .map(|assistant| (assistant, None)),
             None => AddAssistant {
                 draft,
                 today: self.ports.clock.today(),
             }
-            .run(&*self.ports.file, &*self.ports.mint)
+            .run(&*self.ports.file, &*self.ports.mint, &*self.ports.server)
             .map(|added| (added.assistant.clone(), Some(added))),
         };
         match outcome {
             Ok((assistant, added)) => {
-                hand_over(&self.ports);
                 // What it did lands as the Dialog closes: the page Toasts it, or puts it in ACTIVITY.
                 match added {
                     Some(added) => self.created.show(added.assistant, added.token),

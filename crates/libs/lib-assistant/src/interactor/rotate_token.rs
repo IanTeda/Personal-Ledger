@@ -1,5 +1,6 @@
+use super::hand_over;
 use crate::entity::{Assistant, AssistantId, Token};
-use crate::protocols::{AssistantsFile, TokenMint};
+use crate::protocols::{AssistantServer, AssistantsFile, TokenMint};
 use crate::{Error, Result};
 
 /// Rotate an Assistant's token: a newly minted one replaces it, so the current token stops passing
@@ -17,10 +18,16 @@ pub struct Rotated {
 
 impl RotateToken {
     /// Writes the new token's hash over the old one, keeping the name, Added, access, Approve
-    /// changes and Last used, and returns the Assistant with its token. Refuses an Assistant no
-    /// longer kept, or a file that won't read or write.
-    pub fn run(self, file: &dyn AssistantsFile, mint: &dyn TokenMint) -> Result<Rotated> {
-        let outcome = self.apply(file, mint);
+    /// changes and Last used, hands the server every Assistant kept, so the old token stops
+    /// passing at once, and returns the Assistant with its token. Refuses an Assistant no longer
+    /// kept, or a file that won't read or write.
+    pub fn run(
+        self,
+        file: &dyn AssistantsFile,
+        mint: &dyn TokenMint,
+        server: &dyn AssistantServer,
+    ) -> Result<Rotated> {
+        let outcome = self.apply(file, mint, server);
         match &outcome {
             Ok(_) => tracing::info!(assistant_id = %self.0, "Rotated an Assistant's token"),
             Err(refusal) => {
@@ -30,7 +37,12 @@ impl RotateToken {
         outcome
     }
 
-    fn apply(self, file: &dyn AssistantsFile, mint: &dyn TokenMint) -> Result<Rotated> {
+    fn apply(
+        self,
+        file: &dyn AssistantsFile,
+        mint: &dyn TokenMint,
+        server: &dyn AssistantServer,
+    ) -> Result<Rotated> {
         let mut assistants = file.read()?;
         let kept = assistants
             .iter_mut()
@@ -40,6 +52,7 @@ impl RotateToken {
         kept.token_sha256 = token.hash();
         let assistant = kept.clone();
         file.write(&assistants)?;
+        hand_over(server, &assistants);
         Ok(Rotated { assistant, token })
     }
 }
@@ -48,8 +61,31 @@ impl RotateToken {
 mod tests {
     use super::*;
     use crate::entity::{Access, Approval, TokenHash};
-    use crate::fake::{FixedMint, InMemoryAssistantsFile};
+    use crate::fake::{FakeServer, FixedMint, InMemoryAssistantsFile};
     use crate::interactor::test_support::{day, kept};
+
+    #[test]
+    fn rotating_hands_the_server_the_new_hash_in_place_of_the_old() {
+        let file = InMemoryAssistantsFile::holding(vec![kept(1, "a"), kept(2, "b")]);
+        let server = FakeServer::default();
+
+        let rotated = RotateToken(AssistantId(1))
+            .run(&file, &FixedMint([5; 32]), &server)
+            .expect("the Assistant is kept");
+
+        let handed = server.handed();
+        assert_eq!(handed.len(), 1);
+        assert_eq!(
+            handed[0]
+                .iter()
+                .map(|served| (served.id, served.token_hash.clone()))
+                .collect::<Vec<_>>(),
+            [
+                (AssistantId(1), rotated.token.hash()),
+                (AssistantId(2), TokenHash::of("b"))
+            ]
+        );
+    }
 
     #[test]
     fn rotating_replaces_only_the_hash_and_returns_the_new_token_once() {
@@ -65,7 +101,7 @@ mod tests {
         let mint = FixedMint([9; 32]);
 
         let rotated = RotateToken(AssistantId(1))
-            .run(&file, &mint)
+            .run(&file, &mint, &FakeServer::default())
             .expect("the Assistant is kept");
 
         assert!(rotated.token.expose_secret().starts_with("plk_"));
@@ -83,9 +119,12 @@ mod tests {
     fn an_assistant_no_longer_kept_is_refused_and_nothing_is_written() {
         let file = InMemoryAssistantsFile::holding(vec![kept(1, "a")]);
 
-        let refused = RotateToken(AssistantId(3)).run(&file, &FixedMint([1; 32]));
+        let server = FakeServer::default();
+
+        let refused = RotateToken(AssistantId(3)).run(&file, &FixedMint([1; 32]), &server);
 
         assert!(matches!(refused, Err(Error::NotFound(AssistantId(3)))));
+        assert!(server.handed().is_empty());
         assert_eq!(file.read(), Ok(vec![kept(1, "a")]));
     }
 
@@ -94,8 +133,11 @@ mod tests {
         let file = InMemoryAssistantsFile::holding(vec![kept(1, "a")]);
         file.refuse(Some(Error::WriteFailed));
 
-        let refused = RotateToken(AssistantId(1)).run(&file, &FixedMint([1; 32]));
+        let server = FakeServer::default();
+
+        let refused = RotateToken(AssistantId(1)).run(&file, &FixedMint([1; 32]), &server);
 
         assert!(refused.is_err());
+        assert!(server.handed().is_empty());
     }
 }

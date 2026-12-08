@@ -9,7 +9,7 @@ use lib_core::Date;
 use crate::entity::{
     Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, TokenHash,
 };
-use crate::fake::FixedMint;
+use crate::fake::{FakeServer, FixedMint};
 use crate::interactor::{AddAssistant, EditAssistant, RevokeAssistant};
 use crate::protocols::AssistantsFile;
 
@@ -91,7 +91,7 @@ pub fn add_reads_back(file: &impl AssistantsFile) {
         },
         today: day("2026-12-08"),
     }
-    .run(file, &FixedMint([3; 32]))
+    .run(file, &FixedMint([3; 32]), &FakeServer::default())
     .expect("a named Assistant is added");
 
     let kept = read(file);
@@ -119,7 +119,7 @@ pub fn edit_reads_back(file: &impl AssistantsFile) {
             approve: Approval::Ask,
         },
     }
-    .run(file)
+    .run(file, &FakeServer::default())
     .expect("a kept Assistant is edited");
 
     if let Some(first) = expected.first_mut() {
@@ -134,7 +134,7 @@ pub fn revoke_reads_back(file: &impl AssistantsFile) {
     let mut expected = two_assistants();
     file.write(&expected).expect("the Assistants write");
     RevokeAssistant(AssistantId(12))
-        .run(file)
+        .run(file, &FakeServer::default())
         .expect("a kept Assistant is revoked");
 
     expected.retain(|assistant| assistant.id != AssistantId(12));
