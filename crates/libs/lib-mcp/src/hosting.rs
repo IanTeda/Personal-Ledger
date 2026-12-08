@@ -27,27 +27,27 @@ pub type LedgerPath = Rc<dyn Fn(Option<&Path>)>;
 /// How the page reaches the device and the server, and the switch as start-up read it.
 #[derive(Clone)]
 pub struct AssistantHosting {
-    pub file: Rc<dyn AssistantsFile>,
-    pub mint: Rc<dyn TokenMint>,
-    pub server: Rc<dyn AssistantServer>,
-    pub domains: Rc<dyn AssistantDomains>,
-    pub switch: Rc<dyn ServerSwitch>,
+    file: Rc<dyn AssistantsFile>,
+    mint: Rc<dyn TokenMint>,
+    server: Rc<dyn AssistantServer>,
+    domains: Rc<dyn AssistantDomains>,
+    switch: Rc<dyn ServerSwitch>,
     /// Tells the server the Ledger file now open, or none, on each open and close (ADR-0068).
-    pub ledger: LedgerPath,
+    ledger: LedgerPath,
     /// `[AI-Assistants] enabled` and `port`, as start-up read them.
-    pub enabled: bool,
-    pub port: u16,
-    /// The Client's end of the channel the server sends writes on, taken once by its Shell.
-    pub calls: Rc<RefCell<Option<WriteCalls>>>,
+    enabled: bool,
+    port: u16,
+    /// The Client's end of the channel the server sends writes on, shared by every clone so
+    /// [`Self::take_calls`] hands it out once.
+    calls: Rc<RefCell<Option<WriteCalls>>>,
 }
 
 impl AssistantHosting {
     /// The device's: its `assistants.conf`, tokens from the OS random source, the switch written
-    /// through `writer`, and the MCP server serving `toolbox` on `runtime`, or with no runtime a
-    /// server that never runs.
+    /// through `config`'s writer, and the MCP server serving `toolbox` on `runtime`, or with no
+    /// runtime a server that never runs.
     pub fn device(
         config: &lib_config::Config,
-        writer: lib_config::ConfigWriter,
         runtime: Option<tokio::runtime::Handle>,
         toolbox: Arc<dyn AssistantToolbox>,
     ) -> Self {
@@ -72,7 +72,7 @@ impl AssistantHosting {
             mint: Rc::new(OsTokenMint),
             server,
             domains,
-            switch: Rc::new(ConfSwitch::new(writer)),
+            switch: Rc::new(ConfSwitch::new(config.writer().clone())),
             ledger,
             enabled: section.enabled(),
             port: section.port(),
@@ -109,6 +109,86 @@ impl AssistantHosting {
             clipboard,
             clock,
         }
+    }
+
+    /// The server the page starts and stops, which the Client also asks for its uses and stops as
+    /// it quits.
+    pub fn server(&self) -> Rc<dyn AssistantServer> {
+        self.server.clone()
+    }
+
+    /// `[AI-Assistants] enabled`, as start-up read it.
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// `[AI-Assistants] port`, as start-up read it.
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Tells the server the Ledger file now open, or none.
+    pub fn ledger(&self) -> LedgerPath {
+        self.ledger.clone()
+    }
+
+    /// The Client's end of the channel the server sends writes on: the first call on this hosting
+    /// or any clone of it has it, every later one `None`, so only one Shell runs the writes.
+    pub fn take_calls(&self) -> Option<WriteCalls> {
+        self.calls.borrow_mut().take()
+    }
+}
+
+/// Substituted parts, so a test hosts the page over fakes and binds no socket.
+#[cfg(any(test, feature = "test-support"))]
+impl AssistantHosting {
+    #[must_use]
+    pub fn with_file(mut self, file: Rc<dyn AssistantsFile>) -> Self {
+        self.file = file;
+        self
+    }
+
+    #[must_use]
+    pub fn with_mint(mut self, mint: Rc<dyn TokenMint>) -> Self {
+        self.mint = mint;
+        self
+    }
+
+    #[must_use]
+    pub fn with_server(mut self, server: Rc<dyn AssistantServer>) -> Self {
+        self.server = server;
+        self
+    }
+
+    #[must_use]
+    pub fn with_domains(mut self, domains: Rc<dyn AssistantDomains>) -> Self {
+        self.domains = domains;
+        self
+    }
+
+    #[must_use]
+    pub fn with_switch(mut self, switch: Rc<dyn ServerSwitch>) -> Self {
+        self.switch = switch;
+        self
+    }
+
+    #[must_use]
+    pub fn with_ledger(mut self, ledger: LedgerPath) -> Self {
+        self.ledger = ledger;
+        self
+    }
+
+    #[must_use]
+    pub fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// A fresh channel end, so this hosting no longer shares its calls with earlier clones.
+    #[must_use]
+    pub fn with_calls(mut self, calls: WriteCalls) -> Self {
+        self.calls = Rc::new(RefCell::new(Some(calls)));
+        self
     }
 }
 
@@ -220,9 +300,22 @@ mod tests {
         );
         assert_eq!(hosting.file.read(), Err(lib_assistant::Error::NoFile));
         assert!(hosting.switch.write_enabled(true).is_err());
-        assert!(!hosting.enabled);
-        assert_eq!(hosting.port, 7421);
-        assert!(hosting.calls.borrow().is_none(), "no server, so no writes");
+        assert!(!hosting.enabled());
+        assert_eq!(hosting.port(), 7421);
+        assert!(hosting.take_calls().is_none(), "no server, so no writes");
+    }
+
+    #[test]
+    fn the_write_channel_is_taken_once_across_clones() {
+        let (_writes, calls) = write_channel();
+        let hosting = AssistantHosting::detached(&Tools).with_calls(calls);
+        let clone = hosting.clone();
+        assert!(
+            clone.take_calls().is_some(),
+            "the first take has the channel"
+        );
+        assert!(hosting.take_calls().is_none(), "every later take has none");
+        assert!(clone.take_calls().is_none());
     }
 
     #[test]

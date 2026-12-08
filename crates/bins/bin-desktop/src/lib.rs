@@ -359,7 +359,6 @@ pub fn run(
             assistant::install(
                 lib_mcp::AssistantHosting::device(
                     &assistant_config,
-                    assistant_config.writer().clone(),
                     runtime.as_ref().ok().cloned(),
                     std::sync::Arc::new(assistant_tools.clone()),
                 ),

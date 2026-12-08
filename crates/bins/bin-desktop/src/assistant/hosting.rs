@@ -46,7 +46,7 @@ pub(crate) fn ledger_opened(
     cx: &mut App,
 ) {
     if let Some(installed) = cx.try_global::<Installed>() {
-        (installed.hosting.ledger)(path);
+        (installed.hosting.ledger())(path);
     }
     settings.update(cx, |view, cx| view.assistants_ledger_open(open.into(), cx));
 }
@@ -55,7 +55,7 @@ pub(crate) fn ledger_opened(
 /// call, each once; none with no server installed (#1757).
 pub(crate) fn take_uses(cx: &App) -> Vec<AssistantId> {
     cx.try_global::<Installed>()
-        .map(|installed| installed.hosting.server.take_uses())
+        .map(|installed| installed.hosting.server().take_uses())
         .unwrap_or_default()
 }
 
@@ -63,13 +63,13 @@ pub(crate) fn take_uses(cx: &App) -> Vec<AssistantId> {
 /// none with no hosting installed, or once taken.
 pub(crate) fn take_writes(cx: &App) -> Option<(lib_mcp::WriteCalls, AssistantTools)> {
     let installed = cx.try_global::<Installed>()?;
-    let calls = installed.hosting.calls.borrow_mut().take()?;
+    let calls = installed.hosting.take_calls()?;
     Some((calls, installed.tools.clone()))
 }
 
 /// Stops the installed server as the app quits.
 pub(crate) fn stop(cx: &App) {
     if let Some(installed) = cx.try_global::<Installed>() {
-        installed.hosting.server.stop();
+        installed.hosting.server().stop();
     }
 }

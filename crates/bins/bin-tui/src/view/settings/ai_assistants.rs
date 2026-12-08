@@ -246,17 +246,15 @@ mod tests {
         let server = Rc::new(FakeServer::default());
         let switch = Rc::new(RecordingSwitch::default());
         let clipboard = Rc::new(RecordingClipboard::default());
-        let hosting = AssistantHosting {
-            file: file.clone(),
-            mint: Rc::new(FixedMint([7; 32])),
-            server: server.clone(),
-            domains: Rc::new(SampleDomains),
-            switch: switch.clone(),
-            ledger: Rc::new(|_| {}),
-            enabled,
-            port: 7421,
-            calls: Rc::default(),
-        };
+        let hosting = AssistantHosting::detached(&lib_database::AssistantTools::bound(
+            lib_core::Clock::fixed(day()),
+        ))
+        .with_file(file.clone())
+        .with_mint(Rc::new(FixedMint([7; 32])))
+        .with_server(server.clone())
+        .with_domains(Rc::new(SampleDomains))
+        .with_switch(switch.clone())
+        .with_enabled(enabled);
         let host = Rc::new(RefCell::new(AssistantsHost::new(
             hosting,
             clipboard.clone(),

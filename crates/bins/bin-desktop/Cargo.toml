@@ -89,6 +89,8 @@ lib_locale_build = { path = "../../libs/lib-locale-build" }
 lib_assistant = { path = "../../libs/lib-assistant", features = ["test-support"] }
 # The contract suite `settings::device` runs its `DeviceFile` against.
 lib_settings = { path = "../../libs/lib-settings", features = ["contract-tests"] }
+# `AssistantHosting`'s builder, which the UI tests host the AI assistants page over fakes with.
+lib_mcp = { path = "../../libs/lib-mcp", features = ["test-support"] }
 bin_desktop = { path = ".", features = ["test-support"] }
 # `reference`, the `docs/commands.md` rows the palette UI test counts.
 lib_commands = { path = "../../libs/lib-commands", features = ["test-support"] }

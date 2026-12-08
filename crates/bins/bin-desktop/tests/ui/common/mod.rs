@@ -210,9 +210,10 @@ impl AssistantFakes {
         use lib_assistant::fake::{FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch};
         let clock = lib_core::Clock::fixed(today());
         let tools = lib_database::AssistantTools::bound(clock);
-        let mut hosting = lib_mcp::AssistantHosting::detached(&tools);
         let file = Rc::new(InMemoryAssistantsFile::holding(Vec::new()));
-        let domains = hosting.domains.domains();
+        let domains = lib_assistant::AssistantDomains::domains(&lib_mcp::ToolDomains::of(
+            &lib_viper::assistant::AssistantToolbox::tools(&tools),
+        ));
         for (at, name) in names.iter().enumerate() {
             let at = u8::try_from(at).expect("a few Assistants");
             lib_assistant::AddAssistant {
@@ -232,21 +233,19 @@ impl AssistantFakes {
         let server = Rc::new(FakeServer::default());
         let switch = Rc::new(RecordingSwitch::default());
         let ledgers: Rc<RefCell<Vec<Option<std::path::PathBuf>>>> = Rc::default();
-        hosting.file = file.clone();
-        hosting.server = server.clone();
-        hosting.switch = switch.clone();
-        hosting.mint = Rc::new(FixedMint([7; 32]));
-        hosting.ledger = {
-            let ledgers = ledgers.clone();
-            Rc::new(move |path: Option<&std::path::Path>| {
-                ledgers
-                    .borrow_mut()
-                    .push(path.map(std::path::Path::to_path_buf));
-            })
-        };
-        hosting.enabled = enabled;
         let (writes, calls) = lib_mcp::write_channel();
-        hosting.calls = Rc::new(RefCell::new(Some(calls)));
+        let told = ledgers.clone();
+        let hosting = lib_mcp::AssistantHosting::detached(&tools)
+            .with_file(file.clone())
+            .with_server(server.clone())
+            .with_switch(switch.clone())
+            .with_mint(Rc::new(FixedMint([7; 32])))
+            .with_ledger(Rc::new(move |path: Option<&std::path::Path>| {
+                told.borrow_mut()
+                    .push(path.map(std::path::Path::to_path_buf));
+            }))
+            .with_enabled(enabled)
+            .with_calls(calls);
         app.update(|cx| bin_desktop::assistant::install(hosting, tools, cx));
         Self {
             file,

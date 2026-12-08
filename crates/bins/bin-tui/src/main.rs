@@ -88,7 +88,6 @@ async fn main() -> Result<()> {
     .with_assistants(
         lib_mcp::AssistantHosting::device(
             &config,
-            config.writer().clone(),
             Some(tokio::runtime::Handle::current()),
             std::sync::Arc::new(assistant_tools.clone()),
         ),

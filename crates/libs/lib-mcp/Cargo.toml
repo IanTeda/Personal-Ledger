@@ -47,6 +47,10 @@ rmcp = { version = "3.12.1", default-features = false, features = [
 # The server's and each Assistant's `CancellationToken`, which stop and Revoke cancel.
 tokio-util = { version = "0.7.20" }
 
+[features]
+# `AssistantHosting`'s `with_*` builder, for each Client's tests to host the page over fakes.
+test-support = []
+
 [dev-dependencies]
 # The `AssistantsFile` contract, run over the device's shim, and the recording clipboard.
 lib_assistant = { path = "../lib-assistant", features = ["test-support"] }

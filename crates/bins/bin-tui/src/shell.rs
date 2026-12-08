@@ -398,7 +398,7 @@ impl Shell {
         hosting: AssistantHosting,
         tools: lib_database::AssistantTools,
     ) -> Self {
-        let calls = hosting.calls.borrow_mut().take();
+        let calls = hosting.take_calls();
         self.assistant_writes = calls.map(|calls| (calls, tools));
         let clipboard = Rc::new(ShellClipboard(self.action_tx.clone()));
         let host = AssistantsHost::new(
@@ -3395,19 +3395,17 @@ mod tests {
         let told = Told::default();
         let server = Rc::new(FakeServer::default());
         let log = Rc::clone(&told);
-        let hosting = AssistantHosting {
-            file: Rc::new(InMemoryAssistantsFile::holding(Vec::new())),
-            mint: Rc::new(FixedMint([7; 32])),
-            server: server.clone(),
-            domains: Rc::new(SampleDomains),
-            switch: Rc::new(RecordingSwitch::default()),
-            ledger: Rc::new(move |path: Option<&Path>| {
-                log.borrow_mut().push(path.map(Path::to_path_buf));
-            }),
-            enabled,
-            port: 7421,
-            calls: Rc::default(),
-        };
+        let hosting =
+            AssistantHosting::detached(&lib_database::AssistantTools::bound(test_clock()))
+                .with_file(Rc::new(InMemoryAssistantsFile::holding(Vec::new())))
+                .with_mint(Rc::new(FixedMint([7; 32])))
+                .with_server(server.clone())
+                .with_domains(Rc::new(SampleDomains))
+                .with_switch(Rc::new(RecordingSwitch::default()))
+                .with_ledger(Rc::new(move |path: Option<&Path>| {
+                    log.borrow_mut().push(path.map(Path::to_path_buf));
+                }))
+                .with_enabled(enabled);
         (hosting, server, told)
     }
 
@@ -3432,7 +3430,7 @@ mod tests {
         crate::locale::init_for_tests();
         let (hosting, _server, _told) = recording_hosting(false);
         let (_writes, calls) = lib_mcp::write_channel();
-        *hosting.calls.borrow_mut() = Some(calls);
+        let hosting = hosting.with_calls(calls);
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
         let shell = Shell::new(test_clock())
             .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()))
@@ -3525,7 +3523,7 @@ mod tests {
     #[test]
     fn a_tick_dates_the_last_use_of_each_assistant_a_request_passed_as() {
         crate::locale::init_for_tests();
-        let (mut hosting, server, _) = recording_hosting(true);
+        let (hosting, server, _) = recording_hosting(true);
         let assistant = lib_assistant::Assistant {
             id: lib_assistant::AssistantId(1),
             name: "Claude Code".into(),
@@ -3538,7 +3536,7 @@ mod tests {
         let file = Rc::new(lib_assistant::fake::InMemoryAssistantsFile::holding(vec![
             assistant,
         ]));
-        hosting.file = file.clone();
+        let hosting = hosting.with_file(file.clone());
         let mut shell = Shell::new(test_clock())
             .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()));
         shell.bring_up_assistants();
