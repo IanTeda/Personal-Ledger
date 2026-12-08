@@ -1,6 +1,7 @@
 //! `lib-payees`' ports answered over the stores: the Payees from the Payees store, and what names a
 //! Payee and the Categories it may default to from the Transactions, Bills and Categories stores
-//! through [`StoredPayeeReads`] (#992, #1084).
+//! through [`StoredPayeeReads`] (#992, #1084), the Payees themselves through
+//! [`StoredPayeeRepository`] (#1776).
 
 use lib_core::PayeeId;
 use lib_payees::{Payee, PayeeCategories, PayeeRepository, PayeeUsage, PayeesPorts, PortsMut};
@@ -8,10 +9,16 @@ use lib_payees::{Payee, PayeeCategories, PayeeRepository, PayeeUsage, PayeesPort
 use crate::adapter::store::{SharedPayeesStore, StoredPayeeReads};
 
 /// The shared Payees store's Payees, borrowed for each call: the store's guard can't be lent out of
-/// its `RefCell`.
-struct Payees(SharedPayeesStore);
+/// its `RefCell`. Built from the Payees store alone, so an Assistant's read loads no other (#1776).
+pub(crate) struct StoredPayeeRepository(SharedPayeesStore);
 
-impl PayeeRepository for Payees {
+impl StoredPayeeRepository {
+    pub(crate) fn new(payees: SharedPayeesStore) -> Self {
+        Self(payees)
+    }
+}
+
+impl PayeeRepository for StoredPayeeRepository {
     fn payees(&self) -> Vec<Payee> {
         self.0.borrow().payees().payees()
     }
@@ -29,14 +36,14 @@ impl PayeeRepository for Payees {
 /// Bills and Categories stores. A write reaches the store's recorder, so the commit names the
 /// Payees in what the input wrote.
 pub(crate) struct StoredPayeesPorts {
-    payees: Payees,
+    payees: StoredPayeeRepository,
     reads: StoredPayeeReads,
 }
 
 impl StoredPayeesPorts {
     pub fn new(payees: SharedPayeesStore, reads: StoredPayeeReads) -> Self {
         Self {
-            payees: Payees(payees),
+            payees: StoredPayeeRepository::new(payees),
             reads,
         }
     }

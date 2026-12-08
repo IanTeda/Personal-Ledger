@@ -361,27 +361,32 @@ mod tests {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
     use super::*;
-    use crate::adapter::store::StoredAccountReads;
+    use lib_accounts::AccountsPorts;
+
+    use crate::adapter::store::{SharedTransactionsStore, StoredAccountReads, StoredAccountRefs};
     use crate::commit::Commit;
+    use crate::ports::StoredAccountsPorts;
     use crate::test_support::TransactionReadsFactory;
     use crate::test_support::fixed_now;
     use crate::writer::WriteFailure;
     use crate::{BillsAdapter, InstitutionsAdapter, TransactionsAdapter, UnitsAdapter};
 
-    /// The adapter with its usage read as a Client reads it: through [`StoredAccountReads`] over
-    /// the Transactions adapter on the same file and a Budgets store kept beside it.
+    /// The Client's [`StoredAccountsPorts`] over the adapter, with its usage read through
+    /// [`StoredAccountReads`] over the Transactions adapter on the same file and a Budgets store
+    /// kept beside it (#1776). The adapter and the Transactions store are kept to reach in.
     struct AdapterPorts {
-        adapter: AccountsAdapter,
-        reads: StoredAccountReads,
+        adapter: Rc<RefCell<AccountsAdapter>>,
+        transactions: SharedTransactionsStore,
+        ports: StoredAccountsPorts,
     }
 
     impl StoredPorts for AdapterPorts {
         fn accounts(&mut self) -> &mut dyn AccountRepository {
-            self.adapter.accounts_mut()
+            self.ports.accounts_mut()
         }
 
         fn usage(&self) -> &dyn AccountUsage {
-            &self.reads
+            self.ports.usage()
         }
     }
 
@@ -389,10 +394,10 @@ mod tests {
     /// Transactions store's counts.
     fn holdings(ports: &AdapterPorts, unit: UnitId) -> Vec<Holding> {
         let counts = crate::adapter::transactions::account_transaction_counts(
-            &ports.reads.transactions.borrow().all_transactions(),
-            &unit_account_ids(&ports.adapter.accounts.rows, unit),
+            &ports.transactions.borrow().all_transactions(),
+            &unit_account_ids(&ports.adapter.borrow().accounts.rows, unit),
         );
-        super::holdings(&ports.adapter.accounts.rows, unit, |id| {
+        super::holdings(&ports.adapter.borrow().accounts.rows, unit, |id| {
             counts.get(&id).copied().unwrap_or_default()
         })
     }
@@ -429,21 +434,30 @@ mod tests {
         }
 
         fn ports(&self) -> AdapterPorts {
+            let adapter = Rc::new(RefCell::new(
+                AccountsAdapter::load(self.pending.clone()).expect("the rows load"),
+            ));
+            let transactions: SharedTransactionsStore = Rc::new(RefCell::new(
+                TransactionsAdapter::load(self.pending.clone()).expect("the Transactions load"),
+            ));
             AdapterPorts {
-                adapter: AccountsAdapter::load(self.pending.clone()).expect("the rows load"),
-                reads: StoredAccountReads {
-                    transactions: Rc::new(RefCell::new(
-                        TransactionsAdapter::load(self.pending.clone())
-                            .expect("the Transactions load"),
-                    )),
-                    budgets: self.budgets.clone(),
-                    units: Rc::new(RefCell::new(lib_units::fake::InMemoryPorts::sample(
-                        fixed_now(),
-                    ))),
-                    institutions: Rc::new(RefCell::new(
-                        lib_institutions::fake::InMemoryInstitutions::sample(),
-                    )),
-                },
+                ports: StoredAccountsPorts::new(
+                    adapter.clone(),
+                    StoredAccountRefs {
+                        institutions: Rc::new(RefCell::new(
+                            lib_institutions::fake::InMemoryInstitutions::sample(),
+                        )),
+                        units: Rc::new(RefCell::new(lib_units::fake::InMemoryPorts::sample(
+                            fixed_now(),
+                        ))),
+                    },
+                    StoredAccountReads {
+                        transactions: transactions.clone(),
+                        budgets: self.budgets.clone(),
+                    },
+                ),
+                adapter,
+                transactions,
             }
         }
 
@@ -537,7 +551,6 @@ mod tests {
             TransactionsAdapter::seed(&self.writer, transactions)
                 .expect("the Transactions are written");
             ports
-                .reads
                 .transactions
                 .borrow_mut()
                 .reload()
@@ -562,13 +575,13 @@ mod tests {
                 .expect("the trigger is created");
         }
 
-        fn recover(&mut self, mut ports: AdapterPorts) -> (AdapterPorts, usize) {
+        fn recover(&mut self, ports: AdapterPorts) -> (AdapterPorts, usize) {
             let failures = self
                 .failures()
                 .iter()
                 .filter(|failure| failure.domains == [Domain::Accounts])
                 .count();
-            ports.adapter.reload().expect("the rows load");
+            ports.adapter.borrow_mut().reload().expect("the rows load");
             (ports, failures)
         }
     }
@@ -625,7 +638,7 @@ mod tests {
         factory.create(sample_accounts());
         let wallet = AccountId::seed(1);
 
-        let reloaded = factory.ports().adapter.accounts().account(wallet);
+        let reloaded = factory.ports().adapter.borrow().accounts().account(wallet);
         assert_eq!(
             reloaded.map(|a| (a.account_type, a.institution)),
             Some((AccountType::Cash, InstitutionId::SEED_PERSONAL))
@@ -686,7 +699,7 @@ mod tests {
         options: SqliteConnectOptions,
     ) {
         let mut factory = AdapterFactory::new(options);
-        let mut ports = factory.create(sample_accounts());
+        let ports = factory.create(sample_accounts());
         let (by_transaction, by_plan, checked) =
             (AccountId::seed(2), AccountId::seed(4), AccountId::seed(3));
         TransactionsAdapter::seed(&factory.writer, vec![transaction_on(by_transaction)])
@@ -695,13 +708,16 @@ mod tests {
             .expect("the Bill Plan is written");
 
         for id in [by_transaction, by_plan] {
-            ports.adapter.accounts_mut().delete_account(id);
+            ports.adapter.borrow_mut().accounts_mut().delete_account(id);
             factory.pending.commit();
             let failures = factory.failures();
             assert_eq!(failures.len(), 1, "the delete of {id} is refused");
             assert_eq!(failures[0].domains, [Domain::Accounts]);
-            ports.adapter.reload().expect("the rows load");
-            assert!(ports.adapter.accounts().account(id).is_some(), "{id} stays");
+            ports.adapter.borrow_mut().reload().expect("the rows load");
+            assert!(
+                ports.adapter.borrow().accounts().account(id).is_some(),
+                "{id} stays"
+            );
         }
 
         let check_count = |writer: &Writer| {
@@ -733,10 +749,14 @@ mod tests {
             .expect("the Balance Check is written");
         assert_eq!(check_count(&factory.writer), 1);
 
-        ports.adapter.accounts_mut().delete_account(checked);
+        ports
+            .adapter
+            .borrow_mut()
+            .accounts_mut()
+            .delete_account(checked);
         let ports = factory.reload(ports);
 
-        assert!(ports.adapter.accounts().account(checked).is_none());
+        assert!(ports.adapter.borrow().accounts().account(checked).is_none());
         assert_eq!(
             check_count(&factory.writer),
             0,
@@ -796,7 +816,7 @@ mod tests {
                 budgets: 0,
             },
         );
-        let adapter = &ports.adapter;
+        let adapter = ports.adapter.borrow();
         let holdings = holdings(&ports, UnitId::SEED_AUD);
 
         let aud: Vec<_> = sample_accounts()
@@ -831,7 +851,7 @@ mod tests {
     ) {
         let mut factory = AdapterFactory::new(options);
         let ports = factory.create(sample_accounts());
-        let adapter = &ports.adapter;
+        let adapter = ports.adapter.borrow();
 
         let everyday = AccountId::seed(2);
         assert_eq!(
@@ -905,7 +925,7 @@ mod tests {
     ) {
         let mut factory = AdapterFactory::new(options);
         let ports = factory.create(sample_accounts());
-        let adapter = &ports.adapter;
+        let adapter = ports.adapter.borrow();
 
         let named_by = |institution| -> Vec<String> {
             sample_accounts()
@@ -990,22 +1010,22 @@ mod tests {
     ) {
         let mut factory = AdapterFactory::new(options);
         let mut ports = factory.create(sample_accounts());
-        let held = ports.adapter.accounts().accounts().len();
-        assert_eq!(ports.adapter.accounts().account_count(), held);
+        let held = ports.adapter.borrow().accounts().accounts().len();
+        assert_eq!(ports.adapter.borrow().accounts().account_count(), held);
         let mut account = sample_accounts().remove(0);
         account.id = AccountId::new();
         let id = account.id;
         ports.accounts().upsert_account(account);
-        assert_eq!(ports.adapter.accounts().account_count(), held + 1);
+        assert_eq!(ports.adapter.borrow().accounts().account_count(), held + 1);
         assert_eq!(
-            ports.adapter.accounts().account_count(),
-            ports.adapter.accounts().accounts().len()
+            ports.adapter.borrow().accounts().account_count(),
+            ports.adapter.borrow().accounts().accounts().len()
         );
         ports.accounts().delete_account(id);
-        assert_eq!(ports.adapter.accounts().account_count(), held);
+        assert_eq!(ports.adapter.borrow().accounts().account_count(), held);
         assert_eq!(
-            ports.adapter.accounts().account_count(),
-            ports.adapter.accounts().accounts().len()
+            ports.adapter.borrow().accounts().account_count(),
+            ports.adapter.borrow().accounts().accounts().len()
         );
     }
 }

@@ -42,15 +42,15 @@ mod tags;
 mod transactions;
 mod units;
 
-pub(crate) use accounts::StoredAccountsPorts;
-pub(crate) use bills::StoredBillsPorts;
+pub(crate) use accounts::{StoredAccountRepository, StoredAccountsPorts};
+pub(crate) use bills::{StoredBillRepository, StoredBillsPorts};
 pub(crate) use budgets::StoredBudgetsPorts;
-pub(crate) use categories::StoredCategoriesPorts;
+pub(crate) use categories::{StoredCategoriesPorts, StoredCategoryRepository};
 pub(crate) use documents::StoredDocumentsPorts;
 pub(crate) use institutions::StoredInstitutionsPorts;
 pub(crate) use inventory::StoredInventoryPorts;
-pub(crate) use payees::StoredPayeesPorts;
-pub(crate) use tags::StoredTagsPorts;
+pub(crate) use payees::{StoredPayeeRepository, StoredPayeesPorts};
+pub(crate) use tags::{StoredTagRepository, StoredTagsPorts};
 pub(crate) use transactions::StoredTransactionsPorts;
 #[cfg(test)]
 pub(crate) use units::StoredPriceSourceKeys;
@@ -61,7 +61,7 @@ use std::rc::Rc;
 use std::sync::mpsc;
 
 use crate::adapter::store::{
-    SharedStores, StoredAccountReads, StoredBillReads, StoredBudgetReads,
+    SharedStores, StoredAccountReads, StoredAccountRefs, StoredBillReads, StoredBudgetReads,
     StoredCategoryBudgetMonths, StoredCategoryDeletionReads, StoredDashboardReads,
     StoredDocumentReads, StoredImportReads, StoredInstitutionReads, StoredInventoryReads,
     StoredPayeeReads, StoredShellReads, StoredTagReads, StoredTagRemovalReads,
@@ -91,8 +91,9 @@ pub struct LedgerPorts {
     /// The Accounts page's and its Dialogs' ports ([`StoredAccountsPorts`]).
     accounts: lib_accounts::SharedPorts,
     /// What names an Account and the Units it may count in, over the stores: what the Delete
-    /// account Dialog quotes when it opens.
-    account_reads: Rc<StoredAccountReads>,
+    /// account Dialog quotes when it opens. A value of its own over the same stores as `accounts`,
+    /// as `category_save` is, so the Dialog never borrows the page's ports.
+    account_reads: Rc<StoredAccountsPorts>,
     /// Account delete's atomic port over the Accounts, Transactions and Bills stores
     /// ([`AccountDeletionAdapter`]).
     account_deletion: lib_account_deletion::SharedDeletion,
@@ -205,12 +206,20 @@ impl LedgerPorts {
             stores.payees.clone(),
             stores.transactions.clone(),
         )));
-        let account_reads = Rc::new(StoredAccountReads {
-            transactions: stores.transactions.clone(),
-            budgets: stores.budgets.clone(),
-            units: stores.units.clone(),
-            institutions: stores.institutions.clone(),
-        });
+        let account_ports = || {
+            StoredAccountsPorts::new(
+                stores.accounts.clone(),
+                StoredAccountRefs {
+                    institutions: stores.institutions.clone(),
+                    units: stores.units.clone(),
+                },
+                StoredAccountReads {
+                    transactions: stores.transactions.clone(),
+                    budgets: stores.budgets.clone(),
+                },
+            )
+        };
+        let account_reads = Rc::new(account_ports());
         let dashboard_reads = Rc::new(StoredDashboardReads {
             budgets: stores.budgets.clone(),
             budget_reads: (*budget_reads).clone(),
@@ -273,10 +282,7 @@ impl LedgerPorts {
                     units: stores.units.clone(),
                 },
             ))),
-            accounts: Rc::new(RefCell::new(StoredAccountsPorts::new(
-                stores.accounts.clone(),
-                (*account_reads).clone(),
-            ))),
+            accounts: Rc::new(RefCell::new(account_ports())),
             account_reads,
             account_deletion: Rc::new(RefCell::new(AccountDeletionAdapter::new(
                 stores.accounts.clone(),

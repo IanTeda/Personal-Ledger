@@ -41,7 +41,6 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::mpsc;
 
-use lib_account_deletion::DeletionReads;
 use lib_accounts::{
     AccountInstitution, AccountInstitutions, AccountRepository, AccountUnits, AccountUsage,
     AccountUse,
@@ -2443,20 +2442,52 @@ impl InstitutionUnits for StoredInstitutionReads {
     }
 }
 
-/// `lib-accounts`' `AccountUsage`, `AccountUnits` and `AccountInstitutions` answered by the shared stores of the domains
-/// an Account names or is named by, each borrowed for the one read (#993, #1052), as
-/// [`StoredPayeeReads`] answers Payees'. The same struct stands over [`Stores::fake`]'s in-memory
-/// stores and the adapters. The Transactions store counts the Transactions booked to the Account,
-/// the Budgets store the Budgets that count it, and the Units store holds the Units an Account
-/// may count in, and the Institutions store the Institutions it may be at. It is also
-/// `lib-account-deletion`'s `DeletionReads`: the Delete account Dialog
-/// quotes the same counts and the Unit's code.
+/// `lib-accounts`' `AccountUnits` and `AccountInstitutions` answered by the Units and Institutions
+/// stores, each borrowed for the one read (#1052, #1053): the Units an Account may count in and the
+/// Institutions it may be at. Apart from [`StoredAccountReads`], so a read needing only what an
+/// Account names loads no Transactions or Budgets (#1776, #1778). It also quotes a Unit's code for
+/// the Delete account Dialog.
+#[derive(Clone)]
+pub(crate) struct StoredAccountRefs {
+    pub institutions: SharedInstitutionsStore,
+    pub units: SharedUnitsStore,
+}
+
+impl AccountUnits for StoredAccountRefs {
+    fn account_units(&self) -> Vec<UnitRef> {
+        units::unit_refs(&self.units.borrow().units().units())
+    }
+
+    fn account_base_unit(&self) -> Option<UnitId> {
+        let store = self.units.borrow();
+        units::held_base_unit(&store.units().units(), store.base_unit().base_unit())
+    }
+}
+
+impl AccountInstitutions for StoredAccountRefs {
+    fn account_institutions(&self) -> Vec<AccountInstitution> {
+        institutions::account_institutions(
+            &self.institutions.borrow().institutions().institutions(),
+        )
+    }
+}
+
+impl StoredAccountRefs {
+    /// The code of `unit`, as the Delete account Dialog quotes it.
+    pub(crate) fn unit_code(&self, unit: UnitId) -> Option<String> {
+        self.units.borrow().unit_code(unit)
+    }
+}
+
+/// `lib-accounts`' `AccountUsage` answered by the shared stores of the domains that name an
+/// Account, each borrowed for the one read (#993), as [`StoredPayeeReads`] answers Payees'. The
+/// same struct stands over [`Stores::fake`]'s in-memory stores and the adapters. The Transactions
+/// store counts the Transactions booked to the Account, the Budgets store the Budgets that count
+/// it.
 #[derive(Clone)]
 pub(crate) struct StoredAccountReads {
     pub transactions: SharedTransactionsStore,
     pub budgets: SharedBudgetsStore,
-    pub units: SharedUnitsStore,
-    pub institutions: SharedInstitutionsStore,
 }
 
 impl AccountUsage for StoredAccountReads {
@@ -2469,31 +2500,6 @@ impl AccountUsage for StoredAccountReads {
             transactions: counts.get(&id).copied().unwrap_or_default(),
             budgets: self.budgets.borrow().account_budgets(id),
         }
-    }
-}
-
-impl AccountUnits for StoredAccountReads {
-    fn account_units(&self) -> Vec<UnitRef> {
-        units::unit_refs(&self.units.borrow().units().units())
-    }
-
-    fn account_base_unit(&self) -> Option<UnitId> {
-        let store = self.units.borrow();
-        units::held_base_unit(&store.units().units(), store.base_unit().base_unit())
-    }
-}
-
-impl AccountInstitutions for StoredAccountReads {
-    fn account_institutions(&self) -> Vec<AccountInstitution> {
-        institutions::account_institutions(
-            &self.institutions.borrow().institutions().institutions(),
-        )
-    }
-}
-
-impl DeletionReads for StoredAccountReads {
-    fn unit_code(&self, unit: UnitId) -> Option<String> {
-        self.units.borrow().unit_code(unit)
     }
 }
 
@@ -3182,8 +3188,6 @@ mod tests {
         let reads = StoredAccountReads {
             transactions: transactions.clone(),
             budgets,
-            units: sample_units(),
-            institutions: sample_institutions(),
         };
         let everyday = AccountId::seed(2);
         let before = reads.account_usage(everyday);
@@ -3281,11 +3285,8 @@ mod tests {
     /// (#1053): each Institution's id, name and Usual unit, in the Institutions' order.
     #[test]
     fn stored_account_reads_answer_account_institutions_from_the_institutions_store() {
-        let (_, transactions, _) = in_memory_sample_stores();
         let institutions = sample_institutions();
-        let reads = StoredAccountReads {
-            transactions,
-            budgets: Rc::new(RefCell::new(InMemoryBudgets::default())),
+        let reads = StoredAccountRefs {
             units: sample_units(),
             institutions: institutions.clone(),
         };
@@ -3320,13 +3321,8 @@ mod tests {
     /// code, active flag and Precision, and the base Unit while the store still holds it.
     #[test]
     fn stored_account_reads_answer_account_units_from_the_units_store() {
-        let (sample, transactions, _) = in_memory_sample_stores();
         let units = sample_units();
-        let reads = StoredAccountReads {
-            transactions,
-            budgets: Rc::new(RefCell::new(InMemoryBudgets {
-                budgets: sample.budgets.budgets.clone(),
-            })),
+        let reads = StoredAccountRefs {
             units: units.clone(),
             institutions: sample_institutions(),
         };
@@ -3388,19 +3384,13 @@ mod tests {
     /// and none for a Unit that has gone (#1052).
     #[test]
     fn stored_account_reads_quote_the_delete_dialogs_unit_code() {
-        let (_, transactions, _) = in_memory_sample_stores();
-        let reads = StoredAccountReads {
-            transactions,
-            budgets: Rc::new(RefCell::new(InMemoryBudgets::default())),
+        let reads = StoredAccountRefs {
             units: sample_units(),
             institutions: sample_institutions(),
         };
 
-        assert_eq!(
-            DeletionReads::unit_code(&reads, UnitId::SEED_AUD).as_deref(),
-            Some("AUD")
-        );
-        assert_eq!(DeletionReads::unit_code(&reads, UnitId::new()), None);
+        assert_eq!(reads.unit_code(UnitId::SEED_AUD).as_deref(), Some("AUD"));
+        assert_eq!(reads.unit_code(UnitId::new()), None);
     }
 
     /// The Institutions read the Units a Usual unit may name from the Units store.

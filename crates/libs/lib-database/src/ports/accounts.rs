@@ -1,19 +1,29 @@
-//! `lib-accounts`' ports answered over the stores: the Accounts from the Accounts store, and what
-//! names an Account and the Units and Institutions it may name from the Transactions, Budgets,
-//! Units and Institutions stores through [`StoredAccountReads`] (#993, #1052, #1053, #1084).
+//! `lib-accounts`' ports answered over the stores: the Accounts from the Accounts store through
+//! [`StoredAccountRepository`], the Units and Institutions an Account may name from their stores
+//! through [`StoredAccountRefs`], and what names an Account from the Transactions and Budgets
+//! stores through [`StoredAccountReads`] (#993, #1052, #1053, #1084, #1776).
 
+use lib_account_deletion::DeletionReads;
 use lib_accounts::{
-    Account, AccountInstitutions, AccountRepository, AccountUnits, AccountUsage, AccountsPorts,
+    Account, AccountInstitutions, AccountRepository, AccountUnits, AccountUsage, AccountUse,
+    AccountsPorts,
 };
-use lib_core::AccountId;
+use lib_core::{AccountId, UnitId};
 
-use crate::adapter::store::{SharedAccountsStore, StoredAccountReads};
+use crate::adapter::store::{SharedAccountsStore, StoredAccountReads, StoredAccountRefs};
 
 /// The shared Accounts store's Accounts, borrowed for each call: the store's guard can't be lent
-/// out of its `RefCell`.
-struct Accounts(SharedAccountsStore);
+/// out of its `RefCell`. Built from the Accounts store alone, so an Assistant's read loads no other
+/// (#1776).
+pub(crate) struct StoredAccountRepository(SharedAccountsStore);
 
-impl AccountRepository for Accounts {
+impl StoredAccountRepository {
+    pub(crate) fn new(accounts: SharedAccountsStore) -> Self {
+        Self(accounts)
+    }
+}
+
+impl AccountRepository for StoredAccountRepository {
     fn accounts(&self) -> Vec<Account> {
         self.0.borrow().accounts().accounts()
     }
@@ -31,18 +41,27 @@ impl AccountRepository for Accounts {
     }
 }
 
-/// [`lib_accounts::AccountsPorts`] over the shared Accounts store, and the reads over the stores of
-/// the domains an Account names or is named by. A write reaches the store's recorder, so the commit
-/// names the Accounts in what the input wrote.
+/// [`lib_accounts::AccountsPorts`] over the shared Accounts store, the Units and Institutions an
+/// Account names, and the reads over the stores of the domains naming an Account. A write reaches
+/// the store's recorder, so the commit names the Accounts in what the input wrote.
+///
+/// It is also `lib-account-deletion`'s `DeletionReads`: the Delete account Dialog quotes the same
+/// counts and the Unit's code.
 pub(crate) struct StoredAccountsPorts {
-    accounts: Accounts,
+    accounts: StoredAccountRepository,
+    refs: StoredAccountRefs,
     reads: StoredAccountReads,
 }
 
 impl StoredAccountsPorts {
-    pub fn new(accounts: SharedAccountsStore, reads: StoredAccountReads) -> Self {
+    pub fn new(
+        accounts: SharedAccountsStore,
+        refs: StoredAccountRefs,
+        reads: StoredAccountReads,
+    ) -> Self {
         Self {
-            accounts: Accounts(accounts),
+            accounts: StoredAccountRepository::new(accounts),
+            refs,
             reads,
         }
     }
@@ -62,11 +81,23 @@ impl AccountsPorts for StoredAccountsPorts {
     }
 
     fn institutions(&self) -> &dyn AccountInstitutions {
-        &self.reads
+        &self.refs
     }
 
     fn units(&self) -> &dyn AccountUnits {
-        &self.reads
+        &self.refs
+    }
+}
+
+impl AccountUsage for StoredAccountsPorts {
+    fn account_usage(&self, id: AccountId) -> AccountUse {
+        self.reads.account_usage(id)
+    }
+}
+
+impl DeletionReads for StoredAccountsPorts {
+    fn unit_code(&self, unit: UnitId) -> Option<String> {
+        self.refs.unit_code(unit)
     }
 }
 

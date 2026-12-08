@@ -229,26 +229,29 @@ mod tests {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
     use super::*;
-    use crate::adapter::store::StoredTagReads;
+    use crate::adapter::store::{SharedTransactionsStore, StoredTagReads};
     use crate::commit::Commit;
+    use crate::ports::StoredTagsPorts;
     use crate::test_support::TransactionReadsFactory;
     use crate::writer::WriteFailure;
     use crate::{AccountsAdapter, TransactionsAdapter, UnitsAdapter};
 
-    /// The adapter with the reads that count what carries its Tags, over the other stores loaded
-    /// on the same file, as a Client holds them (#994).
+    /// The Client's [`StoredTagsPorts`] over the adapter, with the reads that count what carries
+    /// its Tags over the other stores loaded on the same file, as a Client holds them (#994,
+    /// #1776). The adapter and the Transactions store are kept to reach in.
     struct Ports {
-        tags: TagsAdapter,
-        reads: StoredTagReads,
+        tags: Rc<RefCell<TagsAdapter>>,
+        transactions: SharedTransactionsStore,
+        ports: StoredTagsPorts,
     }
 
     impl StoredPorts for Ports {
         fn tags(&mut self) -> &mut dyn TagRepository {
-            &mut self.tags.tags
+            &mut self.ports
         }
 
         fn usage(&self) -> &dyn TagUsage {
-            &self.reads
+            &self.ports
         }
     }
 
@@ -289,13 +292,18 @@ mod tests {
                 )
             };
             let (transactions, accounts, units) = load(&self.pending);
+            let tags = Rc::new(RefCell::new(tags));
             Ports {
+                ports: StoredTagsPorts::new(
+                    tags.clone(),
+                    StoredTagReads {
+                        transactions: transactions.clone(),
+                        accounts,
+                        units,
+                    },
+                ),
                 tags,
-                reads: StoredTagReads {
-                    transactions,
-                    accounts,
-                    units,
-                },
+                transactions,
             }
         }
 
@@ -422,7 +430,6 @@ mod tests {
             TransactionsAdapter::seed(&self.writer, transactions)
                 .expect("the carrying Transactions are written");
             ports
-                .reads
                 .transactions
                 .borrow_mut()
                 .reload()
@@ -443,13 +450,13 @@ mod tests {
                 .expect("the trigger is created");
         }
 
-        fn recover(&mut self, mut ports: Ports) -> (Ports, usize) {
+        fn recover(&mut self, ports: Ports) -> (Ports, usize) {
             let failures = self
                 .failures()
                 .iter()
                 .filter(|failure| failure.domains == [Domain::Tags])
                 .count();
-            ports.tags.reload().expect("the rows load");
+            ports.tags.borrow_mut().reload().expect("the rows load");
             (ports, failures)
         }
     }
@@ -525,16 +532,16 @@ mod tests {
         )
         .expect("a stored Tag may be carried");
 
-        ports.tags.delete_tag(carried);
+        ports.tags.borrow_mut().delete_tag(carried);
         factory.pending.commit();
         let failures = factory.failures();
         assert_eq!(failures.len(), 1, "the delete is refused");
         assert_eq!(failures[0].domains, [Domain::Tags]);
-        ports.tags.reload().expect("the rows load");
+        ports.tags.borrow_mut().reload().expect("the rows load");
         assert!(ports.tags().tag(carried).is_some(), "the Tag stays");
 
         let uncarried = TagId::seed(1);
-        ports.tags.delete_tag(uncarried);
+        ports.tags.borrow_mut().delete_tag(uncarried);
         factory.pending.commit();
         assert!(factory.failures().is_empty());
         let mut ports = factory.reload(ports);
@@ -549,7 +556,7 @@ mod tests {
     ) {
         let mut factory = AdapterFactory::new(options);
         let ports = factory.create(sample_tags());
-        let tags = &ports.reads;
+        let tags = &ports.ports;
         let shared = TagId::seed(2);
         TransactionsAdapter::seed(
             &factory.writer,
@@ -561,7 +568,8 @@ mod tests {
             )],
         )
         .expect("the Transaction is written");
-        tags.transactions
+        ports
+            .transactions
             .borrow_mut()
             .reload()
             .expect("the Transactions load");

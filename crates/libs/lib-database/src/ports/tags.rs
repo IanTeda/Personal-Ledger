@@ -1,5 +1,6 @@
-//! `lib-tags`' ports answered over the stores: the Tags from the Tags store, and what carries each
-//! from the Transactions, Accounts and Units stores through [`StoredTagReads`] (#994, #1082).
+//! `lib-tags`' ports answered over the stores: the Tags from the Tags store through
+//! [`StoredTagRepository`], and what carries each from the Transactions, Accounts and Units stores
+//! through [`StoredTagReads`] (#994, #1082, #1776).
 
 use std::collections::HashMap;
 
@@ -8,27 +9,50 @@ use lib_tags::{Tag, TagRepository, TagUsage, TagUse};
 
 use crate::adapter::store::{SharedTagsStore, StoredTagReads};
 
-/// [`lib_tags::TagsPorts`] over the shared Tags store, borrowed for each call, and the reads over
-/// the stores of the domains that carry a Tag. A write reaches the store's recorder, so the commit
-/// names the Tags in what the input wrote.
+/// The shared Tags store's Tags, borrowed for each call: the store's guard can't be lent out of
+/// its `RefCell`. Built from the Tags store alone, so an Assistant's read loads no other (#1776).
+pub(crate) struct StoredTagRepository(SharedTagsStore);
+
+impl StoredTagRepository {
+    pub(crate) fn new(tags: SharedTagsStore) -> Self {
+        Self(tags)
+    }
+}
+
+impl TagRepository for StoredTagRepository {
+    fn tags(&self) -> Vec<Tag> {
+        self.0.borrow().tags().tags()
+    }
+
+    fn upsert_tag(&mut self, tag: Tag) {
+        self.0.borrow_mut().tags_mut().upsert_tag(tag);
+    }
+}
+
+/// [`lib_tags::TagsPorts`] over the shared Tags store, and the reads over the stores of the domains
+/// that carry a Tag. A write reaches the store's recorder, so the commit names the Tags in what the
+/// input wrote.
 pub(crate) struct StoredTagsPorts {
-    tags: SharedTagsStore,
+    tags: StoredTagRepository,
     usage: StoredTagReads,
 }
 
 impl StoredTagsPorts {
     pub fn new(tags: SharedTagsStore, usage: StoredTagReads) -> Self {
-        Self { tags, usage }
+        Self {
+            tags: StoredTagRepository::new(tags),
+            usage,
+        }
     }
 }
 
 impl TagRepository for StoredTagsPorts {
     fn tags(&self) -> Vec<Tag> {
-        self.tags.borrow().tags().tags()
+        self.tags.tags()
     }
 
     fn upsert_tag(&mut self, tag: Tag) {
-        self.tags.borrow_mut().tags_mut().upsert_tag(tag);
+        self.tags.upsert_tag(tag);
     }
 }
 

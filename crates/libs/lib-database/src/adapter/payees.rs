@@ -261,25 +261,26 @@ mod tests {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
     use super::*;
+    use lib_payees::PayeesPorts;
+
     use crate::adapter::store::StoredPayeeReads;
     use crate::commit::Commit;
+    use crate::ports::StoredPayeesPorts;
     use crate::test_support::TransactionReadsFactory;
     use crate::writer::WriteFailure;
     use crate::{BillsAdapter, CategoriesAdapter, TransactionsAdapter};
 
-    /// The Payees adapter with its usage read as a Client reads it: through [`StoredPayeeReads`]
-    /// over the Transactions, Bills and Categories adapters on the same file.
-    struct StoredPayeesPorts {
-        payees: PayeesAdapter,
-        reads: StoredPayeeReads,
+    /// The Client's [`StoredPayeesPorts`] over the Payees adapter, with its usage read through
+    /// [`StoredPayeeReads`] over the Transactions, Bills and Categories adapters on the same file
+    /// (#1776). The adapter is kept to reach in.
+    struct AdapterPorts {
+        payees: Rc<RefCell<PayeesAdapter>>,
+        ports: StoredPayeesPorts,
     }
 
-    impl StoredPorts for StoredPayeesPorts {
+    impl StoredPorts for AdapterPorts {
         fn split_mut(&mut self) -> PortsMut<'_> {
-            PortsMut {
-                payees: self.payees.payees_mut(),
-                usage: &self.reads,
-            }
+            self.ports.split_mut()
         }
     }
 
@@ -305,7 +306,7 @@ mod tests {
         }
 
         /// The Payees as stored, with the reads over the other adapters on the same file.
-        fn load(&self) -> StoredPayeesPorts {
+        fn load(&self) -> AdapterPorts {
             let load = || {
                 Ok::<_, Error>(StoredPayeeReads {
                     transactions: Rc::new(RefCell::new(TransactionsAdapter::load(
@@ -317,9 +318,15 @@ mod tests {
                     )?)),
                 })
             };
-            StoredPayeesPorts {
-                payees: PayeesAdapter::load(self.pending.clone()).expect("the rows load"),
-                reads: load().expect("the other domains' rows load"),
+            let payees = Rc::new(RefCell::new(
+                PayeesAdapter::load(self.pending.clone()).expect("the rows load"),
+            ));
+            AdapterPorts {
+                ports: StoredPayeesPorts::new(
+                    payees.clone(),
+                    load().expect("the other domains' rows load"),
+                ),
+                payees,
             }
         }
 
@@ -400,14 +407,14 @@ mod tests {
     }
 
     impl PortsFactory for AdapterFactory {
-        type Ports = StoredPayeesPorts;
+        type Ports = AdapterPorts;
 
-        fn create(&mut self, seed: Vec<Payee>) -> StoredPayeesPorts {
+        fn create(&mut self, seed: Vec<Payee>) -> AdapterPorts {
             PayeesAdapter::seed(&self.writer, seed).expect("the seed is written");
             self.load()
         }
 
-        fn reload(&mut self, _ports: StoredPayeesPorts) -> StoredPayeesPorts {
+        fn reload(&mut self, _ports: AdapterPorts) -> AdapterPorts {
             self.pending.commit();
             let fresh = self.load();
             if let Some(failure) = self.failures().first() {
@@ -416,11 +423,11 @@ mod tests {
             fresh
         }
 
-        fn commit(&mut self, _ports: &mut StoredPayeesPorts) {
+        fn commit(&mut self, _ports: &mut AdapterPorts) {
             self.pending.commit();
         }
 
-        fn name_payee(&mut self, _ports: &mut StoredPayeesPorts, id: PayeeId, uses: PayeeUse) {
+        fn name_payee(&mut self, _ports: &mut AdapterPorts, id: PayeeId, uses: PayeeUse) {
             if uses.splits > 0 {
                 TransactionsAdapter::seed(
                     &self.writer,
@@ -435,7 +442,7 @@ mod tests {
                 .expect("the Bill Plans are written");
         }
 
-        fn break_writes(&mut self, _ports: &mut StoredPayeesPorts) {
+        fn break_writes(&mut self, _ports: &mut AdapterPorts) {
             self.writer
                 .run(|pool| async move {
                     sqlx::query(
@@ -449,13 +456,13 @@ mod tests {
                 .expect("the trigger is created");
         }
 
-        fn recover(&mut self, mut ports: StoredPayeesPorts) -> (StoredPayeesPorts, usize) {
+        fn recover(&mut self, ports: AdapterPorts) -> (AdapterPorts, usize) {
             let failures = self
                 .failures()
                 .iter()
                 .filter(|failure| failure.domains == [Domain::Payees])
                 .count();
-            ports.payees.reload().expect("the rows load");
+            ports.payees.borrow_mut().reload().expect("the rows load");
             (ports, failures)
         }
     }
@@ -523,7 +530,7 @@ mod tests {
             },
         );
 
-        let payees = &mut ports.payees;
+        let mut payees = ports.payees.borrow_mut();
         for id in [by_split, by_plan] {
             payees.payees_mut().delete_payee(id);
             factory.pending.commit();
@@ -560,17 +567,18 @@ mod tests {
     #[sqlx::test(migrations = "migrations/client")]
     async fn bills_read_the_payees_rows(_: SqlitePoolOptions, options: SqliteConnectOptions) {
         let mut factory = AdapterFactory::new(options);
-        let mut ports = factory.create(sample_payees());
+        let ports = factory.create(sample_payees());
         let mut hudson = ports
             .payees
+            .borrow()
             .payees()
             .payee(PayeeId::seed(17))
             .expect("a sample Payee");
         hudson.is_active = false;
-        ports.payees.payees_mut().upsert_payee(hudson);
+        ports.payees.borrow_mut().payees_mut().upsert_payee(hudson);
         let ports = factory.reload(ports);
 
-        let read = payee_refs(&ports.payees.payees.rows);
+        let read = payee_refs(&ports.payees.borrow().payees.rows);
         assert_eq!(read.len(), sample_payees().len());
         let hudson = read
             .iter()

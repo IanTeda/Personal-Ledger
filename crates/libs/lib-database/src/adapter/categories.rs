@@ -251,15 +251,58 @@ mod tests {
     use lib_transactions::{Split, Transaction};
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use super::*;
+    use crate::StoredCategoryRows;
+    use crate::adapter::store::StoredBudgetReads;
     use crate::commit::Commit;
+    use crate::ports::StoredCategoriesPorts;
     use crate::test_support::TransactionReadsFactory;
     use crate::writer::WriteFailure;
     use crate::{PayeesAdapter, TransactionsAdapter};
 
-    impl StoredPorts for CategoriesAdapter {
+    /// The Client's [`StoredCategoriesPorts`] over the adapter, the other stores it holds the
+    /// in-memory Sample Ledger's (#1776). The adapter is kept to reach in.
+    struct Ports {
+        adapter: Rc<RefCell<CategoriesAdapter>>,
+        ports: StoredCategoriesPorts,
+    }
+
+    impl StoredPorts for Ports {
         fn categories(&mut self) -> &mut dyn CategoryRepository {
-            self
+            &mut self.ports
+        }
+    }
+
+    /// `adapter` with the Client's ports over it.
+    fn ports(adapter: CategoriesAdapter) -> Ports {
+        let others =
+            crate::Stores::fake(crate::FakeStores::sample(lib_core::Date::ymd(2026, 9, 19)))
+                .0
+                .share()
+                .stores;
+        let adapter = Rc::new(RefCell::new(adapter));
+        Ports {
+            ports: StoredCategoriesPorts::new(
+                adapter.clone(),
+                others.budgets.clone(),
+                StoredBudgetReads {
+                    categories: adapter.clone(),
+                    accounts: others.accounts.clone(),
+                    transactions: others.transactions.clone(),
+                    bills: others.bills.clone(),
+                    units: others.units.clone(),
+                    payees: others.payees.clone(),
+                },
+                StoredCategoryRows {
+                    transactions: others.transactions,
+                    bills: others.bills,
+                    payees: others.payees,
+                },
+            ),
+            adapter,
         }
     }
 
@@ -290,27 +333,27 @@ mod tests {
     }
 
     impl PortsFactory for AdapterFactory {
-        type Ports = CategoriesAdapter;
+        type Ports = Ports;
 
-        fn create(&mut self, seed: Vec<Category>) -> CategoriesAdapter {
+        fn create(&mut self, seed: Vec<Category>) -> Ports {
             CategoriesAdapter::seed(&self.writer, seed).expect("the seed is written");
-            CategoriesAdapter::load(self.pending.clone()).expect("the seed loads")
+            ports(CategoriesAdapter::load(self.pending.clone()).expect("the seed loads"))
         }
 
-        fn reload(&mut self, _ports: CategoriesAdapter) -> CategoriesAdapter {
+        fn reload(&mut self, _ports: Ports) -> Ports {
             self.pending.commit();
             let fresh = CategoriesAdapter::load(self.pending.clone()).expect("the rows load");
             if let Some(failure) = self.failures().first() {
                 panic!("a write failed: {failure:?}");
             }
-            fresh
+            ports(fresh)
         }
 
-        fn commit(&mut self, _ports: &mut CategoriesAdapter) {
+        fn commit(&mut self, _ports: &mut Ports) {
             self.pending.commit();
         }
 
-        fn break_writes(&mut self, _ports: &mut CategoriesAdapter) {
+        fn break_writes(&mut self, _ports: &mut Ports) {
             self.writer
                 .run(|pool| async move {
                     sqlx::query(
@@ -324,13 +367,13 @@ mod tests {
                 .expect("the trigger is created");
         }
 
-        fn recover(&mut self, mut ports: CategoriesAdapter) -> (CategoriesAdapter, usize) {
+        fn recover(&mut self, ports: Ports) -> (Ports, usize) {
             let failures = self
                 .failures()
                 .iter()
                 .filter(|failure| failure.domains == [Domain::Categories])
                 .count();
-            ports.reload().expect("the rows load");
+            ports.adapter.borrow_mut().reload().expect("the rows load");
             (ports, failures)
         }
     }
@@ -384,14 +427,17 @@ mod tests {
         options: SqliteConnectOptions,
     ) {
         let mut factory = AdapterFactory::new(options);
-        let mut categories = factory.create(sample_categories());
+        let categories = factory.create(sample_categories());
         let dining = CategoryId::seed(8);
 
-        categories.delete_category(dining);
+        categories.adapter.borrow_mut().delete_category(dining);
         let categories = factory.reload(categories);
 
-        assert!(categories.category(dining).is_none());
-        assert_eq!(categories.categories().len(), sample_categories().len() - 1);
+        assert!(categories.ports.category(dining).is_none());
+        assert_eq!(
+            categories.ports.categories().len(),
+            sample_categories().len() - 1
+        );
     }
 
     /// The Interactor's leaf rule is the person-facing refusal; `parent_id`'s key backs it, so a
@@ -402,17 +448,24 @@ mod tests {
         options: SqliteConnectOptions,
     ) {
         let mut factory = AdapterFactory::new(options);
-        let mut categories = factory.create(sample_categories());
-        let stored = categories.categories();
+        let categories = factory.create(sample_categories());
+        let stored = categories.ports.categories();
 
-        categories.delete_category(CategoryId::seed(6));
+        categories
+            .adapter
+            .borrow_mut()
+            .delete_category(CategoryId::seed(6));
         factory.pending.commit();
 
         let failures = factory.failures();
         assert_eq!(failures.len(), 1, "Food still has Groceries and Dining");
         assert_eq!(failures[0].domains, [Domain::Categories]);
-        categories.reload().expect("the rows load");
-        assert_eq!(categories.categories(), stored);
+        categories
+            .adapter
+            .borrow_mut()
+            .reload()
+            .expect("the rows load");
+        assert_eq!(categories.ports.categories(), stored);
     }
 
     /// `lib-transactions`' read check: each Category is stored as an Expense.
@@ -533,7 +586,7 @@ mod tests {
         options: SqliteConnectOptions,
     ) {
         let mut factory = AdapterFactory::new(options);
-        let categories = factory.create(sample_categories());
+        let categories = factory.create(sample_categories()).ports;
 
         assert_eq!(
             category_refs(&categories.categories()),

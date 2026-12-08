@@ -17,6 +17,31 @@ use crate::StoredCategoryRows;
 use crate::adapter::categories::category_refs;
 use crate::adapter::store::{SharedBudgetsStore, SharedCategoriesStore, StoredBudgetReads};
 
+/// The shared Categories store's Categories, borrowed for each call: the store's guard can't be
+/// lent out of its `RefCell`. Built from the Categories store alone, so an Assistant's read loads
+/// no other (#1776).
+#[derive(Clone)]
+pub(crate) struct StoredCategoryRepository(SharedCategoriesStore);
+
+impl StoredCategoryRepository {
+    pub(crate) fn new(categories: SharedCategoriesStore) -> Self {
+        Self(categories)
+    }
+}
+
+impl CategoryRepository for StoredCategoryRepository {
+    fn categories(&self) -> Vec<Category> {
+        self.0.borrow().categories().categories()
+    }
+
+    fn upsert_category(&mut self, category: Category) {
+        self.0
+            .borrow_mut()
+            .categories_mut()
+            .upsert_category(category);
+    }
+}
+
 /// [`lib_categories`]' repository, usage, budget and handover ports over the shared Categories and
 /// Budgets stores and the rows naming a Category, each borrowed for one call. A write reaches the
 /// store's recorder, so the commit names every domain it touched: a handover names the
@@ -26,7 +51,7 @@ use crate::adapter::store::{SharedBudgetsStore, SharedCategoriesStore, StoredBud
 /// writes through as two values over the same stores, whose borrows never meet.
 #[derive(Clone)]
 pub(crate) struct StoredCategoriesPorts {
-    categories: SharedCategoriesStore,
+    categories: StoredCategoryRepository,
     budgets: SharedBudgetsStore,
     tree: StoredBudgetReads,
     rows: StoredCategoryRows,
@@ -40,7 +65,7 @@ impl StoredCategoriesPorts {
         rows: StoredCategoryRows,
     ) -> Self {
         Self {
-            categories,
+            categories: StoredCategoryRepository::new(categories),
             budgets,
             tree,
             rows,
@@ -60,14 +85,11 @@ impl StoredCategoriesPorts {
 
 impl CategoryRepository for StoredCategoriesPorts {
     fn categories(&self) -> Vec<Category> {
-        self.categories.borrow().categories().categories()
+        self.categories.categories()
     }
 
     fn upsert_category(&mut self, category: Category) {
-        self.categories
-            .borrow_mut()
-            .categories_mut()
-            .upsert_category(category);
+        self.categories.upsert_category(category);
     }
 }
 

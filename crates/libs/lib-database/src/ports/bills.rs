@@ -23,10 +23,18 @@ impl BillFinancialYear for Ledger {
 }
 
 /// The shared Bills store's two repositories as the one a Bills Interactor writes through,
-/// borrowed for each call: the store's guard can't be lent out of its `RefCell`.
-struct Bills(SharedBillsStore);
+/// borrowed for each call: the store's guard can't be lent out of its `RefCell`. Built from the
+/// Bills store alone, so an Assistant's read holds it beside [`StoredBillReads`] without the Ledger
+/// store (#1776).
+pub(crate) struct StoredBillRepository(SharedBillsStore);
 
-impl BillPlanRepository for Bills {
+impl StoredBillRepository {
+    pub(crate) fn new(bills: SharedBillsStore) -> Self {
+        Self(bills)
+    }
+}
+
+impl BillPlanRepository for StoredBillRepository {
     fn bill_plans(&self) -> Vec<BillPlan> {
         self.0.borrow().plans().bill_plans()
     }
@@ -36,7 +44,7 @@ impl BillPlanRepository for Bills {
     }
 }
 
-impl BillScheduleRepository for Bills {
+impl BillScheduleRepository for StoredBillRepository {
     fn entries(&self) -> Vec<BillScheduleEntry> {
         self.0.borrow().entries().entries()
     }
@@ -51,7 +59,7 @@ impl BillScheduleRepository for Bills {
 /// A write reaches the store's recorder, so the commit
 /// names the Bills in what the input wrote.
 pub(crate) struct StoredBillsPorts {
-    bills: Bills,
+    bills: StoredBillRepository,
     reads: StoredBillReads,
     ledger: Ledger,
 }
@@ -59,7 +67,7 @@ pub(crate) struct StoredBillsPorts {
 impl StoredBillsPorts {
     pub fn new(bills: SharedBillsStore, reads: StoredBillReads, ledger: SharedLedgerStore) -> Self {
         Self {
-            bills: Bills(bills),
+            bills: StoredBillRepository::new(bills),
             reads,
             ledger: Ledger(ledger),
         }
