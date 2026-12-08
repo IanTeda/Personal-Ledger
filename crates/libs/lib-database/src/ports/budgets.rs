@@ -43,6 +43,17 @@ impl StoredBudgetsPorts {
             reads,
         }
     }
+
+    /// The Budgets page's ports over `source`'s stores: the Budgets with the rows their figures
+    /// read.
+    pub(crate) fn from_source<S: crate::StoreSource + ?Sized>(
+        source: &S,
+    ) -> Result<Self, S::Error> {
+        Ok(Self::new(
+            source.budgets()?,
+            Rc::new(StoredBudgetReads::from_source(source)?),
+        ))
+    }
 }
 
 impl BudgetsPorts for StoredBudgetsPorts {

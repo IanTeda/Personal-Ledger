@@ -102,6 +102,11 @@ pub use storage::{SharedLedger, Storage, StoreParts, Stores, open_storage};
 /// every `Rc` pointing down a layer, so no build order guards against a cycle.
 pub mod ports;
 
+/// Where a `Stored*` bundle takes its stores from: the stores a Client holds, or each loaded from
+/// the file (#1796).
+mod store_source;
+pub(crate) use store_source::StoreSource;
+
 /// The `std::fs` adapter for `lib_shell`'s `LedgerFolders` port, shared by both Clients.
 pub mod ledger_folders;
 // Public for the same reason as `LedgerCreationAdapter`: the file explorer browses with no Ledger

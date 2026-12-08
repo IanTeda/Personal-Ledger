@@ -16,6 +16,13 @@ impl StoredPayeeRepository {
     pub(crate) fn new(payees: SharedPayeesStore) -> Self {
         Self(payees)
     }
+
+    /// The Payees over `source`'s The Payees store alone, which is all an Assistant's read of them loads.
+    pub(crate) fn from_source<S: crate::StoreSource + ?Sized>(
+        source: &S,
+    ) -> Result<Self, S::Error> {
+        Ok(Self::new(source.payees()?))
+    }
 }
 
 impl PayeeRepository for StoredPayeeRepository {

@@ -19,7 +19,9 @@
 //! A domain joining it adds its store (wrapped in its recorder by [`Stores::new`]), its
 //! `Stored<Domain>Ports` in a file of its own under `ports/`, a field here holding it as the domain
 //! crate's `SharedPorts` with a line in [`LedgerPorts::new`] building it over [`SharedStores`], a
-//! method handing it out, and a [`Domain`] variant.
+//! method handing it out, and a [`Domain`] variant. A `Stored*` bundle the Assistant's read tools
+//! also load is built through its one `from_source` over a [`StoreSource`], here with
+//! `let Ok(..)` (a [`SharedStores`] never fails), so the two never list its stores apart (#1796).
 //!
 //! The fields are private and the `Stored*` types `pub(crate)` (#1212), so the compiler holds the
 //! seam: a Client names only a feature crate's ports or the bundle it declares, never a type of
@@ -57,15 +59,19 @@ pub(crate) use units::StoredPriceSourceKeys;
 pub(crate) use units::StoredUnitsPorts;
 
 use std::cell::RefCell;
+use std::convert::Infallible;
 use std::rc::Rc;
 use std::sync::mpsc;
 
+use crate::StoreSource;
 use crate::adapter::store::{
-    SharedStores, StoredAccountReads, StoredAccountRefs, StoredBillReads, StoredBudgetReads,
-    StoredCategoryBudgetMonths, StoredCategoryDeletionReads, StoredDashboardReads,
-    StoredDocumentReads, StoredImportReads, StoredInstitutionReads, StoredInventoryReads,
-    StoredPayeeReads, StoredShellReads, StoredTagReads, StoredTagRemovalReads,
-    StoredTransactionReads, StoredUnitReads,
+    SharedAccountsStore, SharedBillsStore, SharedBudgetsStore, SharedCategoriesStore,
+    SharedInstitutionsStore, SharedLedgerStore, SharedPayeesStore, SharedStores, SharedTagsStore,
+    SharedTransactionsStore, SharedUnitsStore, StoredAccountReads, StoredAccountRefs,
+    StoredBudgetReads, StoredCategoryBudgetMonths, StoredCategoryDeletionReads,
+    StoredDashboardReads, StoredDocumentReads, StoredImportReads, StoredInstitutionReads,
+    StoredInventoryReads, StoredPayeeReads, StoredShellReads, StoredTagReads,
+    StoredTagRemovalReads, StoredUnitReads,
 };
 use crate::reversal::{Journal, LedgerReversal};
 use crate::{
@@ -192,12 +198,10 @@ impl LedgerPorts {
             stores.transactions.clone(),
         )));
         let account_ports = || {
+            let Ok(refs) = StoredAccountRefs::from_source(&stores);
             StoredAccountsPorts::new(
                 stores.accounts.clone(),
-                StoredAccountRefs {
-                    institutions: stores.institutions.clone(),
-                    units: stores.units.clone(),
-                },
+                refs,
                 StoredAccountReads {
                     transactions: stores.transactions.clone(),
                     budgets: stores.budgets.clone(),
@@ -205,6 +209,7 @@ impl LedgerPorts {
             )
         };
         let account_reads = Rc::new(account_ports());
+        let Ok(transactions) = StoredTransactionsPorts::from_source(&stores);
         let dashboard_reads = Rc::new(StoredDashboardReads {
             budgets: stores.budgets.clone(),
             budget_reads: (*budget_reads).clone(),
@@ -293,16 +298,7 @@ impl LedgerPorts {
             category_budget_months: Rc::new(StoredCategoryBudgetMonths {
                 budgets: stores.budgets.clone(),
             }),
-            transactions: Rc::new(RefCell::new(StoredTransactionsPorts::new(
-                stores.transactions.clone(),
-                StoredTransactionReads {
-                    accounts: stores.accounts.clone(),
-                    categories: stores.categories.clone(),
-                    payees: stores.payees.clone(),
-                    tags: stores.tags.clone(),
-                    units: stores.units.clone(),
-                },
-            ))),
+            transactions: Rc::new(RefCell::new(transactions)),
             transaction_import,
             import_reads: Rc::new(StoredImportReads {
                 accounts: stores.accounts.clone(),
@@ -576,23 +572,26 @@ impl LedgerPorts {
 /// The stores the Assistants' write tools reach, and the ports over them they write through: the
 /// Tags', Payees', Categories', Budgets' and Bills', with the reads each needs. [`LedgerPorts`]
 /// builds those ports here, and so does an Assistant's dry run over its own read-only load
-/// (ADR-0073), so the question and the change run through ports built alike.
+/// (ADR-0073), so the question and the change run through ports built alike. The reads among them
+/// are built through their own `from_source` over these stores, so each is loaded once.
 pub(crate) struct WriteStores {
-    pub(crate) tags: crate::adapter::store::SharedTagsStore,
-    pub(crate) payees: crate::adapter::store::SharedPayeesStore,
-    pub(crate) categories: crate::adapter::store::SharedCategoriesStore,
-    pub(crate) transactions: crate::adapter::store::SharedTransactionsStore,
-    pub(crate) accounts: crate::adapter::store::SharedAccountsStore,
-    pub(crate) units: crate::adapter::store::SharedUnitsStore,
-    pub(crate) bills: crate::adapter::store::SharedBillsStore,
-    pub(crate) budgets: crate::adapter::store::SharedBudgetsStore,
-    pub(crate) ledger: crate::adapter::store::SharedLedgerStore,
+    pub(crate) institutions: SharedInstitutionsStore,
+    pub(crate) tags: SharedTagsStore,
+    pub(crate) payees: SharedPayeesStore,
+    pub(crate) categories: SharedCategoriesStore,
+    pub(crate) transactions: SharedTransactionsStore,
+    pub(crate) accounts: SharedAccountsStore,
+    pub(crate) units: SharedUnitsStore,
+    pub(crate) bills: SharedBillsStore,
+    pub(crate) budgets: SharedBudgetsStore,
+    pub(crate) ledger: SharedLedgerStore,
 }
 
 impl WriteStores {
     /// The write tools' stores out of every store the Ledger holds.
     pub(crate) fn of(stores: &SharedStores) -> Self {
         Self {
+            institutions: stores.institutions.clone(),
             tags: stores.tags.clone(),
             payees: stores.payees.clone(),
             categories: stores.categories.clone(),
@@ -606,14 +605,8 @@ impl WriteStores {
     }
 
     pub(crate) fn budget_reads(&self) -> StoredBudgetReads {
-        StoredBudgetReads {
-            categories: self.categories.clone(),
-            accounts: self.accounts.clone(),
-            transactions: self.transactions.clone(),
-            bills: self.bills.clone(),
-            units: self.units.clone(),
-            payees: self.payees.clone(),
-        }
+        let Ok(reads) = StoredBudgetReads::from_source(self);
+        reads
     }
 
     pub(crate) fn category_save(&self) -> StoredCategoriesPorts {
@@ -652,21 +645,58 @@ impl WriteStores {
     }
 
     pub(crate) fn budgets(&self) -> StoredBudgetsPorts {
-        StoredBudgetsPorts::new(self.budgets.clone(), Rc::new(self.budget_reads()))
+        let Ok(ports) = StoredBudgetsPorts::from_source(self);
+        ports
     }
 
     pub(crate) fn bills(&self) -> StoredBillsPorts {
-        StoredBillsPorts::new(
-            self.bills.clone(),
-            StoredBillReads {
-                payees: self.payees.clone(),
-                accounts: self.accounts.clone(),
-                categories: self.categories.clone(),
-                transactions: self.transactions.clone(),
-                units: self.units.clone(),
-            },
-            self.ledger.clone(),
-        )
+        let Ok(ports) = StoredBillsPorts::from_source(self);
+        ports
+    }
+}
+
+/// The write tools' stores, already held: a bundle built over them never fails and shares them.
+impl StoreSource for WriteStores {
+    type Error = Infallible;
+
+    fn tags(&self) -> std::result::Result<SharedTagsStore, Infallible> {
+        Ok(self.tags.clone())
+    }
+
+    fn categories(&self) -> std::result::Result<SharedCategoriesStore, Infallible> {
+        Ok(self.categories.clone())
+    }
+
+    fn payees(&self) -> std::result::Result<SharedPayeesStore, Infallible> {
+        Ok(self.payees.clone())
+    }
+
+    fn accounts(&self) -> std::result::Result<SharedAccountsStore, Infallible> {
+        Ok(self.accounts.clone())
+    }
+
+    fn institutions(&self) -> std::result::Result<SharedInstitutionsStore, Infallible> {
+        Ok(self.institutions.clone())
+    }
+
+    fn units(&self) -> std::result::Result<SharedUnitsStore, Infallible> {
+        Ok(self.units.clone())
+    }
+
+    fn transactions(&self) -> std::result::Result<SharedTransactionsStore, Infallible> {
+        Ok(self.transactions.clone())
+    }
+
+    fn budgets(&self) -> std::result::Result<SharedBudgetsStore, Infallible> {
+        Ok(self.budgets.clone())
+    }
+
+    fn bills(&self) -> std::result::Result<SharedBillsStore, Infallible> {
+        Ok(self.bills.clone())
+    }
+
+    fn ledger(&self) -> std::result::Result<SharedLedgerStore, Infallible> {
+        Ok(self.ledger.clone())
     }
 }
 

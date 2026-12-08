@@ -27,6 +27,13 @@ impl StoredCategoryRepository {
     pub(crate) fn new(categories: SharedCategoriesStore) -> Self {
         Self(categories)
     }
+
+    /// The Categories over `source`'s The Categories store alone, which is all an Assistant's read of them loads.
+    pub(crate) fn from_source<S: crate::StoreSource + ?Sized>(
+        source: &S,
+    ) -> Result<Self, S::Error> {
+        Ok(Self::new(source.categories()?))
+    }
 }
 
 impl CategoryRepository for StoredCategoryRepository {

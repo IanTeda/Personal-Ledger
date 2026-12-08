@@ -72,6 +72,18 @@ impl StoredBillsPorts {
             ledger: Ledger(ledger),
         }
     }
+
+    /// The Bills page's ports over `source`'s stores: the Bills with the rows their entries name,
+    /// and the Ledger store, which answers their financial year.
+    pub(crate) fn from_source<S: crate::StoreSource + ?Sized>(
+        source: &S,
+    ) -> Result<Self, S::Error> {
+        Ok(Self::new(
+            source.bills()?,
+            StoredBillReads::from_source(source)?,
+            source.ledger()?,
+        ))
+    }
 }
 
 impl BillsPorts for StoredBillsPorts {

@@ -17,6 +17,13 @@ impl StoredTagRepository {
     pub(crate) fn new(tags: SharedTagsStore) -> Self {
         Self(tags)
     }
+
+    /// The Tags over `source`'s The Tags store alone, which is all an Assistant's read of them loads.
+    pub(crate) fn from_source<S: crate::StoreSource + ?Sized>(
+        source: &S,
+    ) -> Result<Self, S::Error> {
+        Ok(Self::new(source.tags()?))
+    }
 }
 
 impl TagRepository for StoredTagRepository {

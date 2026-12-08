@@ -212,27 +212,31 @@ pub(crate) fn transaction_reads(
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    crate::adapter::store::StoredTransactionReads {
-        accounts: Rc::new(RefCell::new(
-            crate::AccountsAdapter::load(pending.clone()).expect("the Accounts load"),
-        )),
-        categories: Rc::new(RefCell::new(
-            crate::CategoriesAdapter::load(pending.clone()).expect("the Categories load"),
-        )),
-        payees: Rc::new(RefCell::new(
-            crate::PayeesAdapter::load(pending.clone()).expect("the Payees load"),
-        )),
-        tags: Rc::new(RefCell::new(
-            crate::TagsAdapter::load(pending.clone()).expect("the Tags load"),
-        )),
-        // The Units of a file with none stored are none, which only the Units check reads.
-        units: match crate::UnitsAdapter::load(pending) {
-            Ok(units) => Rc::new(RefCell::new(units)),
-            Err(_) => Rc::new(RefCell::new(lib_units::fake::InMemoryPorts::sample(
-                fixed_now(),
-            ))),
-        },
-    }
+    use crate::StoreSource;
+
+    let mut stores = sample_shared_stores();
+    stores.accounts = pending.accounts().expect("the Accounts load");
+    stores.categories = pending.categories().expect("the Categories load");
+    stores.payees = pending.payees().expect("the Payees load");
+    stores.tags = pending.tags().expect("the Tags load");
+    // The Units of a file with none stored are none, which only the Units check reads.
+    stores.units = match pending.units() {
+        Ok(units) => units,
+        Err(_) => Rc::new(RefCell::new(lib_units::fake::InMemoryPorts::sample(
+            fixed_now(),
+        ))),
+    };
+    let Ok(reads) = crate::adapter::store::StoredTransactionReads::from_source(&stores);
+    reads
+}
+
+/// The in-memory Sample Ledger's stores, shared, for a test to build a `Stored*` bundle over
+/// through its `from_source`, first swapping in the stores it watches.
+pub(crate) fn sample_shared_stores() -> crate::adapter::store::SharedStores {
+    crate::Stores::fake(crate::FakeStores::sample(lib_core::Date::ymd(2026, 9, 19)))
+        .0
+        .share()
+        .stores
 }
 
 /// The one instant every `lib-database` test stamps its rows with, fixed so no test reads the
@@ -242,4 +246,32 @@ pub(crate) fn fixed_now() -> lib_core::Timestamp {
         lib_core::Date::ymd(2026, 9, 19),
         lib_core::TimeOfDay::MIDNIGHT,
     )
+}
+
+/// The Budgets' reads over the Sample Ledger's rows in memory for `today`, its Units stamped
+/// `now`: the same rows the seed writes to the file.
+pub(crate) fn in_memory_budget_reads(
+    today: lib_core::Date,
+    now: lib_core::Timestamp,
+) -> crate::adapter::store::StoredBudgetReads {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let sample = crate::seed::sample_bills(today);
+    let mut source = sample_shared_stores();
+    source.bills = Rc::new(RefCell::new(lib_bills::fake::InMemoryBills {
+        plans: sample.plans,
+        entries: sample.entries,
+    }));
+    source.categories = Rc::new(RefCell::new(
+        lib_categories::fake::InMemoryCategories::sample(),
+    ));
+    source.units = Rc::new(RefCell::new(lib_units::fake::InMemoryPorts::sample(now)));
+    source.accounts = Rc::new(RefCell::new(lib_accounts::fake::InMemoryPorts::sample()));
+    source.transactions = Rc::new(RefCell::new(lib_transactions::fake::InMemoryTransactions {
+        transactions: crate::seed::sample_transactions(today),
+    }));
+    source.payees = Rc::new(RefCell::new(lib_payees::fake::InMemoryPorts::sample()));
+    let Ok(reads) = crate::adapter::store::StoredBudgetReads::from_source(&source);
+    reads
 }

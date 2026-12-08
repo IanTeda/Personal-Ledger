@@ -278,24 +278,15 @@ mod tests {
 
     /// `adapter` with the Client's ports over it.
     fn ports(adapter: CategoriesAdapter) -> Ports {
-        let others =
-            crate::Stores::fake(crate::FakeStores::sample(lib_core::Date::ymd(2026, 9, 19)))
-                .0
-                .share()
-                .stores;
+        let mut others = crate::test_support::sample_shared_stores();
         let adapter = Rc::new(RefCell::new(adapter));
+        others.categories = adapter.clone();
+        let Ok(tree) = StoredBudgetReads::from_source(&others);
         Ports {
             ports: StoredCategoriesPorts::new(
                 adapter.clone(),
                 others.budgets.clone(),
-                StoredBudgetReads {
-                    categories: adapter.clone(),
-                    accounts: others.accounts.clone(),
-                    transactions: others.transactions.clone(),
-                    bills: others.bills.clone(),
-                    units: others.units.clone(),
-                    payees: others.payees.clone(),
-                },
+                tree,
                 StoredCategoryRows {
                     transactions: others.transactions,
                     bills: others.bills,

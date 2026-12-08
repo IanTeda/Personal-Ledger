@@ -440,17 +440,18 @@ mod tests {
             let transactions: SharedTransactionsStore = Rc::new(RefCell::new(
                 TransactionsAdapter::load(self.pending.clone()).expect("the Transactions load"),
             ));
+            let mut others = crate::test_support::sample_shared_stores();
+            others.institutions = Rc::new(RefCell::new(
+                lib_institutions::fake::InMemoryInstitutions::sample(),
+            ));
+            others.units = Rc::new(RefCell::new(lib_units::fake::InMemoryPorts::sample(
+                fixed_now(),
+            )));
+            let Ok(refs) = StoredAccountRefs::from_source(&others);
             AdapterPorts {
                 ports: StoredAccountsPorts::new(
                     adapter.clone(),
-                    StoredAccountRefs {
-                        institutions: Rc::new(RefCell::new(
-                            lib_institutions::fake::InMemoryInstitutions::sample(),
-                        )),
-                        units: Rc::new(RefCell::new(lib_units::fake::InMemoryPorts::sample(
-                            fixed_now(),
-                        ))),
-                    },
+                    refs,
                     StoredAccountReads {
                         transactions: transactions.clone(),
                         budgets: self.budgets.clone(),

@@ -21,6 +21,13 @@ impl StoredAccountRepository {
     pub(crate) fn new(accounts: SharedAccountsStore) -> Self {
         Self(accounts)
     }
+
+    /// The Accounts over `source`'s The Accounts store alone, which is all an Assistant's read of them loads.
+    pub(crate) fn from_source<S: crate::StoreSource + ?Sized>(
+        source: &S,
+    ) -> Result<Self, S::Error> {
+        Ok(Self::new(source.accounts()?))
+    }
 }
 
 impl AccountRepository for StoredAccountRepository {

@@ -24,8 +24,9 @@
 //! The source is parsed with `syn`, so the test sees how a signature is spelt, not what it
 //! resolves to. Signatures fixed from outside are recognised by that spelling: a method inside
 //! `impl Trait for Type`, an error that is a generic parameter or its associated type (`D::Error`),
-//! and `fmt::Result`. It follows the module tree from `lib.rs` and `main.rs`, so `tests/`,
-//! `benches/`, `examples/`, `build.rs`, `#[cfg(test)]` items and `generated/` are never read.
+//! a trait's own associated error (`Self::Error`) and `fmt::Result`. It follows the module tree
+//! from `lib.rs` and `main.rs`, so `tests/`, `benches/`, `examples/`, `build.rs`, `#[cfg(test)]`
+//! items and `generated/` are never read.
 //! A function written inside a `macro_rules!` body is a known gap: `syn` keeps a macro's body as
 //! tokens, so the test never sees it.
 
@@ -706,7 +707,11 @@ impl<'ast> Visit<'ast> for Usage<'_> {
     }
 
     fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
-        self.generics.push(generic_names(&item.generics));
+        // Inside a trait `Self` stands for each implementer, so its associated error
+        // (`Self::Error`) is fixed by the impl, as a generic parameter's is.
+        let mut names = generic_names(&item.generics);
+        names.insert("Self".to_string());
+        self.generics.push(names);
         visit::visit_item_trait(self, item);
         self.generics.pop();
     }
@@ -932,6 +937,10 @@ fn signatures_fixed_from_outside_are_exempt() {
     assert!(
         flags("struct S<E>(E); impl<E> S<E> { fn f(&self) -> Result<(), E> { todo!() } }")
             .is_empty()
+    );
+    assert!(
+        flags("trait Source { type Error; fn tags(&self) -> Result<u8, Self::Error>; }").is_empty(),
+        "a trait's own associated error is each implementer's"
     );
     assert!(
         flags("fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { todo!() }").is_empty()

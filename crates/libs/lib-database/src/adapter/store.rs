@@ -92,6 +92,7 @@ use lib_units::{
     UnitRepository, UnitUsage, UnitUse, UnitsPorts,
 };
 
+use crate::StoreSource;
 use crate::adapter::ordered::{Ordered, place_by};
 use crate::adapter::payees::payee_refs;
 use crate::adapter::price_source_keys::{InMemorySealedKeys, PriceSourceKeysStore, SealedKey};
@@ -2069,6 +2070,20 @@ pub(crate) struct StoredBudgetReads {
     pub payees: SharedPayeesStore,
 }
 
+impl StoredBudgetReads {
+    /// The Budgets' reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            categories: source.categories()?,
+            accounts: source.accounts()?,
+            transactions: source.transactions()?,
+            bills: source.bills()?,
+            units: source.units()?,
+            payees: source.payees()?,
+        })
+    }
+}
+
 impl BudgetCategories for StoredBudgetReads {
     fn budget_categories(&self) -> Vec<CategoryRef> {
         categories::category_refs(&self.categories.borrow().categories().categories())
@@ -2315,6 +2330,19 @@ pub(crate) struct StoredBillReads {
     pub units: SharedUnitsStore,
 }
 
+impl StoredBillReads {
+    /// The Bills' reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            payees: source.payees()?,
+            accounts: source.accounts()?,
+            categories: source.categories()?,
+            transactions: source.transactions()?,
+            units: source.units()?,
+        })
+    }
+}
+
 impl BillPayees for StoredBillReads {
     fn bill_payees(&self) -> Vec<PayeeRef> {
         payee_refs(&self.payees.borrow().payees().payees())
@@ -2363,6 +2391,19 @@ pub(crate) struct StoredTransactionReads {
     pub payees: SharedPayeesStore,
     pub tags: SharedTagsStore,
     pub units: SharedUnitsStore,
+}
+
+impl StoredTransactionReads {
+    /// The Transactions' reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            accounts: source.accounts()?,
+            categories: source.categories()?,
+            payees: source.payees()?,
+            tags: source.tags()?,
+            units: source.units()?,
+        })
+    }
 }
 
 impl TransactionAccounts for StoredTransactionReads {
@@ -2473,6 +2514,14 @@ impl AccountInstitutions for StoredAccountRefs {
 }
 
 impl StoredAccountRefs {
+    /// What an Account names, over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            institutions: source.institutions()?,
+            units: source.units()?,
+        })
+    }
+
     /// The code of `unit`, as the Delete account Dialog quotes it.
     pub(crate) fn unit_code(&self, unit: UnitId) -> Option<String> {
         self.units.borrow().unit_code(unit)
@@ -3219,13 +3268,13 @@ mod tests {
         let stored_accounts = accounts.borrow().accounts().accounts();
         let stored_categories = categories.borrow().categories().categories();
 
-        let bills = StoredBillReads {
-            payees: payees.clone(),
-            accounts: accounts.clone(),
-            categories: categories.clone(),
-            transactions: transactions.clone(),
-            units: sample_units(),
-        };
+        let mut source = crate::test_support::sample_shared_stores();
+        source.payees = payees.clone();
+        source.accounts = accounts.clone();
+        source.categories = categories.clone();
+        source.transactions = transactions.clone();
+        source.units = sample_units();
+        let Ok(bills) = StoredBillReads::from_source(&source);
         assert_eq!(bills.bill_accounts().len(), stored_accounts.len());
         assert_eq!(bills.bill_categories().len(), stored_categories.len());
         assert_eq!(
@@ -3281,15 +3330,24 @@ mod tests {
         Rc::new(RefCell::new(InMemoryInstitutions::sample()))
     }
 
+    /// What an Account names, over `units` and `institutions`.
+    fn account_refs(
+        units: SharedUnitsStore,
+        institutions: SharedInstitutionsStore,
+    ) -> StoredAccountRefs {
+        let mut source = crate::test_support::sample_shared_stores();
+        source.units = units;
+        source.institutions = institutions;
+        let Ok(refs) = StoredAccountRefs::from_source(&source);
+        refs
+    }
+
     /// The Accounts read their Institution choices from the Institutions store on each ask
     /// (#1053): each Institution's id, name and Usual unit, in the Institutions' order.
     #[test]
     fn stored_account_reads_answer_account_institutions_from_the_institutions_store() {
         let institutions = sample_institutions();
-        let reads = StoredAccountRefs {
-            units: sample_units(),
-            institutions: institutions.clone(),
-        };
+        let reads = account_refs(sample_units(), institutions.clone());
 
         let held = lib_institutions::sample_institutions();
         let offered = reads.account_institutions();
@@ -3322,10 +3380,7 @@ mod tests {
     #[test]
     fn stored_account_reads_answer_account_units_from_the_units_store() {
         let units = sample_units();
-        let reads = StoredAccountRefs {
-            units: units.clone(),
-            institutions: sample_institutions(),
-        };
+        let reads = account_refs(units.clone(), sample_institutions());
 
         let choices = reads.account_units();
         let codes: Vec<&str> = choices.iter().map(|unit| unit.code.as_str()).collect();
@@ -3384,10 +3439,7 @@ mod tests {
     /// and none for a Unit that has gone (#1052).
     #[test]
     fn stored_account_reads_quote_the_delete_dialogs_unit_code() {
-        let reads = StoredAccountRefs {
-            units: sample_units(),
-            institutions: sample_institutions(),
-        };
+        let reads = account_refs(sample_units(), sample_institutions());
 
         assert_eq!(reads.unit_code(UnitId::SEED_AUD).as_deref(), Some("AUD"));
         assert_eq!(reads.unit_code(UnitId::new()), None);
@@ -3530,13 +3582,13 @@ mod tests {
     /// Bills read a Unit's code and the base Unit from the Units store.
     #[test]
     fn stored_bill_reads_read_the_units_store() {
-        let reads = StoredBillReads {
-            payees: Rc::new(RefCell::new(lib_payees::fake::InMemoryPorts::sample())),
-            accounts: Rc::new(RefCell::new(lib_accounts::fake::InMemoryPorts::sample())),
-            categories: Rc::new(RefCell::new(InMemoryCategories::sample())),
-            transactions: in_memory_sample_stores().1,
-            units: sample_units(),
-        };
+        let mut source = crate::test_support::sample_shared_stores();
+        source.payees = Rc::new(RefCell::new(lib_payees::fake::InMemoryPorts::sample()));
+        source.accounts = Rc::new(RefCell::new(lib_accounts::fake::InMemoryPorts::sample()));
+        source.categories = Rc::new(RefCell::new(InMemoryCategories::sample()));
+        source.transactions = in_memory_sample_stores().1;
+        source.units = sample_units();
+        let Ok(reads) = StoredBillReads::from_source(&source);
         assert_eq!(
             reads.bill_unit_code(UnitId::SEED_AUD).as_deref(),
             Some("AUD")
@@ -3549,16 +3601,16 @@ mod tests {
     #[test]
     fn stored_budget_reads_answer_each_port_from_its_store() {
         let (sample, transactions, bills) = in_memory_sample_stores();
-        let reads = StoredBudgetReads {
-            categories: Rc::new(RefCell::new(InMemoryCategories::sample())),
-            accounts: Rc::new(RefCell::new(lib_accounts::fake::InMemoryPorts::sample())),
-            transactions,
-            bills,
-            units: Rc::new(RefCell::new(InMemoryPorts::sample(
-                crate::test_support::fixed_now(),
-            ))),
-            payees: Rc::new(RefCell::new(lib_payees::fake::InMemoryPorts::sample())),
-        };
+        let mut source = crate::test_support::sample_shared_stores();
+        source.categories = Rc::new(RefCell::new(InMemoryCategories::sample()));
+        source.accounts = Rc::new(RefCell::new(lib_accounts::fake::InMemoryPorts::sample()));
+        source.transactions = transactions;
+        source.bills = bills;
+        source.units = Rc::new(RefCell::new(InMemoryPorts::sample(
+            crate::test_support::fixed_now(),
+        )));
+        source.payees = Rc::new(RefCell::new(lib_payees::fake::InMemoryPorts::sample()));
+        let Ok(reads) = StoredBudgetReads::from_source(&source);
         let month = lib_core::Period::of(lib_core::Date::ymd(2026, 9, 21));
 
         let splits = reads.budget_splits(month.first_day(), month.last_day());
@@ -3611,7 +3663,6 @@ mod dashboard_reads_tests {
 
     /// The Sample Ledger's rows in memory: the same rows the seed writes to the file.
     fn in_memory(with_default_budget: bool) -> StoredDashboardReads {
-        let sample = crate::seed::sample_bills(today());
         let budgets = if with_default_budget {
             crate::seed::sample_budgets(today())
         } else {
@@ -3619,19 +3670,7 @@ mod dashboard_reads_tests {
         };
         StoredDashboardReads {
             budgets: Rc::new(RefCell::new(InMemoryBudgets { budgets })),
-            budget_reads: StoredBudgetReads {
-                bills: Rc::new(RefCell::new(InMemoryBills {
-                    plans: sample.plans,
-                    entries: sample.entries,
-                })),
-                categories: Rc::new(RefCell::new(InMemoryCategories::sample())),
-                units: Rc::new(RefCell::new(InMemoryPorts::sample(now()))),
-                accounts: Rc::new(RefCell::new(lib_accounts::fake::InMemoryPorts::sample())),
-                transactions: Rc::new(RefCell::new(InMemoryTransactions {
-                    transactions: crate::seed::sample_transactions(today()),
-                })),
-                payees: Rc::new(RefCell::new(lib_payees::fake::InMemoryPorts::sample())),
-            },
+            budget_reads: crate::test_support::in_memory_budget_reads(today(), now()),
         }
     }
 
@@ -3653,24 +3692,12 @@ mod dashboard_reads_tests {
                 .expect("the default is cleared");
         }
         let pending = PendingWrites::new(writer);
-        let units = UnitsAdapter::load(pending.clone()).expect("the Units load");
-        let categories = CategoriesAdapter::load(pending.clone()).expect("the Categories load");
-        let accounts = AccountsAdapter::load(pending.clone()).expect("the Accounts load");
-        let payees = PayeesAdapter::load(pending.clone()).expect("the Payees load");
-        let transactions =
-            TransactionsAdapter::load(pending.clone()).expect("the Transactions load");
-        let bills = BillsAdapter::load(pending.clone()).expect("the Bills load");
+        let budget_reads =
+            StoredBudgetReads::from_source(&pending).expect("the Budgets' reads load");
         let budgets = BudgetsAdapter::load(pending).expect("the Budgets load");
         StoredDashboardReads {
             budgets: Rc::new(RefCell::new(budgets)),
-            budget_reads: StoredBudgetReads {
-                bills: Rc::new(RefCell::new(bills)),
-                categories: Rc::new(RefCell::new(categories)),
-                units: Rc::new(RefCell::new(units)),
-                accounts: Rc::new(RefCell::new(accounts)),
-                transactions: Rc::new(RefCell::new(transactions)),
-                payees: Rc::new(RefCell::new(payees)),
-            },
+            budget_reads,
         }
     }
 
@@ -3792,7 +3819,6 @@ mod shell_reads_tests {
 
     /// The Sample Ledger's rows in memory: the same rows the seed writes to the file.
     fn in_memory(with_default_budget: bool) -> StoredShellReads {
-        let sample = crate::seed::sample_bills(today());
         let budgets = if with_default_budget {
             crate::seed::sample_budgets(today())
         } else {
@@ -3804,19 +3830,7 @@ mod shell_reads_tests {
                 documents: crate::seed::sample_documents(today(), &[]),
                 types: lib_documents::types::default_types(),
             })),
-            budget_reads: StoredBudgetReads {
-                bills: Rc::new(RefCell::new(InMemoryBills {
-                    plans: sample.plans,
-                    entries: sample.entries,
-                })),
-                categories: Rc::new(RefCell::new(InMemoryCategories::sample())),
-                accounts: Rc::new(RefCell::new(lib_accounts::fake::InMemoryPorts::sample())),
-                transactions: Rc::new(RefCell::new(InMemoryTransactions {
-                    transactions: crate::seed::sample_transactions(today()),
-                })),
-                units: Rc::new(RefCell::new(InMemoryPorts::sample(now()))),
-                payees: Rc::new(RefCell::new(lib_payees::fake::InMemoryPorts::sample())),
-            },
+            budget_reads: crate::test_support::in_memory_budget_reads(today(), now()),
             institutions: Rc::new(RefCell::new(InMemoryInstitutions::sample())),
             tags: Rc::new(RefCell::new(lib_tags::fake::InMemoryPorts::sample())),
             inventory: Rc::new(RefCell::new(InMemoryInventory::sample(today()))),
@@ -3839,13 +3853,8 @@ mod shell_reads_tests {
                 .expect("the default is cleared");
         }
         let pending = PendingWrites::new(writer);
-        let units = UnitsAdapter::load(pending.clone()).expect("the Units load");
-        let categories = CategoriesAdapter::load(pending.clone()).expect("the Categories load");
-        let accounts = AccountsAdapter::load(pending.clone()).expect("the Accounts load");
-        let payees = PayeesAdapter::load(pending.clone()).expect("the Payees load");
-        let transactions =
-            TransactionsAdapter::load(pending.clone()).expect("the Transactions load");
-        let bills = BillsAdapter::load(pending.clone()).expect("the Bills load");
+        let budget_reads =
+            StoredBudgetReads::from_source(&pending).expect("the Budgets' reads load");
         let documents = DocumentsAdapter::load(pending.clone()).expect("the Documents load");
         let institutions =
             InstitutionsAdapter::load(pending.clone()).expect("the Institutions load");
@@ -3858,14 +3867,7 @@ mod shell_reads_tests {
             inventory: Rc::new(RefCell::new(inventory)),
             budgets: Rc::new(RefCell::new(budgets)),
             documents: Rc::new(RefCell::new(documents)),
-            budget_reads: StoredBudgetReads {
-                bills: Rc::new(RefCell::new(bills)),
-                categories: Rc::new(RefCell::new(categories)),
-                accounts: Rc::new(RefCell::new(accounts)),
-                transactions: Rc::new(RefCell::new(transactions)),
-                units: Rc::new(RefCell::new(units)),
-                payees: Rc::new(RefCell::new(payees)),
-            },
+            budget_reads,
         }
     }
 

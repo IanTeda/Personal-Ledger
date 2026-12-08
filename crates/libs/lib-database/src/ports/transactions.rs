@@ -27,6 +27,17 @@ impl StoredTransactionsPorts {
             reads,
         }
     }
+
+    /// The Transactions page's ports over `source`'s stores: the Transactions with the stores of
+    /// the domains a Transaction names.
+    pub(crate) fn from_source<S: crate::StoreSource + ?Sized>(
+        source: &S,
+    ) -> Result<Self, S::Error> {
+        Ok(Self::new(
+            source.transactions()?,
+            StoredTransactionReads::from_source(source)?,
+        ))
+    }
 }
 
 impl TransactionsPorts for StoredTransactionsPorts {

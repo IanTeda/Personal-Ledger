@@ -1,5 +1,5 @@
-//! The Assistant Tools, bound (ADR-0071): every domain's `assistant.rs` bound to the loader of
-//! the stores its ports read and erased into one list, [`AssistantTools`], which a bin hands to
+//! The Assistant Tools, bound (ADR-0071): every domain's `assistant.rs` bound to the load of the
+//! stores its ports read and erased into one list, [`AssistantTools`], which a bin hands to
 //! `lib-mcp` to serve and to `lib-assistant` as the domains with tools.
 //!
 //! The write tools are bound to [`LedgerPorts`] instead (ADR-0074): `lib-mcp` sends an approved
@@ -12,13 +12,23 @@
 //! opened by the first call on that file and replaced when a call names another (#1782). Each
 //! call, inside one `spawn_blocking`, loads from that pool, through each adapter's own `load`, only
 //! the stores its domain reads (#1776). The tool reads them through the same Stored repositories
-//! and reads the Clients' `Stored<Domain>Ports` are built from, so an Assistant and a page read a
-//! row alike. The handler runs there and only its JSON leaves the thread; the stores drop with it.
-//! Loading afresh per call means an Assistant sees every committed write with no cache to
-//! invalidate; it never sees one still in the Client writer's open transaction.
+//! and reads the Clients' `Stored<Domain>Ports` are built from, each built through its one
+//! `from_source` over a [`StoreSource`] (#1796), so an Assistant and a page read a row alike. The
+//! handler runs there and only its JSON leaves the thread; the stores drop with it. Loading afresh
+//! per call means an Assistant sees every committed write with no cache to invalidate; it never
+//! sees one still in the Client writer's open transaction.
 //!
-//! A new domain's tools join by adding its loader, which takes from [`StoreSource`] only the stores
-//! its ports read, and its `tools()` to [`AssistantTools::bound`], bound to that loader.
+//! Each domain's tools live in `assistant/<domain>.rs`, its reads bound to the `from_source` of
+//! what they read and its writes to [`WriteHost`], as one [`DomainTools`]. A new domain joins by
+//! its file and a line in [`DOMAINS`], the list [`AssistantTools::bound`] walks.
+
+mod accounts;
+mod bills;
+mod budgets;
+mod categories;
+mod payees;
+mod tags;
+mod transactions;
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -28,15 +38,10 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use lib_accounts::{AccountInstitutions, AccountRepository, AccountUnits};
 use lib_bills::BillsPorts;
 use lib_budgets::BudgetsPorts;
-use lib_categories::CategoryRepository;
 use lib_core::Clock;
-use lib_payees::PayeeRepository;
-use lib_tags::TagRepository;
 use lib_toast::Notify;
-use lib_transactions::TransactionsPorts;
 use lib_viper::assistant::{
     AssistantTool, AssistantToolbox, AssistantWrite, ToolCall, ToolContext, ToolDescriptor,
     ToolFailure, Wording, WriteAnswer,
@@ -45,226 +50,16 @@ use serde_json::Value;
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
-use crate::adapter::store::{
-    SharedAccountsStore, SharedBillsStore, SharedBudgetsStore, SharedCategoriesStore,
-    SharedInstitutionsStore, SharedLedgerStore, SharedPayeesStore, SharedTagsStore,
-    SharedTransactionsStore, SharedUnitsStore, StoredAccountRefs, StoredBillReads,
-    StoredBudgetReads, StoredTransactionReads,
-};
-use crate::ports::{
-    StoredAccountRepository, StoredBillsPorts, StoredBudgetsPorts, StoredCategoryRepository,
-    StoredPayeeRepository, StoredTagRepository, StoredTransactionsPorts, WriteStores,
-};
-use crate::{
-    AccountsAdapter, BillsAdapter, BudgetsAdapter, CategoriesAdapter, Error, InstitutionsAdapter,
-    LedgerAdapter, LedgerPorts, PayeesAdapter, PendingWrites, Result, TagsAdapter,
-    TransactionsAdapter, UnitsAdapter, Writer,
-};
+use crate::ports::WriteStores;
+use crate::{Error, LedgerPorts, PendingWrites, Result, StoreSource, Writer};
 
-/// Where a call's loaders take each store from: the Ledger file, each store loaded by its adapter
-/// through the shared read-only pool, or in a test the in-memory Sample Ledger's stores. A loader
-/// asks only for the stores its domain reads, so a store it never asks for is never loaded.
-trait StoreSource {
-    fn tags(&self) -> Result<SharedTagsStore>;
-    fn categories(&self) -> Result<SharedCategoriesStore>;
-    fn payees(&self) -> Result<SharedPayeesStore>;
-    fn accounts(&self) -> Result<SharedAccountsStore>;
-    fn institutions(&self) -> Result<SharedInstitutionsStore>;
-    fn units(&self) -> Result<SharedUnitsStore>;
-    fn transactions(&self) -> Result<SharedTransactionsStore>;
-    fn budgets(&self) -> Result<SharedBudgetsStore>;
-    fn bills(&self) -> Result<SharedBillsStore>;
-    fn ledger(&self) -> Result<SharedLedgerStore>;
-}
-
-/// Each store loaded from the file by its own adapter, as a Client opening the Ledger loads it.
-/// The pool is read-only, so a write that strays in fails in SQLite.
-impl StoreSource for PendingWrites {
-    fn tags(&self) -> Result<SharedTagsStore> {
-        Ok(Rc::new(RefCell::new(TagsAdapter::load(self.clone())?)))
-    }
-
-    fn categories(&self) -> Result<SharedCategoriesStore> {
-        Ok(Rc::new(RefCell::new(CategoriesAdapter::load(
-            self.clone(),
-        )?)))
-    }
-
-    fn payees(&self) -> Result<SharedPayeesStore> {
-        Ok(Rc::new(RefCell::new(PayeesAdapter::load(self.clone())?)))
-    }
-
-    fn accounts(&self) -> Result<SharedAccountsStore> {
-        Ok(Rc::new(RefCell::new(AccountsAdapter::load(self.clone())?)))
-    }
-
-    fn institutions(&self) -> Result<SharedInstitutionsStore> {
-        Ok(Rc::new(RefCell::new(InstitutionsAdapter::load(
-            self.clone(),
-        )?)))
-    }
-
-    fn units(&self) -> Result<SharedUnitsStore> {
-        Ok(Rc::new(RefCell::new(UnitsAdapter::load(self.clone())?)))
-    }
-
-    fn transactions(&self) -> Result<SharedTransactionsStore> {
-        Ok(Rc::new(RefCell::new(TransactionsAdapter::load(
-            self.clone(),
-        )?)))
-    }
-
-    fn budgets(&self) -> Result<SharedBudgetsStore> {
-        Ok(Rc::new(RefCell::new(BudgetsAdapter::load(self.clone())?)))
-    }
-
-    fn bills(&self) -> Result<SharedBillsStore> {
-        Ok(Rc::new(RefCell::new(BillsAdapter::load(self.clone())?)))
-    }
-
-    fn ledger(&self) -> Result<SharedLedgerStore> {
-        Ok(Rc::new(RefCell::new(LedgerAdapter::load(self.clone())?)))
-    }
-}
-
-/// The stores a test already holds, such as the in-memory Sample Ledger's.
-#[cfg(test)]
-impl StoreSource for crate::adapter::store::SharedStores {
-    fn tags(&self) -> Result<SharedTagsStore> {
-        Ok(self.tags.clone())
-    }
-
-    fn categories(&self) -> Result<SharedCategoriesStore> {
-        Ok(self.categories.clone())
-    }
-
-    fn payees(&self) -> Result<SharedPayeesStore> {
-        Ok(self.payees.clone())
-    }
-
-    fn accounts(&self) -> Result<SharedAccountsStore> {
-        Ok(self.accounts.clone())
-    }
-
-    fn institutions(&self) -> Result<SharedInstitutionsStore> {
-        Ok(self.institutions.clone())
-    }
-
-    fn units(&self) -> Result<SharedUnitsStore> {
-        Ok(self.units.clone())
-    }
-
-    fn transactions(&self) -> Result<SharedTransactionsStore> {
-        Ok(self.transactions.clone())
-    }
-
-    fn budgets(&self) -> Result<SharedBudgetsStore> {
-        Ok(self.budgets.clone())
-    }
-
-    fn bills(&self) -> Result<SharedBillsStore> {
-        Ok(self.bills.clone())
-    }
-
-    fn ledger(&self) -> Result<SharedLedgerStore> {
-        Ok(self.ledger.clone())
-    }
-}
-
-/// The Tags' tools read the Tags store alone.
-fn load_tags(source: &dyn StoreSource) -> Result<StoredTagRepository> {
-    Ok(StoredTagRepository::new(source.tags()?))
-}
-
-/// The Categories' tools read the Categories store alone.
-fn load_categories(source: &dyn StoreSource) -> Result<StoredCategoryRepository> {
-    Ok(StoredCategoryRepository::new(source.categories()?))
-}
-
-/// The Payees' tools read the Payees store alone.
-fn load_payees(source: &dyn StoreSource) -> Result<StoredPayeeRepository> {
-    Ok(StoredPayeeRepository::new(source.payees()?))
-}
-
-/// The Transactions' tools read the Transactions with the stores of the domains a Transaction
-/// names, as the Transactions page does.
-fn load_transactions(source: &dyn StoreSource) -> Result<StoredTransactionsPorts> {
-    Ok(StoredTransactionsPorts::new(
-        source.transactions()?,
-        StoredTransactionReads {
-            accounts: source.accounts()?,
-            categories: source.categories()?,
-            payees: source.payees()?,
-            tags: source.tags()?,
-            units: source.units()?,
-        },
-    ))
-}
-
-/// The Budgets' tool reads the Budgets page's ports: the Budgets with the rows their figures read.
-fn load_budgets(source: &dyn StoreSource) -> Result<StoredBudgetsPorts> {
-    let reads = StoredBudgetReads {
-        categories: source.categories()?,
-        accounts: source.accounts()?,
-        transactions: source.transactions()?,
-        bills: source.bills()?,
-        units: source.units()?,
-        payees: source.payees()?,
-    };
-    Ok(StoredBudgetsPorts::new(source.budgets()?, Rc::new(reads)))
-}
-
-/// The Bills' tool reads the Bills page's ports: the Bills with the Splits their paid entries name
-/// and the Units, and the Ledger store, which answers their financial year.
-fn load_bills(source: &dyn StoreSource) -> Result<StoredBillsPorts> {
-    Ok(StoredBillsPorts::new(
-        source.bills()?,
-        StoredBillReads {
-            payees: source.payees()?,
-            accounts: source.accounts()?,
-            categories: source.categories()?,
-            transactions: source.transactions()?,
-            units: source.units()?,
-        },
-        source.ledger()?,
-    ))
-}
-
-/// What the Accounts' tools read: the Accounts with the Institutions and Units they name.
-struct AccountsReads {
-    accounts: StoredAccountRepository,
-    refs: StoredAccountRefs,
-}
-
-impl AccountsReads {
-    fn load(source: &dyn StoreSource) -> Result<Self> {
-        Ok(Self {
-            accounts: StoredAccountRepository::new(source.accounts()?),
-            refs: StoredAccountRefs {
-                institutions: source.institutions()?,
-                units: source.units()?,
-            },
-        })
-    }
-}
-
-impl lib_accounts::assistant::AssistantReads for AccountsReads {
-    fn accounts(&self) -> &dyn AccountRepository {
-        &self.accounts
-    }
-
-    fn institutions(&self) -> &dyn AccountInstitutions {
-        &self.refs
-    }
-
-    fn units(&self) -> &dyn AccountUnits {
-        &self.refs
-    }
-}
+/// Where a call's reads take their stores from: in the toolbox the Ledger file, each store loaded
+/// through the shared read-only pool, or in a test the in-memory Sample Ledger's.
+type Source = dyn StoreSource<Error = Error>;
 
 /// How a bound read tool runs: its domain's stores taken from a source, then its handler on them
 /// in the call's context.
-type ReadRun = Arc<dyn Fn(&dyn StoreSource, Value, ToolContext) -> Result<Value> + Send + Sync>;
+type ReadRun = Arc<dyn Fn(&Source, Value, ToolContext) -> Result<Value> + Send + Sync>;
 
 /// One read tool bound to its domain's loader.
 #[derive(Clone)]
@@ -285,20 +80,16 @@ impl ReadTool {
     }
 
     /// Runs the tool on `arguments` in `context` over the stores its loader takes from `source`.
-    fn run(
-        &self,
-        source: &dyn StoreSource,
-        arguments: Value,
-        context: ToolContext,
-    ) -> Result<Value> {
+    fn run(&self, source: &Source, arguments: Value, context: ToolContext) -> Result<Value> {
         (self.run)(source, arguments, context)
     }
 }
 
-/// `tools`, each run over what `load` builds for the call and nothing else.
+/// `tools`, each run over what `load`, the `from_source` of what they read, builds for the call
+/// and nothing else.
 fn bind_reads<H: 'static>(
     tools: impl IntoIterator<Item = AssistantTool<H>>,
-    load: fn(&dyn StoreSource) -> Result<H>,
+    load: fn(&Source) -> Result<H>,
 ) -> impl Iterator<Item = ReadTool> {
     tools.into_iter().map(move |tool| ReadTool {
         descriptor: tool.descriptor(),
@@ -308,6 +99,24 @@ fn bind_reads<H: 'static>(
         }),
     })
 }
+
+/// One domain's tools, bound: its reads to the load of the stores they read, its writes to
+/// [`WriteHost`].
+struct DomainTools {
+    reads: Vec<ReadTool>,
+    writes: Vec<AssistantWrite<WriteHost>>,
+}
+
+/// Every domain with tools, in the order `tools/list` answers them.
+const DOMAINS: [fn() -> DomainTools; 7] = [
+    accounts::tools,
+    categories::tools,
+    payees::tools,
+    tags::tools,
+    transactions::tools,
+    budgets::tools,
+    bills::tools,
+];
 
 /// What the write tools run over for one call: the Open Ledger's ports they borrow, shared out of
 /// [`LedgerPorts`], so a write lands in the same stores and commit as the Dialogs'. Owned, so a
@@ -324,8 +133,9 @@ pub(crate) struct WriteHost {
 impl WriteHost {
     /// A dry run's host (ADR-0073): the write tools' ports over the stores `source` loads, as
     /// [`LedgerPorts`] builds them over its own. Nothing run on it is committed.
-    fn load(source: &dyn StoreSource) -> Result<Self> {
+    fn load(source: &Source) -> Result<Self> {
         let stores = WriteStores {
+            institutions: source.institutions()?,
             tags: source.tags()?,
             payees: source.payees()?,
             categories: source.categories()?,
@@ -379,8 +189,8 @@ impl lib_categories::assistant::AssistantWrites for WriteHost {
 }
 
 /// Every Assistant Tool: the read tools bound to their domains' loaders, with the Clock a call
-/// reads its day from, and the write tools bound to `LedgerPorts`. Cheap to clone, and `Send` and `Sync`, so
-/// the server holds it across its workers; only the Client's main thread runs a write.
+/// reads its day from, and the write tools bound to `LedgerPorts`. Cheap to clone, and `Send` and
+/// `Sync`, so the server holds it across its workers; only the Client's main thread runs a write.
 #[derive(Debug, Clone)]
 pub struct AssistantTools {
     tools: Arc<[ReadTool]>,
@@ -395,91 +205,19 @@ impl AssistantTools {
     /// Every domain's `assistant.rs`, bound, reading Today from `clock`, the one the Client
     /// already builds (ADR-0069).
     pub fn bound(clock: Clock) -> Self {
-        let accounts = bind_reads(
-            lib_accounts::assistant::tools()
-                .into_iter()
-                .map(|tool| tool.bind(|reads: &AccountsReads| reads as _)),
-            AccountsReads::load,
-        );
-        let tags = bind_reads(
-            lib_tags::assistant::tools().into_iter().map(|tool| {
-                tool.bind(|tags: &StoredTagRepository| tags as &(dyn TagRepository + 'static))
-            }),
-            load_tags,
-        );
-        let categories = bind_reads(
-            lib_categories::assistant::tools().into_iter().map(|tool| {
-                tool.bind(|categories: &StoredCategoryRepository| {
-                    categories as &(dyn CategoryRepository + 'static)
-                })
-            }),
-            load_categories,
-        );
-        let payees = bind_reads(
-            lib_payees::assistant::tools().into_iter().map(|tool| {
-                tool.bind(|payees: &StoredPayeeRepository| {
-                    payees as &(dyn PayeeRepository + 'static)
-                })
-            }),
-            load_payees,
-        );
-        let transactions = bind_reads(
-            lib_transactions::assistant::tools()
-                .into_iter()
-                .map(|tool| {
-                    tool.bind(|ports: &StoredTransactionsPorts| {
-                        ports as &(dyn TransactionsPorts + 'static)
-                    })
-                }),
-            load_transactions,
-        );
-        let budgets = bind_reads(
-            lib_budgets::assistant::tools().into_iter().map(|tool| {
-                tool.bind(|ports: &StoredBudgetsPorts| ports as &(dyn BudgetsPorts + 'static))
-            }),
-            load_budgets,
-        );
-        let bills = bind_reads(
-            lib_bills::assistant::tools().into_iter().map(|tool| {
-                tool.bind(|ports: &StoredBillsPorts| ports as &(dyn BillsPorts + 'static))
-            }),
-            load_bills,
-        );
-        let tools: Arc<[ReadTool]> = accounts
-            .chain(categories)
-            .chain(payees)
-            .chain(tags)
-            .chain(transactions)
-            .chain(budgets)
-            .chain(bills)
-            .collect();
-        let writes: Arc<[AssistantWrite<WriteHost>]> = lib_tags::assistant::write_tools()
-            .into_iter()
-            .map(|tool| tool.bind(WriteHost::tags))
-            .chain(
-                lib_payees::assistant::write_tools()
-                    .into_iter()
-                    .map(|tool| tool.bind(WriteHost::payees)),
-            )
-            .chain(
-                lib_categories::assistant::write_tools()
-                    .into_iter()
-                    .map(|tool| tool.bind(WriteHost::categories_writes)),
-            )
-            .chain(
-                lib_budgets::assistant::write_tools()
-                    .into_iter()
-                    .map(|tool| tool.bind(WriteHost::budgets)),
-            )
-            .chain(
-                lib_bills::assistant::write_tools()
-                    .into_iter()
-                    .map(|tool| tool.bind(WriteHost::bills)),
-            )
-            .collect();
+        let mut tools = Vec::new();
+        let mut writes = Vec::new();
+        for domain in DOMAINS {
+            let DomainTools {
+                reads,
+                writes: domain_writes,
+            } = domain();
+            tools.extend(reads);
+            writes.extend(domain_writes);
+        }
         let mut descriptors: Vec<ToolDescriptor> =
             tools.iter().map(|tool| tool.descriptor.clone()).collect();
-        for write in writes.iter() {
+        for write in &writes {
             let after = descriptors
                 .iter()
                 .rposition(|tool| tool.domain == write.domain)
@@ -487,8 +225,8 @@ impl AssistantTools {
             descriptors.insert(after, write.descriptor());
         }
         Self {
-            tools,
-            writes,
+            tools: tools.into(),
+            writes: writes.into(),
             descriptors: descriptors.into(),
             clock,
             snapshot: Arc::default(),
@@ -688,10 +426,15 @@ mod tests {
     use lib_core::{Date, Money, TagId, UnitId};
     use serde_json::json;
 
-    use lib_transactions::TransactionCategories;
+    use lib_transactions::{TransactionCategories, TransactionsPorts};
 
     use super::*;
-    use crate::adapter::store::SharedStores;
+    use crate::adapter::store::{
+        SharedAccountsStore, SharedBillsStore, SharedBudgetsStore, SharedCategoriesStore,
+        SharedInstitutionsStore, SharedLedgerStore, SharedPayeesStore, SharedStores,
+        SharedTagsStore, SharedTransactionsStore, SharedUnitsStore,
+    };
+    use crate::ports::{StoredBudgetsPorts, StoredTransactionsPorts};
     use crate::{FakeStores, seed};
 
     fn today() -> Date {
@@ -716,6 +459,59 @@ mod tests {
             .0
             .share()
             .stores
+    }
+
+    /// The in-memory Sample Ledger as a source a bound read tool runs over, as it runs over the
+    /// file: the stores never fail to load, but the tool takes a source that can.
+    struct InMemory(SharedStores);
+
+    impl StoreSource for InMemory {
+        type Error = Error;
+
+        fn tags(&self) -> Result<SharedTagsStore> {
+            Ok(self.0.tags.clone())
+        }
+
+        fn categories(&self) -> Result<SharedCategoriesStore> {
+            Ok(self.0.categories.clone())
+        }
+
+        fn payees(&self) -> Result<SharedPayeesStore> {
+            Ok(self.0.payees.clone())
+        }
+
+        fn accounts(&self) -> Result<SharedAccountsStore> {
+            Ok(self.0.accounts.clone())
+        }
+
+        fn institutions(&self) -> Result<SharedInstitutionsStore> {
+            Ok(self.0.institutions.clone())
+        }
+
+        fn units(&self) -> Result<SharedUnitsStore> {
+            Ok(self.0.units.clone())
+        }
+
+        fn transactions(&self) -> Result<SharedTransactionsStore> {
+            Ok(self.0.transactions.clone())
+        }
+
+        fn budgets(&self) -> Result<SharedBudgetsStore> {
+            Ok(self.0.budgets.clone())
+        }
+
+        fn bills(&self) -> Result<SharedBillsStore> {
+            Ok(self.0.bills.clone())
+        }
+
+        fn ledger(&self) -> Result<SharedLedgerStore> {
+            Ok(self.0.ledger.clone())
+        }
+    }
+
+    /// The in-memory Sample Ledger as the source a read tool runs over.
+    fn in_memory() -> InMemory {
+        InMemory(sample_stores())
     }
 
     /// The Sample Ledger's tool results for `name`, called with no arguments.
@@ -813,13 +609,13 @@ mod tests {
     fn call_over_the_sample(name: &str, arguments: Value) -> Value {
         let tools = AssistantTools::bound(Clock::fixed(today()));
         tool(&tools, name)
-            .run(&sample_stores(), arguments, on_today())
+            .run(&in_memory(), arguments, on_today())
             .expect("the arguments decode")
     }
 
     /// The Sample Ledger's Transactions newest first, with the ports the page reads them through.
     fn sample_transactions() -> (StoredTransactionsPorts, Vec<lib_transactions::Transaction>) {
-        let ports = load_transactions(&sample_stores()).expect("the in-memory stores load");
+        let Ok(ports) = StoredTransactionsPorts::from_source(&sample_stores());
         let mut transactions = ports.all_transactions();
         transactions.sort_by(|a, b| b.date.cmp(&a.date).then(a.id.cmp(&b.id)));
         (ports, transactions)
@@ -908,7 +704,7 @@ mod tests {
 
     #[test]
     fn budget_month_over_the_sample_agrees_with_the_budgets_figures() {
-        let ports = load_budgets(&sample_stores()).expect("the stores load");
+        let Ok(ports) = StoredBudgetsPorts::from_source(&sample_stores());
         let budgets = lib_budgets::Budgets::from_stored(ports.budgets().budgets());
         let default = budgets
             .default_budget()
@@ -1301,7 +1097,7 @@ mod tests {
                 .await
                 .expect("the file reads");
             let in_memory = tool
-                .run(&sample_stores(), arguments, on_today())
+                .run(&in_memory(), arguments, on_today())
                 .expect("the sample reads");
 
             assert_eq!(from_file, in_memory, "{}", tool.name());

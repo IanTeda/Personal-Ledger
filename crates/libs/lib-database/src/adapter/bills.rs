@@ -574,27 +574,8 @@ mod tests {
         /// Bills' reads as a Client has them: the adapters beside Bills loaded on the file, behind
         /// [`StoredBillReads`] (#998).
         fn bill_reads(&self) -> crate::adapter::store::StoredBillReads {
-            use std::cell::RefCell;
-            use std::rc::Rc;
-
-            let pending = &self.pending;
-            crate::adapter::store::StoredBillReads {
-                payees: Rc::new(RefCell::new(
-                    PayeesAdapter::load(pending.clone()).expect("the Payees load"),
-                )),
-                accounts: Rc::new(RefCell::new(
-                    crate::AccountsAdapter::load(pending.clone()).expect("the Accounts load"),
-                )),
-                categories: Rc::new(RefCell::new(
-                    crate::CategoriesAdapter::load(pending.clone()).expect("the Categories load"),
-                )),
-                transactions: Rc::new(RefCell::new(
-                    TransactionsAdapter::load(pending.clone()).expect("the Transactions load"),
-                )),
-                units: Rc::new(RefCell::new(
-                    crate::UnitsAdapter::load(pending.clone()).expect("the Units load"),
-                )),
-            }
+            crate::adapter::store::StoredBillReads::from_source(&self.pending)
+                .expect("the stores Bills read load")
         }
 
         /// Makes every write to `table` fail from now on.
