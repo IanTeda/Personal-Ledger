@@ -933,6 +933,7 @@ impl View for SettingsView {
         if let Some(page) = &mut self.units_page {
             page.set_window_size(size);
         }
+        list::Page::set_window_size(&mut self.ai_assistants, size);
     }
 
     fn view(&self, frame: &mut Frame<'_>, area: Rect, size: WindowSize, c: &Colours) {

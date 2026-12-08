@@ -35,6 +35,8 @@ pub(super) enum Line {
     Text(Cell),
     /// A cell with a second right-aligned beside it.
     Split(Cell, Cell),
+    /// A time in a dim column before its text, as ACTIVITY draws an outcome.
+    Timed(String, String),
     /// A dim sentence, wrapped.
     Note(String),
     /// The keys that act on the row, each a `(chord, label)`.
@@ -134,6 +136,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, pane: &Pane, page: &str,
                     ratatui::text::Line::from(list::spans(left, c)),
                     ratatui::text::Line::from(list::spans(right, c)),
                 ),
+                Line::Timed(time, text) => detail_pane::timed(time, text.clone(), c),
                 Line::Note(text) => Row::Note(text.clone()),
                 Line::Keys(keys) => {
                     detail_pane::key_row(&mut rows, keys.clone(), c);

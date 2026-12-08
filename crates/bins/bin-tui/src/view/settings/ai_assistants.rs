@@ -15,8 +15,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crossterm::event::KeyEvent;
-use lib_assistant::presenter::{AssistantsPageViewModel, ServerState};
+use lib_assistant::keymap::REVOKE;
+use lib_assistant::presenter::{
+    AssistantsPageEvent, AssistantsPageViewModel, Fact, PaneButton, PaneGroup, ServerState,
+};
+use lib_shell::WindowSize;
 use lib_toast::ToastKind;
+use lib_viper::keymap::{EDIT, NEW};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -180,31 +185,66 @@ impl list::Page for AiAssistantsPage {
     }
 
     fn pane(&self) -> Pane {
-        let view = self.view();
-        let Some(row) = view.rows.iter().find(|row| Some(row.id) == view.selected) else {
+        let host = self.host.borrow();
+        let Some(pane) = host.view_model().pane else {
             return Pane::default();
         };
-        let keys: Vec<(String, String)> = view
-            .hints
+        let keys = |buttons: &[PaneButton]| -> Vec<(String, String)> {
+            buttons
+                .iter()
+                .filter_map(|button| {
+                    let command = match button.event {
+                        AssistantsPageEvent::EditRow(_) => EDIT,
+                        AssistantsPageEvent::RevokeRow(_) => REVOKE,
+                        AssistantsPageEvent::New => NEW,
+                        _ => return None,
+                    };
+                    let chord = host.keymap().chord(command).filter(|c| !c.is_empty())?;
+                    Some((chord.to_string(), button.label.clone()))
+                })
+                .collect()
+        };
+        let facts = |mut group: Group, facts: &[Fact]| {
+            for fact in facts {
+                group = group.fact(fact.label.clone(), fact.value.clone());
+            }
+            group
+        };
+        let groups = pane
+            .groups
             .iter()
-            .skip(2)
-            .map(|hint| (hint.chord.clone(), hint.action.clone()))
+            .map(|group| match group {
+                PaneGroup::Assistant(group) => facts(
+                    Group::new(group.heading.clone())
+                        .title(group.title.clone())
+                        .meta(group.meta.clone()),
+                    &group.facts,
+                )
+                .keys(keys(&group.buttons)),
+                PaneGroup::Access(group) => facts(Group::new(group.heading.clone()), &group.facts),
+                PaneGroup::Server(group) => facts(Group::new(group.heading.clone()), &group.facts)
+                    .keys(keys(&group.buttons)),
+                PaneGroup::Activity(group) => group
+                    .lines
+                    .iter()
+                    .fold(Group::new(group.heading.clone()), |out, line| {
+                        out.line(super::pane::Line::Timed(
+                            line.time.clone(),
+                            line.text.clone(),
+                        ))
+                    })
+                    .note(group.note.clone()),
+            })
             .collect();
-        // The Presenter raises each outcome as a Toast, so the pane keeps no ACTIVITY.
+        // ACTIVITY is the Presenter's, so the pane adds none of its own.
         Pane {
-            groups: vec![
-                Group::new(msg::tui_settings_pane_assistant())
-                    .title(row.name.clone())
-                    .fact(view.column_access.clone(), row.access.clone())
-                    .fact(view.column_added.clone(), Cell::muted(row.added.clone()))
-                    .fact(
-                        view.column_last_used.clone(),
-                        Cell::muted(row.last_used.clone()),
-                    )
-                    .keys(keys),
-            ],
+            groups,
             activity: false,
         }
+    }
+
+    fn set_window_size(&mut self, size: WindowSize) {
+        self.host.borrow_mut().set_window_size(size);
     }
 }
 
@@ -226,6 +266,7 @@ mod tests {
     use crate::view::settings::tests::{render_at, render_dialog_at};
     use crate::view::settings::{SettingsPage, SettingsView};
     use lib_mcp::AssistantHosting;
+    use lib_shell::WindowSize;
 
     /// The fakes behind a hosted page, for a test to read back.
     struct Fakes {
@@ -600,7 +641,7 @@ mod tests {
         fakes
             .host
             .borrow_mut()
-            .send(lib_assistant::presenter::AssistantsPageEvent::ChangePort);
+            .send(AssistantsPageEvent::ChangePort);
         assert!(view.dialog_open());
         let opened = render_dialog_at(&view, 96, 30);
         for needle in ["Change port", "7421", "A whole number from 1024 to 65535"] {
@@ -651,7 +692,7 @@ mod tests {
         fakes
             .host
             .borrow_mut()
-            .send(lib_assistant::presenter::AssistantsPageEvent::ChangePort);
+            .send(AssistantsPageEvent::ChangePort);
         type_text(&mut view, "9");
         press(&mut view, KeyCode::Enter);
 
@@ -708,37 +749,54 @@ mod tests {
         );
     }
 
+    fn at(view: &mut SettingsView, width: u16) -> String {
+        view.set_window_size(WindowSize::from_columns(width));
+        render_at(view, width, 40).to_uppercase()
+    }
+
     #[test]
-    fn at_x_large_the_pane_names_the_selected_assistant_and_the_keys_that_act_on_it() {
-        use list::Page as _;
-
-        let fakes = fakes(vec![kept(1, "Claude Code")], false);
-        let page = AiAssistantsPage::new(fakes.host.clone());
-        let pane = page.pane();
-
-        assert_eq!(pane.groups.len(), 1);
-        assert!(
-            !pane.activity,
-            "the Presenter raises each outcome as a Toast"
+    fn at_x_large_the_pane_draws_the_presenters_groups_and_a_revoke_lands_in_activity() {
+        let fakes = fakes(
+            vec![kept(1, "Claude Code"), kept(2, "Claude Desktop")],
+            false,
         );
-        let lines = &pane.groups[0].lines;
-        assert!(lines.iter().any(|line| matches!(
-            line,
-            super::super::pane::Line::Title(cell) if *cell == Cell::plain("Claude Code")
-        )));
-        let keys = lines.iter().find_map(|line| match line {
-            super::super::pane::Line::Keys(keys) => Some(keys.clone()),
-            _ => None,
-        });
-        let chords: Vec<String> = keys
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(chord, _)| chord)
-            .collect();
-        assert_eq!(chords, ["e", "x", "r", "s"]);
+        let mut view = page(&fakes);
 
-        // No Assistant, no pane.
-        let empty = AiAssistantsPage::new(self::fakes(Vec::new(), false).host);
-        assert!(empty.pane().groups.is_empty());
+        let text = at(&mut view, 220);
+        for needle in ["ASSISTANT", "ACCESS", "ACTIVITY", "CLAUDE CODE"] {
+            assert!(text.contains(needle), "{needle} in the pane:\n{text}");
+        }
+
+        press(&mut view, KeyCode::Char('x'));
+        press(&mut view, KeyCode::Enter);
+        assert_eq!(names(&fakes), ["Claude Desktop"]);
+        assert!(
+            view.take_toasts().is_empty(),
+            "docked, the outcome goes to ACTIVITY, not a Toast"
+        );
+        let text = at(&mut view, 220);
+        assert!(
+            text.contains("REVOKED CLAUDE CODE"),
+            "ACTIVITY lists the revoke:\n{text}"
+        );
+    }
+
+    #[test]
+    fn with_no_assistants_the_pane_draws_server_and_below_x_large_there_is_no_pane() {
+        let fakes = fakes(Vec::new(), false);
+        let mut view = page(&fakes);
+        assert!(at(&mut view, 220).contains("SERVER"));
+
+        let fakes = self::fakes(vec![kept(1, "Claude Code")], false);
+        let mut view = page(&fakes);
+        let text = at(&mut view, 120);
+        assert!(!text.contains("ACTIVITY"), "no pane below X-Large:\n{text}");
+        press(&mut view, KeyCode::Char('x'));
+        press(&mut view, KeyCode::Enter);
+        assert_eq!(
+            view.take_toasts().len(),
+            1,
+            "below X-Large the outcome is a Toast"
+        );
     }
 }

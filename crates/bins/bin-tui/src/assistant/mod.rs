@@ -1,5 +1,5 @@
 //! The AI assistants module's TUI half (ADR-0071, #1756): Settings › AI assistants and its Add,
-//! Edit and Revoke assistant and Rotate token Dialogs, `impl AssistantsRouter`, and the device ports
+//! Edit and Revoke assistant and Rotate token Dialogs, its Router, and the device ports
 //! `lib-assistant`'s Presenters reach. Every rule, every piece of text, the keymap and the hints
 //! are `lib-assistant`'s; this folder turns crossterm keys into Presenter events and the Shell
 //! draws the view models, as the Desktop's `assistant/` does in gpui.
@@ -8,12 +8,14 @@
 //!   other device ports and builds the `AssistantHosting` the page is hosted over, which `main`
 //!   hands the Shell and the Shell tells of each Ledger opened or closed.
 //! - `dialog.rs` hosts each Dialog's Presenter and draws it as a floating window.
+//! - `router.rs` is the TUI's Assistants Router, and the other Routers.
 //! - this file is [`AssistantsHost`]: the page Presenter, the Dialog open over it, and the Router
 //!   that collects what a Presenter asked for. The Shell holds one for the session and lends it to
 //!   each Settings View, since a View is rebuilt on every `:settings`.
 
 mod clipboard;
 mod dialog;
+mod router;
 
 use std::path::Path;
 use std::rc::Rc;
@@ -22,15 +24,12 @@ use crossterm::event::{KeyCode, KeyEvent};
 use lib_assistant::presenter::{
     AssistantsPageEvent, AssistantsPagePresenter, AssistantsPageViewModel, LedgerState,
 };
-use lib_assistant::{
-    AssistantId, AssistantPorts, AssistantsDialog, AssistantsOutcome, AssistantsRouter, Clipboard,
-};
+use lib_assistant::{AssistantId, AssistantPorts, Clipboard};
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_mcp::AssistantHosting;
-use lib_shell::DialogCommand;
-use lib_toast::{Notice, Notify, ToastKind};
-use lib_viper::dialog::{DialogKeys, DialogRouter};
+use lib_shell::{DialogCommand, WindowSize};
+use lib_toast::ToastKind;
 use lib_viper::keymap::Keymap;
 use lib_viper::presenter::{PagePresenter as _, Presenter as _};
 use ratatui::{Frame, layout::Rect};
@@ -49,6 +48,8 @@ pub struct AssistantsHost {
     ports: AssistantPorts,
     dialog_keymap: Keymap<DialogCommand>,
     dialog: Option<Dialog>,
+    /// Whether the Presenter was last told the detail pane is docked (X-Large).
+    docked: bool,
     toasts: Vec<(ToastKind, String)>,
 }
 
@@ -73,6 +74,7 @@ impl AssistantsHost {
             ports,
             dialog_keymap: lib_shell::dialog_keymap(config),
             dialog: None,
+            docked: false,
             toasts: Vec::new(),
         }
     }
@@ -129,9 +131,24 @@ impl AssistantsHost {
         self.ports.server.stop();
     }
 
+    /// Tells the Presenter whether the detail pane docks, which it does at X-Large, when that
+    /// changes, so the pane is built and outcomes land in its ACTIVITY instead of a Toast.
+    pub fn set_window_size(&mut self, size: WindowSize) {
+        let docked = size == WindowSize::XLarge;
+        if docked != self.docked {
+            self.docked = docked;
+            self.send(AssistantsPageEvent::SetDocked(docked));
+        }
+    }
+
+    /// The page's keymap, which names the keys the pane's buttons do.
+    pub fn keymap(&self) -> &Keymap<AssistantsPageEvent> {
+        self.presenter.keymap()
+    }
+
     /// Runs the page Presenter's `event`, hosting the Dialog it asks for.
     pub fn send(&mut self, event: AssistantsPageEvent) {
-        let mut router = router(&self.ports, &self.dialog_keymap, &mut self.toasts);
+        let mut router = router::router(&self.ports, &self.dialog_keymap, &mut self.toasts);
         self.presenter.handle(event, &mut router);
         let opened = router.opened.take();
         if opened.is_some() {
@@ -156,7 +173,7 @@ impl AssistantsHost {
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
-        let mut router = router(&self.ports, &keymap, &mut self.toasts);
+        let mut router = router::router(&self.ports, &keymap, &mut self.toasts);
         dialog.handle_key(key, &keymap, &mut router);
         let closed = router.closed.take();
         match closed {
@@ -185,59 +202,5 @@ impl AssistantsHost {
         if let Some(dialog) = &self.dialog {
             dialog.render(frame, area, &self.dialog_keymap, c);
         }
-    }
-}
-
-/// Collects what a Presenter asked for (a Dialog to open, the open one to close, Toasts), which
-/// the host applies once `handle` returns. Built for each call, as the Units' is.
-struct Router<'a> {
-    ports: AssistantPorts,
-    keys: DialogKeys,
-    toasts: &'a mut Vec<(ToastKind, String)>,
-    opened: Option<Dialog>,
-    /// Set once the open Dialog asked to close, with its confirmed outcome or `None` on cancel.
-    closed: Option<Option<AssistantsOutcome>>,
-}
-
-fn router<'a>(
-    ports: &AssistantPorts,
-    dialog_keymap: &Keymap<DialogCommand>,
-    toasts: &'a mut Vec<(ToastKind, String)>,
-) -> Router<'a> {
-    Router {
-        ports: ports.clone(),
-        keys: DialogKeys::of(dialog_keymap),
-        toasts,
-        opened: None,
-        closed: None,
-    }
-}
-
-impl AssistantsRouter for Router<'_> {
-    /// Wraps the Presenter `lib-assistant` builds for `dialog` in its View: none for an Assistant
-    /// revoked since, or while `assistants.conf` won't read.
-    fn open_dialog(&mut self, dialog: AssistantsDialog) -> bool {
-        self.opened = dialog
-            .open(self.ports.clone(), self.keys.clone())
-            .map(Dialog::from);
-        self.opened.is_some()
-    }
-}
-
-impl DialogRouter<AssistantsOutcome> for Router<'_> {
-    fn close(&mut self, outcome: Option<AssistantsOutcome>) {
-        self.closed = Some(outcome);
-    }
-}
-
-impl Notify for Router<'_> {
-    /// The TUI's status line has no message slot, so a status reads as an Info Toast.
-    fn notify(&mut self, notice: Notice) {
-        self.toasts.push(match notice {
-            Notice::Toast(kind, text) => (kind, text),
-            Notice::Status(text) => (ToastKind::Info, text),
-            // The TUI keeps no History.
-            Notice::Changed(_) => return,
-        });
     }
 }

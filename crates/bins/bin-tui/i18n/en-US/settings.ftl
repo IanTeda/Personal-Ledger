@@ -731,7 +731,6 @@ tui-settings-pane-location = Location
 tui-settings-pane-area-of = { $location } · area { $place } of { $count }
 tui-settings-pane-items = items
 tui-settings-pane-areas = Areas
-tui-settings-pane-assistant = Assistant
 tui-settings-pane-tracks = tracks
 tui-settings-pane-remind = remind
 tui-settings-pane-tax-year = tax year

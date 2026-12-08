@@ -416,4 +416,6 @@ pub(super) trait Page {
     fn render(&self, frame: &mut Frame<'_>, area: Rect, focused: bool, pane: bool, c: &Colours);
     /// The detail pane for the selected row, which the page docks at X-Large ([`super::pane`]).
     fn pane(&self) -> super::pane::Pane;
+    /// The Window Size, for a page whose Presenter docks its own pane at X-Large.
+    fn set_window_size(&mut self, _size: lib_shell::WindowSize) {}
 }

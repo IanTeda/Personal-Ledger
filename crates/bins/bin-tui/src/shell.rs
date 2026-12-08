@@ -448,6 +448,8 @@ impl Shell {
         for notice in notices {
             match notice {
                 Notice::Toast(kind, text) => self.raise_toast(kind, text),
+                // A status reaches the status line here: this write runs outside any page, so no
+                // page Router turns it into a Toast.
                 Notice::Status(text) => self.status_message = Some(text),
                 Notice::Changed(_) => {}
             }
@@ -589,6 +591,8 @@ impl Shell {
         for notice in notices {
             match notice {
                 Notice::Toast(kind, text) => self.raise_toast(kind, text),
+                // A status reaches the status line here: this write runs outside any page, so no
+                // page Router turns it into a Toast.
                 Notice::Status(text) => self.status_message = Some(text),
                 Notice::Changed(_) => {}
             }
@@ -655,6 +659,8 @@ impl Shell {
         for notice in notices {
             match notice {
                 Notice::Toast(kind, text) => self.raise_toast(kind, text),
+                // A status reaches the status line here: this write runs outside any page, so no
+                // page Router turns it into a Toast.
                 Notice::Status(text) => self.status_message = Some(text),
                 // The TUI keeps no History.
                 Notice::Changed(_) => {}
