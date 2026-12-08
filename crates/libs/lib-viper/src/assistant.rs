@@ -7,6 +7,12 @@
 //! it onto whatever holds those ports. The handler takes and returns JSON, so the list holds tools
 //! of every input and output type alike; the typed handler and its schemas are fixed together in
 //! [`AssistantTool::read`], so the schema an Assistant is shown is the type that decodes its call.
+//!
+//! A domain's tools bind to its own ports trait, the one its page reads (in a `RefCell` for the
+//! write tools, which borrow it mutably), so `lib-database` answers them with the ports it already
+//! builds. A narrow trait of the domain's own stands in only where the ports trait would load more
+//! stores than the tools read, or where the tools need two values the ports trait doesn't hand out
+//! together. The day reaches a handler as [`ToolContext`], never through a ports trait.
 
 use std::any::Any;
 use std::fmt;
@@ -21,6 +27,8 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use lib_core::Date;
 
 use crate::Result;
 
@@ -52,8 +60,15 @@ impl ToolAnnotations {
     };
 }
 
+/// What a call hands every tool's handler besides its ports and arguments: the day the Client's
+/// Clock reads, which the binder reads once per call so no handler builds a Clock (ADR-0069).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolContext {
+    pub today: Date,
+}
+
 /// Runs a tool over its ports on the arguments an Assistant sent, as JSON both ways.
-type Handler<P> = Arc<dyn Fn(&P, Value) -> Result<Value> + Send + Sync>;
+type Handler<P> = Arc<dyn Fn(&P, Value, ToolContext) -> Result<Value> + Send + Sync>;
 
 /// One Assistant Tool. Its name and description are English constants, not Messages: they are
 /// instructions to a model, not text a person reads in a Client (ADR-0069).
@@ -78,7 +93,7 @@ impl<P: ?Sized + 'static> AssistantTool<P> {
         name: &'static str,
         description: &'static str,
         domain: &'static str,
-        handler: fn(&P, I) -> O,
+        handler: fn(&P, I, ToolContext) -> O,
     ) -> Self
     where
         I: DeserializeOwned + JsonSchema + 'static,
@@ -92,23 +107,24 @@ impl<P: ?Sized + 'static> AssistantTool<P> {
             input_schema: schemars::schema_for!(I).to_value(),
             output_schema: schemars::schema_for!(O).to_value(),
             annotations: ToolAnnotations::READ,
-            handler: Arc::new(move |ports: &P, arguments: Value| {
+            handler: Arc::new(move |ports: &P, arguments: Value, context: ToolContext| {
                 let arguments = match arguments {
                     Value::Null => Value::Object(serde_json::Map::new()),
                     arguments => arguments,
                 };
                 let input = serde_json::from_value(arguments)?;
-                Ok(serde_json::to_value(handler(ports, input))?)
+                Ok(serde_json::to_value(handler(ports, input, context))?)
             }),
         }
     }
 
-    /// Runs the tool over `ports` on an Assistant's `arguments`, returning its result as JSON.
+    /// Runs the tool over `ports` on an Assistant's `arguments` in `context`, returning its result
+    /// as JSON.
     ///
     /// # Errors
     /// Returns [`crate::Error::ToolJson`] if `arguments` don't decode into the tool's input.
-    pub fn call(&self, ports: &P, arguments: Value) -> Result<Value> {
-        (self.handler)(ports, arguments)
+    pub fn call(&self, ports: &P, arguments: Value, context: ToolContext) -> Result<Value> {
+        (self.handler)(ports, arguments, context)
     }
 
     /// The same tool over `Q`, which holds the ports `P` that `ports` reaches: how `lib-database`
@@ -123,8 +139,8 @@ impl<P: ?Sized + 'static> AssistantTool<P> {
             input_schema: self.input_schema,
             output_schema: self.output_schema,
             annotations: self.annotations,
-            handler: Arc::new(move |holder: &Q, arguments: Value| {
-                handler(ports(holder), arguments)
+            handler: Arc::new(move |holder: &Q, arguments: Value, context: ToolContext| {
+                handler(ports(holder), arguments, context)
             }),
         }
     }
@@ -379,8 +395,13 @@ pub enum Repeat {
 /// What a write tool's handler made of a call: the change, its row as JSON, or why it made none.
 type Ran = Result<Change<Value>, ToolFailure>;
 
-/// Runs a write tool's handler over its ports on an Assistant's arguments, worded for the call.
-type WriteHandler<P> = Arc<dyn Fn(&P, Value, Wording<'_>) -> Ran + Send + Sync>;
+/// A write tool's typed handler: one change over `P` on the decoded input, in the call's context,
+/// worded for the call, or the refusal it met.
+type WriteFn<P, I, O, E> = fn(&P, I, ToolContext, Wording<'_>) -> Result<Change<O>, E>;
+
+/// Runs a write tool's handler over its ports on an Assistant's arguments in the call's context,
+/// worded for the call.
+type WriteHandler<P> = Arc<dyn Fn(&P, Value, ToolContext, Wording<'_>) -> Ran + Send + Sync>;
 
 /// One write tool (ADR-0072): it wraps an Interactor a Client already runs, and runs on the
 /// Client's main thread over `LedgerPorts`' ports, never on the read snapshot (ADR-0074). Its name
@@ -406,7 +427,7 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
         description: &'static str,
         domain: &'static str,
         repeat: Repeat,
-        handler: fn(&P, I, Wording<'_>) -> Result<Change<O>, E>,
+        handler: WriteFn<P, I, O, E>,
         refusal: fn(&E) -> String,
     ) -> Self
     where
@@ -427,14 +448,18 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
                 open_world: Some(false),
             },
             handler: Arc::new(
-                move |ports: &P, arguments: Value, wording: Wording<'_>| -> Ran {
+                move |ports: &P,
+                      arguments: Value,
+                      context: ToolContext,
+                      wording: Wording<'_>|
+                      -> Ran {
                     let arguments = match arguments {
                         Value::Null => Value::Object(serde_json::Map::new()),
                         arguments => arguments,
                     };
                     let input = serde_json::from_value(arguments)
                         .map_err(|error| ToolFailure::BadArguments(error.to_string()))?;
-                    let change = handler(ports, input, wording)
+                    let change = handler(ports, input, context, wording)
                         .map_err(|refused| ToolFailure::Refused(refusal(&refused)))?;
                     let changed = change.label.is_some();
                     let row = serde_json::to_value(ChangedRow {
@@ -455,16 +480,17 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
         }
     }
 
-    /// Runs the tool over `ports` on an Assistant's `arguments`, worded for `wording`, raising a
-    /// committed change's `Notice::Changed` and Info Toast on `notify`.
+    /// Runs the tool over `ports` on an Assistant's `arguments` in `context`, worded for
+    /// `wording`, raising a committed change's `Notice::Changed` and Info Toast on `notify`.
     pub fn call(
         &self,
         ports: &P,
         arguments: Value,
+        context: ToolContext,
         wording: Wording<'_>,
         notify: &mut dyn Notify,
     ) -> WriteAnswer {
-        let change = (self.handler)(ports, arguments, wording)?;
+        let change = (self.handler)(ports, arguments, context, wording)?;
         if let Some(label) = change.label {
             // One label names the History entry and the Toast (ADR-0075).
             notify.notify(Notice::Changed(label.clone()));
@@ -481,9 +507,10 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
         &self,
         ports: &P,
         arguments: Value,
+        context: ToolContext,
         wording: Wording<'_>,
     ) -> Result<Option<String>, ToolFailure> {
-        (self.handler)(ports, arguments, wording).map(|change| change.question)
+        (self.handler)(ports, arguments, context, wording).map(|change| change.question)
     }
 
     /// The same tool over `Q`, which holds the ports `P` that `ports` reaches: how `lib-database`
@@ -497,9 +524,11 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
             input_schema: self.input_schema,
             output_schema: self.output_schema,
             annotations: self.annotations,
-            handler: Arc::new(move |holder: &Q, arguments: Value, wording: Wording<'_>| {
-                handler(ports(holder), arguments, wording)
-            }),
+            handler: Arc::new(
+                move |holder: &Q, arguments: Value, context: ToolContext, wording: Wording<'_>| {
+                    handler(ports(holder), arguments, context, wording)
+                },
+            ),
         }
     }
 }
@@ -589,17 +618,20 @@ mod tests {
     }
 
     fn counter() -> AssistantTool<u32> {
-        AssistantTool::read("count", "Counts.", "counts", |start: &u32, count: Count| {
-            Total {
+        AssistantTool::read(
+            "count",
+            "Counts.",
+            "counts",
+            |start: &u32, count: Count, _: ToolContext| Total {
                 total: start + count.add,
-            }
-        })
+            },
+        )
     }
 
     #[test]
     fn a_read_tool_decodes_its_arguments_and_encodes_its_result() {
         let result = counter()
-            .call(&2, json!({ "add": 3 }))
+            .call(&2, json!({ "add": 3 }), DAY)
             .expect("valid arguments");
 
         assert_eq!(result, json!({ "total": 5 }));
@@ -608,7 +640,7 @@ mod tests {
     #[test]
     fn absent_arguments_are_an_empty_object() {
         let result = counter()
-            .call(&2, Value::Null)
+            .call(&2, Value::Null, DAY)
             .expect("no arguments are `{}`");
 
         assert_eq!(result, json!({ "total": 2 }));
@@ -617,10 +649,22 @@ mod tests {
     #[test]
     fn arguments_the_input_refuses_are_a_tool_json_error() {
         let error = counter()
-            .call(&2, json!({ "subtract": 1 }))
+            .call(&2, json!({ "subtract": 1 }), DAY)
             .expect_err("an unknown field");
 
         assert!(matches!(error, crate::Error::ToolJson(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_read_tool_reads_the_day_from_the_context_it_is_called_in() {
+        let dated: AssistantTool<u32> =
+            AssistantTool::read("today", "Dates.", "counts", |_: &u32, _: Count, context| {
+                context.today.to_string()
+            });
+
+        let result = dated.call(&0, Value::Null, DAY).expect("no arguments");
+
+        assert_eq!(result, json!("2026-03-15"));
     }
 
     #[test]
@@ -649,7 +693,7 @@ mod tests {
         let bound = counter().bind(|snapshot: &Snapshot| &snapshot.start);
 
         let result = bound
-            .call(&Snapshot { start: 10 }, json!({ "add": 1 }))
+            .call(&Snapshot { start: 10 }, json!({ "add": 1 }), DAY)
             .expect("valid arguments");
 
         assert_eq!(bound.name, "count");
@@ -685,6 +729,7 @@ mod tests {
     fn bump(
         count: &std::cell::RefCell<u32>,
         input: Bump,
+        _: ToolContext,
         wording: Wording<'_>,
     ) -> Result<Change<Total>, TooMany> {
         let mut count = count.borrow_mut();
@@ -700,6 +745,10 @@ mod tests {
             question: changed.then(|| format!("Bump the count to {total} in {}?", wording.ledger)),
         })
     }
+
+    const DAY: ToolContext = ToolContext {
+        today: Date::ymd(2026, 3, 15),
+    };
 
     const CLAUDE: Wording<'static> = Wording {
         assistant: "Claude Code",
@@ -722,7 +771,7 @@ mod tests {
         let count = std::cell::RefCell::new(2);
         let mut notices = Vec::new();
 
-        let answer = bumper().call(&count, json!({ "by": 3 }), CLAUDE, &mut notices);
+        let answer = bumper().call(&count, json!({ "by": 3 }), DAY, CLAUDE, &mut notices);
 
         assert_eq!(answer, Ok(json!({ "total": 5, "changed": true })));
         let label = "Claude Code bumped the count to 5".to_string();
@@ -740,7 +789,7 @@ mod tests {
         let count = std::cell::RefCell::new(2);
         let mut notices = Vec::new();
 
-        let answer = bumper().call(&count, json!({ "by": 0 }), CLAUDE, &mut notices);
+        let answer = bumper().call(&count, json!({ "by": 0 }), DAY, CLAUDE, &mut notices);
 
         assert_eq!(answer, Ok(json!({ "total": 2, "changed": false })));
         assert_eq!(notices, []);
@@ -751,8 +800,8 @@ mod tests {
         let count = std::cell::RefCell::new(8);
         let mut notices = Vec::new();
 
-        let refused = bumper().call(&count, json!({ "by": 3 }), CLAUDE, &mut notices);
-        let bad = bumper().call(&count, json!({ "by": "three" }), CLAUDE, &mut notices);
+        let refused = bumper().call(&count, json!({ "by": 3 }), DAY, CLAUDE, &mut notices);
+        let bad = bumper().call(&count, json!({ "by": "three" }), DAY, CLAUDE, &mut notices);
 
         assert_eq!(refused, Err(ToolFailure::Refused("11 is too many".into())));
         assert!(matches!(bad, Err(ToolFailure::BadArguments(_))), "{bad:?}");
@@ -765,11 +814,11 @@ mod tests {
         let count = std::cell::RefCell::new(2);
 
         assert_eq!(
-            bumper().preview(&count, json!({ "by": 3 }), CLAUDE),
+            bumper().preview(&count, json!({ "by": 3 }), DAY, CLAUDE),
             Ok(Some("Bump the count to 5 in home.pldb?".to_string()))
         );
         assert_eq!(
-            bumper().preview(&count, json!({ "by": 0 }), CLAUDE),
+            bumper().preview(&count, json!({ "by": 0 }), DAY, CLAUDE),
             Ok(None)
         );
         assert_eq!(
@@ -784,11 +833,11 @@ mod tests {
         let count = std::cell::RefCell::new(8);
 
         assert_eq!(
-            bumper().preview(&count, json!({ "by": 3 }), CLAUDE),
+            bumper().preview(&count, json!({ "by": 3 }), DAY, CLAUDE),
             Err(ToolFailure::Refused("11 is too many".into()))
         );
         assert!(matches!(
-            bumper().preview(&count, json!({ "by": "three" }), CLAUDE),
+            bumper().preview(&count, json!({ "by": "three" }), DAY, CLAUDE),
             Err(ToolFailure::BadArguments(_))
         ));
     }
@@ -822,7 +871,7 @@ mod tests {
             count: std::cell::RefCell::new(1),
         };
 
-        let answer = bound.call(&ledger, json!({ "by": 1 }), CLAUDE, &mut Vec::new());
+        let answer = bound.call(&ledger, json!({ "by": 1 }), DAY, CLAUDE, &mut Vec::new());
 
         assert_eq!(answer, Ok(json!({ "total": 2, "changed": true })));
         assert_eq!(*ledger.count.borrow(), 2);

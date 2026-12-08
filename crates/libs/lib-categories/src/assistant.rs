@@ -5,11 +5,11 @@
 //! descriptors are `lib-viper`'s, so `lib-database` binds the read to its read snapshot and the
 //! writes to `LedgerPorts`, and `lib-mcp` serves them without this crate knowing either.
 
-use lib_core::{CategoryId, CategoryTypes, Date};
+use lib_core::{CategoryId, CategoryTypes};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat, Wording};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat, ToolContext, Wording};
 
 use crate::interactor::{AddCategory, BudgetChange, RenameCategory};
 use crate::protocols::{SharedCategories, SharedSavePorts};
@@ -41,18 +41,15 @@ const RENAME_CATEGORY_DESCRIPTION: &str = "Renames one Category, named by its id
      parent has, ignoring case, is refused; Uncategorised can't be renamed. Makes one change; \
      returns the Category as it now stands, with `changed: false` when the name was the same.";
 
-/// What the Categories' write tools read and write: the Categories, the ports the Add and Edit
-/// Dialogs save through (the usage, the Monthly budget and the handover), and the Clock's day,
-/// which the binder hands in so no handler builds a Clock (ADR-0069).
+/// What the Categories' write tools read and write: the Categories and the ports the Add and Edit
+/// Dialogs save through (the usage, the Monthly budget and the handover). Two values, which the
+/// Categories' ports trait doesn't hand out together, so the tools bind to this rather than to it.
 pub trait AssistantWrites {
     fn categories(&self) -> SharedCategories;
 
     /// A value of its own over the same stores, as the Dialogs hold it, so the repository above
     /// is never borrowed while it writes.
     fn save_ports(&self) -> SharedSavePorts;
-
-    /// The Clock's day as the Client reads it.
-    fn today(&self) -> Date;
 }
 
 /// The Categories' write tools.
@@ -122,7 +119,11 @@ impl From<&Category> for AssistantCategory {
 }
 
 /// Every Category in the Settings page's tree order.
-pub fn list_categories(categories: &dyn CategoryRepository, _: ListCategories) -> CategoryList {
+pub fn list_categories(
+    categories: &dyn CategoryRepository,
+    _: ListCategories,
+    _: ToolContext,
+) -> CategoryList {
     CategoryList {
         categories: categories
             .categories()
@@ -202,6 +203,7 @@ fn clean_name(
 pub fn add_category(
     ports: &dyn AssistantWrites,
     arguments: AddCategoryArguments,
+    context: ToolContext,
     wording: Wording<'_>,
 ) -> Result<Change<AssistantCategory>> {
     let categories = ports.categories();
@@ -222,7 +224,7 @@ pub fn add_category(
         parent_id: arguments.parent_id,
         category_type,
         monthly: BudgetChange::Keep,
-        today: ports.today(),
+        today: context.today,
     }
     .run(&mut *categories.borrow_mut(), &mut *save.borrow_mut())?;
     Ok(Change {
@@ -243,6 +245,7 @@ pub fn add_category(
 pub fn rename_category(
     ports: &dyn AssistantWrites,
     arguments: RenameCategoryArguments,
+    _: ToolContext,
     wording: Wording<'_>,
 ) -> Result<Change<AssistantCategory>> {
     let categories = ports.categories();
@@ -286,11 +289,15 @@ fn refusal_text(error: &Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use lib_core::CategoryTypes;
+    use lib_core::{CategoryTypes, Date};
     use lib_viper::assistant::ToolAccess;
     use serde_json::json;
 
     use super::*;
+
+    const DAY: ToolContext = ToolContext {
+        today: Date::ymd(2026, 11, 14),
+    };
     use crate::fake::InMemoryCategories;
     use crate::tree_order;
 
@@ -312,10 +319,6 @@ mod tests {
 
         fn save_ports(&self) -> SharedSavePorts {
             self.budget.clone()
-        }
-
-        fn today(&self) -> Date {
-            Date::ymd(2026, 11, 14)
         }
     }
 
@@ -353,7 +356,7 @@ mod tests {
     }
 
     fn add(writes: &Writes, arguments: serde_json::Value) -> Result<Change<AssistantCategory>> {
-        add_category(writes, decoded(arguments), CLAUDE)
+        add_category(writes, decoded(arguments), DAY, CLAUDE)
     }
 
     #[test]
@@ -447,6 +450,7 @@ mod tests {
                 id: dining.id,
                 name: " Eating out ".into(),
             },
+            DAY,
             CLAUDE,
         )
         .expect("a free name");
@@ -479,6 +483,7 @@ mod tests {
                 id: dining.id,
                 name: "Dining".into(),
             },
+            DAY,
             DESK,
         )
         .expect("the Category is there");
@@ -505,6 +510,7 @@ mod tests {
                     id,
                     name: name.into(),
                 },
+                DAY,
                 DESK,
             )
         };
@@ -536,12 +542,14 @@ mod tests {
         let added = tools[0].call(
             writes,
             json!({ "name": "Side income", "category_type": "income" }),
+            DAY,
             CLAUDE,
             &mut Vec::new(),
         );
         let refused = tools[0].call(
             writes,
             json!({ "name": " " , "category_type": "income" }),
+            DAY,
             DESK,
             &mut Vec::new(),
         );
@@ -573,7 +581,7 @@ mod tests {
     fn list_categories_lists_the_tree_in_the_pages_order() {
         let categories = InMemoryCategories::sample();
 
-        let listed = list_categories(&categories, ListCategories {});
+        let listed = list_categories(&categories, ListCategories {}, DAY);
 
         let ids: Vec<String> = tree_order(&categories.categories)
             .iter()
@@ -593,7 +601,7 @@ mod tests {
             .find(|category| category.parent.is_some())
             .expect("the sample has a nested Category");
 
-        let listed = list_categories(&categories, ListCategories {});
+        let listed = list_categories(&categories, ListCategories {}, DAY);
 
         let read = listed
             .categories
@@ -633,8 +641,10 @@ mod tests {
         let tool = tools().remove(0);
         let categories = InMemoryCategories::sample();
 
-        let listed = tool.call(&categories, json!({})).expect("no arguments");
-        let refused = tool.call(&categories, json!({ "name": "Food" }));
+        let listed = tool
+            .call(&categories, json!({}), DAY)
+            .expect("no arguments");
+        let refused = tool.call(&categories, json!({ "name": "Food" }), DAY);
 
         assert_eq!(
             listed["categories"].as_array().map(Vec::len),

@@ -11,7 +11,9 @@ use lib_core::{CategoryId, PayeeId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat, Wording};
+use lib_viper::assistant::{
+    AssistantTool, AssistantWrite, Change, Patch, Repeat, ToolContext, Wording,
+};
 
 use crate::interactor::{AddPayee, EditPayee};
 use crate::{Error, Payee, PayeeDraft, PayeeRepository, PayeesPorts, Result, msg, sorted_by_name};
@@ -113,7 +115,7 @@ impl From<&Payee> for AssistantPayee {
 }
 
 /// Every Payee, retired ones included, in the Settings page's A to Z order.
-pub fn list_payees(payees: &dyn PayeeRepository, _: ListPayees) -> PayeeList {
+pub fn list_payees(payees: &dyn PayeeRepository, _: ListPayees, _: ToolContext) -> PayeeList {
     let rows = payees.payees();
     PayeeList {
         payees: sorted_by_name(&rows)
@@ -182,6 +184,7 @@ fn check_default(
 pub fn add_payee(
     payees: &RefCell<dyn PayeesPorts>,
     arguments: AddPayeeArguments,
+    _: ToolContext,
     wording: Wording<'_>,
 ) -> Result<Change<AssistantPayee>> {
     let mut ports = payees.borrow_mut();
@@ -207,6 +210,7 @@ pub fn add_payee(
 pub fn edit_payee(
     payees: &RefCell<dyn PayeesPorts>,
     arguments: EditPayeeArguments,
+    _: ToolContext,
     wording: Wording<'_>,
 ) -> Result<Change<AssistantPayee>> {
     let mut ports = payees.borrow_mut();
@@ -279,6 +283,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    const DAY: ToolContext = ToolContext {
+        today: lib_core::Date::ymd(2026, 3, 15),
+    };
     use crate::fake::InMemoryPayees;
 
     fn ports() -> RefCell<crate::fake::InMemoryPorts> {
@@ -321,6 +329,7 @@ mod tests {
             &ports,
             serde_json::from_value(json!({ "name": " Corner Shop ", "aliases": ["corner"] }))
                 .expect("add_payee's arguments decode"),
+            DAY,
             CLAUDE,
         )
         .expect("a free name");
@@ -349,6 +358,7 @@ mod tests {
         let name = add_payee(
             &ports,
             serde_json::from_value(json!({ "name": "coles" })).expect("decodes"),
+            DAY,
             DESK,
         )
         .expect_err("the name is taken");
@@ -356,6 +366,7 @@ mod tests {
             &ports,
             serde_json::from_value(json!({ "name": "Corner Shop", "aliases": ["woolies"] }))
                 .expect("decodes"),
+            DAY,
             DESK,
         )
         .expect_err("the alias is taken");
@@ -365,7 +376,7 @@ mod tests {
                 json!({ "name": "Corner Shop", "default_category_id": CategoryId::new().to_string() }),
             )
             .expect("decodes"),
-            DESK,
+            DAY, DESK,
         )
         .expect_err("no such Category");
 
@@ -382,7 +393,7 @@ mod tests {
         let coles = named(&ports, "Coles");
 
         let change = edit(coles.id, json!({ "name": "Coles Central" }));
-        let change = edit_payee(&ports, change, CLAUDE).expect("a free name");
+        let change = edit_payee(&ports, change, DAY, CLAUDE).expect("a free name");
 
         let edited = rows(&ports)
             .into_iter()
@@ -416,6 +427,7 @@ mod tests {
                 payee.id,
                 json!({ "default_category_id": null, "aliases": ["zzz"] }),
             ),
+            DAY,
             DESK,
         )
         .expect("the Payee is there");
@@ -439,8 +451,13 @@ mod tests {
         let coles = named(&ports, "Coles");
         let before = rows(&ports);
 
-        let change = edit_payee(&ports, edit(coles.id, json!({ "name": "Coles" })), DESK)
-            .expect("the Payee is there");
+        let change = edit_payee(
+            &ports,
+            edit(coles.id, json!({ "name": "Coles" })),
+            DAY,
+            DESK,
+        )
+        .expect("the Payee is there");
 
         assert_eq!(change.label, None);
         assert_eq!(change.question, None);
@@ -453,11 +470,17 @@ mod tests {
         let coles = named(&ports, "Coles");
         let before = rows(&ports);
 
-        let missing = edit_payee(&ports, edit(PayeeId::new(), json!({ "name": "x" })), DESK)
-            .expect_err("no such Payee");
+        let missing = edit_payee(
+            &ports,
+            edit(PayeeId::new(), json!({ "name": "x" })),
+            DAY,
+            DESK,
+        )
+        .expect_err("no such Payee");
         let taken = edit_payee(
             &ports,
             edit(coles.id, json!({ "name": "woolworths" })),
+            DAY,
             DESK,
         )
         .expect_err("taken");
@@ -484,10 +507,11 @@ mod tests {
         let added = tools[0].call(
             ports,
             json!({ "name": "Corner Shop" }),
+            DAY,
             CLAUDE,
             &mut Vec::new(),
         );
-        let refused = tools[0].call(ports, json!({ "name": "  " }), CLAUDE, &mut Vec::new());
+        let refused = tools[0].call(ports, json!({ "name": "  " }), DAY, CLAUDE, &mut Vec::new());
 
         assert_eq!(
             names,
@@ -515,7 +539,7 @@ mod tests {
             payees: crate::sample_payees(),
         };
 
-        let listed = list_payees(&payees, ListPayees {});
+        let listed = list_payees(&payees, ListPayees {}, DAY);
 
         let rows = payees.payees();
         let expected: Vec<AssistantPayee> = sorted_by_name(&rows)
@@ -537,7 +561,7 @@ mod tests {
             payees: vec![payee.clone()],
         };
 
-        let listed = list_payees(&payees, ListPayees {});
+        let listed = list_payees(&payees, ListPayees {}, DAY);
 
         assert_eq!(
             listed.payees,
@@ -571,8 +595,8 @@ mod tests {
             payees: crate::sample_payees(),
         };
 
-        let listed = tool.call(&payees, json!({})).expect("no arguments");
-        let refused = tool.call(&payees, json!({ "name": "Woolworths" }));
+        let listed = tool.call(&payees, json!({}), DAY).expect("no arguments");
+        let refused = tool.call(&payees, json!({ "name": "Woolworths" }), DAY);
 
         assert_eq!(
             listed["payees"].as_array().map(Vec::len),

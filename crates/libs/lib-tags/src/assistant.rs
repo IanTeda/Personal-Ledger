@@ -11,7 +11,9 @@ use lib_core::{HexColor, TagId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat, Wording};
+use lib_viper::assistant::{
+    AssistantTool, AssistantWrite, Change, Patch, Repeat, ToolContext, Wording,
+};
 
 use crate::interactor::{AddTag, EditTag};
 use crate::{Error, Result, Tag, TagDraft, TagRepository, TagsPorts, msg, sorted_by_name};
@@ -106,7 +108,7 @@ impl From<&Tag> for AssistantTag {
 }
 
 /// Every Tag, retired ones included, in the Settings page's A to Z order.
-pub fn list_tags(tags: &dyn TagRepository, _: ListTags) -> TagList {
+pub fn list_tags(tags: &dyn TagRepository, _: ListTags, _: ToolContext) -> TagList {
     let rows = tags.tags();
     TagList {
         tags: sorted_by_name(&rows)
@@ -148,6 +150,7 @@ pub struct EditTagArguments {
 pub fn add_tag(
     tags: &RefCell<dyn TagsPorts>,
     arguments: AddTagArguments,
+    _: ToolContext,
     wording: Wording<'_>,
 ) -> Result<Change<AssistantTag>> {
     let mut tags = tags.borrow_mut();
@@ -168,6 +171,7 @@ pub fn add_tag(
 pub fn edit_tag(
     tags: &RefCell<dyn TagsPorts>,
     arguments: EditTagArguments,
+    _: ToolContext,
     wording: Wording<'_>,
 ) -> Result<Change<AssistantTag>> {
     let mut tags = tags.borrow_mut();
@@ -233,6 +237,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    const DAY: ToolContext = ToolContext {
+        today: lib_core::Date::ymd(2026, 3, 15),
+    };
     use crate::fake::InMemoryTags;
 
     fn tag(id: u32, name: &str, is_active: bool) -> Tag {
@@ -254,7 +262,7 @@ mod tests {
             ],
         };
 
-        let names: Vec<(String, bool)> = list_tags(&tags, ListTags {})
+        let names: Vec<(String, bool)> = list_tags(&tags, ListTags {}, DAY)
             .tags
             .into_iter()
             .map(|tag| (tag.name, tag.is_active))
@@ -276,7 +284,7 @@ mod tests {
         red.color = Some(HexColor::from_rgb(0xec, 0x30, 0x13));
         let tags = InMemoryTags { tags: vec![red] };
 
-        let listed = list_tags(&tags, ListTags {});
+        let listed = list_tags(&tags, ListTags {}, DAY);
 
         assert_eq!(
             listed.tags,
@@ -329,6 +337,7 @@ mod tests {
             &ports,
             serde_json::from_value(json!({ "name": " holiday ", "color": "#EC3013" }))
                 .expect("add_tag's arguments decode"),
+            DAY,
             CLAUDE,
         )
         .expect("a new name");
@@ -360,6 +369,7 @@ mod tests {
                 name: "Tax Deductible".into(),
                 color: None,
             },
+            DAY,
             CLAUDE,
         )
         .expect_err("the name is taken");
@@ -375,8 +385,13 @@ mod tests {
         shared.color = Some(red());
         let ports = ports(vec![shared]);
 
-        let change = edit_tag(&ports, edit(1, json!({ "name": "Shared costs" })), CLAUDE)
-            .expect("the Tag is there");
+        let change = edit_tag(
+            &ports,
+            edit(1, json!({ "name": "Shared costs" })),
+            DAY,
+            CLAUDE,
+        )
+        .expect("the Tag is there");
 
         let [edited] = rows(&ports).try_into().expect("one Tag");
         assert_eq!(
@@ -400,8 +415,8 @@ mod tests {
         shared.color = Some(red());
         let ports = ports(vec![shared]);
 
-        let change =
-            edit_tag(&ports, edit(1, json!({ "color": null })), DESK).expect("the Tag is there");
+        let change = edit_tag(&ports, edit(1, json!({ "color": null })), DAY, DESK)
+            .expect("the Tag is there");
 
         let [edited] = rows(&ports).try_into().expect("one Tag");
         assert_eq!((edited.name.as_str(), edited.color), ("shared", None));
@@ -417,8 +432,8 @@ mod tests {
     fn edit_tag_that_changes_nothing_writes_nothing_and_has_no_label() {
         let ports = ports(vec![tag(1, "gift", true)]);
 
-        let change =
-            edit_tag(&ports, edit(1, json!({ "name": "gift" })), DESK).expect("the Tag is there");
+        let change = edit_tag(&ports, edit(1, json!({ "name": "gift" })), DAY, DESK)
+            .expect("the Tag is there");
 
         assert_eq!(change.label, None);
         assert_eq!(change.question, None);
@@ -431,9 +446,9 @@ mod tests {
         let before = rows(&ports);
 
         let missing =
-            edit_tag(&ports, edit(9, json!({ "name": "x" })), DESK).expect_err("no Tag 9");
-        let taken =
-            edit_tag(&ports, edit(2, json!({ "name": "Gift!" })), DESK).expect_err("gift is taken");
+            edit_tag(&ports, edit(9, json!({ "name": "x" })), DAY, DESK).expect_err("no Tag 9");
+        let taken = edit_tag(&ports, edit(2, json!({ "name": "Gift!" })), DAY, DESK)
+            .expect_err("gift is taken");
 
         assert_eq!(missing, Error::NotFound);
         assert_eq!(
@@ -454,8 +469,14 @@ mod tests {
             .iter()
             .map(|tool| (tool.name, tool.annotations.idempotent))
             .collect();
-        let added = tools[0].call(ports, json!({ "name": "holiday" }), CLAUDE, &mut Vec::new());
-        let refused = tools[0].call(ports, json!({ "name": "  " }), CLAUDE, &mut Vec::new());
+        let added = tools[0].call(
+            ports,
+            json!({ "name": "holiday" }),
+            DAY,
+            CLAUDE,
+            &mut Vec::new(),
+        );
+        let refused = tools[0].call(ports, json!({ "name": "  " }), DAY, CLAUDE, &mut Vec::new());
 
         assert_eq!(names, [("add_tag", Some(false)), ("edit_tag", Some(true))]);
         assert!(tools.iter().all(|tool| tool.domain == "tags"));
@@ -492,8 +513,8 @@ mod tests {
         let tool = tools().remove(0);
         let tags = InMemoryTags::sample();
 
-        let listed = tool.call(&tags, json!({})).expect("no arguments");
-        let refused = tool.call(&tags, json!({ "name": "gift" }));
+        let listed = tool.call(&tags, json!({}), DAY).expect("no arguments");
+        let refused = tool.call(&tags, json!({ "name": "gift" }), DAY);
 
         assert_eq!(
             listed["tags"].as_array().map(Vec::len),

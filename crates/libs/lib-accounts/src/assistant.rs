@@ -5,11 +5,11 @@
 //! types derive `serde` and `schemars` and the descriptors are `lib-viper`'s, so `lib-database`
 //! binds them to its read snapshot and `lib-mcp` serves them without this crate knowing either.
 
-use lib_core::{AccountType, Date, InstitutionId, UnitId, UnitRef};
+use lib_core::{AccountType, InstitutionId, UnitId, UnitRef};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::AssistantTool;
+use lib_viper::assistant::{AssistantTool, ToolContext};
 
 use crate::{
     Account, AccountInstitution, AccountInstitutions, AccountRepository, AccountUnits,
@@ -36,17 +36,15 @@ const LIST_ACCOUNTS_DESCRIPTION: &str = "Lists every Account on the Ledger, grou
      as stored, so a debt is negative and the base-Unit amounts add up to ledger_overview's Net \
      Worth. Use an Account's id, never its name, to filter other tools by it.";
 
-/// What the Accounts' tools read: the Accounts, the Institutions and Units they name, and the
-/// Clock's day, which the binder hands in so no handler builds a Clock (ADR-0069).
+/// What the Accounts' tools read: the Accounts and the Institutions and Units they name. It stands
+/// in for the Accounts' ports trait so the tools load only these three stores, not every store
+/// the Accounts page reads; the day reaches them as [`ToolContext`].
 pub trait AssistantReads {
     fn accounts(&self) -> &dyn AccountRepository;
 
     fn institutions(&self) -> &dyn AccountInstitutions;
 
     fn units(&self) -> &dyn AccountUnits;
-
-    /// The Clock's day as the Client reads it.
-    fn today(&self) -> Date;
 }
 
 /// The Accounts' tools, over the Accounts' reads.
@@ -217,7 +215,11 @@ fn institution(institutions: &[AccountInstitution], id: InstitutionId) -> Assist
 }
 
 /// The base Unit, today, the Account counts by Kind and the Net Worth by [`net_worth`].
-pub fn ledger_overview(reads: &dyn AssistantReads, _: LedgerOverviewInput) -> LedgerOverview {
+pub fn ledger_overview(
+    reads: &dyn AssistantReads,
+    _: LedgerOverviewInput,
+    context: ToolContext,
+) -> LedgerOverview {
     let accounts = reads.accounts().accounts();
     let units = reads.units().account_units();
     let base_unit = reads.units().account_base_unit();
@@ -234,7 +236,7 @@ pub fn ledger_overview(reads: &dyn AssistantReads, _: LedgerOverviewInput) -> Le
     let worth = net_worth(&accounts, base_unit);
     LedgerOverview {
         base_unit: base_unit.map(|id| unit(&units, id)),
-        today: reads.today().to_string(),
+        today: context.today.to_string(),
         account_counts,
         net_worth: AssistantNetWorth {
             base: worth.base_unit.map(|id| AssistantAmount {
@@ -251,7 +253,7 @@ pub fn ledger_overview(reads: &dyn AssistantReads, _: LedgerOverviewInput) -> Le
 }
 
 /// Every Account, in the Accounts page's order, each with its one amount.
-pub fn list_accounts(reads: &dyn AssistantReads, _: ListAccounts) -> AccountList {
+pub fn list_accounts(reads: &dyn AssistantReads, _: ListAccounts, _: ToolContext) -> AccountList {
     let accounts = reads.accounts().accounts();
     let units = reads.units().account_units();
     let institutions = reads.institutions().account_institutions();
@@ -291,11 +293,15 @@ fn assistant_account(
 
 #[cfg(test)]
 mod tests {
-    use lib_core::{AccountId, Money};
+    use lib_core::{AccountId, Date, Money};
     use lib_viper::assistant::ToolAccess;
     use serde_json::{Value, json};
 
     use super::*;
+
+    const DAY: ToolContext = ToolContext {
+        today: Date::ymd(2026, 3, 15),
+    };
     use crate::fake::{
         InMemoryAccountInstitutions, InMemoryAccountUnits, InMemoryAccounts, sample_institutions,
         sample_units,
@@ -305,7 +311,6 @@ mod tests {
         accounts: InMemoryAccounts,
         institutions: InMemoryAccountInstitutions,
         units: InMemoryAccountUnits,
-        today: Date,
     }
 
     impl AssistantReads for Reads {
@@ -320,10 +325,6 @@ mod tests {
         fn units(&self) -> &dyn AccountUnits {
             &self.units
         }
-
-        fn today(&self) -> Date {
-            self.today
-        }
     }
 
     fn reads(accounts: Vec<Account>) -> Reads {
@@ -336,7 +337,6 @@ mod tests {
                 units: sample_units(),
                 base: Some(UnitId::SEED_AUD),
             },
-            today: Date::ymd(2026, 3, 15),
         }
     }
 
@@ -355,7 +355,11 @@ mod tests {
 
     #[test]
     fn the_overview_reads_the_base_unit_today_and_the_sample_counts() {
-        let overview = ledger_overview(&reads(crate::sample_accounts()), LedgerOverviewInput {});
+        let overview = ledger_overview(
+            &reads(crate::sample_accounts()),
+            LedgerOverviewInput {},
+            DAY,
+        );
 
         assert_eq!(
             overview.base_unit,
@@ -380,7 +384,7 @@ mod tests {
     fn a_kind_with_no_accounts_counts_as_zero() {
         let only_cash = vec![account(1, AccountType::Cash, UnitId::SEED_AUD, "10")];
 
-        let overview = ledger_overview(&reads(only_cash), LedgerOverviewInput {});
+        let overview = ledger_overview(&reads(only_cash), LedgerOverviewInput {}, DAY);
 
         assert_eq!(
             overview.account_counts,
@@ -395,7 +399,11 @@ mod tests {
 
     #[test]
     fn the_net_worth_sums_the_base_unit_and_lists_other_units_unsummed() {
-        let overview = ledger_overview(&reads(crate::sample_accounts()), LedgerOverviewInput {});
+        let overview = ledger_overview(
+            &reads(crate::sample_accounts()),
+            LedgerOverviewInput {},
+            DAY,
+        );
 
         let base = overview.net_worth.base.expect("aud is the base Unit");
         assert_eq!(base.amount, "83995.87");
@@ -414,7 +422,7 @@ mod tests {
         let mut reads = reads(crate::sample_accounts());
         reads.units.base = None;
 
-        let overview = ledger_overview(&reads, LedgerOverviewInput {});
+        let overview = ledger_overview(&reads, LedgerOverviewInput {}, DAY);
 
         assert_eq!(overview.base_unit, None);
         assert_eq!(overview.net_worth.base, None);
@@ -430,7 +438,7 @@ mod tests {
             account(5, AccountType::Investment, UnitId::SEED_BTC, "0.4120"),
         ];
 
-        let listed = serde_json::to_value(list_accounts(&reads(accounts), ListAccounts {}))
+        let listed = serde_json::to_value(list_accounts(&reads(accounts), ListAccounts {}, DAY))
             .expect("the list encodes");
 
         let amounts: Vec<Value> = listed["accounts"]
@@ -473,7 +481,7 @@ mod tests {
             "1240",
         )];
 
-        let listed = list_accounts(&reads(accounts), ListAccounts {});
+        let listed = list_accounts(&reads(accounts), ListAccounts {}, DAY);
 
         let [vas] = listed.accounts.as_slice() else {
             panic!("one Account, found {listed:?}");
@@ -500,8 +508,8 @@ mod tests {
     fn the_listed_base_unit_amounts_add_up_to_the_net_worth() {
         let reads = reads(crate::sample_accounts());
 
-        let listed = list_accounts(&reads, ListAccounts {});
-        let overview = ledger_overview(&reads, LedgerOverviewInput {});
+        let listed = list_accounts(&reads, ListAccounts {}, DAY);
+        let overview = ledger_overview(&reads, LedgerOverviewInput {}, DAY);
 
         let base = overview.net_worth.base.expect("aud is the base Unit");
         let sum = listed
@@ -542,8 +550,8 @@ mod tests {
         let reads = reads(crate::sample_accounts());
 
         for tool in tools() {
-            let answered = tool.call(&reads, json!({})).expect("no arguments");
-            let refused = tool.call(&reads, json!({ "id": "x" }));
+            let answered = tool.call(&reads, json!({}), DAY).expect("no arguments");
+            let refused = tool.call(&reads, json!({ "id": "x" }), DAY);
 
             assert!(answered.is_object(), "{}", tool.name);
             assert!(refused.is_err(), "{}: {refused:?}", tool.name);

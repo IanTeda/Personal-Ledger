@@ -20,7 +20,7 @@ use lib_core::{
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::AssistantTool;
+use lib_viper::assistant::{AssistantTool, ToolContext};
 
 use crate::query::{StatusFilter, TransactionFilters, VisibleRow, query};
 use crate::{Error, Result, Transaction, TransactionsPorts};
@@ -358,6 +358,7 @@ impl SearchTransactions {
 pub fn search_transactions(
     ports: &dyn TransactionsPorts,
     search: SearchTransactions,
+    _: ToolContext,
 ) -> TransactionPage {
     let transactions = in_order(ports);
     let visible = query(ports, &transactions, &search.filters, "");
@@ -534,7 +535,11 @@ fn keys(group_by: GroupBy, transaction: &Transaction, split: &crate::Split) -> V
 
 /// Every Split of the Transactions the page's [`query`] shows over the range, summed by group and
 /// Unit.
-pub fn spending_totals(ports: &dyn TransactionsPorts, totals: SpendingTotals) -> Totals {
+pub fn spending_totals(
+    ports: &dyn TransactionsPorts,
+    totals: SpendingTotals,
+    _: ToolContext,
+) -> Totals {
     let transactions = in_order(ports);
     let filters = TransactionFilters {
         from: Some(totals.from),
@@ -590,6 +595,10 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+
+    const DAY: ToolContext = ToolContext {
+        today: Date::ymd(2026, 3, 15),
+    };
     use crate::Split;
     use crate::fake::{InMemoryPorts, InMemoryTransactionReads, InMemoryTransactions};
 
@@ -721,7 +730,7 @@ mod tests {
     fn search(ports: &InMemoryPorts, arguments: Value) -> Value {
         tools()
             .remove(0)
-            .call(ports, arguments)
+            .call(ports, arguments, DAY)
             .expect("the arguments decode")
     }
 
@@ -947,7 +956,7 @@ mod tests {
     }
 
     fn refused(tool: usize, arguments: Value) -> String {
-        match tools().remove(tool).call(&world(), arguments) {
+        match tools().remove(tool).call(&world(), arguments, DAY) {
             Err(lib_viper::Error::ToolJson(error)) => error.to_string(),
             other => panic!("refused as bad arguments, found {other:?}"),
         }
@@ -971,7 +980,7 @@ mod tests {
     fn totals(arguments: Value) -> Value {
         tools()
             .remove(1)
-            .call(&world(), arguments)
+            .call(&world(), arguments, DAY)
             .expect("the arguments decode")
     }
 

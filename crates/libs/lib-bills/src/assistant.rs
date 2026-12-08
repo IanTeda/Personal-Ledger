@@ -3,25 +3,26 @@
 //! and the Amount is [`amount`], the rules the Bills page reads, so an Assistant's agree with the
 //! screen. Transport-free: the types derive `serde` and `schemars` and the descriptor is
 //! `lib-viper`'s, so `lib-database` binds it to its read snapshot and `lib-mcp` serves it without
-//! this crate knowing either.
+//! this crate knowing either. The read and the write tools bind to [`BillsPorts`], the Bills
+//! page's own ports, and read the day from their [`ToolContext`].
 //!
 //! A range the tool refuses (reversed, or longer than about 5 years) is refused as the arguments
 //! decode, through `serde`'s `try_from`, so it reaches the model as a tool error carrying the
 //! bad-arguments Message, as an id that isn't an id does.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 
 use lib_core::{BillPlanId, Date, TransactionId, UnitId};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat, Wording};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat, ToolContext, Wording};
 
 use crate::interactor::{MatchBill, SkipBill, UnskipBill};
 use crate::{
-    AmountKind, BillPlan, BillScheduleEntry, BillSplit, BillStatus, BillTransactions, BillUnits,
-    BillsPorts, BillsRepository, EntryId, Error, PortsMut, Recurrence, Resolution, Result,
-    SharedPorts, SplitRef, amount, get, msg, status,
+    AmountKind, BillPlan, BillScheduleEntry, BillSplit, BillStatus, BillUnits, BillsPorts, EntryId,
+    Error, PortsMut, Recurrence, Resolution, Result, SplitRef, amount, get, msg, status,
 };
 
 /// The key an Assistant's access to the Bills is set by (ADR-0070).
@@ -65,22 +66,8 @@ const UNSKIP_BILL_DESCRIPTION: &str = "Undoes a skip, returning a Bill Schedule 
      it. An entry that isn't skipped and isn't paid is left as it is, with `changed: false`; a \
      paid one is refused. Makes one change; returns the entry as `bills` reads it.";
 
-/// What the Bills' tool reads: the Bills, the Splits paid entries are matched to, the Units their
-/// amounts are in, and the Clock's day, which the binder hands in so no handler builds a Clock
-/// (ADR-0069).
-pub trait AssistantReads {
-    fn bills(&self) -> &dyn BillsRepository;
-
-    fn bill_transactions(&self) -> &dyn BillTransactions;
-
-    fn bill_units(&self) -> &dyn BillUnits;
-
-    /// The Clock's day as the Client reads it.
-    fn today(&self) -> Date;
-}
-
-/// The Bills' tool, over the Bills' reads.
-pub fn tools() -> Vec<AssistantTool<dyn AssistantReads>> {
+/// The Bills' tool, over the Bills' ports.
+pub fn tools() -> Vec<AssistantTool<dyn BillsPorts>> {
     vec![AssistantTool::read(BILLS, BILLS_DESCRIPTION, DOMAIN, bills)]
 }
 
@@ -284,7 +271,7 @@ fn assistant_unit(units: &dyn BillUnits, id: UnitId) -> AssistantUnit {
 
 /// The Bill Schedule entries due from `from` to `to`, by due date, each with its Plan, its [`status`]
 /// on the Clock's day and its [`amount`].
-pub fn bills(reads: &dyn AssistantReads, input: BillsInput) -> BillList {
+pub fn bills(reads: &dyn BillsPorts, input: BillsInput, context: ToolContext) -> BillList {
     let plans = reads.bills().bill_plans();
     let mut entries: Vec<BillScheduleEntry> = reads
         .bills()
@@ -293,11 +280,11 @@ pub fn bills(reads: &dyn AssistantReads, input: BillsInput) -> BillList {
         .filter(|entry| !entry.superseded && (input.from..=input.to).contains(&entry.due))
         .collect();
     entries.sort_by_key(|entry| (entry.due, entry.plan_id));
-    let today = reads.today();
+    let today = context.today;
     let paid: Vec<_> = entries
         .iter()
         .filter_map(|entry| match entry.resolution {
-            Resolution::Paid(split) => reads.bill_transactions().paid_split(split),
+            Resolution::Paid(split) => reads.transactions().paid_split(split),
             _ => None,
         })
         .collect();
@@ -307,7 +294,7 @@ pub fn bills(reads: &dyn AssistantReads, input: BillsInput) -> BillList {
         today: today.to_string(),
         entries: entries
             .iter()
-            .filter_map(|entry| assistant_bill(entry, &plans, &paid, today, reads.bill_units()))
+            .filter_map(|entry| assistant_bill(entry, &plans, &paid, today, reads.units()))
             .collect(),
     }
 }
@@ -330,17 +317,9 @@ fn assistant_bill(
     })
 }
 
-/// What the Bills' write tools read and write: the Bills ports the Bills page and its Dialogs
-/// share, and the Clock's day, which the binder hands in so no handler builds a Clock (ADR-0069).
-pub trait AssistantWrites {
-    fn ports(&self) -> SharedPorts;
-
-    /// The Clock's day as the Client reads it.
-    fn today(&self) -> Date;
-}
-
-/// The Bills' write tools.
-pub fn write_tools() -> Vec<AssistantWrite<dyn AssistantWrites>> {
+/// The Bills' write tools, over the ports the Bills page and its Dialogs share, borrowed for the
+/// one change each call makes.
+pub fn write_tools() -> Vec<AssistantWrite<RefCell<dyn BillsPorts>>> {
     vec![
         AssistantWrite::new(
             MATCH_BILL,
@@ -434,11 +413,11 @@ fn plan_name(ports: &dyn BillsPorts, id: EntryId) -> String {
 /// Matches the entry to the Split through [`MatchBill`], as the Match existing transaction Dialog
 /// does.
 pub fn match_bill(
-    writes: &dyn AssistantWrites,
+    shared: &RefCell<dyn BillsPorts>,
     arguments: MatchBillArguments,
+    context: ToolContext,
     wording: Wording<'_>,
 ) -> Result<Change<AssistantBill>> {
-    let shared = writes.ports();
     let mut ports = shared.borrow_mut();
     let entry = EntryId {
         plan_id: arguments.plan_id,
@@ -463,22 +442,22 @@ pub fn match_bill(
             &due,
             wording.ledger,
         )),
-        row: row(&*ports, entry, writes.today())?,
+        row: row(&*ports, entry, context.today)?,
     })
 }
 
 /// Skips the entry through [`SkipBill`], as the Skip dialog does; one already Skipped is left as
 /// it is (ADR-0073).
 pub fn skip_bill(
-    writes: &dyn AssistantWrites,
+    shared: &RefCell<dyn BillsPorts>,
     arguments: EntryArguments,
+    context: ToolContext,
     wording: Wording<'_>,
 ) -> Result<Change<AssistantBill>> {
-    let shared = writes.ports();
     let mut ports = shared.borrow_mut();
     let entry = arguments.id();
     if is_skipped(&*ports, entry) {
-        return Ok(Change::unchanged(row(&*ports, entry, writes.today())?));
+        return Ok(Change::unchanged(row(&*ports, entry, context.today)?));
     }
     SkipBill { entry }.run(ports.split_mut().bills)?;
     let (plan, due) = (plan_name(&*ports, entry), entry.due.to_string());
@@ -489,18 +468,18 @@ pub fn skip_bill(
             &due,
             wording.ledger,
         )),
-        row: row(&*ports, entry, writes.today())?,
+        row: row(&*ports, entry, context.today)?,
     })
 }
 
 /// Undoes the skip through [`UnskipBill`]; an entry that was never skipped is left as it is, and a
 /// Paid one is refused.
 pub fn unskip_bill(
-    writes: &dyn AssistantWrites,
+    shared: &RefCell<dyn BillsPorts>,
     arguments: EntryArguments,
+    context: ToolContext,
     wording: Wording<'_>,
 ) -> Result<Change<AssistantBill>> {
-    let shared = writes.ports();
     let mut ports = shared.borrow_mut();
     let entry = arguments.id();
     let open = ports
@@ -509,7 +488,7 @@ pub fn unskip_bill(
         .iter()
         .any(|found| found.id() == entry && !found.superseded && found.is_unresolved());
     if open {
-        return Ok(Change::unchanged(row(&*ports, entry, writes.today())?));
+        return Ok(Change::unchanged(row(&*ports, entry, context.today)?));
     }
     UnskipBill { entry }.run(ports.split_mut().bills)?;
     let (plan, due) = (plan_name(&*ports, entry), entry.due.to_string());
@@ -524,7 +503,7 @@ pub fn unskip_bill(
             &due,
             wording.ledger,
         )),
-        row: row(&*ports, entry, writes.today())?,
+        row: row(&*ports, entry, context.today)?,
     })
 }
 
@@ -564,45 +543,23 @@ mod tests {
     use crate::fake::InMemoryPorts;
     use lib_core::FinancialYearStart;
 
-    struct Reads {
-        ports: InMemoryPorts,
-        today: Date,
-    }
-
-    impl AssistantReads for Reads {
-        fn bills(&self) -> &dyn BillsRepository {
-            &self.ports.bills
-        }
-
-        fn bill_transactions(&self) -> &dyn BillTransactions {
-            &self.ports.reads
-        }
-
-        fn bill_units(&self) -> &dyn BillUnits {
-            &self.ports.units
-        }
-
-        fn today(&self) -> Date {
-            self.today
-        }
-    }
-
     fn today() -> Date {
         Date::ymd(2026, 3, 15)
     }
 
-    fn reads() -> Reads {
-        Reads {
-            ports: InMemoryPorts::sample(today(), FinancialYearStart::JANUARY),
-            today: today(),
-        }
+    const DAY: ToolContext = ToolContext {
+        today: Date::ymd(2026, 3, 15),
+    };
+
+    fn reads() -> InMemoryPorts {
+        InMemoryPorts::sample(today(), FinancialYearStart::JANUARY)
     }
 
-    fn call(reads: &Reads, arguments: Value) -> Result<Value, lib_viper::Error> {
+    fn call(reads: &InMemoryPorts, arguments: Value) -> Result<Value, lib_viper::Error> {
         tools()
             .first()
             .expect("the Bills have a tool")
-            .call(reads, arguments)
+            .call(reads, arguments, DAY)
     }
 
     fn whole_range() -> Value {
@@ -623,9 +580,8 @@ mod tests {
     #[test]
     fn each_entry_has_the_status_and_amount_the_page_shows() {
         let reads = reads();
-        let plans = reads.ports.bills.plans.clone();
+        let plans = reads.bills.plans.clone();
         let entries: Vec<_> = reads
-            .ports
             .bills
             .entries
             .iter()
@@ -637,7 +593,7 @@ mod tests {
         let listed = result["entries"].as_array().expect("a list");
         assert_eq!(listed.len(), entries.len());
         assert!(listed.len() > 3, "the sample has several entries");
-        let splits = reads.ports.reads.splits.clone();
+        let splits = reads.reads.splits.clone();
         for read in listed {
             let entry = entries
                 .iter()
@@ -713,18 +669,8 @@ mod tests {
     }
 
     struct Writes {
-        shared: SharedPorts,
-        ports: std::rc::Rc<std::cell::RefCell<InMemoryPorts>>,
-    }
-
-    impl AssistantWrites for Writes {
-        fn ports(&self) -> SharedPorts {
-            self.shared.clone()
-        }
-
-        fn today(&self) -> Date {
-            today()
-        }
+        shared: crate::SharedPorts,
+        ports: std::rc::Rc<RefCell<InMemoryPorts>>,
     }
 
     const CLAUDE: Wording<'static> = Wording {
@@ -741,7 +687,7 @@ mod tests {
     fn write(writes: &Writes, name: &str, arguments: Value) -> lib_viper::assistant::WriteAnswer {
         let tools = write_tools();
         let tool = tools.iter().find(|tool| tool.name == name).expect("a tool");
-        tool.call(writes, arguments, CLAUDE, &mut Vec::new())
+        tool.call(&*writes.shared, arguments, DAY, CLAUDE, &mut Vec::new())
     }
 
     fn open_entry(writes: &Writes) -> BillScheduleEntry {
@@ -838,8 +784,9 @@ mod tests {
             .expect("its plan");
 
         let skipped = skip_bill(
-            &writes,
+            &*writes.shared,
             serde_json::from_value(entry_args(&entry)).expect("decodes"),
+            DAY,
             CLAUDE,
         )
         .expect("open");
@@ -854,16 +801,18 @@ mod tests {
             Some(format!("Skip Bill {name} due {} in home.pldb?", entry.due))
         );
         let change = skip_bill(
-            &writes,
+            &*writes.shared,
             serde_json::from_value(entry_args(&entry)).expect("decodes"),
+            DAY,
             CLAUDE,
         )
         .expect("already skipped");
         assert_eq!(change.label, None, "a second skip changes nothing");
         assert_eq!(change.question, None);
         let unskipped = unskip_bill(
-            &writes,
+            &*writes.shared,
             serde_json::from_value(entry_args(&entry)).expect("decodes"),
+            DAY,
             CLAUDE,
         )
         .expect("skipped");
@@ -883,8 +832,9 @@ mod tests {
             ))
         );
         let again = unskip_bill(
-            &writes,
+            &*writes.shared,
             serde_json::from_value(entry_args(&entry)).expect("decodes"),
+            DAY,
             CLAUDE,
         )
         .expect("already open");
@@ -957,8 +907,9 @@ mod tests {
 
         let text = refused(write(&writes, "match_bill", arguments(bad)));
         let change = match_bill(
-            &writes,
+            &*writes.shared,
             serde_json::from_value(arguments(split)).expect("decodes"),
+            DAY,
             CLAUDE,
         )
         .expect("a candidate");

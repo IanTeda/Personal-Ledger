@@ -4,24 +4,28 @@
 //! are [`period_figures`], the one query every Budgets surface reads, so an Assistant's agree with
 //! the screen. Transport-free: the types derive `serde` and `schemars` and the descriptors are
 //! `lib-viper`'s, so `lib-database` binds the read to its read snapshot and the write to
-//! `LedgerPorts`, and `lib-mcp` serves them without this crate knowing either.
+//! `LedgerPorts`, and `lib-mcp` serves them without this crate knowing either. Both bind to
+//! [`BudgetsPorts`], the Budgets page's own ports, and read the day from their [`ToolContext`].
 //!
 //! An argument the tool refuses (an id or a month that doesn't read) is refused as it decodes,
 //! through `serde`'s `try_from`, so it reaches the model as a tool error carrying the bad-arguments
 //! Message. An id that reads but names no Budget answers with a null `budget`, as an id that names
 //! no row matches nothing in the Transactions' tools.
 
+use std::cell::RefCell;
+
 use lib_core::{BudgetId, CategoryId, Date, Money, Period};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat, Wording};
+use lib_viper::assistant::{
+    AssistantTool, AssistantWrite, Change, Patch, Repeat, ToolContext, Wording,
+};
 
-use crate::protocols::SharedPorts;
 use crate::{
-    Budget, BudgetReads, BudgetRepository, Budgets, CategoryFigures, Error, Result,
-    SetMonthlyLimit, msg, period_figures,
+    Budget, BudgetReads, Budgets, BudgetsPorts, CategoryFigures, Error, Result, SetMonthlyLimit,
+    msg, period_figures,
 };
 
 /// The key an Assistant's access to the Budgets is set by (ADR-0070).
@@ -41,17 +45,6 @@ const BUDGET_MONTH_DESCRIPTION: &str = "Gives one Budget's figures for one calen
      Categories, with the spending on Categories without a Budget Amount apart. Category ids are \
      the ones the Categories tools list.";
 
-/// What the Budgets' tool reads: the Budgets, the read ports their figures take, and the Clock's
-/// day, which the binder hands in so no handler builds a Clock (ADR-0069).
-pub trait AssistantReads {
-    fn budgets(&self) -> &dyn BudgetRepository;
-
-    fn reads(&self) -> &dyn BudgetReads;
-
-    /// The Clock's day as the Client reads it.
-    fn today(&self) -> Date;
-}
-
 const SET_MONTHLY_LIMIT: &str = "set_monthly_limit";
 
 const SET_MONTHLY_LIMIT_DESCRIPTION: &str = "Sets one Category's monthly Budget Amount, from this \
@@ -62,18 +55,9 @@ const SET_MONTHLY_LIMIT_DESCRIPTION: &str = "Sets one Category's monthly Budget 
      month are refused. Makes one change; returns the Category's Budget Amount this month, with \
      `changed: false` when it was already that.";
 
-/// What the Budgets' write tool reads and writes: the Budgets ports the Budgets page and its
-/// Dialogs share, and the Clock's day, which the binder hands in so no handler builds a Clock
-/// (ADR-0069).
-pub trait AssistantWrites {
-    fn ports(&self) -> SharedPorts;
-
-    /// The Clock's day as the Client reads it.
-    fn today(&self) -> Date;
-}
-
-/// The Budgets' write tool.
-pub fn write_tools() -> Vec<AssistantWrite<dyn AssistantWrites>> {
+/// The Budgets' write tool, over the ports the Budgets page and its Dialogs share, borrowed for
+/// the one change each call makes.
+pub fn write_tools() -> Vec<AssistantWrite<RefCell<dyn BudgetsPorts>>> {
     vec![AssistantWrite::new(
         SET_MONTHLY_LIMIT,
         SET_MONTHLY_LIMIT_DESCRIPTION,
@@ -84,8 +68,8 @@ pub fn write_tools() -> Vec<AssistantWrite<dyn AssistantWrites>> {
     )]
 }
 
-/// The Budgets' tool, over the Budgets' reads.
-pub fn tools() -> Vec<AssistantTool<dyn AssistantReads>> {
+/// The Budgets' tool, over the Budgets' ports.
+pub fn tools() -> Vec<AssistantTool<dyn BudgetsPorts>> {
     vec![AssistantTool::read(
         BUDGET_MONTH,
         BUDGET_MONTH_DESCRIPTION,
@@ -248,7 +232,11 @@ fn assistant_budget(budget: &Budget, reads: &dyn BudgetReads) -> AssistantBudget
 }
 
 /// The figures of Budget `budget_id`, or the default Budget, for the month, by [`period_figures`].
-pub fn budget_month(reads: &dyn AssistantReads, input: BudgetMonthInput) -> BudgetMonth {
+pub fn budget_month(
+    reads: &dyn BudgetsPorts,
+    input: BudgetMonthInput,
+    context: ToolContext,
+) -> BudgetMonth {
     let budgets = Budgets::from_stored(reads.budgets().budgets());
     let found = match input.budget_id {
         Some(id) => budgets.get(id),
@@ -263,7 +251,7 @@ pub fn budget_month(reads: &dyn AssistantReads, input: BudgetMonthInput) -> Budg
             categories: Vec::new(),
         };
     };
-    let figures = period_figures(budget, reads.reads(), input.month, reads.today());
+    let figures = period_figures(budget, reads.reads(), input.month, context.today);
     BudgetMonth {
         month,
         budget: Some(assistant_budget(budget, reads.reads())),
@@ -320,8 +308,9 @@ pub struct AssistantLimit {
 /// Sets the Category's limit through [`SetMonthlyLimit`], as the Add and Edit category Dialogs do;
 /// an amount it already has writes nothing (ADR-0072).
 pub fn set_monthly_limit(
-    ports: &dyn AssistantWrites,
+    ports: &RefCell<dyn BudgetsPorts>,
     arguments: SetMonthlyLimitArguments,
+    context: ToolContext,
     wording: Wording<'_>,
 ) -> Result<Change<AssistantLimit>> {
     let amount = match arguments.amount {
@@ -332,9 +321,8 @@ pub fn set_monthly_limit(
         ),
         Patch::Clear | Patch::Keep => None,
     };
-    let today = ports.today();
-    let shared = ports.ports();
-    let mut ports = shared.borrow_mut();
+    let today = context.today;
+    let mut ports = ports.borrow_mut();
     let budget_id = match arguments.budget_id {
         Some(id) => id,
         None => {
@@ -419,49 +407,29 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::BudgetRepository;
     use crate::fake::InMemoryPorts;
-
-    struct Reads {
-        ports: InMemoryPorts,
-        today: Date,
-    }
-
-    impl AssistantReads for Reads {
-        fn budgets(&self) -> &dyn BudgetRepository {
-            &self.ports.budgets
-        }
-
-        fn reads(&self) -> &dyn BudgetReads {
-            &self.ports.reads
-        }
-
-        fn today(&self) -> Date {
-            self.today
-        }
-    }
 
     fn today() -> Date {
         Date::ymd(2026, 9, 21)
     }
 
-    fn reads() -> Reads {
-        Reads {
-            ports: InMemoryPorts::sample(today()),
-            today: today(),
-        }
+    fn reads() -> InMemoryPorts {
+        InMemoryPorts::sample(today())
     }
 
-    fn call(reads: &Reads, arguments: Value) -> Result<Value, lib_viper::Error> {
-        tools()
-            .first()
-            .expect("the Budgets have a tool")
-            .call(reads, arguments)
+    fn call(reads: &InMemoryPorts, arguments: Value) -> Result<Value, lib_viper::Error> {
+        tools().first().expect("the Budgets have a tool").call(
+            reads,
+            arguments,
+            ToolContext { today: today() },
+        )
     }
 
-    use std::cell::RefCell;
     use std::rc::Rc;
 
     use crate::presenter::test_support as presenter;
+    use crate::protocols::SharedPorts;
 
     const GROCERIES: CategoryId = CategoryId::seed(7);
     const FOOD: CategoryId = CategoryId::seed(6);
@@ -472,13 +440,10 @@ mod tests {
         shared: SharedPorts,
     }
 
-    impl AssistantWrites for Writes {
-        fn ports(&self) -> SharedPorts {
-            self.shared.clone()
-        }
-
-        fn today(&self) -> Date {
-            presenter::today()
+    /// The day the Budgets' Presenter tests seed their sample on.
+    fn written_on() -> ToolContext {
+        ToolContext {
+            today: presenter::today(),
         }
     }
 
@@ -497,7 +462,7 @@ mod tests {
     }
 
     fn limit(writes: &Writes, arguments: Value) -> Result<Change<AssistantLimit>> {
-        set_monthly_limit(writes, decoded(arguments), CLAUDE)
+        set_monthly_limit(&*writes.shared, decoded(arguments), written_on(), CLAUDE)
     }
 
     fn money(text: &str) -> Money {
@@ -610,15 +575,15 @@ mod tests {
     #[test]
     fn the_write_tool_is_set_monthly_limit_of_the_budgets_domain_answering_json() {
         let writes = writes();
-        let writes: &dyn AssistantWrites = &writes;
         let tools = write_tools();
 
         let [tool] = tools.as_slice() else {
             panic!("one tool, found {}", tools.len());
         };
         let wrote = tool.call(
-            writes,
+            &*writes.shared,
             json!({ "category_id": GROCERIES.to_string(), "amount": "50" }),
+            written_on(),
             CLAUDE,
             &mut Vec::new(),
         );
@@ -648,10 +613,10 @@ mod tests {
     #[test]
     fn with_no_budget_named_it_is_the_default_budgets_figures_as_the_screen_reads_them() {
         let reads = reads();
-        let budgets = Budgets::from_stored(reads.ports.budgets.budgets());
+        let budgets = Budgets::from_stored(reads.budgets.budgets());
         let default = budgets.default_budget().expect("the sample has a default");
         let month = Period::of(today());
-        let screen = period_figures(default, &reads.ports.reads, month, today());
+        let screen = period_figures(default, &reads.reads, month, today());
 
         let result = call(&reads, json!({ "month": "2026-09" })).expect("reads");
 
@@ -698,7 +663,7 @@ mod tests {
     #[test]
     fn a_named_budget_is_the_one_read() {
         let reads = reads();
-        let budget = reads.ports.budgets.budgets().remove(0);
+        let budget = reads.budgets.budgets().remove(0);
 
         let result = call(
             &reads,

@@ -43,7 +43,7 @@ mod transactions;
 mod units;
 
 pub(crate) use accounts::{StoredAccountRepository, StoredAccountsPorts};
-pub(crate) use bills::{StoredBillRepository, StoredBillsPorts};
+pub(crate) use bills::StoredBillsPorts;
 pub(crate) use budgets::StoredBudgetsPorts;
 pub(crate) use categories::{StoredCategoriesPorts, StoredCategoryRepository};
 pub(crate) use documents::StoredDocumentsPorts;
@@ -501,9 +501,9 @@ impl LedgerPorts {
         self.tags.clone()
     }
 
-    /// The ports `lib-tags`', `lib-payees`', `lib-categories`', `lib-budgets`' and `lib-bills`' write tools run
-    /// over for one call, shared out as the Dialogs hold them, with `today` (ADR-0074).
-    pub(crate) fn assistant_writes(&self, today: lib_core::Date) -> crate::assistant::WriteHost {
+    /// The ports `lib-tags`', `lib-payees`', `lib-categories`', `lib-budgets`' and `lib-bills`'
+    /// write tools run over for one call, shared out as the Dialogs hold them (ADR-0074).
+    pub(crate) fn assistant_writes(&self) -> crate::assistant::WriteHost {
         crate::assistant::WriteHost {
             tags: self.tags.clone(),
             payees: self.payees.clone(),
@@ -511,7 +511,6 @@ impl LedgerPorts {
             category_save: self.category_save(),
             budgets: self.budgets.clone(),
             bills: self.bills.clone(),
-            today,
         }
     }
 
