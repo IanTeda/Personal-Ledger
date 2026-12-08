@@ -1,5 +1,7 @@
-//! The loopback MCP server an Assistant reads the open Ledger through (ADR-0068, ADR-0071): an
-//! adapter crate holding only the transport. `rmcp`'s stateless Streamable HTTP service on `axum`
+//! The Assistant host both Clients share (ADR-0068, ADR-0071): the loopback MCP server an Assistant
+//! reads the open Ledger through, the device's answers to `lib-assistant`'s ports over `lib-config`
+//! (`device.rs`), and the [`AssistantHosting`] the AI assistants page is hosted over; each Client
+//! keeps only its clipboard. The transport: `rmcp`'s stateless Streamable HTTP service on `axum`
 //! answers `POST /mcp` on `127.0.0.1:<port>`, behind a bearer check against the token hashes it was
 //! last handed and `rmcp`'s Host and Origin checks. Each Assistant is shown and may call only the
 //! tools its access per domain allows, served through `lib-viper`'s [`AssistantToolbox`], which
@@ -12,11 +14,15 @@
 
 mod approval;
 mod auth;
+mod device;
 mod error;
 mod handler;
+mod hosting;
 mod server;
 mod write;
 
+pub use device::{AssistantsConfFile, ConfSwitch, OsTokenMint, ToolDomains};
 pub use error::{Error, Result};
+pub use hosting::{AssistantHosting, LedgerPath};
 pub use server::McpServer;
 pub use write::{WRITE_WAIT, WriteCall, WriteCalls, WriteSender, write_channel};

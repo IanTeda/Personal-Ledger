@@ -210,10 +210,10 @@ mod tests {
     use lib_core::configuration::KeyBindingConfig;
 
     use super::*;
-    use crate::assistant::AssistantHosting;
     use crate::view::View;
     use crate::view::settings::tests::{render_at, render_dialog_at};
     use crate::view::settings::{SettingsPage, SettingsView};
+    use lib_mcp::AssistantHosting;
 
     /// The fakes behind a hosted page, for a test to read back.
     struct Fakes {
@@ -255,7 +255,6 @@ mod tests {
             ledger: Rc::new(|_| {}),
             enabled,
             port: 7421,
-            tools: lib_database::AssistantTools::bound(lib_core::Clock::fixed(day())),
             calls: Rc::default(),
         };
         let host = Rc::new(RefCell::new(AssistantsHost::new(

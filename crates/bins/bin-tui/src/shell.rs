@@ -39,7 +39,7 @@ use ratatui::{
 };
 use tokio::sync::mpsc;
 
-use crate::assistant::{AssistantHosting, AssistantsHost, ShellClipboard};
+use crate::assistant::{AssistantsHost, ShellClipboard};
 use crate::link::{Outside, System};
 use crate::{
     colours::Colours,
@@ -89,6 +89,7 @@ use crate::{
         transactions::TransactionsView,
     },
 };
+use lib_mcp::AssistantHosting;
 
 /// How often an [`Action::Tick`] fires in the absence of input.
 const TICK_RATE: Duration = Duration::from_millis(250);
@@ -388,13 +389,17 @@ impl Shell {
         self
     }
 
-    /// Hosts Settings › AI assistants over `hosting`, whose server `main` runs on its Tokio runtime:
-    /// each Ledger opened or closed from now on is told to it (ADR-0068), and a token copied goes
-    /// through the Shell's own copy. Call [`Self::bring_up_assistants`] once the start-up Ledger is
-    /// open.
-    pub fn with_assistants(mut self, hosting: AssistantHosting) -> Self {
+    /// Hosts Settings › AI assistants over `hosting`, whose server `main` runs on its Tokio runtime
+    /// over `tools`, which the Shell runs each write through: each Ledger opened or closed from now
+    /// on is told to it (ADR-0068), and a token copied goes through the Shell's own copy. Call
+    /// [`Self::bring_up_assistants`] once the start-up Ledger is open.
+    pub fn with_assistants(
+        mut self,
+        hosting: AssistantHosting,
+        tools: lib_database::AssistantTools,
+    ) -> Self {
         let calls = hosting.calls.borrow_mut().take();
-        self.assistant_writes = calls.map(|calls| (calls, hosting.tools.clone()));
+        self.assistant_writes = calls.map(|calls| (calls, tools));
         let clipboard = Rc::new(ShellClipboard(self.action_tx.clone()));
         let host = AssistantsHost::new(
             hosting,
@@ -3400,7 +3405,6 @@ mod tests {
             }),
             enabled,
             port: 7421,
-            tools: lib_database::AssistantTools::bound(test_clock()),
             calls: Rc::default(),
         };
         (hosting, server, told)
@@ -3430,7 +3434,7 @@ mod tests {
         *hosting.calls.borrow_mut() = Some(calls);
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
         let shell = Shell::new(test_clock())
-            .with_assistants(hosting)
+            .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()))
             .with_open_ledger("test.pldb", stores);
         let shared = shell
             .ledger
@@ -3496,7 +3500,7 @@ mod tests {
         let (hosting, server, told) = recording_hosting(true);
         let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
         let mut shell = Shell::new(test_clock())
-            .with_assistants(hosting)
+            .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()))
             .with_open_ledger("test.pldb", stores);
         shell.bring_up_assistants();
         assert!(matches!(
@@ -3534,7 +3538,8 @@ mod tests {
             assistant,
         ]));
         hosting.file = file.clone();
-        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
+        let mut shell = Shell::new(test_clock())
+            .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()));
         shell.bring_up_assistants();
 
         server.used_by(lib_assistant::AssistantId(1));
@@ -3550,7 +3555,8 @@ mod tests {
     fn a_switched_off_server_is_not_started_at_launch() {
         crate::locale::init_for_tests();
         let (hosting, server, _) = recording_hosting(false);
-        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
+        let mut shell = Shell::new(test_clock())
+            .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()));
 
         shell.bring_up_assistants();
 
@@ -3565,7 +3571,8 @@ mod tests {
         crate::locale::init_for_tests();
         let (hosting, server, _) = recording_hosting(true);
         server.answer(Some(lib_assistant::Reason::AddrInUse));
-        let mut shell = Shell::new(test_clock()).with_assistants(hosting);
+        let mut shell = Shell::new(test_clock())
+            .with_assistants(hosting, lib_database::AssistantTools::bound(test_clock()));
 
         shell.bring_up_assistants();
 

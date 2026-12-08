@@ -10,12 +10,16 @@ license.workspace = true
 # Usage is specified by tests, not doctests (see CLAUDE.md Conventions).
 doctest = false
 
-# The MCP adapter crate (ADR-0071): only `lib-core`, `lib-viper`, `lib-assistant` and the transport,
-# dev-dependencies included (`lib-database`'s `viper_dependencies.rs`, `deny.toml`).
+# The Assistant host (ADR-0071): only `lib-core`, `lib-config`, `lib-viper`, `lib-assistant` and the
+# transport, never `lib-database`, dev-dependencies included (`lib-database`'s `viper_dependencies.rs`, `deny.toml`).
 [dependencies]
 ## -- Internal Dependencies --
 # The `AssistantServer` port it answers, its types and the tool errors' Messages.
 lib_assistant = { path = "../lib-assistant" }
+# `assistants.conf` and `[AI-Assistants]`, which the device ports answer over.
+lib_config = { path = "../lib-config" }
+# The Clock the page's ports date each Assistant from, and the switch's `ConfigValue`.
+lib_core = { path = "../lib-core" }
 # The `AssistantToolbox` it serves the tools through.
 lib_viper = { path = "../lib-viper" }
 
@@ -44,6 +48,10 @@ rmcp = { version = "3.12.1", default-features = false, features = [
 tokio-util = { version = "0.7.20" }
 
 [dev-dependencies]
+# The `AssistantsFile` contract, run over the device's shim, and the recording clipboard.
+lib_assistant = { path = "../lib-assistant", features = ["test-support"] }
+lib_core = { path = "../lib-core", features = ["test-support"] }
+tempfile = { workspace = true }
 # The end-to-end test's JSON-RPC posts, as `bin-sync-server`'s `auth_flow.rs` makes them.
 reqwest = { workspace = true, features = ["json"] }
 

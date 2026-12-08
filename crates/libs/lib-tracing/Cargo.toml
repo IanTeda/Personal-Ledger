@@ -15,7 +15,6 @@ doctest = false
 lib_core = { path = "../lib-core" }
 
 #-- Workspace Dependencies --
-sqlx = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 

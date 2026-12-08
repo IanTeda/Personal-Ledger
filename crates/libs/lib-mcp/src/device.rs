@@ -1,15 +1,13 @@
-//! The Desktop's answers to `lib-assistant`'s device ports (ADR-0071): [`AssistantsConfFile`]
-//! implements `AssistantsFile` over `lib_config`'s `assistants.conf`, mapping types only, as
-//! `settings::device` answers `DeviceFile` over `ConfigWriter`; `lib_config` keeps the format, the
-//! writer and the Unix permission check. [`OsTokenMint`] makes each token from the OS random
-//! source, [`ConfSwitch`] writes `[AI-Assistants] enabled` through the same `ConfigWriter`,
-//! [`DesktopClipboard`] copies through gpui's and [`ToolDomains`] lists the bound tool list's
-//! domains.
+//! The device's answers to `lib-assistant`'s ports, shared by both Clients (ADR-0071):
+//! [`AssistantsConfFile`] implements `AssistantsFile` over `lib_config`'s `assistants.conf`, mapping
+//! types only; `lib_config` keeps the format, the writer and the Unix permission check.
+//! [`OsTokenMint`] makes each token from the OS random source, [`ConfSwitch`] writes
+//! `[AI-Assistants] enabled` through the device's `ConfigWriter` and [`ToolDomains`] lists the
+//! bound tool list's domains. Each Client keeps only its clipboard.
 
-use gpui::{AsyncApp, ClipboardItem};
 use lib_assistant::{
     Access, AccessLevels, Approval, Assistant, AssistantDomain, AssistantDomains, AssistantId,
-    AssistantsFile, Chmod, Clipboard, Error, ServerSwitch, Token, TokenHash, TokenMint,
+    AssistantsFile, Chmod, Error, ServerSwitch, Token, TokenHash, TokenMint,
 };
 use lib_config::{
     AssistantAccess, AssistantApprove, AssistantRecord, AssistantsConf, ConfigWriter,
@@ -176,23 +174,6 @@ impl ServerSwitch for ConfSwitch {
                 tracing::error!(%error, enabled, "Couldn't write the Assistant server switch");
                 Error::WriteFailed
             })
-    }
-}
-
-/// gpui's clipboard, reached from a Presenter that holds no gpui context: each copy is a task on
-/// the foreground executor, which writes once the running update has ended.
-#[derive(Clone)]
-pub(crate) struct DesktopClipboard(pub(crate) AsyncApp);
-
-impl Clipboard for DesktopClipboard {
-    fn copy(&self, text: &str) {
-        let text = text.to_owned();
-        self.0
-            .spawn(async move |cx| {
-                // An app already gone has no clipboard to write.
-                let _ = cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
-            })
-            .detach();
     }
 }
 

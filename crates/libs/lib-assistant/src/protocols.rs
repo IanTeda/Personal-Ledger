@@ -1,7 +1,8 @@
-//! The ports Assistant Access reaches the device through (ADR-0071). Each Client answers them:
-//! [`AssistantsFile`] as a thin shim over `lib-config`'s `assistants.conf`, [`TokenMint`] over the
-//! OS random source, [`ServerSwitch`] over `lib-config`'s writer, [`Clipboard`] over its own and
-//! [`AssistantDomains`] from the bound tool list; `lib-mcp` answers [`AssistantServer`] directly.
+//! The ports Assistant Access reaches the device through (ADR-0071). `lib-mcp`, the Assistant host,
+//! answers them for both Clients: [`AssistantsFile`] over `lib-config`'s `assistants.conf`,
+//! [`TokenMint`] over the OS random source, [`ServerSwitch`] over `lib-config`'s writer,
+//! [`AssistantDomains`] from the bound tool list and [`AssistantServer`] directly; each Client
+//! answers only [`Clipboard`], over its own.
 //! The page and its Dialogs share them as [`AssistantPorts`] and ask for navigation through
 //! [`AssistantsRouter`].
 

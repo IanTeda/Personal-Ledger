@@ -1,24 +1,23 @@
 //! The AI assistants module's Desktop half (ADR-0071, #1755): the Views for Settings › AI
 //! assistants and its Add, Edit and Revoke assistant Dialogs, `impl AssistantsRouter`, and the
-//! device ports `lib-assistant`'s Presenters reach. Every rule, every piece of text, the keymap
-//! and the hints are `lib-assistant`'s; this folder draws the view models, routes, and answers
-//! the ports.
+//! clipboard. Every rule, every piece of text, the keymap and the hints are `lib-assistant`'s, and
+//! the other device ports and the hosting `lib-mcp`'s; this folder draws the view models, routes,
+//! and answers the clipboard.
 //!
-//! - `device.rs` answers the ports over `lib-config`, the OS random source and gpui.
-//! - `hosting.rs` is what the page is hosted over: the device's ports and `lib-mcp`'s server,
-//!   installed by the composition root, which the Shell tells of each Ledger opened or closed.
+//! - `clipboard.rs` answers the `Clipboard` port over gpui's.
+//! - `hosting.rs` installs `lib-mcp`'s `AssistantHosting`, with the bound tools beside it, as a
+//!   gpui `Global`, which the Shell tells of each Ledger opened or closed.
 //! - `view/page.rs` is the page Presenter's `PageView`, hosted in the generic `ModulePage` as a
 //!   This device page; `view/dialog.rs` is the Dialogs' `DialogView`s.
 //! - `router.rs` is the Router and the module's entry point ([`assistants_page`]).
 
-mod device;
+mod clipboard;
 mod hosting;
 mod router;
 mod view;
 
-pub(crate) use device::DesktopClipboard;
-pub use device::{AssistantsConfFile, ConfSwitch, OsTokenMint, ToolDomains};
-pub use hosting::{AssistantHosting, install};
+pub(crate) use clipboard::DesktopClipboard;
+pub use hosting::install;
 pub(crate) use hosting::{hosting, ledger_opened, stop, take_uses, take_writes};
 pub(crate) use router::assistants_page;
 

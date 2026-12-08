@@ -4,17 +4,16 @@
 //! are `lib-assistant`'s; this folder turns crossterm keys into Presenter events and the Shell
 //! draws the view models, as the Desktop's `assistant/` does in gpui.
 //!
-//! - `device.rs` answers the ports over `lib-config`, the OS random source and the Shell's copy.
-//! - `hosting.rs` is what the page is hosted over: the device's ports and `lib-mcp`'s server,
-//!   built by `main`, which the Shell tells of each Ledger opened or closed.
+//! - `clipboard.rs` answers the `Clipboard` port through the Shell's copy; `lib-mcp` answers the
+//!   other device ports and builds the `AssistantHosting` the page is hosted over, which `main`
+//!   hands the Shell and the Shell tells of each Ledger opened or closed.
 //! - `dialog.rs` hosts each Dialog's Presenter and draws it as a floating window.
 //! - this file is [`AssistantsHost`]: the page Presenter, the Dialog open over it, and the Router
 //!   that collects what a Presenter asked for. The Shell holds one for the session and lends it to
 //!   each Settings View, since a View is rebuilt on every `:settings`.
 
-mod device;
+mod clipboard;
 mod dialog;
-mod hosting;
 
 use std::path::Path;
 use std::rc::Rc;
@@ -30,6 +29,7 @@ use lib_assistant::{
 };
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
+use lib_mcp::{AssistantHosting, LedgerPath};
 use lib_shell::DialogCommand;
 use lib_toast::{Notice, Notify, ToastKind};
 use lib_viper::dialog::{DialogKeys, DialogRouter};
@@ -37,10 +37,7 @@ use lib_viper::keymap::Keymap;
 use lib_viper::presenter::{PagePresenter as _, Presenter as _};
 use ratatui::{Frame, layout::Rect};
 
-pub use device::{
-    AssistantsConfFile, ConfSwitch, NoClipboard, OsTokenMint, ShellClipboard, ToolDomains,
-};
-pub use hosting::{AssistantHosting, LedgerPath};
+pub use clipboard::{NoClipboard, ShellClipboard};
 
 use crate::colours::Colours;
 use crate::keys::chord;
@@ -71,15 +68,7 @@ impl AssistantsHost {
         config: &KeyBindingConfig,
         ledger_open: bool,
     ) -> Self {
-        let ports = AssistantPorts {
-            file: hosting.file,
-            mint: hosting.mint,
-            server: hosting.server.clone(),
-            domains: hosting.domains,
-            switch: hosting.switch,
-            clipboard,
-            clock,
-        };
+        let ports = hosting.ports(clipboard, clock);
         Self {
             presenter: AssistantsPagePresenter::new(
                 ports.clone(),
@@ -106,7 +95,7 @@ impl AssistantsHost {
     /// one.
     pub fn detached(clock: lib_core::Clock, config: &KeyBindingConfig) -> Self {
         Self::new(
-            AssistantHosting::detached(clock.clone()),
+            AssistantHosting::detached(&lib_database::AssistantTools::bound(clock.clone())),
             Rc::new(NoClipboard),
             clock,
             config,

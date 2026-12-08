@@ -314,15 +314,10 @@ fn ai_assistants_page(
     cx: &mut Context<'_, SettingsView>,
 ) -> Entity<AssistantsPage> {
     let hosting = crate::assistant::hosting(clock, cx);
-    let ports = lib_assistant::AssistantPorts {
-        file: hosting.file,
-        mint: hosting.mint,
-        server: hosting.server,
-        domains: hosting.domains,
-        switch: hosting.switch,
-        clipboard: Rc::new(crate::assistant::DesktopClipboard(cx.to_async())),
-        clock: clock.clone(),
-    };
+    let ports = hosting.ports(
+        Rc::new(crate::assistant::DesktopClipboard(cx.to_async())),
+        clock.clone(),
+    );
     let presenter = lib_assistant::presenter::AssistantsPagePresenter::new(
         ports.clone(),
         hosting.enabled,

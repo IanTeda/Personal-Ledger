@@ -54,8 +54,6 @@ clap = { workspace = true }
 # The state directory `tui-state.json` lives in (`state`).
 dirs = { workspace = true }
 futures-util = { workspace = true }
-# A new Assistant's token, from the OS random source (ADR-0067).
-rand = { workspace = true }
 regex = { workspace = true }
 secrecy = { workspace = true }
 serde = { workspace = true }

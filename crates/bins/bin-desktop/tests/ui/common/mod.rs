@@ -209,7 +209,8 @@ impl AssistantFakes {
     pub fn install(app: &mut TestAppContext, names: &[&str], enabled: bool) -> Self {
         use lib_assistant::fake::{FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch};
         let clock = lib_core::Clock::fixed(today());
-        let mut hosting = bin_desktop::assistant::AssistantHosting::detached(clock);
+        let tools = lib_database::AssistantTools::bound(clock);
+        let mut hosting = lib_mcp::AssistantHosting::detached(&tools);
         let file = Rc::new(InMemoryAssistantsFile::holding(Vec::new()));
         let domains = hosting.domains.domains();
         for (at, name) in names.iter().enumerate() {
@@ -246,7 +247,7 @@ impl AssistantFakes {
         hosting.enabled = enabled;
         let (writes, calls) = lib_mcp::write_channel();
         hosting.calls = Rc::new(RefCell::new(Some(calls)));
-        app.update(|cx| bin_desktop::assistant::install(hosting, cx));
+        app.update(|cx| bin_desktop::assistant::install(hosting, tools, cx));
         Self {
             file,
             server,

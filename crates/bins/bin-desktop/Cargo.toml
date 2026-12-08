@@ -70,8 +70,6 @@ lib_tracing = { path = "../../libs/lib-tracing" }
 ## -- Workspace Dependencies --
 bigdecimal = { workspace = true }
 clap = { workspace = true }
-# A new Assistant's token, from the OS random source (ADR-0067).
-rand = { workspace = true }
 dirs = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

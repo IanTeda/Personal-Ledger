@@ -9,8 +9,8 @@ Assistant Access lets an AI assistant read, and where a domain allows change, th
 ## Crates
 
 - `lib-assistant` is the feature crate: the page's Presenter, the Add, Edit and Revoke Dialogs' Presenters, their Interactors, token hashing and the ports `AssistantsFile`, `TokenMint`, `AssistantServer` and `AssistantDomains` (ADR-0071).
-- `lib-mcp` is an adapter crate: rmcp on axum, the bearer and Origin checks, the access filter per request, the approval round trip and the server's lifecycle. It holds no rule and never reads `assistants.conf`: `lib-assistant` hands it the served assistants through `set_assistants`.
-- `lib-config` owns `assistants.conf` (the format, the `0700` folder, the `0600` create-new-and-rename writer and the Unix owner and mode check, ADR-0067), and each bin answers `AssistantsFile` over it.
+- `lib-mcp` is an adapter crate and the Assistant host both Clients share: rmcp on axum, the bearer and Origin checks, the access filter per request, the approval round trip and the server's lifecycle; the device ports over `lib-config` and the OS random source (`AssistantsConfFile`, `OsTokenMint`, `ConfSwitch`, `ToolDomains`); and `AssistantHosting`, which builds the page's `AssistantPorts` from a Client's clipboard. It holds no rule, and its server never reads `assistants.conf`: `lib-assistant` hands it the served assistants through `set_assistants`. Each Client keeps only its clipboard, and the bound `AssistantTools` beside the hosting, handed to it as an `Arc<dyn AssistantToolbox>`.
+- `lib-config` owns `assistants.conf` (the format, the `0700` folder, the `0600` create-new-and-rename writer and the Unix owner and mode check, ADR-0067), and `lib-mcp`'s `AssistantsConfFile` answers `AssistantsFile` over it.
 - `lib-viper` holds `AssistantTool` and the `AssistantToolbox` trait, which `lib-mcp` reaches the tools through.
 - `lib-database` binds the tools: `AssistantTools` implements `AssistantToolbox`.
 - `viper_dependencies.rs` and `deny.toml` enforce the dependency rules: no feature crate names `rmcp`, `axum` or `tokio`, and only the bins depend on `lib-assistant` or `lib-mcp`.

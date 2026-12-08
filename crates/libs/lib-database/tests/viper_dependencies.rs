@@ -65,8 +65,9 @@ const PRICE_FEED_FEATURES: &[&str] = &["lib_units"];
 const MCP: &str = "lib_mcp";
 
 /// The only workspace crates [`MCP`] may depend on, dev-dependencies included: it reaches the
-/// tools through `lib_viper`'s `AssistantToolbox`, never `lib_database` (ADR-0071, #1765).
-const MCP_WORKSPACE: &[&str] = &["lib_core", "lib_viper", "lib_assistant"];
+/// tools through `lib_viper`'s `AssistantToolbox`, never `lib_database` (ADR-0071, #1765), and
+/// answers the device ports over `lib_config`, as the Assistant host (#1775).
+const MCP_WORKSPACE: &[&str] = &["lib_core", "lib_config", "lib_viper", "lib_assistant"];
 
 /// Crates no feature crate may depend on besides the other feature crates: the toolkits, and
 /// `lib_config` and `lib_tracing`, which only the bins and `lib_database` reach (a feature crate
@@ -568,7 +569,8 @@ fn violations_keeps_lib_price_feed_off_every_feature_crate_but_lib_units() {
 }
 
 #[test]
-fn violations_keeps_lib_mcp_on_lib_core_lib_viper_and_lib_assistant_and_off_lib_database() {
+fn violations_keeps_lib_mcp_on_lib_core_lib_config_lib_viper_and_lib_assistant_and_off_lib_database()
+ {
     let metadata = serde_json::json!({
         "packages": [
             {
@@ -584,6 +586,7 @@ fn violations_keeps_lib_mcp_on_lib_core_lib_viper_and_lib_assistant_and_off_lib_
                     { "name": "lib_database" },
                     { "name": "lib_tags" },
                     { "name": "lib_config" },
+                    { "name": "lib_tracing" },
                 ]
             },
             { "name": "lib_assistant", "dependencies": [{ "name": "lib_mcp" }] },
@@ -598,7 +601,7 @@ fn violations_keeps_lib_mcp_on_lib_core_lib_viper_and_lib_assistant_and_off_lib_
         vec![
             "lib_mcp -> lib_database",
             "lib_mcp -> lib_tags",
-            "lib_mcp -> lib_config",
+            "lib_mcp -> lib_tracing",
             "lib_assistant -> lib_mcp",
             "lib_viper -> lib_mcp",
         ]
