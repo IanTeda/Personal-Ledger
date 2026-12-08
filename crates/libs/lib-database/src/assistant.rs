@@ -7,23 +7,25 @@
 //! input with one commit, so the merge, the Interactor and the commit see the same rows.
 //!
 //! The MCP server's handlers run on tokio workers, while the stores the Clients hold are `Rc` and
-//! live on the UI thread, so a call never reaches them (ADR-0068). Instead each call, inside one
-//! `spawn_blocking`, starts a read-only [`Writer`] of its own on the Ledger file its Client has
-//! open and loads, through each adapter's own `load`, only the stores its domain reads (#1776). The
-//! tool reads them through the same Stored repositories and reads the Clients'
-//! `Stored<Domain>Ports` are built from, so an Assistant and a page read a row alike. The handler
-//! runs there and only its JSON leaves the thread; the stores and the writer drop with it. Loading
-//! afresh per call means an Assistant sees every committed write with no cache to invalidate; it
-//! never sees one still in the Client writer's open transaction.
+//! live on the UI thread, so a call never reaches them (ADR-0068). Instead [`AssistantTools`]
+//! keeps one read-only pool on the Ledger file its Client has open, on the server's runtime,
+//! opened by the first call on that file and replaced when a call names another (#1782). Each
+//! call, inside one `spawn_blocking`, loads from that pool, through each adapter's own `load`, only
+//! the stores its domain reads (#1776). The tool reads them through the same Stored repositories
+//! and reads the Clients' `Stored<Domain>Ports` are built from, so an Assistant and a page read a
+//! row alike. The handler runs there and only its JSON leaves the thread; the stores drop with it.
+//! Loading afresh per call means an Assistant sees every committed write with no cache to
+//! invalidate; it never sees one still in the Client writer's open transaction.
 //!
 //! A new domain's tools join by adding its loader, which takes from [`StoreSource`] only the stores
 //! its ports read, and its `tools()` to [`AssistantTools::bound`], bound to that loader.
 
 use std::cell::RefCell;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use lib_accounts::{AccountInstitutions, AccountRepository, AccountUnits};
 use lib_budgets::BudgetsPorts;
@@ -38,7 +40,8 @@ use lib_viper::assistant::{
     ToolFailure, Wording, WriteAnswer,
 };
 use serde_json::Value;
-use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use crate::adapter::store::{
     SharedAccountsStore, SharedBillsStore, SharedBudgetsStore, SharedCategoriesStore,
@@ -57,7 +60,7 @@ use crate::{
 };
 
 /// Where a call's loaders take each store from: the Ledger file, each store loaded by its adapter
-/// through the call's read-only writer, or in a test the in-memory Sample Ledger's stores. A loader
+/// through the shared read-only pool, or in a test the in-memory Sample Ledger's stores. A loader
 /// asks only for the stores its domain reads, so a store it never asks for is never loaded.
 trait StoreSource {
     fn tags(&self) -> Result<SharedTagsStore>;
@@ -73,7 +76,7 @@ trait StoreSource {
 }
 
 /// Each store loaded from the file by its own adapter, as a Client opening the Ledger loads it.
-/// The writer is read-only, so a write that strays in fails in SQLite.
+/// The pool is read-only, so a write that strays in fails in SQLite.
 impl StoreSource for PendingWrites {
     fn tags(&self) -> Result<SharedTagsStore> {
         Ok(Rc::new(RefCell::new(TagsAdapter::load(self.clone())?)))
@@ -462,6 +465,7 @@ pub struct AssistantTools {
     /// Every tool's descriptor, each domain's writes after its reads.
     descriptors: Arc<[ToolDescriptor]>,
     clock: Clock,
+    snapshot: Arc<Snapshot>,
 }
 
 impl AssistantTools {
@@ -564,6 +568,7 @@ impl AssistantTools {
             writes,
             descriptors: descriptors.into(),
             clock,
+            snapshot: Arc::default(),
         }
     }
 
@@ -604,12 +609,41 @@ impl AssistantTools {
     }
 }
 
-/// A read-only writer of a call's own on the Ledger file at `ledger`, the pending batch its stores
-/// load through: a write that strays in fails in SQLite, and the batch is never committed.
-fn read_only(ledger: &Path) -> Result<PendingWrites> {
-    let (writer, _failures) =
-        Writer::spawn(SqliteConnectOptions::new().filename(ledger).read_only(true))?;
-    Ok(PendingWrites::new(writer))
+/// The read-only pool the calls on the Open Ledger share (ADR-0068), keyed by the file it reads, so
+/// the first call after the Client opens or switches Ledger re-points it with no hook of its own.
+#[derive(Debug, Default)]
+struct Snapshot(Mutex<Option<(PathBuf, SqlitePool)>>);
+
+/// How long a snapshot connection may sit idle before it closes, so a Ledger the Client has closed
+/// isn't held open for long, while an Assistant paging through a search reuses one connection.
+const SNAPSHOT_IDLE: Duration = Duration::from_secs(60);
+
+impl Snapshot {
+    /// The pool on the file at `ledger`, opened if the pool held is on another file or none is.
+    /// Call it on the server's runtime, which owns the pool: it connects only when a call first
+    /// reads, so a file that won't open fails that read.
+    fn pool(&self, ledger: &Path) -> SqlitePool {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((file, pool)) = held.as_ref()
+            && file == ledger
+        {
+            return pool.clone();
+        }
+        let pool = SqlitePoolOptions::new()
+            .idle_timeout(SNAPSHOT_IDLE)
+            .connect_lazy_with(SqliteConnectOptions::new().filename(ledger).read_only(true));
+        if let Some((_, replaced)) = held.replace((ledger.to_path_buf(), pool.clone())) {
+            tokio::spawn(async move { replaced.close().await });
+        }
+        pool
+    }
+
+    /// A writer over the pool on the file at `ledger`, for a blocking task to load a call's stores
+    /// through as a [`PendingWrites`] that is never committed: a write that strays in fails in
+    /// SQLite, the pool being read-only. Call it on the server's runtime.
+    fn writer(&self, ledger: &Path) -> Writer {
+        Writer::over(self.pool(ledger), tokio::runtime::Handle::current())
+    }
 }
 
 /// How the transport reaches the tools (ADR-0071): each failure becomes the [`ToolFailure`] the
@@ -621,8 +655,8 @@ impl AssistantToolbox for AssistantTools {
 
     /// Runs the tool `name` on an Assistant's `arguments` against the Ledger file at `ledger`, the
     /// one its Client has open, returning the tool's result as JSON. Call it on a tokio runtime:
-    /// the load, through a read-only writer of the call's own, and the handler run in one blocking
-    /// task, and the writer stops when it ends. It fails as [`ToolFailure::NoLedgerOpen`] with no
+    /// the load, through the Ledger's shared read-only pool, and the handler run in one blocking
+    /// task. It fails as [`ToolFailure::NoLedgerOpen`] with no
     /// Ledger open, [`ToolFailure::UnknownTool`] for a name not on the list,
     /// [`ToolFailure::BadArguments`] for arguments the tool's input refuses, or
     /// [`ToolFailure::Failed`], logged, if the file can't be read or the task stops.
@@ -639,9 +673,11 @@ impl AssistantToolbox for AssistantTools {
         let name = tools[at].name();
         tracing::debug!(tool = name, "Assistant tool called");
         let today = self.clock.today();
+        let snapshot = Arc::clone(&self.snapshot);
         ToolCall::new(async move {
+            let writer = snapshot.writer(&ledger);
             tokio::task::spawn_blocking(move || {
-                tools[at].run(&read_only(&ledger)?, today, arguments)
+                tools[at].run(&PendingWrites::new(writer), today, arguments)
             })
             .await
             .map_err(Error::from)
@@ -651,7 +687,7 @@ impl AssistantToolbox for AssistantTools {
     }
 
     /// A dry run (ADR-0073): as a read tool's call does, it loads the stores the write tools reach
-    /// through a read-only writer of its own in one blocking task, runs the tool's own handler on
+    /// through the Ledger's shared read-only pool in one blocking task, runs the tool's own handler on
     /// them and drops them uncommitted, so it writes nothing. Call it on a tokio runtime.
     #[tracing::instrument(name = "Preview an Assistant write", level = "debug", skip_all)]
     fn preview(
@@ -670,13 +706,14 @@ impl AssistantToolbox for AssistantTools {
         let ledger = ledger.to_path_buf();
         let assistant = assistant.to_owned();
         let today = self.clock.today();
+        let snapshot = Arc::clone(&self.snapshot);
         ToolCall::new(async move {
+            let writer = snapshot.writer(&ledger);
             let ran = tokio::task::spawn_blocking(move || {
-                let host =
-                    match read_only(&ledger).and_then(|pending| WriteHost::load(&pending, today)) {
-                        Ok(host) => host,
-                        Err(error) => return Preview::Failed(failure(name, error)),
-                    };
+                let host = match WriteHost::load(&PendingWrites::new(writer), today) {
+                    Ok(host) => host,
+                    Err(error) => return Preview::Failed(failure(name, error)),
+                };
                 writes[at].preview(
                     &host,
                     arguments,
@@ -1371,6 +1408,68 @@ mod tests {
             .await;
 
         assert!(search.is_err(), "{search:?}");
+    }
+
+    /// Read calls and previews share the Ledger's one read-only pool (ADR-0068, #1782): paging
+    /// and previewing start no writer thread, and so no runtime, of their own.
+    #[sqlx::test]
+    async fn read_calls_and_previews_start_no_writer_thread_of_their_own() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("sample.pldb");
+        seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        messages();
+        let before = crate::writer::spawns::on(&path);
+
+        let mut arguments = json!({ "limit": 2 });
+        for _ in 0..3 {
+            let page = tools
+                .call("search_transactions", arguments.clone(), Some(&path))
+                .await
+                .expect("a page reads");
+            arguments["cursor"] = page["next_cursor"].clone();
+        }
+        tools
+            .preview("add_tag", json!({ "name": "Pooled" }), &path, "Claude Code")
+            .await
+            .expect("the preview runs");
+
+        assert_eq!(crate::writer::spawns::on(&path), before);
+    }
+
+    /// The shared pool follows the file each call names, so switching Ledger and back re-points
+    /// the next call (#1782).
+    #[sqlx::test]
+    async fn the_shared_pool_follows_the_ledger_a_call_names() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let first = dir.path().join("first.pldb");
+        let second = dir.path().join("second.pldb");
+        seed::sample_ledger(&first, today()).expect("the first Ledger is created");
+        seed::sample_ledger(&second, today()).expect("the second Ledger is created");
+        let (writer, _failures) = Writer::open_ledger(&second).expect("the second Ledger opens");
+        writer
+            .run(|pool| async move {
+                sqlx::query("INSERT INTO tags (id, name, color, is_active) VALUES (?, ?, NULL, 1)")
+                    .bind(TagId::new())
+                    .bind("second only")
+                    .execute(&pool)
+                    .await?;
+                Ok(())
+            })
+            .expect("the tag is added");
+        writer.close().expect("the writer closes");
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        let mut seen = Vec::new();
+
+        for path in [&first, &second, &first] {
+            let tags = tools
+                .call("list_tags", json!({}), Some(path))
+                .await
+                .expect("the Ledger reads");
+            seen.push(names(&tags).contains(&"second only".to_string()));
+        }
+
+        assert_eq!(seen, [false, true, false]);
     }
 
     #[sqlx::test]

@@ -25,7 +25,7 @@ use std::thread;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{SqliteConnection, SqlitePool};
-use tokio::runtime::Runtime;
+use tokio::runtime::{Handle, Runtime};
 
 use crate::{Error, Result};
 
@@ -186,7 +186,18 @@ enum Job {
 /// dropped.
 #[derive(Clone)]
 pub struct Writer {
-    jobs: mpsc::Sender<Job>,
+    jobs: Jobs,
+}
+
+/// Where a [`Writer`]'s jobs run.
+#[derive(Clone)]
+enum Jobs {
+    /// On the writer thread, in the order sent.
+    Thread(mpsc::Sender<Job>),
+    /// On the caller's own thread, through a pool another runtime owns: the Assistants' read-only
+    /// snapshot (ADR-0068), which loads its stores on a blocking task, so a call costs no thread or
+    /// runtime of its own.
+    Pool { pool: SqlitePool, runtime: Handle },
 }
 
 impl Writer {
@@ -197,6 +208,8 @@ impl Writer {
     /// Returns [`Error::Io`] if the thread or its runtime can't start, [`Error::Sqlx`] if the
     /// database can't be opened, or [`Error::WriterStopped`] if the thread stops while opening.
     pub fn spawn(options: SqliteConnectOptions) -> Result<(Self, mpsc::Receiver<WriteFailure>)> {
+        #[cfg(test)]
+        spawns::record(options.get_filename());
         let (jobs, job_queue) = mpsc::channel();
         let (failures, failure_reports) = mpsc::channel();
         let (opened, open_result) = mpsc::sync_channel(1);
@@ -218,7 +231,22 @@ impl Writer {
                 runtime.block_on(pool.close());
             })?;
         open_result.recv().map_err(|_| Error::WriterStopped)??;
-        Ok((Self { jobs }, failure_reports))
+        Ok((
+            Self {
+                jobs: Jobs::Thread(jobs),
+            },
+            failure_reports,
+        ))
+    }
+
+    /// A writer that runs each job on the calling thread, through `pool` on `runtime`, which owns
+    /// it. Call its methods only off `runtime`'s workers, such as in a blocking task, since each
+    /// blocks on the job. Nothing orders its jobs: it is for reads, where a write that strays in
+    /// lands at once, or fails in SQLite on a read-only pool, logged.
+    pub(crate) fn over(pool: SqlitePool, runtime: Handle) -> Self {
+        Self {
+            jobs: Jobs::Pool { pool, runtime },
+        }
     }
 
     /// Starts the writer on the Client Ledger file at `path`, creating the file and its directory
@@ -288,12 +316,20 @@ impl Writer {
     /// failure channel.
     pub fn write(&self, batch: Batch) {
         let domains = batch.domains();
-        if self
-            .jobs
-            .send(Job::Write(batch, tracing::Span::current()))
-            .is_err()
-        {
-            tracing::error!(?domains, "The writer thread has stopped; a write was lost");
+        match &self.jobs {
+            Jobs::Thread(jobs) => {
+                if jobs
+                    .send(Job::Write(batch, tracing::Span::current()))
+                    .is_err()
+                {
+                    tracing::error!(?domains, "The writer thread has stopped; a write was lost");
+                }
+            }
+            Jobs::Pool { pool, runtime } => {
+                if let Err(error) = runtime.block_on(apply(pool, batch)) {
+                    tracing::error!(?domains, %error, "A write failed");
+                }
+            }
         }
     }
 
@@ -308,11 +344,15 @@ impl Writer {
         F: FnOnce(SqlitePool) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T>>,
     {
+        let jobs = match &self.jobs {
+            Jobs::Thread(jobs) => jobs,
+            Jobs::Pool { pool, runtime } => return runtime.block_on(job(pool.clone())),
+        };
         let (reply, result) = mpsc::sync_channel(1);
         let job = Job::Run(Box::new(move |runtime, pool| {
             let _ = reply.send(runtime.block_on(job(pool.clone())));
         }));
-        self.jobs.send(job).map_err(|_| Error::WriterStopped)?;
+        jobs.send(job).map_err(|_| Error::WriterStopped)?;
         result.recv().map_err(|_| Error::WriterStopped)?
     }
 }
@@ -376,6 +416,33 @@ async fn apply(pool: &SqlitePool, batch: Batch) -> Result<()> {
     }
     transaction.commit().await?;
     Ok(())
+}
+
+/// Every file a writer thread was started on, so a test can tell how many threads a path cost
+/// while other tests start their own.
+#[cfg(test)]
+pub(crate) mod spawns {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, PoisonError};
+
+    static SPAWNED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    pub(super) fn record(path: &Path) {
+        SPAWNED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(path.to_path_buf());
+    }
+
+    /// How many writer threads have started on the file at `path`.
+    pub(crate) fn on(path: &Path) -> usize {
+        SPAWNED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|spawned| spawned.as_path() == path)
+            .count()
+    }
 }
 
 /// A change that holds the writer until the test lets it go, so later writes queue behind it.
