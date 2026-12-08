@@ -156,7 +156,7 @@ impl Presenter for SetPricePresenter {
                 destructive: false,
                 hints: vec![super::next_field_hint(), super::cancel_hint()],
             },
-            hints: super::dialog_legend(
+            hints: super::status_legend(
                 &self.keys,
                 &[super::next_field_hint(), super::cancel_hint()],
             ),

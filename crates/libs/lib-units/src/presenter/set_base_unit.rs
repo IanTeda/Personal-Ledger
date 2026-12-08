@@ -108,7 +108,7 @@ impl Presenter for SetBaseUnitPresenter {
                 destructive: false,
                 hints: vec![super::choose_hint(), super::cancel_hint()],
             },
-            hints: super::dialog_legend(&self.keys, &[super::choose_hint(), super::cancel_hint()]),
+            hints: super::status_legend(&self.keys, &[super::choose_hint(), super::cancel_hint()]),
             base: self.base.view(msg::units_set_base_label(), true),
             list: self.base.list(),
             refusal: self.refusal.clone(),

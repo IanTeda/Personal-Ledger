@@ -221,7 +221,7 @@ impl Presenter for DeleteUnitPresenter {
                 self.refusal.clone(),
             ),
         };
-        view.hints = super::dialog_legend(&self.keys, &view.frame.hints);
+        view.hints = super::status_legend(&self.keys, &view.frame.hints);
         view
     }
 }

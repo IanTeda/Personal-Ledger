@@ -18,7 +18,7 @@ use lib_assistant::presenter::{
 use lib_assistant::{Access, AssistantsOutcome};
 use lib_shell::DialogCommand;
 use lib_viper::dialog::{DialogInput, DialogRouter};
-use lib_viper::keymap::{Keymap, SELECT};
+use lib_viper::keymap::Keymap;
 use lib_viper::presenter::{DialogPresenter as _, Presenter as _};
 use ratatui::{
     Frame,
@@ -105,7 +105,7 @@ impl Dialog {
         keymap: &Keymap<DialogCommand>,
         c: &Colours,
     ) {
-        let (dialog, lines, hints) = match self {
+        let (dialog, lines) = match self {
             Self::Form(form) => {
                 let view = form.view_model();
                 let lines = form_lines(&view, c);
@@ -114,12 +114,12 @@ impl Dialog {
                 if let Some(created) = &view.created {
                     frame.submit.clone_from(&created.done);
                 }
-                (frame, lines, view.hints)
+                (frame, lines)
             }
             Self::Revoke(revoke) => {
                 let view = revoke.view_model();
                 let lines = vec![Line::from(view.warning)];
-                (view.frame, lines, view.hints)
+                (view.frame, lines)
             }
             Self::Rotate(rotate) => {
                 let view = rotate.view_model();
@@ -127,7 +127,7 @@ impl Dialog {
                     Some(rotated) => token_lines(rotated, c),
                     None => vec![Line::from(view.warning)],
                 };
-                (view.frame, lines, view.hints)
+                (view.frame, lines)
             }
         };
         // A long note wraps, so the body is as tall as its lines wrap to inside the border.
@@ -162,15 +162,9 @@ impl Dialog {
         frame.render_widget(Block::new().borders(Borders::BOTTOM), rule);
         frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body);
         frame.render_widget(Block::new().borders(Borders::BOTTOM), footer_rule);
-        // The submit leads the footer, so a hint of its chord isn't drawn twice.
-        let confirm = keymap.hint_chord(SELECT);
+        // The submit leads the footer, then the keys the frame lists besides it, as Units does.
         frame.render_widget(
-            Paragraph::new(footer_line(
-                &dialog,
-                hints.into_iter().filter(|hint| hint.chord != confirm),
-                keymap,
-                c,
-            )),
+            Paragraph::new(footer_line(&dialog, dialog.legend(keymap), keymap, c)),
             footer,
         );
     }
@@ -322,4 +316,143 @@ fn label(text: &str, focused: bool, c: &Colours) -> Span<'static> {
 
 fn fact(name: &str, value: &str, c: &Colours) -> Line<'static> {
     Line::from(vec![label(name, false, c), Span::raw(value.to_owned())])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use lib_assistant::fake::{
+        FakeServer, FixedMint, InMemoryAssistantsFile, RecordingClipboard, RecordingDialogRouter,
+        RecordingSwitch,
+    };
+    use lib_assistant::{AddAssistant, AssistantDraft, AssistantId, AssistantPorts};
+    use lib_core::Clock;
+    use lib_core::configuration::KeyBindingConfig;
+    use lib_mcp::AssistantHosting;
+    use lib_viper::dialog::DialogKeys;
+    use lib_viper::text_field::TextEdit;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use super::*;
+    use crate::units::SAMPLE_DAY;
+
+    /// Ports over an in-memory file keeping Assistant 1, Claude Code.
+    fn ports() -> AssistantPorts {
+        crate::locale::init_for_tests();
+        let file = Rc::new(InMemoryAssistantsFile::default());
+        AddAssistant {
+            draft: AssistantDraft {
+                name: "Claude Code".into(),
+                ..AssistantDraft::default()
+            },
+            today: SAMPLE_DAY,
+        }
+        .run(&*file, &FixedMint([1; 32]))
+        .expect("the in-memory file keeps it");
+        AssistantHosting::detached()
+            .with_file(file)
+            .with_mint(Rc::new(FixedMint([7; 32])))
+            .with_server(Rc::new(FakeServer::default()))
+            .with_switch(Rc::new(RecordingSwitch::default()))
+            .ports(
+                Rc::new(RecordingClipboard::default()),
+                Clock::fixed(SAMPLE_DAY),
+            )
+    }
+
+    fn keymap() -> Keymap<DialogCommand> {
+        lib_shell::dialog_keymap(&KeyBindingConfig::default())
+    }
+
+    fn keys() -> DialogKeys {
+        DialogKeys::of(&keymap())
+    }
+
+    /// The drawn footer: the row that names the submit on its chord.
+    fn footer(dialog: &Dialog, submit: &str) -> String {
+        let mut terminal =
+            Terminal::new(TestBackend::new(120, 40)).expect("the test backend initialises");
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                dialog.render(frame, area, &keymap(), &Colours::default());
+            })
+            .expect("the Dialog draws");
+        let buffer = terminal.backend().buffer();
+        let width = usize::from(buffer.area.width);
+        let rows: Vec<String> = buffer
+            .content()
+            .chunks(width)
+            .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
+            .collect();
+        let named = format!("enter {submit}");
+        rows.into_iter()
+            .find(|row| row.contains(&named))
+            .unwrap_or_else(|| panic!("no footer names {named}"))
+    }
+
+    fn assert_submit_once(dialog: &Dialog, submit: &str, then: &str) {
+        let footer = footer(dialog, submit);
+        assert_eq!(footer.matches("enter").count(), 1, "{footer}");
+        assert!(footer.contains(then), "{footer}");
+    }
+
+    #[test]
+    fn each_assistants_dialogs_footer_names_its_submit_once_then_its_frames_keys() {
+        let ports = ports();
+        let add = AssistantFormPresenter::add(ports.clone(), keys()).expect("the file reads");
+        assert_submit_once(
+            &Dialog::Form(Box::new(add)),
+            "Create",
+            "tab next field \u{b7} \u{2190}/\u{2192} level \u{b7} j/k domain \u{b7} esc cancel",
+        );
+
+        let edit = AssistantFormPresenter::edit(ports.clone(), AssistantId(1), keys())
+            .expect("the Assistant is kept");
+        let submit = edit.view_model().frame.submit;
+        assert_submit_once(&Dialog::Form(Box::new(edit)), &submit, "esc cancel");
+
+        let revoke = RevokeAssistantPresenter::new(ports.clone(), AssistantId(1), keys())
+            .expect("the Assistant is kept");
+        assert_submit_once(&Dialog::Revoke(revoke), "Revoke", "esc cancel");
+
+        let rotate = RotateTokenPresenter::new(ports.clone(), AssistantId(1), keys())
+            .expect("the Assistant is kept");
+        assert_submit_once(&Dialog::Rotate(rotate), "Rotate", "esc cancel");
+    }
+
+    #[test]
+    fn the_token_steps_footer_names_done_once_then_copy_and_close() {
+        let ports = ports();
+        let mut router = RecordingDialogRouter::default();
+
+        let mut add = AssistantFormPresenter::add(ports.clone(), keys()).expect("the file reads");
+        for typed in "Desk".chars() {
+            add.handle(
+                AssistantFormEvent::Input(DialogInput::Text(TextEdit::Insert(typed))),
+                &mut router,
+            );
+        }
+        add.handle(AssistantFormEvent::Input(DialogInput::Select), &mut router);
+        let done = add
+            .view_model()
+            .created
+            .expect("Create shows the token")
+            .done;
+        assert_submit_once(
+            &Dialog::Form(Box::new(add)),
+            &done,
+            "c copy token \u{b7} esc close",
+        );
+
+        let mut rotate = RotateTokenPresenter::new(ports, AssistantId(1), keys())
+            .expect("the Assistant is kept");
+        rotate.handle(RotateTokenEvent::Confirm, &mut router);
+        assert_submit_once(
+            &Dialog::Rotate(rotate),
+            &done,
+            "c copy token \u{b7} esc close",
+        );
+    }
 }

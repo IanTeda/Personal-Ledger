@@ -22,7 +22,7 @@ use lib_core::{InstitutionId, UnitId};
 use lib_units::presenter::{
     DeleteUnitEvent as UnitsDeleteEvent, DeleteUnitPresenter as UnitsDeletePresenter,
     DeleteUnitViewModel as UnitsDeleteViewModel, UnitChange, UnitsOutcome, active_unit_choices,
-    delete_refusal, dialog_legend,
+    delete_refusal,
 };
 use lib_units::{SharedPorts, UnitUse};
 use lib_viper::TypedBack;
@@ -445,7 +445,9 @@ impl Deleting {
                 .collect(),
         });
         DeleteUnitViewModel {
-            hints: dialog_legend(&self.keys, &unit.frame.hints),
+            hints: self
+                .keys
+                .status_legend(lib_locale::msg::dialog_hint_confirm(), &unit.frame.hints),
             unit,
             usual_units,
             focus: self.focus,

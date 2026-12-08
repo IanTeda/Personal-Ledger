@@ -25,7 +25,7 @@ mod units_pane;
 use lib_core::{Date, PriceSourceId};
 use lib_list_cursor::Step;
 use lib_viper::dialog::DialogKeys;
-use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT, SELECT_NEXT, SELECT_PREVIOUS};
+use lib_viper::keymap::{BACK, NEXT_FIELD, SELECT_NEXT, SELECT_PREVIOUS};
 use lib_viper::view::{Choice, DialogHint, Hint, count};
 
 pub use delete_price_source::{
@@ -87,10 +87,8 @@ fn cancel_hint() -> DialogHint {
 
 /// A Dialog's status-line legend: confirm, then the keys its frame lists, each chord read from the
 /// Dialog `keys` it was opened with.
-pub fn dialog_legend(keys: &DialogKeys, hints: &[DialogHint]) -> Vec<Hint> {
-    let mut legend = vec![keys.hint(SELECT, lib_locale::msg::dialog_hint_confirm())];
-    legend.extend(keys.legend(hints));
-    legend
+fn status_legend(keys: &DialogKeys, hints: &[DialogHint]) -> Vec<Hint> {
+    keys.status_legend(lib_locale::msg::dialog_hint_confirm(), hints)
 }
 
 impl UnitsOutcome {
@@ -375,7 +373,7 @@ mod tests {
     fn a_dialogs_legend_is_confirm_then_its_frames_keys_read_from_the_dialog_keys() {
         test_support::locale();
 
-        let legend: Vec<String> = dialog_legend(&test_support::dialog_keys(), &form_hints())
+        let legend: Vec<String> = status_legend(&test_support::dialog_keys(), &form_hints())
             .into_iter()
             .map(|hint| format!("{} {}", hint.chord, hint.action))
             .collect();

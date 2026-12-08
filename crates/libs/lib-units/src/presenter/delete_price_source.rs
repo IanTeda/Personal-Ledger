@@ -95,7 +95,7 @@ impl Presenter for DeletePriceSourcePresenter {
                 destructive: true,
                 hints: vec![super::cancel_hint()],
             },
-            hints: super::dialog_legend(&self.keys, &[super::cancel_hint()]),
+            hints: super::status_legend(&self.keys, &[super::cancel_hint()]),
             warning: msg::units_price_source_delete_warning(units),
             fallback: (!self.codes.is_empty())
                 .then(|| msg::units_price_source_delete_fallback(units, &self.codes.join(", "))),

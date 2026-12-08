@@ -874,7 +874,7 @@ impl PriceSourceFormPresenter {
                 },
             ));
         }
-        hints.extend(super::dialog_legend(&self.keys, &super::form_hints()));
+        hints.extend(super::status_legend(&self.keys, &super::form_hints()));
         hints
     }
 

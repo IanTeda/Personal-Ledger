@@ -21,10 +21,10 @@ use std::rc::Rc;
 use lib_list_cursor::{Step, step};
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
-use lib_viper::keymap::{BACK, LIST_NEXT, LIST_PREVIOUS, NEXT_FIELD, SELECT};
+use lib_viper::keymap::{BACK, LIST_NEXT, LIST_PREVIOUS, NEXT_FIELD};
 use lib_viper::presenter::{DialogPresenter, Presenter};
 use lib_viper::text_field::TextField;
-use lib_viper::view::{Choice, DialogFrame, Hint, TextFieldView};
+use lib_viper::view::{Choice, DialogFrame, DialogHint, Hint, TextFieldView};
 
 use super::access::{approval_label, level_label};
 use super::token_step::{TokenAction, TokenStep};
@@ -269,7 +269,7 @@ impl Presenter for AssistantFormPresenter {
                 submit,
                 can_confirm: self.can_confirm(),
                 destructive: false,
-                hints: Vec::new(),
+                hints: self.frame_hints(),
             },
             name: self.name_view(),
             name_error: self.name_taken().then(|| {
@@ -607,29 +607,28 @@ impl AssistantFormPresenter {
         }
     }
 
-    /// The form's keys (16y·new): the next field, a level, a domain, confirm and cancel; after
-    /// Create, copy the token and close. The level arrows and `c` are no Dialog command, so their
-    /// chords are the keys themselves.
+    /// The form's keys besides its submit (16y·new): the next field, a level, a domain and cancel;
+    /// after Create, copy the token and close. The level arrows are no Dialog command, so their
+    /// chord is the keys themselves.
+    fn frame_hints(&self) -> Vec<DialogHint> {
+        if self.created.is_shown() {
+            return TokenStep::frame_hints();
+        }
+        vec![
+            DialogHint::new(&[NEXT_FIELD], lib_locale::msg::dialog_hint_next_field()),
+            DialogHint::key("\u{2190}/\u{2192}", msg::assistant_hint_level()),
+            DialogHint::new(&[LIST_NEXT, LIST_PREVIOUS], msg::assistant_hint_domain()),
+            DialogHint::new(&[BACK], lib_locale::msg::dialog_hint_cancel()),
+        ]
+    }
+
+    /// The status line: confirm, then the frame's keys; after Create, the token step's keys alone.
     fn hints(&self) -> Vec<Hint> {
         if self.created.is_shown() {
             return TokenStep::hints(&self.keys);
         }
-        vec![
-            self.keys
-                .hint(NEXT_FIELD, lib_locale::msg::dialog_hint_next_field()),
-            Hint::new("\u{2190}/\u{2192}", msg::assistant_hint_level()),
-            Hint::new(
-                format!(
-                    "{}/{}",
-                    self.keys.chord(LIST_NEXT),
-                    self.keys.chord(LIST_PREVIOUS)
-                ),
-                msg::assistant_hint_domain(),
-            ),
-            self.keys
-                .hint(SELECT, lib_locale::msg::dialog_hint_confirm()),
-            self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),
-        ]
+        self.keys
+            .status_legend(lib_locale::msg::dialog_hint_confirm(), &self.frame_hints())
     }
 }
 
@@ -1059,10 +1058,16 @@ mod tests {
         };
         assert_eq!(
             legend(&dialog),
-            "tab next field · \u{2190}/\u{2192} level · j/k domain · enter confirm · esc cancel"
+            "enter confirm · tab next field · \u{2190}/\u{2192} level · j/k domain · esc cancel"
+        );
+        assert_eq!(
+            dialog.view().frame.hints.len(),
+            4,
+            "the frame lists every key but the submit"
         );
         dialog.type_name("x");
         dialog.input(DialogInput::Select);
         assert_eq!(legend(&dialog), "c copy token · esc close");
+        assert_eq!(dialog.view().frame.hints.len(), 2);
     }
 }

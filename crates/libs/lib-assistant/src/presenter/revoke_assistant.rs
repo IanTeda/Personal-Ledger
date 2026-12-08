@@ -4,9 +4,9 @@
 
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
-use lib_viper::keymap::{BACK, SELECT};
+use lib_viper::keymap::BACK;
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::view::{DialogFrame, Hint};
+use lib_viper::view::{DialogFrame, DialogHint, Hint};
 
 use super::refusal_text;
 use crate::AssistantId;
@@ -95,20 +95,22 @@ impl Presenter for RevokeAssistantPresenter {
     }
 
     fn view_model(&self) -> RevokeViewModel {
+        let hints = vec![DialogHint::new(
+            &[BACK],
+            lib_locale::msg::dialog_hint_cancel(),
+        )];
         RevokeViewModel {
             frame: DialogFrame {
                 title: msg::assistant_revoke_title(),
                 submit: msg::assistant_revoke_submit(),
                 can_confirm: true,
                 destructive: true,
-                hints: Vec::new(),
+                hints: hints.clone(),
             },
             warning: msg::assistant_revoke_warning(&self.name),
-            hints: vec![
-                self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),
-                self.keys
-                    .hint(SELECT, lib_locale::msg::dialog_hint_confirm()),
-            ],
+            hints: self
+                .keys
+                .status_legend(lib_locale::msg::dialog_hint_confirm(), &hints),
         }
     }
 }
@@ -180,6 +182,21 @@ mod tests {
                 id: AssistantId(1),
             })]
         );
+    }
+
+    #[test]
+    fn the_legend_is_confirm_then_cancel() {
+        let (presenter, _, _) = dialog();
+
+        let view = presenter.view_model();
+        let legend: Vec<String> = view
+            .hints
+            .iter()
+            .map(|hint| format!("{} {}", hint.chord, hint.action))
+            .collect();
+
+        assert_eq!(legend, ["enter confirm", "esc cancel"]);
+        assert_eq!(view.frame.hints.len(), 1, "the frame lists only cancel");
     }
 
     #[test]

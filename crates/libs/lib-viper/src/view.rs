@@ -246,7 +246,13 @@ impl DialogFrame {
 pub fn legend<E: Clone>(hints: &[DialogHint], keymap: &Keymap<E>) -> Vec<Hint> {
     hints
         .iter()
-        .map(|hint| Hint::new(keymap.hint_chords(hint.commands), hint.action.clone()))
+        .map(|hint| {
+            let chords = match hint.literal() {
+                Some(chord) => chord.to_owned(),
+                None => keymap.hint_chords(hint.commands),
+            };
+            Hint::new(chords, hint.action.clone())
+        })
         .collect()
 }
 
@@ -276,11 +282,15 @@ impl Hint {
 /// One key a Dialog takes besides its submit: the Dialog keymap commands that press it and what it
 /// does. The Presenter names the commands and the Client reads their chords
 /// ([`DialogFrame::legend`]), since the Dialog keymap is `lib-shell`'s, which only the bins may
-/// depend on.
+/// depend on. A key no Dialog command binds (`←/→` for a level, `c` to copy) is a [`Self::key`],
+/// shown as written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DialogHint {
+    /// The commands that press it, empty for a [`Self::key`].
     pub commands: &'static [&'static str],
     pub action: String,
+    /// A literal chord, which no keymap rebinds.
+    chord: Option<String>,
 }
 
 impl DialogHint {
@@ -288,7 +298,22 @@ impl DialogHint {
         Self {
             commands,
             action: action.into(),
+            chord: None,
         }
+    }
+
+    /// A key that isn't a Dialog command, its chord shown as written.
+    pub fn key(chord: impl Into<String>, action: impl Into<String>) -> Self {
+        Self {
+            commands: &[],
+            action: action.into(),
+            chord: Some(chord.into()),
+        }
+    }
+
+    /// The chord a [`Self::key`] is shown with, `None` for a command hint.
+    pub(crate) fn literal(&self) -> Option<&str> {
+        self.chord.as_deref()
     }
 }
 
@@ -349,6 +374,25 @@ mod tests {
         assert_eq!(
             frame().legend(&keymap)[1],
             pairs(&[("ctrl+h", "cancel")])[0]
+        );
+    }
+
+    #[test]
+    fn a_key_hint_reads_its_chord_as_written_beside_a_command_hint_read_through_a_rebound_keymap() {
+        let keymap = Keymap::new(BINDINGS, &KeyBindingConfig::overriding(BACK, "ctrl+h"));
+        let hints = [
+            DialogHint::key("\u{2190}/\u{2192}", "level"),
+            DialogHint::new(&[BACK], "cancel"),
+        ];
+
+        assert_eq!(
+            legend(&hints, &keymap),
+            pairs(&[("\u{2190}/\u{2192}", "level"), ("ctrl+h", "cancel")])
+        );
+        let keys = crate::dialog::DialogKeys::of(&keymap);
+        assert_eq!(
+            keys.legend(&hints),
+            pairs(&[("\u{2190}/\u{2192}", "level"), ("ctrl+h", "cancel")])
         );
     }
 

@@ -6,9 +6,9 @@
 
 use lib_toast::{Notice, ToastKind};
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
-use lib_viper::keymap::{BACK, SELECT};
+use lib_viper::keymap::BACK;
 use lib_viper::presenter::{DialogPresenter, Presenter};
-use lib_viper::view::{DialogFrame, Hint};
+use lib_viper::view::{DialogFrame, DialogHint, Hint};
 
 use super::token_step::{TokenAction, TokenStep};
 use super::{CreatedView, refusal_text};
@@ -106,14 +106,24 @@ impl RotateTokenPresenter {
         }
     }
 
+    /// The keys besides the submit: cancel, then after Rotate the token step's.
+    fn frame_hints(&self) -> Vec<DialogHint> {
+        if self.rotated.is_shown() {
+            return TokenStep::frame_hints();
+        }
+        vec![DialogHint::new(
+            &[BACK],
+            lib_locale::msg::dialog_hint_cancel(),
+        )]
+    }
+
+    /// The status line: rotate, then cancel; after Rotate, the token step's keys alone.
     fn hints(&self) -> Vec<Hint> {
         if self.rotated.is_shown() {
             return TokenStep::hints(&self.keys);
         }
-        vec![
-            self.keys.hint(SELECT, msg::assistant_hint_rotate()),
-            self.keys.hint(BACK, lib_locale::msg::dialog_hint_cancel()),
-        ]
+        self.keys
+            .status_legend(msg::assistant_hint_rotate(), &self.frame_hints())
     }
 }
 
@@ -149,7 +159,7 @@ impl Presenter for RotateTokenPresenter {
                 },
                 can_confirm: true,
                 destructive: rotated.is_none(),
-                hints: Vec::new(),
+                hints: self.frame_hints(),
             },
             warning: msg::assistant_rotate_warning(&self.name),
             rotated,
@@ -225,6 +235,7 @@ mod tests {
         );
         assert_eq!(view.rotated, None);
         assert_eq!(legend(&presenter), "enter rotate · esc cancel");
+        assert_eq!(view.frame.hints.len(), 1, "the frame lists only cancel");
     }
 
     #[test]
@@ -249,6 +260,7 @@ mod tests {
         assert_eq!(rotated.address, "http://127.0.0.1:7421/mcp");
         assert_eq!(view.frame.submit, "Done");
         assert_eq!(legend(&presenter), "c copy token · esc close");
+        assert_eq!(presenter.view_model().frame.hints.len(), 2);
     }
 
     #[test]

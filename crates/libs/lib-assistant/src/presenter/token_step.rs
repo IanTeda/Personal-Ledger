@@ -8,7 +8,7 @@ use lib_toast::Notice;
 use lib_viper::dialog::{DialogInput, DialogKeys, DialogRouter};
 use lib_viper::keymap::BACK;
 use lib_viper::text_field::TextEdit;
-use lib_viper::view::Hint;
+use lib_viper::view::{DialogHint, Hint};
 
 use super::{CreatedView, access_summary};
 use crate::protocols::{AssistantDomain, AssistantPorts, AssistantsOutcome, Clipboard};
@@ -80,12 +80,18 @@ impl TokenStep {
         }
     }
 
-    /// `c` copy token · `esc` close; `c` is no Dialog command, so its chord is the key itself.
-    pub(super) fn hints(keys: &DialogKeys) -> Vec<Hint> {
+    /// The step's keys on its frame, `c` copy token · `esc` close; `c` is no Dialog command, so its
+    /// chord is the key itself.
+    pub(super) fn frame_hints() -> Vec<DialogHint> {
         vec![
-            Hint::new("c", msg::assistant_hint_copy_token()),
-            keys.hint(BACK, msg::assistant_hint_close()),
+            DialogHint::key("c", msg::assistant_hint_copy_token()),
+            DialogHint::new(&[BACK], msg::assistant_hint_close()),
         ]
+    }
+
+    /// The step's status line: its frame's keys alone, since it has no confirm.
+    pub(super) fn hints(keys: &DialogKeys) -> Vec<Hint> {
+        keys.legend(&Self::frame_hints())
     }
 
     /// The connection details while the token shows, under the Dialog's own title and callout.

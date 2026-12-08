@@ -310,7 +310,7 @@ impl Presenter for UnitFormPresenter {
                 destructive: false,
                 hints: super::form_hints(),
             },
-            hints: super::dialog_legend(&self.keys, &super::form_hints()),
+            hints: super::status_legend(&self.keys, &super::form_hints()),
             code: self.code_view(),
             kind: self.kind.view(
                 lib_locale::msg::column_type(),

@@ -228,10 +228,22 @@ impl DialogKeys {
         hints
             .iter()
             .map(|hint| {
-                let chords = join_chords(hint.commands.iter().map(|command| self.chord(command)));
+                let chords = match hint.literal() {
+                    Some(chord) => chord.to_owned(),
+                    None => join_chords(hint.commands.iter().map(|command| self.chord(command))),
+                };
                 Hint::new(chords, hint.action.clone())
             })
             .collect()
+    }
+
+    /// A Dialog's status-line legend: `confirm`, the Message its submit's hint shows, on the
+    /// `select` chord, then the keys its frame lists ([`Self::legend`]). One builder, so every
+    /// Dialog's status line names its submit first and its frame's keys after it.
+    pub fn status_legend(&self, confirm: String, hints: &[DialogHint]) -> Vec<Hint> {
+        let mut legend = vec![self.hint(SELECT, confirm)];
+        legend.extend(self.legend(hints));
+        legend
     }
 
     /// The list step's two chords as a hint shows them, `j/k` by default.
@@ -299,6 +311,30 @@ mod tests {
         assert_eq!(
             keys.hint(SELECT, "confirm".to_string()),
             Hint::new("enter", "confirm")
+        );
+    }
+
+    #[test]
+    fn a_status_legend_is_confirm_then_the_frames_keys_read_from_the_dialog_keys() {
+        let keys = DialogKeys::of(&Keymap::new(
+            DIALOG_BINDINGS,
+            &KeyBindingConfig::overriding(BACK, "ctrl+g"),
+        ));
+        let hints = [
+            DialogHint::new(&[LIST_NEXT, LIST_PREVIOUS], "domain"),
+            DialogHint::key("c", "copy"),
+            DialogHint::new(&[BACK], "cancel"),
+        ];
+
+        let legend: Vec<String> = keys
+            .status_legend("confirm".to_string(), &hints)
+            .into_iter()
+            .map(|hint| format!("{} {}", hint.chord, hint.action))
+            .collect();
+
+        assert_eq!(
+            legend,
+            ["enter confirm", "j/k domain", "c copy", "ctrl+g cancel"]
         );
     }
 
