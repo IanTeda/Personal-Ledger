@@ -95,6 +95,8 @@ assistant-add-callout = A new Assistant reads every domain. Its token is shown o
 assistant-edit-title = Edit { $name }
 assistant-edit-submit = Save
 assistant-edit-callout = Changes apply on its next request. The token stays the same.
+# The Edit assistant footer's destructive button, at its left: closes Edit and opens Revoke assistant.
+assistant-edit-revoke = Revoke assistant…
 assistant-field-name = Name
 assistant-name-placeholder = Claude Code
 assistant-field-access = Access

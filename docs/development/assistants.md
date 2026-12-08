@@ -23,7 +23,7 @@ Assistant Access lets an AI assistant read, and where a domain allows change, th
 
 At X-Large the page docks a detail pane (DESKTOP-148), following Units': the Desktop's `cued` turns `PageCue::Framed` into `AssistantsPageEvent::SetDocked`, which the Presenter takes only as a change, and `assistants_pane.rs` builds `AssistantsPageViewModel::pane` (`AssistantsPane`, `None` undocked) from the selected Assistant: ASSISTANT, ACCESS and ACTIVITY, or with none SERVER and Add. Its buttons send `EditRow` and `RevokeRow`, the events the row menu's `MenuAction`s run. The Desktop draws it in `assistant/view/page/pane.rs`; the TUI ignores it.
 
-Every Success and Info outcome lands through the page Presenter's `land`: a Toast undocked, an ACTIVITY line docked. So the Dialogs raise no Success or Info Toast themselves; each closes with its `AssistantsOutcome`, and the page words it on `DialogClosed`, taking a revoked Assistant's name from the list it read before. Errors still toast from wherever they arise (ADR-0027).
+Every Success and Info outcome lands through the page Presenter's `land`: a Toast undocked, an ACTIVITY line docked. So the Dialogs raise no Success or Info Toast themselves; each closes with its `AssistantsOutcome`, and the page words it on `DialogClosed`, taking a revoked Assistant's name from the list it read before. Edit assistant's **Revoke assistant…** (`AssistantFormEvent::Revoke`) closes Edit unsaved with `AssistantChange::RevokeAsked`, which lands nothing: the page opens Revoke assistant on that id instead, as `RevokeRow` does, so the Dialog-to-Dialog hand-off stays in `lib-assistant` and each Client's Dialog host only swaps the hosted Dialog. Errors still toast from wherever they arise (ADR-0027).
 
 ## The snapshot
 

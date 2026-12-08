@@ -1,8 +1,9 @@
 //! Settings › AI assistants driven by clicks (#1755): the index row, the server switch, the
 //! square **+** and the Add assistant Dialog's buttons and access segments through to Done, a
-//! click selecting a row and a double-click editing it, Revoke's confirm, and at X-Large the docked
-//! detail pane's groups and buttons (DESKTOP-148). The server, the file and the switch are fakes, so
-//! no test binds a socket or touches `assistants.conf`.
+//! click selecting a row and a double-click editing it, Revoke's confirm, Edit's **Revoke
+//! assistant…** handing over to Revoke, and at X-Large the docked detail pane's groups and buttons
+//! (DESKTOP-148). The server, the file and the switch are fakes, so no test binds a socket or
+//! touches `assistants.conf`.
 
 #![expect(
     clippy::expect_used,
@@ -124,6 +125,67 @@ fn a_click_selects_a_row_and_a_double_click_edits_it(app: &mut TestAppContext) {
     assert_eq!(ui.dialog_value("name").as_deref(), Some("Desk"));
     ui.click("edit-assistant-cancel");
     assert_eq!(ui.dialog(), None);
+}
+
+#[gpui::test]
+fn edits_revoke_button_opens_revoke_on_the_assistant_whose_confirm_removes_the_row(
+    app: &mut TestAppContext,
+) {
+    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = on_assistants(app);
+    let desk = page(&mut ui).ids[1];
+
+    ui.double_click(&format!("settings-assistants-row-{}", desk.0));
+    assert_eq!(
+        ui.dialog_value("revoke").as_deref(),
+        Some("Revoke assistant…")
+    );
+    ui.press("x");
+    ui.click("edit-assistant-revoke");
+    assert_eq!(ui.dialog(), Some("RevokeAssistant"));
+    assert!(
+        ui.dialog_value("warning")
+            .is_some_and(|warning| warning.contains("Desk")),
+        "{:?}",
+        ui.dialog_value("warning")
+    );
+    ui.click("revoke-assistant-confirm");
+
+    assert_eq!(ui.dialog(), None);
+    assert_eq!(page(&mut ui).names, ["Claude Code"]);
+    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+}
+
+#[gpui::test]
+fn revoke_from_edit_cancelled_returns_to_the_page_with_nothing_changed(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
+    let mut ui = on_assistants(app);
+    let desk = page(&mut ui).ids[1];
+
+    ui.double_click(&format!("settings-assistants-row-{}", desk.0));
+    ui.press("x");
+    ui.click("edit-assistant-revoke");
+    ui.click("revoke-assistant-cancel");
+
+    assert_eq!(ui.dialog(), None, "back on the page, not in Edit");
+    assert_eq!(
+        page(&mut ui).names,
+        ["Claude Code", "Desk"],
+        "Edit's x dropped"
+    );
+    let kept = fakes.file.read().expect("the in-memory file reads");
+    assert_eq!(kept.len(), 2);
+}
+
+#[gpui::test]
+fn add_assistant_has_no_revoke_button(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install(app, &[], false);
+    let mut ui = on_assistants(app);
+
+    ui.click("settings-assistants-add");
+
+    assert_eq!(ui.dialog_value("revoke").as_deref(), Some(""));
+    assert!(!ui.is_drawn("edit-assistant-revoke"));
 }
 
 #[gpui::test]

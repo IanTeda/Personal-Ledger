@@ -373,6 +373,12 @@ impl Presenter for AssistantsPagePresenter {
                 let before = outcome.and_then(|outcome| self.name_of(outcome.id));
                 self.loaded = self.ports.file.read();
                 if let Some(outcome) = outcome {
+                    // Edit's Revoke assistant… hands over to Revoke, as `RevokeRow` opens it.
+                    if outcome.change == AssistantChange::RevokeAsked {
+                        self.select(outcome.id);
+                        self.open(AssistantsDialog::RevokeAssistant(outcome.id), router);
+                        return;
+                    }
                     if matches!(
                         outcome.change,
                         AssistantChange::Added | AssistantChange::Edited
@@ -532,6 +538,8 @@ impl AssistantsPagePresenter {
             AssistantChange::Edited => (ToastKind::Success, msg::assistant_toast_edited(name)),
             AssistantChange::Revoked => (ToastKind::Success, msg::assistant_toast_revoked(name)),
             AssistantChange::Rotated => (ToastKind::Info, msg::assistant_toast_rotated(name)),
+            // Changed nothing: the page opened Revoke assistant instead.
+            AssistantChange::RevokeAsked => return,
         };
         self.land(kind, text, router);
     }
@@ -1434,6 +1442,37 @@ mod tests {
         };
         assert_eq!(server.facts[0].value, "Not running");
         assert!(server.buttons.is_empty());
+    }
+
+    #[test]
+    fn edit_closed_asking_for_revoke_opens_revoke_on_that_assistant_and_lands_nothing() {
+        let mut page = Page::new(vec![kept(1, "a"), kept(2, "b")], false);
+        page.send(AssistantsPageEvent::EditRow(AssistantId(2)));
+
+        page.send(AssistantsPageEvent::DialogClosed(Some(AssistantsOutcome {
+            change: AssistantChange::RevokeAsked,
+            id: AssistantId(2),
+        })));
+
+        assert_eq!(
+            page.router.opened,
+            [
+                AssistantsDialog::EditAssistant(AssistantId(2)),
+                AssistantsDialog::RevokeAssistant(AssistantId(2)),
+            ]
+        );
+        let view = page.view();
+        assert_eq!(
+            view.open_dialog,
+            Some(AssistantsDialog::RevokeAssistant(AssistantId(2)))
+        );
+        assert_eq!(view.selected, Some(AssistantId(2)));
+        assert!(page.router.notices.is_empty(), "nothing was changed yet");
+
+        page.send(AssistantsPageEvent::DialogClosed(None));
+        assert_eq!(page.names(), ["a", "b"], "Revoke's Cancel changes nothing");
+        assert_eq!(page.router.opened.len(), 2, "and doesn't go back to Edit");
+        assert_eq!(page.view().open_dialog, None);
     }
 
     #[test]

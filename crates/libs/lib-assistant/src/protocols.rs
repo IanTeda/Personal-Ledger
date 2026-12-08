@@ -144,6 +144,9 @@ pub enum AssistantChange {
     Revoked,
     /// Its token was rotated: only the kept hash changed.
     Rotated,
+    /// Nothing yet: Edit assistant's **Revoke assistant…** closed Edit unsaved, asking the page to
+    /// open Revoke assistant on it.
+    RevokeAsked,
 }
 
 /// What a confirmed Dialog did, handed to the page when the Dialog closes.

@@ -67,6 +67,9 @@ pub enum AssistantFormEvent {
     /// Create or Save on the form; Done after Create.
     Confirm,
     Cancel,
+    /// Edit's **Revoke assistant…**: closes Edit, dropping its unsaved changes, asking the page
+    /// for Revoke assistant on the Assistant. Add has no such button, so ignores it.
+    Revoke,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +85,8 @@ pub struct AssistantFormViewModel {
     pub refusal: Option<String>,
     /// Edit, rather than Add.
     pub editing: bool,
+    /// Edit's destructive **Revoke assistant…** label, at the footer's left; `None` on Add.
+    pub revoke: Option<String>,
     pub focused: AssistantField,
     /// Add after Create: the connection details, shown this once.
     pub created: Option<CreatedView>,
@@ -247,6 +252,14 @@ impl Presenter for AssistantFormPresenter {
             AssistantFormEvent::CopyToken => {}
             AssistantFormEvent::Confirm => self.save(router),
             AssistantFormEvent::Cancel => router.close(None),
+            AssistantFormEvent::Revoke => {
+                if let Some((id, _)) = &self.editing {
+                    router.close(Some(AssistantsOutcome {
+                        change: AssistantChange::RevokeAsked,
+                        id: *id,
+                    }));
+                }
+            }
         }
     }
 
@@ -311,6 +324,7 @@ impl Presenter for AssistantFormPresenter {
             callout,
             refusal: self.refusal.clone(),
             editing: self.editing.is_some(),
+            revoke: self.editing.as_ref().map(|_| msg::assistant_edit_revoke()),
             focused: self.focused,
             created: self.created.view(
                 |assistant| msg::assistant_created_title(&assistant.name),
@@ -585,6 +599,7 @@ impl AssistantFormPresenter {
             AssistantFormEvent::Confirm | AssistantFormEvent::Cancel => TokenAction::Close,
             AssistantFormEvent::Input(input) => TokenAction::of_input(&input),
             AssistantFormEvent::Focus(_)
+            | AssistantFormEvent::Revoke
             | AssistantFormEvent::SetLevel(..)
             | AssistantFormEvent::SetApprove(_) => TokenAction::Ignore,
         };
@@ -882,6 +897,44 @@ mod tests {
             })]
         );
         assert_eq!(dialog.view().created, None, "Edit shows no token");
+    }
+
+    #[test]
+    fn revoke_on_edit_closes_dropping_the_changes_and_asks_for_revoke_on_the_assistant() {
+        let mut dialog = Dialog::edit(vec![kept(1, "a"), kept(2, "b")], 2);
+        assert_eq!(dialog.view().revoke.as_deref(), Some("Revoke assistant…"));
+        dialog.type_name("Desk");
+        dialog.send(AssistantFormEvent::SetLevel(4, Access::ReadWrite));
+
+        dialog.send(AssistantFormEvent::Revoke);
+
+        assert_eq!(
+            dialog.router.closed,
+            [Some(AssistantsOutcome {
+                change: AssistantChange::RevokeAsked,
+                id: AssistantId(2),
+            })]
+        );
+        let kept_now = dialog.fakes.file.read().expect("the in-memory file reads");
+        assert_eq!(kept_now[1].name, "b", "the unsaved name is dropped");
+        assert_eq!(kept_now[1].access.get("transactions"), Access::Off);
+        assert!(dialog.fakes.server.handed().is_empty(), "nothing saved");
+        assert!(dialog.router.notices.is_empty());
+    }
+
+    #[test]
+    fn add_offers_no_revoke_and_ignores_one() {
+        let mut dialog = Dialog::add(Vec::new());
+        assert_eq!(dialog.view().revoke, None);
+
+        dialog.send(AssistantFormEvent::Revoke);
+        assert!(dialog.router.closed.is_empty());
+
+        dialog.type_name("Claude Code");
+        dialog.send(AssistantFormEvent::Confirm);
+        assert_eq!(dialog.view().revoke, None, "nor does the token step");
+        dialog.send(AssistantFormEvent::Revoke);
+        assert!(dialog.router.closed.is_empty(), "the token stays shown");
     }
 
     #[test]

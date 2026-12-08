@@ -3,7 +3,8 @@
 //! Read · Read & write, Read & write dim where the domain has no write tool, then Approve changes,
 //! a two-segment Ask each time · Don't ask, dim while no domain is on Read & write, its hint
 //! replaced by a warning while Don't ask is chosen (ADR-0073). After Create, the address and the
-//! whole token, shown once, with **Copy token** and **Done**, a card Rotate token shares.
+//! whole token, shown once, with **Copy token** and **Done**, a card Rotate token shares. Edit's
+//! footer leads with the destructive **Revoke assistant…**, which hands over to Revoke assistant.
 
 use gpui::{AnyElement, App, FontWeight, SharedString, div, prelude::*, px};
 use lib_assistant::Access;
@@ -67,6 +68,7 @@ fn form_card(view: &AssistantFormViewModel, clicks: &Clicks, cx: &App) -> AnyEle
         .child(dialog::body(fields))
         .child(dialog::action_row(
             [
+                revoke_button(view.revoke.clone(), clicks, cx),
                 dialog::cancel_button(
                     SharedString::from(format!("{id}-cancel")),
                     clicks.cancel.clone(),
@@ -86,6 +88,30 @@ fn form_card(view: &AssistantFormViewModel, clicks: &Clicks, cx: &App) -> AnyEle
             cx,
         ));
     dialog::overlay(WIDTH, false, card, cx)
+}
+
+/// Edit's **Revoke assistant…** at the footer's left (16y·edit): red text, no fill, apart from
+/// Cancel and Save, which the empty slot it fills on Add still pushes right.
+fn revoke_button(label: Option<String>, clicks: &Clicks, cx: &App) -> AnyElement {
+    let slot = div().flex_1();
+    let Some(label) = label else {
+        return slot.into_any_element();
+    };
+    let id = "edit-assistant-revoke";
+    let on_click = clicks.send(AssistantFormEvent::Revoke);
+    slot.child(
+        div()
+            .debug_selector(|| id.to_string())
+            .id(id)
+            .flex_none()
+            .cursor_pointer()
+            .py(px(8.0))
+            .font_weight(FontWeight::EXTRA_BOLD)
+            .text_color(color::accent_text(cx))
+            .on_click(move |_event, window, cx| on_click(window, cx))
+            .child(label),
+    )
+    .into_any_element()
 }
 
 fn access_field(access: &AccessField, clicks: &Clicks, cx: &App) -> AnyElement {
@@ -366,7 +392,8 @@ fn copy_row(label: &str, value: &str, copy: Option<(String, OnClick)>, cx: &App)
         .into_any_element()
 }
 
-/// The name, each domain's level, the focused field, Approve changes and, after Create, the address and token.
+/// The name, each domain's level, the focused field, Approve changes, Edit's Revoke button and,
+/// after Create, the address and token.
 pub(super) fn readback(view: &AssistantFormViewModel) -> Vec<(&'static str, String)> {
     let levels = view
         .access
@@ -384,6 +411,7 @@ pub(super) fn readback(view: &AssistantFormViewModel) -> Vec<(&'static str, Stri
         ("approve_warning", view.approve.warning.to_string()),
         ("name_error", view.name_error.clone().unwrap_or_default()),
         ("refusal", view.refusal.clone().unwrap_or_default()),
+        ("revoke", view.revoke.clone().unwrap_or_default()),
     ];
     if let Some(created) = &view.created {
         values.push(("address", created.address.clone()));
