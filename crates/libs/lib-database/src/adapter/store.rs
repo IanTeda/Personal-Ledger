@@ -2059,6 +2059,15 @@ pub(crate) struct StoredCategoryBudgetMonths {
     pub budgets: SharedBudgetsStore,
 }
 
+impl StoredCategoryBudgetMonths {
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            budgets: source.budgets()?,
+        })
+    }
+}
+
 impl CategoryBudgetMonths for StoredCategoryBudgetMonths {
     fn budget_months(&self, category: CategoryId) -> Vec<lib_core::Period> {
         let personal = self
@@ -2490,6 +2499,16 @@ pub(crate) struct StoredImportReads {
     pub categories: SharedCategoriesStore,
 }
 
+impl StoredImportReads {
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            accounts: source.accounts()?,
+            categories: source.categories()?,
+        })
+    }
+}
+
 impl ImportAccounts for StoredImportReads {
     fn import_account(&self, id: AccountId) -> Option<ImportAccount> {
         accounts::import_account(&self.accounts.borrow().accounts().accounts(), id)
@@ -2509,6 +2528,16 @@ impl ImportCategories for StoredImportReads {
 pub(crate) struct StoredInstitutionReads {
     pub accounts: SharedAccountsStore,
     pub units: SharedUnitsStore,
+}
+
+impl StoredInstitutionReads {
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            accounts: source.accounts()?,
+            units: source.units()?,
+        })
+    }
 }
 
 impl InstitutionUsage for StoredInstitutionReads {
@@ -2618,6 +2647,20 @@ pub(crate) struct StoredUnitReads {
     pub budgets: SharedBudgetsStore,
     pub inventory: SharedInventoryStore,
     pub institutions: SharedInstitutionsStore,
+}
+
+impl StoredUnitReads {
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            accounts: source.accounts()?,
+            transactions: source.transactions()?,
+            bills: source.bills()?,
+            budgets: source.budgets()?,
+            inventory: source.inventory()?,
+            institutions: source.institutions()?,
+        })
+    }
 }
 
 impl UnitUsage for StoredUnitReads {
@@ -2893,6 +2936,17 @@ pub(crate) struct StoredInventoryReads {
     pub units: SharedUnitsStore,
     pub inventory: SharedInventoryStore,
     pub documents: SharedDocumentsStore,
+}
+
+impl StoredInventoryReads {
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            units: source.units()?,
+            inventory: source.inventory()?,
+            documents: source.documents()?,
+        })
+    }
 }
 
 impl InventoryUnits for StoredInventoryReads {

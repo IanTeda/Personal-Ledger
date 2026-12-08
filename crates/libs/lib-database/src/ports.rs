@@ -21,7 +21,7 @@
 //! crate's `SharedPorts` with a line in [`LedgerPorts::new`] building it over [`SharedStores`], a
 //! method handing it out, and a [`Domain`] variant. A `Stored*` bundle the Assistant's read tools
 //! also load is built through its one `from_source` over a [`StoreSource`], here with
-//! `let Ok(..)` (a [`SharedStores`] never fails), so the two never list its stores apart (#1796).
+//! `built` (a [`SharedStores`] never fails), so the two never list its stores apart (#1796).
 //!
 //! The fields are private and the `Stored*` types `pub(crate)` (#1212), so the compiler holds the
 //! seam: a Client names only a feature crate's ports or the bundle it declares, never a type of
@@ -59,6 +59,7 @@ pub(crate) use units::StoredPriceSourceKeys;
 pub(crate) use units::StoredUnitsPorts;
 
 use std::cell::RefCell;
+use std::convert::Infallible;
 use std::rc::Rc;
 use std::sync::mpsc;
 
@@ -158,6 +159,18 @@ pub struct LedgerPorts {
     journal: Journal,
 }
 
+/// A bundle read from a [`SharedStores`], whose stores never fail, so the `Infallible` unwraps
+/// here and nowhere else in this file (#1811).
+pub(crate) fn built<T>(bundle: Result<T, Infallible>) -> T {
+    let Ok(bundle) = bundle;
+    bundle
+}
+
+/// [`built`], shared behind the `Rc` the ports field holds.
+fn built_rc<T>(bundle: Result<T, Infallible>) -> Rc<T> {
+    Rc::new(built(bundle))
+}
+
 impl LedgerPorts {
     /// Shares out each of `stores` once and builds every domain's ports and the cross-domain
     /// adapters over them. `secret` is the device's API key secret the Price
@@ -184,40 +197,30 @@ impl LedgerPorts {
             commit,
             failures,
         } = shared;
-        let Ok(budget_reads) = StoredBudgetReads::from_source(&stores);
-        let budget_reads = Rc::new(budget_reads);
-        let Ok(category_save) = StoredCategoriesPorts::from_source(&stores);
-        let Ok(payees) = StoredPayeesPorts::from_source(&stores);
-        let Ok(bills) = StoredBillsPorts::from_source(&stores);
-        let Ok(tags) = StoredTagsPorts::from_source(&stores);
+        let budget_reads = built_rc(StoredBudgetReads::from_source(&stores));
+        let category_save = built(StoredCategoriesPorts::from_source(&stores));
+        let payees = built(StoredPayeesPorts::from_source(&stores));
+        let bills = built(StoredBillsPorts::from_source(&stores));
+        let tags = built(StoredTagsPorts::from_source(&stores));
         let transaction_import = Rc::new(RefCell::new(TransactionImportAdapter::new(
             stores.payees.clone(),
             stores.transactions.clone(),
         )));
         let account_ports = || {
-            let Ok(refs) = StoredAccountRefs::from_source(&stores);
-            StoredAccountsPorts::new(stores.accounts.clone(), refs, {
-                let Ok(reads) = StoredAccountReads::from_source(&stores);
-                reads
-            })
+            StoredAccountsPorts::new(
+                stores.accounts.clone(),
+                built(StoredAccountRefs::from_source(&stores)),
+                built(StoredAccountReads::from_source(&stores)),
+            )
         };
         let account_reads = Rc::new(account_ports());
-        let Ok(transactions) = StoredTransactionsPorts::from_source(&stores);
-        let Ok(dashboard_reads) = StoredDashboardReads::from_source(&stores);
-        let dashboard_reads = Rc::new(dashboard_reads);
-        let Ok(shell_reads) = StoredShellReads::from_source(&stores);
-        let shell_reads = Rc::new(shell_reads);
+        let transactions = built(StoredTransactionsPorts::from_source(&stores));
+        let dashboard_reads = built_rc(StoredDashboardReads::from_source(&stores));
+        let shell_reads = built_rc(StoredShellReads::from_source(&stores));
         let ports = Self {
-            inventory_reads: Rc::new(StoredInventoryReads {
-                units: stores.units.clone(),
-                inventory: stores.inventory.clone(),
-                documents: stores.documents.clone(),
-            }),
-            document_reads: Rc::new({
-                let Ok(reads) = StoredDocumentReads::from_source(&stores);
-                reads
-            }),
-            settings_reads: Rc::new(StoredSettingsReads::over(&stores)),
+            inventory_reads: built_rc(StoredInventoryReads::from_source(&stores)),
+            document_reads: built_rc(StoredDocumentReads::from_source(&stores)),
+            settings_reads: built_rc(StoredSettingsReads::from_source(&stores)),
             ledger_preferences: Rc::new(LedgerPreferencesAdapter::new(
                 stores.units.clone(),
                 stores.ledger.clone(),
@@ -230,14 +233,7 @@ impl LedgerPorts {
             shell_reads,
             units: Rc::new(RefCell::new(StoredUnitsPorts::new(
                 stores.units.clone(),
-                StoredUnitReads {
-                    accounts: stores.accounts.clone(),
-                    transactions: stores.transactions.clone(),
-                    bills: stores.bills.clone(),
-                    budgets: stores.budgets.clone(),
-                    inventory: stores.inventory.clone(),
-                    institutions: stores.institutions.clone(),
-                },
+                built(StoredUnitReads::from_source(&stores)),
                 stores.price_source_keys.clone(),
                 secret,
             ))),
@@ -247,10 +243,7 @@ impl LedgerPorts {
             ))),
             institutions: Rc::new(RefCell::new(StoredInstitutionsPorts::new(
                 stores.institutions.clone(),
-                StoredInstitutionReads {
-                    accounts: stores.accounts.clone(),
-                    units: stores.units.clone(),
-                },
+                built(StoredInstitutionReads::from_source(&stores)),
             ))),
             accounts: Rc::new(RefCell::new(account_ports())),
             account_reads,
@@ -270,19 +263,11 @@ impl LedgerPorts {
                 stores.payees.clone(),
                 stores.budgets.clone(),
             ))),
-            category_deletion_reads: Rc::new({
-                let Ok(reads) = StoredCategoryDeletionReads::from_source(&stores);
-                reads
-            }),
-            category_budget_months: Rc::new(StoredCategoryBudgetMonths {
-                budgets: stores.budgets.clone(),
-            }),
+            category_deletion_reads: built_rc(StoredCategoryDeletionReads::from_source(&stores)),
+            category_budget_months: built_rc(StoredCategoryBudgetMonths::from_source(&stores)),
             transactions: Rc::new(RefCell::new(transactions)),
             transaction_import,
-            import_reads: Rc::new(StoredImportReads {
-                accounts: stores.accounts.clone(),
-                categories: stores.categories.clone(),
-            }),
+            import_reads: built_rc(StoredImportReads::from_source(&stores)),
             bill_payments: Rc::new(RefCell::new(BillPaymentsAdapter::new(
                 stores.transactions.clone(),
                 stores.bills.clone(),
@@ -302,10 +287,7 @@ impl LedgerPorts {
                 stores.tags.clone(),
                 stores.transactions.clone(),
             ))),
-            tag_removal_reads: Rc::new({
-                let Ok(reads) = StoredTagRemovalReads::from_source(&stores);
-                reads
-            }),
+            tag_removal_reads: built_rc(StoredTagRemovalReads::from_source(&stores)),
             stores,
             journal,
             commit,

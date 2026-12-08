@@ -15,10 +15,10 @@ use lib_units::{UnitUse, units_by_code};
 use super::store::{
     SharedAccountsStore, SharedCategoriesStore, SharedDocumentsStore, SharedInstitutionsStore,
     SharedInventoryStore, SharedLedgerStore, SharedPayeesStore, SharedPriceSourceKeysStore,
-    SharedStores, SharedTagsStore, SharedTransactionsStore, SharedUnitsStore, StoredTagReads,
+    SharedTagsStore, SharedTransactionsStore, SharedUnitsStore, StoredTagReads,
 };
 use super::units;
-use crate::ApiKeySecret;
+use crate::{ApiKeySecret, StoreSource};
 
 /// `lib-settings`' read ports answered by the stores, each borrowed for the one read: the Units
 /// the Ledger page offers, and the counts the Settings index's detail pane quotes (#1109), which
@@ -38,20 +38,20 @@ pub(crate) struct StoredSettingsReads {
 }
 
 impl StoredSettingsReads {
-    /// The reads over the shared stores a Client holds.
-    pub fn over(stores: &SharedStores) -> Self {
-        Self {
-            units: stores.units.clone(),
-            ledger: stores.ledger.clone(),
-            institutions: stores.institutions.clone(),
-            accounts: stores.accounts.clone(),
-            categories: stores.categories.clone(),
-            tags: stores.tags.clone(),
-            payees: stores.payees.clone(),
-            transactions: stores.transactions.clone(),
-            inventory: stores.inventory.clone(),
-            documents: stores.documents.clone(),
-        }
+    /// The reads over `source`'s stores: the one place their field list is written.
+    pub(crate) fn from_source<S: StoreSource + ?Sized>(source: &S) -> Result<Self, S::Error> {
+        Ok(Self {
+            units: source.units()?,
+            ledger: source.ledger()?,
+            institutions: source.institutions()?,
+            accounts: source.accounts()?,
+            categories: source.categories()?,
+            tags: source.tags()?,
+            payees: source.payees()?,
+            transactions: source.transactions()?,
+            inventory: source.inventory()?,
+            documents: source.documents()?,
+        })
     }
 }
 
@@ -237,6 +237,7 @@ mod tests {
     use lib_units::fake::InMemoryPorts;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
+    use super::super::store::SharedStores;
     use super::*;
     use crate::writer::WriteFailure;
     use crate::{PendingWrites, UnitsAdapter, Writer};
@@ -270,7 +271,7 @@ mod tests {
         let mut stores = sample_stores(units.clone());
         stores.ledger = ledger.clone();
         (
-            StoredSettingsReads::over(&stores),
+            crate::ports::built(StoredSettingsReads::from_source(&stores)),
             LedgerPreferencesAdapter::new(units, ledger),
         )
     }
@@ -298,7 +299,7 @@ mod tests {
     fn the_sample_ledgers_counts_are_the_domains_own() {
         let (stores, _) = crate::Stores::fake(crate::FakeStores::sample(today()));
         let shared = stores.share().stores;
-        let counts = StoredSettingsReads::over(&shared).counts();
+        let counts = crate::ports::built(StoredSettingsReads::from_source(&shared)).counts();
         let accounts = shared.accounts.borrow().accounts().accounts();
         let tags = shared.tags.borrow().tags().tags();
         let categories = shared.categories.borrow().categories().categories();
@@ -473,7 +474,7 @@ mod tests {
     #[test]
     fn the_figures_are_the_four_matching_counts() {
         let (stores, _) = crate::Stores::fake(crate::FakeStores::sample(today()));
-        let reads = StoredSettingsReads::over(&stores.share().stores);
+        let reads = crate::ports::built(StoredSettingsReads::from_source(&stores.share().stores));
         let (figures, counts) = (reads.figures(), reads.counts());
         assert!(figures.transactions > 0);
         assert_eq!(figures.accounts, counts.accounts);
