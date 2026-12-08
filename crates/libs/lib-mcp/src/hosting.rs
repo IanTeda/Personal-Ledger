@@ -180,6 +180,16 @@ mod tests {
         fn call(&self, _name: &str, _arguments: Value, _ledger: Option<&Path>) -> ToolCall {
             ToolCall::new(async { Err(ToolFailure::UnknownTool) })
         }
+
+        fn preview(
+            &self,
+            _name: &str,
+            _arguments: Value,
+            _ledger: &Path,
+            _assistant: &str,
+        ) -> ToolCall<Option<String>> {
+            ToolCall::new(async { Err(ToolFailure::UnknownTool) })
+        }
     }
 
     #[test]

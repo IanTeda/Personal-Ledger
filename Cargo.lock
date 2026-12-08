@@ -5028,6 +5028,7 @@ dependencies = [
  "lib_institutions",
  "lib_inventory",
  "lib_ledger_creation",
+ "lib_locale",
  "lib_payees",
  "lib_settings",
  "lib_shell",

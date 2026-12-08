@@ -184,24 +184,9 @@ impl LedgerPorts {
             commit,
             failures,
         } = shared;
-        let budget_reads = Rc::new(StoredBudgetReads {
-            categories: stores.categories.clone(),
-            accounts: stores.accounts.clone(),
-            transactions: stores.transactions.clone(),
-            bills: stores.bills.clone(),
-            units: stores.units.clone(),
-            payees: stores.payees.clone(),
-        });
-        let category_save = StoredCategoriesPorts::new(
-            stores.categories.clone(),
-            stores.budgets.clone(),
-            (*budget_reads).clone(),
-            StoredCategoryRows {
-                transactions: stores.transactions.clone(),
-                bills: stores.bills.clone(),
-                payees: stores.payees.clone(),
-            },
-        );
+        let writes = WriteStores::of(&stores);
+        let budget_reads = Rc::new(writes.budget_reads());
+        let category_save = writes.category_save();
         let transaction_import = Rc::new(RefCell::new(TransactionImportAdapter::new(
             stores.payees.clone(),
             stores.transactions.clone(),
@@ -289,25 +274,8 @@ impl LedgerPorts {
                 stores.transactions.clone(),
                 stores.bills.clone(),
             ))),
-            payees: Rc::new(RefCell::new(StoredPayeesPorts::new(
-                stores.payees.clone(),
-                StoredPayeeReads {
-                    transactions: stores.transactions.clone(),
-                    bills: stores.bills.clone(),
-                    categories: stores.categories.clone(),
-                },
-            ))),
-            bills: Rc::new(RefCell::new(StoredBillsPorts::new(
-                stores.bills.clone(),
-                StoredBillReads {
-                    payees: stores.payees.clone(),
-                    accounts: stores.accounts.clone(),
-                    categories: stores.categories.clone(),
-                    transactions: stores.transactions.clone(),
-                    units: stores.units.clone(),
-                },
-                stores.ledger.clone(),
-            ))),
+            payees: Rc::new(RefCell::new(writes.payees())),
+            bills: Rc::new(RefCell::new(writes.bills())),
             categories: Rc::new(RefCell::new(category_save.clone())),
             category_save,
             category_deletion: Rc::new(RefCell::new(CategoryDeletionAdapter::new(
@@ -354,14 +322,7 @@ impl LedgerPorts {
             documents: Rc::new(RefCell::new(StoredDocumentsPorts::new(
                 stores.documents.clone(),
             ))),
-            tags: Rc::new(RefCell::new(StoredTagsPorts::new(
-                stores.tags.clone(),
-                StoredTagReads {
-                    transactions: stores.transactions.clone(),
-                    accounts: stores.accounts.clone(),
-                    units: stores.units.clone(),
-                },
-            ))),
+            tags: Rc::new(RefCell::new(writes.tags())),
             tag_removal: Rc::new(RefCell::new(TagRemovalAdapter::new(
                 stores.tags.clone(),
                 stores.transactions.clone(),
@@ -610,6 +571,103 @@ impl LedgerPorts {
     /// Returns the error reading the rows back; memory is left as it was.
     pub fn reload(&self, domain: Domain) -> Result<()> {
         self.stores.reload(domain)
+    }
+}
+
+/// The stores the Assistants' write tools reach, and the ports over them they write through: the
+/// Tags', Payees', Categories', Budgets' and Bills', with the reads each needs. [`LedgerPorts`]
+/// builds those ports here, and so does an Assistant's dry run over its own read-only load
+/// (ADR-0073), so the question and the change run through ports built alike.
+pub(crate) struct WriteStores {
+    pub(crate) tags: crate::adapter::store::SharedTagsStore,
+    pub(crate) payees: crate::adapter::store::SharedPayeesStore,
+    pub(crate) categories: crate::adapter::store::SharedCategoriesStore,
+    pub(crate) transactions: crate::adapter::store::SharedTransactionsStore,
+    pub(crate) accounts: crate::adapter::store::SharedAccountsStore,
+    pub(crate) units: crate::adapter::store::SharedUnitsStore,
+    pub(crate) bills: crate::adapter::store::SharedBillsStore,
+    pub(crate) budgets: crate::adapter::store::SharedBudgetsStore,
+    pub(crate) ledger: crate::adapter::store::SharedLedgerStore,
+}
+
+impl WriteStores {
+    /// The write tools' stores out of every store the Ledger holds.
+    pub(crate) fn of(stores: &SharedStores) -> Self {
+        Self {
+            tags: stores.tags.clone(),
+            payees: stores.payees.clone(),
+            categories: stores.categories.clone(),
+            transactions: stores.transactions.clone(),
+            accounts: stores.accounts.clone(),
+            units: stores.units.clone(),
+            bills: stores.bills.clone(),
+            budgets: stores.budgets.clone(),
+            ledger: stores.ledger.clone(),
+        }
+    }
+
+    pub(crate) fn budget_reads(&self) -> StoredBudgetReads {
+        StoredBudgetReads {
+            categories: self.categories.clone(),
+            accounts: self.accounts.clone(),
+            transactions: self.transactions.clone(),
+            bills: self.bills.clone(),
+            units: self.units.clone(),
+            payees: self.payees.clone(),
+        }
+    }
+
+    pub(crate) fn category_save(&self) -> StoredCategoriesPorts {
+        StoredCategoriesPorts::new(
+            self.categories.clone(),
+            self.budgets.clone(),
+            self.budget_reads(),
+            StoredCategoryRows {
+                transactions: self.transactions.clone(),
+                bills: self.bills.clone(),
+                payees: self.payees.clone(),
+            },
+        )
+    }
+
+    pub(crate) fn tags(&self) -> StoredTagsPorts {
+        StoredTagsPorts::new(
+            self.tags.clone(),
+            StoredTagReads {
+                transactions: self.transactions.clone(),
+                accounts: self.accounts.clone(),
+                units: self.units.clone(),
+            },
+        )
+    }
+
+    pub(crate) fn payees(&self) -> StoredPayeesPorts {
+        StoredPayeesPorts::new(
+            self.payees.clone(),
+            StoredPayeeReads {
+                transactions: self.transactions.clone(),
+                bills: self.bills.clone(),
+                categories: self.categories.clone(),
+            },
+        )
+    }
+
+    pub(crate) fn budgets(&self) -> StoredBudgetsPorts {
+        StoredBudgetsPorts::new(self.budgets.clone(), Rc::new(self.budget_reads()))
+    }
+
+    pub(crate) fn bills(&self) -> StoredBillsPorts {
+        StoredBillsPorts::new(
+            self.bills.clone(),
+            StoredBillReads {
+                payees: self.payees.clone(),
+                accounts: self.accounts.clone(),
+                categories: self.categories.clone(),
+                transactions: self.transactions.clone(),
+                units: self.units.clone(),
+            },
+            self.ledger.clone(),
+        )
     }
 }
 

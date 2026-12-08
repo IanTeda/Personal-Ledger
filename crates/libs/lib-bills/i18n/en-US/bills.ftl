@@ -188,6 +188,12 @@ bills-assistant-matched = { $assistant } matched Bill { $plan } due { $due } to 
 bills-assistant-skipped = { $assistant } skipped Bill { $plan } due { $due }
 bills-assistant-unskipped = { $assistant } unskipped Bill { $plan } due { $due }
 
+## The question an Assistant's host asks the person before the change is made (ADR-0073), one per
+## change above, as a request naming the open Ledger. `$ledger` is the Ledger's file name.
+bills-assistant-match-question = Match Bill { $plan } due { $due } to a Transaction in { $ledger }?
+bills-assistant-skip-question = Skip Bill { $plan } due { $due } in { $ledger }?
+bills-assistant-unskip-question = Unskip Bill { $plan } due { $due } in { $ledger }?
+
 ## A refusal an Assistant's model reads as its write tool's error.
 
 bills-assistant-refusal-not-found = No bill schedule entry has this Bill Plan id and due date. Call bills for the entries.

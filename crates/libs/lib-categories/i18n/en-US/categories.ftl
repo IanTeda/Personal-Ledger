@@ -148,6 +148,11 @@ categories-changed-edited = Edit category { $category }
 categories-assistant-added = { $assistant } added Category { $category }
 categories-assistant-renamed = { $assistant } renamed Category { $from } to { $category }
 
+## The question an Assistant's host asks the person before the change is made (ADR-0073), one per
+## change above, as a request naming the open Ledger. `$ledger` is the Ledger's file name.
+categories-assistant-add-question = Add Category { $category } in { $ledger }?
+categories-assistant-rename-question = Rename Category { $from } to { $category } in { $ledger }?
+
 ## A refusal an Assistant's model reads as its write tool's error, where the form has no words of
 ## its own: the form never confirms a blank name or a missing type, and its Category is one the
 ## person picked.

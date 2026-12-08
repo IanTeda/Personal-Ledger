@@ -148,6 +148,12 @@ payees-assistant-added = { $assistant } added Payee { $payee }
 payees-assistant-renamed = { $assistant } renamed Payee { $from } to { $payee }
 payees-assistant-edited = { $assistant } edited Payee { $payee }
 
+## The question an Assistant's host asks the person before the change is made (ADR-0073), one per
+## change above, as a request naming the open Ledger. `$ledger` is the Ledger's file name.
+payees-assistant-add-question = Add Payee { $payee } in { $ledger }?
+payees-assistant-rename-question = Rename Payee { $from } to { $payee } in { $ledger }?
+payees-assistant-edit-question = Edit Payee { $payee } in { $ledger }?
+
 ## A refusal an Assistant's model reads as its write tool's error, where the form has no words of
 ## its own: the form never confirms a blank name, and its Payee and default Category are ones the
 ## person picked.

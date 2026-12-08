@@ -15,7 +15,7 @@ use lib_core::{BillPlanId, Date, TransactionId, UnitId};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat, Wording};
 
 use crate::interactor::{MatchBill, SkipBill, UnskipBill};
 use crate::{
@@ -436,7 +436,7 @@ fn plan_name(ports: &dyn BillsPorts, id: EntryId) -> String {
 pub fn match_bill(
     writes: &dyn AssistantWrites,
     arguments: MatchBillArguments,
-    assistant: &str,
+    wording: Wording<'_>,
 ) -> Result<Change<AssistantBill>> {
     let shared = writes.ports();
     let mut ports = shared.borrow_mut();
@@ -455,11 +455,13 @@ pub fn match_bill(
         categories,
     } = ports.split_mut();
     MatchBill { entry, split }.run(bills, transactions, accounts, categories)?;
+    let (plan, due) = (plan_name(&*ports, entry), entry.due.to_string());
     Ok(Change {
-        label: Some(msg::bills_assistant_matched(
-            assistant,
-            &plan_name(&*ports, entry),
-            &entry.due.to_string(),
+        label: Some(msg::bills_assistant_matched(wording.assistant, &plan, &due)),
+        question: Some(msg::bills_assistant_match_question(
+            &plan,
+            &due,
+            wording.ledger,
         )),
         row: row(&*ports, entry, writes.today())?,
     })
@@ -470,7 +472,7 @@ pub fn match_bill(
 pub fn skip_bill(
     writes: &dyn AssistantWrites,
     arguments: EntryArguments,
-    assistant: &str,
+    wording: Wording<'_>,
 ) -> Result<Change<AssistantBill>> {
     let shared = writes.ports();
     let mut ports = shared.borrow_mut();
@@ -479,14 +481,17 @@ pub fn skip_bill(
         return Ok(Change {
             row: row(&*ports, entry, writes.today())?,
             label: None,
+            question: None,
         });
     }
     SkipBill { entry }.run(ports.split_mut().bills)?;
+    let (plan, due) = (plan_name(&*ports, entry), entry.due.to_string());
     Ok(Change {
-        label: Some(msg::bills_assistant_skipped(
-            assistant,
-            &plan_name(&*ports, entry),
-            &entry.due.to_string(),
+        label: Some(msg::bills_assistant_skipped(wording.assistant, &plan, &due)),
+        question: Some(msg::bills_assistant_skip_question(
+            &plan,
+            &due,
+            wording.ledger,
         )),
         row: row(&*ports, entry, writes.today())?,
     })
@@ -497,7 +502,7 @@ pub fn skip_bill(
 pub fn unskip_bill(
     writes: &dyn AssistantWrites,
     arguments: EntryArguments,
-    assistant: &str,
+    wording: Wording<'_>,
 ) -> Result<Change<AssistantBill>> {
     let shared = writes.ports();
     let mut ports = shared.borrow_mut();
@@ -511,14 +516,21 @@ pub fn unskip_bill(
         return Ok(Change {
             row: row(&*ports, entry, writes.today())?,
             label: None,
+            question: None,
         });
     }
     UnskipBill { entry }.run(ports.split_mut().bills)?;
+    let (plan, due) = (plan_name(&*ports, entry), entry.due.to_string());
     Ok(Change {
         label: Some(msg::bills_assistant_unskipped(
-            assistant,
-            &plan_name(&*ports, entry),
-            &entry.due.to_string(),
+            wording.assistant,
+            &plan,
+            &due,
+        )),
+        question: Some(msg::bills_assistant_unskip_question(
+            &plan,
+            &due,
+            wording.ledger,
         )),
         row: row(&*ports, entry, writes.today())?,
     })
@@ -723,6 +735,11 @@ mod tests {
         }
     }
 
+    const CLAUDE: Wording<'static> = Wording {
+        assistant: "Claude Code",
+        ledger: "home.pldb",
+    };
+
     fn writes() -> Writes {
         lib_locale::init_with_layers("en-US", &[msg::LAYER]);
         let (ports, shared) = InMemoryPorts::sample(today(), FinancialYearStart::JANUARY).shared();
@@ -732,7 +749,7 @@ mod tests {
     fn write(writes: &Writes, name: &str, arguments: Value) -> lib_viper::assistant::WriteAnswer {
         let tools = write_tools();
         let tool = tools.iter().find(|tool| tool.name == name).expect("a tool");
-        tool.call(writes, arguments, "Claude Code", &mut Vec::new())
+        tool.call(writes, arguments, CLAUDE, &mut Vec::new())
     }
 
     fn open_entry(writes: &Writes) -> BillScheduleEntry {
@@ -830,38 +847,62 @@ mod tests {
             .map(|plan| plan.name.clone())
             .expect("its plan");
 
-        let skipped = wrote(write(&writes, "skip_bill", entry_args(&entry)));
+        let skipped = skip_bill(
+            &writes,
+            serde_json::from_value(entry_args(&entry)).expect("decodes"),
+            CLAUDE,
+        )
+        .expect("open");
 
-        assert_eq!(skipped["status"], json!("skipped"));
-        assert_eq!(skipped["changed"], json!(true));
+        assert_eq!(skipped.row.status, AssistantStatus::Skipped);
+        assert_eq!(
+            skipped.label,
+            Some(format!("Claude Code skipped Bill {name} due {}", entry.due))
+        );
+        assert_eq!(
+            skipped.question,
+            Some(format!("Skip Bill {name} due {} in home.pldb?", entry.due))
+        );
         let change = skip_bill(
             &writes,
             serde_json::from_value(entry_args(&entry)).expect("decodes"),
-            "Claude Code",
+            CLAUDE,
         )
         .expect("already skipped");
         assert_eq!(change.label, None, "a second skip changes nothing");
-        let unskipped = wrote(write(&writes, "unskip_bill", entry_args(&entry)));
-        assert_eq!(unskipped["changed"], json!(true));
-        assert_ne!(unskipped["status"], json!("skipped"));
+        assert_eq!(change.question, None);
+        let unskipped = unskip_bill(
+            &writes,
+            serde_json::from_value(entry_args(&entry)).expect("decodes"),
+            CLAUDE,
+        )
+        .expect("skipped");
+        assert_ne!(unskipped.row.status, AssistantStatus::Skipped);
+        assert_eq!(
+            unskipped.label,
+            Some(format!(
+                "Claude Code unskipped Bill {name} due {}",
+                entry.due
+            ))
+        );
+        assert_eq!(
+            unskipped.question,
+            Some(format!(
+                "Unskip Bill {name} due {} in home.pldb?",
+                entry.due
+            ))
+        );
         let again = unskip_bill(
             &writes,
             serde_json::from_value(entry_args(&entry)).expect("decodes"),
-            "Claude Code",
+            CLAUDE,
         )
         .expect("already open");
         assert_eq!(again.label, None);
-        let label = skip_bill(
-            &writes,
-            serde_json::from_value(entry_args(&entry)).expect("decodes"),
-            "Claude Code",
-        )
-        .expect("open")
-        .label;
-        assert_eq!(
-            label.as_deref(),
-            Some(format!("Claude Code skipped Bill {name} due {}", entry.due).as_str())
-        );
+        assert_eq!(again.question, None);
+        let skipped = wrote(write(&writes, "skip_bill", entry_args(&entry)));
+        assert_eq!(skipped["status"], json!("skipped"));
+        assert_eq!(skipped["changed"], json!(true));
     }
 
     #[test]
@@ -922,12 +963,32 @@ mod tests {
             ..split
         };
 
+        let name = plan_name(&*writes.ports.borrow(), entry.id());
+
         let text = refused(write(&writes, "match_bill", arguments(bad)));
-        let row = wrote(write(&writes, "match_bill", arguments(split)));
+        let change = match_bill(
+            &writes,
+            serde_json::from_value(arguments(split)).expect("decodes"),
+            CLAUDE,
+        )
+        .expect("a candidate");
 
         assert!(text.contains("can't be matched"), "{text}");
-        assert_eq!(row["status"], json!("paid"));
-        assert_eq!(row["changed"], json!(true));
-        assert!(row["paid_on"].is_string());
+        assert_eq!(change.row.status, AssistantStatus::Paid);
+        assert!(change.row.paid_on.is_some());
+        assert_eq!(
+            change.label,
+            Some(format!(
+                "Claude Code matched Bill {name} due {} to a Transaction",
+                entry.due
+            ))
+        );
+        assert_eq!(
+            change.question,
+            Some(format!(
+                "Match Bill {name} due {} to a Transaction in home.pldb?",
+                entry.due
+            ))
+        );
     }
 }

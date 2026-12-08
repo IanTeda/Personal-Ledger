@@ -438,6 +438,7 @@ impl Shell {
                         tool,
                         arguments,
                         assistant,
+                        &ledger.path,
                         &mut notices,
                     );
                     ledger.units.commit();

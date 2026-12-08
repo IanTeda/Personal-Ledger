@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use lib_assistant::{
     Access, AccessLevels, Approval, AssistantId, AssistantServer, Reason, ServedAssistant,
-    ServerStatus, TokenHash, approval_question, tool_failure_message,
+    ServerStatus, TokenHash, tool_failure_message,
 };
 use lib_mcp::{McpServer, WriteCalls, write_channel};
 use lib_viper::assistant::{
@@ -39,7 +39,10 @@ const ASKER: &str = "plk_asker";
 const OTHER_ASKER: &str = "plk_other_asker";
 
 /// Tags' `list_tags` and `hold` (which blocks until released), and the write tools `retag`, which
-/// the test thread answering writes doesn't know, and `add_tag`, and Payees' `list_payees`.
+/// the test thread answering writes doesn't know, `add_tag` and `edit_tag`, Payees' `list_payees`
+/// and `edit_payee`, and Categories' `add_category`. A write's dry run words its question as the
+/// tool's Message does, over a Ledger whose one Payee is `Woolies`, whose one Tag is `gift` and
+/// whose Food has a `Groceries` already.
 #[derive(Clone, Default)]
 struct FakeToolbox(Arc<Held>);
 
@@ -85,8 +88,40 @@ impl AssistantToolbox for FakeToolbox {
             descriptor("hold", "tags", ToolAccess::Read),
             descriptor("retag", "tags", ToolAccess::Write),
             descriptor("add_tag", "tags", ToolAccess::Write),
+            descriptor("edit_tag", "tags", ToolAccess::Write),
             descriptor("list_payees", "payees", ToolAccess::Read),
+            descriptor("edit_payee", "payees", ToolAccess::Write),
+            descriptor("add_category", "categories", ToolAccess::Write),
         ]
+    }
+
+    fn preview(
+        &self,
+        name: &str,
+        arguments: Value,
+        ledger: &Path,
+        _assistant: &str,
+    ) -> ToolCall<Option<String>> {
+        let name = name.to_owned();
+        let ledger = ledger
+            .file_name()
+            .expect("a Ledger file")
+            .to_string_lossy()
+            .into_owned();
+        ToolCall::new(async move {
+            let named = arguments["name"].as_str().unwrap_or_default().to_owned();
+            match name.as_str() {
+                "add_tag" => Ok(Some(format!("Add Tag {named} in {ledger}?"))),
+                "edit_tag" if named == "gift" => Ok(None),
+                "edit_payee" => Ok(Some(format!(
+                    "Rename Payee Woolies to {named} in {ledger}?"
+                ))),
+                "add_category" if named == "Groceries" => {
+                    Err(ToolFailure::Refused("Groceries already exists".into()))
+                }
+                _ => Err(ToolFailure::UnknownTool),
+            }
+        })
     }
 
     fn call(&self, name: &str, arguments: Value, ledger: Option<&Path>) -> ToolCall {
@@ -120,6 +155,20 @@ fn served(id: u32, token: &str, tags: Access, approve: Approval) -> ServedAssist
         token_hash: TokenHash::of(token),
         access: [("tags", tags)].into_iter().collect::<AccessLevels>(),
         approve,
+    }
+}
+
+/// As [`served`], at Read & write on the Payees and Categories too.
+fn served_widely(id: u32, token: &str, approve: Approval) -> ServedAssistant {
+    ServedAssistant {
+        access: [
+            ("tags", Access::ReadWrite),
+            ("payees", Access::ReadWrite),
+            ("categories", Access::ReadWrite),
+        ]
+        .into_iter()
+        .collect::<AccessLevels>(),
+        ..served(id, token, Access::ReadWrite, approve)
     }
 }
 
@@ -158,7 +207,7 @@ fn serve_approving(
     server.set_assistants(vec![
         served(1, READER, Access::Read, Approval::Ask),
         served(2, WRITER, Access::ReadWrite, Approval::Auto),
-        served(3, ASKER, Access::ReadWrite, Approval::Ask),
+        served_widely(3, ASKER, Approval::Ask),
         served(4, OTHER_ASKER, Access::ReadWrite, Approval::Ask),
     ]);
     server.set_ledger(Some(HOME.into()));
@@ -177,7 +226,8 @@ fn serve(toolbox: &FakeToolbox, slot_wait: Duration) -> (McpServer, String) {
 }
 
 /// Answers each write on a thread of its own, as the Client's main thread does, with the Ledger
-/// file `open` open: `add_tag` echoes its name and Assistant back, and any other tool is unknown.
+/// file `open` open: `add_tag` echoes its name and Assistant back, `edit_tag` changes nothing, and
+/// any other tool is unknown.
 fn answer_on_a_thread(mut calls: WriteCalls, open: &'static str) {
     std::thread::spawn(move || {
         while let Some(call) = calls.blocking_recv() {
@@ -188,6 +238,10 @@ fn answer_on_a_thread(mut calls: WriteCalls, open: &'static str) {
                         "name": arguments["name"],
                         "assistant": assistant,
                         "changed": true,
+                    })),
+                    "edit_tag" => WriteAnswer::Wrote(json!({
+                        "name": arguments["name"],
+                        "changed": false,
                     })),
                     _ => WriteAnswer::Failed(ToolFailure::UnknownTool),
                 },
@@ -308,7 +362,10 @@ async fn tools_list_shows_only_the_tools_the_assistants_access_allows() {
     let writer = rpc(&url, WRITER, &list).await;
 
     assert_eq!(listed(&reader), ["list_tags", "hold"]);
-    assert_eq!(listed(&writer), ["list_tags", "hold", "retag", "add_tag"]);
+    assert_eq!(
+        listed(&writer),
+        ["list_tags", "hold", "retag", "add_tag", "edit_tag"]
+    );
     let list_tags = &reader["result"]["tools"][0];
     assert_eq!(list_tags["annotations"]["readOnlyHint"], json!(true));
     assert_eq!(list_tags["inputSchema"], json!({ "type": "object" }));
@@ -602,13 +659,30 @@ fn eliciting() -> Value {
 /// `add_tag` called as a 2026-07-28 client declaring `capabilities` calls it, with the
 /// `requestState` and the approval's answer of a retry.
 fn asked(name: &str, capabilities: Value, state: Option<&str>, answer: Option<Value>) -> Value {
+    asked_to(
+        "add_tag",
+        json!({ "name": name }),
+        capabilities,
+        state,
+        answer,
+    )
+}
+
+/// The write `tool` called on `arguments` as [`asked`] calls `add_tag`.
+fn asked_to(
+    tool: &str,
+    arguments: Value,
+    capabilities: Value,
+    state: Option<&str>,
+    answer: Option<Value>,
+) -> Value {
     let mut params = json!({
         "_meta": {
             "io.modelcontextprotocol/protocolVersion": "2026-07-28",
             "io.modelcontextprotocol/clientCapabilities": capabilities,
         },
-        "name": "add_tag",
-        "arguments": { "name": name },
+        "name": tool,
+        "arguments": arguments,
     });
     if let Some(state) = state {
         params["requestState"] = json!(state);
@@ -658,11 +732,7 @@ async fn on_ask_each_time_a_write_asks_first_and_the_approved_retry_makes_it() {
 
     assert_eq!(
         response["result"]["inputRequests"]["approve"]["params"]["message"],
-        json!(approval_question(
-            "add_tag",
-            r#"{"name":"holiday"}"#,
-            "home.pldb"
-        )),
+        json!("Add Tag holiday in home.pldb?"),
         "{response}"
     );
     assert!(
@@ -891,5 +961,87 @@ async fn on_dont_ask_a_write_is_made_without_asking_even_from_a_host_that_can_as
     assert_eq!(
         response["result"]["structuredContent"]["changed"],
         json!(true)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_edit_asks_the_question_its_dry_run_words_naming_the_row_and_the_ledger() {
+    let toolbox = FakeToolbox::default();
+    let (_server, url, mut calls) =
+        serve_writing(&toolbox, Duration::from_secs(10), Duration::from_secs(30));
+
+    let response = rpc(
+        &url,
+        ASKER,
+        &asked_to(
+            "edit_payee",
+            json!({ "id": "payee-1", "name": "Woolworths" }),
+            eliciting(),
+            None,
+            None,
+        ),
+    )
+    .await;
+
+    assert_eq!(
+        response["result"]["inputRequests"]["approve"]["params"]["message"],
+        json!("Rename Payee Woolies to Woolworths in home.pldb?"),
+        "{response}"
+    );
+    assert!(
+        calls.try_recv().is_err(),
+        "nothing is written before the approval"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_call_its_dry_run_refuses_is_refused_with_nothing_asked() {
+    let toolbox = FakeToolbox::default();
+    let (_server, url, mut calls) =
+        serve_writing(&toolbox, Duration::from_secs(10), Duration::from_secs(30));
+
+    let response = rpc(
+        &url,
+        ASKER,
+        &asked_to(
+            "add_category",
+            json!({ "name": "Groceries", "parent_id": "food" }),
+            eliciting(),
+            None,
+            None,
+        ),
+    )
+    .await;
+
+    assert!(response["result"]["inputRequests"].is_null(), "{response}");
+    assert_eq!(failure_text(&response), &json!("Groceries already exists"));
+    assert!(calls.try_recv().is_err(), "nothing was sent to the Client");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_call_that_changes_nothing_asks_nothing_and_answers_changed_false() {
+    let toolbox = FakeToolbox::default();
+    let (_server, url, calls) =
+        serve_writing(&toolbox, Duration::from_secs(10), Duration::from_secs(30));
+    answer_on_a_thread(calls, HOME);
+
+    let response = rpc(
+        &url,
+        ASKER,
+        &asked_to(
+            "edit_tag",
+            json!({ "id": "tag-1", "name": "gift" }),
+            eliciting(),
+            None,
+            None,
+        ),
+    )
+    .await;
+
+    assert!(response["result"]["inputRequests"].is_null(), "{response}");
+    assert_eq!(response["result"]["isError"], json!(false), "{response}");
+    assert_eq!(
+        response["result"]["structuredContent"]["changed"],
+        json!(false)
     );
 }

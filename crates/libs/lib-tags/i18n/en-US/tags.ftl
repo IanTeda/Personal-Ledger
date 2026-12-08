@@ -108,6 +108,12 @@ tags-assistant-added = { $assistant } added Tag { $tag }
 tags-assistant-renamed = { $assistant } renamed Tag { $from } to { $tag }
 tags-assistant-recoloured = { $assistant } recoloured Tag { $tag }
 
+## The question an Assistant's host asks the person before the change is made (ADR-0073), one per
+## change above, as a request naming the open Ledger. `$ledger` is the Ledger's file name.
+tags-assistant-add-question = Add Tag { $tag } in { $ledger }?
+tags-assistant-rename-question = Rename Tag { $from } to { $tag } in { $ledger }?
+tags-assistant-recolour-question = Recolour Tag { $tag } in { $ledger }?
+
 ## A refusal an Assistant's model reads as its write tool's error, where the form has no words of
 ## its own: the form never confirms a blank name, and its Tag is one the person picked.
 tags-assistant-refusal-name-required = A tag needs a name.

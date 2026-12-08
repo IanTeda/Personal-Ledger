@@ -9,7 +9,7 @@ use lib_core::{CategoryId, CategoryTypes, Date};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Repeat, Wording};
 
 use crate::interactor::{AddCategory, BudgetChange, RenameCategory};
 use crate::protocols::{SharedCategories, SharedSavePorts};
@@ -202,7 +202,7 @@ fn clean_name(
 pub fn add_category(
     ports: &dyn AssistantWrites,
     arguments: AddCategoryArguments,
-    assistant: &str,
+    wording: Wording<'_>,
 ) -> Result<Change<AssistantCategory>> {
     let categories = ports.categories();
     let rows = categories.borrow().categories();
@@ -226,7 +226,14 @@ pub fn add_category(
     }
     .run(&mut *categories.borrow_mut(), &mut *save.borrow_mut())?;
     Ok(Change {
-        label: Some(msg::categories_assistant_added(assistant, &category.name)),
+        label: Some(msg::categories_assistant_added(
+            wording.assistant,
+            &category.name,
+        )),
+        question: Some(msg::categories_assistant_add_question(
+            &category.name,
+            wording.ledger,
+        )),
         row: AssistantCategory::from(&category),
     })
 }
@@ -236,7 +243,7 @@ pub fn add_category(
 pub fn rename_category(
     ports: &dyn AssistantWrites,
     arguments: RenameCategoryArguments,
-    assistant: &str,
+    wording: Wording<'_>,
 ) -> Result<Change<AssistantCategory>> {
     let categories = ports.categories();
     let rows = categories.borrow().categories();
@@ -250,6 +257,7 @@ pub fn rename_category(
         return Ok(Change {
             row: AssistantCategory::from(&before),
             label: None,
+            question: None,
         });
     }
     let category = RenameCategory {
@@ -259,9 +267,14 @@ pub fn rename_category(
     .run(&mut *categories.borrow_mut())?;
     Ok(Change {
         label: Some(msg::categories_assistant_renamed(
-            assistant,
+            wording.assistant,
             &before.name,
             &category.name,
+        )),
+        question: Some(msg::categories_assistant_rename_question(
+            &before.name,
+            &category.name,
+            wording.ledger,
         )),
         row: AssistantCategory::from(&category),
     })
@@ -310,6 +323,16 @@ mod tests {
         }
     }
 
+    const CLAUDE: Wording<'static> = Wording {
+        assistant: "Claude Code",
+        ledger: "home.pldb",
+    };
+
+    const DESK: Wording<'static> = Wording {
+        assistant: "Desk",
+        ledger: "home.pldb",
+    };
+
     fn writes() -> Writes {
         lib_locale::init_with_layers("en-US", &[msg::LAYER]);
         Writes {
@@ -334,7 +357,7 @@ mod tests {
     }
 
     fn add(writes: &Writes, arguments: serde_json::Value) -> Result<Change<AssistantCategory>> {
-        add_category(writes, decoded(arguments), "Claude Code")
+        add_category(writes, decoded(arguments), CLAUDE)
     }
 
     #[test]
@@ -357,6 +380,10 @@ mod tests {
         assert_eq!(
             change.label.as_deref(),
             Some("Claude Code added Category Takeaway")
+        );
+        assert_eq!(
+            change.question.as_deref(),
+            Some("Add Category Takeaway in home.pldb?")
         );
         assert!(
             writes.budget.borrow().written_on.is_empty(),
@@ -424,7 +451,7 @@ mod tests {
                 id: dining.id,
                 name: " Eating out ".into(),
             },
-            "Claude Code",
+            CLAUDE,
         )
         .expect("a free name");
 
@@ -437,6 +464,10 @@ mod tests {
         assert_eq!(
             change.label.as_deref(),
             Some("Claude Code renamed Category Dining to Eating out")
+        );
+        assert_eq!(
+            change.question.as_deref(),
+            Some("Rename Category Dining to Eating out in home.pldb?")
         );
     }
 
@@ -452,11 +483,12 @@ mod tests {
                 id: dining.id,
                 name: "Dining".into(),
             },
-            "Desk",
+            DESK,
         )
         .expect("the Category is there");
 
         assert_eq!(change.label, None);
+        assert_eq!(change.question, None);
         assert_eq!(change.row.name, "Dining");
         assert_eq!(rows(&writes), before);
     }
@@ -477,7 +509,7 @@ mod tests {
                     id,
                     name: name.into(),
                 },
-                "Desk",
+                DESK,
             )
         };
 
@@ -508,13 +540,13 @@ mod tests {
         let added = tools[0].call(
             writes,
             json!({ "name": "Side income", "category_type": "income" }),
-            "Claude Code",
+            CLAUDE,
             &mut Vec::new(),
         );
         let refused = tools[0].call(
             writes,
             json!({ "name": " " , "category_type": "income" }),
-            "Desk",
+            DESK,
             &mut Vec::new(),
         );
 

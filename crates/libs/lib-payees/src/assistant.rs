@@ -11,7 +11,7 @@ use lib_core::{CategoryId, PayeeId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat, Wording};
 
 use crate::interactor::{AddPayee, EditPayee};
 use crate::{Error, Payee, PayeeDraft, PayeeRepository, PayeesPorts, Result, msg, sorted_by_name};
@@ -182,7 +182,7 @@ fn check_default(
 pub fn add_payee(
     payees: &RefCell<dyn PayeesPorts>,
     arguments: AddPayeeArguments,
-    assistant: &str,
+    wording: Wording<'_>,
 ) -> Result<Change<AssistantPayee>> {
     let mut ports = payees.borrow_mut();
     check_default(&*ports, arguments.default_category_id, None)?;
@@ -193,7 +193,11 @@ pub fn add_payee(
     })
     .run(ports.split_mut().payees)?;
     Ok(Change {
-        label: Some(msg::payees_assistant_added(assistant, &payee.name)),
+        label: Some(msg::payees_assistant_added(wording.assistant, &payee.name)),
+        question: Some(msg::payees_assistant_add_question(
+            &payee.name,
+            wording.ledger,
+        )),
         row: AssistantPayee::from(&payee),
     })
 }
@@ -203,7 +207,7 @@ pub fn add_payee(
 pub fn edit_payee(
     payees: &RefCell<dyn PayeesPorts>,
     arguments: EditPayeeArguments,
-    assistant: &str,
+    wording: Wording<'_>,
 ) -> Result<Change<AssistantPayee>> {
     let mut ports = payees.borrow_mut();
     let before = ports.payees().payee(arguments.id).ok_or(Error::NotFound)?;
@@ -221,6 +225,7 @@ pub fn edit_payee(
         return Ok(Change {
             row: AssistantPayee::from(&before),
             label: None,
+            question: None,
         });
     }
     let payee = EditPayee {
@@ -228,20 +233,34 @@ pub fn edit_payee(
         draft,
     }
     .run(ports.split_mut().payees)?;
-    let label = if payee == before {
-        None
+    let (label, question) = if payee == before {
+        (None, None)
     } else if payee.name == before.name {
-        Some(msg::payees_assistant_edited(assistant, &payee.name))
+        (
+            Some(msg::payees_assistant_edited(wording.assistant, &payee.name)),
+            Some(msg::payees_assistant_edit_question(
+                &payee.name,
+                wording.ledger,
+            )),
+        )
     } else {
-        Some(msg::payees_assistant_renamed(
-            assistant,
-            &before.name,
-            &payee.name,
-        ))
+        (
+            Some(msg::payees_assistant_renamed(
+                wording.assistant,
+                &before.name,
+                &payee.name,
+            )),
+            Some(msg::payees_assistant_rename_question(
+                &before.name,
+                &payee.name,
+                wording.ledger,
+            )),
+        )
     };
     Ok(Change {
         row: AssistantPayee::from(&payee),
         label,
+        question,
     })
 }
 
@@ -270,6 +289,16 @@ mod tests {
         RefCell::new(crate::fake::InMemoryPorts::sample())
     }
 
+    const CLAUDE: Wording<'static> = Wording {
+        assistant: "Claude Code",
+        ledger: "home.pldb",
+    };
+
+    const DESK: Wording<'static> = Wording {
+        assistant: "Desk",
+        ledger: "home.pldb",
+    };
+
     fn rows(ports: &RefCell<crate::fake::InMemoryPorts>) -> Vec<Payee> {
         ports.borrow().payees.payees()
     }
@@ -295,7 +324,7 @@ mod tests {
             &ports,
             serde_json::from_value(json!({ "name": " Corner Shop ", "aliases": ["corner"] }))
                 .expect("add_payee's arguments decode"),
-            "Claude Code",
+            CLAUDE,
         )
         .expect("a free name");
 
@@ -309,6 +338,10 @@ mod tests {
             change.label.as_deref(),
             Some("Claude Code added Payee Corner Shop")
         );
+        assert_eq!(
+            change.question.as_deref(),
+            Some("Add Payee Corner Shop in home.pldb?")
+        );
     }
 
     #[test]
@@ -319,14 +352,14 @@ mod tests {
         let name = add_payee(
             &ports,
             serde_json::from_value(json!({ "name": "coles" })).expect("decodes"),
-            "Desk",
+            DESK,
         )
         .expect_err("the name is taken");
         let alias = add_payee(
             &ports,
             serde_json::from_value(json!({ "name": "Corner Shop", "aliases": ["woolies"] }))
                 .expect("decodes"),
-            "Desk",
+            DESK,
         )
         .expect_err("the alias is taken");
         let category = add_payee(
@@ -335,7 +368,7 @@ mod tests {
                 json!({ "name": "Corner Shop", "default_category_id": CategoryId::new().to_string() }),
             )
             .expect("decodes"),
-            "Desk",
+            DESK,
         )
         .expect_err("no such Category");
 
@@ -352,7 +385,7 @@ mod tests {
         let coles = named(&ports, "Coles");
 
         let change = edit(coles.id, json!({ "name": "Coles Central" }));
-        let change = edit_payee(&ports, change, "Claude Code").expect("a free name");
+        let change = edit_payee(&ports, change, CLAUDE).expect("a free name");
 
         let edited = rows(&ports)
             .into_iter()
@@ -365,6 +398,10 @@ mod tests {
         assert_eq!(
             change.label.as_deref(),
             Some("Claude Code renamed Payee Coles to Coles Central")
+        );
+        assert_eq!(
+            change.question.as_deref(),
+            Some("Rename Payee Coles to Coles Central in home.pldb?")
         );
     }
 
@@ -382,7 +419,7 @@ mod tests {
                 payee.id,
                 json!({ "default_category_id": null, "aliases": ["zzz"] }),
             ),
-            "Desk",
+            DESK,
         )
         .expect("the Payee is there");
 
@@ -393,6 +430,10 @@ mod tests {
             change.label,
             Some(format!("Desk edited Payee {}", payee.name))
         );
+        assert_eq!(
+            change.question,
+            Some(format!("Edit Payee {} in home.pldb?", payee.name))
+        );
     }
 
     #[test]
@@ -401,10 +442,11 @@ mod tests {
         let coles = named(&ports, "Coles");
         let before = rows(&ports);
 
-        let change = edit_payee(&ports, edit(coles.id, json!({ "name": "Coles" })), "Desk")
+        let change = edit_payee(&ports, edit(coles.id, json!({ "name": "Coles" })), DESK)
             .expect("the Payee is there");
 
         assert_eq!(change.label, None);
+        assert_eq!(change.question, None);
         assert_eq!(rows(&ports), before);
     }
 
@@ -414,12 +456,12 @@ mod tests {
         let coles = named(&ports, "Coles");
         let before = rows(&ports);
 
-        let missing = edit_payee(&ports, edit(PayeeId::new(), json!({ "name": "x" })), "Desk")
+        let missing = edit_payee(&ports, edit(PayeeId::new(), json!({ "name": "x" })), DESK)
             .expect_err("no such Payee");
         let taken = edit_payee(
             &ports,
             edit(coles.id, json!({ "name": "woolworths" })),
-            "Desk",
+            DESK,
         )
         .expect_err("taken");
 
@@ -445,15 +487,10 @@ mod tests {
         let added = tools[0].call(
             ports,
             json!({ "name": "Corner Shop" }),
-            "Claude Code",
+            CLAUDE,
             &mut Vec::new(),
         );
-        let refused = tools[0].call(
-            ports,
-            json!({ "name": "  " }),
-            "Claude Code",
-            &mut Vec::new(),
-        );
+        let refused = tools[0].call(ports, json!({ "name": "  " }), CLAUDE, &mut Vec::new());
 
         assert_eq!(
             names,

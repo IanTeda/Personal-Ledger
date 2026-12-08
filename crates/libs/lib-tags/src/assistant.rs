@@ -11,7 +11,7 @@ use lib_core::{HexColor, TagId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat, Wording};
 
 use crate::interactor::{AddTag, EditTag};
 use crate::{Error, Result, Tag, TagDraft, TagRepository, TagsPorts, msg, sorted_by_name};
@@ -148,7 +148,7 @@ pub struct EditTagArguments {
 pub fn add_tag(
     tags: &RefCell<dyn TagsPorts>,
     arguments: AddTagArguments,
-    assistant: &str,
+    wording: Wording<'_>,
 ) -> Result<Change<AssistantTag>> {
     let mut tags = tags.borrow_mut();
     let tag = AddTag(TagDraft {
@@ -157,7 +157,8 @@ pub fn add_tag(
     })
     .run(&mut *tags)?;
     Ok(Change {
-        label: Some(msg::tags_assistant_added(assistant, &tag.name)),
+        label: Some(msg::tags_assistant_added(wording.assistant, &tag.name)),
+        question: Some(msg::tags_assistant_add_question(&tag.name, wording.ledger)),
         row: AssistantTag::from(&tag),
     })
 }
@@ -167,7 +168,7 @@ pub fn add_tag(
 pub fn edit_tag(
     tags: &RefCell<dyn TagsPorts>,
     arguments: EditTagArguments,
-    assistant: &str,
+    wording: Wording<'_>,
 ) -> Result<Change<AssistantTag>> {
     let mut tags = tags.borrow_mut();
     let before = tags.tag(arguments.id).ok_or(Error::NotFound)?;
@@ -179,6 +180,7 @@ pub fn edit_tag(
         return Ok(Change {
             row: AssistantTag::from(&before),
             label: None,
+            question: None,
         });
     }
     let tag = EditTag {
@@ -186,20 +188,34 @@ pub fn edit_tag(
         draft,
     }
     .run(&mut *tags)?;
-    let label = if tag == before {
-        None
+    let (label, question) = if tag == before {
+        (None, None)
     } else if tag.name == before.name {
-        Some(msg::tags_assistant_recoloured(assistant, &tag.name))
+        (
+            Some(msg::tags_assistant_recoloured(wording.assistant, &tag.name)),
+            Some(msg::tags_assistant_recolour_question(
+                &tag.name,
+                wording.ledger,
+            )),
+        )
     } else {
-        Some(msg::tags_assistant_renamed(
-            assistant,
-            &before.name,
-            &tag.name,
-        ))
+        (
+            Some(msg::tags_assistant_renamed(
+                wording.assistant,
+                &before.name,
+                &tag.name,
+            )),
+            Some(msg::tags_assistant_rename_question(
+                &before.name,
+                &tag.name,
+                wording.ledger,
+            )),
+        )
     };
     Ok(Change {
         row: AssistantTag::from(&tag),
         label,
+        question,
     })
 }
 
@@ -294,6 +310,16 @@ mod tests {
         serde_json::from_value(arguments).expect("edit_tag's arguments decode")
     }
 
+    const CLAUDE: Wording<'static> = Wording {
+        assistant: "Claude Code",
+        ledger: "home.pldb",
+    };
+
+    const DESK: Wording<'static> = Wording {
+        assistant: "Desk",
+        ledger: "home.pldb",
+    };
+
     fn red() -> HexColor {
         HexColor::from_rgb(0xec, 0x30, 0x13)
     }
@@ -306,7 +332,7 @@ mod tests {
             &ports,
             serde_json::from_value(json!({ "name": " holiday ", "color": "#EC3013" }))
                 .expect("add_tag's arguments decode"),
-            "Claude Code",
+            CLAUDE,
         )
         .expect("a new name");
 
@@ -319,6 +345,10 @@ mod tests {
         assert_eq!(
             change.label.as_deref(),
             Some("Claude Code added Tag holiday")
+        );
+        assert_eq!(
+            change.question.as_deref(),
+            Some("Add Tag holiday in home.pldb?")
         );
     }
 
@@ -333,7 +363,7 @@ mod tests {
                 name: "Tax Deductible".into(),
                 color: None,
             },
-            "Claude Code",
+            CLAUDE,
         )
         .expect_err("the name is taken");
 
@@ -348,12 +378,8 @@ mod tests {
         shared.color = Some(red());
         let ports = ports(vec![shared]);
 
-        let change = edit_tag(
-            &ports,
-            edit(1, json!({ "name": "Shared costs" })),
-            "Claude Code",
-        )
-        .expect("the Tag is there");
+        let change = edit_tag(&ports, edit(1, json!({ "name": "Shared costs" })), CLAUDE)
+            .expect("the Tag is there");
 
         let [edited] = rows(&ports).try_into().expect("one Tag");
         assert_eq!(
@@ -365,6 +391,10 @@ mod tests {
             change.label.as_deref(),
             Some("Claude Code renamed Tag shared to Shared costs")
         );
+        assert_eq!(
+            change.question.as_deref(),
+            Some("Rename Tag shared to Shared costs in home.pldb?")
+        );
     }
 
     #[test]
@@ -374,12 +404,16 @@ mod tests {
         let ports = ports(vec![shared]);
 
         let change =
-            edit_tag(&ports, edit(1, json!({ "color": null })), "Desk").expect("the Tag is there");
+            edit_tag(&ports, edit(1, json!({ "color": null })), DESK).expect("the Tag is there");
 
         let [edited] = rows(&ports).try_into().expect("one Tag");
         assert_eq!((edited.name.as_str(), edited.color), ("shared", None));
         assert_eq!(change.row.color, None);
         assert_eq!(change.label.as_deref(), Some("Desk recoloured Tag shared"));
+        assert_eq!(
+            change.question.as_deref(),
+            Some("Recolour Tag shared in home.pldb?")
+        );
     }
 
     #[test]
@@ -387,9 +421,10 @@ mod tests {
         let ports = ports(vec![tag(1, "gift", true)]);
 
         let change =
-            edit_tag(&ports, edit(1, json!({ "name": "gift" })), "Desk").expect("the Tag is there");
+            edit_tag(&ports, edit(1, json!({ "name": "gift" })), DESK).expect("the Tag is there");
 
         assert_eq!(change.label, None);
+        assert_eq!(change.question, None);
         assert_eq!(change.row.name, "gift");
     }
 
@@ -399,9 +434,9 @@ mod tests {
         let before = rows(&ports);
 
         let missing =
-            edit_tag(&ports, edit(9, json!({ "name": "x" })), "Desk").expect_err("no Tag 9");
-        let taken = edit_tag(&ports, edit(2, json!({ "name": "Gift!" })), "Desk")
-            .expect_err("gift is taken");
+            edit_tag(&ports, edit(9, json!({ "name": "x" })), DESK).expect_err("no Tag 9");
+        let taken =
+            edit_tag(&ports, edit(2, json!({ "name": "Gift!" })), DESK).expect_err("gift is taken");
 
         assert_eq!(missing, Error::NotFound);
         assert_eq!(
@@ -422,18 +457,8 @@ mod tests {
             .iter()
             .map(|tool| (tool.name, tool.annotations.idempotent))
             .collect();
-        let added = tools[0].call(
-            ports,
-            json!({ "name": "holiday" }),
-            "Claude Code",
-            &mut Vec::new(),
-        );
-        let refused = tools[0].call(
-            ports,
-            json!({ "name": "  " }),
-            "Claude Code",
-            &mut Vec::new(),
-        );
+        let added = tools[0].call(ports, json!({ "name": "holiday" }), CLAUDE, &mut Vec::new());
+        let refused = tools[0].call(ports, json!({ "name": "  " }), CLAUDE, &mut Vec::new());
 
         assert_eq!(names, [("add_tag", Some(false)), ("edit_tag", Some(true))]);
         assert!(tools.iter().all(|tool| tool.domain == "tags"));

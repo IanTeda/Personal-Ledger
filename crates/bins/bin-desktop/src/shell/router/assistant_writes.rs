@@ -23,12 +23,17 @@ impl Root {
                 let ran = this.update(cx, |shell, cx| {
                     let open = shell.ledger_path().map(std::path::Path::to_path_buf);
                     call.answer(open.as_deref(), |tool, arguments, assistant| {
-                        crate::input::send(cx, |_| match &shell.open {
-                            Some(open) => {
-                                tools.write(&open.ports, tool, arguments, assistant, &mut Queue)
-                            }
+                        crate::input::send(cx, |_| match (&shell.open, open.as_deref()) {
+                            (Some(ledger), Some(path)) => tools.write(
+                                &ledger.ports,
+                                tool,
+                                arguments,
+                                assistant,
+                                path,
+                                &mut Queue,
+                            ),
                             // `answer` only runs a call for the Ledger open now.
-                            None => WriteAnswer::Failed(ToolFailure::LedgerChanged),
+                            _ => WriteAnswer::Failed(ToolFailure::LedgerChanged),
                         })
                     });
                 });

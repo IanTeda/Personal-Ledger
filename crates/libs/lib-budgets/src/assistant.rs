@@ -16,7 +16,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
-use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat};
+use lib_viper::assistant::{AssistantTool, AssistantWrite, Change, Patch, Repeat, Wording};
 
 use crate::protocols::SharedPorts;
 use crate::{
@@ -322,7 +322,7 @@ pub struct AssistantLimit {
 pub fn set_monthly_limit(
     ports: &dyn AssistantWrites,
     arguments: SetMonthlyLimitArguments,
-    assistant: &str,
+    wording: Wording<'_>,
 ) -> Result<Change<AssistantLimit>> {
     let amount = match arguments.amount {
         Patch::Set(text) => Some(
@@ -360,10 +360,34 @@ pub fn set_monthly_limit(
         .run(split.reads, split.budgets)?
     };
     let name = category.map_or_else(String::new, |category| category.name);
-    let label = changed.then(|| match &amount {
-        Some(amount) => msg::budgets_assistant_limit_set(assistant, &name, &amount.to_string()),
-        None => msg::budgets_assistant_limit_stopped(assistant, &name),
-    });
+    let (label, question) = match (changed, &amount) {
+        (false, _) => (None, None),
+        (true, Some(amount)) => {
+            let amount = amount.to_string();
+            (
+                Some(msg::budgets_assistant_limit_set(
+                    wording.assistant,
+                    &name,
+                    &amount,
+                )),
+                Some(msg::budgets_assistant_limit_set_question(
+                    &name,
+                    &amount,
+                    wording.ledger,
+                )),
+            )
+        }
+        (true, None) => (
+            Some(msg::budgets_assistant_limit_stopped(
+                wording.assistant,
+                &name,
+            )),
+            Some(msg::budgets_assistant_limit_stop_question(
+                &name,
+                wording.ledger,
+            )),
+        ),
+    };
     let now = Budgets::from_stored(ports.budgets().budgets()).monthly_limit(
         budget_id,
         ports.reads(),
@@ -377,6 +401,7 @@ pub fn set_monthly_limit(
             amount: now.as_ref().map(ToString::to_string),
         },
         label,
+        question,
     })
 }
 
@@ -458,6 +483,11 @@ mod tests {
         }
     }
 
+    const CLAUDE: Wording<'static> = Wording {
+        assistant: "Claude Code",
+        ledger: "home.pldb",
+    };
+
     fn writes() -> Writes {
         let (ports, shared) = presenter::sample();
         Writes { ports, shared }
@@ -468,7 +498,7 @@ mod tests {
     }
 
     fn limit(writes: &Writes, arguments: Value) -> Result<Change<AssistantLimit>> {
-        set_monthly_limit(writes, decoded(arguments), "Claude Code")
+        set_monthly_limit(writes, decoded(arguments), CLAUDE)
     }
 
     fn money(text: &str) -> Money {
@@ -498,6 +528,13 @@ mod tests {
                 .as_str()
             )
         );
+        assert_eq!(
+            change.question,
+            Some(format!(
+                "Set the budget for Groceries to {} in home.pldb?",
+                money("612.50")
+            ))
+        );
         assert_ne!(writes.ports.borrow().budgets, before);
     }
 
@@ -511,6 +548,7 @@ mod tests {
         let again = limit(&writes, args).expect("the same amount");
 
         assert_eq!(again.label, None);
+        assert_eq!(again.question, None);
         assert_eq!(again.row.amount, Some(money("612.50").to_string()));
         assert_eq!(writes.ports.borrow().budgets, before);
     }
@@ -536,6 +574,10 @@ mod tests {
         assert_eq!(
             stopped.label.as_deref(),
             Some("Claude Code stopped budgeting Groceries")
+        );
+        assert_eq!(
+            stopped.question.as_deref(),
+            Some("Stop budgeting Groceries in home.pldb?")
         );
         assert!(omitted.is_err(), "an omitted amount never clears a limit");
     }
@@ -578,7 +620,7 @@ mod tests {
         let wrote = tool.call(
             writes,
             json!({ "category_id": GROCERIES.to_string(), "amount": "50" }),
-            "Claude Code",
+            CLAUDE,
             &mut Vec::new(),
         );
 

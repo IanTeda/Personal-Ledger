@@ -207,27 +207,27 @@ pub enum ToolFailure {
     CantApprove,
 }
 
-/// A tool call in flight, resolving to its result as JSON or why it has none. A named future
-/// rather than a bare boxed one, so the failure it carries is the toolbox's own [`ToolFailure`]
-/// through `Future`'s fixed signature (ADR-0060).
-pub struct ToolCall(Pin<Box<dyn Future<Output = Result<Value, ToolFailure>> + Send>>);
+/// A tool call in flight, resolving to its result, by default as JSON, or why it has none. A named
+/// future rather than a bare boxed one, so the failure it carries is the toolbox's own
+/// [`ToolFailure`] through `Future`'s fixed signature (ADR-0060).
+pub struct ToolCall<T = Value>(Pin<Box<dyn Future<Output = Result<T, ToolFailure>> + Send>>);
 
-impl ToolCall {
+impl<T> ToolCall<T> {
     /// The call `future` makes.
-    pub fn new(future: impl Future<Output = Result<Value, ToolFailure>> + Send + 'static) -> Self {
+    pub fn new(future: impl Future<Output = Result<T, ToolFailure>> + Send + 'static) -> Self {
         Self(Box::pin(future))
     }
 }
 
-impl Future for ToolCall {
-    type Output = Result<Value, ToolFailure>;
+impl<T> Future for ToolCall<T> {
+    type Output = Result<T, ToolFailure>;
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
         self.0.as_mut().poll(context)
     }
 }
 
-impl fmt::Debug for ToolCall {
+impl<T> fmt::Debug for ToolCall<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ToolCall")
     }
@@ -243,6 +243,17 @@ pub trait AssistantToolbox: Send + Sync {
     /// Runs the tool `name` on `arguments` against the Ledger file at `ledger`, the one the Client
     /// has open, or none.
     fn call(&self, name: &str, arguments: Value, ledger: Option<&Path>) -> ToolCall;
+
+    /// A dry run of the write tool `name` on `arguments` against the Ledger file at `ledger`, for
+    /// the Assistant named `assistant`, which writes nothing (ADR-0073): the change's approval
+    /// question, none when the call would change nothing, or the refusal the call would meet.
+    fn preview(
+        &self,
+        name: &str,
+        arguments: Value,
+        ledger: &Path,
+        assistant: &str,
+    ) -> ToolCall<Option<String>>;
 }
 
 /// One field of an edit tool's input (ADR-0072): left out, it stays as it is; an explicit `null`
@@ -294,12 +305,22 @@ impl<T: JsonSchema> JsonSchema for Patch<T> {
 }
 
 /// What a write tool's handler made of a call: the row as it now stands, in its domain's read
-/// shape, and the change's Toast and History label, the tool's Message naming the Assistant, or
-/// none when the call changed nothing (ADR-0073, ADR-0075).
+/// shape, the change's Toast and History label, the tool's Message naming the Assistant, and its
+/// approval question, the tool's Message asking for the change in the Ledger named; both none when
+/// the call changed nothing (ADR-0073, ADR-0075).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change<O> {
     pub row: O,
     pub label: Option<String>,
+    pub question: Option<String>,
+}
+
+/// Who a write tool's call is worded for: the Assistant making it, which its label names, and the
+/// Open Ledger's file name, which its approval question names (ADR-0073).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wording<'w> {
+    pub assistant: &'w str,
+    pub ledger: &'w str,
 }
 
 /// A write tool's result as an Assistant reads it: the row, with whether the call changed it, so a
@@ -328,8 +349,23 @@ pub enum Repeat {
     Changes,
 }
 
-/// Runs a write tool over its ports for the Assistant named, raising its Notices on the sink.
-type WriteHandler<P> = Arc<dyn Fn(&P, Value, &str, &mut dyn Notify) -> WriteAnswer + Send + Sync>;
+/// What a write tool's handler made of a call: the change, its row as JSON, or why it made none.
+enum Ran {
+    Changed(Change<Value>),
+    Failed(ToolFailure),
+}
+
+/// Runs a write tool's handler over its ports on an Assistant's arguments, worded for the call.
+type WriteHandler<P> = Arc<dyn Fn(&P, Value, Wording<'_>) -> Ran + Send + Sync>;
+
+/// What a dry run of a write tool makes of a call (ADR-0073): the question to ask before the
+/// change, nothing to ask because it changes nothing, or the failure the call would meet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Preview {
+    Ask(String),
+    Unchanged,
+    Failed(ToolFailure),
+}
 
 /// One write tool (ADR-0072): it wraps an Interactor a Client already runs, and runs on the
 /// Client's main thread over `LedgerPorts`' ports, never on the read snapshot (ADR-0074). Its name
@@ -347,15 +383,15 @@ pub struct AssistantWrite<P: ?Sized> {
 }
 
 impl<P: ?Sized + 'static> AssistantWrite<P> {
-    /// A write tool of `domain` whose `handler` makes one change over `P` for the Assistant it is
-    /// given the name of, `repeat` saying whether calling it twice changes more than once (ADR-0073).
-    /// A refusal reaches the Assistant as its `refusal` Message.
+    /// A write tool of `domain` whose `handler` makes one change over `P`, worded for the Assistant
+    /// and the Ledger it is given, `repeat` saying whether calling it twice changes more than once
+    /// (ADR-0073). A refusal reaches the Assistant as its `refusal` Message.
     pub fn new<I, O, E>(
         name: &'static str,
         description: &'static str,
         domain: &'static str,
         repeat: Repeat,
-        handler: fn(&P, I, &str) -> Result<Change<O>, E>,
+        handler: fn(&P, I, Wording<'_>) -> Result<Change<O>, E>,
         refusal: fn(&E) -> String,
     ) -> Self
     where
@@ -375,57 +411,73 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
                 idempotent: Some(repeat == Repeat::Idempotent),
                 open_world: Some(false),
             },
-            handler: Arc::new(
-                move |ports: &P, arguments: Value, assistant: &str, notify: &mut dyn Notify| {
-                    let arguments = match arguments {
-                        Value::Null => Value::Object(serde_json::Map::new()),
-                        arguments => arguments,
-                    };
-                    let input = match serde_json::from_value(arguments) {
-                        Ok(input) => input,
-                        Err(error) => {
-                            return WriteAnswer::Failed(ToolFailure::BadArguments(
-                                error.to_string(),
-                            ));
-                        }
-                    };
-                    let change = match handler(ports, input, assistant) {
-                        Ok(change) => change,
-                        Err(refused) => {
-                            return WriteAnswer::Failed(ToolFailure::Refused(refusal(&refused)));
-                        }
-                    };
-                    let changed = change.label.is_some();
-                    if let Some(label) = change.label {
-                        // One label names the History entry and the Toast (ADR-0075).
-                        notify.notify(Notice::Changed(label.clone()));
-                        notify.notify(Notice::Toast(ToastKind::Info, label));
+            handler: Arc::new(move |ports: &P, arguments: Value, wording: Wording<'_>| {
+                let arguments = match arguments {
+                    Value::Null => Value::Object(serde_json::Map::new()),
+                    arguments => arguments,
+                };
+                let input = match serde_json::from_value(arguments) {
+                    Ok(input) => input,
+                    Err(error) => return Ran::Failed(ToolFailure::BadArguments(error.to_string())),
+                };
+                let change = match handler(ports, input, wording) {
+                    Ok(change) => change,
+                    Err(refused) => return Ran::Failed(ToolFailure::Refused(refusal(&refused))),
+                };
+                let changed = change.label.is_some();
+                match serde_json::to_value(ChangedRow {
+                    row: change.row,
+                    changed,
+                }) {
+                    Ok(row) => Ran::Changed(Change {
+                        row,
+                        label: change.label,
+                        question: change.question,
+                    }),
+                    Err(error) => {
+                        tracing::error!(tool = name, %error, "A write tool's row wouldn't encode");
+                        Ran::Failed(ToolFailure::Failed)
                     }
-                    match serde_json::to_value(ChangedRow {
-                        row: change.row,
-                        changed,
-                    }) {
-                        Ok(result) => WriteAnswer::Wrote(result),
-                        Err(error) => {
-                            tracing::error!(tool = name, %error, "A write tool's row wouldn't encode");
-                            WriteAnswer::Failed(ToolFailure::Failed)
-                        }
-                    }
-                },
-            ),
+                }
+            }),
         }
     }
 
-    /// Runs the tool over `ports` on an Assistant's `arguments`, for the Assistant named
-    /// `assistant`, raising a committed change's `Notice::Changed` and Info Toast on `notify`.
+    /// Runs the tool over `ports` on an Assistant's `arguments`, worded for `wording`, raising a
+    /// committed change's `Notice::Changed` and Info Toast on `notify`.
     pub fn call(
         &self,
         ports: &P,
         arguments: Value,
-        assistant: &str,
+        wording: Wording<'_>,
         notify: &mut dyn Notify,
     ) -> WriteAnswer {
-        (self.handler)(ports, arguments, assistant, notify)
+        match (self.handler)(ports, arguments, wording) {
+            Ran::Changed(change) => {
+                if let Some(label) = change.label {
+                    // One label names the History entry and the Toast (ADR-0075).
+                    notify.notify(Notice::Changed(label.clone()));
+                    notify.notify(Notice::Toast(ToastKind::Info, label));
+                }
+                WriteAnswer::Wrote(change.row)
+            }
+            Ran::Failed(failure) => WriteAnswer::Failed(failure),
+        }
+    }
+
+    /// Runs the tool over `ports` as a dry run (ADR-0073): its approval question, nothing to ask
+    /// when the call changes nothing, or the failure the call would meet, such as
+    /// [`ToolFailure::Refused`]. It raises no Notice; the caller runs it over ports it never
+    /// commits.
+    pub fn preview(&self, ports: &P, arguments: Value, wording: Wording<'_>) -> Preview {
+        match (self.handler)(ports, arguments, wording) {
+            Ran::Changed(Change {
+                question: Some(question),
+                ..
+            }) => Preview::Ask(question),
+            Ran::Changed(_) => Preview::Unchanged,
+            Ran::Failed(failure) => Preview::Failed(failure),
+        }
     }
 
     /// The same tool over `Q`, which holds the ports `P` that `ports` reaches: how `lib-database`
@@ -439,11 +491,9 @@ impl<P: ?Sized + 'static> AssistantWrite<P> {
             input_schema: self.input_schema,
             output_schema: self.output_schema,
             annotations: self.annotations,
-            handler: Arc::new(
-                move |holder: &Q, arguments: Value, assistant: &str, notify: &mut dyn Notify| {
-                    handler(ports(holder), arguments, assistant, notify)
-                },
-            ),
+            handler: Arc::new(move |holder: &Q, arguments: Value, wording: Wording<'_>| {
+                handler(ports(holder), arguments, wording)
+            }),
         }
     }
 }
@@ -629,7 +679,7 @@ mod tests {
     fn bump(
         count: &std::cell::RefCell<u32>,
         input: Bump,
-        assistant: &str,
+        wording: Wording<'_>,
     ) -> Result<Change<Total>, TooMany> {
         let mut count = count.borrow_mut();
         let total = *count + input.by;
@@ -637,11 +687,18 @@ mod tests {
             return Err(TooMany(total));
         }
         *count = total;
+        let changed = input.by > 0;
         Ok(Change {
             row: Total { total },
-            label: (input.by > 0).then(|| format!("{assistant} bumped the count to {total}")),
+            label: changed.then(|| format!("{} bumped the count to {total}", wording.assistant)),
+            question: changed.then(|| format!("Bump the count to {total} in {}?", wording.ledger)),
         })
     }
+
+    const CLAUDE: Wording<'static> = Wording {
+        assistant: "Claude Code",
+        ledger: "home.pldb",
+    };
 
     fn bumper() -> AssistantWrite<std::cell::RefCell<u32>> {
         AssistantWrite::new(
@@ -659,7 +716,7 @@ mod tests {
         let count = std::cell::RefCell::new(2);
         let mut notices = Vec::new();
 
-        let answer = bumper().call(&count, json!({ "by": 3 }), "Claude Code", &mut notices);
+        let answer = bumper().call(&count, json!({ "by": 3 }), CLAUDE, &mut notices);
 
         assert_eq!(
             answer,
@@ -680,7 +737,7 @@ mod tests {
         let count = std::cell::RefCell::new(2);
         let mut notices = Vec::new();
 
-        let answer = bumper().call(&count, json!({ "by": 0 }), "Claude Code", &mut notices);
+        let answer = bumper().call(&count, json!({ "by": 0 }), CLAUDE, &mut notices);
 
         assert_eq!(
             answer,
@@ -694,13 +751,8 @@ mod tests {
         let count = std::cell::RefCell::new(8);
         let mut notices = Vec::new();
 
-        let refused = bumper().call(&count, json!({ "by": 3 }), "Claude Code", &mut notices);
-        let bad = bumper().call(
-            &count,
-            json!({ "by": "three" }),
-            "Claude Code",
-            &mut notices,
-        );
+        let refused = bumper().call(&count, json!({ "by": 3 }), CLAUDE, &mut notices);
+        let bad = bumper().call(&count, json!({ "by": "three" }), CLAUDE, &mut notices);
 
         assert_eq!(
             refused,
@@ -712,6 +764,39 @@ mod tests {
         );
         assert_eq!(*count.borrow(), 8, "nothing was written");
         assert_eq!(notices, []);
+    }
+
+    #[test]
+    fn a_preview_is_the_changes_question_and_raises_nothing() {
+        let count = std::cell::RefCell::new(2);
+
+        assert_eq!(
+            bumper().preview(&count, json!({ "by": 3 }), CLAUDE),
+            Preview::Ask("Bump the count to 5 in home.pldb?".to_string())
+        );
+        assert_eq!(
+            bumper().preview(&count, json!({ "by": 0 }), CLAUDE),
+            Preview::Unchanged
+        );
+        assert_eq!(
+            *count.borrow(),
+            2 + 3,
+            "the dry run's ports are the caller's to drop"
+        );
+    }
+
+    #[test]
+    fn a_preview_meets_the_refusal_and_bad_arguments_the_call_would() {
+        let count = std::cell::RefCell::new(8);
+
+        assert_eq!(
+            bumper().preview(&count, json!({ "by": 3 }), CLAUDE),
+            Preview::Failed(ToolFailure::Refused("11 is too many".into()))
+        );
+        assert!(matches!(
+            bumper().preview(&count, json!({ "by": "three" }), CLAUDE),
+            Preview::Failed(ToolFailure::BadArguments(_))
+        ));
     }
 
     #[test]
@@ -743,7 +828,7 @@ mod tests {
             count: std::cell::RefCell::new(1),
         };
 
-        let answer = bound.call(&ledger, json!({ "by": 1 }), "Desk", &mut Vec::new());
+        let answer = bound.call(&ledger, json!({ "by": 1 }), CLAUDE, &mut Vec::new());
 
         assert_eq!(
             answer,

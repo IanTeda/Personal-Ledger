@@ -1,8 +1,8 @@
 //! Approving an Assistant's change (ADR-0073). An Assistant on Ask each time has each write tool
-//! call answered first with `input_required`: one form elicitation with no fields, naming the
-//! change and the open Ledger, which its host shows the person as Approve or Decline, and a
-//! `requestState` its retry echoes with the answer. The server keeps no request open and no
-//! queue: everything the retry needs is in the state.
+//! call answered first with `input_required`: one form elicitation with no fields, asking the
+//! question a dry run of the tool words (the change and the open Ledger), which its host shows the
+//! person as Approve or Decline, and a `requestState` its retry echoes with the answer. The server
+//! keeps no request open and no queue: everything the retry needs is in the state.
 //!
 //! The state is HMAC-signed with a key made each time the server starts and kept only in memory,
 //! so a restart voids every open approval. The signature binds it to the Assistant, the tool and
@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-use lib_assistant::{AssistantId, approval_question};
+use lib_assistant::AssistantId;
 use lib_viper::assistant::ToolFailure;
 use rand::RngCore as _;
 use rmcp::model::{
@@ -77,13 +77,15 @@ impl Approvals {
             .clear();
     }
 
-    /// The `input_required` answer to a first call: the approval's form and its signed state.
+    /// The `input_required` answer to a first call: the approval's form, asking `question`, and its
+    /// signed state.
     pub(crate) fn ask(
         &self,
         assistant: AssistantId,
         tool: &str,
         arguments: &Value,
         ledger: &Path,
+        question: String,
     ) -> InputRequiredResult {
         let binding = binding(assistant, tool, arguments);
         let payload = json!({
@@ -100,12 +102,9 @@ impl Approvals {
                     .associated_data(binding.as_bytes())
                     .ttl(self.ttl),
             );
-        let ledger_name = ledger
-            .file_name()
-            .map_or_else(|| ledger.to_string_lossy(), |name| name.to_string_lossy());
         let form = ElicitRequest::new(ElicitRequestParams::FormElicitationParams {
             meta: None,
-            message: approval_question(tool, &arguments.to_string(), &ledger_name),
+            message: question,
             requested_schema: ElicitationSchema::new(BTreeMap::new()),
         });
         InputRequiredResult::new(

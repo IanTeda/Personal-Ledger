@@ -115,14 +115,41 @@ impl Handler {
                     match self.gate(caller, tool, &arguments, &ledger, asking) {
                         Gate::Write => {}
                         Gate::Refuse(failure) => return Some(failed(&failure).into()),
+                        // A dry run words the question, holding a snapshot slot as a read does
+                        // (ADR-0073).
                         Gate::Ask => {
-                            tracing::debug!(assistant_id = %caller.id, tool = tool.name, "Asked an Assistant's host to approve a change");
-                            return Some(
-                                self.0
-                                    .approvals
-                                    .ask(caller.id, tool.name, &arguments, &ledger)
-                                    .into(),
-                            );
+                            let previewed = match self.slot(caller, tool).await {
+                                None => Err(ToolFailure::Busy),
+                                Some(_slot) => {
+                                    self.0
+                                        .toolbox
+                                        .preview(
+                                            tool.name,
+                                            arguments.clone(),
+                                            &ledger,
+                                            &caller.name,
+                                        )
+                                        .await
+                                }
+                            };
+                            match previewed {
+                                Ok(Some(question)) => {
+                                    tracing::debug!(assistant_id = %caller.id, tool = tool.name, "Asked an Assistant's host to approve a change");
+                                    return Some(
+                                        self.0
+                                            .approvals
+                                            .ask(
+                                                caller.id, tool.name, &arguments, &ledger, question,
+                                            )
+                                            .into(),
+                                    );
+                                }
+                                // A change of nothing asks nothing: it runs, answering
+                                // `changed: false`.
+                                Ok(None) => {}
+                                Err(ToolFailure::UnknownTool) => return None,
+                                Err(failure) => return Some(failed(&failure).into()),
+                            }
                         }
                     }
                 }

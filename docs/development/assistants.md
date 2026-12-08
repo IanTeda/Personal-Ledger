@@ -23,7 +23,7 @@ A read tool never touches `LedgerPorts`, whose stores are `Rc` and live on the m
 
 A write tool wraps an Interactor a Dialog already runs (ADR-0072), one change per call, and never deletes (ADR-0072).
 
-- **Approval.** On Ask each time, `lib-mcp` asks the Assistant's client through MCP form elicitation, naming the change and the open Ledger (ADR-0073). An approval lasts 10 minutes, is used once and is voided when the server restarts. A client that can't elicit is refused with a message to set Don't ask.
+- **Approval.** On Ask each time, `lib-mcp` asks the Assistant's client through MCP form elicitation, naming the change and the open Ledger (ADR-0073). The question comes from a dry run, `AssistantToolbox::preview`: `lib-database` runs the write tool's own handler over a read-only load of the Ledger and never commits it. A dry run that is refused answers with the refusal, and one that changes nothing asks nothing. An approval lasts 10 minutes, is used once and is voided when the server restarts. A client that can't elicit is refused with a message to set Don't ask.
 - **Running.** An approved call goes to the Client over a channel and runs on the main thread, through the Interactor on `LedgerPorts`' stores, as one input with one commit (ADR-0074). It waits 30 seconds for the reply, and runs only on the Ledger the approval names. In the Desktop it goes through `input.rs`' `send`.
 - **History.** The change is one History entry named for its Assistant, with an Info Toast (ADR-0075).
 

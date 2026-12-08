@@ -41,13 +41,6 @@ pub struct ServedAssistant {
     pub approve: Approval,
 }
 
-/// The question an Assistant's host shows the person before a change by an Assistant on Ask each
-/// time (ADR-0073): the change, as the write tool `tool` and its `arguments` as JSON, and the file
-/// name of the Ledger open, `ledger`.
-pub fn approval_question(tool: &str, arguments: &str, ledger: &str) -> String {
-    msg::assistant_approval_question(ledger, tool, arguments)
-}
-
 /// The Message an Assistant's model reads for a tool call that ended in `failure`, the text of
 /// its MCP tool error. An unknown or withheld tool is a protocol error with no Message, so it
 /// never reaches here.
@@ -120,16 +113,6 @@ mod tests {
         assert!(
             tool_failure_message(&ToolFailure::CantApprove).contains("Don't ask"),
             "it names the setting that lets the Assistant write"
-        );
-    }
-
-    #[test]
-    fn the_approval_question_names_the_change_and_the_ledger() {
-        lib_locale::init_with_layers("en-US", &[msg::LAYER]);
-
-        assert_eq!(
-            approval_question("add_tag", r#"{"name":"holiday"}"#, "home.pldb"),
-            r#"Make this change in home.pldb? add_tag {"name":"holiday"}"#
         );
     }
 }

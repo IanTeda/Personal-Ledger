@@ -34,26 +34,26 @@ use lib_tags::TagRepository;
 use lib_toast::Notify;
 use lib_transactions::TransactionsPorts;
 use lib_viper::assistant::{
-    AssistantTool, AssistantToolbox, AssistantWrite, ToolCall, ToolDescriptor, ToolFailure,
-    WriteAnswer,
+    AssistantTool, AssistantToolbox, AssistantWrite, Preview, ToolCall, ToolDescriptor,
+    ToolFailure, Wording, WriteAnswer,
 };
 use serde_json::Value;
 use sqlx::sqlite::SqliteConnectOptions;
 
 use crate::adapter::store::{
     SharedAccountsStore, SharedBillsStore, SharedBudgetsStore, SharedCategoriesStore,
-    SharedInstitutionsStore, SharedPayeesStore, SharedTagsStore, SharedTransactionsStore,
-    SharedUnitsStore, StoredAccountRefs, StoredBillReads, StoredBudgetReads,
-    StoredTransactionReads,
+    SharedInstitutionsStore, SharedLedgerStore, SharedPayeesStore, SharedTagsStore,
+    SharedTransactionsStore, SharedUnitsStore, StoredAccountRefs, StoredBillReads,
+    StoredBudgetReads, StoredTransactionReads,
 };
 use crate::ports::{
     StoredAccountRepository, StoredBillRepository, StoredBudgetsPorts, StoredCategoryRepository,
-    StoredPayeeRepository, StoredTagRepository, StoredTransactionsPorts,
+    StoredPayeeRepository, StoredTagRepository, StoredTransactionsPorts, WriteStores,
 };
 use crate::{
     AccountsAdapter, BillsAdapter, BudgetsAdapter, CategoriesAdapter, Error, InstitutionsAdapter,
-    LedgerPorts, PayeesAdapter, PendingWrites, Result, TagsAdapter, TransactionsAdapter,
-    UnitsAdapter, Writer,
+    LedgerAdapter, LedgerPorts, PayeesAdapter, PendingWrites, Result, TagsAdapter,
+    TransactionsAdapter, UnitsAdapter, Writer,
 };
 
 /// Where a call's loaders take each store from: the Ledger file, each store loaded by its adapter
@@ -69,6 +69,7 @@ trait StoreSource {
     fn transactions(&self) -> Result<SharedTransactionsStore>;
     fn budgets(&self) -> Result<SharedBudgetsStore>;
     fn bills(&self) -> Result<SharedBillsStore>;
+    fn ledger(&self) -> Result<SharedLedgerStore>;
 }
 
 /// Each store loaded from the file by its own adapter, as a Client opening the Ledger loads it.
@@ -115,6 +116,10 @@ impl StoreSource for PendingWrites {
     fn bills(&self) -> Result<SharedBillsStore> {
         Ok(Rc::new(RefCell::new(BillsAdapter::load(self.clone())?)))
     }
+
+    fn ledger(&self) -> Result<SharedLedgerStore> {
+        Ok(Rc::new(RefCell::new(LedgerAdapter::load(self.clone())?)))
+    }
 }
 
 /// The stores a test already holds, such as the in-memory Sample Ledger's.
@@ -154,6 +159,10 @@ impl StoreSource for crate::adapter::store::SharedStores {
 
     fn bills(&self) -> Result<SharedBillsStore> {
         Ok(self.bills.clone())
+    }
+
+    fn ledger(&self) -> Result<SharedLedgerStore> {
+        Ok(self.ledger.clone())
     }
 }
 
@@ -362,6 +371,32 @@ pub(crate) struct WriteHost {
 }
 
 impl WriteHost {
+    /// A dry run's host (ADR-0073): the write tools' ports over the stores `source` loads, as
+    /// [`LedgerPorts`] builds them over its own. Nothing run on it is committed.
+    fn load(source: &dyn StoreSource, today: Date) -> Result<Self> {
+        let stores = WriteStores {
+            tags: source.tags()?,
+            payees: source.payees()?,
+            categories: source.categories()?,
+            transactions: source.transactions()?,
+            accounts: source.accounts()?,
+            units: source.units()?,
+            bills: source.bills()?,
+            budgets: source.budgets()?,
+            ledger: source.ledger()?,
+        };
+        let category_save = stores.category_save();
+        Ok(Self {
+            tags: Rc::new(RefCell::new(stores.tags())),
+            payees: Rc::new(RefCell::new(stores.payees())),
+            categories: Rc::new(RefCell::new(category_save.clone())),
+            category_save: Rc::new(RefCell::new(category_save)),
+            budgets: Rc::new(RefCell::new(stores.budgets())),
+            bills: Rc::new(RefCell::new(stores.bills())),
+            today,
+        })
+    }
+
     fn tags(&self) -> &RefCell<dyn lib_tags::TagsPorts> {
         &self.tags
     }
@@ -533,9 +568,9 @@ impl AssistantTools {
     }
 
     /// Runs the write tool `name` on an Assistant's `arguments` over `ports`, the Open Ledger's,
-    /// for the Assistant named `assistant`, raising a change's `Notice::Changed` and Info Toast on
-    /// `notify` (ADR-0074). Call it on the Client's main thread inside one input, whose commit
-    /// writes the change.
+    /// whose file is at `ledger`, for the Assistant named `assistant`, raising a change's
+    /// `Notice::Changed` and Info Toast on `notify` (ADR-0074). Call it on the Client's main thread
+    /// inside one input, whose commit writes the change.
     #[tracing::instrument(name = "Run an Assistant write", level = "debug", skip_all)]
     pub fn write(
         &self,
@@ -543,6 +578,7 @@ impl AssistantTools {
         name: &str,
         arguments: Value,
         assistant: &str,
+        ledger: &Path,
         notify: &mut dyn Notify,
     ) -> WriteAnswer {
         let Some(tool) = self.writes.iter().find(|tool| tool.name == name) else {
@@ -552,7 +588,10 @@ impl AssistantTools {
         tool.call(
             &ports.assistant_writes(self.clock.today()),
             arguments,
-            assistant,
+            Wording {
+                assistant,
+                ledger: &ledger_name(ledger),
+            },
             notify,
         )
     }
@@ -585,16 +624,25 @@ impl AssistantTools {
             .clone();
         tracing::debug!(tool = tool.name(), "Assistant tool called");
         let today = self.clock.today();
-        tokio::task::spawn_blocking(move || {
-            let (writer, _failures) = Writer::spawn(
-                SqliteConnectOptions::new()
-                    .filename(&ledger)
-                    .read_only(true),
-            )?;
-            tool.run(&PendingWrites::new(writer), today, arguments)
-        })
-        .await?
+        tokio::task::spawn_blocking(move || tool.run(&read_only(&ledger)?, today, arguments))
+            .await?
     }
+}
+
+/// A read-only writer of a call's own on the Ledger file at `ledger`, the pending batch its stores
+/// load through: a write that strays in fails in SQLite, and the batch is never committed.
+fn read_only(ledger: &Path) -> Result<PendingWrites> {
+    let (writer, _failures) =
+        Writer::spawn(SqliteConnectOptions::new().filename(ledger).read_only(true))?;
+    Ok(PendingWrites::new(writer))
+}
+
+/// The name an approval question and a change call the Ledger at `ledger` by: its file name.
+fn ledger_name(ledger: &Path) -> String {
+    ledger
+        .file_name()
+        .map_or_else(|| ledger.to_string_lossy(), |name| name.to_string_lossy())
+        .into_owned()
 }
 
 /// How the transport reaches the tools (ADR-0071): each failure becomes the [`ToolFailure`] the
@@ -612,6 +660,51 @@ impl AssistantToolbox for AssistantTools {
             AssistantTools::call(&tools, &name, arguments, ledger.as_deref())
                 .await
                 .map_err(|error| failure(&name, error))
+        })
+    }
+
+    /// A dry run (ADR-0073): as a read tool's call does, it loads the stores the write tools reach
+    /// through a read-only writer of its own in one blocking task, runs the tool's own handler on
+    /// them and drops them uncommitted, so it writes nothing. Call it on a tokio runtime.
+    #[tracing::instrument(name = "Preview an Assistant write", level = "debug", skip_all)]
+    fn preview(
+        &self,
+        name: &str,
+        arguments: Value,
+        ledger: &Path,
+        assistant: &str,
+    ) -> ToolCall<Option<String>> {
+        let Some(tool) = self.writes.iter().find(|tool| tool.name == name).cloned() else {
+            return ToolCall::new(async { Err(ToolFailure::UnknownTool) });
+        };
+        tracing::debug!(tool = tool.name, "Assistant write previewed");
+        let ledger = ledger.to_path_buf();
+        let assistant = assistant.to_owned();
+        let today = self.clock.today();
+        ToolCall::new(async move {
+            let name = tool.name;
+            let ran = tokio::task::spawn_blocking(move || {
+                let host =
+                    match read_only(&ledger).and_then(|pending| WriteHost::load(&pending, today)) {
+                        Ok(host) => host,
+                        Err(error) => return Preview::Failed(failure(name, error)),
+                    };
+                tool.preview(
+                    &host,
+                    arguments,
+                    Wording {
+                        assistant: &assistant,
+                        ledger: &ledger_name(&ledger),
+                    },
+                )
+            })
+            .await;
+            match ran {
+                Ok(Preview::Ask(question)) => Ok(Some(question)),
+                Ok(Preview::Unchanged) => Ok(None),
+                Ok(Preview::Failed(failure)) => Err(failure),
+                Err(error) => Err(failure(name, Error::from(error))),
+            }
         })
     }
 }
@@ -1398,6 +1491,11 @@ mod tests {
         );
     }
 
+    /// The Ledger file a test's write is for, which its question names.
+    fn ledger() -> &'static Path {
+        Path::new("/ledgers/home.pldb")
+    }
+
     /// Runs `name` over `ports` as the Shell does, then ends the input with the one commit.
     fn run_write(
         tools: &AssistantTools,
@@ -1406,7 +1504,14 @@ mod tests {
         arguments: Value,
     ) -> (Value, Vec<lib_toast::Notice>) {
         let mut notices = Vec::new();
-        let answer = tools.write(ports, name, arguments, "Claude Code", &mut notices);
+        let answer = tools.write(
+            ports,
+            name,
+            arguments,
+            "Claude Code",
+            ledger(),
+            &mut notices,
+        );
         let WriteAnswer::Wrote(row) = answer else {
             panic!("{name} is written: {answer:?}");
         };
@@ -1521,6 +1626,7 @@ mod tests {
             "add_category",
             json!({ "name": "Groceries", "parent_id": lib_categories::find_by_name(&ports.categories().borrow().categories(), "Food").expect("seeded").to_string() }),
             "Claude Code",
+            ledger(),
             &mut Vec::new(),
         );
 
@@ -1546,6 +1652,7 @@ mod tests {
                 "add_tag",
                 json!({ "name": "holiday" }),
                 "Claude Code",
+                ledger(),
                 &mut notices,
             );
 
@@ -1582,10 +1689,149 @@ mod tests {
 
         for name in ["drop_tables", "list_tags"] {
             assert_eq!(
-                tools.write(&ports, name, json!({}), "Desk", &mut Vec::new()),
+                tools.write(&ports, name, json!({}), "Desk", ledger(), &mut Vec::new()),
                 WriteAnswer::Failed(ToolFailure::UnknownTool),
                 "{name}"
             );
         }
+    }
+
+    /// The write tools' Catalogues, so a question reads as the person sees it; every test here that
+    /// reads a Message sets the same layers, since the first to set the Locale keeps it.
+    fn messages() {
+        lib_locale::init_with_layers(
+            "en-US",
+            &[
+                lib_tags::msg::LAYER,
+                lib_payees::msg::LAYER,
+                lib_categories::msg::LAYER,
+                lib_budgets::msg::LAYER,
+                lib_bills::msg::LAYER,
+            ],
+        );
+    }
+
+    /// The row named `name` in the list the read tool `tool` answers under `key` from the file at
+    /// `path`, as an Assistant would find it before an edit.
+    async fn listed(
+        tools: &AssistantTools,
+        path: &Path,
+        tool: &str,
+        key: &str,
+        name: &str,
+    ) -> Value {
+        let list = tools
+            .call(tool, json!({}), Some(path))
+            .await
+            .expect("the list reads");
+        list[key]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .find(|row| row["name"] == json!(name))
+            .cloned()
+            .unwrap_or_else(|| panic!("the Sample Ledger has {name}"))
+    }
+
+    /// A dry run asks the question the change's own handler words, naming the row as it stands
+    /// and the Ledger's file (ADR-0073).
+    #[sqlx::test]
+    async fn a_preview_words_the_question_from_the_row_as_it_stands_and_the_ledgers_file() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("sample.pldb");
+        seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        messages();
+        let coles = listed(&tools, &path, "list_payees", "payees", "Coles").await;
+
+        let question = tools
+            .preview(
+                "edit_payee",
+                json!({ "id": coles["id"], "name": "Coles Central" }),
+                &path,
+                "Claude Code",
+            )
+            .await;
+
+        assert_eq!(
+            question,
+            Ok(Some(
+                "Rename Payee Coles to Coles Central in sample.pldb?".to_string()
+            ))
+        );
+    }
+
+    /// A dry run that the rules refuse answers with the refusal, and one that changes nothing has
+    /// no question (ADR-0073).
+    #[sqlx::test]
+    async fn a_preview_meets_the_refusal_and_a_change_of_nothing_has_no_question() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("sample.pldb");
+        seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        let food = listed(&tools, &path, "list_categories", "categories", "Food").await;
+        let tags = tools
+            .call("list_tags", json!({}), Some(&path))
+            .await
+            .expect("the Tags read");
+        let tag = tags["tags"][0].clone();
+
+        let taken = tools
+            .preview(
+                "add_category",
+                json!({ "name": "Groceries", "parent_id": food["id"] }),
+                &path,
+                "Claude Code",
+            )
+            .await;
+        let same = tools
+            .preview(
+                "edit_tag",
+                json!({ "id": tag["id"], "name": tag["name"] }),
+                &path,
+                "Claude Code",
+            )
+            .await;
+        let unknown = tools
+            .preview("list_tags", json!({}), &path, "Claude Code")
+            .await;
+
+        assert!(matches!(taken, Err(ToolFailure::Refused(_))), "{taken:?}");
+        assert_eq!(same, Ok(None));
+        assert_eq!(unknown, Err(ToolFailure::UnknownTool));
+    }
+
+    /// The dry run writes nothing: its load is read-only and never committed (ADR-0073).
+    #[sqlx::test]
+    async fn a_preview_of_add_tag_leaves_the_tags_as_they_were() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("sample.pldb");
+        seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
+        let tools = AssistantTools::bound(Clock::fixed(today()));
+        messages();
+        let before = tools
+            .call("list_tags", json!({}), Some(&path))
+            .await
+            .expect("the Tags read");
+
+        let question = tools
+            .preview(
+                "add_tag",
+                json!({ "name": "holiday" }),
+                &path,
+                "Claude Code",
+            )
+            .await;
+        let after = tools
+            .call("list_tags", json!({}), Some(&path))
+            .await
+            .expect("the Tags read");
+
+        assert_eq!(
+            question,
+            Ok(Some("Add Tag holiday in sample.pldb?".to_string()))
+        );
+        assert_eq!(after, before);
+        assert!(!names(&after).contains(&"holiday".to_string()));
     }
 }

@@ -168,6 +168,11 @@ budgets-changed-filled = Fill { $month }
 budgets-assistant-limit-set = { $assistant } set the budget for { $category } to { $amount }
 budgets-assistant-limit-stopped = { $assistant } stopped budgeting { $category }
 
+## The question an Assistant's host asks the person before the change is made (ADR-0073), one per
+## change above, as a request naming the open Ledger. `$ledger` is the Ledger's file name.
+budgets-assistant-limit-set-question = Set the budget for { $category } to { $amount } in { $ledger }?
+budgets-assistant-limit-stop-question = Stop budgeting { $category } in { $ledger }?
+
 ## A refusal an Assistant's model reads as its write tool's error, where the form has no words of
 ## its own: the Dialog's Budget is the one open on the page.
 budgets-assistant-refusal-not-found = No budget has this id, or the Ledger has no default budget. Call budget_month for a budget's id.

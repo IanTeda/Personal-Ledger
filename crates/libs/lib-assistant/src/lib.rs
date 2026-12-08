@@ -36,4 +36,4 @@ pub use protocols::{
     AssistantsDialog, AssistantsFile, AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch,
     TokenMint,
 };
-pub use server::{Reason, ServedAssistant, ServerStatus, approval_question, tool_failure_message};
+pub use server::{Reason, ServedAssistant, ServerStatus, tool_failure_message};
