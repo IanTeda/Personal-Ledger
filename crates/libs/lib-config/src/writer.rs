@@ -1335,6 +1335,22 @@ back = \"esc\"
         }
 
         #[test]
+        fn a_header_without_a_colon_is_refused_and_the_file_keeps_its_bytes() {
+            let (_home, path, writer) = writer();
+            hand_written(&path, MINE);
+            let mut source = custom("My Feed");
+            if let ConfSourceKind::Custom(endpoint) = &mut source.kind {
+                endpoint.headers = vec!["X-Token".into()];
+            }
+
+            assert!(matches!(
+                writer.add_price_source(&source),
+                Err(crate::Error::Validation(_))
+            ));
+            assert_eq!(text(&path), MINE);
+        }
+
+        #[test]
         fn add_appends_sections_keeping_every_other_byte_and_reads_back() {
             let (_home, path, writer) = writer();
             hand_written(&path, MINE);

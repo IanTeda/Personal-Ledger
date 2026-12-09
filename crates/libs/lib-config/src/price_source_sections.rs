@@ -415,10 +415,17 @@ impl Entry {
                 request: required("request")?.to_owned(),
                 price_path: required("price_path")?.to_owned(),
                 key_field,
-                headers: self
-                    .text("headers")
-                    .map(|headers| headers.split("\\n").map(str::to_owned).collect())
-                    .unwrap_or_default(),
+                headers: match self.text("headers") {
+                    Some(headers) => {
+                        let headers: Vec<String> =
+                            headers.split("\\n").map(str::to_owned).collect();
+                        if headers.iter().any(|header| !well_formed_header(header)) {
+                            return Err(garbled(self.line("headers")));
+                        }
+                        headers
+                    }
+                    None => Vec::new(),
+                },
                 history,
             }))
         };
@@ -561,6 +568,15 @@ fn one_line(what: &str, value: &str) -> crate::Result<()> {
     Ok(())
 }
 
+/// A header as the Headers field reads one: `Name: value`, the name neither blank nor holding a
+/// space, so a hand-written header without its colon is refused rather than sent with no value.
+fn well_formed_header(header: &str) -> bool {
+    header.split_once(':').is_some_and(|(name, _)| {
+        let name = name.trim();
+        !name.is_empty() && !name.contains(char::is_whitespace)
+    })
+}
+
 /// Refuses a value that would break its line, letting a blank one through.
 fn no_break(what: &str, value: &str) -> crate::Result<()> {
     if value.contains(['\n', '\r']) {
@@ -589,6 +605,11 @@ pub(crate) fn validate(source: &ConfPriceSource) -> crate::Result<()> {
             if header.contains("\\n") {
                 return Err(crate::Error::Validation(
                     "a Price Source's header can't hold a literal \\n".into(),
+                ));
+            }
+            if !well_formed_header(header) {
+                return Err(crate::Error::Validation(
+                    "a Price Source's header must be `Name: value`, its name not blank".into(),
                 ));
             }
         }
@@ -787,6 +808,26 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn a_header_without_a_colon_or_a_name_refuses_the_sources_at_its_line() {
+        // The header line is line 7, after CUSTOM's six lines.
+        let colonless = format!("{CUSTOM}headers = \"Accept: application/json\\nX-Token\"\n");
+        assert_eq!(
+            refusal(&colonless),
+            Err(ConfRefusalKind::Garbled { line: 7 })
+        );
+        let blank_name = format!("{CUSTOM}headers = \": x\"\n");
+        assert_eq!(
+            refusal(&blank_name),
+            Err(ConfRefusalKind::Garbled { line: 7 })
+        );
+        let spaced_name = format!("{CUSTOM}headers = \"X Token: x\"\n");
+        assert_eq!(
+            refusal(&spaced_name),
+            Err(ConfRefusalKind::Garbled { line: 7 })
+        );
     }
 
     #[test]

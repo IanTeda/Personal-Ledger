@@ -268,7 +268,13 @@ fn endpoint(custom: ConfCustomSource) -> Endpoint {
             .headers
             .iter()
             .map(|header| {
-                let (name, value) = header.split_once(':').unwrap_or((header, ""));
+                #[expect(
+                    clippy::expect_used,
+                    reason = "lib-config refuses a header without a colon, so every header has one"
+                )]
+                let (name, value) = header
+                    .split_once(':')
+                    .expect("lib-config refuses a header without a colon");
                 RequestHeader {
                     name: name.trim().to_string().into(),
                     value: value.trim().to_string().into(),
