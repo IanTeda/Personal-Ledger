@@ -9,7 +9,6 @@ use lib_viper::presenter::{DialogPresenter, Presenter};
 use lib_viper::view::{DialogFrame, DialogHint, Hint};
 
 use super::refusal_text;
-use crate::AssistantId;
 use crate::interactor::RevokeAssistant;
 use crate::msg;
 use crate::protocols::{AssistantChange, AssistantPorts, AssistantsOutcome};
@@ -34,40 +33,32 @@ pub struct RevokeViewModel {
 pub struct RevokeAssistantPresenter {
     ports: AssistantPorts,
     keys: DialogKeys,
-    id: AssistantId,
+    /// The Assistant's name as the device keeps it.
     name: String,
 }
 
 impl RevokeAssistantPresenter {
     /// The confirmation for Assistant `id`, or `None` when it is gone or the file won't read.
-    pub fn new(ports: AssistantPorts, id: AssistantId, keys: DialogKeys) -> Option<Self> {
-        let name = ports
-            .file
-            .read()
-            .ok()?
-            .into_iter()
-            .find(|kept| kept.id == id)?
-            .name;
-        Some(Self {
-            ports,
-            keys,
-            id,
-            name,
-        })
+    pub fn new(ports: AssistantPorts, name: &str, keys: DialogKeys) -> Option<Self> {
+        let name = ports.file.read().ok()?.named(name)?.name.clone();
+        Some(Self { ports, keys, name })
     }
 
     /// Revokes and closes. A refusal is an Error Toast, and
     /// the Dialog closes having changed nothing.
     fn revoke(&mut self, router: &mut dyn DialogRouter<AssistantsOutcome>) {
-        match RevokeAssistant(self.id).run(&*self.ports.file, &*self.ports.server) {
+        match RevokeAssistant(self.name.clone()).run(&*self.ports.file, &*self.ports.server) {
             Ok(()) => {
                 router.close(Some(AssistantsOutcome::Assistant {
                     change: AssistantChange::Revoked,
-                    id: self.id,
+                    name: self.name.clone(),
                 }));
             }
             Err(refusal) => {
-                router.notify(Notice::Toast(ToastKind::Error, refusal_text(&refusal)));
+                router.notify(Notice::Toast(
+                    ToastKind::Error,
+                    refusal_text(&refusal, &self.name),
+                ));
                 router.close(None);
             }
         }
@@ -139,9 +130,9 @@ mod tests {
     use crate::protocols::AssistantsFile as _;
 
     fn dialog() -> (RevokeAssistantPresenter, RecordingDialogRouter, Fakes) {
-        let fakes = fakes(vec![kept(1, "Claude Code"), kept(2, "Desk")]);
+        let fakes = fakes(vec![kept("Claude Code"), kept("Desk")]);
         let presenter =
-            RevokeAssistantPresenter::new(fakes.ports.clone(), AssistantId(1), dialog_keys())
+            RevokeAssistantPresenter::new(fakes.ports.clone(), "claude code", dialog_keys())
                 .expect("the Assistant is kept");
         (presenter, RecordingDialogRouter::default(), fakes)
     }
@@ -155,19 +146,25 @@ mod tests {
             &mut router,
         );
 
-        assert_eq!(fakes.file.read(), Ok(vec![kept(2, "Desk")]));
+        assert_eq!(
+            fakes.file.read().map(|device| device.assistants),
+            Ok(vec![kept("Desk")])
+        );
         let handed = fakes.server.handed();
         assert_eq!(handed.len(), 1, "set_assistants after Revoke");
         assert_eq!(
-            handed[0].iter().map(|served| served.id).collect::<Vec<_>>(),
-            [AssistantId(2)]
+            handed[0]
+                .iter()
+                .map(|served| served.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Desk"]
         );
         assert!(router.notices.is_empty(), "the page lands the outcome");
         assert_eq!(
             router.closed,
             [Some(AssistantsOutcome::Assistant {
                 change: AssistantChange::Revoked,
-                id: AssistantId(1),
+                name: "Claude Code".into(),
             })]
         );
     }
@@ -193,7 +190,10 @@ mod tests {
 
         presenter.handle(RevokeAssistantEvent::Cancel, &mut router);
 
-        assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(2));
+        assert_eq!(
+            fakes.file.read().map(|device| device.assistants.len()),
+            Ok(2)
+        );
         assert!(fakes.server.handed().is_empty());
         assert_eq!(router.closed, [None]);
     }
@@ -213,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn the_confirmation_names_the_assistant() {
+    fn the_confirmation_names_the_assistant_and_says_each_ledger_keeps_its_permission() {
         let (presenter, _, _) = dialog();
 
         let view = presenter.view_model();
@@ -221,9 +221,12 @@ mod tests {
         assert_eq!(view.frame.title, "Revoke assistant");
         assert_eq!(view.frame.submit, "Revoke");
         assert!(view.frame.destructive);
-        assert!(
-            view.warning
-                .starts_with("Revoke Claude Code? It stops reading")
+        assert_eq!(
+            view.warning,
+            "Revoke Claude Code? It stops reaching your Ledgers on this device at once. Each \
+             Ledger keeps its Permission for Claude Code, so adding it again under the same name \
+             gets them back. To reconnect it, add it again and paste the new token into its \
+             settings."
         );
     }
 }

@@ -22,7 +22,7 @@ use lib_assistant::{
 };
 use lib_viper::assistant::AssistantToolbox;
 
-use crate::device::{AssistantsConfFile, ConfSwitch, OsTokenMint};
+use crate::device::{ConfAssistantsFile, ConfSwitch, OsTokenMint};
 use crate::{McpServer, Uses, WriteCalls, use_channel, write_channel};
 
 /// How the page reaches the device and the server, and the switch as start-up read it.
@@ -48,8 +48,8 @@ pub struct AssistantHosting {
 }
 
 impl AssistantHosting {
-    /// The device's: its `assistants.conf`, tokens from the OS random source, the switch written
-    /// through `config`'s writer, and the MCP server serving `tools` on `runtime`, each Assistant
+    /// The device's: the Assistants of `config`'s configuration files (ADR-0076), tokens from the
+    /// OS random source, the switch written through `config`'s writer, and the MCP server serving `tools` on `runtime`, each Assistant
     /// as the Assistant Permission `tools` reads from the Open Ledger allows (ADR-0076), or with
     /// no runtime a server that never runs.
     pub fn device<T>(
@@ -71,7 +71,7 @@ impl AssistantHosting {
             None => Rc::new(Unserved::default()),
         };
         Self {
-            file: Rc::new(AssistantsConfFile::device()),
+            file: Rc::new(ConfAssistantsFile::device(config)),
             mint: Rc::new(OsTokenMint),
             server,
             domains,
@@ -88,7 +88,7 @@ impl AssistantHosting {
     pub fn detached() -> Self {
         Self {
             domains: Rc::new([]),
-            file: Rc::new(AssistantsConfFile::absent()),
+            file: Rc::new(ConfAssistantsFile::absent()),
             mint: Rc::new(OsTokenMint),
             server: Rc::new(Unserved::default()),
             switch: Rc::new(ConfSwitch::new(lib_config::ConfigWriter::default())),

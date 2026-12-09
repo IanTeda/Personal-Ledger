@@ -109,7 +109,6 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:backups remove-api-keys` | `x` | remove every saved API key, after asking | yes |
 | `:logs clear` | `c` | clear the log list | no |
 | `:assistants new` | `n` | add an Assistant and show its token once | no |
-| `:assistants edit [assistant]` | `e` | edit an Assistant's name and access, the selected one by default | no |
 | `:assistants revoke [assistant]` | `x` | revoke an Assistant, the selected one by default | no |
 | `:assistants rotate [assistant]` | `r` | rotate an Assistant's token and show the new one once, the selected one by default | no |
 | `:assistants server` | `s` | switch the Assistant server on or off | no |

@@ -104,10 +104,11 @@ impl ChangePortPresenter {
             Error::WriteFailed => msg::assistant_port_write_failed(),
             error @ (Error::PortOverridden
             | Error::NameRequired
-            | Error::NotFound(_)
+            | Error::NotFound
+            | Error::NameInUse
+            | Error::Overridden { .. }
             | Error::NoFile
-            | Error::NotRestricted { .. }
-            | Error::Unreadable) => {
+            | Error::Refused(_)) => {
                 debug_assert!(
                     false,
                     "Change port is never refused so while it can save: {error:?}"

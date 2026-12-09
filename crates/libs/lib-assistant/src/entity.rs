@@ -1,9 +1,10 @@
-//! An Assistant (`GLOSSARY.md`): its id, name, access per domain (ADR-0070), the SHA-256 of its
-//! token (ADR-0067), the day it was added and the day it last made a request. The token itself is
-//! made once, shown once and never kept.
+//! An Assistant (`GLOSSARY.md`): who it is on this device, its name, the SHA-256 of its token
+//! (ADR-0067), the day it was added and the configuration file it comes from (ADR-0076); what it
+//! may do is each Ledger's Assistant Permission. The token itself is made once, shown once and
+//! never kept.
 
 use std::collections::BTreeMap;
-use std::fmt;
+use std::path::PathBuf;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -11,16 +12,6 @@ use lib_core::Date;
 use lib_viper::assistant::ToolAccess;
 use secrecy::{ExposeSecret as _, SecretString};
 use sha2::{Digest as _, Sha256};
-
-/// An Assistant's id on this device, one more than the highest kept when it was added.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AssistantId(pub u32);
-
-impl fmt::Display for AssistantId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(f)
-    }
-}
 
 /// What an Assistant may do with one domain's Assistant Tools (ADR-0070).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -126,7 +117,7 @@ impl Token {
     }
 }
 
-/// The SHA-256 of a token, as 64 lowercase hex digits: what `assistants.conf` keeps. A random
+/// The SHA-256 of a token, as 64 lowercase hex digits: what `personal-ledger.conf` keeps. A random
 /// 256-bit token needs no salt, and the hash can't be used to log in (ADR-0067).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TokenHash(String);
@@ -149,37 +140,96 @@ impl TokenHash {
     }
 }
 
-/// One Assistant as `assistants.conf` keeps it.
+/// Where an Assistant comes from (ADR-0076): the user's own `personal-ledger.conf`, which Add,
+/// Rotate token and Revoke write, or another configuration file, which they never do.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum AssistantSource {
+    User,
+    /// Set by this file: one above the user's, an Override, or the system file below it.
+    Override(PathBuf),
+}
+
+/// One Assistant as the device's configuration files give it. Its name is its identity, matched
+/// by [`name_key`]: a rename is Revoke and Add.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Assistant {
-    pub id: AssistantId,
     pub name: String,
-    pub access: AccessLevels,
     pub token_sha256: TokenHash,
     pub created: Date,
-    /// The last day a request passed the bearer check with its token, `None` until one does.
-    pub last_used: Option<Date>,
-    pub approve: Approval,
+    pub source: AssistantSource,
 }
 
-/// What Add and Edit assistant set: the name, the level per domain and Approve changes.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct AssistantDraft {
-    pub name: String,
-    pub access: AccessLevels,
-    pub approve: Approval,
+/// Why a configuration file's Assistants weren't read (ADR-0076).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Refusal {
+    /// The file, its folder or both are open to someone other than the user running Personal
+    /// Ledger, or are symlinks: each fails the ownership check, and its `chmod` fixes it.
+    NotRestricted { file: bool, folder: bool },
+    /// The line, counted from 1, of an Assistant section it can't read.
+    Garbled { line: usize },
+    /// The file couldn't be read.
+    Unreadable,
 }
 
-impl AssistantDraft {
-    /// The name as kept: its runs of whitespace, line breaks included, made one space and its ends
-    /// trimmed, so it stays one line of the file; refused when nothing is left.
-    pub(crate) fn name(&self) -> crate::Result<String> {
-        let name = self.name.split_whitespace().collect::<Vec<_>>().join(" ");
-        if name.is_empty() {
-            Err(crate::Error::NameRequired)
-        } else {
-            Ok(name)
+/// A configuration file whose Assistants weren't read, and why. It is never repaired.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RefusedFile {
+    pub path: PathBuf,
+    pub refusal: Refusal,
+}
+
+impl RefusedFile {
+    /// The commands that restrict the file and its folder, as the page shows them, the file's
+    /// first: `chmod 600 <file>`, `chmod 700 <folder>`. None for a file refused another way.
+    pub fn fixes(&self) -> Vec<String> {
+        let Refusal::NotRestricted { file, folder } = self.refusal else {
+            return Vec::new();
+        };
+        let folder_path = self
+            .path
+            .parent()
+            .map(|parent| parent.display().to_string());
+        let mut fixes = Vec::new();
+        if file {
+            fixes.push(format!(
+                "chmod {} {}",
+                Chmod::File.mode(),
+                self.path.display()
+            ));
         }
+        if folder && let Some(folder_path) = folder_path {
+            fixes.push(format!("chmod {} {folder_path}", Chmod::Folder.mode()));
+        }
+        fixes
+    }
+}
+
+/// The device's Assistants as one read of its configuration files gives them: every Assistant,
+/// merged by name across the files, and every file refused.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceAssistants {
+    pub assistants: Vec<Assistant>,
+    pub refused: Vec<RefusedFile>,
+}
+
+impl DeviceAssistants {
+    /// The Assistant named `name`, matched by [`name_key`].
+    pub fn named(&self, name: &str) -> Option<&Assistant> {
+        let key = name_key(name);
+        self.assistants
+            .iter()
+            .find(|assistant| name_key(&assistant.name) == key)
+    }
+}
+
+/// An Assistant's name as kept: its runs of whitespace, line breaks included, made one space and
+/// its ends trimmed, so it stays one line of the file; refused when nothing is left.
+pub(crate) fn kept_name(name: &str) -> crate::Result<String> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        Err(crate::Error::NameRequired)
+    } else {
+        Ok(name)
     }
 }
 
@@ -216,12 +266,12 @@ pub fn name_key(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
-/// The `chmod` that restricts the folder or the file to its owner (ADR-0067).
+/// The `chmod` that restricts a configuration file or its folder to its owner (ADR-0076).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chmod {
-    /// `chmod 700`, for the `assistants` folder.
+    /// `chmod 700`, for the folder.
     Folder,
-    /// `chmod 600`, for `assistants.conf`.
+    /// `chmod 600`, for the file.
     File,
 }
 
@@ -305,12 +355,31 @@ mod tests {
 
     #[test]
     fn a_name_is_one_trimmed_line_and_blank_is_refused() {
-        let draft = |name: &str| AssistantDraft {
-            name: name.into(),
-            access: AccessLevels::default(),
-            approve: Approval::Ask,
+        assert_eq!(kept_name("  Claude\n Code "), Ok("Claude Code".into()));
+        assert_eq!(kept_name(" \n\t"), Err(crate::Error::NameRequired));
+    }
+
+    #[test]
+    fn a_loose_file_names_the_chmods_that_fix_it() {
+        let refused = |file, folder| RefusedFile {
+            path: PathBuf::from("/home/me/.config/personal-ledger/personal-ledger.conf"),
+            refusal: Refusal::NotRestricted { file, folder },
         };
-        assert_eq!(draft("  Claude\n Code ").name(), Ok("Claude Code".into()));
-        assert_eq!(draft(" \n\t").name(), Err(crate::Error::NameRequired));
+        assert_eq!(
+            refused(true, true).fixes(),
+            [
+                "chmod 600 /home/me/.config/personal-ledger/personal-ledger.conf",
+                "chmod 700 /home/me/.config/personal-ledger"
+            ]
+        );
+        assert_eq!(
+            refused(false, true).fixes(),
+            ["chmod 700 /home/me/.config/personal-ledger"]
+        );
+        let garbled = RefusedFile {
+            refusal: Refusal::Garbled { line: 3 },
+            ..refused(true, true)
+        };
+        assert_eq!(garbled.fixes(), Vec::<String>::new());
     }
 }

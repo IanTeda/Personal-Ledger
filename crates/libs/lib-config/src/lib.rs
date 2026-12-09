@@ -8,8 +8,8 @@
 //! ## Structure
 //!
 //! - [`error`] - Configuration error types
-//! - [`assistants`] - `assistants.conf`, the device's AI Assistants: its format, restrictive
-//!   writer and Unix permission check (ADR-0067), apart from `personal-ledger.conf`
+//! - [`assistant_sections`] - the device's AI Assistants, each an `[AI-Assistant-<slug>]` section
+//!   of a configuration file, merged across file layers behind the ownership check (ADR-0076)
 //! - [`ledger`] - Top-level application configuration, shared by all three consumers
 //! - [`general`] - `[General]` section: Settings › General's keys (On start, Start view,
 //!   Toasts, the Locale, the data dir and the Ledger file), ADR-0057
@@ -39,7 +39,7 @@
 //! inside a Docker container.
 
 mod ai_assistants;
-mod assistants;
+mod assistant_sections;
 mod cli;
 mod display;
 mod error;
@@ -90,9 +90,9 @@ pub use overrides::{Overrides, Shadow};
 /// `[Secrets]`: the device's API key secret, which encrypts the Ledger's Price Source API keys.
 pub use secrets::SecretsConfig;
 
-/// `assistants.conf`, the device's AI Assistants, which each Client answers `lib-assistant`'s
-/// `AssistantsFile` port over (ADR-0071).
-pub use assistants::{AssistantAccess, AssistantApprove, AssistantRecord, AssistantsConf};
+/// The device's AI Assistants as the configuration file layers give them, which `lib-mcp` answers
+/// `lib-assistant`'s `AssistantsFile` port over (ADR-0076).
+pub use assistant_sections::{ConfAssistant, ConfAssistants, ConfRefusal, ConfRefusalKind};
 
 /// Sync-Server-only configuration (bind address and database URI).
 pub use sync_server::SyncServerConfig;

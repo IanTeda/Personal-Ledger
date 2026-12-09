@@ -11,7 +11,10 @@ use lib_viper::dialog::DialogRouter;
 
 use lib_core::Date;
 
-use crate::entity::{Access, Approval, Assistant, AssistantPermission, Token, name_key};
+use crate::entity::{
+    Access, Approval, Assistant, AssistantPermission, AssistantSource, DeviceAssistants,
+    RefusedFile, Token, TokenHash, name_key,
+};
 use crate::protocols::{
     AssistantDomain, AssistantPermissions, AssistantServer, AssistantsDialog, AssistantsFile,
     AssistantsOutcome, AssistantsRouter, Clipboard, ServerSwitch, TokenMint,
@@ -19,24 +22,26 @@ use crate::protocols::{
 use crate::server::{Reason, ServedAssistant, ServerStatus};
 use crate::{Error, Result};
 
-/// A file held in memory, empty to start, with no modes to check.
+/// The device's configuration files held in memory, holding no Assistants to start, with no modes
+/// to check.
 #[derive(Debug, Default)]
 pub struct InMemoryAssistantsFile {
-    assistants: RefCell<Vec<Assistant>>,
-    /// What every read and write refuses with, as a loosened or garbled file does.
+    device: RefCell<DeviceAssistants>,
+    /// What every read and write refuses with, as a device with no file does.
     refusal: RefCell<Option<Error>>,
     writes: Cell<usize>,
     reads: Cell<usize>,
 }
 
 impl InMemoryAssistantsFile {
-    /// A file already holding `assistants`.
+    /// Files already holding `assistants`, none refused.
     pub fn holding(assistants: Vec<Assistant>) -> Self {
         Self {
-            assistants: RefCell::new(assistants),
-            refusal: RefCell::new(None),
-            writes: Cell::new(0),
-            reads: Cell::new(0),
+            device: RefCell::new(DeviceAssistants {
+                assistants,
+                refused: Vec::new(),
+            }),
+            ..Self::default()
         }
     }
 
@@ -56,6 +61,12 @@ impl InMemoryAssistantsFile {
         *self.refusal.borrow_mut() = refusal;
     }
 
+    /// From now on each read reports `refused`, as files failing the ownership check do; a write
+    /// to the user's file among them is refused.
+    pub fn refuse_files(&self, refused: Vec<RefusedFile>) {
+        self.device.borrow_mut().refused = refused;
+    }
+
     fn refused(&self, writing: bool) -> Result<()> {
         match self.refusal.borrow().clone() {
             Some(Error::WriteFailed) if !writing => Ok(()),
@@ -63,19 +74,59 @@ impl InMemoryAssistantsFile {
             None => Ok(()),
         }
     }
+
+    /// The user's own section named `name`, for a write.
+    fn users_own(&self, name: &str) -> Result<usize> {
+        self.refused(true)?;
+        let key = name_key(name);
+        self.device
+            .borrow()
+            .assistants
+            .iter()
+            .position(|kept| kept.source == AssistantSource::User && name_key(&kept.name) == key)
+            .ok_or(Error::NotFound)
+    }
+
+    fn wrote(&self) {
+        self.writes.set(self.writes.get() + 1);
+    }
 }
 
 impl AssistantsFile for InMemoryAssistantsFile {
-    fn read(&self) -> Result<Vec<Assistant>> {
+    fn read(&self) -> Result<DeviceAssistants> {
         self.reads.set(self.reads.get() + 1);
         self.refused(false)?;
-        Ok(self.assistants.borrow().clone())
+        Ok(self.device.borrow().clone())
     }
 
-    fn write(&self, assistants: &[Assistant]) -> Result<()> {
+    fn add(&self, name: &str, token_sha256: &TokenHash, created: Date) -> Result<()> {
         self.refused(true)?;
-        *self.assistants.borrow_mut() = assistants.to_vec();
-        self.writes.set(self.writes.get() + 1);
+        let mut device = self.device.borrow_mut();
+        if device.named(name).is_some() {
+            return Err(Error::NameInUse);
+        }
+        device.assistants.push(Assistant {
+            name: name.trim().to_owned(),
+            token_sha256: token_sha256.clone(),
+            created,
+            source: AssistantSource::User,
+        });
+        drop(device);
+        self.wrote();
+        Ok(())
+    }
+
+    fn replace_token(&self, name: &str, token_sha256: &TokenHash) -> Result<()> {
+        let at = self.users_own(name)?;
+        self.device.borrow_mut().assistants[at].token_sha256 = token_sha256.clone();
+        self.wrote();
+        Ok(())
+    }
+
+    fn remove(&self, name: &str) -> Result<()> {
+        let at = self.users_own(name)?;
+        self.device.borrow_mut().assistants.remove(at);
+        self.wrote();
         Ok(())
     }
 }

@@ -191,7 +191,7 @@ pub fn today() -> Date {
 }
 
 /// Settings › AI assistants over fakes, installed before the Shell is built, so no test binds a
-/// socket or touches the device's `assistants.conf` (ADR-0071): an in-memory file, a server that
+/// socket or touches the device's configuration files (ADR-0071, ADR-0076): an in-memory file, a server that
 /// only records (every Ledger path the page tells it, in order, among the rest), a switch that
 /// keeps what it writes, and the server's end of the channel its writes reach the Shell on
 /// (ADR-0074).
@@ -205,27 +205,38 @@ pub struct AssistantFakes {
 }
 
 impl AssistantFakes {
-    /// Installs the fakes in `app`, the file keeping an Assistant named each of `names` with Read
-    /// on every domain, added on [`today`], the switch as `enabled` and the port 7421.
+    /// Installs the fakes in `app`, the user's file keeping an Assistant named each of `names`,
+    /// added on [`today`], the switch as `enabled` and the port 7421.
     pub fn install(app: &mut TestAppContext, names: &[&str], enabled: bool) -> Self {
+        Self::install_with(app, &[], names, enabled)
+    }
+
+    /// As [`Self::install`], with an Override named each of `overrides` first, set by
+    /// [`OVERRIDE_FILE`].
+    pub fn install_with(
+        app: &mut TestAppContext,
+        overrides: &[&str],
+        names: &[&str],
+        enabled: bool,
+    ) -> Self {
         use lib_assistant::fake::{FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch};
         let clock = lib_core::Clock::fixed(today());
         let tools = Arc::new(lib_database::AssistantTools::bound(clock));
-        let file = Rc::new(InMemoryAssistantsFile::holding(Vec::new()));
-        let domains = lib_assistant::AssistantDomain::of_tools(
-            &lib_viper::assistant::AssistantToolbox::tools(&*tools),
-        );
+        let file = Rc::new(InMemoryAssistantsFile::holding(
+            overrides
+                .iter()
+                .map(|name| lib_assistant::Assistant {
+                    name: (*name).to_string(),
+                    token_sha256: lib_assistant::TokenHash::of("plk_override"),
+                    created: today(),
+                    source: lib_assistant::AssistantSource::Override(OVERRIDE_FILE.into()),
+                })
+                .collect(),
+        ));
         for (at, name) in names.iter().enumerate() {
             let at = u8::try_from(at).expect("a few Assistants");
             lib_assistant::AddAssistant {
-                draft: lib_assistant::AssistantDraft {
-                    name: (*name).to_string(),
-                    access: domains
-                        .iter()
-                        .map(|domain| (domain.key.as_str(), lib_assistant::Access::Read))
-                        .collect(),
-                    approve: lib_assistant::Approval::Ask,
-                },
+                name: (*name).to_string(),
                 today: today(),
             }
             .run(&*file, &FixedMint([at; 32]), &FakeServer::default())
@@ -253,6 +264,9 @@ impl AssistantFakes {
         }
     }
 }
+
+/// The system file an Override in [`AssistantFakes::install_with`] comes from.
+pub const OVERRIDE_FILE: &str = "/etc/personal-ledger/personal-ledger.conf";
 
 /// Midday UTC on `day`, the moment the Shell's clock reads as now on that day.
 fn midday(day: Date) -> lib_core::Timestamp {

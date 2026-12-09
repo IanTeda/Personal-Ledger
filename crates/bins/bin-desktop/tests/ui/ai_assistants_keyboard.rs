@@ -1,18 +1,20 @@
-//! Settings › AI assistants driven by keys (#1755): the palette's `:settings ai-assistants` and
-//! `:assistants …` (`:assistants port` opening Change port), `n`, `e`, `x`, `r` and `s` on the page, the Add assistant Dialog through to its
-//! token, Revoke, Rotate token through to its new token, the server coming up at launch, and each Ledger opened, swapped and closed
+//! Settings › AI assistants driven by keys (#1755, #1832): the palette's `:settings ai-assistants`
+//! and `:assistants …` (`:assistants port` opening Change port), `n`, `x`, `r` and `s` on the page
+//! (`e` edits nothing: there is no Edit assistant), the Add assistant Dialog through to its token,
+//! Revoke, Rotate token through to its new token, an Override refusing both, a refused
+//! configuration file, the server coming up at launch, and each Ledger opened, swapped and closed
 //! reaching the server's path without a restart, and at X-Large the docked detail pane following
 //! `j`/`k` with the outcomes in its ACTIVITY. The server, the file and the switch are fakes
-//! installed before the Shell is built, so no test binds a socket or touches `assistants.conf`.
+//! installed before the Shell is built, so no test binds a socket or touches a configuration file.
 
 use super::common;
 use bin_desktop::{
     Started, WindowSize, persistence::PersistedState, shell::router::SettingsAssistantsSnapshot,
 };
-use common::{AssistantFakes, Harness, config_for, new_ledger};
+use common::{AssistantFakes, Harness, OVERRIDE_FILE, config_for, new_ledger};
 use gpui::TestAppContext;
 use lib_assistant::presenter::PaneGroup;
-use lib_assistant::{AssistantsFile as _, Reason};
+use lib_assistant::{AssistantsFile as _, Reason, Refusal, RefusedFile};
 
 /// Settings on AI assistants, the page focused.
 fn focused(ui: &mut Harness<'_>) {
@@ -57,10 +59,16 @@ fn n_adds_an_assistant_and_shows_its_token_once(app: &mut TestAppContext) {
         ui.dialog_value("address").as_deref(),
         Some("http://127.0.0.1:7421/mcp")
     );
+    assert!(
+        ui.dialog_value("permissions")
+            .is_some_and(|line| line.contains("Settings › Permissions")),
+        "the token step says where to set what Desk may do: {:?}",
+        ui.dialog_value("permissions")
+    );
     ui.press("enter");
     assert_eq!(ui.dialog(), None);
     assert_eq!(page(&mut ui).names, ["Desk"]);
-    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+    assert_eq!(fakes.file.read().map(|kept| kept.assistants.len()), Ok(1));
     assert_eq!(
         fakes.server.handed().last().map(Vec::len),
         Some(1),
@@ -68,64 +76,96 @@ fn n_adds_an_assistant_and_shows_its_token_once(app: &mut TestAppContext) {
     );
 }
 
-/// The index of `key` among the Add or Edit form's domain rows, and how many rows there are.
-fn domain_row(ui: &mut Harness<'_>, key: &str) -> Option<(usize, usize)> {
-    let levels = ui.dialog_value("access")?;
-    let rows: Vec<&str> = levels.split(',').collect();
-    let at = rows
-        .iter()
-        .position(|level| level.starts_with(&format!("{key}=")))?;
-    Some((at, rows.len()))
-}
-
 #[gpui::test]
-fn approve_changes_is_dim_until_a_domain_is_read_and_write_and_dont_ask_is_kept(
-    app: &mut TestAppContext,
-) {
-    let fakes = AssistantFakes::install(app, &[], false);
+fn e_opens_nothing_as_there_is_no_edit_assistant(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code"], false);
     let mut ui = Harness::new(app);
     focused(&mut ui);
-    ui.press("n D e s k");
-    assert_eq!(ui.dialog_value("approve").as_deref(), Some("Ask"));
-    assert_eq!(ui.dialog_value("approve_dim").as_deref(), Some("true"));
-    let (tags, rows) = domain_row(&mut ui, "tags").expect("the form lists the Tags");
-
-    ui.press("tab");
-    for _ in 0..tags {
-        ui.press("j");
-    }
-    ui.press("right");
-    assert_eq!(ui.dialog_value("approve_dim").as_deref(), Some("false"));
-    for _ in tags..rows {
-        ui.press("j");
-    }
-    assert_eq!(ui.dialog_value("focused").as_deref(), Some("Approve"));
-    ui.press("right");
-
-    assert_eq!(ui.dialog_value("approve").as_deref(), Some("Auto"));
-    assert_eq!(ui.dialog_value("approve_warning").as_deref(), Some("true"));
-    ui.press("enter");
-    assert_eq!(ui.dialog(), Some("AssistantCreated"));
-    ui.press("enter");
-    let kept = fakes.file.read().expect("the in-memory file reads");
-    assert_eq!(kept[0].approve, lib_assistant::Approval::Auto);
-    let access = page(&mut ui).access;
-    assert!(access[0].ends_with(" · no ask"), "{access:?}");
-}
-
-#[gpui::test]
-fn e_edits_the_selected_assistants_name(app: &mut TestAppContext) {
-    let _fakes = AssistantFakes::install(app, &["Claude Code"], false);
-    let mut ui = Harness::new(app);
-    focused(&mut ui);
+    let writes = fakes.file.writes();
 
     ui.press("e");
-    assert_eq!(ui.dialog(), Some("EditAssistant"));
-    assert_eq!(ui.dialog_value("name").as_deref(), Some("Claude Code"));
-    ui.press("space 2 enter");
 
     assert_eq!(ui.dialog(), None);
-    assert_eq!(page(&mut ui).names, ["Claude Code 2"]);
+    assert_eq!(fakes.file.writes(), writes);
+}
+
+#[gpui::test]
+fn an_override_names_its_file_and_r_and_x_refuse_it_with_an_info_toast(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install_with(app, &["Claude Code"], &["Desk"], false);
+    let mut ui = Harness::new(app);
+    ui.resize_to(WindowSize::Large);
+    focused(&mut ui);
+    let writes = fakes.file.writes();
+    let assistants = page(&mut ui);
+    assert_eq!(assistants.names, ["Claude Code", "Desk"]);
+    assert_eq!(
+        assistants.overridden,
+        [Some(format!("set by {OVERRIDE_FILE}")), None]
+    );
+
+    for key in ["r", "x"] {
+        ui.press(key);
+        assert_eq!(ui.dialog(), None, "{key} opens nothing on an Override");
+    }
+
+    let refused = format!(
+        "Claude Code is set by {OVERRIDE_FILE}, so it can't be changed here. Change it in that file."
+    );
+    let toasts = ui.toasts().visible;
+    assert!(
+        toasts
+            .iter()
+            .any(|toast| toast.kind == "Info" && toast.text == refused && toast.count == 2),
+        "one Info Toast for each, stacked: {toasts:?}"
+    );
+    assert_eq!(fakes.file.writes(), writes);
+
+    ui.press("j r");
+    assert_eq!(
+        ui.dialog(),
+        Some("RotateToken"),
+        "the user's own still rotates"
+    );
+}
+
+#[gpui::test]
+fn a_refused_file_keeps_the_server_off_makes_add_unavailable_and_names_its_fix(
+    app: &mut TestAppContext,
+) {
+    let fakes = AssistantFakes::install(app, &["Claude Code"], true);
+    let loose = "/home/me/.config/personal-ledger/personal-ledger.conf";
+    fakes.file.refuse_files(vec![RefusedFile {
+        path: loose.into(),
+        refusal: Refusal::NotRestricted {
+            file: true,
+            folder: false,
+        },
+    }]);
+    let mut ui = Harness::new(app);
+
+    let toast = ui.toasts().visible.pop().expect("a Toast names the file");
+    assert_eq!(toast.kind, "Error");
+    assert!(
+        toast
+            .text
+            .contains(&format!("{loose} is open to other users")),
+        "{}",
+        toast.text
+    );
+    focused(&mut ui);
+    let assistants = page(&mut ui);
+    assert_eq!(assistants.server_status, "Not running");
+    assert!(
+        assistants
+            .server_reason
+            .is_some_and(|reason| reason.contains(&format!("chmod 600 {loose}"))),
+        "the reason names the fix"
+    );
+    assert!(!assistants.add_available);
+    assert!(fakes.server.handed().is_empty(), "the server never starts");
+
+    ui.press("n");
+    assert_eq!(ui.dialog(), None);
 }
 
 #[gpui::test]
@@ -142,7 +182,7 @@ fn x_revokes_the_selected_assistant_after_its_confirmation(app: &mut TestAppCont
     ui.press("x enter");
     assert_eq!(ui.dialog(), None);
     assert_eq!(page(&mut ui).names, ["Desk"]);
-    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+    assert_eq!(fakes.file.read().map(|kept| kept.assistants.len()), Ok(1));
 }
 
 #[gpui::test]
@@ -168,14 +208,19 @@ fn r_rotates_the_selected_assistants_token_and_shows_the_new_one_once(app: &mut 
     assert_eq!(ui.dialog(), Some("TokenRotated"));
     let token = ui.dialog_value("token").expect("the new token is shown");
     assert!(token.starts_with("plk_"));
-    let after = fakes.file.read().expect("the in-memory file reads");
+    let after = fakes
+        .file
+        .read()
+        .expect("the in-memory file reads")
+        .assistants;
+    let before = before.assistants;
     assert_eq!(
         after[0].token_sha256,
         lib_assistant::TokenHash::of(&token),
         "the new token's hash replaces the old"
     );
     assert_eq!(after[0].name, before[0].name);
-    assert_eq!(after[0].access, before[0].access);
+    assert_eq!(after[0].created, before[0].created);
     assert_eq!(after[1], before[1], "the other Assistant keeps its token");
     assert_eq!(
         fakes
@@ -437,11 +482,6 @@ fn a_request_dates_its_permission_in_the_open_ledger_once_a_day(app: &mut TestAp
         permissions_last_used(&ui).len(),
         1,
         "a use never grants one"
-    );
-    assert_eq!(
-        page(&mut ui).last_used,
-        ["—", "—"],
-        "the page no longer dates a use"
     );
     assert!(ui.toast_texts().is_empty(), "{:?}", ui.toast_texts());
 }

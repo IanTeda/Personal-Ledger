@@ -188,11 +188,13 @@ impl PermissionsPagePresenter {
 
 /// The names of the device's Assistants, `None` while the file won't read.
 fn read_device(ports: &PermissionsPorts) -> Option<Vec<String>> {
-    ports
-        .file
-        .read()
-        .ok()
-        .map(|assistants| assistants.into_iter().map(|kept| kept.name).collect())
+    ports.file.read().ok().map(|device| {
+        device
+            .assistants
+            .into_iter()
+            .map(|kept| kept.name)
+            .collect()
+    })
 }
 
 impl Presenter for PermissionsPagePresenter {
@@ -703,7 +705,7 @@ mod tests {
     /// The page over a device keeping Claude Code and Desk, and a Ledger giving Claude Code Read
     /// on Tags and Transactions and Old laptop agent, a name this device doesn't know, Read on Bills.
     fn page() -> Page {
-        let fakes = fakes(vec![kept(1, "Claude Code"), kept(2, "Desk")]);
+        let fakes = fakes(vec![kept("Claude Code"), kept("Desk")]);
         let permissions = Rc::new(RefCell::new(InMemoryAssistantPermissions {
             permissions: vec![
                 AssistantPermission {
@@ -962,7 +964,7 @@ mod tests {
     fn reload_reads_the_devices_assistants_again() {
         locale();
         let mut page = page();
-        let fakes = fakes(vec![kept(1, "Claude Code"), kept(3, "Zed")]);
+        let fakes = fakes(vec![kept("Claude Code"), kept("Zed")]);
         page.presenter.ports.file = fakes.ports.file.clone();
         page.send(PermissionsPageEvent::Reload);
 

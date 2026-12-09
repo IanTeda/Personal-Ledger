@@ -35,7 +35,7 @@ pub(super) fn router<'a>(
 
 impl AssistantsRouter for Router<'_> {
     /// Wraps the Presenter `lib-assistant` builds for `dialog` in its View: none for an Assistant
-    /// revoked since, or while `assistants.conf` won't read.
+    /// revoked since, or while a configuration file is refused.
     fn open_dialog(&mut self, dialog: AssistantsDialog) -> bool {
         self.opened = dialog
             .open(self.ports.clone(), self.keys.clone())

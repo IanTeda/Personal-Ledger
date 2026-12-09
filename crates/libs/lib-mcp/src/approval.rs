@@ -17,7 +17,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
-use lib_assistant::{AssistantId, TokenHash};
+use lib_assistant::{TokenHash, name_key};
 use lib_viper::assistant::ToolFailure;
 use rand::RngCore as _;
 use rmcp::model::{
@@ -75,7 +75,7 @@ impl Approvals {
     /// signed state.
     pub(crate) fn ask(
         &self,
-        assistant: AssistantId,
+        assistant: &str,
         token: &TokenHash,
         tool: &str,
         arguments: &Value,
@@ -117,7 +117,7 @@ impl Approvals {
     /// another Ledger open, and [`ToolFailure::Declined`] unless the person approved.
     pub(crate) fn check(
         &self,
-        assistant: AssistantId,
+        assistant: &str,
         token: &TokenHash,
         tool: &str,
         arguments: &Value,
@@ -187,12 +187,16 @@ pub(crate) fn can_elicit(
     current && form
 }
 
-/// What the state is signed against besides itself: the Assistant, its token's hash, the tool and
-/// the arguments' SHA-256, so it can't be spent by another Assistant, under a token rotated since,
-/// or on another change.
-fn binding(assistant: AssistantId, token: &TokenHash, tool: &str, arguments: &Value) -> String {
+/// What the state is signed against besides itself: the Assistant's name key, its token's hash, the
+/// tool and the arguments' SHA-256, so it can't be spent by another Assistant, under a token
+/// rotated since, or on another change.
+fn binding(assistant: &str, token: &TokenHash, tool: &str, arguments: &Value) -> String {
     let hash = hex(&Sha256::digest(arguments.to_string().as_bytes()));
-    format!("{assistant}\n{}\n{tool}\n{hash}", token.as_str())
+    format!(
+        "{}\n{}\n{tool}\n{hash}",
+        name_key(assistant),
+        token.as_str()
+    )
 }
 
 /// A codec over 32 bytes from the OS random source, the minimum `rmcp` asks of a key.

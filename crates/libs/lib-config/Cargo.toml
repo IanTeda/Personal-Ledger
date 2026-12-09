@@ -31,8 +31,8 @@ unic-langid = { workspace = true }
 config = { version = "0.15.19" }
 sys-locale = { version = "0.3.2" }
 
-# `assistants.conf`'s check that its folder and file are the running user's alone: the effective
-# uid, and an open that refuses a symlink (ADR-0067).
+# The ownership check on a configuration file holding an Assistant: the effective uid and groups,
+# and an open that refuses a symlink (ADR-0076).
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["fs", "process"] }
 

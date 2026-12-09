@@ -314,8 +314,8 @@ impl SettingsPages {
 }
 
 /// Settings › AI assistants over the hosting the composition root installed, its keys from
-/// `config`, dating an Assistant's Added from `clock`. It reads `assistants.conf` and starts
-/// nothing: the Shell brings the server up once it is built.
+/// `config`, dating an Assistant's Added from `clock`. It reads the configuration files'
+/// Assistants and starts nothing: the Shell brings the server up once it is built.
 fn ai_assistants_page(
     clock: &lib_core::Clock,
     config: &KeyBindingConfig,

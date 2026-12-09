@@ -3,7 +3,7 @@
 //! `←`/`→` their level, `a` Approve changes (refused while no domain is on Read & write), `x`
 //! Remove from this Ledger, `u` undoing each change as one History entry, a name the device
 //! doesn't know tagged not on this device, and the page refused with no Ledger open. The device's
-//! Assistants are fakes, so nothing touches `assistants.conf`.
+//! Assistants are fakes, so nothing touches a configuration file.
 
 use super::common;
 use bin_desktop::shell::router::SettingsPermissionsSnapshot;

@@ -28,7 +28,7 @@ impl PageView for AssistantsPagePresenter {
     type Widgets = Point<Pixels>;
     type Before = ();
 
-    /// The Assistants live in `assistants.conf`, not the Ledger.
+    /// The Assistants live in the configuration files, not the Ledger (ADR-0076).
     const REPAINTS: &'static [Domain] = &[];
 
     page_router!();
@@ -114,11 +114,16 @@ impl PageSnapshot for SettingsAssistantsSnapshot {
             selected: view
                 .rows
                 .iter()
-                .find(|row| Some(row.id) == view.selected)
+                .find(|row| view.selected.as_ref() == Some(&row.key))
                 .map(|row| row.name.clone()),
-            ids: view.rows.iter().map(|row| row.id).collect(),
-            access: view.rows.iter().map(|row| row.access.clone()).collect(),
-            last_used: view.rows.iter().map(|row| row.last_used.clone()).collect(),
+            added: view.rows.iter().map(|row| row.added.clone()).collect(),
+            overridden: view.rows.iter().map(|row| row.overridden.clone()).collect(),
+            permissions_link: format!(
+                "{} {} {}",
+                view.permissions_link.lead,
+                view.permissions_link.link,
+                view.permissions_link.command
+            ),
             names: view.rows.iter().map(|row| row.name.clone()).collect(),
             add_available: view.add_available,
             empty: view.empty.clone(),

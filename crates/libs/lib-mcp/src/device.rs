@@ -1,144 +1,149 @@
 //! The device's answers to `lib-assistant`'s ports, shared by both Clients (ADR-0071):
-//! [`AssistantsConfFile`] implements `AssistantsFile` over `lib_config`'s `assistants.conf`, mapping
-//! types only; `lib_config` keeps the format, the writer and the Unix permission check.
-//! [`OsTokenMint`] makes each token from the OS random source, [`ConfSwitch`] writes
-//! `[AI-Assistants] enabled` through the device's `ConfigWriter`. Each Client keeps only its
-//! clipboard.
+//! [`ConfAssistantsFile`] implements `AssistantsFile` over `lib_config`'s [`ConfigWriter`], which
+//! reads the `[AI-Assistant-<slug>]` sections of every configuration file layer behind the
+//! ownership check and writes the user's own file (ADR-0076), mapping types only; `lib_config`
+//! keeps the format, the merge, the writer and the check. [`OsTokenMint`] makes each token from the
+//! OS random source, [`ConfSwitch`] writes `[AI-Assistants] enabled` through the same writer. Each
+//! Client keeps only its clipboard.
 
 use lib_assistant::{
-    Access, AccessLevels, Approval, Assistant, AssistantId, AssistantsFile, Chmod, Error,
+    Assistant, AssistantSource, AssistantsFile, DeviceAssistants, Error, Refusal, RefusedFile,
     ServerSwitch, Token, TokenHash, TokenMint,
 };
-use lib_config::{
-    AssistantAccess, AssistantApprove, AssistantRecord, AssistantsConf, ConfigWriter,
-};
+use lib_config::{ConfAssistant, ConfRefusal, ConfRefusalKind, ConfigWriter};
+use lib_core::Date;
 use lib_core::configuration::{ConfigKey, ConfigValue};
 use rand::RngCore as _;
 
-/// The device's `assistants.conf`, or none where the device has no local configuration folder.
-#[derive(Debug, Clone)]
-pub struct AssistantsConfFile {
-    conf: Option<AssistantsConf>,
+/// The device's Assistants, as the configuration files `writer` reads give them, written to its
+/// target, the user's `personal-ledger.conf`; with no target, as on a device with no configuration
+/// folder, every read and write is refused as [`Error::NoFile`].
+#[derive(Debug, Clone, Default)]
+pub struct ConfAssistantsFile {
+    writer: ConfigWriter,
 }
 
-impl AssistantsConfFile {
-    /// The file every Client on this device shares (ADR-0067).
-    pub fn device() -> Self {
-        Self {
-            conf: AssistantsConf::device(),
-        }
+impl ConfAssistantsFile {
+    /// The Assistants of `config`'s files, as start-up found them, written through its writer.
+    pub fn device(config: &lib_config::Config) -> Self {
+        Self::over(config.writer().clone())
     }
 
-    pub fn over(conf: AssistantsConf) -> Self {
-        Self { conf: Some(conf) }
+    pub fn over(writer: ConfigWriter) -> Self {
+        Self { writer }
     }
 
     /// No file at all, every read and write refused as [`Error::NoFile`]: for a Shell with no
     /// device to keep Assistants on.
     pub(crate) fn absent() -> Self {
-        Self { conf: None }
+        Self::default()
     }
 
-    fn conf(&self) -> Option<&AssistantsConf> {
-        self.conf.as_ref()
+    /// The device's Assistants, or `None` with no user's file to keep them in.
+    fn device_assistants(&self) -> Option<DeviceAssistants> {
+        self.writer.target()?;
+        let read = self.writer.assistants();
+        let mut device = DeviceAssistants {
+            assistants: Vec::with_capacity(read.assistants.len()),
+            refused: read.refused.into_iter().map(refused_file).collect(),
+        };
+        for kept in read.assistants {
+            match assistant(kept) {
+                Some(assistant) => device.assistants.push(assistant),
+                None => tracing::error!("Read an Assistant whose token hash isn't 64 hex digits"),
+            }
+        }
+        Some(device)
+    }
+
+    /// The user's own file among `device`'s refused files: a write is refused while it fails its
+    /// check, which is never repaired.
+    fn refused_target(&self, device: &DeviceAssistants) -> Option<RefusedFile> {
+        let target = self.writer.target();
+        device
+            .refused
+            .iter()
+            .find(|refused| Some(refused.path.as_path()) == target)
+            .cloned()
     }
 }
 
-/// The refusal a failed read or write is, `otherwise` for every failure but a permission check, its
-/// cause logged since the refusal names only the path.
-fn refusal(otherwise: Error) -> impl FnOnce(lib_config::Error) -> Error {
-    move |error| match error {
-        lib_config::Error::NotRestricted { path, folder } => Error::NotRestricted {
-            path,
-            fix: if folder { Chmod::Folder } else { Chmod::File },
+/// The Assistant `kept` is, or `None` for a hash `lib_config` would never have read.
+fn assistant(kept: ConfAssistant) -> Option<Assistant> {
+    Some(Assistant {
+        name: kept.name,
+        token_sha256: TokenHash::from_hex(&kept.token_sha256)?,
+        created: kept.created,
+        source: kept
+            .source
+            .map_or(AssistantSource::User, AssistantSource::Override),
+    })
+}
+
+fn refused_file(refused: ConfRefusal) -> RefusedFile {
+    RefusedFile {
+        path: refused.path,
+        refusal: match refused.kind {
+            ConfRefusalKind::NotRestricted { file, folder } => {
+                Refusal::NotRestricted { file, folder }
+            }
+            ConfRefusalKind::Garbled { line } => Refusal::Garbled { line },
+            ConfRefusalKind::Unreadable => Refusal::Unreadable,
         },
+    }
+}
+
+/// The refusal a failed write is, its cause logged since the refusal names none.
+fn write_refusal(error: lib_config::Error) -> Error {
+    match error {
+        lib_config::Error::AssistantNameInUse => Error::NameInUse,
+        lib_config::Error::NoSuchAssistant => Error::NotFound,
         other => {
-            tracing::error!(error = %other, "Couldn't read or write the device's Assistants");
-            otherwise
+            tracing::error!(error = %other, "Couldn't write the device's Assistants");
+            Error::WriteFailed
         }
     }
 }
 
-fn access(level: AssistantAccess) -> Access {
-    match level {
-        AssistantAccess::Off => Access::Off,
-        AssistantAccess::Read => Access::Read,
-        AssistantAccess::ReadWrite => Access::ReadWrite,
-    }
-}
-
-fn level(access: Access) -> AssistantAccess {
-    match access {
-        Access::Off => AssistantAccess::Off,
-        Access::Read => AssistantAccess::Read,
-        Access::ReadWrite => AssistantAccess::ReadWrite,
-    }
-}
-
-fn approval(approve: AssistantApprove) -> Approval {
-    match approve {
-        AssistantApprove::Ask => Approval::Ask,
-        AssistantApprove::Auto => Approval::Auto,
-    }
-}
-
-fn approve(approval: Approval) -> AssistantApprove {
-    match approval {
-        Approval::Ask => AssistantApprove::Ask,
-        Approval::Auto => AssistantApprove::Auto,
-    }
-}
-
-/// The Assistant `record` holds, or `None` for a hash `lib_config` would never have read.
-fn assistant(record: AssistantRecord) -> Option<Assistant> {
-    Some(Assistant {
-        id: AssistantId(record.id),
-        name: record.name,
-        access: record
-            .access
-            .iter()
-            .map(|(domain, level)| (domain.as_str(), access(*level)))
-            .collect::<AccessLevels>(),
-        token_sha256: TokenHash::from_hex(&record.token_sha256)?,
-        created: record.created,
-        last_used: record.last_used,
-        approve: approval(record.approve),
-    })
-}
-
-fn record(assistant: &Assistant) -> AssistantRecord {
-    AssistantRecord {
-        id: assistant.id.0,
-        name: assistant.name.clone(),
-        token_sha256: assistant.token_sha256.as_str().to_owned(),
-        created: assistant.created,
-        last_used: assistant.last_used,
-        approve: approve(assistant.approve),
-        access: assistant
-            .access
-            .iter()
-            .map(|(domain, access)| (domain.to_owned(), level(access)))
-            .collect(),
-    }
-}
-
-impl AssistantsFile for AssistantsConfFile {
-    fn read(&self) -> lib_assistant::Result<Vec<Assistant>> {
-        self.conf()
-            .ok_or(Error::NoFile)?
-            .read()
-            .map_err(refusal(Error::Unreadable))?
-            .into_iter()
-            .map(|record| assistant(record).ok_or(Error::Unreadable))
-            .collect()
+impl AssistantsFile for ConfAssistantsFile {
+    fn read(&self) -> lib_assistant::Result<DeviceAssistants> {
+        self.device_assistants().ok_or(Error::NoFile)
     }
 
-    fn write(&self, assistants: &[Assistant]) -> lib_assistant::Result<()> {
-        let records: Vec<AssistantRecord> = assistants.iter().map(record).collect();
-        self.conf()
-            .ok_or(Error::NoFile)?
-            .write(&records)
-            .map_err(refusal(Error::WriteFailed))
+    fn add(
+        &self,
+        name: &str,
+        token_sha256: &TokenHash,
+        created: Date,
+    ) -> lib_assistant::Result<()> {
+        let device = self.device_assistants().ok_or(Error::NoFile)?;
+        if let Some(refused) = self.refused_target(&device) {
+            return Err(Error::Refused(refused));
+        }
+        if device.named(name).is_some() {
+            return Err(Error::NameInUse);
+        }
+        self.writer
+            .add_assistant(name, token_sha256.as_str(), created)
+            .map_err(write_refusal)
+    }
+
+    fn replace_token(&self, name: &str, token_sha256: &TokenHash) -> lib_assistant::Result<()> {
+        let device = self.device_assistants().ok_or(Error::NoFile)?;
+        if let Some(refused) = self.refused_target(&device) {
+            return Err(Error::Refused(refused));
+        }
+        self.writer
+            .replace_assistant_token(name, token_sha256.as_str())
+            .map_err(write_refusal)
+    }
+
+    fn remove(&self, name: &str) -> lib_assistant::Result<()> {
+        let device = self.device_assistants().ok_or(Error::NoFile)?;
+        if let Some(refused) = self.refused_target(&device) {
+            return Err(Error::Refused(refused));
+        }
+        self.writer.remove_assistant(name).map_err(write_refusal)
     }
 }
 
@@ -200,24 +205,49 @@ mod tests {
 
     use super::*;
 
-    /// Each check's file in a folder of its own under one temporary home.
+    /// Each check's files in a folder of their own under one temporary home, each restricted as
+    /// the ownership check wants.
     struct ConfFiles {
         home: tempfile::TempDir,
         made: usize,
     }
 
+    impl ConfFiles {
+        /// A new `personal-ledger.conf` path in a folder of its own, not yet made.
+        fn path(&mut self, folder: &str) -> std::path::PathBuf {
+            self.made += 1;
+            self.home
+                .path()
+                .join(self.made.to_string())
+                .join(folder)
+                .join("personal-ledger.conf")
+        }
+    }
+
     impl AssistantsFileFactory for ConfFiles {
-        type File = AssistantsConfFile;
+        type File = ConfAssistantsFile;
 
         fn empty(&mut self) -> Self::File {
-            self.made += 1;
-            AssistantsConfFile::over(AssistantsConf::new(
-                self.home
-                    .path()
-                    .join(self.made.to_string())
-                    .join("assistants")
-                    .join("assistants.conf"),
+            let user = self.path("personal-ledger");
+            ConfAssistantsFile::over(ConfigWriter::with_assistant_files(
+                Some(user.clone()),
+                vec![(user, true)],
             ))
+        }
+
+        fn overriding(&mut self, name: &str) -> (Self::File, std::path::PathBuf) {
+            let user = self.path("personal-ledger");
+            let system = self.path("etc");
+            // Written by hand, restricted, as an administrator's file would be.
+            let writer = ConfigWriter::with_assistant_files(Some(system.clone()), Vec::new());
+            writer
+                .add_assistant(name, &"a".repeat(64), "2026-12-01".parse().expect("a date"))
+                .expect("the system file writes");
+            let file = ConfAssistantsFile::over(ConfigWriter::with_assistant_files(
+                Some(user.clone()),
+                vec![(system.clone(), false), (user, true)],
+            ));
+            (file, system)
         }
     }
 
@@ -231,29 +261,65 @@ mod tests {
 
     #[test]
     fn with_no_local_configuration_folder_the_file_is_refused() {
-        let file = AssistantsConfFile::absent();
+        let file = ConfAssistantsFile::absent();
         assert_eq!(file.read(), Err(Error::NoFile));
-        assert_eq!(file.write(&[]), Err(Error::NoFile));
+        assert_eq!(
+            file.add(
+                "a",
+                &TokenHash::of("a"),
+                "2026-12-01".parse().expect("a date")
+            ),
+            Err(Error::NoFile)
+        );
+        assert_eq!(file.remove("a"), Err(Error::NoFile));
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_loosened_folder_is_refused_naming_the_chmod_that_fixes_it() {
+    fn a_loose_users_file_is_refused_naming_its_fix_and_never_written() {
         use std::os::unix::fs::PermissionsExt as _;
 
-        let home = tempfile::tempdir().expect("a temporary directory");
-        let folder = home.path().join("assistants");
-        let file = AssistantsConfFile::over(AssistantsConf::new(folder.join("assistants.conf")));
-        file.write(&[]).expect("an empty file writes");
-        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755))
-            .expect("the folder is loosened");
+        let mut files = ConfFiles {
+            home: tempfile::tempdir().expect("a temporary directory"),
+            made: 0,
+        };
+        let file = files.empty();
+        let today = "2026-12-01".parse().expect("a date");
+        file.add("a", &TokenHash::of("a"), today)
+            .expect("a new name adds");
+        let path = file.writer.target().expect("a target").to_path_buf();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
+            .expect("the file is loosened");
+        let loose = RefusedFile {
+            path: path.clone(),
+            refusal: Refusal::NotRestricted {
+                file: true,
+                folder: false,
+            },
+        };
 
+        let read = file.read().expect("the files read");
+        assert_eq!(read.assistants, Vec::new(), "its Assistants aren't read");
+        assert_eq!(read.refused, std::slice::from_ref(&loose));
+        assert_eq!(loose.fixes(), [format!("chmod 600 {}", path.display())]);
+        let before = std::fs::read_to_string(&path).expect("the file reads");
         assert_eq!(
-            file.read(),
-            Err(Error::NotRestricted {
-                path: folder,
-                fix: Chmod::Folder
-            })
+            file.add("b", &TokenHash::of("b"), today),
+            Err(Error::Refused(loose.clone()))
+        );
+        assert_eq!(file.remove("a"), Err(Error::Refused(loose)));
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("the file reads"),
+            before
+        );
+        assert_eq!(
+            std::fs::metadata(&path)
+                .expect("the file")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o644,
+            "never repaired"
         );
     }
 

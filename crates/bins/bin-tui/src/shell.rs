@@ -3555,10 +3555,7 @@ mod tests {
         let file = Rc::new(InMemoryAssistantsFile::default());
         for name in ["Claude Code", "Desk"] {
             lib_assistant::AddAssistant {
-                draft: lib_assistant::AssistantDraft {
-                    name: name.into(),
-                    ..lib_assistant::AssistantDraft::default()
-                },
+                name: name.into(),
                 today: SAMPLE_DAY,
             }
             .run(&*file, &FixedMint([1; 32]), &FakeServer::default())
@@ -3592,10 +3589,7 @@ mod tests {
         let file = Rc::new(InMemoryAssistantsFile::default());
         for name in names {
             lib_assistant::AddAssistant {
-                draft: lib_assistant::AssistantDraft {
-                    name: (*name).into(),
-                    ..lib_assistant::AssistantDraft::default()
-                },
+                name: (*name).into(),
                 today: SAMPLE_DAY,
             }
             .run(&*file, &FixedMint([1; 32]), &FakeServer::default())

@@ -1,5 +1,5 @@
 //! The AI assistants module's Desktop half (ADR-0071, #1755): the Views for Settings › AI
-//! assistants and its Add, Edit and Revoke assistant, Rotate token and Change port Dialogs, `impl AssistantsRouter`, and the
+//! assistants and its Add and Revoke assistant, Rotate token and Change port Dialogs, `impl AssistantsRouter`, and the
 //! clipboard. Every rule, every piece of text, the keymap and the hints are `lib-assistant`'s, and
 //! the other device ports and the hosting `lib-mcp`'s; this folder draws the view models, routes,
 //! and answers the clipboard.
@@ -25,8 +25,8 @@ pub use permissions::{
 };
 pub(crate) use router::assistants_page;
 
+use lib_assistant::AssistantPorts;
 use lib_assistant::presenter::AssistantsPagePresenter;
-use lib_assistant::{AssistantId, AssistantPorts};
 
 use crate::dialog_keys::LiveDialogKeys;
 use crate::shell::view::module_page::ModulePage;
@@ -59,10 +59,12 @@ pub struct SettingsAssistantsSnapshot {
     pub server_reason: Option<String>,
     pub no_ledger: Option<String>,
     pub names: Vec<String>,
-    pub ids: Vec<AssistantId>,
-    pub access: Vec<String>,
-    /// Each row's LAST USED: a date, or `—` until a request passes with its token.
-    pub last_used: Vec<String>,
+    /// Each row's ADDED.
+    pub added: Vec<String>,
+    /// Each row's Override tag, `set by <file>`, or `None` for the user's own Assistant.
+    pub overridden: Vec<Option<String>>,
+    /// The line under the heading pointing to This Ledger › Permissions, whole.
+    pub permissions_link: String,
     pub selected: Option<String>,
     pub add_available: bool,
     pub empty: Option<String>,

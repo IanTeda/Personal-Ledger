@@ -113,7 +113,7 @@ impl Handler {
         match self.0.permissions.permission(&caller.name, &ledger).await {
             Ok(Some(permission)) => Grant::Permitted(ledger, permission),
             Ok(None) => {
-                tracing::debug!(assistant_id = %caller.id, "The Open Ledger gives an Assistant no Permission");
+                tracing::debug!("The Open Ledger gives an Assistant no Permission");
                 Grant::Denied
             }
             Err(failure) => Grant::Unread(failure),
@@ -132,11 +132,11 @@ impl Handler {
         approve: Approval,
         asking: Asking,
     ) -> Option<CallToolResponse> {
-        tracing::debug!(assistant_id = %caller.id, tool = tool.name, "An Assistant called a tool");
+        tracing::debug!(tool = tool.name, "An Assistant called a tool");
         // A write runs on the Client's main thread, not a snapshot, so it holds no slot
         // (ADR-0071, ADR-0074).
         match tool.access {
-            ToolAccess::Read => self.read(caller, tool, arguments, ledger).await,
+            ToolAccess::Read => self.read(tool, arguments, ledger).await,
             ToolAccess::Write => {
                 self.gated_write(caller, tool, arguments, ledger, approve, asking)
                     .await
@@ -147,12 +147,11 @@ impl Handler {
     /// A read tool's result, run on a snapshot while holding a slot.
     async fn read(
         &self,
-        caller: &Caller,
         tool: &ToolDescriptor,
         arguments: Value,
         ledger: Option<PathBuf>,
     ) -> Option<CallToolResponse> {
-        let Some(_slot) = self.slot(caller, tool).await else {
+        let Some(_slot) = self.slot(tool).await else {
             return Some(failed(&ToolFailure::Busy).into());
         };
         match self
@@ -209,7 +208,7 @@ impl Handler {
         arguments: &Value,
         ledger: &Path,
     ) -> ControlFlow<Option<CallToolResponse>> {
-        let previewed = match self.slot(caller, tool).await {
+        let previewed = match self.slot(tool).await {
             None => Err(ToolFailure::Busy),
             Some(_slot) => {
                 self.0
@@ -220,12 +219,15 @@ impl Handler {
         };
         match previewed {
             Ok(Some(question)) => {
-                tracing::debug!(assistant_id = %caller.id, tool = tool.name, "Asked an Assistant's host to approve a change");
+                tracing::debug!(
+                    tool = tool.name,
+                    "Asked an Assistant's host to approve a change"
+                );
                 ControlFlow::Break(Some(
                     self.0
                         .approvals
                         .ask(
-                            caller.id,
+                            &caller.name,
                             &caller.token_hash,
                             tool.name,
                             arguments,
@@ -254,7 +256,7 @@ impl Handler {
     ) -> Gate {
         match asking.state.as_deref() {
             Some(state) => match self.0.approvals.check(
-                caller.id,
+                &caller.name,
                 &caller.token_hash,
                 tool.name,
                 arguments,
@@ -269,7 +271,10 @@ impl Handler {
             },
             None if asking.can_elicit => Gate::Ask,
             None => {
-                tracing::info!(assistant_id = %caller.id, tool = tool.name, "Refused an Assistant's change: its host can't show an approval");
+                tracing::info!(
+                    tool = tool.name,
+                    "Refused an Assistant's change: its host can't show an approval"
+                );
                 Gate::Refuse(ToolFailure::CantApprove)
             }
         }
@@ -299,7 +304,6 @@ impl Handler {
             // dropped unrun (ADR-0074).
             Ok(None) | Err(_) => {
                 tracing::warn!(
-                    assistant_id = %caller.id,
                     tool = tool.name,
                     "An Assistant write went unanswered by the Client"
                 );
@@ -309,21 +313,16 @@ impl Handler {
     }
 
     /// A snapshot slot, waiting up to the slot wait for one; none when the wait runs out.
-    async fn slot(
-        &self,
-        caller: &Caller,
-        tool: &ToolDescriptor,
-    ) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    async fn slot(&self, tool: &ToolDescriptor) -> Option<tokio::sync::OwnedSemaphorePermit> {
         let slots = Arc::clone(&self.0.slots);
         if let Ok(slot) = Arc::clone(&slots).try_acquire_owned() {
             return Some(slot);
         }
-        tracing::debug!(assistant_id = %caller.id, tool = tool.name, "A tool call waits for a snapshot slot");
+        tracing::debug!(tool = tool.name, "A tool call waits for a snapshot slot");
         match tokio::time::timeout(self.0.slot_wait, slots.acquire_owned()).await {
             Ok(Ok(slot)) => Some(slot),
             Ok(Err(_)) | Err(_) => {
                 tracing::warn!(
-                    assistant_id = %caller.id,
                     tool = tool.name,
                     "Refused a tool call: every snapshot slot stayed taken"
                 );

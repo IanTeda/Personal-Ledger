@@ -1,21 +1,20 @@
 //! The AI assistants Dialogs' View: whichever `lib-assistant` Dialog Presenter is open, the keys
 //! that drive it and the floating window that draws its view model. Every rule and every piece of
-//! text is the Presenter's; what is the TUI's is the widget mechanics (a key types or backspaces,
-//! `←`/`→` step the focused domain's level or Approve changes, ADR-0073).
+//! text is the Presenter's; what is the TUI's is the widget mechanics (a key types or backspaces).
 //!
 //! Keys: a key is looked up first in `lib-shell`'s Dialog keymap, so `[keybindings]` moves it (by
-//! default `Tab`/`Shift-Tab` move between fields, `Enter` confirms and `Esc` cancels). `j`/`k` step
-//! the domain rows while one is focused and type into the Name otherwise, as the Presenter says
-//! (`steps_list`). Printable keys and `Backspace` edit the Name; after Create, and after Rotate
-//! token's Rotate, `c` copies the token. Change port's printable keys and `Backspace` edit the port. The footer names the keys the Presenter says its Dialog takes.
+//! default `Enter` confirms and `Esc` cancels). Add assistant asks only the name (TUI-096, #1828):
+//! printable keys, `j` and `k` included, and `Backspace` edit it; after Create, and after Rotate
+//! token's Rotate, `c` copies the token. Change port's printable keys and `Backspace` edit the
+//! port. The footer names the keys the Presenter says its Dialog takes.
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
+use lib_assistant::AssistantsOutcome;
 use lib_assistant::presenter::{
     AssistantFormEvent, AssistantFormPresenter, AssistantFormViewModel, AssistantsDialogPresenter,
     ChangePortEvent, ChangePortPresenter, ChangePortViewModel, CreatedView, RevokeAssistantEvent,
     RevokeAssistantPresenter, RotateTokenEvent, RotateTokenPresenter,
 };
-use lib_assistant::{Access, AssistantsOutcome};
 use lib_shell::DialogCommand;
 use lib_viper::dialog::{DialogInput, DialogRouter};
 use lib_viper::keymap::Keymap;
@@ -32,7 +31,7 @@ use crate::colours::Colours;
 use crate::keys::{chord, edited};
 use crate::popup::form::{self, POPUP_WIDTH, footer_line, popup_rect};
 
-/// The label column, wide enough for the longest domain name and the Name label with a gap.
+/// The label column, wide enough for the Address and Token labels with a gap.
 const LABEL_WIDTH: u16 = 20;
 
 /// The open Dialog: its Presenter, the form boxed as the larger.
@@ -189,7 +188,7 @@ impl Dialog {
     }
 }
 
-/// The form's event for `key`: a Dialog command, a step of the focused domain's level, or typing.
+/// The form's event for `key`: a Dialog command, or typing.
 fn form_event(
     form: &AssistantFormPresenter,
     command: Option<DialogCommand>,
@@ -211,24 +210,19 @@ fn form_event(
         }
         None => {}
     }
-    match key.code {
-        KeyCode::Left => Some(AssistantFormEvent::Input(DialogInput::Left)),
-        KeyCode::Right => Some(AssistantFormEvent::Input(DialogInput::Right)),
-        _ => edited(key).map(|edit| AssistantFormEvent::Input(DialogInput::Text(edit))),
-    }
+    edited(key).map(|edit| AssistantFormEvent::Input(DialogInput::Text(edit)))
 }
 
 /// The token step Add assistant shows after Create and Rotate token after Rotate: the Assistant,
-/// the address and the whole token, shown once.
+/// the address and the whole token, shown once, then Add's pointer to Permissions.
 fn token_lines(created: &CreatedView, c: &Colours) -> Vec<Line<'static>> {
-    vec![
+    let mut lines = vec![
         Line::from(Span::styled(
             created.title.clone(),
             Style::default().add_modifier(Modifier::BOLD),
         )),
         Line::from(Span::styled(created.callout.clone(), c.muted())),
         Line::default(),
-        fact(&created.access_label, &created.access, c),
         fact(&created.address_label, &created.address, c),
         Line::from(vec![
             label(&created.token_label, true, c),
@@ -239,7 +233,12 @@ fn token_lines(created: &CreatedView, c: &Colours) -> Vec<Line<'static>> {
         ]),
         Line::default(),
         Line::from(Span::styled(created.shown_once.clone(), c.muted())),
-    ]
+    ];
+    if let Some(permissions) = &created.permissions {
+        lines.push(Line::default());
+        lines.push(Line::from(permissions.clone()));
+    }
+    lines
 }
 
 /// Change port (TUI-099): the field, its help or refusal on the dim line under it, then the
@@ -278,82 +277,13 @@ fn form_lines(view: &AssistantFormViewModel, c: &Colours) -> Vec<Line<'static>> 
     if let Some(error) = &view.name_error {
         lines.push(Line::from(Span::styled(error.clone(), c.negative())));
     }
-    lines.push(Line::default());
-    lines.push(Line::from(Span::styled(
-        view.access.label.clone(),
-        c.muted(),
-    )));
-    for row in &view.access.rows {
-        let mut spans = vec![label(&row.label, row.focused, c)];
-        for (index, level) in view.access.levels.iter().enumerate() {
-            if index > 0 {
-                spans.push(Span::raw("  "));
-            }
-            let dim = level.value == Access::ReadWrite && row.no_write.is_some();
-            let text = format!("[{}]", level.label);
-            spans.push(if level.value == row.level {
-                Span::styled(
-                    text,
-                    if row.focused {
-                        c.selection()
-                    } else {
-                        Style::default().add_modifier(Modifier::BOLD)
-                    },
-                )
-            } else if dim {
-                // Offered nowhere on this domain: choosing it raises a Toast instead.
-                Span::styled(
-                    format!(" {} ", level.label),
-                    c.muted().add_modifier(Modifier::DIM),
-                )
-            } else {
-                Span::styled(format!(" {} ", level.label), c.muted())
-            });
-        }
-        lines.push(Line::from(spans));
-    }
-    lines.push(Line::default());
-    lines.extend(approve_lines(view, c));
+    lines.push(Line::from(Span::styled(view.name_help.clone(), c.muted())));
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(view.callout.clone(), c.muted())));
     if let Some(refusal) = &view.refusal {
         lines.push(Line::from(Span::styled(refusal.clone(), c.negative())));
     }
     lines
-}
-
-/// Approve changes (TUI-096): its segments, all dim while no domain is on Read & write, then its
-/// hint, or the warning while Don't ask is chosen.
-fn approve_lines(view: &AssistantFormViewModel, c: &Colours) -> Vec<Line<'static>> {
-    let approve = &view.approve;
-    let mut spans = vec![label(&approve.label, approve.focused, c)];
-    for (index, choice) in approve.choices.iter().enumerate() {
-        if index > 0 {
-            spans.push(Span::raw("  "));
-        }
-        let chosen = choice.value == approve.value;
-        let text = if chosen {
-            format!("[{}]", choice.label)
-        } else {
-            format!(" {} ", choice.label)
-        };
-        let style = match (approve.dim, chosen, approve.focused) {
-            (true, _, _) => c.muted().add_modifier(Modifier::DIM),
-            (false, true, true) => c.selection(),
-            (false, true, false) => Style::default().add_modifier(Modifier::BOLD),
-            (false, false, _) => c.muted(),
-        };
-        spans.push(Span::styled(text, style));
-    }
-    let note = if approve.warning {
-        c.negative()
-    } else {
-        c.muted()
-    };
-    vec![
-        Line::from(spans),
-        Line::from(Span::styled(approve.note.clone(), note)),
-    ]
 }
 
 fn label(text: &str, focused: bool, c: &Colours) -> Span<'static> {
@@ -372,7 +302,7 @@ mod tests {
         FakeServer, FixedMint, InMemoryAssistantsFile, RecordingClipboard, RecordingDialogRouter,
         RecordingSwitch,
     };
-    use lib_assistant::{AddAssistant, AssistantDraft, AssistantId, AssistantPorts};
+    use lib_assistant::{AddAssistant, AssistantPorts};
     use lib_core::Clock;
     use lib_core::configuration::KeyBindingConfig;
     use lib_mcp::AssistantHosting;
@@ -383,15 +313,12 @@ mod tests {
     use super::*;
     use crate::units::SAMPLE_DAY;
 
-    /// Ports over an in-memory file keeping Assistant 1, Claude Code.
+    /// Ports over an in-memory file keeping Claude Code.
     fn ports() -> AssistantPorts {
         crate::locale::init_for_tests();
         let file = Rc::new(InMemoryAssistantsFile::default());
         AddAssistant {
-            draft: AssistantDraft {
-                name: "Claude Code".into(),
-                ..AssistantDraft::default()
-            },
+            name: "Claude Code".into(),
             today: SAMPLE_DAY,
         }
         .run(&*file, &FixedMint([1; 32]), &FakeServer::default())
@@ -447,23 +374,14 @@ mod tests {
     #[test]
     fn each_assistants_dialogs_footer_names_its_submit_once_then_its_frames_keys() {
         let ports = ports();
-        let add = AssistantFormPresenter::add(ports.clone(), keys()).expect("the file reads");
-        assert_submit_once(
-            &Dialog::Form(Box::new(add)),
-            "Create",
-            "tab next field \u{b7} \u{2190}/\u{2192} level \u{b7} j/k domain \u{b7} esc cancel",
-        );
+        let add = AssistantFormPresenter::add(ports.clone(), None, keys()).expect("the file reads");
+        assert_submit_once(&Dialog::Form(Box::new(add)), "Create", "esc cancel");
 
-        let edit = AssistantFormPresenter::edit(ports.clone(), AssistantId(1), keys())
-            .expect("the Assistant is kept");
-        let submit = edit.view_model().frame.submit;
-        assert_submit_once(&Dialog::Form(Box::new(edit)), &submit, "esc cancel");
-
-        let revoke = RevokeAssistantPresenter::new(ports.clone(), AssistantId(1), keys())
+        let revoke = RevokeAssistantPresenter::new(ports.clone(), "Claude Code", keys())
             .expect("the Assistant is kept");
         assert_submit_once(&Dialog::Revoke(revoke), "Revoke", "esc cancel");
 
-        let rotate = RotateTokenPresenter::new(ports.clone(), AssistantId(1), keys())
+        let rotate = RotateTokenPresenter::new(ports.clone(), "Claude Code", keys())
             .expect("the Assistant is kept");
         assert_submit_once(&Dialog::Rotate(rotate), "Rotate", "esc cancel");
     }
@@ -473,7 +391,8 @@ mod tests {
         let ports = ports();
         let mut router = RecordingDialogRouter::default();
 
-        let mut add = AssistantFormPresenter::add(ports.clone(), keys()).expect("the file reads");
+        let mut add = AssistantFormPresenter::add(ports.clone(), Some("teda.pldb".into()), keys())
+            .expect("the file reads");
         for typed in "Desk".chars() {
             add.handle(
                 AssistantFormEvent::Input(DialogInput::Text(TextEdit::Insert(typed))),
@@ -492,8 +411,8 @@ mod tests {
             "c copy token \u{b7} esc close",
         );
 
-        let mut rotate = RotateTokenPresenter::new(ports, AssistantId(1), keys())
-            .expect("the Assistant is kept");
+        let mut rotate =
+            RotateTokenPresenter::new(ports, "Claude Code", keys()).expect("the Assistant is kept");
         rotate.handle(RotateTokenEvent::Confirm, &mut router);
         assert_submit_once(
             &Dialog::Rotate(rotate),

@@ -1,4 +1,4 @@
-//! The Add, Edit and Revoke assistant, Rotate token and Change port Dialogs' Views:
+//! The Add and Revoke assistant, Rotate token and Change port Dialogs' Views:
 //! `lib-assistant`'s form, revoke, rotate and port Presenters' [`DialogView`]s, each hosted in a `ModuleDialog` in the Dialog host (ADR-0056).
 //! Every Dialog command and typed key reaches the Presenter as a `lib-viper` `DialogInput`, which
 //! it reads itself, and every click is a Presenter event; the View draws the view model, hints
@@ -22,10 +22,10 @@ impl DialogView for AssistantFormPresenter {
     type Widgets = ();
 
     fn kind(view: &AssistantFormViewModel) -> &'static str {
-        match (view.editing, view.created.is_some()) {
-            (true, _) => "EditAssistant",
-            (false, false) => "AddAssistant",
-            (false, true) => "AssistantCreated",
+        if view.created.is_some() {
+            "AssistantCreated"
+        } else {
+            "AddAssistant"
         }
     }
 
@@ -38,7 +38,7 @@ impl DialogView for AssistantFormPresenter {
         assistant_form::render(view, clicks, cx)
     }
 
-    /// The name, each domain's level and, after Create, the address and the token.
+    /// The name and, after Create, the address, the token and the pointer to Permissions.
     fn readback(view: &AssistantFormViewModel) -> Vec<(&'static str, String)> {
         framed(&view.frame, assistant_form::readback(view))
     }

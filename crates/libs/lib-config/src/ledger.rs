@@ -173,11 +173,22 @@ impl LedgerConfig {
         } else {
             None
         };
-        let files = machine_files
+        let files: Vec<(PathBuf, bool)> = machine_files
             .into_iter()
             .chain([(cwd_config, true)])
-            .filter_map(|(file, above)| file.map(|file| (file, above)));
-        for (file, above) in files.filter(|(file, _)| file.exists()) {
+            .filter_map(|(file, above)| file.map(|file| (file, above)))
+            .collect();
+        // Every file an Assistant may come from, lowest first, the user's among them outside a unit
+        // test, whether or not it exists yet, since Add assistant may create it (ADR-0076).
+        // Environment variables never define one.
+        let user_file = Self::get_user_config_path();
+        let mut layers: Vec<(PathBuf, bool)> = Vec::new();
+        layers.extend(files.iter().map(|(file, _)| {
+            let user = Some(file) == user_file.as_ref();
+            (file.clone(), user)
+        }));
+        layers.extend(config_file.map(|explicit| (explicit.to_path_buf(), false)));
+        for (file, above) in files.into_iter().filter(|(file, _)| file.exists()) {
             let report = above.then_some(&mut overrides);
             config_builder = Self::add_ini_source(config_builder, &file, report)?;
         }
@@ -187,7 +198,8 @@ impl LedgerConfig {
 
         let mut ledger_config = Self::build(config_builder)?;
         ledger_config.general.resolve_locale(detect_locale)?;
-        ledger_config.writer = crate::ConfigWriter::new(Self::get_user_config_path(), overrides);
+        ledger_config.writer = crate::ConfigWriter::new(user_file, overrides)
+            .with_assistant_layers(crate::assistant_sections::AssistantLayers::new(layers));
         Ok(ledger_config)
     }
 
@@ -390,21 +402,28 @@ impl LedgerConfig {
             crate::Error::Validation(format!("Could not read config file {:?}: {}", p, e))
         })?;
 
-        let normalised = content
+        Ok(Self::normalise_text(&content))
+    }
+
+    /// [`Self::normalise_ini`] over a file's text: each header normalised, and every Assistant
+    /// section dropped, header and keys, since `crate::assistant_sections` reads those strictly
+    /// and the `config` crate must never see them (ADR-0076).
+    fn normalise_text(content: &str) -> String {
+        let mut in_assistant = false;
+        content
             .lines()
-            .map(|line| {
+            .filter_map(|line| {
                 let trimmed = line.trim();
                 if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                    in_assistant = crate::assistant_sections::is_assistant_header(trimmed);
                     let inner = &trimmed[1..trimmed.len() - 1];
-                    format!("[{}]", inner.to_lowercase().replace('-', "_"))
+                    (!in_assistant).then(|| format!("[{}]", inner.to_lowercase().replace('-', "_")))
                 } else {
-                    line.to_string()
+                    (!in_assistant).then(|| line.to_string())
                 }
             })
             .collect::<Vec<_>>()
-            .join("\n");
-
-        Ok(normalised)
+            .join("\n")
     }
 
     /// Build and deserialize the layered `config::Config` into a `LedgerConfig`.
@@ -1613,5 +1632,48 @@ mod tests {
             crate::keybindings::validate(&config.keybindings).unwrap();
             assert_eq!(config.general.resolved_locale().0, "en-AU");
         });
+    }
+
+    #[test]
+    fn an_assistant_comes_only_from_a_file_and_the_config_crate_never_sees_its_section() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("personal-ledger.conf");
+        let hash = "a".repeat(64);
+        fs::write(
+            &path,
+            format!(
+                "[AI-Assistants]\nenabled = true\n\n[AI-Assistant-claude]\nname = Claude\ntoken_sha256 = {hash}\ncreated = 2026-12-01\n"
+            ),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let env = env_map(&[
+            ("PERSONAL_LEDGER_AI_ASSISTANT_ENV__NAME", "From env"),
+            ("PERSONAL_LEDGER_AI_ASSISTANT_ENV__TOKEN_SHA256", &hash),
+            ("PERSONAL_LEDGER_AI_ASSISTANT_ENV__CREATED", "2026-12-01"),
+        ]);
+
+        let config = LedgerConfig::parse_with_detector(Some(&path), env, || None).unwrap();
+
+        assert!(config.ai_assistants_config().enabled());
+        let read = config.writer().assistants();
+        let names: Vec<_> = read
+            .assistants
+            .iter()
+            .map(|kept| kept.name.as_str())
+            .collect();
+        assert_eq!(names, ["Claude"], "environment variables define none");
+        assert_eq!(read.assistants[0].source.as_deref(), Some(path.as_path()));
+        assert!(
+            LedgerConfig::normalise_text(&fs::read_to_string(&path).unwrap())
+                .lines()
+                .all(|line| !line.contains("claude") && !line.contains("token_sha256")),
+            "the section is dropped before the config crate reads the file"
+        );
     }
 }

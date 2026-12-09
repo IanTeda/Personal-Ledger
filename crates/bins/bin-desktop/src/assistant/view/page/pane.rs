@@ -5,8 +5,7 @@
 
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 use lib_assistant::presenter::{
-    AccessGroup, ActivityGroup, AssistantGroup, AssistantsPane, Fact, PaneButton, PaneGroup,
-    ServerGroup,
+    ActivityGroup, AssistantGroup, AssistantsPane, Fact, PaneButton, PaneGroup, ServerGroup,
 };
 
 use crate::assistant::AssistantsPage;
@@ -38,7 +37,6 @@ pub fn detail_pane(
         .border_color(color::structural_rule(cx))
         .children(pane.groups.iter().map(|group| match group {
             PaneGroup::Assistant(assistant) => assistant_group(assistant, group.slug(), clicks, cx),
-            PaneGroup::Access(access) => access_group(access, group.slug(), cx),
             PaneGroup::Server(server) => server_group(server, group.slug(), clicks, cx),
             PaneGroup::Activity(activity) => activity_group(activity, group.slug(), cx),
         }))
@@ -134,7 +132,8 @@ fn buttons(
         }))
 }
 
-/// The Assistant's 15px name over its muted ACCESS summary, its facts, then Edit and Revoke.
+/// The Assistant's 15px name over where it comes from, its facts, the line pointing to This
+/// Ledger › Permissions, then Rotate token and Revoke (none for an Override).
 fn assistant_group(
     group: &AssistantGroup,
     slug: &'static str,
@@ -165,15 +164,16 @@ fn assistant_group(
                 ),
         )
         .children(group.facts.iter().map(|row| fact(row, cx)))
-        .child(buttons(&group.buttons, clicks, cx));
-    pane_group(&group.heading, body, slug, cx)
-}
-
-fn access_group(group: &AccessGroup, slug: &'static str, cx: &App) -> AnyElement {
-    let body = div()
-        .flex()
-        .flex_col()
-        .children(group.facts.iter().map(|row| fact(row, cx)));
+        .child(
+            div()
+                .debug_selector(|| "settings-assistants-pane-permissions".to_string())
+                .mt(px(10.0))
+                .text_size(px(12.0))
+                .child(group.permissions.clone()),
+        )
+        .when(!group.buttons.is_empty(), |this| {
+            this.child(buttons(&group.buttons, clicks, cx))
+        });
     pane_group(&group.heading, body, slug, cx)
 }
 

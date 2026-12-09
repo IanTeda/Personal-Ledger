@@ -11,7 +11,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use lib_assistant::{AssistantId, ServedAssistant, TokenHash};
+use lib_assistant::{ServedAssistant, TokenHash};
 use tokio_util::sync::CancellationToken;
 
 use crate::used::UseSender;
@@ -20,7 +20,6 @@ use crate::used::UseSender;
 /// tool handlers, which filter by its name's Assistant Permission in the Open Ledger (ADR-0076).
 #[derive(Debug, Clone)]
 pub(crate) struct Caller {
-    pub(crate) id: AssistantId,
     /// The Assistant's name as last handed, which labels its changes (ADR-0075) and finds its
     /// Assistant Permission (ADR-0076).
     pub(crate) name: String,
@@ -60,7 +59,6 @@ impl Assistants {
             next.insert(
                 assistant.token_hash.clone(),
                 Caller {
-                    id: assistant.id,
                     name: assistant.name,
                     token_hash: assistant.token_hash,
                     revoked,

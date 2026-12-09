@@ -14,7 +14,7 @@ use crate::view::event::ViewEvent;
 
 impl AssistantsRouter for PageRouter<'_, '_, AssistantsPagePresenter> {
     /// Hosts the Presenter `lib-assistant` builds for `dialog`: none for an Assistant revoked
-    /// since, or while `assistants.conf` won't read. It clears the status line as the other pages'
+    /// since, or while a configuration file is refused. It clears the status line as the other pages'
     /// Dialogs do.
     fn open_dialog(&mut self, dialog: AssistantsDialog) -> bool {
         let setup = self.setup;

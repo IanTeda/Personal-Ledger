@@ -1,29 +1,34 @@
 //! The Assistant Refusals: one variant per rule an Assistant write enforces, and the ways the
-//! device's `assistants.conf` refuses to be read or written. The `#[error]` text is for logs; the
+//! device's configuration file refuses to be written. The `#[error]` text is for logs; the
 //! person sees a Presenter's `msg::` Message.
 
 use std::path::PathBuf;
 
-use crate::entity::{AssistantId, Chmod};
+use crate::entity::RefusedFile;
 use crate::server::Reason;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error("an assistant needs a name")]
     NameRequired,
-    #[error("assistant {0} not found")]
-    NotFound(AssistantId),
-    /// The device has no folder to keep Assistants in, as with no home folder.
-    #[error("there is no folder to keep assistants in")]
+    /// No Assistant on this device has the name.
+    #[error("no assistant has that name")]
+    NotFound,
+    /// Another Assistant on this device already has the name, matched trimmed and case-folded.
+    #[error("another assistant has that name")]
+    NameInUse,
+    /// The Assistant comes from another configuration file than the user's, `file`, which
+    /// Personal Ledger never writes, so it can't be rotated or revoked here (ADR-0076).
+    #[error("the assistant is set by another configuration file")]
+    Overridden { file: PathBuf },
+    /// The device has no configuration file to keep Assistants in, as with no home folder.
+    #[error("there is no configuration file to keep assistants in")]
     NoFile,
-    /// The folder or file is open to someone other than the user running Personal Ledger, so it
-    /// is neither read nor written (ADR-0067); `fix` is the `chmod` that restricts it.
-    #[error("{} is not restricted to this user: run `chmod {} {}`", path.display(), fix.mode(), path.display())]
-    NotRestricted { path: PathBuf, fix: Chmod },
-    /// The file holds a line, key or value it can't read.
-    #[error("the assistants file can't be read")]
-    Unreadable,
-    #[error("the assistants file couldn't be written")]
+    /// A configuration file failed its check or its read, so nothing is written until it is fixed
+    /// (ADR-0076).
+    #[error("a configuration file was refused")]
+    Refused(RefusedFile),
+    #[error("the configuration file couldn't be written")]
     WriteFailed,
     /// Change port was given a port outside 1024–65535, or no whole number at all.
     #[error("a port is a whole number from 1024 to 65535")]

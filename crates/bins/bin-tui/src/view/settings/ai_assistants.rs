@@ -1,11 +1,14 @@
-//! Settings › AI Assistants (TUI-034): the ASSISTANT ACCESS · MCP SERVER block, the server's
-//! status over the Assistants allowed to read this Ledger, and the Add, Edit and Revoke assistant
-//! Dialogs (TUI-096), Rotate token (TUI-097, TUI-098) and Change port (TUI-099, `:assistants port`). Everything here stays on this Client and never syncs. Status is a glyph plus
-//! a word, never colour alone (ADR-0034).
+//! Settings › AI Assistants (TUI-034, redrawn by #1828): the line pointing to This Ledger ›
+//! Permissions, the ASSISTANT ACCESS · MCP SERVER block, the server's status over the device's
+//! Assistants, NAME · ADDED, an Override's row naming its file (TUI-102 draws a refused file), and
+//! the Add and Revoke assistant Dialogs (TUI-096), Rotate token (TUI-097, TUI-098) and Change port
+//! (TUI-099, `:assistants port`). What each Assistant may do is each Ledger's Permission
+//! (ADR-0076). Everything here stays on this Client and never syncs. Status is a glyph plus a
+//! word, never colour alone (ADR-0034).
 //!
 //! The page draws `lib-assistant`'s Presenter's view model, hosted by `crate::assistant`'s
 //! [`AssistantsHost`], which the Shell holds for the session so the switch and the Assistants
-//! survive Settings being rebuilt. Every key but `[`, `]` and `p` is the Presenter's, so `n`, `e`,
+//! survive Settings being rebuilt. Every key but `[`, `]` and `p` is the Presenter's, so `n`, `r`,
 //! `x` and `s` act here as on the Desktop, `[keybindings]` overrides included, and a Dialog opened
 //! here draws over Settings. It reads no Ledger, so the page is open with none.
 //!
@@ -15,13 +18,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crossterm::event::KeyEvent;
-use lib_assistant::keymap::REVOKE;
+use lib_assistant::keymap::{REVOKE, ROTATE};
 use lib_assistant::presenter::{
     AssistantsPageEvent, AssistantsPageViewModel, Fact, PaneButton, PaneGroup, ServerState,
 };
 use lib_shell::WindowSize;
 use lib_toast::ToastKind;
-use lib_viper::keymap::{EDIT, NEW};
+use lib_viper::keymap::NEW;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -36,10 +39,8 @@ use crate::colours::Colours;
 use crate::msg;
 use crate::view::Action;
 
-/// Widths of the ASSISTANT, ACCESS and ADDED columns; LAST USED takes the rest. ACCESS fits the
-/// longest summary, `read & write 1 · read 6 of 7 · no ask` (ADR-0073).
+/// Widths of the ASSISTANT and ADDED columns; an Override's file takes the rest.
 const ASSISTANT_WIDTH: u16 = 24;
-const ACCESS_WIDTH: u16 = 38;
 const ADDED_WIDTH: u16 = 14;
 
 /// The server's state as its row draws it: a glyph beside the words, so it never rests on colour.
@@ -117,9 +118,8 @@ impl list::Page for AiAssistantsPage {
                     view.column_name.clone(),
                     Constraint::Length(ASSISTANT_WIDTH),
                 ),
-                Column::left(view.column_access.clone(), Constraint::Length(ACCESS_WIDTH)),
                 Column::left(view.column_added.clone(), Constraint::Length(ADDED_WIDTH)),
-                Column::left(view.column_last_used.clone(), Constraint::Min(0)),
+                Column::left(String::new(), Constraint::Min(0)),
             ],
             rows: view
                 .rows
@@ -127,19 +127,29 @@ impl list::Page for AiAssistantsPage {
                 .map(|row| Row::Item {
                     cells: vec![
                         Cell::plain(row.name.clone()),
-                        Cell::plain(row.access.clone()),
                         Cell::muted(row.added.clone()),
-                        Cell::muted(row.last_used.clone()),
+                        // An Override names its file; `r` and `x` on it say why they are refused.
+                        row.overridden
+                            .clone()
+                            .map_or_else(|| Cell::muted(String::new()), Cell::muted),
                     ],
-                    selected: Some(row.id) == view.selected,
+                    selected: view.selected.as_ref() == Some(&row.key),
                     dim: false,
                 })
                 .collect(),
         };
-        // The MCP server's facts, drawn between the block's rule and its Assistants.
+        // The MCP server's facts, drawn between the block's rule and its Assistants. A refused
+        // file's reason names its `chmod`, too long for a cell, so it wraps under the table.
+        let refused = (!view.add_available)
+            .then(|| view.server.reason.clone())
+            .flatten();
         let mut lead = vec![(view.server.label.clone(), status_cell(&view))];
         for note in [
-            &view.server.reason,
+            if refused.is_some() {
+                &None
+            } else {
+                &view.server.reason
+            },
             &view.server.no_ledger,
             &view.server.server_overridden,
         ]
@@ -161,18 +171,30 @@ impl list::Page for AiAssistantsPage {
                 Cell::plain(server.address.clone()),
             ),
         ]);
-        let note = view
-            .load_error
+        let note = refused
             .clone()
-            .or_else(|| view.empty.clone())
-            .map(|text| (text, view.load_error.is_some()));
-        let [table_area, note_area, _, footnote] = Layout::vertical([
+            .or_else(|| view.load_error.clone())
+            .map(|text| (text, true))
+            .or_else(|| view.empty.clone().map(|text| (text, false)));
+        let [link_area, table_area, note_area, _, footnote] = Layout::vertical([
+            Constraint::Length(2),
             Constraint::Length(table.height_with(lead.len())),
-            Constraint::Length(if note.is_some() { 2 } else { 0 }),
+            Constraint::Length(if note.is_some() { 3 } else { 0 }),
             Constraint::Min(0),
             Constraint::Length(2),
         ])
         .areas(area);
+        // The line pointing to This Ledger › Permissions, under the page's heading (#1828).
+        let link = &view.permissions_link;
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw(format!("{} ", link.lead)),
+                Span::styled(format!("{} ", link.link), c.accent()),
+                Span::styled(link.command.clone(), c.muted()),
+            ]))
+            .wrap(Wrap { trim: false }),
+            link_area,
+        );
         table.render_with(&lead, frame, table_area, focused, c);
         if let Some((text, error)) = note {
             let style = if error { c.negative() } else { c.muted() };
@@ -198,7 +220,7 @@ impl list::Page for AiAssistantsPage {
                 .iter()
                 .filter_map(|button| {
                     let command = match button.event {
-                        AssistantsPageEvent::EditRow(_) => EDIT,
+                        AssistantsPageEvent::RotateRow(_) => ROTATE,
                         AssistantsPageEvent::RevokeRow(_) => REVOKE,
                         AssistantsPageEvent::New => NEW,
                         _ => return None,
@@ -224,8 +246,8 @@ impl list::Page for AiAssistantsPage {
                         .meta(group.meta.clone()),
                     &group.facts,
                 )
+                .note(group.permissions.clone())
                 .keys(keys(&group.buttons)),
-                PaneGroup::Access(group) => facts(Group::new(group.heading.clone()), &group.facts),
                 PaneGroup::Server(group) => facts(Group::new(group.heading.clone()), &group.facts)
                     .keys(keys(&group.buttons)),
                 PaneGroup::Activity(group) => group
@@ -261,7 +283,7 @@ mod tests {
         FakeServer, FixedMint, InMemoryAssistantsFile, RecordingClipboard, RecordingSwitch,
     };
     use lib_assistant::{
-        AccessLevels, Assistant, AssistantId, AssistantsFile as _, Reason, TokenHash,
+        Assistant, AssistantSource, AssistantsFile as _, Reason, Refusal, RefusedFile, TokenHash,
     };
     use lib_core::configuration::KeyBindingConfig;
 
@@ -285,15 +307,20 @@ mod tests {
         lib_core::Date::ymd(2026, 12, 7)
     }
 
-    fn kept(id: u32, name: &str) -> Assistant {
+    fn kept(name: &str) -> Assistant {
         Assistant {
-            id: AssistantId(id),
             name: name.to_string(),
-            access: AccessLevels::default(),
             token_sha256: TokenHash::from_hex(&"ab".repeat(32)).expect("a SHA-256"),
             created: lib_core::Date::ymd(2026, 9, 12),
-            last_used: None,
-            approve: lib_assistant::Approval::Ask,
+            source: AssistantSource::User,
+        }
+    }
+
+    /// An Assistant a system file sets, which the user's file can't change.
+    fn overriding(name: &str) -> Assistant {
+        Assistant {
+            source: AssistantSource::Override("/etc/personal-ledger/personal-ledger.conf".into()),
+            ..kept(name)
         }
     }
 
@@ -353,6 +380,7 @@ mod tests {
             .file
             .read()
             .expect("the file reads")
+            .assistants
             .into_iter()
             .map(|assistant| assistant.name)
             .collect()
@@ -360,7 +388,7 @@ mod tests {
 
     #[test]
     fn the_page_draws_the_presenters_server_and_assistants_with_no_fixture() {
-        let fakes = fakes(vec![kept(1, "Claude Code")], true);
+        let fakes = fakes(vec![kept("Claude Code")], true);
         fakes.host.borrow_mut().bring_up();
 
         let text = render_at(&page(&fakes), 96, 30);
@@ -395,7 +423,7 @@ mod tests {
 
     #[test]
     fn s_switches_the_server_on_and_off_through_the_switch_and_the_server() {
-        let fakes = fakes(vec![kept(1, "Claude Code")], false);
+        let fakes = fakes(vec![kept("Claude Code")], false);
         let mut view = page(&fakes);
 
         press(&mut view, KeyCode::Char('s'));
@@ -473,11 +501,16 @@ mod tests {
 
         press(&mut view, KeyCode::Char('n'));
         assert!(view.dialog_open());
-        // `j` types into the Name; it steps the domain rows only once one has focus.
+        // The Name is the only field, so `j` and `k` type into it.
         type_text(&mut view, "Claude Code");
         let form = render_dialog_at(&view, 96, 30);
         assert!(form.contains("Claude Code"), "{form}");
-        assert!(form.contains("Read & write"), "{form}");
+        for gone in ["Read & write", "Approve changes"] {
+            assert!(
+                !form.contains(gone),
+                "{gone} is set on Permissions now:\n{form}"
+            );
+        }
         press(&mut view, KeyCode::Enter);
 
         assert_eq!(names(&fakes), ["Claude Code"]);
@@ -495,64 +528,37 @@ mod tests {
     }
 
     #[test]
-    fn approve_changes_warns_on_dont_ask_once_a_domain_writes_and_is_kept() {
-        let fakes = fakes(Vec::new(), true);
+    fn an_override_names_its_file_and_r_and_x_refuse_it_with_an_info_toast() {
+        let fakes = fakes(vec![overriding("Claude Code")], false);
         let mut view = page(&fakes);
-        press(&mut view, KeyCode::Char('n'));
-        type_text(&mut view, "Desk");
-        let form = render_dialog_at(&view, 96, 40);
-        assert!(form.contains("Approve changes"), "{form}");
-        assert!(form.contains("[Ask each time]"), "{form}");
-        assert!(form.contains("With Ask each time"), "the hint:\n{form}");
 
-        // Tab to Categories, the first domain with a write tool (ADR-0072), past Accounts, and
-        // step it to Read & write.
-        for _ in 0..2 {
-            press(&mut view, KeyCode::Tab);
-        }
-        press(&mut view, KeyCode::Right);
-        // `j` past the five domains after it reaches Approve changes; `→` chooses Don't ask.
-        for _ in 0..6 {
-            press(&mut view, KeyCode::Char('j'));
-        }
-        press(&mut view, KeyCode::Right);
+        let text = render_at(&view, 240, 30);
+        assert!(
+            text.contains("set by /etc/personal-ledger/personal-ledger.conf"),
+            "{text}"
+        );
 
-        let form = render_dialog_at(&view, 96, 40);
-        assert!(form.contains("[Don't ask]"), "{form}");
-        assert!(
-            form.contains("Desk will change the domains"),
-            "the warning:\n{form}"
-        );
-        assert!(
-            !form.contains("With Ask each time"),
-            "the warning replaces the hint"
-        );
-        press(&mut view, KeyCode::Enter);
-        press(&mut view, KeyCode::Enter);
-        assert!(!view.dialog_open());
-        let kept = fakes.file.read().expect("reads");
-        assert_eq!(kept[0].approve, lib_assistant::Approval::Auto);
-        let after = render_at(&view, 120, 30);
-        assert!(after.contains("no ask"), "{after}");
+        for key in ['r', 'x'] {
+            press(&mut view, KeyCode::Char(key));
+            assert!(!view.dialog_open(), "{key} opens nothing for an Override");
+            let toasts = view.take_toasts();
+            assert!(
+                toasts.iter().any(|(kind, text)| *kind == ToastKind::Info
+                    && text.contains("/etc/personal-ledger/personal-ledger.conf")),
+                "{key}: {toasts:?}"
+            );
+        }
+        assert_eq!(names(&fakes), ["Claude Code"]);
+        assert_eq!(fakes.file.writes(), 0);
     }
 
     #[test]
-    fn e_edits_the_selected_assistants_levels_and_x_revokes_it() {
-        let fakes = fakes(
-            vec![kept(1, "Claude Code"), kept(2, "Claude Desktop")],
-            false,
-        );
+    fn x_revokes_the_selected_assistant_and_e_edits_nothing() {
+        let fakes = fakes(vec![kept("Claude Code"), kept("Claude Desktop")], false);
         let mut view = page(&fakes);
 
         press(&mut view, KeyCode::Char('e'));
-        assert!(view.dialog_open());
-        // Tab to the first domain, then `→` steps its level.
-        press(&mut view, KeyCode::Tab);
-        press(&mut view, KeyCode::Right);
-        press(&mut view, KeyCode::Enter);
-        assert!(!view.dialog_open());
-        let edited = fakes.file.read().expect("reads");
-        assert_ne!(edited[0].access, AccessLevels::default());
+        assert!(!view.dialog_open(), "there is no Edit assistant");
 
         press(&mut view, KeyCode::Char('j'));
         press(&mut view, KeyCode::Char('x'));
@@ -572,10 +578,7 @@ mod tests {
 
     #[test]
     fn r_rotates_the_selected_assistants_token_keeping_the_rest_and_shows_it_once() {
-        let fakes = fakes(
-            vec![kept(1, "Claude Code"), kept(2, "Claude Desktop")],
-            false,
-        );
+        let fakes = fakes(vec![kept("Claude Code"), kept("Claude Desktop")], false);
         let mut view = page(&fakes);
         let before = fakes.file.read().expect("reads");
 
@@ -602,7 +605,8 @@ mod tests {
             "the new token shows once:\n{rotated}"
         );
         assert!(rotated.contains("http://127.0.0.1:7421/mcp"), "{rotated}");
-        let after = fakes.file.read().expect("reads");
+        let after = fakes.file.read().expect("reads").assistants;
+        let before = before.assistants;
         assert_ne!(after[0].token_sha256, before[0].token_sha256);
         assert_eq!(
             Assistant {
@@ -632,7 +636,7 @@ mod tests {
 
     #[test]
     fn assistants_port_opens_change_port_whose_enter_moves_the_server_or_says_why_not() {
-        let fakes = fakes(vec![kept(1, "Claude Code")], true);
+        let fakes = fakes(vec![kept("Claude Code")], true);
         fakes.host.borrow_mut().bring_up();
         let mut view = page(&fakes);
 
@@ -707,7 +711,7 @@ mod tests {
 
     #[test]
     fn esc_cancels_a_dialog_first_and_then_steps_back_to_the_index() {
-        let fakes = fakes(vec![kept(1, "Claude Code")], false);
+        let fakes = fakes(vec![kept("Claude Code")], false);
         let mut view = page(&fakes);
 
         press(&mut view, KeyCode::Char('x'));
@@ -719,14 +723,37 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_wont_read_makes_add_unavailable_and_says_why() {
-        let fakes = fakes(Vec::new(), false);
-        fakes.file.refuse(Some(lib_assistant::Error::Unreadable));
-        fakes.host.borrow_mut().ledger_opened(None);
+    fn a_refused_file_costs_its_assistants_makes_add_unavailable_and_says_why() {
+        let fakes = fakes(vec![kept("Claude Code")], true);
+        fakes.file.refuse_files(vec![RefusedFile {
+            path: "/home/me/.config/personal-ledger/personal-ledger.conf".into(),
+            refusal: Refusal::NotRestricted {
+                file: true,
+                folder: false,
+            },
+        }]);
+        fakes.host.borrow_mut().bring_up();
         let mut view = page(&fakes);
 
-        press(&mut view, KeyCode::Char('n'));
+        let toasts = fakes.host.borrow_mut().take_toasts();
+        assert!(
+            toasts
+                .iter()
+                .any(|(kind, text)| *kind == ToastKind::Error
+                    && text.contains("is open to other users")),
+            "{toasts:?}"
+        );
+        assert!(
+            fakes.server.handed().is_empty(),
+            "a refused file keeps the server off"
+        );
+        let text = render_at(&view, 240, 30);
+        assert!(
+            text.contains("chmod 600 /home/me/.config/personal-ledger/personal-ledger.conf"),
+            "the reason names the fix:\n{text}"
+        );
 
+        press(&mut view, KeyCode::Char('n'));
         assert!(!view.dialog_open());
     }
 
@@ -743,7 +770,7 @@ mod tests {
                 .iter()
                 .map(|(chord, _)| chord.as_str())
                 .collect::<Vec<_>>(),
-            ["j/k", "n", "e", "x", "r", "s"]
+            ["j/k", "n", "r", "x", "s"]
         );
     }
 
@@ -754,14 +781,11 @@ mod tests {
 
     #[test]
     fn at_x_large_the_pane_draws_the_presenters_groups_and_a_revoke_lands_in_activity() {
-        let fakes = fakes(
-            vec![kept(1, "Claude Code"), kept(2, "Claude Desktop")],
-            false,
-        );
+        let fakes = fakes(vec![kept("Claude Code"), kept("Claude Desktop")], false);
         let mut view = page(&fakes);
 
         let text = at(&mut view, 220);
-        for needle in ["ASSISTANT", "ACCESS", "ACTIVITY", "CLAUDE CODE"] {
+        for needle in ["ASSISTANT", "PERMISSIONS", "ACTIVITY", "CLAUDE CODE"] {
             assert!(text.contains(needle), "{needle} in the pane:\n{text}");
         }
 
@@ -785,7 +809,7 @@ mod tests {
         let mut view = page(&fakes);
         assert!(at(&mut view, 220).contains("SERVER"));
 
-        let fakes = self::fakes(vec![kept(1, "Claude Code")], false);
+        let fakes = self::fakes(vec![kept("Claude Code")], false);
         let mut view = page(&fakes);
         let text = at(&mut view, 120);
         assert!(!text.contains("ACTIVITY"), "no pane below X-Large:\n{text}");

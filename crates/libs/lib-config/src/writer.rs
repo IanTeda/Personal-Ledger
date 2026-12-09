@@ -20,6 +20,9 @@ use std::path::{Path, PathBuf};
 
 use secrecy::{ExposeSecret as _, SecretString};
 
+use lib_core::Date;
+
+use crate::assistant_sections::{AssistantLayers, ConfAssistants};
 use crate::overrides::Overrides;
 use crate::{ConfigKey, ConfigValue};
 
@@ -31,13 +34,127 @@ pub struct ConfigWriter {
     target: Option<PathBuf>,
     /// Each key a source above the target sets, recorded by the parse and the flags.
     pub(crate) overrides: Overrides,
+    /// Every configuration file an Assistant may come from (ADR-0076), read afresh by
+    /// [`Self::assistants`].
+    assistant_layers: AssistantLayers,
 }
 
 impl ConfigWriter {
     /// A writer to `target` that `overrides`' sources outrank. [`crate::Config::parse`] builds the
     /// Client's; a test builds one on a temp file.
     pub fn new(target: Option<PathBuf>, overrides: Overrides) -> Self {
-        Self { target, overrides }
+        let assistant_layers =
+            AssistantLayers::new(target.iter().map(|user| (user.clone(), true)).collect());
+        Self {
+            target,
+            overrides,
+            assistant_layers,
+        }
+    }
+
+    /// This writer reading Assistants from `layers`, as the parse found them.
+    #[must_use]
+    pub(crate) fn with_assistant_layers(mut self, layers: AssistantLayers) -> Self {
+        self.assistant_layers = layers;
+        self
+    }
+
+    /// A writer to `target` whose Assistants come from `files`, lowest first, each with whether it
+    /// is `target` itself: for a test that layers its own files.
+    pub fn with_assistant_files(target: Option<PathBuf>, files: Vec<(PathBuf, bool)>) -> Self {
+        Self::new(target, Overrides::default()).with_assistant_layers(AssistantLayers::new(files))
+    }
+
+    /// The device's Assistants, read afresh from every configuration file layer with the ownership
+    /// check, merged by name, and every file refused (ADR-0076).
+    pub fn assistants(&self) -> ConfAssistants {
+        self.assistant_layers.read()
+    }
+
+    /// Adds an Assistant section to the target file for `name`, under a header made from it, every
+    /// other byte kept.
+    ///
+    /// # Errors
+    /// [`crate::Error::Validation`] for a blank or multi-line name or a hash that isn't 64 hex
+    /// digits, or no target; [`crate::Error::AssistantNameInUse`] when the file already holds the
+    /// name; [`crate::Error::Write`] when the file can't be read or written.
+    pub fn add_assistant(
+        &self,
+        name: &str,
+        token_sha256: &str,
+        created: Date,
+    ) -> crate::Result<()> {
+        let name = name.trim();
+        if name.is_empty() || name.contains(['\n', '\r']) {
+            return Err(crate::Error::Validation(
+                "an Assistant's name must be one line of text".into(),
+            ));
+        }
+        if !crate::assistant_sections::token_hash(token_sha256) {
+            return Err(crate::Error::Validation(
+                "an Assistant's token hash must be 64 hex digits".into(),
+            ));
+        }
+        let path = self.target_file()?;
+        let text = read_target(path)?;
+        if assistant_span(&text, name).is_some() {
+            return Err(crate::Error::AssistantNameInUse);
+        }
+        write_whole(path, &add_section(&text, name, token_sha256, created))
+    }
+
+    /// Replaces `token_sha256` in the target file's section for `name`, every other byte kept.
+    ///
+    /// # Errors
+    /// As [`Self::add_assistant`], and [`crate::Error::NoSuchAssistant`] when the file holds no
+    /// section for the name.
+    pub fn replace_assistant_token(&self, name: &str, token_sha256: &str) -> crate::Result<()> {
+        if !crate::assistant_sections::token_hash(token_sha256) {
+            return Err(crate::Error::Validation(
+                "an Assistant's token hash must be 64 hex digits".into(),
+            ));
+        }
+        let path = self.target_file()?;
+        let text = read_target(path)?;
+        let span = assistant_span(&text, name).ok_or(crate::Error::NoSuchAssistant)?;
+        let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+        let replaced: Vec<String> = lines[span.header..span.end]
+            .iter()
+            .map(|line| match line_key(line) {
+                Some("token_sha256") => {
+                    let indent = &line[..line.len() - line.trim_start().len()];
+                    let ending = if line.ends_with('\n') { "\n" } else { "" };
+                    format!("{indent}token_sha256 = {token_sha256}{ending}")
+                }
+                _ => (*line).to_owned(),
+            })
+            .collect();
+        let tail: Vec<&str> = lines.split_off(span.end);
+        lines.truncate(span.header);
+        let mut out: String = lines.concat();
+        out.extend(replaced);
+        out.push_str(&tail.concat());
+        write_whole(path, &out)
+    }
+
+    /// Removes the target file's section for `name`, every other byte kept.
+    ///
+    /// # Errors
+    /// As [`Self::replace_assistant_token`].
+    pub fn remove_assistant(&self, name: &str) -> crate::Result<()> {
+        let path = self.target_file()?;
+        let text = read_target(path)?;
+        let span = assistant_span(&text, name).ok_or(crate::Error::NoSuchAssistant)?;
+        let lines: Vec<&str> = text.split_inclusive('\n').collect();
+        // The blank line Add put before the header goes with it.
+        let from = if span.header > 0 && lines[span.header - 1].trim().is_empty() {
+            span.header - 1
+        } else {
+            span.header
+        };
+        let mut out = lines[..from].concat();
+        out.push_str(&lines[span.end..].concat());
+        write_whole(path, &out)
     }
 
     /// Each key a source above the target sets, with the highest that does: what a Settings row
@@ -165,25 +282,190 @@ impl ConfigWriter {
 /// Replaces `path`'s text with what `change` makes of it, creating the file and its directory as
 /// needed; `change` returning `None` leaves the file untouched.
 fn edit(path: &Path, change: impl FnOnce(&str) -> Option<String>) -> crate::Result<()> {
-    let io = |source| crate::Error::Write {
-        path: path.to_path_buf(),
-        source,
-    };
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(io(error)),
-    };
+    let text = read_target(path)?;
     let Some(changed) = change(&text) else {
         return Ok(());
     };
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(io)?;
+    write_whole(path, &changed)
+}
+
+/// The target file's text, empty when it doesn't exist yet.
+fn read_target(path: &Path) -> crate::Result<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(source) => Err(crate::Error::Write {
+            path: path.to_path_buf(),
+            source,
+        }),
     }
-    // Written beside the file then renamed over it, so a failed write never leaves half a file.
+}
+
+/// The mode a new configuration file is made with: the user's alone, as the ownership check
+/// trusts it (ADR-0076).
+#[cfg(unix)]
+const NEW_FILE_MODE: u32 = 0o600;
+
+/// Writes `text` over `path`: beside it, then renamed over it, so a failed write never leaves half
+/// a file. A new file is made `0600` and a missing folder `0700`; an existing file keeps its mode,
+/// whatever the umask, so a group-shared `0660` file stays shared (ADR-0076).
+fn write_whole(path: &Path, text: &str) -> crate::Result<()> {
+    use std::io::Write as _;
+    let io = |path: &Path| {
+        let path = path.to_path_buf();
+        move |source| crate::Error::Write { path, source }
+    };
+    if let Some(dir) = path.parent() {
+        create_folder(dir)?;
+    }
+    #[cfg(unix)]
+    let mode = {
+        use std::os::unix::fs::PermissionsExt as _;
+        match std::fs::metadata(path) {
+            Ok(metadata) => metadata.permissions().mode() & 0o7777,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => NEW_FILE_MODE,
+            Err(source) => return Err(io(path)(source)),
+        }
+    };
     let partial = path.with_extension("conf.partial");
-    std::fs::write(&partial, changed).map_err(io)?;
-    std::fs::rename(&partial, path).map_err(io)
+    match std::fs::remove_file(&partial) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            return Err(io(&partial)(error));
+        }
+        _ => {}
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode);
+    let mut file = options.open(&partial).map_err(io(&partial))?;
+    // The umask may have taken bits off the mode asked for; the file keeps the one it had.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        file.set_permissions(std::fs::Permissions::from_mode(mode))
+            .map_err(io(&partial))?;
+    }
+    file.write_all(text.as_bytes()).map_err(io(&partial))?;
+    file.sync_all().map_err(io(&partial))?;
+    std::fs::rename(&partial, path).map_err(io(path))
+}
+
+/// Makes `folder` `0700`, and its parents with the default mode, unless it is there already.
+fn create_folder(folder: &Path) -> crate::Result<()> {
+    let io = |source| crate::Error::Write {
+        path: folder.to_path_buf(),
+        source,
+    };
+    if folder.as_os_str().is_empty() || folder.exists() {
+        return Ok(());
+    }
+    if let Some(parent) = folder.parent() {
+        std::fs::create_dir_all(parent).map_err(io)?;
+    }
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    match builder.create(folder) {
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => Err(io(error)),
+        _ => Ok(()),
+    }
+}
+
+/// The lines, counted from 0 in `split_inclusive('\n')`, of the Assistant section whose `name` is
+/// `name`, folded: its header, and the line after its last entry, so a trailing blank or comment,
+/// which more likely heads the next section, stays.
+struct Span {
+    header: usize,
+    end: usize,
+}
+
+fn assistant_span(text: &str, name: &str) -> Option<Span> {
+    let key = crate::assistant_sections::name_key(name);
+    let mut open: Option<Span> = None;
+    let mut matched = false;
+    for (at, line) in text.split_inclusive('\n').enumerate() {
+        if crate::assistant_sections::header_name(line).is_some() {
+            if matched {
+                return open;
+            }
+            open = crate::assistant_sections::is_assistant_header(line).then_some(Span {
+                header: at,
+                end: at + 1,
+            });
+            continue;
+        }
+        let Some(span) = open.as_mut() else {
+            continue;
+        };
+        if line_key(line).is_some() {
+            span.end = at + 1;
+            if let Some((key_text, value)) = line.trim().split_once('=')
+                && key_text.trim() == "name"
+                && crate::assistant_sections::name_key(crate::assistant_sections::unquoted(value))
+                    == key
+            {
+                matched = true;
+            }
+        }
+    }
+    if matched { open } else { None }
+}
+
+/// `text` with a new Assistant section appended, after a blank line, under a header made from the
+/// name: its slug, with a number added when another section already normalises the same.
+fn add_section(text: &str, name: &str, token_sha256: &str, created: Date) -> String {
+    let taken: Vec<String> = text
+        .lines()
+        .filter_map(crate::assistant_sections::header_name)
+        .collect();
+    let base = slug(name);
+    let header = (1..)
+        .map(|number| {
+            if number == 1 {
+                format!("{}{base}", crate::assistant_sections::HEADER_PREFIX)
+            } else {
+                format!(
+                    "{}{base}-{number}",
+                    crate::assistant_sections::HEADER_PREFIX
+                )
+            }
+        })
+        .find(|header| !taken.contains(&header.to_lowercase().replace('-', "_")))
+        .unwrap_or_default();
+    let mut out = text.to_owned();
+    if !out.is_empty() {
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push('\n');
+    }
+    // Quoted, so a name a hand edit could misread keeps its spaces; the reader takes one pair of
+    // quotes off and nothing else.
+    out.push_str(&format!(
+        "[{header}]\nname = \"{name}\"\ntoken_sha256 = {}\ncreated = {created}\n",
+        token_sha256.to_ascii_lowercase()
+    ));
+    out
+}
+
+/// A header label from a name: its ASCII letters and digits lower-cased, every other run made one
+/// `-`, or `assistant` when nothing is left.
+fn slug(name: &str) -> String {
+    let mut slug = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_end_matches('-');
+    if slug.is_empty() {
+        "assistant".to_owned()
+    } else {
+        slug.to_owned()
+    }
 }
 
 /// `[Secrets]` as `normalise_ini` reads it and as it is written, and its one key.
@@ -883,5 +1165,220 @@ back = \"esc\"
             ConfigWriter::default().set(ConfigValue::HintBar(true)),
             Err(crate::Error::Validation(_))
         ));
+    }
+
+    mod assistants {
+        use super::*;
+
+        const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+        fn day() -> Date {
+            "2026-12-07".parse().expect("an ISO date in a test")
+        }
+
+        /// A writer to `personal-ledger.conf` in a folder under a temporary home, not yet made.
+        fn writer() -> (TempDir, PathBuf, ConfigWriter) {
+            let home = TempDir::new().unwrap();
+            let path = home
+                .path()
+                .join("personal-ledger")
+                .join("personal-ledger.conf");
+            let writer =
+                ConfigWriter::with_assistant_files(Some(path.clone()), vec![(path.clone(), true)]);
+            (home, path, writer)
+        }
+
+        /// `text` written by hand, its folder and file restricted as the ownership check wants.
+        fn hand_written(path: &Path, text: &str) {
+            let folder = path.parent().unwrap();
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(path, text).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+        }
+
+        const MINE: &str = "# my notes\n[General]\ntoasts = false\n\n# the server\n[AI-Assistants]\nenabled = true\n";
+
+        #[test]
+        fn add_appends_a_section_keeping_every_other_byte_and_reads_back() {
+            let (_home, path, writer) = writer();
+            hand_written(&path, MINE);
+
+            writer
+                .add_assistant(" Claude Code ", HASH_A, day())
+                .unwrap();
+
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(
+                text,
+                format!(
+                    "{MINE}\n[AI-Assistant-claude-code]\nname = \"Claude Code\"\ntoken_sha256 = {HASH_A}\ncreated = 2026-12-07\n"
+                )
+            );
+            let read = writer.assistants();
+            assert_eq!(read.refused, Vec::new());
+            assert_eq!(read.assistants.len(), 1);
+            assert_eq!(read.assistants[0].name, "Claude Code");
+            assert_eq!(read.assistants[0].source, None);
+            let parsed = crate::ledger::parsed_for_test(&text, &[]);
+            assert!(
+                parsed.ai_assistants_config().enabled(),
+                "the rest still parses"
+            );
+        }
+
+        #[test]
+        fn a_name_already_in_the_file_is_refused_trimmed_and_case_folded() {
+            let (_home, path, writer) = writer();
+            writer.add_assistant("Claude Code", HASH_A, day()).unwrap();
+            let before = std::fs::read_to_string(&path).unwrap();
+
+            assert!(matches!(
+                writer.add_assistant(" claude code", HASH_B, day()),
+                Err(crate::Error::AssistantNameInUse)
+            ));
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        }
+
+        #[test]
+        fn a_slug_clash_is_numbered() {
+            let (_home, path, writer) = writer();
+            writer.add_assistant("Claude Code", HASH_A, day()).unwrap();
+            writer
+                .add_assistant("Claude: code!", HASH_B, day())
+                .unwrap();
+            writer.add_assistant("claude_code", HASH_B, day()).unwrap();
+
+            let text = std::fs::read_to_string(&path).unwrap();
+            let headers: Vec<&str> = text.lines().filter(|line| line.starts_with('[')).collect();
+            assert_eq!(
+                headers,
+                [
+                    "[AI-Assistant-claude-code]",
+                    "[AI-Assistant-claude-code-2]",
+                    "[AI-Assistant-claude-code-3]"
+                ]
+            );
+            assert_eq!(writer.assistants().assistants.len(), 3);
+        }
+
+        #[test]
+        fn replace_changes_only_the_token_line_and_remove_only_the_section() {
+            let (_home, path, writer) = writer();
+            hand_written(&path, MINE);
+            writer.add_assistant("Claude Code", HASH_A, day()).unwrap();
+            writer.add_assistant("Desk", HASH_A, day()).unwrap();
+            let both = std::fs::read_to_string(&path).unwrap();
+
+            writer
+                .replace_assistant_token("CLAUDE CODE", HASH_B)
+                .unwrap();
+            let replaced = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(
+                replaced,
+                both.replacen(
+                    &format!("token_sha256 = {HASH_A}"),
+                    &format!("token_sha256 = {HASH_B}"),
+                    1
+                )
+            );
+
+            writer.remove_assistant("claude code").unwrap();
+            writer.remove_assistant("Desk").unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), MINE);
+
+            assert!(matches!(
+                writer.remove_assistant("Desk"),
+                Err(crate::Error::NoSuchAssistant)
+            ));
+            assert!(matches!(
+                writer.replace_assistant_token("Desk", HASH_A),
+                Err(crate::Error::NoSuchAssistant)
+            ));
+        }
+
+        #[test]
+        fn a_hand_written_section_keeps_its_comments_when_another_is_removed() {
+            let (_home, path, writer) = writer();
+            let text = format!(
+                "[ai-assistant-mine]\n# by hand\nname = Mine\ntoken_sha256 = {HASH_A}\ncreated = 2026-12-01\n# heads the next\n[AI-Assistant-desk]\nname = \"Desk\"\ntoken_sha256 = {HASH_A}\ncreated = 2026-12-01\n[General]\ntoasts = true\n"
+            );
+            hand_written(&path, &text);
+
+            writer.remove_assistant("desk").unwrap();
+
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                format!(
+                    "[ai-assistant-mine]\n# by hand\nname = Mine\ntoken_sha256 = {HASH_A}\ncreated = 2026-12-01\n# heads the next\n[General]\ntoasts = true\n"
+                )
+            );
+        }
+
+        #[test]
+        fn a_name_or_hash_the_file_cant_hold_is_refused() {
+            let (_home, path, writer) = writer();
+            for (name, hash) in [("two\nlines", HASH_A), ("  ", HASH_A), ("a", "abc")] {
+                assert!(matches!(
+                    writer.add_assistant(name, hash, day()),
+                    Err(crate::Error::Validation(_))
+                ));
+            }
+            assert!(!path.exists());
+        }
+
+        #[cfg(unix)]
+        mod modes {
+            use std::os::unix::fs::PermissionsExt as _;
+
+            use super::*;
+
+            fn mode(path: &Path) -> u32 {
+                std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+            }
+
+            #[test]
+            fn a_new_file_is_0600_in_a_new_0700_folder() {
+                let (_home, path, writer) = writer();
+                writer.add_assistant("a", HASH_A, day()).unwrap();
+                assert_eq!(mode(&path), 0o600);
+                assert_eq!(mode(path.parent().unwrap()), 0o700);
+
+                let (_home, path, writer) = writer_for_a_setting();
+                writer.set(ConfigValue::HintBar(true)).unwrap();
+                assert_eq!(mode(&path), 0o600, "every write, not only an Assistant's");
+                assert_eq!(mode(path.parent().unwrap()), 0o700);
+            }
+
+            fn writer_for_a_setting() -> (TempDir, PathBuf, ConfigWriter) {
+                writer()
+            }
+
+            #[test]
+            fn an_existing_0660_file_stays_0660_after_any_write() {
+                let (_home, path, writer) = writer();
+                writer.add_assistant("a", HASH_A, day()).unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o660)).unwrap();
+
+                writer.add_assistant("b", HASH_A, day()).unwrap();
+                assert_eq!(mode(&path), 0o660, "add");
+                writer.replace_assistant_token("a", HASH_B).unwrap();
+                assert_eq!(mode(&path), 0o660, "replace");
+                writer.remove_assistant("b").unwrap();
+                assert_eq!(mode(&path), 0o660, "remove");
+                writer.set(ConfigValue::HintBar(true)).unwrap();
+                assert_eq!(mode(&path), 0o660, "a setting");
+                assert_eq!(
+                    writer.assistants().assistants.len(),
+                    1,
+                    "0660 passes the check"
+                );
+            }
+        }
     }
 }

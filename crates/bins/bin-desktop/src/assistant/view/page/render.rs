@@ -1,19 +1,20 @@
-//! Draws Settings › AI assistants (16v, DESKTOP-161) from the Presenter's view model: the
-//! ASSISTANT ACCESS · MCP SERVER block, a Server row with its state dot, words and a 36×18 switch,
-//! the reason and the no-Ledger note under it, Reachable from, the Port (a click opens Change port)
-//! and the full Address, then the ASSISTANTS block with its square **+**
-//! over the NAME · ACCESS · ADDED · LAST USED table, and the footnote.
+//! Draws Settings › AI assistants (16v, DESKTOP-161, redrawn by #1828) from the Presenter's view
+//! model: the line pointing to This Ledger › Permissions, the ASSISTANT ACCESS · MCP SERVER block,
+//! a Server row with its state dot, words and a 36×18 switch, the reason and the no-Ledger note
+//! under it, Reachable from, the Port (a click opens Change port) and the full Address, then the
+//! ASSISTANTS block with its square **+** over the NAME · ADDED · actions table, and the footnote.
 //!
-//! Every click is an event sent to the Presenter, so the keys (`s`, `n`, `e`, `x`) and the mouse
-//! reach the same handlers: a click selects a row, a double-click edits it.
+//! Every click is an event sent to the Presenter, so the keys (`s`, `n`, `r`, `x`) and the mouse
+//! reach the same handlers: a click selects a row, its **Rotate token** and **Revoke** open their
+//! Dialogs, and an Override's row names its file in place of them.
 
 use gpui::{
     AnyElement, App, BoxShadow, ClickEvent, FontWeight, MouseButton, MouseDownEvent, Pixels, Point,
     Rgba, SharedString, div, point, prelude::*, px,
 };
 use lib_assistant::presenter::{
-    AssistantRow, AssistantsPageEvent, AssistantsPageViewModel, MenuEntry, RowMenu, ServerBlock,
-    ServerState,
+    AssistantRow, AssistantsPageEvent, AssistantsPageViewModel, MenuAction, MenuEntry,
+    PermissionsLink, RowMenu, ServerBlock, ServerState,
 };
 use lib_locale::format::upper;
 
@@ -21,12 +22,11 @@ use crate::assistant::AssistantsPage;
 use crate::shell::view::page_clicks::PageClicks;
 use crate::theme::color;
 
-/// ACCESS, ADDED and LAST USED's widths; NAME takes the rest (16v).
 /// The context menu's width (`width:190px`), as Units' is.
 const MENU_WIDTH: f32 = 190.0;
-const ACCESS_WIDTH: f32 = 260.0;
+/// ADDED and the actions' widths; NAME takes the rest (16v).
 const ADDED_WIDTH: f32 = 120.0;
-const LAST_USED_WIDTH: f32 = 130.0;
+const ACTIONS_WIDTH: f32 = 300.0;
 
 /// The heading's meta: how many Assistants the device keeps.
 pub(super) fn heading_meta(view: &AssistantsPageViewModel, cx: &App) -> AnyElement {
@@ -47,6 +47,7 @@ pub(super) fn page(
         .flex()
         .flex_col()
         .gap(px(32.0))
+        .child(permissions_link(&view.permissions_link, cx))
         .child(server_block(&view.server, clicks, cx))
         .child(assistants_block(view, clicks, focused, cx))
         .children(
@@ -62,6 +63,29 @@ pub(super) fn page(
                 .child(view.footnote.clone()),
         )
         .into_any_element()
+}
+
+/// The 12.5px line under the heading: what each Assistant may do is set per Ledger, on This
+/// Ledger › Permissions, which `:settings permissions` opens.
+fn permissions_link(link: &PermissionsLink, cx: &App) -> impl IntoElement {
+    div()
+        .debug_selector(|| "settings-assistants-permissions-link".to_string())
+        .flex()
+        .flex_wrap()
+        .gap(px(4.0))
+        .text_size(px(12.5))
+        .child(link.lead.clone())
+        .child(
+            div()
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .text_color(color::accent_text(cx))
+                .child(link.link.clone()),
+        )
+        .child(
+            div()
+                .text_color(color::faint_text(cx))
+                .child(link.command.clone()),
+        )
 }
 
 /// A block's caps header over its 2px rule.
@@ -259,9 +283,11 @@ fn assistants_block(
                     .children(view.rows.iter().enumerate().map(|(position, row)| {
                         assistant_row(
                             row,
+                            position,
+                            &view.actions,
                             clicks,
                             position == last,
-                            view.selected == Some(row.id),
+                            view.selected.as_ref() == Some(&row.key),
                             focused,
                             cx,
                         )
@@ -270,7 +296,7 @@ fn assistants_block(
         })
 }
 
-/// The square 26px **+**, Unavailable while `assistants.conf` won't read.
+/// The square 26px **+**, Unavailable while a configuration file is refused.
 fn add_button(
     view: &AssistantsPageViewModel,
     clicks: &PageClicks<AssistantsPage>,
@@ -312,25 +338,25 @@ fn table_header(view: &AssistantsPageViewModel, cx: &App) -> impl IntoElement {
         .text_size(px(10.0))
         .text_color(color::muted(cx))
         .child(div().flex_1().child(upper(&view.column_name)))
-        .child(div().w(px(ACCESS_WIDTH)).child(upper(&view.column_access)))
         .child(div().w(px(ADDED_WIDTH)).child(upper(&view.column_added)))
-        .child(
-            div()
-                .w(px(LAST_USED_WIDTH))
-                .child(upper(&view.column_last_used)),
-        )
+        .child(div().w(px(ACTIONS_WIDTH)))
 }
 
 /// The selected row is inverted while the page has focus and only tinted while the index does.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a row draws from the page's view model, its place in the table and the focus"
+)]
 fn assistant_row(
     row: &AssistantRow,
+    position: usize,
+    actions: &[MenuAction],
     clicks: &PageClicks<AssistantsPage>,
     last: bool,
     selected: bool,
     focused: bool,
     cx: &App,
 ) -> impl IntoElement {
-    let id = row.id;
     let inverted = selected && focused;
     let hover = color::hover(cx);
     let secondary = if inverted {
@@ -338,10 +364,9 @@ fn assistant_row(
     } else {
         color::muted(cx)
     };
-    let select = clicks.row(AssistantsPageEvent::Select(id));
-    let edit = clicks.row(AssistantsPageEvent::EditRow(id));
-    let open_menu = clicks.menu(AssistantsPageEvent::OpenMenu(id));
-    let selector = format!("settings-assistants-row-{}", id.0);
+    let select = clicks.row(AssistantsPageEvent::Select(row.name.clone()));
+    let open_menu = clicks.menu(AssistantsPageEvent::OpenMenu(row.name.clone()));
+    let selector = format!("settings-assistants-row-{position}");
     div()
         .debug_selector({
             let selector = selector.clone();
@@ -362,13 +387,7 @@ fn assistant_row(
                 .text_color(color::selection_text(cx))
         })
         .when(!selected, |this| this.hover(move |style| style.bg(hover)))
-        .on_click(move |event: &ClickEvent, window, cx| {
-            if event.click_count() >= 2 {
-                edit(event, window, cx);
-            } else {
-                select(event, window, cx);
-            }
-        })
+        .on_click(move |event: &ClickEvent, window, cx| select(event, window, cx))
         .on_mouse_down(
             MouseButton::Right,
             move |event: &MouseDownEvent, window, cx| {
@@ -380,23 +399,88 @@ fn assistant_row(
             div()
                 .flex_1()
                 .min_w(px(0.0))
-                .truncate()
-                .font_weight(FontWeight::EXTRA_BOLD)
-                .child(row.name.clone()),
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .font_weight(FontWeight::EXTRA_BOLD)
+                        .child(row.name.clone()),
+                )
+                .children(row.overridden.clone().map(|tag| {
+                    div()
+                        .debug_selector(move || format!("settings-assistants-override-{position}"))
+                        .flex_none()
+                        .text_size(px(10.5))
+                        .text_color(if inverted {
+                            color::selection_muted(cx)
+                        } else {
+                            color::accent_text(cx)
+                        })
+                        .child(tag)
+                })),
         )
-        .child(div().w(px(ACCESS_WIDTH)).child(row.access.clone()))
         .child(
             div()
                 .w(px(ADDED_WIDTH))
                 .text_color(secondary)
                 .child(row.added.clone()),
         )
-        .child(
+        .child(row_actions(row, position, actions, clicks, inverted, cx))
+}
+
+/// The row's underlined **Rotate token** · **Revoke**, Revoke in red; for an Override, why they
+/// are refused.
+fn row_actions(
+    row: &AssistantRow,
+    position: usize,
+    actions: &[MenuAction],
+    clicks: &PageClicks<AssistantsPage>,
+    inverted: bool,
+    cx: &App,
+) -> impl IntoElement {
+    let cell = div()
+        .w(px(ACTIONS_WIDTH))
+        .flex()
+        .gap(px(12.0))
+        .text_size(px(12.0));
+    if let Some(refused) = row.actions_refused.clone() {
+        return cell.child(
             div()
-                .w(px(LAST_USED_WIDTH))
-                .text_color(secondary)
-                .child(row.last_used.clone()),
-        )
+                .text_color(if inverted {
+                    color::selection_muted(cx)
+                } else {
+                    color::muted(cx)
+                })
+                .child(refused),
+        );
+    }
+    cell.children(actions.iter().map(|action| {
+        let id = SharedString::from(format!(
+            "settings-assistants-row-{position}-{}",
+            action.slug()
+        ));
+        let on_click = clicks.send(action.event(&row.name));
+        div()
+            .debug_selector({
+                let id = id.clone();
+                move || id.to_string()
+            })
+            .id(id)
+            .cursor_pointer()
+            .underline()
+            .when(
+                *action == MenuAction::RevokeAssistant && !inverted,
+                |this| this.text_color(color::accent_text(cx)),
+            )
+            .on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                on_click(event, window, cx);
+            })
+            .child(action.label())
+    }))
 }
 
 /// The row's context menu at the pointer, drawn as Units' is: `190px`, `border:2px solid`, the

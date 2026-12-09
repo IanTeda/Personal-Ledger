@@ -1,5 +1,5 @@
-//! The checks every [`AssistantsFile`] keeps (ADR-0071, Testing item 2), run over the in-memory file
-//! here and over each Client's shim over `lib-config`'s `assistants.conf`, so the fake the
+//! The checks every [`AssistantsFile`] keeps (ADR-0071, Testing item 2, ADR-0076), run over the
+//! in-memory file here and over `lib-mcp`'s adapter over `lib-config`'s files, so the fake the
 //! Interactors' tests use can be trusted. Each check runs on a file of its own from an
 //! [`AssistantsFileFactory`], writes through the port or an Interactor, and expects to read back
 //! what was written, and only that. The file's modes are `lib-config`'s own tests: a fake has none.
@@ -10,99 +10,95 @@
 
 use lib_core::Date;
 
+use crate::Error;
 use crate::entity::{
-    Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, AssistantPermission,
-    TokenHash,
+    Access, Approval, Assistant, AssistantPermission, AssistantSource, DeviceAssistants, TokenHash,
 };
 use crate::fake::{FakeServer, FixedMint};
-use crate::interactor::{AddAssistant, EditAssistant, RevokeAssistant};
+use crate::interactor::{AddAssistant, RevokeAssistant, RotateToken};
 use crate::protocols::{AssistantPermissions, AssistantsFile};
 
-/// Builds the file a check runs on, each empty and of its own.
+/// Builds the files a check runs on, each of its own.
 pub trait AssistantsFileFactory {
     type File: AssistantsFile;
 
-    /// A file that takes writes and holds no Assistants yet.
+    /// Files that take writes to the user's own and hold no Assistants yet.
     fn empty(&mut self) -> Self::File;
+
+    /// Files whose only Assistant, `name`, is set by a file above the user's: an Override. Returns
+    /// the files and the overriding file's path.
+    fn overriding(&mut self, name: &str) -> (Self::File, std::path::PathBuf);
 }
 
 /// Runs every check over files from `factory`.
 pub fn run_all(factory: &mut impl AssistantsFileFactory) {
     an_empty_file_reads_no_assistants(&factory.empty());
-    every_field_round_trips(&factory.empty());
     add_reads_back(&factory.empty());
-    edit_reads_back(&factory.empty());
+    add_refuses_a_name_in_use(&factory.empty());
+    rotate_reads_back(&factory.empty());
     revoke_reads_back(&factory.empty());
-    the_last_used_update_reads_back(&factory.empty());
+    a_name_not_in_the_users_file_is_not_found(&factory.empty());
+    an_override_is_refused_rotate_and_revoke(factory);
 }
 
 fn day(text: &str) -> Date {
     text.parse().expect("an ISO date in the contract")
 }
 
-/// Two Assistants with every field set, levels of each kind among them.
-fn two_assistants() -> Vec<Assistant> {
-    vec![
-        Assistant {
-            id: AssistantId(1),
-            name: "Claude Code".into(),
-            access: [
-                ("accounts", Access::Read),
-                ("bills", Access::ReadWrite),
-                ("tags", Access::Off),
-            ]
-            .into_iter()
-            .collect(),
-            token_sha256: TokenHash::of("plk_first"),
-            created: day("2026-11-30"),
-            last_used: Some(day("2026-12-06")),
-            approve: Approval::Auto,
-        },
-        Assistant {
-            id: AssistantId(12),
-            name: "Desktop: the = sign & [brackets]".into(),
-            access: AccessLevels::default(),
-            token_sha256: TokenHash::of("plk_second"),
-            created: day("2026-12-07"),
-            last_used: None,
-            approve: Approval::Ask,
-        },
-    ]
-}
-
-fn read(file: &impl AssistantsFile) -> Vec<Assistant> {
+fn read(file: &impl AssistantsFile) -> DeviceAssistants {
     file.read().expect("the file reads")
 }
 
-pub fn an_empty_file_reads_no_assistants(file: &impl AssistantsFile) {
-    assert_eq!(read(file), Vec::new(), "a new file holds no Assistants");
-    file.write(&[]).expect("an empty list writes");
-    assert_eq!(read(file), Vec::new(), "an emptied file holds none");
+fn mine(name: &str, token: &str, created: &str) -> Assistant {
+    Assistant {
+        name: name.into(),
+        token_sha256: TokenHash::of(token),
+        created: day(created),
+        source: AssistantSource::User,
+    }
 }
 
-pub fn every_field_round_trips(file: &impl AssistantsFile) {
-    let assistants = two_assistants();
-    file.write(&assistants).expect("the Assistants write");
-    assert_eq!(read(file), assistants);
+/// Two Assistants added through the port, a name with the characters an INI line could misread
+/// among them.
+fn add_two(file: &impl AssistantsFile) -> Vec<Assistant> {
+    let two = vec![
+        mine("Claude Code", "plk_first", "2026-11-30"),
+        mine(
+            "Desktop: the = sign & [brackets] # ;",
+            "plk_second",
+            "2026-12-07",
+        ),
+    ];
+    for assistant in &two {
+        file.add(&assistant.name, &assistant.token_sha256, assistant.created)
+            .expect("a new name adds");
+    }
+    two
+}
+
+pub fn an_empty_file_reads_no_assistants(file: &impl AssistantsFile) {
+    assert_eq!(
+        read(file),
+        DeviceAssistants::default(),
+        "a new file holds no Assistants"
+    );
 }
 
 pub fn add_reads_back(file: &impl AssistantsFile) {
-    file.write(&two_assistants()).expect("the Assistants write");
+    let two = add_two(file);
+    assert_eq!(read(file).assistants, two);
+
     let added = AddAssistant {
-        draft: AssistantDraft {
-            name: "Third".into(),
-            access: [("payees", Access::Read)].into_iter().collect(),
-            approve: Approval::Auto,
-        },
+        name: " Third ".into(),
         today: day("2026-12-08"),
     }
     .run(file, &FixedMint([3; 32]), &FakeServer::default())
-    .expect("a named Assistant is added");
+    .expect("a new name is added");
 
-    let kept = read(file);
+    let kept = read(file).assistants;
     assert_eq!(kept.len(), 3);
     assert_eq!(kept.last(), Some(&added.assistant));
-    assert_eq!(added.assistant.id, AssistantId(13));
+    assert_eq!(added.assistant.name, "Third");
     assert_eq!(added.assistant.token_sha256, added.token.hash());
     assert!(
         kept.iter().all(|assistant| !assistant
@@ -113,47 +109,93 @@ pub fn add_reads_back(file: &impl AssistantsFile) {
     );
 }
 
-pub fn edit_reads_back(file: &impl AssistantsFile) {
-    let mut expected = two_assistants();
-    file.write(&expected).expect("the Assistants write");
-    EditAssistant {
-        id: AssistantId(1),
-        draft: AssistantDraft {
-            name: "Renamed".into(),
-            access: [("tags", Access::ReadWrite)].into_iter().collect(),
-            approve: Approval::Ask,
-        },
-    }
-    .run(file, &FakeServer::default())
-    .expect("a kept Assistant is edited");
+pub fn add_refuses_a_name_in_use(file: &impl AssistantsFile) {
+    let two = add_two(file);
+    assert_eq!(
+        file.add(
+            " claude code ",
+            &TokenHash::of("plk_other"),
+            day("2026-12-09")
+        ),
+        Err(Error::NameInUse)
+    );
+    assert_eq!(
+        AddAssistant {
+            name: "CLAUDE   CODE".into(),
+            today: day("2026-12-09"),
+        }
+        .run(file, &FixedMint([4; 32]), &FakeServer::default())
+        .map(|added| added.assistant),
+        Err(Error::NameInUse)
+    );
+    assert_eq!(read(file).assistants, two, "nothing was written");
+}
+
+pub fn rotate_reads_back(file: &impl AssistantsFile) {
+    let mut expected = add_two(file);
+    let rotated = RotateToken("claude code".into())
+        .run(file, &FixedMint([5; 32]), &FakeServer::default())
+        .expect("a kept Assistant is rotated");
 
     if let Some(first) = expected.first_mut() {
-        first.name = "Renamed".into();
-        first.access = [("tags", Access::ReadWrite)].into_iter().collect();
-        first.approve = Approval::Ask;
+        first.token_sha256 = rotated.token.hash();
     }
-    assert_eq!(read(file), expected);
+    assert_eq!(read(file).assistants, expected);
 }
 
 pub fn revoke_reads_back(file: &impl AssistantsFile) {
-    let mut expected = two_assistants();
-    file.write(&expected).expect("the Assistants write");
-    RevokeAssistant(AssistantId(12))
+    let mut expected = add_two(file);
+    RevokeAssistant("CLAUDE CODE".into())
         .run(file, &FakeServer::default())
         .expect("a kept Assistant is revoked");
 
-    expected.retain(|assistant| assistant.id != AssistantId(12));
-    assert_eq!(read(file), expected);
+    expected.remove(0);
+    assert_eq!(read(file).assistants, expected);
 }
 
-pub fn the_last_used_update_reads_back(file: &impl AssistantsFile) {
-    let mut assistants = two_assistants();
-    file.write(&assistants).expect("the Assistants write");
-    for assistant in &mut assistants {
-        assistant.last_used = Some(day("2026-12-09"));
-    }
-    file.write(&assistants).expect("the uses write");
-    assert_eq!(read(file), assistants);
+pub fn a_name_not_in_the_users_file_is_not_found(file: &impl AssistantsFile) {
+    add_two(file);
+    assert_eq!(
+        file.replace_token("Nobody", &TokenHash::of("x")),
+        Err(Error::NotFound)
+    );
+    assert_eq!(file.remove("Nobody"), Err(Error::NotFound));
+}
+
+pub fn an_override_is_refused_rotate_and_revoke(factory: &mut impl AssistantsFileFactory) {
+    let (file, overriding) = factory.overriding("Team bot");
+    let before = read(&file);
+    assert_eq!(
+        before
+            .assistants
+            .iter()
+            .map(|kept| (kept.name.as_str(), kept.source.clone()))
+            .collect::<Vec<_>>(),
+        [("Team bot", AssistantSource::Override(overriding.clone()))]
+    );
+
+    let refused = Error::Overridden { file: overriding };
+    assert_eq!(
+        RotateToken("team bot".into())
+            .run(&file, &FixedMint([6; 32]), &FakeServer::default())
+            .map(|rotated| rotated.assistant),
+        Err(refused.clone())
+    );
+    assert_eq!(
+        RevokeAssistant("Team Bot".into()).run(&file, &FakeServer::default()),
+        Err(refused)
+    );
+    assert_eq!(
+        file.add("TEAM BOT", &TokenHash::of("plk_mine"), day("2026-12-09")),
+        Err(Error::NameInUse),
+        "an Override's name is in use too"
+    );
+    assert_eq!(
+        file.remove("Team bot"),
+        Err(Error::NotFound),
+        "the user's file doesn't hold it"
+    );
+    assert_eq!(read(&file), before);
 }
 
 /// Builds the Permissions a check runs on, each empty and of its own.
@@ -374,6 +416,15 @@ mod tests {
 
         fn empty(&mut self) -> Self::File {
             InMemoryAssistantsFile::default()
+        }
+
+        fn overriding(&mut self, name: &str) -> (Self::File, std::path::PathBuf) {
+            let path = std::path::PathBuf::from("/etc/personal-ledger/personal-ledger.conf");
+            let file = InMemoryAssistantsFile::holding(vec![Assistant {
+                source: AssistantSource::Override(path.clone()),
+                ..mine(name, "plk_team", "2026-12-01")
+            }]);
+            (file, path)
         }
     }
 

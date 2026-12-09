@@ -26,4 +26,4 @@ assistant-tool-ledger-changed = The Ledger this change was for isn't open in Per
 
 assistant-tool-declined = The person declined this change, so nothing was changed. Don't make it again unless they ask you to.
 assistant-tool-approval-expired = This change's approval has expired or was already used, so nothing was changed. Call the tool again to ask for a new approval.
-assistant-tool-cant-approve = This Assistant asks the person before each change, but its host can't show an approval (MCP form elicitation), so nothing was changed. Ask the person to set Approve changes to Don't ask for this Assistant in Personal Ledger's Settings › AI assistants, or to use a host that can show approvals.
+assistant-tool-cant-approve = This Assistant asks the person before each change, but its host can't show an approval (MCP form elicitation), so nothing was changed. Ask the person to set Approve changes to Don't ask for this Assistant in Personal Ledger's Settings › Permissions, or to use a host that can show approvals.

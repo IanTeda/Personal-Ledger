@@ -1,13 +1,13 @@
 //! Assistant Access as a VIPER module (`docs/development/viper-architecture.md`, ADR-0071): an
 //! Assistant's model with its access per domain (ADR-0070) and its token, kept only as a SHA-256
 //! hash (ADR-0067, `entity`), the ports it reads and writes the device through (`protocols`), the
-//! Add, Edit and Revoke assistant and Rotate token Interactors (`interactor`), in-memory ports and a fixed mint for
+//! Add and Revoke assistant and Rotate token Interactors (`interactor`), in-memory ports and a fixed mint for
 //! tests (`fake`), the checks every `AssistantsFile` keeps (`contract`), and the MCP server's port,
 //! its types and the Messages its tool errors carry (`server`), which `lib-mcp` answers, and the
-//! AI assistants page's and its Add, Edit and Revoke assistant Dialogs' Presenters (`presenter`)
+//! AI assistants page's and its Add and Revoke assistant Dialogs' Presenters (`presenter`)
 //! with the page's keys (`keymap`), which both Clients host (#1754).
 //!
-//! Toolkit-free and I/O-free: `lib-config` owns `assistants.conf`, and each Client answers
+//! Toolkit-free and I/O-free: `lib-config` owns the configuration files, and each Client answers
 //! [`AssistantsFile`] over it, [`TokenMint`] over the OS random source, and the page's other ports.
 
 #[cfg(any(test, feature = "test-support"))]
@@ -27,13 +27,12 @@ pub mod protocols;
 mod server;
 
 pub use entity::{
-    Access, AccessLevels, Approval, Assistant, AssistantDraft, AssistantId, AssistantPermission,
-    Chmod, Token, TokenHash, name_key,
+    Access, AccessLevels, Approval, Assistant, AssistantPermission, AssistantSource, Chmod,
+    DeviceAssistants, Refusal, RefusedFile, Token, TokenHash, name_key,
 };
 pub use error::{Error, Result};
 pub use interactor::{
-    AddAssistant, Added, ChangePort, EditAssistant, RecordUses, RevokeAssistant, RotateToken,
-    Rotated,
+    AddAssistant, Added, ChangePort, RecordUses, RevokeAssistant, RotateToken, Rotated,
 };
 pub use protocols::{
     AssistantChange, AssistantDomain, AssistantPermissions, AssistantPorts, AssistantServer,

@@ -16,7 +16,7 @@ doctest = false
 ## -- Internal Dependencies --
 # The `AssistantServer` port it answers, its types and the tool errors' Messages.
 lib_assistant = { path = "../lib-assistant" }
-# `assistants.conf` and `[AI-Assistants]`, which the device ports answer over.
+# The `[AI-Assistant-<slug>]` sections and `[AI-Assistants]`, which the device ports answer over.
 lib_config = { path = "../lib-config" }
 # The Clock the page's ports date each Assistant from, and the switch's `ConfigValue`.
 lib_core = { path = "../lib-core" }

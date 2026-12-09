@@ -36,43 +36,28 @@ pub enum Error {
         source: std::io::Error,
     },
 
-    /// A file couldn't be read: `assistants.conf`, which is opened through its permission check
-    /// rather than the `config` crate.
-    #[error("Could not read {path:?}: {source}")]
-    Read {
-        /// The file read.
-        path: std::path::PathBuf,
-        /// Why it failed.
-        source: std::io::Error,
-    },
+    /// The user's file already holds an Assistant section of that name (ADR-0076).
+    #[error("the configuration file already holds an assistant of that name")]
+    AssistantNameInUse,
 
-    /// `assistants.conf` or its folder is open to someone other than the user running Personal
-    /// Ledger, so it is neither read nor written, never repaired (ADR-0067).
-    #[error(
-        "{} must be restricted to its owner: run `chmod {} {}`",
-        path.display(),
-        if *folder { "700" } else { "600" },
-        path.display()
-    )]
-    NotRestricted {
-        /// The folder or file.
-        path: std::path::PathBuf,
-        /// Whether it is the folder (`chmod 700`) rather than the file (`chmod 600`).
-        folder: bool,
-    },
+    /// A configuration file's Assistants weren't read (ADR-0076): it costs only its Assistants,
+    /// and the reading reports it as a refused file rather than raising it.
+    #[error("the configuration file's assistants weren't read: {0:?}")]
+    AssistantFileRefused(crate::ConfRefusalKind),
 
-    /// `assistants.conf` holds a line, key or value it can't read.
-    #[error("{path:?} line {line}: an unknown or garbled entry")]
-    Garbled {
-        /// The file read.
-        path: std::path::PathBuf,
-        /// The line, counted from 1.
-        line: usize,
-    },
+    /// The user's file holds no Assistant section of that name.
+    #[error("the configuration file holds no assistant of that name")]
+    NoSuchAssistant,
 
     /// Two commands are bound to the same key, leaving one unreachable.
     #[error("Invalid key binding config: {0}")]
     InvalidKeyBindingConfig(String),
+}
+
+impl From<crate::ConfRefusalKind> for Error {
+    fn from(kind: crate::ConfRefusalKind) -> Self {
+        Self::AssistantFileRefused(kind)
+    }
 }
 
 #[cfg(test)]

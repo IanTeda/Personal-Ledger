@@ -1,22 +1,22 @@
 use super::hand_over_loaded;
 use crate::protocols::{AssistantServer, AssistantsFile};
 use crate::server::ServerStatus;
-use crate::{Assistant, Error, Result};
+use crate::{DeviceAssistants, Result};
 
-/// What a start found: a loose file that kept it from starting, or the file as read and the
-/// server's status.
+/// What a start found: a configuration file refused, which kept it from starting, or the files as
+/// read and the server's status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Started {
-    Refused(Error),
+    Refused(DeviceAssistants),
     Ran {
-        loaded: Result<Vec<Assistant>>,
+        loaded: Result<DeviceAssistants>,
         status: ServerStatus,
     },
 }
 
-/// Start the server on `port` unless `assistants.conf` is open to other users, then hand it the
-/// Assistants kept. A loose file starts nothing; a port that can't be bound comes back as
-/// `NotRunning`.
+/// Start the server on `port` unless a configuration file failed its ownership check or its read
+/// (ADR-0076), then hand it the Assistants kept. A refused file starts nothing; a port that can't
+/// be bound comes back as `NotRunning`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StartServer {
     pub port: u16,
@@ -25,9 +25,14 @@ pub struct StartServer {
 impl StartServer {
     pub fn run(self, file: &dyn AssistantsFile, server: &dyn AssistantServer) -> Started {
         let loaded = file.read();
-        if let Err(error @ Error::NotRestricted { .. }) = &loaded {
-            tracing::warn!(%error, "Didn't start the Assistant server: its file isn't restricted");
-            return Started::Refused(error.clone());
+        if let Ok(device) = &loaded
+            && !device.refused.is_empty()
+        {
+            tracing::warn!(
+                refused = device.refused.len(),
+                "Didn't start the Assistant server: a configuration file was refused"
+            );
+            return Started::Refused(device.clone());
         }
         let status = server.start(self.port);
         hand_over_loaded(server, &loaded);
@@ -43,20 +48,22 @@ impl StartServer {
 mod tests {
     use super::*;
     use crate::Reason;
-    use crate::entity::{AssistantId, Chmod};
-    use crate::interactor::test_support::fakes;
-    use crate::interactor::test_support::kept;
+    use crate::entity::{Refusal, RefusedFile};
+    use crate::interactor::test_support::{fakes, kept};
 
-    fn loose() -> Error {
-        Error::NotRestricted {
-            path: "assistants.conf".into(),
-            fix: Chmod::File,
+    fn loose() -> RefusedFile {
+        RefusedFile {
+            path: "/home/me/.config/personal-ledger/personal-ledger.conf".into(),
+            refusal: Refusal::NotRestricted {
+                file: true,
+                folder: false,
+            },
         }
     }
 
     #[test]
     fn a_start_hands_the_server_the_assistants() {
-        let fakes = fakes(vec![kept(1, "a")]);
+        let fakes = fakes(vec![kept("a")]);
 
         let started = StartServer { port: 8123 }.run(&*fakes.ports.file, &*fakes.ports.server);
 
@@ -67,12 +74,12 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(fakes.server.handed()[0][0].id, AssistantId(1));
+        assert_eq!(fakes.server.handed()[0][0].name, "a");
     }
 
     #[test]
     fn a_start_reads_the_file_once() {
-        let fakes = fakes(vec![kept(1, "a")]);
+        let fakes = fakes(vec![kept("a")]);
 
         StartServer { port: 8123 }.run(&*fakes.ports.file, &*fakes.ports.server);
 
@@ -81,12 +88,18 @@ mod tests {
 
     #[test]
     fn a_loose_file_starts_nothing() {
-        let fakes = fakes(Vec::new());
-        fakes.file.refuse(Some(loose()));
+        let fakes = fakes(vec![kept("a")]);
+        fakes.file.refuse_files(vec![loose()]);
 
         let started = StartServer { port: 8123 }.run(&*fakes.ports.file, &*fakes.ports.server);
 
-        assert_eq!(started, Started::Refused(loose()));
+        assert_eq!(
+            started,
+            Started::Refused(DeviceAssistants {
+                assistants: vec![kept("a")],
+                refused: vec![loose()],
+            })
+        );
         assert_eq!(fakes.server.status(), ServerStatus::Off);
         assert!(fakes.server.handed().is_empty());
     }

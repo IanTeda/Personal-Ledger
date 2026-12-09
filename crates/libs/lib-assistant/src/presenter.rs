@@ -1,4 +1,4 @@
-//! One Presenter per AI assistants View (#1741): the page, the Add and Edit assistant form, the
+//! One Presenter per AI assistants View (#1741): the page, the Add assistant form, the
 //! Revoke assistant confirmation, the Rotate token Dialog (#1794) and Change port (#1816). Each takes events through `handle` and builds a plain-data view
 //! model through `view_model`, its text already localised from [`crate::msg`], so a View only
 //! draws, and both Clients host the same Presenters (ADR-0071). They share the ports as
@@ -7,8 +7,8 @@
 //! [`AssistantsDialog::open`](crate::AssistantsDialog::open), and each Dialog closes through
 //! `lib-viper`'s `DialogRouter`.
 //!
-//! The MCP server never reads `assistants.conf`; the Interactors hand it the Assistants afresh on
-//! every start, Add, Edit, Revoke and Rotate, so no Presenter does.
+//! The MCP server never reads the configuration files; the Interactors hand it the Assistants
+//! afresh on every start, Add, Revoke and Rotate, so no Presenter does.
 
 mod access;
 mod assistant_form;
@@ -22,19 +22,17 @@ mod revoke_assistant;
 mod rotate_token;
 mod token_step;
 
-use access::{access_summary, domain_label, level_label};
 pub use assistant_form::{
-    AccessField, ApproveField, AssistantField, AssistantFormEvent, AssistantFormPresenter,
-    AssistantFormViewModel, CreatedView, DomainRow,
+    AssistantFormEvent, AssistantFormPresenter, AssistantFormViewModel, CreatedView,
 };
 pub use assistants_dialog::AssistantsDialogPresenter;
 pub use assistants_page::{
     AssistantRow, AssistantsPageEvent, AssistantsPagePresenter, AssistantsPageViewModel,
-    LedgerState, MenuAction, MenuEntry, RowMenu, ServerBlock, ServerState,
+    LedgerState, MenuAction, MenuEntry, PermissionsLink, RowMenu, ServerBlock, ServerState,
 };
 pub use assistants_pane::{
-    AccessGroup, ActivityGroup, ActivityLine, AssistantGroup, AssistantsPane, Fact, PaneButton,
-    PaneGroup, ServerGroup,
+    ActivityGroup, ActivityLine, AssistantGroup, AssistantsPane, Fact, PaneButton, PaneGroup,
+    ServerGroup,
 };
 pub use change_port::{ChangePortEvent, ChangePortPresenter, ChangePortViewModel};
 pub use permissions_page::{
@@ -47,16 +45,17 @@ pub use remove_permission::{
 pub use revoke_assistant::{RevokeAssistantEvent, RevokeAssistantPresenter, RevokeViewModel};
 pub use rotate_token::{RotateTokenEvent, RotateTokenPresenter, RotateTokenViewModel};
 
-use crate::{Error, msg};
+use crate::{Error, Refusal, RefusedFile, msg};
 
-/// The Message for a refusal of Add, Edit, Revoke or Rotate token.
-fn refusal_text(error: &Error) -> String {
+/// The Message for a refusal of Add, Revoke or Rotate token on the Assistant `name`.
+fn refusal_text(error: &Error, name: &str) -> String {
     match error {
-        Error::NotFound(_) => msg::assistant_refusal_gone(),
-        Error::NotRestricted { path, fix } => {
-            msg::assistant_refusal_not_restricted(&path.display().to_string(), fix.mode())
+        Error::NotFound => msg::assistant_refusal_gone(),
+        Error::NameInUse => msg::assistant_name_taken(name),
+        Error::Overridden { file } => {
+            msg::assistant_refusal_overridden(name, &file.display().to_string())
         }
-        Error::Unreadable => msg::assistant_refusal_unreadable(),
+        Error::Refused(refused) => refused_file_text(refused),
         Error::NoFile => msg::assistant_refusal_no_file(),
         Error::WriteFailed => msg::assistant_refusal_write_failed(),
         error @ (Error::NameRequired
@@ -74,6 +73,18 @@ fn refusal_text(error: &Error) -> String {
             );
             msg::assistant_refusal_write_failed()
         }
+    }
+}
+
+/// Why a configuration file's Assistants aren't read, naming the file and its fix (DESKTOP-230).
+fn refused_file_text(refused: &RefusedFile) -> String {
+    let path = refused.path.display().to_string();
+    match refused.refusal {
+        Refusal::NotRestricted { .. } => {
+            msg::assistant_file_not_restricted(&path, &refused.fixes().join(" and "))
+        }
+        Refusal::Garbled { line } => msg::assistant_file_garbled(&path, &line.to_string()),
+        Refusal::Unreadable => msg::assistant_file_unreadable(&path),
     }
 }
 

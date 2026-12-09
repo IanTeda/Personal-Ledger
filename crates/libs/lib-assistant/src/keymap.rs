@@ -1,12 +1,13 @@
-//! The AI assistants page's default keys (#1741), built on `lib_viper`'s [`Keymap`]. Movement,
-//! `new` and `edit` are the flat names every module shares; revoke, rotate token and the server
-//! switch are the module's own, on `x`, `r` and `s`, and Change port is a Command with no key.
+//! The AI assistants page's default keys (#1741), built on `lib_viper`'s [`Keymap`]. Movement and
+//! `new` are the flat names every module shares; revoke, rotate token and the server switch are the
+//! module's own, on `x`, `r` and `s`, and Change port is a Command with no key. There is no Edit: a
+//! name is fixed once added (ADR-0076).
 
 use lib_core::configuration::KeyBindingConfig;
 use lib_list_cursor::Step;
 use lib_viper::keymap::{
-    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, EDIT, END, HALF_PAGE_DOWN,
-    HALF_PAGE_UP, HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
+    ARROW_DOWN, ARROW_UP, Argument, ArgumentValue, Binding, END, HALF_PAGE_DOWN, HALF_PAGE_UP,
+    HOME, Keymap, MOVE_DOWN, MOVE_FIRST, MOVE_LAST, MOVE_UP, NEW, PAGE_DOWN, PAGE_UP,
 };
 
 use crate::msg;
@@ -61,15 +62,6 @@ pub const ASSISTANTS_PAGE_BINDINGS: &[Binding<AssistantsPageEvent>] = &[
         msg::assistant_command_new,
     ),
     Binding::listed_with_argument(
-        EDIT,
-        "e",
-        AssistantsPageEvent::Edit,
-        edit_named,
-        "assistants edit",
-        msg::assistant_command_edit,
-        ASSISTANT,
-    ),
-    Binding::listed_with_argument(
         REVOKE,
         "x",
         AssistantsPageEvent::Revoke,
@@ -103,7 +95,7 @@ pub const ASSISTANTS_PAGE_BINDINGS: &[Binding<AssistantsPageEvent>] = &[
     ),
 ];
 
-/// The Assistant edit, revoke and rotate take, by name. Assistants belong to the device, not the Ledger,
+/// The Assistant revoke and rotate take, by name. Assistants belong to the device, not the Ledger,
 /// so the palette's record lookup can't complete them: the name is free text the page resolves.
 const ASSISTANT: &[Argument] = &[Argument {
     placeholder: "assistant",
@@ -112,14 +104,6 @@ const ASSISTANT: &[Argument] = &[Argument {
     values: &[],
     record: None,
 }];
-
-/// `assistants edit`: the Assistant named; none, the selected row.
-fn edit_named(_command: &'static str, arguments: &[ArgumentValue]) -> AssistantsPageEvent {
-    match ArgumentValue::first_text(arguments).trim() {
-        "" => AssistantsPageEvent::Edit,
-        name => AssistantsPageEvent::EditNamed(name.to_owned()),
-    }
-}
 
 /// `assistants revoke`: the Assistant named; none, the selected row.
 fn revoke_named(_command: &'static str, arguments: &[ArgumentValue]) -> AssistantsPageEvent {
@@ -245,7 +229,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_listed_commands_are_the_decided_ones_on_n_e_x_r_s_and_port_on_no_key() {
+    fn the_listed_commands_are_the_decided_ones_on_n_x_r_s_and_port_on_no_key() {
         let keymap = assistants_page_keymap(&KeyBindingConfig::default());
         let listed: Vec<_> = keymap
             .bindings()
@@ -264,7 +248,6 @@ mod tests {
             listed,
             [
                 ("assistants new", "n", vec![]),
-                ("assistants edit", "e", vec!["assistant"]),
                 ("assistants revoke", "x", vec!["assistant"]),
                 ("assistants rotate", "r", vec!["assistant"]),
                 ("assistants server", "s", vec![]),
@@ -287,10 +270,7 @@ mod tests {
         let keymap = assistants_page_keymap(&KeyBindingConfig::default());
         let named = [ArgumentValue::Text("Claude Code".into())];
 
-        assert_eq!(
-            keymap.palette_event(EDIT, &named),
-            Some(AssistantsPageEvent::EditNamed("Claude Code".into()))
-        );
+        assert_eq!(keymap.event("e"), None, "there is no Edit assistant");
         assert_eq!(
             keymap.palette_event(REVOKE, &named),
             Some(AssistantsPageEvent::RevokeNamed("Claude Code".into()))

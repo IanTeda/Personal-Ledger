@@ -4,10 +4,10 @@
 
 use lib_viper::assistant::ToolFailure;
 
-use crate::entity::{AssistantId, TokenHash};
+use crate::entity::TokenHash;
 use crate::msg;
 
-/// Whether the MCP server is serving (ADR-0068). A failed permission check on `assistants.conf`
+/// Whether the MCP server is serving (ADR-0068). A configuration file failing its ownership check
 /// isn't here: the server is never started then, and the page shows that state itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServerStatus {
@@ -34,7 +34,6 @@ pub enum Reason {
 /// server reads that from the Permission on each request (ADR-0076).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServedAssistant {
-    pub id: AssistantId,
     pub name: String,
     pub token_hash: TokenHash,
 }

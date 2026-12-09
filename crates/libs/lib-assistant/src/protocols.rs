@@ -1,5 +1,5 @@
 //! The ports Assistant Access reaches the device through (ADR-0071). `lib-mcp`, the Assistant host,
-//! answers them for both Clients: [`AssistantsFile`] over `lib-config`'s `assistants.conf`,
+//! answers them for both Clients: [`AssistantsFile`] over `lib-config`'s configuration files,
 //! [`TokenMint`] over the OS random source, [`ServerSwitch`] over `lib-config`'s writer and
 //! [`AssistantServer`] directly; each Client answers only [`Clipboard`], over its own. The domains
 //! with tools are no port but data, fixed when the hosting is built from the bound tool list.
@@ -15,26 +15,39 @@ use lib_toast::Notify;
 use lib_viper::assistant::{ToolAccess, ToolCall, ToolDescriptor};
 
 use crate::Result;
-use crate::entity::{Access, Approval, Assistant, AssistantId, AssistantPermission, Token};
+use crate::entity::{Access, Approval, AssistantPermission, DeviceAssistants, Token, TokenHash};
 use crate::server::{ServedAssistant, ServerStatus};
 
-/// The device's Assistants, read and written whole. A read checks the folder and file are
-/// restricted to the running user on Unix (ADR-0067) and refuses a garbled file; a write replaces
-/// the file atomically, so a failed write leaves the Assistants as they were.
+/// The device's Assistants (ADR-0076), each an Assistant section of a configuration file. A read
+/// runs every file through the ownership check and merges the Assistants by name; a write changes
+/// only the user's own file, its one section, keeping every other byte. Each name is matched by
+/// [`crate::name_key`].
 pub trait AssistantsFile {
-    /// Every Assistant kept, in the file's order; none when there is no file yet.
+    /// Every Assistant with its source, and every file refused with why.
     ///
     /// # Errors
-    /// [`crate::Error::NotRestricted`] when the folder or file is open to another user,
-    /// [`crate::Error::Unreadable`] when the file can't be read, and [`crate::Error::NoFile`] when
-    /// the device has no folder for it.
-    fn read(&self) -> Result<Vec<Assistant>>;
+    /// [`crate::Error::NoFile`] when the device has no configuration file for them.
+    fn read(&self) -> Result<DeviceAssistants>;
 
-    /// Replaces the kept Assistants with `assistants`.
+    /// Adds `name`'s section to the user's file.
     ///
     /// # Errors
-    /// As [`Self::read`], and [`crate::Error::WriteFailed`] when the file can't be written.
-    fn write(&self, assistants: &[Assistant]) -> Result<()>;
+    /// [`crate::Error::NameInUse`] when an Assistant on the device has the name,
+    /// [`crate::Error::Refused`] when the user's file fails its check, [`crate::Error::NoFile`],
+    /// and [`crate::Error::WriteFailed`] when the file can't be written.
+    fn add(&self, name: &str, token_sha256: &TokenHash, created: Date) -> Result<()>;
+
+    /// Replaces the token hash of `name`'s section in the user's file.
+    ///
+    /// # Errors
+    /// [`crate::Error::NotFound`] when the user's file has no such section, and as [`Self::add`].
+    fn replace_token(&self, name: &str, token_sha256: &TokenHash) -> Result<()>;
+
+    /// Removes `name`'s section from the user's file.
+    ///
+    /// # Errors
+    /// As [`Self::replace_token`].
+    fn remove(&self, name: &str) -> Result<()>;
 }
 
 /// The Open Ledger's Assistant Permissions (ADR-0076), which `lib-database` answers over the
@@ -77,9 +90,9 @@ pub trait TokenMint {
     fn mint(&self) -> Token;
 }
 
-/// The loopback MCP server (ADR-0068). It never reads `assistants.conf`: it serves exactly the
-/// Assistants it was last handed, so [`Self::set_assistants`] follows every start, Add, Edit,
-/// Revoke and Rotate token.
+/// The loopback MCP server (ADR-0068). It never reads the configuration files: it serves exactly
+/// the Assistants it was last handed, so [`Self::set_assistants`] follows every start, Add, Revoke
+/// and Rotate token.
 pub trait AssistantServer {
     /// Binds `127.0.0.1:port` and serves, returning the status that leaves: On, or Not running
     /// with why. Starting a server already on changes nothing.
@@ -229,13 +242,17 @@ pub trait PermissionsRouter: Notify {
     fn open_remove(&mut self, name: &str) -> bool;
 }
 
-/// An AI assistants Dialog, as the page asks the Router to open it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// An AI assistants Dialog, as the page asks the Router to open it. An Assistant is named, its
+/// identity (ADR-0076).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AssistantsDialog {
-    AddAssistant,
-    EditAssistant(AssistantId),
-    RevokeAssistant(AssistantId),
-    RotateToken(AssistantId),
+    /// Add assistant, its token step naming the Open Ledger `ledger` (its file name, or `this
+    /// Ledger`), `None` with none open (16y).
+    AddAssistant {
+        ledger: Option<String>,
+    },
+    RevokeAssistant(String),
+    RotateToken(String),
     /// Change port: the port the server binds.
     ChangePort,
 }
@@ -244,22 +261,18 @@ pub enum AssistantsDialog {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssistantChange {
     Added,
-    Edited,
     Revoked,
     /// Its token was rotated: only the kept hash changed.
     Rotated,
-    /// Nothing yet: Edit assistant's **Revoke assistant…** closed Edit unsaved, asking the page to
-    /// open Revoke assistant on it.
-    RevokeAsked,
 }
 
 /// What a confirmed Dialog did, handed to the page when the Dialog closes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AssistantsOutcome {
-    /// Add, Edit, Revoke assistant or Rotate token, on the Assistant `id`.
+    /// Add, Revoke assistant or Rotate token, on the Assistant named `name`.
     Assistant {
         change: AssistantChange,
-        id: AssistantId,
+        name: String,
     },
     /// Change port wrote `port`, and `moved` the server there when it was on.
     PortChanged { port: u16, moved: bool },

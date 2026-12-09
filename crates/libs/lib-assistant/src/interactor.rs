@@ -1,12 +1,11 @@
 //! One Interactor per Assistant intent, each a request value whose `run` takes the ports it needs.
-//! Each reads the file, checks its rule, and writes the whole file back only when the rule holds,
-//! so a refusal leaves the file as it was. Each logs its outcome at `info` by the Assistant's id,
-//! never its name or token (ADR-0047). Record uses is the one that writes the Open Ledger's
+//! Each reads the device's Assistants, checks its rule, and writes its one section only when the
+//! rule holds, so a refusal leaves the file as it was. Each logs its outcome at `info`, never the
+//! Assistant's name or token (ADR-0047). Record uses is the one that writes the Open Ledger's
 //! Assistant Permission rather than the file, and, a read record, logs at `debug` (ADR-0076).
 
 mod add_assistant;
 mod change_port;
-mod edit_assistant;
 mod record_uses;
 mod revoke_assistant;
 mod rotate_token;
@@ -15,26 +14,24 @@ mod switch_server;
 
 pub use add_assistant::{AddAssistant, Added};
 pub use change_port::ChangePort;
-pub use edit_assistant::EditAssistant;
 pub use record_uses::RecordUses;
 pub use revoke_assistant::RevokeAssistant;
 pub use rotate_token::{RotateToken, Rotated};
 pub use start_server::{StartServer, Started};
 pub use switch_server::{SwitchServer, Switched};
 
-use crate::protocols::AssistantServer;
+use crate::protocols::{AssistantServer, AssistantsFile};
 use crate::server::ServedAssistant;
-use crate::{Assistant, Error, Result};
+use crate::{Assistant, DeviceAssistants, Error, Result};
 
-/// Hands the server `assistants`, the list just written. The MCP server never reads
-/// `assistants.conf`, so each Interactor that changes it hands the server the new list itself, and
-/// a token revoked or rotated stops passing the bearer check at once, whoever ran it.
+/// Hands the server `assistants`. The MCP server never reads the configuration files, so each
+/// Interactor that changes them hands the server the new list itself, and a token revoked or
+/// rotated stops passing the bearer check at once, whoever ran it.
 fn hand_over(server: &dyn AssistantServer, assistants: &[Assistant]) {
     server.set_assistants(
         assistants
             .iter()
             .map(|assistant| ServedAssistant {
-                id: assistant.id,
                 name: assistant.name.clone(),
                 token_hash: assistant.token_sha256.clone(),
             })
@@ -42,20 +39,34 @@ fn hand_over(server: &dyn AssistantServer, assistants: &[Assistant]) {
     );
 }
 
-/// [`hand_over`] over a read of the file. A file that won't read hands the server none, so an
-/// Assistant just revoked can't stay served. The adapter has logged every failure but a loose file,
-/// which only this logs.
-fn hand_over_loaded(server: &dyn AssistantServer, loaded: &Result<Vec<Assistant>>) {
+/// [`hand_over`] over a read of the files. Files that won't read hand the server none, so an
+/// Assistant just revoked can't stay served.
+fn hand_over_loaded(server: &dyn AssistantServer, loaded: &Result<DeviceAssistants>) {
     let assistants = match loaded {
-        Ok(assistants) => assistants.as_slice(),
-        Err(error) => {
-            if matches!(error, Error::NotRestricted { .. }) {
-                tracing::warn!(%error, "Handed the Assistant server no Assistants: the file isn't restricted");
-            }
-            &[]
-        }
+        Ok(device) => device.assistants.as_slice(),
+        Err(_) => &[],
     };
     hand_over(server, assistants);
+}
+
+/// Reads the files again after a write and hands the server what they now hold.
+fn hand_over_afresh(
+    file: &dyn AssistantsFile,
+    server: &dyn AssistantServer,
+) -> Result<DeviceAssistants> {
+    let loaded = file.read();
+    hand_over_loaded(server, &loaded);
+    loaded
+}
+
+/// The user's own Assistant named `name`, which Rotate token and Revoke may write: refused when
+/// none has the name, or when another file sets it (ADR-0076).
+fn users_own(device: &DeviceAssistants, name: &str) -> Result<Assistant> {
+    let assistant = device.named(name).ok_or(Error::NotFound)?;
+    match &assistant.source {
+        crate::AssistantSource::User => Ok(assistant.clone()),
+        crate::AssistantSource::Override(file) => Err(Error::Overridden { file: file.clone() }),
+    }
 }
 
 #[cfg(test)]
@@ -65,7 +76,7 @@ pub(crate) mod test_support {
 
     use lib_core::{Clock, Date};
 
-    use crate::entity::{Access, Approval, Assistant, AssistantDraft, AssistantId, TokenHash};
+    use crate::entity::{Assistant, AssistantSource, TokenHash};
     use crate::fake::{
         FakeServer, FixedMint, InMemoryAssistantsFile, RecordingClipboard, RecordingSwitch,
         sample_domains,
@@ -76,24 +87,26 @@ pub(crate) mod test_support {
         text.parse().expect("an ISO date in a test")
     }
 
-    pub fn draft(name: &str, levels: &[(&str, Access)]) -> AssistantDraft {
-        AssistantDraft {
+    /// The user's own Assistant `name`, its token hash the hash of its name.
+    pub fn kept(name: &str) -> Assistant {
+        Assistant {
             name: name.into(),
-            access: levels.iter().copied().collect(),
-            approve: Approval::Ask,
+            token_sha256: TokenHash::of(name),
+            created: day("2026-11-01"),
+            source: AssistantSource::User,
         }
     }
 
-    pub fn kept(id: u32, name: &str) -> Assistant {
+    /// An Assistant `name` set by the system file, an Override.
+    pub fn overriding(name: &str) -> Assistant {
         Assistant {
-            id: AssistantId(id),
-            name: name.into(),
-            access: [("tags", Access::Read)].into_iter().collect(),
-            token_sha256: TokenHash::of(name),
-            created: day("2026-11-01"),
-            last_used: None,
-            approve: Approval::Ask,
+            source: AssistantSource::Override(overriding_file()),
+            ..kept(name)
         }
+    }
+
+    pub fn overriding_file() -> std::path::PathBuf {
+        "/etc/personal-ledger/personal-ledger.conf".into()
     }
 
     /// Composes this crate's layer into the process Locale, which every test that reads text

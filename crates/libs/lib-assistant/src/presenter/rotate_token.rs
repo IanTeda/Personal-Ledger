@@ -13,7 +13,6 @@ use lib_viper::view::{DialogFrame, DialogHint, Hint};
 
 use super::token_step::{TokenAction, TokenStep};
 use super::{CreatedView, refusal_text};
-use crate::AssistantId;
 use crate::interactor::RotateToken;
 use crate::msg;
 use crate::protocols::{AssistantChange, AssistantPorts, AssistantsOutcome};
@@ -44,7 +43,7 @@ pub struct RotateTokenViewModel {
 pub struct RotateTokenPresenter {
     ports: AssistantPorts,
     keys: DialogKeys,
-    id: AssistantId,
+    /// The Assistant's name as the device keeps it.
     name: String,
     /// After Rotate, the token shown once.
     rotated: TokenStep,
@@ -52,19 +51,12 @@ pub struct RotateTokenPresenter {
 
 impl RotateTokenPresenter {
     /// The confirmation for Assistant `id`, or `None` when it is gone or the file won't read.
-    pub fn new(ports: AssistantPorts, id: AssistantId, keys: DialogKeys) -> Option<Self> {
-        let name = ports
-            .file
-            .read()
-            .ok()?
-            .into_iter()
-            .find(|kept| kept.id == id)?
-            .name;
+    pub fn new(ports: AssistantPorts, name: &str, keys: DialogKeys) -> Option<Self> {
+        let name = ports.file.read().ok()?.named(name)?.name.clone();
         Some(Self {
             rotated: TokenStep::new(&ports),
             ports,
             keys,
-            id,
             name,
         })
     }
@@ -72,12 +64,19 @@ impl RotateTokenPresenter {
     /// Rotates, staying open on the new token. A refusal is an
     /// Error Toast, and the Dialog closes having changed nothing.
     fn rotate(&mut self, router: &mut dyn DialogRouter<AssistantsOutcome>) {
-        match RotateToken(self.id).run(&*self.ports.file, &*self.ports.mint, &*self.ports.server) {
+        match RotateToken(self.name.clone()).run(
+            &*self.ports.file,
+            &*self.ports.mint,
+            &*self.ports.server,
+        ) {
             Ok(rotated) => {
                 self.rotated.show(rotated.assistant, rotated.token);
             }
             Err(refusal) => {
-                router.notify(Notice::Toast(ToastKind::Error, refusal_text(&refusal)));
+                router.notify(Notice::Toast(
+                    ToastKind::Error,
+                    refusal_text(&refusal, &self.name),
+                ));
                 router.close(None);
             }
         }
@@ -97,7 +96,7 @@ impl RotateTokenPresenter {
         if let Some(assistant) = self.rotated.handle(action, router) {
             router.close(Some(AssistantsOutcome::Assistant {
                 change: AssistantChange::Rotated,
-                id: assistant.id,
+                name: assistant.name,
             }));
         }
     }
@@ -196,9 +195,9 @@ mod tests {
     use crate::{Error, TokenHash};
 
     fn dialog() -> (RotateTokenPresenter, RecordingDialogRouter, Fakes) {
-        let fakes = fakes(vec![kept(1, "Claude Code"), kept(2, "Desk")]);
+        let fakes = fakes(vec![kept("Claude Code"), kept("Desk")]);
         let presenter =
-            RotateTokenPresenter::new(fakes.ports.clone(), AssistantId(1), dialog_keys())
+            RotateTokenPresenter::new(fakes.ports.clone(), "claude code", dialog_keys())
                 .expect("the Assistant is kept");
         (presenter, RecordingDialogRouter::default(), fakes)
     }
@@ -240,9 +239,13 @@ mod tests {
 
         presenter.handle(RotateTokenEvent::Input(DialogInput::Select), &mut router);
 
-        let kept_now = fakes.file.read().expect("the in-memory file reads");
+        let kept_now = fakes
+            .file
+            .read()
+            .expect("the in-memory file reads")
+            .assistants;
         assert_eq!(kept_now[0].token_sha256, TokenHash::of(&token(&fakes)));
-        assert_eq!(kept_now[1], kept(2, "Desk"));
+        assert_eq!(kept_now[1], kept("Desk"));
         let handed = fakes.server.handed();
         assert_eq!(handed.len(), 1, "set_assistants after Rotate");
         assert_eq!(handed[0][0].token_hash, TokenHash::of(&token(&fakes)));
@@ -257,16 +260,6 @@ mod tests {
         assert_eq!(view.frame.submit, "Done");
         assert_eq!(legend(&presenter), "c copy token · esc close");
         assert_eq!(presenter.view_model().frame.hints.len(), 2);
-    }
-
-    #[test]
-    fn the_token_step_labels_its_access_as_add_assistants_does() {
-        let (mut presenter, mut router, _) = dialog();
-
-        presenter.handle(RotateTokenEvent::Confirm, &mut router);
-
-        let rotated = presenter.view_model().rotated.expect("the token step");
-        assert_eq!(rotated.access_label, "Access");
     }
 
     #[test]
@@ -290,7 +283,7 @@ mod tests {
             router.closed,
             [Some(AssistantsOutcome::Assistant {
                 change: AssistantChange::Rotated,
-                id: AssistantId(1),
+                name: "Claude Code".into(),
             })]
         );
         let view = presenter.view_model();
@@ -310,7 +303,7 @@ mod tests {
             router.closed,
             [Some(AssistantsOutcome::Assistant {
                 change: AssistantChange::Rotated,
-                id: AssistantId(1),
+                name: "Claude Code".into(),
             })]
         );
     }
@@ -322,8 +315,8 @@ mod tests {
         presenter.handle(RotateTokenEvent::Cancel, &mut router);
 
         assert_eq!(
-            fakes.file.read(),
-            Ok(vec![kept(1, "Claude Code"), kept(2, "Desk")])
+            fakes.file.read().map(|device| device.assistants),
+            Ok(vec![kept("Claude Code"), kept("Desk")])
         );
         assert!(fakes.server.handed().is_empty());
         assert!(fakes.clipboard.copied().is_empty());
@@ -347,8 +340,8 @@ mod tests {
 
     #[test]
     fn an_assistant_gone_builds_no_dialog() {
-        let fakes = fakes(vec![kept(1, "Claude Code")]);
+        let fakes = fakes(vec![kept("Claude Code")]);
 
-        assert!(RotateTokenPresenter::new(fakes.ports, AssistantId(9), dialog_keys()).is_none());
+        assert!(RotateTokenPresenter::new(fakes.ports, "Nobody", dialog_keys()).is_none());
     }
 }

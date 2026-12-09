@@ -21,9 +21,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lib_assistant::{
-    Access, AccessLevels, Approval, AssistantId, AssistantPermission, AssistantServer,
-    PermissionReader, Reason, ServedAssistant, ServerStatus, TokenHash, name_key,
-    no_permission_message, tool_failure_message,
+    Access, AccessLevels, Approval, AssistantPermission, AssistantServer, PermissionReader, Reason,
+    ServedAssistant, ServerStatus, TokenHash, name_key, no_permission_message,
+    tool_failure_message,
 };
 use lib_mcp::{McpServer, UseSender, WriteCalls, use_channel, write_channel};
 use lib_viper::assistant::{
@@ -188,7 +188,6 @@ impl AssistantToolbox for FakeToolbox {
 
 fn served(id: u32, token: &str) -> ServedAssistant {
     ServedAssistant {
-        id: AssistantId(id),
         name: format!("Assistant {id}"),
         token_hash: TokenHash::of(token),
     }

@@ -1,10 +1,9 @@
-//! Settings › AI assistants driven by clicks (#1755): the index row, the server switch, the Port
-//! row opening Change port (#1816), the
-//! square **+** and the Add assistant Dialog's buttons and access segments through to Done, a
-//! click selecting a row and a double-click editing it, Revoke's confirm, Edit's **Revoke
-//! assistant…** handing over to Revoke, and at X-Large the docked detail pane's groups and buttons
-//! (DESKTOP-148). The server, the file and the switch are fakes, so no test binds a socket or
-//! touches `assistants.conf`.
+//! Settings › AI assistants driven by clicks (#1755, #1832): the index row, the server switch, the
+//! Port row opening Change port (#1816), the square **+** and the Add assistant Dialog's buttons
+//! through to Done, a click selecting a row, its **Rotate token** and **Revoke** links, an
+//! Override's row naming its file in their place, a refused configuration file, the row menu, and
+//! at X-Large the docked detail pane's groups and buttons (DESKTOP-148). The server, the file and
+//! the switch are fakes, so no test binds a socket or touches a configuration file.
 
 #![expect(
     clippy::expect_used,
@@ -14,10 +13,10 @@
 use super::common;
 use bin_desktop::WindowSize;
 use bin_desktop::shell::router::SettingsAssistantsSnapshot;
-use common::{AssistantFakes, Harness};
+use common::{AssistantFakes, Harness, OVERRIDE_FILE};
 use gpui::TestAppContext;
-use lib_assistant::AssistantsFile as _;
 use lib_assistant::presenter::PaneGroup;
+use lib_assistant::{AssistantsFile as _, Refusal, RefusedFile};
 
 /// The page at the window's opening size, X-Large.
 fn on_assistants(app: &mut TestAppContext) -> Harness<'_> {
@@ -123,151 +122,134 @@ fn the_add_button_opens_the_dialog_and_cancel_closes_it(app: &mut TestAppContext
     assert_eq!(ui.dialog(), Some("AddAssistant"));
     ui.click("add-assistant-cancel");
     assert_eq!(ui.dialog(), None);
-    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(0));
+    assert_eq!(fakes.file.read().map(|kept| kept.assistants.len()), Ok(0));
 }
 
 #[gpui::test]
-fn add_by_click_sets_a_domains_level_and_done_closes_on_the_new_row(app: &mut TestAppContext) {
+fn add_by_click_asks_only_the_name_and_done_closes_on_the_new_row(app: &mut TestAppContext) {
     let fakes = AssistantFakes::install(app, &[], false);
     let mut ui = on_assistants(app);
 
     ui.click("settings-assistants-add");
+    assert!(ui.is_drawn("add-assistant-name-help"));
+    assert!(ui.is_drawn("add-assistant-permissions"));
+    assert!(!ui.is_drawn("assistant-approve-1"), "no Approve changes");
     ui.click("add-assistant-confirm");
     assert_eq!(ui.dialog(), Some("AddAssistant"), "inert with no name");
     ui.press("D e s k");
-    ui.click("assistant-access-accounts-0");
-    assert!(
-        ui.dialog_value("access")
-            .is_some_and(|levels| levels.contains("accounts=Off")),
-        "{:?}",
-        ui.dialog_value("access")
-    );
     ui.click("add-assistant-confirm");
     assert_eq!(ui.dialog(), Some("AssistantCreated"));
+    assert!(ui.is_drawn("assistant-created-permissions"));
     ui.click("assistant-copy-token");
     ui.click("assistant-done");
 
     assert_eq!(ui.dialog(), None);
     assert_eq!(page(&mut ui).names, ["Desk"]);
-    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+    assert_eq!(fakes.file.read().map(|kept| kept.assistants.len()), Ok(1));
 }
 
 #[gpui::test]
-fn a_click_on_dont_ask_does_nothing_while_dim_and_chooses_it_once_a_domain_writes(
-    app: &mut TestAppContext,
-) {
-    let fakes = AssistantFakes::install(app, &[], false);
-    let mut ui = on_assistants(app);
-    ui.click("settings-assistants-add");
-    ui.press("D e s k");
-
-    ui.click("assistant-approve-1");
-    assert_eq!(ui.dialog_value("approve").as_deref(), Some("Ask"), "dim");
-    ui.click("assistant-access-tags-2");
-    ui.click("assistant-approve-1");
-
-    assert_eq!(ui.dialog_value("approve").as_deref(), Some("Auto"));
-    assert_eq!(ui.dialog_value("approve_warning").as_deref(), Some("true"));
-    ui.click("add-assistant-confirm");
-    ui.click("assistant-done");
-    let kept = fakes.file.read().expect("the in-memory file reads");
-    assert_eq!(kept[0].approve, lib_assistant::Approval::Auto);
-}
-
-#[gpui::test]
-fn a_click_selects_a_row_and_a_double_click_edits_it(app: &mut TestAppContext) {
+fn a_click_selects_a_row_and_a_double_click_opens_nothing(app: &mut TestAppContext) {
     let _fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
     let mut ui = on_assistants(app);
-    let desk = page(&mut ui).ids[1];
 
-    ui.click(&format!("settings-assistants-row-{}", desk.0));
+    ui.click("settings-assistants-row-1");
     assert_eq!(page(&mut ui).selected.as_deref(), Some("Desk"));
-    ui.double_click(&format!("settings-assistants-row-{}", desk.0));
-    assert_eq!(ui.dialog(), Some("EditAssistant"));
-    assert_eq!(ui.dialog_value("name").as_deref(), Some("Desk"));
-    ui.click("edit-assistant-cancel");
-    assert_eq!(ui.dialog(), None);
+    ui.double_click("settings-assistants-row-1");
+    assert_eq!(ui.dialog(), None, "there is no Edit assistant");
 }
 
 #[gpui::test]
-fn edits_revoke_button_opens_revoke_on_the_assistant_whose_confirm_removes_the_row(
-    app: &mut TestAppContext,
-) {
+fn a_rows_rotate_token_and_revoke_open_their_dialogs_on_that_assistant(app: &mut TestAppContext) {
     let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
-    let mut ui = on_assistants(app);
-    let desk = page(&mut ui).ids[1];
+    let mut ui = on_assistants_at(app, WindowSize::Large);
 
-    ui.double_click(&format!("settings-assistants-row-{}", desk.0));
-    assert_eq!(
-        ui.dialog_value("revoke").as_deref(),
-        Some("Revoke assistant…")
-    );
-    ui.press("x");
-    ui.click("edit-assistant-revoke");
-    assert_eq!(ui.dialog(), Some("RevokeAssistant"));
+    ui.click("settings-assistants-row-1-rotate-token");
+    assert_eq!(ui.dialog(), Some("RotateToken"));
     assert!(
         ui.dialog_value("warning")
             .is_some_and(|warning| warning.contains("Desk")),
         "{:?}",
         ui.dialog_value("warning")
     );
+    ui.click("rotate-token-cancel");
+
+    ui.click("settings-assistants-row-1-revoke-assistant");
+    assert_eq!(ui.dialog(), Some("RevokeAssistant"));
     ui.click("revoke-assistant-confirm");
 
     assert_eq!(ui.dialog(), None);
     assert_eq!(page(&mut ui).names, ["Claude Code"]);
-    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+    assert_eq!(fakes.file.read().map(|kept| kept.assistants.len()), Ok(1));
 }
 
 #[gpui::test]
-fn revoke_from_edit_cancelled_returns_to_the_page_with_nothing_changed(app: &mut TestAppContext) {
-    let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
-    let mut ui = on_assistants(app);
-    let desk = page(&mut ui).ids[1];
+fn an_overrides_row_names_its_file_in_place_of_its_actions(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install_with(app, &["Claude Code"], &["Desk"], false);
+    let mut ui = on_assistants_at(app, WindowSize::Large);
+    let writes = fakes.file.writes();
 
-    ui.double_click(&format!("settings-assistants-row-{}", desk.0));
-    ui.press("x");
-    ui.click("edit-assistant-revoke");
-    ui.click("revoke-assistant-cancel");
-
-    assert_eq!(ui.dialog(), None, "back on the page, not in Edit");
+    assert!(ui.is_drawn("settings-assistants-override-0"));
+    assert!(!ui.is_drawn("settings-assistants-override-1"));
+    assert!(!ui.is_drawn("settings-assistants-row-0-rotate-token"));
+    assert!(!ui.is_drawn("settings-assistants-row-0-revoke-assistant"));
+    assert!(ui.is_drawn("settings-assistants-row-1-rotate-token"));
     assert_eq!(
-        page(&mut ui).names,
-        ["Claude Code", "Desk"],
-        "Edit's x dropped"
+        page(&mut ui).overridden,
+        [Some(format!("set by {OVERRIDE_FILE}")), None]
     );
-    let kept = fakes.file.read().expect("the in-memory file reads");
-    assert_eq!(kept.len(), 2);
+
+    ui.right_click("settings-assistants-row-0");
+    ui.click("settings-assistants-menu-revoke-assistant");
+    assert_eq!(ui.dialog(), None, "the menu's Revoke is refused too");
+    assert!(
+        ui.toast_texts()
+            .iter()
+            .any(|text| text.contains(OVERRIDE_FILE)),
+        "{:?}",
+        ui.toast_texts()
+    );
+    assert_eq!(fakes.file.writes(), writes);
 }
 
 #[gpui::test]
-fn add_assistant_has_no_revoke_button(app: &mut TestAppContext) {
-    let _fakes = AssistantFakes::install(app, &[], false);
+fn a_refused_file_makes_the_add_button_unavailable(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &["Claude Code"], false);
+    fakes.file.refuse_files(vec![RefusedFile {
+        path: "/home/me/.config/personal-ledger/personal-ledger.conf".into(),
+        refusal: Refusal::Garbled { line: 4 },
+    }]);
     let mut ui = on_assistants(app);
 
+    assert!(
+        page(&mut ui)
+            .load_error
+            .is_some_and(|error| error.contains("line 4")),
+        "switched off, the reason shows over the table"
+    );
     ui.click("settings-assistants-add");
 
-    assert_eq!(ui.dialog_value("revoke").as_deref(), Some(""));
-    assert!(!ui.is_drawn("edit-assistant-revoke"));
+    assert_eq!(ui.dialog(), None);
 }
 
 #[gpui::test]
-fn a_right_click_opens_the_rows_menu_whose_edit_opens_the_edit_dialog(app: &mut TestAppContext) {
+fn a_right_click_opens_the_rows_menu_whose_rotate_token_opens_rotate_token(
+    app: &mut TestAppContext,
+) {
     let _fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
     let mut ui = on_assistants(app);
-    let desk = page(&mut ui).ids[1];
 
-    ui.right_click(&format!("settings-assistants-row-{}", desk.0));
+    ui.right_click("settings-assistants-row-1");
     assert!(ui.is_drawn("settings-assistants-menu"));
     assert_eq!(
         page(&mut ui).menu,
-        Some(vec!["edit-assistant", "revoke-assistant"])
+        Some(vec!["rotate-token", "revoke-assistant"])
     );
     assert_eq!(page(&mut ui).selected.as_deref(), Some("Desk"));
-    ui.click("settings-assistants-menu-edit-assistant");
+    ui.click("settings-assistants-menu-rotate-token");
 
     assert_eq!(page(&mut ui).menu, None);
-    assert_eq!(ui.dialog(), Some("EditAssistant"));
-    assert_eq!(ui.dialog_value("name").as_deref(), Some("Desk"));
+    assert_eq!(ui.dialog(), Some("RotateToken"));
 }
 
 #[gpui::test]
@@ -276,22 +258,21 @@ fn the_menus_revoke_confirmed_removes_the_row_and_a_click_elsewhere_closes_the_m
 ) {
     let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
     let mut ui = on_assistants(app);
-    let ids = page(&mut ui).ids;
 
     // The menu opens below the pointer, so the row above is clear of it.
-    ui.right_click(&format!("settings-assistants-row-{}", ids[1].0));
+    ui.right_click("settings-assistants-row-1");
     assert!(page(&mut ui).menu.is_some());
-    ui.click(&format!("settings-assistants-row-{}", ids[0].0));
+    ui.click("settings-assistants-row-0");
     assert_eq!(page(&mut ui).menu, None);
 
-    ui.right_click(&format!("settings-assistants-row-{}", ids[1].0));
+    ui.right_click("settings-assistants-row-1");
     ui.click("settings-assistants-menu-revoke-assistant");
     assert_eq!(ui.dialog(), Some("RevokeAssistant"));
     ui.click("revoke-assistant-confirm");
 
     assert_eq!(ui.dialog(), None);
     assert_eq!(page(&mut ui).names, ["Claude Code"]);
-    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+    assert_eq!(fakes.file.read().map(|kept| kept.assistants.len()), Ok(1));
 }
 
 #[gpui::test]
@@ -305,7 +286,7 @@ fn revokes_confirm_button_removes_the_assistant(app: &mut TestAppContext) {
 
     assert_eq!(ui.dialog(), None);
     assert!(page(&mut ui).names.is_empty());
-    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(0));
+    assert_eq!(fakes.file.read().map(|kept| kept.assistants.len()), Ok(0));
     assert!(ui.is_drawn("settings-assistants-empty"));
 }
 
@@ -350,7 +331,12 @@ fn rotate_tokens_buttons_rotate_copy_and_close_on_done(app: &mut TestAppContext)
     ui.click("assistant-done");
 
     assert_eq!(ui.dialog(), None);
-    let after = fakes.file.read().expect("the in-memory file reads");
+    let after = fakes
+        .file
+        .read()
+        .expect("the in-memory file reads")
+        .assistants;
+    let before = before.assistants;
     assert_ne!(after[0].token_sha256, before[0].token_sha256);
     assert_eq!(after[0].token_sha256, lib_assistant::TokenHash::of(&token));
     assert!(
@@ -362,17 +348,17 @@ fn rotate_tokens_buttons_rotate_copy_and_close_on_done(app: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn a_request_leaves_last_used_on_the_page_reached_by_clicks(app: &mut TestAppContext) {
+fn a_request_leaves_the_page_as_it_was_reached_by_clicks(app: &mut TestAppContext) {
     let fakes = AssistantFakes::install(app, &["Claude Code"], true);
     let mut ui = on_assistants(app);
-    assert_eq!(page(&mut ui).last_used, ["—"]);
+    let before = page(&mut ui);
 
     fakes.uses.used("Claude Code");
     ui.cx.run_until_parked();
 
     assert_eq!(
-        page(&mut ui).last_used,
-        ["—"],
+        page(&mut ui),
+        before,
         "a use dates the Open Ledger's Permission, not the page (ADR-0076)"
     );
 }
@@ -419,7 +405,8 @@ fn at_x_large_the_pane_draws_its_groups_and_follows_a_click(app: &mut TestAppCon
     let mut ui = on_assistants_at(app, WindowSize::XLarge);
 
     assert!(ui.is_drawn("settings-assistants-pane"));
-    for group in ["assistant", "access", "activity"] {
+    assert!(ui.is_drawn("settings-assistants-pane-permissions"));
+    for group in ["assistant", "activity"] {
         assert!(
             ui.is_drawn(&format!("settings-assistants-pane-{group}")),
             "{group}"
@@ -428,36 +415,33 @@ fn at_x_large_the_pane_draws_its_groups_and_follows_a_click(app: &mut TestAppCon
     assert_eq!(
         pane(&mut ui),
         (
-            vec!["assistant", "access", "activity"],
+            vec!["assistant", "activity"],
             Some("Claude Code".to_string())
         )
     );
 
-    let desk = page(&mut ui).ids[1];
-    ui.click(&format!("settings-assistants-row-{}", desk.0));
+    ui.click("settings-assistants-row-1");
     assert_eq!(pane(&mut ui).1.as_deref(), Some("Desk"));
 }
 
 #[gpui::test]
-fn the_panes_edit_and_revoke_open_their_dialogs_and_revoke_lands_in_activity(
+fn the_panes_rotate_token_and_revoke_open_their_dialogs_and_revoke_lands_in_activity(
     app: &mut TestAppContext,
 ) {
     let fakes = AssistantFakes::install(app, &["Claude Code", "Desk"], false);
     let mut ui = on_assistants_at(app, WindowSize::XLarge);
-    let desk = page(&mut ui).ids[1];
-    ui.click(&format!("settings-assistants-row-{}", desk.0));
+    ui.click("settings-assistants-row-1");
 
-    ui.click("settings-assistants-pane-edit-assistant");
-    assert_eq!(ui.dialog(), Some("EditAssistant"));
-    assert_eq!(ui.dialog_value("name").as_deref(), Some("Desk"));
-    ui.click("edit-assistant-cancel");
+    ui.click("settings-assistants-pane-rotate-token");
+    assert_eq!(ui.dialog(), Some("RotateToken"));
+    ui.click("rotate-token-cancel");
 
     ui.click("settings-assistants-pane-revoke-assistant");
     assert_eq!(ui.dialog(), Some("RevokeAssistant"));
     ui.click("revoke-assistant-confirm");
 
     assert_eq!(page(&mut ui).names, ["Claude Code"]);
-    assert_eq!(fakes.file.read().map(|kept| kept.len()), Ok(1));
+    assert_eq!(fakes.file.read().map(|kept| kept.assistants.len()), Ok(1));
     assert_eq!(activity(&mut ui), ["Revoked Desk"]);
     assert!(
         ui.toast_texts().is_empty(),
@@ -476,4 +460,14 @@ fn with_no_assistants_the_panes_add_opens_add_assistant(app: &mut TestAppContext
     ui.click("settings-assistants-pane-add-assistant");
 
     assert_eq!(ui.dialog(), Some("AddAssistant"));
+}
+
+#[gpui::test]
+fn an_overrides_pane_has_no_buttons(app: &mut TestAppContext) {
+    let _fakes = AssistantFakes::install_with(app, &["Claude Code"], &[], false);
+    let mut ui = on_assistants_at(app, WindowSize::XLarge);
+
+    assert!(ui.is_drawn("settings-assistants-pane-assistant"));
+    assert!(!ui.is_drawn("settings-assistants-pane-rotate-token"));
+    assert!(!ui.is_drawn("settings-assistants-pane-revoke-assistant"));
 }

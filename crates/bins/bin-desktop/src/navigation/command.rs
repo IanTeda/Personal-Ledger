@@ -852,7 +852,6 @@ mod tests {
         for name in [
             "settings ai-assistants",
             "assistants new",
-            "assistants edit",
             "assistants revoke",
             "assistants rotate",
             "assistants server",

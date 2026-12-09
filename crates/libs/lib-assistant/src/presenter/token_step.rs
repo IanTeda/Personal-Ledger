@@ -10,8 +10,8 @@ use lib_viper::keymap::BACK;
 use lib_viper::text_field::TextEdit;
 use lib_viper::view::{DialogHint, Hint};
 
-use super::{CreatedView, access_summary};
-use crate::protocols::{AssistantDomain, AssistantPorts, AssistantsOutcome, Clipboard};
+use super::CreatedView;
+use crate::protocols::{AssistantPorts, AssistantsOutcome, Clipboard};
 use crate::{Assistant, Token, msg};
 
 /// What a Dialog's event asks of the step while the token shows.
@@ -41,7 +41,6 @@ pub(super) fn mcp_address(port: u16) -> String {
 
 pub(super) struct TokenStep {
     clipboard: Rc<dyn Clipboard>,
-    domains: Rc<[AssistantDomain]>,
     /// The MCP server's loopback address, built once from the port as the Dialog opened.
     address: String,
     /// Set when the token is first known and taken as the Dialog closes, so it is shown once.
@@ -52,7 +51,6 @@ impl TokenStep {
     pub(super) fn new(ports: &AssistantPorts) -> Self {
         Self {
             clipboard: Rc::clone(&ports.clipboard),
-            domains: Rc::clone(&ports.domains),
             address: mcp_address(ports.port.get()),
             shown: None,
         }
@@ -109,8 +107,6 @@ impl TokenStep {
         Some(CreatedView {
             title: title(assistant),
             name: assistant.name.clone(),
-            access_label: msg::assistant_field_access(),
-            access: access_summary(&assistant.access, assistant.approve, &self.domains),
             address_label: msg::assistant_field_address(),
             address: self.address.clone(),
             token_label: msg::assistant_field_token(),
@@ -120,6 +116,7 @@ impl TokenStep {
             done: msg::assistant_done(),
             shown_once: msg::assistant_shown_once(),
             callout: callout(assistant),
+            permissions: None,
         })
     }
 }

@@ -1,11 +1,10 @@
-//! The detail pane Settings › AI assistants docks at X-Large (DESKTOP-148), as Units docks its own:
-//! the selected Assistant's ASSISTANT, ACCESS and ACTIVITY groups, or with no Assistants the
-//! SERVER group and Add, then ACTIVITY. Built only while docked, as part of the page's view model.
+//! The detail pane Settings › AI assistants docks at X-Large (DESKTOP-148, redrawn by #1828), as
+//! Units docks its own: the selected Assistant's ASSISTANT group, its facts and the line pointing
+//! to This Ledger › Permissions in place of levels, then ACTIVITY; with no Assistants the SERVER
+//! group and Add, then ACTIVITY. Built only while docked, as part of the page's view model.
 
 use super::assistants_page::{AssistantsPageEvent, MenuAction, ServerBlock, ServerState};
-use super::{access_summary, domain_label, level_label};
-use crate::protocols::AssistantDomain;
-use crate::{Assistant, msg};
+use crate::{Assistant, AssistantSource, msg};
 
 /// The pane's groups in drawn order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,8 +15,7 @@ pub struct AssistantsPane {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaneGroup {
     Assistant(AssistantGroup),
-    Access(AccessGroup),
-    /// In place of ASSISTANT and ACCESS while there are no Assistants.
+    /// In place of ASSISTANT while there are no Assistants.
     Server(ServerGroup),
     Activity(ActivityGroup),
 }
@@ -27,13 +25,11 @@ impl PaneGroup {
     pub fn slug(&self) -> &'static str {
         match self {
             Self::Assistant(_) => "assistant",
-            Self::Access(_) => "access",
             Self::Server(_) => "server",
             Self::Activity(_) => "activity",
         }
     }
 }
-
 /// One fact row: a label over a right-aligned value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fact {
@@ -50,7 +46,7 @@ impl Fact {
 /// A pane button and the event its click sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaneButton {
-    /// A stable name (`edit-assistant`, `add-assistant`), for a Client's element ids and tests.
+    /// A stable name (`rotate-token`, `add-assistant`), for a Client's element ids and tests.
     pub slug: &'static str,
     pub label: String,
     pub event: AssistantsPageEvent,
@@ -61,22 +57,19 @@ pub struct AssistantGroup {
     pub heading: String,
     /// The Assistant's name.
     pub title: String,
-    /// Its ACCESS summary, as the table's column words it.
+    /// `your configuration file · added 12 Sep 2026`, or the Override's file.
     pub meta: String,
-    /// Added, Last used and Address.
+    /// Added, From and Address.
     pub facts: Vec<Fact>,
-    /// Edit and Revoke, the row menu's actions.
+    /// What the Assistant may do is set per Ledger: the line pointing to This Ledger ›
+    /// Permissions, naming the Open Ledger.
+    pub permissions: String,
+    /// Rotate token and Revoke, the row's actions; none for an Override, which can't be changed
+    /// here.
     pub buttons: Vec<PaneButton>,
 }
 
-/// Each domain's level, one fact row per domain.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AccessGroup {
-    pub heading: String,
-    pub facts: Vec<Fact>,
-}
-
-/// The server's state, port and address, with Add while `assistants.conf` reads.
+/// The server's state, port and address, with Add while no configuration file is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerGroup {
     pub heading: String,
@@ -103,22 +96,19 @@ pub struct ActivityLine {
 pub(super) struct PaneInput<'a> {
     /// The selected Assistant, `None` with no Assistants.
     pub selected: Option<&'a Assistant>,
-    pub domains: &'a [AssistantDomain],
     pub server: &'a ServerBlock,
     pub port: u16,
     pub add_available: bool,
-    /// The selected Assistant's ADDED and LAST USED, as its row shows them.
+    /// The selected Assistant's ADDED, as its row shows it.
     pub added: String,
-    pub last_used: String,
+    /// The Open Ledger's name, `None` with none open.
+    pub ledger: Option<&'a str>,
     pub activity: &'a [ActivityLine],
 }
 
 pub(super) fn assistants_pane(input: &PaneInput<'_>) -> AssistantsPane {
     let mut groups = match input.selected {
-        Some(assistant) => vec![
-            PaneGroup::Assistant(assistant_group(input, assistant)),
-            PaneGroup::Access(access_group(input, assistant)),
-        ],
+        Some(assistant) => vec![PaneGroup::Assistant(assistant_group(input, assistant))],
         None => vec![PaneGroup::Server(server_group(input))],
     };
     groups.push(PaneGroup::Activity(ActivityGroup {
@@ -140,39 +130,35 @@ fn assistant_group(input: &PaneInput<'_>, assistant: &Assistant) -> AssistantGro
         ServerState::Off => msg::assistant_server_off(),
         ServerState::NotRunning => msg::assistant_server_not_running(),
     };
+    let from = match &assistant.source {
+        AssistantSource::User => msg::assistant_pane_your_file(),
+        AssistantSource::Override(file) => file.display().to_string(),
+    };
+    let permissions = match input.ledger {
+        Some(ledger) => msg::assistant_pane_permissions(&assistant.name, ledger),
+        None => msg::assistant_pane_permissions_no_ledger(&assistant.name),
+    };
     AssistantGroup {
         heading: msg::assistant_pane_assistant(),
         title: assistant.name.clone(),
-        meta: access_summary(&assistant.access, assistant.approve, input.domains),
+        meta: msg::assistant_pane_meta(&from, &input.added),
         facts: vec![
             Fact::new(msg::assistant_column_added(), input.added.clone()),
-            Fact::new(msg::assistant_column_last_used(), input.last_used.clone()),
+            Fact::new(msg::assistant_pane_from(), from),
             Fact::new(msg::assistant_field_address(), reached),
         ],
-        buttons: MenuAction::ALL
-            .into_iter()
-            .map(|action| PaneButton {
-                slug: action.slug(),
-                label: action.pane_label(),
-                event: action.event(assistant.id),
-            })
-            .collect(),
-    }
-}
-
-fn access_group(input: &PaneInput<'_>, assistant: &Assistant) -> AccessGroup {
-    AccessGroup {
-        heading: msg::assistant_pane_access(),
-        facts: input
-            .domains
-            .iter()
-            .map(|domain| {
-                Fact::new(
-                    domain_label(&domain.key),
-                    level_label(assistant.access.get(&domain.key)),
-                )
-            })
-            .collect(),
+        permissions,
+        buttons: match assistant.source {
+            AssistantSource::User => MenuAction::ALL
+                .into_iter()
+                .map(|action| PaneButton {
+                    slug: action.slug(),
+                    label: action.label(),
+                    event: action.event(&assistant.name),
+                })
+                .collect(),
+            AssistantSource::Override(_) => Vec::new(),
+        },
     }
 }
 
