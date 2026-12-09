@@ -56,8 +56,6 @@ pub(crate) use inventory::StoredInventoryPorts;
 pub(crate) use payees::{StoredPayeeRepository, StoredPayeesPorts};
 pub(crate) use tags::{StoredTagRepository, StoredTagsPorts};
 pub(crate) use transactions::StoredTransactionsPorts;
-#[cfg(test)]
-pub(crate) use units::StoredPriceSourceKeys;
 pub(crate) use units::StoredUnitsPorts;
 
 use std::cell::RefCell;
@@ -73,9 +71,9 @@ use crate::adapter::store::{
 };
 use crate::reversal::{Journal, LedgerReversal};
 use crate::{
-    AccountDeletionAdapter, ApiKeysAdapter, BillPaymentsAdapter, CategoryDeletionAdapter, Commit,
-    Domain, LedgerPreferencesAdapter, Result, SharedLedger, StoredSettingsReads, Stores,
-    TagRemovalAdapter, TransactionImportAdapter, UnitDeletionAdapter, WriteFailure,
+    AccountDeletionAdapter, BillPaymentsAdapter, CategoryDeletionAdapter, Commit, Domain,
+    LedgerPreferencesAdapter, Result, SharedLedger, StoredSettingsReads, Stores, TagRemovalAdapter,
+    TransactionImportAdapter, UnitDeletionAdapter, WriteFailure,
 };
 use lib_shell::Step;
 
@@ -149,8 +147,6 @@ pub struct LedgerPorts {
     settings_reads: Rc<StoredSettingsReads>,
     /// The Settings › Ledger page's base Unit write ([`LedgerPreferencesAdapter`]).
     ledger_preferences: Rc<LedgerPreferencesAdapter>,
-    /// Settings › Backups's fingerprint and Remove all API keys ([`lib_settings::ApiKeys`]).
-    api_keys: Rc<ApiKeysAdapter>,
     /// The Dashboard's Bills and Budgets reads ([`StoredDashboardReads`]).
     dashboard_reads: Rc<StoredDashboardReads>,
     /// The Shell's rail-count reads ([`StoredShellReads`]).
@@ -177,24 +173,17 @@ fn built_rc<T>(bundle: Result<T, Infallible>) -> Rc<T> {
 
 impl LedgerPorts {
     /// Shares out each of `stores` once and builds every domain's ports and the cross-domain
-    /// adapters over them. `secret` is the device's API key secret the Price
-    /// Source keys are opened with (ADR-0043). Returns them with the writer's failed writes, for
+    /// adapters over them. Returns them with the writer's failed writes, for
     /// the Client to reload and announce.
-    pub fn new(
-        stores: Stores,
-        secret: crate::ApiKeySecret,
-    ) -> (Self, mpsc::Receiver<WriteFailure>) {
-        Self::over(stores.share(), secret)
+    pub fn new(stores: Stores) -> (Self, mpsc::Receiver<WriteFailure>) {
+        Self::over(stores.share())
     }
 
     /// Builds every domain's ports and the cross-domain adapters over `shared`, the stores a
     /// caller shared out itself so it keeps a handle on them: a test reading rows back (#1117), or
     /// the TUI until #805. A Client opening a Ledger file builds with [`LedgerPorts::new`] instead.
     /// Returns them with the writer's failed writes, for the Client to reload and announce.
-    pub fn over(
-        shared: SharedLedger,
-        secret: crate::ApiKeySecret,
-    ) -> (Self, mpsc::Receiver<WriteFailure>) {
+    pub fn over(shared: SharedLedger) -> (Self, mpsc::Receiver<WriteFailure>) {
         let SharedLedger {
             stores,
             journal,
@@ -229,10 +218,6 @@ impl LedgerPorts {
                 stores.units.clone(),
                 stores.ledger.clone(),
             )),
-            api_keys: Rc::new(ApiKeysAdapter::new(
-                stores.price_source_keys.clone(),
-                secret.clone(),
-            )),
             dashboard_reads,
             shell_reads,
             assistant_permissions: Rc::new(RefCell::new(StoredAssistantPermissionsPorts::new(
@@ -241,8 +226,6 @@ impl LedgerPorts {
             units: Rc::new(RefCell::new(StoredUnitsPorts::new(
                 stores.units.clone(),
                 built(StoredUnitReads::from_source(&stores)),
-                stores.price_source_keys.clone(),
-                secret,
             ))),
             unit_deletion: Rc::new(RefCell::new(UnitDeletionAdapter::new(
                 stores.units.clone(),
@@ -360,7 +343,6 @@ impl LedgerPorts {
             ledger: self.settings_reads.clone(),
             summaries: self.settings_reads.clone(),
             preferences: self.ledger_preferences.clone(),
-            api_keys: self.api_keys.clone(),
         }
     }
 
@@ -542,25 +524,16 @@ pub(crate) mod test_support {
         lib_core::Date::ymd(2026, 9, 19)
     }
 
-    /// The API key secret a test Client holds: set, and kept in memory only.
-    pub(crate) fn secret() -> crate::ApiKeySecret {
-        crate::ApiKeySecret::in_memory(Some("a test device's api key secret".into()))
-    }
-
     /// The Sample Ledger in memory, as the UI tests build the Client on it.
     pub fn fakes() -> LedgerPorts {
-        LedgerPorts::new(Stores::fake(FakeStores::sample(today())).0, secret()).0
+        LedgerPorts::new(Stores::fake(FakeStores::sample(today())).0).0
     }
 
     /// The Sample Ledger created as a Ledger file in `dir`, opened as a Client opens it.
     pub fn file(dir: &Path) -> LedgerPorts {
         let path = dir.join("ledger.pldb");
         seed::sample_ledger(&path, today()).expect("the Sample Ledger is created");
-        LedgerPorts::new(
-            Stores::from(open_storage(&path).expect("the Ledger opens")),
-            secret(),
-        )
-        .0
+        LedgerPorts::new(Stores::from(open_storage(&path).expect("the Ledger opens"))).0
     }
 }
 

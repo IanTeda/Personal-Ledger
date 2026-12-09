@@ -49,12 +49,12 @@ impl PriceFetching {
     ) -> Vec<PriceSourceId> {
         let rounds = self.due_rounds(ports, today, now);
         let mut started = Vec::with_capacity(rounds.len());
-        let catalogue = ports.source_catalogue();
+        let catalogue = self.catalogue();
         for (source, wanted) in rounds {
             let Some(listed) = catalogue.source(source) else {
                 continue;
             };
-            let key = ports.keys().key(source);
+            let key = catalogue.key(source);
             match self.start_round(&listed, &wanted, key.as_ref(), false, now) {
                 Ok(calls) => {
                     tracing::info!(
@@ -87,8 +87,10 @@ impl PriceFetching {
                     // endpoint, so `start_round` never refuses a due round with it.
                     | Error::NotFetched
                     | Error::AlreadyFetching
-                    | Error::KeysLocked
-                    | Error::KeyNotSaved
+                    | Error::SourceOverridden
+                    | Error::SourcesFileRefused
+                    | Error::NoSourcesFile
+                    | Error::SourcesNotWritten
                     | Error::SourceNameTaken
                     | Error::SourceNameBuiltIn
                     | Error::SourceNameFixed
@@ -114,7 +116,7 @@ impl PriceFetching {
         now: Timestamp,
     ) -> Vec<(PriceSourceId, Vec<Wanted>)> {
         let base = ports.base_unit().base_unit();
-        let catalogue = ports.source_catalogue();
+        let catalogue = self.catalogue();
         let units = ports.units().units();
         let mut rounds: Vec<(PriceSourceId, Vec<Wanted>)> = Vec::new();
         for unit in units_by_code(&units) {
@@ -197,7 +199,7 @@ impl PriceFetching {
             }
         };
         let base = ports.base_unit().base_unit();
-        let catalogue = ports.source_catalogue();
+        let catalogue = self.catalogue();
         let units = ports.units().units();
         let last_week = WeeklyPrice::week_of(today).add_days(-7);
         let mut calls: Vec<HistoryCall> = Vec::new();
@@ -241,7 +243,7 @@ impl PriceFetching {
             };
             let key = keys
                 .entry(source.id)
-                .or_insert_with(|| ports.keys().key(source.id))
+                .or_insert_with(|| catalogue.key(source.id))
                 .clone();
             let mut call = HistoryCall {
                 unit: unit.id,
@@ -352,8 +354,7 @@ mod tests {
         name: &'static str,
         history: Option<crate::HistoryEndpoint>,
     ) -> &'static str {
-        crate::add_custom_source(
-            &mut ledger.ports().borrow_mut().price_sources.records,
+        ledger.sources().add_custom(
             name.into(),
             crate::Endpoint {
                 address: "https://rates.example".to_string().into(),
@@ -607,10 +608,7 @@ mod tests {
             ledger.opened(code, Date::ymd(2026, 9, 28));
         }
         ledger
-            .ports()
-            .borrow_mut()
-            .price_sources
-            .records
+            .sources()
             .push(PriceSourceRecord::BuiltIn(BuiltInOverride {
                 id: YAHOO_FINANCE,
                 name: "Yahoo Finance".into(),
@@ -701,6 +699,7 @@ mod tests {
 
         struct Check {
             ports: InMemoryPorts,
+            sources: Rc<crate::fake::InMemoryPriceSourcesFile>,
             transport: FakeTransport,
             fetching: PriceFetching,
         }
@@ -710,9 +709,11 @@ mod tests {
             let mut ports = InMemoryPorts::sample(now());
             ports.units.units.extend(units);
             let transport = FakeTransport::default();
-            let fetching = PriceFetching::new(Rc::new(transport.clone()));
+            let sources = Rc::new(crate::fake::InMemoryPriceSourcesFile::default());
+            let fetching = PriceFetching::new(Rc::new(transport.clone()), sources.clone());
             Check {
                 ports,
+                sources,
                 transport,
                 fetching,
             }
@@ -860,9 +861,7 @@ mod tests {
                 unit("ETH", UnitKind::Crypto, COINGECKO, "ethereum"),
             ]);
             check
-                .ports
-                .price_sources
-                .records
+                .sources
                 .push(PriceSourceRecord::BuiltIn(BuiltInOverride {
                     id: COINGECKO,
                     name: "CoinGecko".into(),

@@ -333,8 +333,7 @@ mod tests {
     }
 
     fn retry_at(ledger: &LedgerPricesFixture, id: PriceSourceId) -> Option<Timestamp> {
-        let ports = ledger.ports().borrow();
-        let catalogue = ports.source_catalogue();
+        let catalogue = ledger.sources().catalogue();
         let source = catalogue.source(id)?;
         match ledger.fetching().borrow().source_fetch(&source)?.outcome {
             FetchOutcome::Failed { retry_at, .. } => Some(retry_at),
@@ -347,8 +346,7 @@ mod tests {
         code: &str,
     ) -> Option<(FetchFailure, Timestamp)> {
         let unit = ledger.unit(code);
-        let ports = ledger.ports().borrow();
-        let catalogue = ports.source_catalogue();
+        let catalogue = ledger.sources().catalogue();
         let source = catalogue.linked(&unit.link)?;
         ledger.fetching().borrow().history_failure(&unit, &source)
     }
@@ -451,8 +449,7 @@ mod tests {
         answer(&ledger, priced);
         assert_eq!(ledger.unit_failure("EUR"), None);
         let unit = ledger.unit("EUR");
-        let ports = ledger.ports().borrow();
-        let catalogue = ports.source_catalogue();
+        let catalogue = ledger.sources().catalogue();
         let source = catalogue.source(FRANKFURTER).expect("frankfurter");
         assert_eq!(
             ledger
@@ -614,10 +611,7 @@ mod tests {
         eur.link.source = "Rates".into();
         let ledger = sample_with(vec![eur]);
         ledger
-            .ports()
-            .borrow_mut()
-            .price_sources
-            .records
+            .sources()
             .push(PriceSourceRecord::Custom(CustomSource {
                 id,
                 name: "Rates".into(),
@@ -678,7 +672,7 @@ mod tests {
         for unit in &mut ledger.ports().borrow_mut().units.units {
             unit.is_active &= unit.link.source != "coingecko";
         }
-        let sources = ledger.ports().borrow().price_sources.clone();
+        let sources = ledger.sources().records();
         ledger.check();
         let (prices, _) = round(answer(&ledger, missing("EUR")));
         assert_eq!(codes(&ledger, &prices), ["USD"]);
@@ -688,7 +682,7 @@ mod tests {
         let (prices, _) = round(answer(&ledger, offline));
         assert!(prices.is_empty());
 
-        assert_eq!(ledger.ports().borrow().price_sources, sources);
+        assert_eq!(ledger.sources().records(), sources);
         assert_eq!(ledger.unit("EUR").prices, Vec::new());
     }
 
@@ -845,9 +839,8 @@ mod tests {
     fn a_test_answered_by_a_toast_lands_as_one_and_a_forms_is_held_for_the_form() {
         let ledger = sample_with(vec![]);
         let endpoint = ledger
-            .ports()
-            .borrow()
-            .source_catalogue()
+            .sources()
+            .catalogue()
             .source(FRANKFURTER)
             .and_then(|source| source.endpoint().cloned())
             .expect("frankfurter fetches");

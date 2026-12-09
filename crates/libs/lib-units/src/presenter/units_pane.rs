@@ -13,7 +13,7 @@ use super::unit_prices::price_figures;
 use super::units_page::{ActivityLine, MenuAction, Row, SourceKind, UnitsPageEvent, UnitsRow};
 use super::{joined, updates_label};
 use crate::fetching::PriceFetching;
-use crate::protocols::{KeyState, UnitsPorts};
+use crate::protocols::{KeyState, SourceCatalogue, UnitsPorts};
 use crate::{MANUAL_ENTRY, PriceSource, PriceSourceAuth, SourceOrigin, UnitRow, last_fetched, msg};
 
 /// The ✗ before LAST UPDATED for a source that hasn't fetched yet. A glyph, not a Message; both
@@ -182,6 +182,8 @@ pub struct ActivityGroup {
 /// What the pane reads, gathered once per view model.
 pub(super) struct PaneInput<'a> {
     pub ports: &'a dyn UnitsPorts,
+    /// The device's Price Sources, with their keys.
+    pub catalogue: &'a SourceCatalogue,
     pub units: &'a [UnitRow],
     pub sources: &'a [PriceSource<'a>],
     pub base: UnitId,
@@ -500,10 +502,9 @@ fn source_group(input: &PaneInput<'_>, source: &PriceSource<'_>) -> SourceGroup 
         ));
     }
     if matches!(endpoint.auth, PriceSourceAuth::ApiKey { .. }) {
-        let state = match input.ports.keys().key_state(source.id) {
+        let state = match input.catalogue.key_state(source.id) {
             KeyState::Saved => msg::units_pane_api_key_saved(),
             KeyState::NotSet => msg::units_pane_api_key_not_set(),
-            KeyState::Unreadable => msg::units_pane_api_key_unreadable(),
         };
         facts.push(Fact::plain(msg::units_pane_api_key(), state));
     }

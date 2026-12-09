@@ -130,7 +130,8 @@ mod tests {
     #[test]
     fn a_test_sends_the_forms_request_and_its_result_masks_the_key_echoed_back() {
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
 
         let id = test(Some("s3cr3t"))
             .run(&mut fetching, today(), now())
@@ -179,7 +180,8 @@ mod tests {
     #[test]
     fn once_the_price_passes_a_test_asks_the_last_14_days_of_history_and_counts_its_points() {
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
         let id = with_history()
             .run(&mut fetching, today(), now())
             .expect("sent");
@@ -227,7 +229,8 @@ mod tests {
     #[test]
     fn the_history_range_ends_on_the_day_handed_in_not_on_the_zone_of_now() {
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
         // Three days before `now`'s UTC date, a day no time zone gives for `now`.
         let handed = Date::ymd(2026, 10, 18);
         with_history()
@@ -250,7 +253,8 @@ mod tests {
     #[test]
     fn an_empty_history_reads_no_price_and_a_failed_price_asks_no_history() {
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
         let id = with_history()
             .run(&mut fetching, today(), now())
             .expect("sent");
@@ -298,7 +302,8 @@ mod tests {
     #[test]
     fn a_dropped_tests_history_lands_as_no_ones() {
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
         let id = with_history()
             .run(&mut fetching, today(), now())
             .expect("sent");
@@ -322,7 +327,8 @@ mod tests {
     #[test]
     fn a_needed_key_that_is_missing_sends_nothing() {
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
 
         assert_eq!(
             test(None).run(&mut fetching, today(), now()),
@@ -334,7 +340,8 @@ mod tests {
     #[test]
     fn a_dropped_test_lands_as_no_ones() {
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
         let id = test(Some("k"))
             .run(&mut fetching, today(), now())
             .expect("sent");

@@ -6,7 +6,7 @@
 
 use lib_toast::{Notice, Notify, ToastKind};
 use lib_units::presenter::UnitsOutcome;
-use lib_units::{SharedPorts, UnitsDialog as Which, UnitsRouter};
+use lib_units::{SharedPorts, SharedPriceSources, UnitsDialog as Which, UnitsRouter};
 use lib_viper::dialog::DialogRouter;
 
 use super::UnitsSetup;
@@ -14,6 +14,8 @@ use super::view::dialog::Dialog;
 
 pub struct Router<'a> {
     ports: SharedPorts,
+    /// The device's Price Sources, which the Unit and price source Dialogs read and write.
+    sources: SharedPriceSources,
     /// Where the Dialogs read the day and the time from.
     clock: lib_core::Clock,
     /// The Open Ledger's price fetching, which the price source forms test through.
@@ -32,6 +34,7 @@ impl<'a> Router<'a> {
     pub fn on(setup: &UnitsSetup, toasts: &'a mut Vec<(ToastKind, String)>) -> Self {
         Self {
             ports: setup.ports.clone(),
+            sources: setup.sources.clone(),
             clock: setup.clock.clone(),
             fetching: setup.fetching.clone(),
             toasts,
@@ -43,7 +46,13 @@ impl<'a> Router<'a> {
 
 impl UnitsRouter for Router<'_> {
     fn open_dialog(&mut self, dialog: Which) -> bool {
-        self.opened = Dialog::open(dialog, &self.ports, &self.clock, self.fetching.as_ref());
+        self.opened = Dialog::open(
+            dialog,
+            &self.ports,
+            &self.sources,
+            &self.clock,
+            self.fetching.as_ref(),
+        );
         self.opened.is_some()
     }
 }

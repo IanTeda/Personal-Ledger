@@ -52,6 +52,7 @@ pub(super) fn page(
         price_sources_heading,
         source_columns,
         price_sources,
+        sources_refused,
         base_legend,
         menu,
         docked,
@@ -80,7 +81,14 @@ pub(super) fn page(
                     clicks.send(UnitsPageEvent::NewPriceSource),
                     cx,
                 ))
-                .child(sources_table(source_columns, price_sources, clicks, cx)),
+                .child(sources_table(source_columns, price_sources, clicks, cx))
+                // A configuration file whose sources weren't read, with its path and fix.
+                .children(
+                    sources_refused
+                        .iter()
+                        .enumerate()
+                        .map(|(index, line)| refused_file(line, index, cx)),
+                ),
         )
         // X-Large draws PRICE HISTORY in the docked pane instead.
         .children(
@@ -91,6 +99,15 @@ pub(super) fn page(
         )
         .children(menu.clone().map(|menu| row_menu(menu, menu_at, clicks, cx)))
         .into_any_element()
+}
+
+/// A configuration file whose Price Sources weren't read: its path and fix, in the warning colour.
+fn refused_file(line: &str, index: usize, cx: &App) -> impl IntoElement {
+    div()
+        .debug_selector(move || format!("price-sources-refused-{index}"))
+        .mt(px(8.0))
+        .text_color(color::toast_mark(ToastKind::Warning, cx))
+        .child(line.to_string())
 }
 
 /// A table's caps title sharing its row with a square **+** at the table's right edge.
@@ -392,8 +409,9 @@ fn sources_table(
         )
 }
 
-/// One Price Sources row: its name, the address it fetches from (a muted — for Manual entry) and
-/// when it last did (a muted ✗ before the first fetch).
+/// One Price Sources row: its name, the address it fetches from (a muted — for Manual entry), the
+/// file that sets it when one above the user's does, and when it last did (a muted ✗ before the
+/// first fetch).
 fn source_row(
     source: &SourceLine,
     index: usize,
@@ -452,8 +470,20 @@ fn source_row(
         div()
             .flex_1()
             .min_w(px(0.0))
-            .when(manual, |this| this.text_color(muted))
-            .child(source.address.clone()),
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .when(manual, |this| this.text_color(muted))
+                    .child(source.address.clone()),
+            )
+            // A source a configuration file above the user's sets, which can't be edited here.
+            .children(source.overridden.clone().map(|overridden| {
+                div()
+                    .debug_selector(move || format!("price-source-overridden-{index}"))
+                    .text_color(muted)
+                    .child(overridden)
+            })),
     )
     .child(last_updated.w(PRICE_SOURCE_LAST_UPDATED_WIDTH).flex_none())
 }

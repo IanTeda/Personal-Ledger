@@ -490,9 +490,6 @@ pub fn sync_server_keymap(config: &KeyBindingConfig) -> Keymap<SyncServerEvent> 
     Keymap::new(SYNC_SERVER_BINDINGS, config)
 }
 
-/// On Settings › Backups, Remove all API keys.
-pub const REMOVE_API_KEYS: &str = "settings.remove_api_keys";
-
 /// On Settings › Backups, back up now.
 pub const BACKUP_NOW: &str = "settings.backup_now";
 /// On Settings › Backups, export the Ledger as CSV.
@@ -500,8 +497,8 @@ pub const EXPORT_LEDGER: &str = "settings.export_ledger";
 /// On Settings › Backups, set up or edit Git backup.
 pub const EDIT_GIT: &str = "settings.edit_git";
 
-/// Settings › Backups's commands: `B` backs up now, `X` exports, `e` edits Git backup (not built)
-/// and `x` Remove all API keys, which asks first. `b` is the Shell's sidebar toggle. All are listed
+/// Settings › Backups's commands: `B` backs up now, `X` exports and `e` edits Git backup (not
+/// built). `b` is the Shell's sidebar toggle. All are listed
 /// in the palette, which opens the page first.
 pub const BACKUPS_BINDINGS: &[Binding<BackupsEvent>] = &[
     Binding::listed(
@@ -526,13 +523,6 @@ pub const BACKUPS_BINDINGS: &[Binding<BackupsEvent>] = &[
         msg::settings_command_backups_edit_git,
     )
     .not_yet_built(),
-    Binding::listed(
-        REMOVE_API_KEYS,
-        "x",
-        BackupsEvent::RemoveKeys,
-        "backups remove-api-keys",
-        msg::settings_command_backups_remove_api_keys,
-    ),
 ];
 
 /// Settings › Backups's keymap under `config`'s overrides.
@@ -776,7 +766,6 @@ mod tests {
             ("B", BackupsEvent::BackupNow),
             ("X", BackupsEvent::ExportLedger),
             ("e", BackupsEvent::EditGit),
-            ("x", BackupsEvent::RemoveKeys),
         ] {
             assert_eq!(backups.event(chord), Some(event), "{chord}");
         }
@@ -786,12 +775,7 @@ mod tests {
                 .listed()
                 .map(|listed| listed.name)
                 .collect::<Vec<_>>(),
-            [
-                "backups create",
-                "backups export",
-                "backups edit-git",
-                "backups remove-api-keys"
-            ]
+            ["backups create", "backups export", "backups edit-git"]
         );
     }
 

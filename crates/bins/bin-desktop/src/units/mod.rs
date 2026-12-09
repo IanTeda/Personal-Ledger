@@ -11,15 +11,16 @@
 //! - `router.rs` is the Router and the module's entry point ([`units_page`]).
 //!
 //! The ports are `lib_units::SharedPorts`, which `LedgerPorts::units()` hands the page and its
-//! Dialogs with usage and holdings read from the other domains' stores (#1052, #1084).
+//! Dialogs with usage and holdings read from the other domains' stores (#1052, #1084), beside the
+//! device's Price Sources, `lib_units::SharedPriceSources`, which outlive the Ledger (#1855).
 
 mod router;
 mod view;
 
 use gpui::App;
 use lib_core::configuration::KeyBindingConfig;
-use lib_units::SharedPorts;
 use lib_units::presenter::UnitsPagePresenter;
+use lib_units::{SharedPorts, SharedPriceSources};
 pub use router::units_page;
 pub(crate) use view::dialog::{help, refusal};
 
@@ -59,6 +60,8 @@ impl PageSnapshot for Option<UnitPricesSnapshot> {
 /// Dialog keys its Dialogs open on, and the Clock the Set price Dialog reads now from.
 pub struct UnitsSetup {
     pub ports: SharedPorts,
+    /// The device's Price Sources and their API keys, in `personal-ledger.conf` (#1855).
+    pub sources: SharedPriceSources,
     /// The Unit Deletion module's port over the Units and Institutions stores, which Delete unit
     /// writes through (#903).
     pub deletion: lib_unit_deletion::SharedUnitDeletion,
@@ -75,16 +78,19 @@ impl UnitsSetup {
     /// `clock`, fetching through `fetching` when the Ledger has a price feed, and its Setup.
     pub fn new(
         ports: SharedPorts,
+        sources: SharedPriceSources,
         fetching: Option<lib_units::SharedFetching>,
         deletion: lib_unit_deletion::SharedUnitDeletion,
         dialog_keys: crate::dialog_keys::LiveDialogKeys,
         clock: lib_core::Clock,
         config: &KeyBindingConfig,
     ) -> (UnitsPagePresenter, Self) {
-        let presenter = UnitsPagePresenter::new(ports.clone(), clock.clone(), config)
-            .with_fetching(fetching.clone());
+        let presenter =
+            UnitsPagePresenter::new(ports.clone(), sources.clone(), clock.clone(), config)
+                .with_fetching(fetching.clone());
         let setup = Self {
             ports,
+            sources,
             deletion,
             dialog_keys,
             clock,
@@ -103,6 +109,7 @@ impl UnitsSetup {
         let config = KeyBindingConfig::default();
         Self::new(
             ports.units(),
+            lib_units::fake::no_sources(),
             None,
             ports.unit_deletion(),
             crate::dialog_keys::LiveDialogKeys::new(lib_viper::dialog::DialogKeys::of(

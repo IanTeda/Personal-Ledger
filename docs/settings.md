@@ -78,7 +78,7 @@ Configuration sections group related settings together. The application currentl
 * [Display]: the keys Settings › Display shows: colour_theme, colour_appearance, date_style, row_density, status_glyphs, start_sidebar_minimised, hint_bar and terminal_colours.
 * [Logs]: the keys Settings › Logs shows: log and log_file_path. Read by all three binaries, the Sync Server included.
 * [AI-Assistants]: whether the Assistant server runs, enabled, which Settings › AI assistants switches, and the port it listens on, port. Read by both apps.
-* [Secrets]: the API key secret, api_key_secret, which the Clients encrypt a ledger's Price Source API keys with. No Settings page shows it.
+* [Price-Source-*]: this device's Price Sources and their API keys, one section each, written by the Clients' Units page. Read by bin-tui and bin-desktop.
 * [Keybindings]: Navigation and action keybindings.
 * [Theme]: Colour Role overrides laid over the chosen Colour Theme, with [Theme.Light] and [Theme.Dark] for one Colour Variant. Read by bin-tui and bin-desktop.
 * [Sync-Server]: Sync Server-specific settings (bind address). This is the Sync Server binary's own section, not Settings › Sync server, which is kept in the Ledger. Only bin-sync-server uses the configuration settings. Both bin-tui and bin-desktop Sync Server settings are dynamic and thus use settings pulled from the database.
@@ -356,24 +356,29 @@ enabled = true
 port = 7421
 ```
 
-### Secrets Section
+### Price Source Sections
 
-The [Secrets] section holds this device's **API key secret**, which bin-tui and bin-desktop encrypt and read a ledger's Price Source API keys with ([Units](units.md)). The keys sync with the ledger; the secret never does, so every device that should read them needs the same secret in its own file. No Settings page shows or changes it, and the app never prints it, in a log or anywhere else. Settings › Backups shows only its fingerprint, *Encryption key · 3F9A-21C0* or *Not set*, so you can check two devices share the same secret; there is no Copy. If the secret is lost, **Remove all API keys** on that page, after a confirm, deletes every saved key from the ledger, on every device that syncs it, and you enter them again.
+Each of this device's Price Sources is a section of its own, written whole by the Units page of bin-tui and bin-desktop when you add one, edit it or save its API key ([Units](units.md)). They are the device's, never the ledger's, and never travel with it: a unit names its source, and reads *Not on this device* on a device without it. Don't edit them while an app is running, since it rewrites them from what it holds.
 
-__api_key_secret:__
+A built-in source, CoinGecko, Yahoo Finance or Frankfurter, has a section only once you rename it, change its Updates or save its key, headed by its fixed key, such as `[Price-Source-coingecko]`, over `name`, `updates` (`every_15_minutes`, `hourly`, `daily` or `manual_only`) and an optional `api_key`. A custom source's section is headed by a slug of its name, such as `[Price-Source-my-feed]`, and adds its endpoint: `address`, `request`, `price_path`, `key_placement` (`param` or `header`) and `key_name` when it takes a key, `headers` (each `Name: value`, separated by `\n`), and a history request's five `history_` keys when it has one. A custom source is known by its name, ignoring case and spaces at either end, so the same name on two devices is the same source.
 
-* Type: String (Optional)
-* Default: unset. The first time an API key is saved on a ledger with none, a Client with no secret makes one, 256 random bits written as 43 base64url characters, and writes it here.
-* Environment Variable: PERSONAL_LEDGER_SECRETS__API_KEY_SECRET
+API keys are kept here as plain text. A file holding a Price Source must belong to you with no access for anyone else (`chmod 600`, its folder `chmod 700`), or its sources are ignored and the Units page names the file and the command that fixes it. A source a file above yours sets (the system file, the executable-directory or working-directory file, or `--config`) can't be edited or deleted in the app, which names that file. Environment variables can't set a Price Source.
 
 Example:
 
 ```ini
-[Secrets]
-api_key_secret = "copy-the-same-secret-onto-each-device"
-```
+[Price-Source-coingecko]
+name = "CoinGecko"
+updates = every_15_minutes
+api_key = "CG-your-demo-key"
 
-Keep it as you would a password: anyone with it and a copy of the ledger can read its API keys. Changing it on a device that saved keys leaves those keys unreadable there, until they are saved again with the new one.
+[Price-Source-my-feed]
+name = "My feed"
+updates = daily
+address = "https://prices.example.com"
+request = "/quote/{symbol}"
+price_path = "/price"
+```
 
 ## The Settings screen in the Desktop app
 
@@ -389,7 +394,7 @@ With no Ledger open, `g` `s` and `settings` still open Settings on the index, it
 Accounts, Categories, Tags and Payees live here rather than on the main rail. You reach them from the index, with `:settings accounts` (and likewise `categories`, `tags`, `payees`, `documents`, `inventory`), or with the Command alias `:<domain> settings` (`:accounts settings`, `:categories settings`, `:tags settings` and `:payees settings`), which runs the same Command. `:units settings` and `:institutions settings` open their pages the same way.
 
 - Press `g` `s`, type `:settings` or click Settings on the main rail to open Settings on the index, even when a page is already showing. `j` and `k` move the index's cursor; no page opens until you choose one.
-- Press `enter` or `l`, or click an entry in either list, to open the page under the cursor with the keyboard in it. `:settings <page>` (such as `:settings units`), the page picker and a jump from another View to one of a page's records open that page straight away. Page keys such as `e` (edit), `d` (delete), `n` (new), `x` (remove) and `m` (merge) act on the open page. The pages' own actions are Commands too, each opening its page first: `:sync-server sync` (`s`) and `:sync-server edit` (`e`) on Sync server, `:backups create` (`B`), `:backups export` (`X`), `:backups edit-git` (`e`) and `:backups remove-api-keys` (`x`) on Backups, and `:logs clear` (`c`) on Logs. Editing the Sync Server and Git backup aren't built yet, so those two say so. `:settings history` is listed too, but not yet built.
+- Press `enter` or `l`, or click an entry in either list, to open the page under the cursor with the keyboard in it. `:settings <page>` (such as `:settings units`), the page picker and a jump from another View to one of a page's records open that page straight away. Page keys such as `e` (edit), `d` (delete), `n` (new), `x` (remove) and `m` (merge) act on the open page. The pages' own actions are Commands too, each opening its page first: `:sync-server sync` (`s`) and `:sync-server edit` (`e`) on Sync server, `:backups create` (`B`), `:backups export` (`X`) and `:backups edit-git` (`e`) on Backups, and `:logs clear` (`c`) on Logs. Editing the Sync Server and Git backup aren't built yet, so those two say so. `:settings history` is listed too, but not yet built.
 - `Esc`, `h` and the left arrow on a page go back to the index, at every window size. `Esc` backs out one step at a time: a dialog or search first, then the page back to the index.
 - In a wider window, clicking an entry in the docked list while a page is showing opens that page and leaves the keyboard on the docked list, its entry selected. `j` and `k` then show each page in turn, `enter`, `l` or the right arrow move the keyboard into the page, and `Esc` goes back to the index. A narrow window docks no list, so there the page takes the keyboard.
 - In the widest (X-Large) window the index also docks a detail pane at the right, which follows the index's cursor. Its **Page** block names the page under the cursor, says whether it belongs to this device or the Ledger, what it is for and its current values, read-only (a list page shows a count and one headline figure, such as the Accounts' net worth), with an **Open** button that opens the page as `enter` does. Its **This device or This Ledger** block says where each kind of setting is kept and whether it syncs. With no Ledger open, a This ledger page's pane shows no values, says "No Ledger open: :open or :new first" and its **Open** does nothing. The pane never takes the keyboard, and no pane shows while a page is open or in a narrower window.

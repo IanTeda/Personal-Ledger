@@ -12,7 +12,6 @@
 //! can, as [`Error::BaseUnitRefused`].
 
 mod choose_base_unit;
-mod remove_api_keys;
 mod remove_setting;
 mod rename_ledger;
 mod restore_setting;
@@ -22,7 +21,6 @@ mod set_ledger_owner;
 mod write_setting;
 
 pub use choose_base_unit::ChooseBaseUnit;
-pub use remove_api_keys::RemoveApiKeys;
 pub use remove_setting::RemoveSetting;
 pub use rename_ledger::RenameLedger;
 pub use restore_setting::RestoreSetting;

@@ -50,7 +50,7 @@ fn on_storage_with_bills(storage: crate::Storage) -> OnStorage {
     let pending = storage.pending.clone();
     let shared = Stores::from(storage).share();
     let stores = shared.stores.clone();
-    let (built, _) = LedgerPorts::over(shared, crate::ports::test_support::secret());
+    let (built, _) = LedgerPorts::over(shared);
     let bills = built.bills();
     let payments = built.bill_payments();
     let deletion = built.account_deletion().deletion;

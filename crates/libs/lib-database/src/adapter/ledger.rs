@@ -238,12 +238,7 @@ mod tests {
                 let units =
                     lib_units::fake::InMemoryPorts::sample(crate::test_support::fixed_now());
                 let mut transaction = pool.begin().await?;
-                crate::UnitsAdapter::seed_in(
-                    &mut transaction,
-                    &units.units.units,
-                    &units.price_sources.records,
-                )
-                .await?;
+                crate::UnitsAdapter::seed_in(&mut transaction, &units.units.units).await?;
                 transaction.commit().await?;
                 Ok(())
             })

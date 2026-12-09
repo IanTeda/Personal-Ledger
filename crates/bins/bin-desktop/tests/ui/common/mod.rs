@@ -183,6 +183,27 @@ pub struct Device<'c> {
     /// The configuration file in place of the Harness's own, `Some(None)` for none. A file named
     /// here is only read, never written, by a test that only looks.
     pub file: Option<Option<std::path::PathBuf>>,
+    /// A configuration file above the user's, as the system file is, holding this text, restricted
+    /// as the ownership check wants; empty for none. Its Price Sources are Overrides. With one,
+    /// `env` is not read.
+    pub above: &'c str,
+    /// Price Sources the user's file holds as start-up reads it, written there first (#1855).
+    pub sources: Vec<lib_units::PriceSourceRecord>,
+}
+
+/// `text` written as `personal-ledger.conf` in `folder`, the folder `0700` and the file `0600`, as
+/// the ownership check wants a file holding Price Sources.
+fn restricted(folder: &std::path::Path, text: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    std::fs::create_dir_all(folder).expect("the folder is made");
+    let path = folder.join("personal-ledger.conf");
+    std::fs::write(&path, text).expect("the file is written");
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
+        .expect("the folder is restricted");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+        .expect("the file is restricted");
+    path
 }
 
 /// The date every test is anchored to, so scopes and seeded relative dates never drift.
@@ -340,13 +361,29 @@ impl<'a> Harness<'a> {
     /// As [`Harness::new`], on the Sample Ledger as `arrange` leaves it: the state a test needs set
     /// on the in-memory stores before the Shell is built on them.
     pub fn arrange(app: &'a mut TestAppContext, arrange: impl FnOnce(&mut FakeStores)) -> Self {
+        Self::arrange_with(app, Vec::new(), arrange)
+    }
+
+    /// As [`Harness::arrange`], on a device whose `personal-ledger.conf` holds `sources`.
+    pub fn arrange_with(
+        app: &'a mut TestAppContext,
+        sources: Vec<lib_units::PriceSourceRecord>,
+        arrange: impl FnOnce(&mut FakeStores),
+    ) -> Self {
         let mut fakes = FakeStores::sample(today());
         arrange(&mut fakes);
-        Self::build(
+        let (stores, commits) = Stores::fake(fakes);
+        Self::build_on(
             app,
             lib_tracing::LogBuffer::new(lib_tracing::LOG_CAPACITY),
             None,
-            Stores::fake(fakes),
+            (Some(in_memory(stores)), commits),
+            KeyBindingConfig::default(),
+            PersistedState::default(),
+            Device {
+                sources,
+                ..Device::default()
+            },
         )
     }
 
@@ -358,6 +395,19 @@ impl<'a> Harness<'a> {
             lib_units::fake::FakeTransport,
             std::sync::mpsc::Receiver<lib_units::PriceResponse>,
         ),
+        arrange: impl FnOnce(&mut FakeStores),
+    ) -> Self {
+        Self::fetching_with(app, (transport, responses), Vec::new(), arrange)
+    }
+
+    /// As [`Harness::fetching`], on a device whose `personal-ledger.conf` holds `sources`.
+    pub fn fetching_with(
+        app: &'a mut TestAppContext,
+        (transport, responses): (
+            lib_units::fake::FakeTransport,
+            std::sync::mpsc::Receiver<lib_units::PriceResponse>,
+        ),
+        sources: Vec<lib_units::PriceSourceRecord>,
         arrange: impl FnOnce(&mut FakeStores),
     ) -> Self {
         // The one Ledger the Shell opens takes the channel; a second would build no feed.
@@ -373,7 +423,7 @@ impl<'a> Harness<'a> {
                 cx,
             );
         });
-        Self::arrange(app, arrange)
+        Self::arrange_with(app, sources, arrange)
     }
 
     /// Writes to the stores as something outside the app would, a sync or a second window: into
@@ -600,19 +650,40 @@ impl<'a> Harness<'a> {
             env,
             conf,
             file,
+            above,
+            sources,
         } = device;
         let conf_dir = tempfile::tempdir().expect("a temporary directory");
+        // Restricted as a configuration folder is, so the Price Sources written there are read.
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(conf_dir.path(), std::fs::Permissions::from_mode(0o700))
+                .expect("the folder is restricted");
+        }
         let conf_path = conf_dir.path().join("personal-ledger.conf");
         if !conf.is_empty() {
             std::fs::write(&conf_path, conf).expect("the conf file is written");
         }
-        let writer = lib_config::ConfigWriter::new(
-            file.unwrap_or(Some(conf_path)),
-            lib_config::Overrides::environment(
-                env.iter()
-                    .map(|(name, value)| ((*name).to_string(), (*value).to_string())),
-            ),
-        );
+        let writer = if above.is_empty() {
+            lib_config::ConfigWriter::new(
+                file.unwrap_or(Some(conf_path)),
+                lib_config::Overrides::environment(
+                    env.iter()
+                        .map(|(name, value)| ((*name).to_string(), (*value).to_string())),
+                ),
+            )
+        } else {
+            let above_path = restricted(&conf_dir.path().join("etc"), above);
+            lib_config::ConfigWriter::with_assistant_files(
+                Some(conf_path.clone()),
+                vec![(above_path, false), (conf_path, true)],
+            )
+        };
+        let device_sources = lib_price_feed::ConfPriceSourcesFile::over(writer.clone());
+        for source in &sources {
+            lib_units::PriceSourcesFile::add(&device_sources, source)
+                .expect("the user's file takes the source");
+        }
         app.update(|cx| {
             gpui_component::init(cx);
             theme::colours::init(ThemeOverrides::default(), cx);

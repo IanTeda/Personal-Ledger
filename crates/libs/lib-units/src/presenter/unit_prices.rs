@@ -435,11 +435,18 @@ impl UnitPricesPresenter {
         let (Some(_), Some(unit)) = (&self.fetching, self.unit_row()) else {
             return vec![Grain::Week];
         };
-        let ports = self.ports.borrow();
-        let catalogue = ports.source_catalogue();
+        let Some(catalogue) = self.catalogue() else {
+            return vec![Grain::Week];
+        };
         catalogue
             .linked(&unit.link)
             .map_or_else(|| vec![Grain::Week], |source| source.grains())
+    }
+
+    /// The device's Price Sources, read through the Client's fetching, which only a finer grain
+    /// needs.
+    fn catalogue(&self) -> Option<crate::protocols::SourceCatalogue> {
+        Some(self.fetching.as_ref()?.borrow().catalogue())
     }
 
     /// Shows `grain` from its current window, asking for it if it is a finer one.
@@ -471,8 +478,7 @@ impl UnitPricesPresenter {
     /// source's reach. `None` when it can.
     fn beyond_reach(&self) -> Option<String> {
         let unit = self.unit_row()?;
-        let ports = self.ports.borrow();
-        let catalogue = ports.source_catalogue();
+        let catalogue = self.catalogue()?;
         let source = catalogue.linked(&unit.link)?;
         let reach = source.reach(self.grain)?;
         let (first, _) = fine_window(self.grain, self.today(), self.fine_back.saturating_add(1));
@@ -532,13 +538,11 @@ impl UnitPricesPresenter {
             });
             return (shown, empty);
         }
-        let name = {
-            let ports = self.ports.borrow();
-            let catalogue = ports.source_catalogue();
+        let name = self.catalogue().map_or_else(String::new, |catalogue| {
             catalogue
                 .linked(&unit.link)
                 .map_or_else(String::new, |source| source.name.to_string())
-        };
+        });
         let window_empty = || match self.grain {
             Grain::Hour => msg::units_prices_window_empty_hour(),
             Grain::Week | Grain::Day => msg::units_prices_window_empty_day(),
@@ -978,7 +982,6 @@ mod tests {
 
         use super::*;
         use crate::fake::LedgerPricesFixture;
-        use crate::protocols::UnitsPorts as _;
         use crate::{
             COINGECKO, FRANKFURTER, Precision, PriceLink, TransportError, TransportOutcome,
             UnitKind,
@@ -1345,7 +1348,7 @@ mod tests {
             );
             assert_eq!(btc.prices.notices(), []);
             let ports = btc.prices.ports().borrow();
-            let catalogue = ports.source_catalogue();
+            let catalogue = btc.prices.sources().catalogue();
             let coingecko = catalogue.source(COINGECKO).expect("built in");
             let unit = ports.units.unit(UnitId::SEED_BTC).expect("btc");
             let fetching = btc.prices.fetching().borrow();
@@ -1372,8 +1375,8 @@ mod tests {
                 btc.view().empty.as_deref(),
                 Some("Couldn't fetch: couldn't reach CoinGecko. Press z to go back to weekly.")
             );
-            let ports = btc.prices.ports().borrow();
-            let catalogue = ports.source_catalogue();
+            let _ports = btc.prices.ports().borrow();
+            let catalogue = btc.prices.sources().catalogue();
             let coingecko = catalogue.source(COINGECKO).expect("built in");
             assert!(
                 btc.prices

@@ -47,7 +47,7 @@ impl FetchSource {
         fetching: &mut PriceFetching,
         now: Timestamp,
     ) -> Result<usize> {
-        let catalogue = ports.source_catalogue();
+        let catalogue = fetching.catalogue();
         let source = catalogue.source(self.id).ok_or(Error::PriceSourceGone)?;
         if source.endpoint().is_none() {
             return Err(Error::NotFetched);
@@ -73,7 +73,7 @@ impl FetchSource {
             return Ok(0);
         }
         // Asked for, so its outcome is told.
-        let key = ports.keys().key(self.id);
+        let key = catalogue.key(self.id);
         let sent = fetching.ask_round(&source, &asked, key.as_ref(), now)?;
         Ok(sent.len())
     }
@@ -86,8 +86,9 @@ mod tests {
     use lib_core::{Date, UnitId};
 
     use super::*;
-    use crate::fake::{FakeTransport, InMemoryPorts};
+    use crate::fake::{FakeTransport, InMemoryPorts, InMemoryPriceSourcesFile};
     use crate::presenter::test_support::now;
+    use crate::protocols::PriceSourcesFile as _;
     use crate::{
         BuiltInOverride, COINGECKO, FRANKFURTER, MANUAL_ENTRY, Precision, PriceLink,
         PriceSourceRecord, UnitKind, UnitRow, Updates,
@@ -109,6 +110,7 @@ mod tests {
 
     struct Ask {
         ports: InMemoryPorts,
+        sources: Rc<InMemoryPriceSourcesFile>,
         transport: FakeTransport,
         fetching: PriceFetching,
     }
@@ -117,9 +119,11 @@ mod tests {
         let mut ports = InMemoryPorts::sample(now());
         ports.units.units.extend(units);
         let transport = FakeTransport::default();
-        let fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let sources = Rc::new(InMemoryPriceSourcesFile::default());
+        let fetching = PriceFetching::new(Rc::new(transport.clone()), sources.clone());
         Ask {
             ports,
+            sources,
             transport,
             fetching,
         }
@@ -161,14 +165,13 @@ mod tests {
             now(),
         );
         let mut ask = on(vec![eur]);
-        ask.ports
-            .price_sources
-            .records
-            .push(PriceSourceRecord::BuiltIn(BuiltInOverride {
+        ask.sources
+            .add(&PriceSourceRecord::BuiltIn(BuiltInOverride {
                 id: FRANKFURTER,
                 name: "Frankfurter".into(),
                 updates: Updates::ManualOnly,
-            }));
+            }))
+            .expect("Frankfurter has no section");
 
         assert_eq!(ask.run(FRANKFURTER), Ok(1));
     }

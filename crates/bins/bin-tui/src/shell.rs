@@ -150,10 +150,10 @@ pub struct Shell {
     /// Writes Display's Configuration rows to the user's `personal-ledger.conf`. A `Shell` built
     /// without one has nowhere to write, so those rows stay read-only.
     config_writer: ConfigWriter,
-    /// `[Secrets] api_key_secret`, which each Ledger opened reads its Price Source API keys with,
-    /// and where one generated for a Ledger's first key is kept (ADR-0043). A `Shell` built
-    /// without Configuration keeps a generated one in memory only.
-    api_key_secret: lib_database::ApiKeySecret,
+    /// The device's Price Sources and their API keys, in `personal-ledger.conf`, which each Ledger
+    /// opened fetches with and which outlive it (#1855). A `Shell` built without Configuration
+    /// reads none and writes none.
+    price_sources: lib_units::SharedPriceSources,
     /// The recent `tracing` events `main` captures, which Settings › Logs shows. A `Shell` built
     /// without one holds an empty buffer nothing feeds.
     logs: LogBuffer,
@@ -303,7 +303,7 @@ impl Shell {
             settings_page: Rc::default(),
             settings_values: Rc::default(),
             config_writer: ConfigWriter::default(),
-            api_key_secret: lib_database::ApiKeySecret::in_memory(None),
+            price_sources: Rc::new(lib_price_feed::ConfPriceSourcesFile::default()),
             logs: LogBuffer::new(LOG_CAPACITY),
             outside: Box::new(System),
             assistants: Rc::new(RefCell::new(AssistantsHost::detached(
@@ -540,10 +540,7 @@ impl Shell {
         values.configuration = Configuration::from_config(config, &writer);
         values.ledger_folder = config.general.data().to_path_buf();
         drop(values);
-        self.api_key_secret = lib_database::ApiKeySecret::new(
-            config.secrets.api_key_secret().cloned(),
-            writer.clone(),
-        );
+        self.price_sources = Rc::new(lib_price_feed::ConfPriceSourcesFile::over(writer.clone()));
         self.config_writer = writer;
         self
     }
@@ -568,13 +565,14 @@ impl Shell {
             stores,
             clock.clone(),
             &self.keybindings,
-            self.api_key_secret.clone(),
+            self.price_sources.clone(),
         );
         // The Units' price fetching, on a feed of this Ledger's own, dropped with it (ADR-0062).
         let feed = self.price_feeds.as_ref().and_then(|feeds| feeds());
         let prices = feed.map(|feed| {
             let prices = lib_units::presenter::LedgerPrices::open(
                 units.ports.clone(),
+                units.sources.clone(),
                 feed.transport,
                 feed.responses,
                 clock,
@@ -3120,9 +3118,7 @@ fn module_action(
             match settings_keymap::backups_keymap(config).event_for(command)? {
                 BackupsEvent::EditGit => BackupCommand::Git,
                 // No run yet: their page's own keys say so.
-                BackupsEvent::BackupNow | BackupsEvent::ExportLedger | BackupsEvent::RemoveKeys => {
-                    return None;
-                }
+                BackupsEvent::BackupNow | BackupsEvent::ExportLedger => return None,
             },
         ),
         _ => return None,

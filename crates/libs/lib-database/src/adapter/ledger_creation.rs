@@ -106,7 +106,7 @@ fn write(path: &Path, ledger: NewLedger, fail_before_commit: bool) -> Result<()>
         } = ledger;
         let mut conn = pool.begin().await?;
         let base = base_unit.id;
-        UnitsAdapter::seed_in(&mut conn, &[base_unit], &[]).await?;
+        UnitsAdapter::seed_in(&mut conn, &[base_unit]).await?;
         let row = LedgerRow {
             name,
             owner,

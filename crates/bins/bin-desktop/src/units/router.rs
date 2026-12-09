@@ -23,10 +23,17 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
     fn open_dialog(&mut self, dialog: Which) -> bool {
         let setup = self.setup;
         let (ports, keys) = (setup.ports.clone(), setup.dialog_keys.get());
+        let sources = setup.sources.clone();
         match dialog {
-            Which::AddUnit => self.open(UnitFormPresenter::add(ports, setup.clock.clone(), keys)),
+            Which::AddUnit => self.open(UnitFormPresenter::add(
+                ports,
+                sources,
+                setup.clock.clone(),
+                keys,
+            )),
             Which::EditUnit(id) => {
-                let Some(form) = UnitFormPresenter::edit(ports, setup.clock.clone(), id, keys)
+                let Some(form) =
+                    UnitFormPresenter::edit(ports, sources, setup.clock.clone(), id, keys)
                 else {
                     return false;
                 };
@@ -57,23 +64,24 @@ impl UnitsRouter for PageRouter<'_, '_, UnitsPagePresenter> {
                 self.open(set);
             }
             Which::AddPriceSource => {
-                let form = PriceSourceFormPresenter::add(ports, keys);
+                let form = PriceSourceFormPresenter::add(ports, sources, keys);
                 self.open(testing(form, setup));
             }
             Which::AddPriceSourceFor(unit) => {
-                let Some(form) = PriceSourceFormPresenter::add_for(ports, unit, keys) else {
+                let Some(form) = PriceSourceFormPresenter::add_for(ports, sources, unit, keys)
+                else {
                     return false;
                 };
                 self.open(testing(form, setup));
             }
             Which::EditPriceSource(id) => {
-                let Some(form) = PriceSourceFormPresenter::edit(ports, id, keys) else {
+                let Some(form) = PriceSourceFormPresenter::edit(ports, sources, id, keys) else {
                     return false;
                 };
                 self.open(testing(form, setup));
             }
             Which::DeletePriceSource(id) => {
-                let Some(delete) = DeletePriceSourcePresenter::new(ports, id, keys) else {
+                let Some(delete) = DeletePriceSourcePresenter::new(ports, sources, id, keys) else {
                     return false;
                 };
                 self.open(delete);

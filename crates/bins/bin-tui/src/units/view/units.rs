@@ -122,8 +122,13 @@ impl UnitsView {
     /// and the time from.
     pub fn new(setup: &UnitsSetup) -> Self {
         let shared: SharedPorts = setup.ports.clone();
-        let presenter = UnitsPagePresenter::new(shared, setup.clock.clone(), &setup.config)
-            .with_fetching(setup.fetching.clone());
+        let presenter = UnitsPagePresenter::new(
+            shared,
+            setup.sources.clone(),
+            setup.clock.clone(),
+            &setup.config,
+        )
+        .with_fetching(setup.fetching.clone());
         Self {
             presenter,
             setup: setup.clone(),

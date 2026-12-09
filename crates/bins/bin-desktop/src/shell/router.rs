@@ -183,7 +183,7 @@ pub fn build(
         cx,
     );
     shell.configuration = configuration;
-    shell.api_key_secret = device.api_key_secret();
+    shell.price_sources = device.price_sources();
     if let Some(ledger) = ledger {
         shell.open_ledger(ledger, cx);
     }
@@ -250,8 +250,9 @@ pub struct Root {
     debug_toast_kind: usize,
     /// The `[keybindings]` in effect, which a Ledger opened at run time builds its keymaps from.
     keybindings: KeyBindingConfig,
-    /// The device's API key secret, which each Ledger opened reads its Price Source keys with.
-    api_key_secret: lib_database::ApiKeySecret,
+    /// The device's Price Sources and their API keys, in `personal-ledger.conf`: held here, not
+    /// on the Open Ledger, so they outlive it (#1855).
+    price_sources: lib_units::SharedPriceSources,
     /// The configuration file Settings writes, which a THIS DEVICE page names on the status line.
     configuration_file: Option<std::path::PathBuf>,
     /// Everything built on the Ledger file, `None` with no Ledger open: the one source of truth
@@ -327,7 +328,7 @@ impl Root {
             #[cfg(debug_assertions)]
             debug_toast_kind: 0,
             keybindings: keybindings.clone(),
-            api_key_secret: lib_database::ApiKeySecret::in_memory(None),
+            price_sources: Rc::new(lib_price_feed::ConfPriceSourcesFile::default()),
             creation,
             folders,
             configuration_file: snapshot.file.clone(),

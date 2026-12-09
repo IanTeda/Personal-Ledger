@@ -6,11 +6,12 @@
 //! [`UnitsRouter`], which each Client implements.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use lib_core::{AccountType, Date, Money, PriceSourceId, UnitId};
 use lib_toast::Notify;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 
 use crate::{
     PriceLink, PriceSource, PriceSourceRecord, Result, UnitRow, linked_source, price_source,
@@ -40,51 +41,165 @@ pub trait UnitRepository {
     fn delete_unit(&mut self, id: UnitId);
 }
 
-/// The stored Price Source rows: Custom sources and a person's overrides of the built-ins. Manual
-/// entry and the built-in definitions are code, never stored (ADR-0043).
-pub trait PriceSourceRepository {
-    fn price_source_records(&self) -> Vec<PriceSourceRecord>;
-
-    /// Writes `record`, replacing the row with its id or adding it.
-    fn upsert_price_source(&mut self, record: PriceSourceRecord);
-
-    fn delete_price_source(&mut self, id: PriceSourceId);
+/// Where a device's Price Source comes from: the user's own `personal-ledger.conf`, which Settings
+/// writes, or a file above it, an Override, whose source is refused Edit and Delete (ADR-0043's
+/// amendment "Price Sources and their API keys belong to the device").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceLayer {
+    User,
+    /// Set by this file, never written here.
+    Override(PathBuf),
 }
 
-/// What the Ledger holds for a Price Source's API key, as this device reads it: the pane's API key
-/// fact.
+/// One source the device's configuration files hold: a built-in's name and Updates or a whole
+/// Custom source, with its layer and any API key.
+#[derive(Clone)]
+pub struct DeviceSource {
+    pub record: PriceSourceRecord,
+    pub layer: SourceLayer,
+    pub key: Option<SecretString>,
+}
+
+/// Never the key itself.
+impl std::fmt::Debug for DeviceSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceSource")
+            .field("record", &self.record)
+            .field("layer", &self.layer)
+            .field("key", &self.key.as_ref().map(|_| "[redacted]"))
+            .finish()
+    }
+}
+
+impl PartialEq for DeviceSource {
+    fn eq(&self, other: &Self) -> bool {
+        self.record == other.record
+            && self.layer == other.layer
+            && self.key.as_ref().map(ExposeSecret::expose_secret)
+                == other.key.as_ref().map(ExposeSecret::expose_secret)
+    }
+}
+
+impl Eq for DeviceSource {}
+
+/// Why a configuration file's Price Sources weren't read, as Assistants' files are refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceFileRefusal {
+    /// Others can read the file (`file`) or write its folder (`folder`).
+    NotRestricted {
+        file: bool,
+        folder: bool,
+    },
+    /// A Price Source section the reader can't take, at this line.
+    Garbled {
+        line: usize,
+    },
+    Unreadable,
+}
+
+/// A configuration file whose Price Sources are missing, with why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedSourceFile {
+    pub path: PathBuf,
+    pub refusal: SourceFileRefusal,
+}
+
+impl RefusedSourceFile {
+    /// The commands that restrict the file and its folder, the file's first: `chmod 600 <file>`,
+    /// `chmod 700 <folder>`. None for a file refused another way.
+    pub fn fixes(&self) -> Vec<String> {
+        let SourceFileRefusal::NotRestricted { file, folder } = self.refusal else {
+            return Vec::new();
+        };
+        let mut fixes = Vec::new();
+        if file {
+            fixes.push(format!("chmod 600 {}", self.path.display()));
+        }
+        if folder && let Some(parent) = self.path.parent() {
+            fixes.push(format!("chmod 700 {}", parent.display()));
+        }
+        fixes
+    }
+}
+
+/// Every Price Source the device's configuration files hold, merged across their layers, and every
+/// file refused.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceSources {
+    pub sources: Vec<DeviceSource>,
+    pub refused: Vec<RefusedSourceFile>,
+}
+
+/// The device's Price Sources and their API keys (ADR-0043's amendment "Price Sources and their API
+/// keys belong to the device"), each a section of a configuration file. A read merges every layer;
+/// a write changes only the user's own file, its one section. Never undoable and never History: a
+/// write is the file's, not the Ledger's. Manual entry and the built-ins' endpoints are code, never
+/// written.
+pub trait PriceSourcesFile {
+    /// Every source the files hold, with its layer and key, and every file refused. A device with
+    /// no configuration folder reads none.
+    fn read(&self) -> DeviceSources;
+
+    /// Adds `record`'s section to the user's file.
+    ///
+    /// # Errors
+    /// [`crate::Error::SourceNameTaken`] when the device already has the source,
+    /// [`crate::Error::SourceOverridden`] when a file above the user's sets it,
+    /// [`crate::Error::SourcesFileRefused`] when the user's file fails its check,
+    /// [`crate::Error::NoSourcesFile`] with no user's file, and
+    /// [`crate::Error::SourcesNotWritten`] when the file can't be written.
+    fn add(&self, record: &PriceSourceRecord) -> Result<()>;
+
+    /// Replaces `record`'s section in the user's file, keeping its key.
+    ///
+    /// # Errors
+    /// [`crate::Error::PriceSourceGone`] when the user's file has no such section, and as
+    /// [`Self::add`].
+    fn replace(&self, record: &PriceSourceRecord) -> Result<()>;
+
+    /// Removes source `id`'s section, its key with it.
+    ///
+    /// # Errors
+    /// As [`Self::replace`].
+    fn remove(&self, id: PriceSourceId) -> Result<()>;
+
+    /// Stores `key` for source `id`, replacing any. A built-in with no section gets one, holding
+    /// its default name and Updates.
+    ///
+    /// # Errors
+    /// As [`Self::replace`].
+    fn set_key(&self, id: PriceSourceId, key: SecretString) -> Result<()>;
+
+    /// Removes source `id`'s key; nothing when it has none.
+    ///
+    /// # Errors
+    /// As [`Self::replace`].
+    fn remove_key(&self, id: PriceSourceId) -> Result<()>;
+
+    /// The records of every source read, without their layers or keys.
+    fn price_source_records(&self) -> Vec<PriceSourceRecord> {
+        self.read()
+            .sources
+            .into_iter()
+            .map(|source| source.record)
+            .collect()
+    }
+
+    /// The sources as the Presenters list them, read once.
+    fn catalogue(&self) -> SourceCatalogue {
+        SourceCatalogue::new(self.read())
+    }
+}
+
+/// The device's Price Sources as one handle, built once by each Client and held beside its
+/// `LedgerPorts`, so it outlives a Ledger closing.
+pub type SharedPriceSources = Rc<dyn PriceSourcesFile>;
+
+/// Whether the device holds an API key for a Price Source: the pane's API key fact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyState {
     NotSet,
     Saved,
-    /// A key is saved but won't decrypt here: no API key secret, or another device's (ADR-0043).
-    Unreadable,
-}
-
-/// The API keys a Ledger keeps for its Price Sources, built-ins included. The adapter encrypts
-/// them with this device's API key secret (ADR-0043), so a key goes in and comes out only as a
-/// [`SecretString`], and a write is never undoable.
-pub trait PriceSourceKeys {
-    /// `source`'s key, or `None` when there is none or it won't decrypt here, which reads as Key
-    /// missing.
-    fn key(&self, source: PriceSourceId) -> Option<SecretString>;
-
-    fn key_state(&self, source: PriceSourceId) -> KeyState;
-
-    /// Whether this device may write keys on this Ledger: its secret matches the one the Ledger's
-    /// keys were saved with, or the Ledger has none. One secret per Ledger, so the key field is
-    /// off otherwise.
-    fn can_write(&self) -> bool;
-
-    /// Stores `key` for `source`, replacing any.
-    ///
-    /// # Errors
-    /// [`crate::Error::KeysLocked`] when [`Self::can_write`] is false, and
-    /// [`crate::Error::KeyNotSaved`] when no API key secret could be made for it.
-    fn store_key(&mut self, source: PriceSourceId, key: SecretString) -> Result<()>;
-
-    /// Removes `source`'s key, if it has one.
-    fn remove_key(&mut self, source: PriceSourceId);
 }
 
 /// Which Unit is the base: what new Accounts default to and what the net worth is figured in.
@@ -155,8 +270,6 @@ impl UnitUsage for UnitUse {
 pub trait UnitsPorts {
     fn units(&self) -> &dyn UnitRepository;
 
-    fn price_sources(&self) -> &dyn PriceSourceRepository;
-
     fn base_unit(&self) -> &dyn BaseUnitRepository;
 
     fn usage(&self) -> &dyn UnitUsage;
@@ -165,31 +278,70 @@ pub trait UnitsPorts {
 
     fn openings(&self) -> &dyn UnitOpenings;
 
-    fn keys(&self) -> &dyn PriceSourceKeys;
-
-    /// The keys for one write, apart from [`Self::split_mut`]'s ports: a key write is never undone
-    /// with the rows it is saved beside.
-    fn keys_mut(&mut self) -> &mut dyn PriceSourceKeys;
-
     fn split_mut(&mut self) -> PortsMut<'_>;
-
-    /// The Price Sources as the Presenters list them, read once from the stored records.
-    fn source_catalogue(&self) -> SourceCatalogue {
-        SourceCatalogue {
-            records: self.price_sources().price_source_records(),
-            manual: lib_locale::msg::price_source_manual_entry(),
-        }
-    }
 }
 
-/// The stored Price Source records with Manual entry's localised name, which together make the
+/// The device's Price Source records with Manual entry's localised name, which together make the
 /// sources ([`price_sources`]): owned, so the sources can borrow from it.
+#[derive(Debug, Clone)]
 pub struct SourceCatalogue {
     records: Vec<PriceSourceRecord>,
+    device: DeviceSources,
     manual: String,
 }
 
 impl SourceCatalogue {
+    pub fn new(device: DeviceSources) -> Self {
+        Self {
+            records: device
+                .sources
+                .iter()
+                .map(|source| source.record.clone())
+                .collect(),
+            device,
+            manual: lib_locale::msg::price_source_manual_entry(),
+        }
+    }
+
+    /// The file layer source `id` comes from; `None` for one no file holds, Manual entry and a
+    /// built-in on its defaults, which are the user's to change.
+    pub fn layer(&self, id: PriceSourceId) -> Option<&SourceLayer> {
+        self.device_source(id).map(|source| &source.layer)
+    }
+
+    /// The file that sets source `id` above the user's, which refuses its Edit and Delete.
+    pub fn overridden_by(&self, id: PriceSourceId) -> Option<&std::path::Path> {
+        match self.layer(id)? {
+            SourceLayer::Override(path) => Some(path),
+            SourceLayer::User => None,
+        }
+    }
+
+    /// Source `id`'s API key, if the device holds one.
+    pub fn key(&self, id: PriceSourceId) -> Option<SecretString> {
+        self.device_source(id)?.key.clone()
+    }
+
+    pub fn key_state(&self, id: PriceSourceId) -> KeyState {
+        if self.key(id).is_some() {
+            KeyState::Saved
+        } else {
+            KeyState::NotSet
+        }
+    }
+
+    /// The files whose Price Sources are missing.
+    pub fn refused(&self) -> &[RefusedSourceFile] {
+        &self.device.refused
+    }
+
+    fn device_source(&self, id: PriceSourceId) -> Option<&DeviceSource> {
+        self.device
+            .sources
+            .iter()
+            .find(|source| source.record.id() == id)
+    }
+
     /// Every source, in [`price_sources`]' order.
     pub fn sources(&self) -> Vec<PriceSource<'_>> {
         price_sources(&self.records, &self.manual)
@@ -219,7 +371,6 @@ impl SourceCatalogue {
 /// The ports borrowed together for one Interactor call.
 pub struct PortsMut<'a> {
     pub units: &'a mut dyn UnitRepository,
-    pub price_sources: &'a mut dyn PriceSourceRepository,
     pub base_unit: &'a mut dyn BaseUnitRepository,
     pub usage: &'a dyn UnitUsage,
 }

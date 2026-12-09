@@ -22,7 +22,9 @@ use super::{UnitChange, UnitsOutcome, joined};
 use crate::fetching::{FetchFailure, PriceFetching, SharedFetching};
 use crate::interactor::{FetchAll, FetchNow, FetchSource, ReactivateUnit};
 use crate::keymap::{FETCH_NOW, NEXT_TABLE, OPEN, SET_PRICE, TEST_SOURCE, unit_prices_keymap};
-use crate::protocols::{SharedPorts, UnitsDialog, UnitsRouter};
+use crate::protocols::{
+    RefusedSourceFile, SharedPorts, SharedPriceSources, SourceFileRefusal, UnitsDialog, UnitsRouter,
+};
 use crate::{Error, PriceSource, SourceOrigin, UnitRow, last_fetched, msg, units_by_code};
 
 /// A row of either table. One is selected at a time, the Units drawn above the Price Sources.
@@ -228,6 +230,9 @@ pub struct UnitsPageViewModel {
     pub price_sources_heading: String,
     pub source_columns: SourceColumns,
     pub price_sources: Vec<SourceLine>,
+    /// One line per configuration file whose Price Sources weren't read, naming it and its fix,
+    /// drawn under the Price Sources table; its sources are missing until it is fixed.
+    pub sources_refused: Vec<String>,
     /// The legend under the Units table for the ◆ that marks the base Unit.
     pub base_legend: String,
     /// The status-line legend for the selected row's table, as `(chord, action)`.
@@ -313,6 +318,9 @@ pub struct SourceLine {
     pub failed: bool,
     /// Whether it fetches but has not yet, which draws a muted ✗ before LAST UPDATED.
     pub not_fetched: bool,
+    /// `set by /etc/personal-ledger/personal-ledger.conf` for an Override, a source a file above
+    /// the user's sets, whose Edit and Delete are refused.
+    pub overridden: Option<String>,
     pub selected: bool,
 }
 
@@ -339,6 +347,8 @@ pub struct ActivityLine {
 
 pub struct UnitsPagePresenter {
     ports: SharedPorts,
+    /// The device's Price Sources, held beside the Ledger's ports.
+    sources: SharedPriceSources,
     clock: Clock,
     keymap: Keymap<UnitsPageEvent>,
     /// It may name a row that is gone, so it is read through [`Self::selection`].
@@ -365,11 +375,17 @@ pub struct UnitsPagePresenter {
 impl UnitsPagePresenter {
     /// The page and its prices view with their keys built from `config`, as
     /// [`PagePresenter::rebind`] builds them later.
-    pub fn new(ports: SharedPorts, clock: Clock, config: &KeyBindingConfig) -> Self {
+    pub fn new(
+        ports: SharedPorts,
+        sources: SharedPriceSources,
+        clock: Clock,
+        config: &KeyBindingConfig,
+    ) -> Self {
         let (keymap, prices_keymap, prices_keys) = Self::keymaps(config);
         Self {
             prices_keys,
             ports,
+            sources,
             clock,
             keymap,
             selected: None,
@@ -578,8 +594,7 @@ impl UnitsPagePresenter {
                     } = &outcome
                         && let Some(fetching) = &self.fetching
                     {
-                        let ports = self.ports.borrow();
-                        let catalogue = ports.source_catalogue();
+                        let catalogue = self.sources.catalogue();
                         if let Some(source) = catalogue.source(*source) {
                             fetching.borrow_mut().key_stored(&source);
                         }
@@ -607,7 +622,7 @@ impl UnitsPagePresenter {
     fn view(&self) -> UnitsPageViewModel {
         let ports = self.ports.borrow();
         let units = ports.units().units();
-        let catalogue = ports.source_catalogue();
+        let catalogue = self.sources.catalogue();
         let base = ports.base_unit().base_unit();
         let sources = catalogue.sources();
         let by_code = units_by_code(&units);
@@ -716,6 +731,9 @@ impl UnitsPagePresenter {
                     },
                     not_fetched: fetches && !asked && fetched.is_none() && round_failure.is_none(),
                     failed: round_failure.is_some(),
+                    overridden: catalogue
+                        .overridden_by(source.id)
+                        .map(|path| msg::units_source_overridden(&path.display().to_string())),
                     selected: selection == Some(UnitsRow::Source(source.id)),
                 }
             })
@@ -756,6 +774,7 @@ impl UnitsPagePresenter {
                 last_updated: msg::units_column_last_updated(),
             },
             price_sources: source_lines,
+            sources_refused: catalogue.refused().iter().map(refused_line).collect(),
             base_legend: msg::units_legend_base(),
             hints: self.hints(
                 selected_row,
@@ -790,6 +809,7 @@ impl UnitsPagePresenter {
             pane: self.docked.then(|| {
                 detail_pane(&PaneInput {
                     ports: &*ports,
+                    catalogue: &catalogue,
                     units: &units,
                     sources: &sources,
                     base,
@@ -804,6 +824,21 @@ impl UnitsPagePresenter {
             prices: self.prices.as_ref().map(UnitPricesPresenter::view_model),
             history,
         }
+    }
+}
+
+/// A configuration file whose Price Sources weren't read, as the page reports it: the file, why,
+/// and for a loose one the commands that restrict it, as AI Assistants reports its files.
+fn refused_line(refused: &RefusedSourceFile) -> String {
+    let path = refused.path.display().to_string();
+    match refused.refusal {
+        SourceFileRefusal::NotRestricted { .. } => {
+            msg::units_sources_refused_not_restricted(&path, &refused.fixes().join("; "))
+        }
+        SourceFileRefusal::Garbled { line } => {
+            msg::units_sources_refused_garbled(&path, &line.to_string())
+        }
+        SourceFileRefusal::Unreadable => msg::units_sources_refused_unreadable(&path),
     }
 }
 
@@ -873,7 +908,7 @@ impl UnitsPagePresenter {
     fn rows(&self) -> Vec<UnitsRow> {
         let ports = self.ports.borrow();
         let units = ports.units().units();
-        Self::rows_of(&units_by_code(&units), &ports.source_catalogue().sources())
+        Self::rows_of(&units_by_code(&units), &self.sources.catalogue().sources())
     }
 
     /// The selected row, or the first while nothing (or a removed row) is selected.
@@ -928,11 +963,11 @@ impl UnitsPagePresenter {
         let ports = self.ports.borrow();
         match row {
             UnitsRow::Unit(id) => ports.units().unit(id).map(|unit| {
-                let linked = ports.source_catalogue().linked(&unit.link).is_some();
+                let linked = self.sources.catalogue().linked(&unit.link).is_some();
                 f(Row::Unit(&unit, linked))
             }),
             UnitsRow::Source(id) => {
-                let catalogue = ports.source_catalogue();
+                let catalogue = self.sources.catalogue();
                 let source = catalogue.source(id)?;
                 Some(f(Row::Source(id, SourceKind::of(&source))))
             }
@@ -1016,7 +1051,7 @@ impl UnitsPagePresenter {
         if self.fetching.is_none() {
             return;
         }
-        let first = super::first_linked(&*self.ports.borrow(), id);
+        let first = super::first_linked(&*self.ports.borrow(), &self.sources.catalogue(), id);
         match first {
             Some(unit) => self.test_link(&unit, router),
             None => self.open(UnitsDialog::EditPriceSource(id), router),
@@ -1048,7 +1083,7 @@ impl UnitsPagePresenter {
         let offered = ports
             .units()
             .unit(id)
-            .is_some_and(|unit| self.fetches(&unit, &ports.source_catalogue().sources()));
+            .is_some_and(|unit| self.fetches(&unit, &self.sources.catalogue().sources()));
         if !offered {
             return;
         }
@@ -1057,7 +1092,7 @@ impl UnitsPagePresenter {
         let sent = FetchNow { id }.run(&*ports, &mut fetching.borrow_mut(), now);
         if sent.is_ok() {
             // Held by its source's `Retry-After`, it says so once, as the wait begins.
-            if let Some(toast) = wait_begun_toast(&*ports, &mut fetching.borrow_mut(), now) {
+            if let Some(toast) = wait_begun_toast(&mut fetching.borrow_mut(), now) {
                 router.notify(toast);
             }
             return;
@@ -1065,7 +1100,7 @@ impl UnitsPagePresenter {
         if !matches!(sent, Err(Error::KeyMissing)) {
             return;
         }
-        let catalogue = ports.source_catalogue();
+        let catalogue = self.sources.catalogue();
         if let Some(source) = ports
             .units()
             .unit(id)
@@ -1107,8 +1142,7 @@ impl UnitsPagePresenter {
         alone: bool,
         router: &mut dyn UnitsRouter,
     ) {
-        let ports = self.ports.borrow();
-        let catalogue = ports.source_catalogue();
+        let catalogue = self.sources.catalogue();
         let name = |id| {
             catalogue
                 .source(id)
@@ -1163,7 +1197,7 @@ impl UnitsPagePresenter {
         ports
             .units()
             .unit(id)
-            .is_some_and(|unit| ports.source_catalogue().linked(&unit.link).is_none())
+            .is_some_and(|unit| self.sources.catalogue().linked(&unit.link).is_none())
     }
 
     /// Add price source… for Unit `id`, while its link names a source this device lacks.
@@ -1275,7 +1309,7 @@ mod tests {
     use lib_core::Date;
     use lib_core::configuration::KeyBindingConfig;
 
-    use super::super::test_support::{self, clock, sample};
+    use super::super::test_support::{self, clock, sourced};
     use super::*;
     use crate::fake::{InMemoryPorts, RecordingRouter, RouterCall};
     use crate::presenter::{PaneButton, PaneGroup, PriceGroup, SourceGroup, Trend};
@@ -1284,6 +1318,7 @@ mod tests {
 
     struct Page {
         ports: std::rc::Rc<std::cell::RefCell<InMemoryPorts>>,
+        sources: std::rc::Rc<crate::fake::InMemoryPriceSourcesFile>,
         presenter: UnitsPagePresenter,
         router: RecordingRouter,
     }
@@ -1294,10 +1329,11 @@ mod tests {
         }
 
         fn with(config: KeyBindingConfig) -> Self {
-            let (ports, shared) = sample();
+            let (ports, shared, sources) = sourced();
             Self {
                 ports,
-                presenter: UnitsPagePresenter::new(shared, clock(), &config),
+                presenter: UnitsPagePresenter::new(shared, sources.clone(), clock(), &config),
+                sources,
                 router: RecordingRouter::default(),
             }
         }
@@ -1571,7 +1607,7 @@ mod tests {
             endpoint: crate::built_in(COINGECKO).unwrap().endpoint.clone(),
             updates: crate::Updates::Daily,
         }
-        .run(&mut page.ports.borrow_mut().price_sources)
+        .run(&*page.sources)
         .unwrap();
         let open = vec![RouterCall::OpenDialog(UnitsDialog::DeletePriceSource(
             custom.id,
@@ -2471,7 +2507,7 @@ mod tests {
             endpoint,
             updates: crate::Updates::Daily,
         }
-        .run(&mut page.ports.borrow_mut().price_sources)
+        .run(&*page.sources)
         .unwrap();
         page.send(UnitsPageEvent::Select(UnitsRow::Source(custom.id)));
         let source = source_group(&pane(&page));
@@ -2492,8 +2528,7 @@ mod tests {
     }
 
     #[test]
-    fn a_keyed_sources_api_key_fact_says_saved_not_set_or_unreadable_here() {
-        use crate::fake::InMemoryKey;
+    fn a_keyed_sources_api_key_fact_says_saved_or_not_set() {
         let mut page = docked();
         page.send(UnitsPageEvent::Select(UnitsRow::Source(COINGECKO)));
         let api_key = |page: &Page| {
@@ -2505,20 +2540,8 @@ mod tests {
         };
         assert_eq!(api_key(&page).as_deref(), Some("Not set"));
 
-        let saved = InMemoryKey::Saved("CG-1".into());
-        page.ports.borrow_mut().keys.keys.insert(COINGECKO, saved);
+        page.sources.put_key(COINGECKO, "CG-1");
         assert_eq!(api_key(&page).as_deref(), Some("Saved"));
-
-        let unreadable = InMemoryKey::Unreadable;
-        page.ports
-            .borrow_mut()
-            .keys
-            .keys
-            .insert(COINGECKO, unreadable);
-        assert_eq!(
-            api_key(&page).as_deref(),
-            Some("Saved, but can't be read on this device")
-        );
 
         page.send(UnitsPageEvent::Select(UnitsRow::Source(FRANKFURTER)));
         assert_eq!(
@@ -2723,6 +2746,7 @@ mod tests {
             prices.ports().borrow_mut().units.units.push(unit);
             let presenter = UnitsPagePresenter::new(
                 prices.shared(),
+                prices.shared_sources(),
                 prices.clock(),
                 &KeyBindingConfig::default(),
             )
@@ -2730,6 +2754,7 @@ mod tests {
             Fetching {
                 page: Page {
                     ports: prices.ports().clone(),
+                    sources: prices.sources().clone(),
                     presenter,
                     router: RecordingRouter::default(),
                 },
@@ -2817,7 +2842,7 @@ mod tests {
                 },
                 updates: crate::Updates::Hourly,
             }
-            .run(&mut on.page.ports.borrow_mut().price_sources)
+            .run(&*on.page.sources)
             .unwrap();
             on.page.send(UnitsPageEvent::DialogClosed(Some(
                 UnitsOutcome::SourceSaved {
@@ -2947,7 +2972,7 @@ mod tests {
                 },
                 updates: crate::Updates::Hourly,
             }
-            .run(&mut on.page.ports.borrow_mut().price_sources)
+            .run(&*on.page.sources)
             .unwrap();
 
             let (request, price) = fetch_answered(
@@ -3167,7 +3192,12 @@ mod tests {
 
         #[test]
         fn units_fetch_all_is_in_the_palette() {
-            let page = UnitsPagePresenter::new(sample().1, clock(), &KeyBindingConfig::default());
+            let page = UnitsPagePresenter::new(
+                sourced().1,
+                sourced().2,
+                clock(),
+                &KeyBindingConfig::default(),
+            );
 
             assert_eq!(
                 page.keymap().event_for("units.fetch_all"),
@@ -3379,8 +3409,9 @@ mod tests {
         fn f_on_a_source_needing_a_key_sends_nothing_and_warns_key_missing() {
             let mut on = fetching();
             let id = PriceSourceId::new();
-            on.page.ports.borrow_mut().price_sources.records.push(
-                crate::PriceSourceRecord::Custom(crate::CustomSource {
+            on.page
+                .sources
+                .push(crate::PriceSourceRecord::Custom(crate::CustomSource {
                     id,
                     name: "Rates".into(),
                     endpoint: crate::Endpoint {
@@ -3397,8 +3428,7 @@ mod tests {
                         history: None,
                     },
                     updates: crate::Updates::Hourly,
-                }),
-            );
+                }));
             on.page
                 .ports
                 .borrow_mut()
@@ -3452,14 +3482,14 @@ mod tests {
             fn wrote_nothing(on: &Fetching) -> bool {
                 let ports = on.page.ports.borrow();
                 let eur = ports.units.units.iter().find(|unit| unit.id == on.eur);
-                let records = ports.price_sources.records.clone();
+                let records = on.page.sources.records();
                 let source =
                     price_source(&records, "Manual entry", FRANKFURTER).expect("a built-in");
                 let fetching = on.prices.fetching().borrow();
                 eur.is_some_and(|eur| eur.prices.is_empty())
                     && fetching.source_fetch(&source).is_none()
                     && eur.is_some_and(|eur| fetching.unit_fetch(eur, &source).is_none())
-                    && ports.keys.keys.is_empty()
+                    && on.page.sources.exposed().is_empty()
             }
 
             #[test]
@@ -3610,13 +3640,10 @@ mod tests {
             history: None,
         };
         let source = {
+            let source = page
+                .sources
+                .add_custom("Prices".into(), endpoint, crate::Updates::Daily);
             let mut ports = page.ports.borrow_mut();
-            let source = crate::add_custom_source(
-                &mut ports.price_sources.records,
-                "Prices".into(),
-                endpoint,
-                crate::Updates::Daily,
-            );
             let vas = ports
                 .units
                 .units
@@ -3637,7 +3664,7 @@ mod tests {
         assert_eq!(history(&page).backfill, None, "CoinGecko has one");
 
         {
-            let mut ports = page.ports.borrow_mut();
+            let mut records = page.sources.records();
             let mut endpoint = source.endpoint.clone();
             endpoint.history = Some(crate::HistoryRef::from(crate::HistoryEndpoint {
                 request: "/h/{symbol}".to_string().into(),
@@ -3646,13 +3673,15 @@ mod tests {
                 price_path: "/p".to_string().into(),
                 shape: crate::SeriesShape::Points,
             }));
-            crate::edit_custom_source(
-                &mut ports.price_sources.records,
+            let edited = crate::edit_custom_source(
+                &mut records,
                 source.id,
                 "Prices".into(),
                 crate::Updates::Daily,
                 Some(endpoint),
-            );
+            )
+            .expect("Prices is stored");
+            page.sources.push(edited);
         }
         page.send(UnitsPageEvent::Select(UnitsRow::Unit(UnitId::SEED_VAS)));
         assert_eq!(history(&page).backfill, None, "once it has one");

@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 ## -- Internal Dependencies --
+lib_config = { path = "../lib-config" }
 lib_units = { path = "../lib-units" }
 
 ## -- Workspace Dependencies --
@@ -24,6 +25,11 @@ tracing = { workspace = true }
 ## -- Crate Dependencies --
 # Only to tell a failed TLS handshake from an unreachable host; reqwest already builds it.
 rustls = { version = "0.23", default-features = false }
+
+[dev-dependencies]
+# The `PriceSourcesFile` contract, run against `ConfPriceSourcesFile`.
+lib_units = { path = "../lib-units", features = ["contract-tests"] }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

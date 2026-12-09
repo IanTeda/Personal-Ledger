@@ -73,25 +73,31 @@ enum Item {
 }
 
 impl Dialog {
-    /// `which`'s Presenter on `ports`, or `None` when the row it names is gone. The price source
+    /// `which`'s Presenter on `ports` and the device's `sources`, or `None` when the row it names is gone. The price source
     /// forms test through `fetching`, when the Ledger has a price feed.
     pub fn open(
         which: Which,
         ports: &SharedPorts,
+        sources: &lib_units::SharedPriceSources,
         clock: &lib_core::Clock,
         fetching: Option<&SharedFetching>,
     ) -> Option<Self> {
         let testing =
             |form: PriceSourceFormPresenter| form.with_testing(fetching.cloned(), clock.clone());
         let ports = ports.clone();
+        let sources = sources.clone();
         // The TUI's footer reads its own hints from the keymap, so the Presenters' stay empty.
         let keys = DialogKeys::default();
         Some(match which {
-            Which::AddUnit => {
-                Self::UnitForm(Box::new(UnitFormPresenter::add(ports, clock.clone(), keys)))
-            }
+            Which::AddUnit => Self::UnitForm(Box::new(UnitFormPresenter::add(
+                ports,
+                sources,
+                clock.clone(),
+                keys,
+            ))),
             Which::EditUnit(id) => Self::UnitForm(Box::new(UnitFormPresenter::edit(
                 ports,
+                sources,
                 clock.clone(),
                 id,
                 keys,
@@ -108,16 +114,16 @@ impl Dialog {
                 Self::SetPrice(SetPricePresenter::new(ports, clock.clone(), id, keys)?)
             }
             Which::AddPriceSource => Self::PriceSourceForm(Box::new(testing(
-                PriceSourceFormPresenter::add(ports, keys),
+                PriceSourceFormPresenter::add(ports, sources, keys),
             ))),
             Which::AddPriceSourceFor(unit) => Self::PriceSourceForm(Box::new(testing(
-                PriceSourceFormPresenter::add_for(ports, unit, keys)?,
+                PriceSourceFormPresenter::add_for(ports, sources, unit, keys)?,
             ))),
             Which::EditPriceSource(id) => Self::PriceSourceForm(Box::new(testing(
-                PriceSourceFormPresenter::edit(ports, id, keys)?,
+                PriceSourceFormPresenter::edit(ports, sources, id, keys)?,
             ))),
             Which::DeletePriceSource(id) => {
-                Self::DeletePriceSource(DeletePriceSourcePresenter::new(ports, id, keys)?)
+                Self::DeletePriceSource(DeletePriceSourcePresenter::new(ports, sources, id, keys)?)
             }
         })
     }

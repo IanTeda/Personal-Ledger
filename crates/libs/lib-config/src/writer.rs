@@ -1,7 +1,7 @@
 //! Writes Configuration back to `personal-ledger.conf` (#904), for the Settings rows that edit it:
 //! a device's settings (ADR-0053), each in its Settings page's section (ADR-0057), the TUI's own
 //! Display keys among them. Only `[General]`, `[Display]` and `[Logs]` are written by Settings,
-//! and `[Secrets]`' API key secret once, when a Client generates it (ADR-0043).
+//! besides the device's Assistant and Price Source sections, each written whole.
 //!
 //! A write goes to the user's file (`~/.config/personal-ledger/personal-ledger.conf` on Linux),
 //! created with its directory when it doesn't exist. It is the one file that is the person's own
@@ -386,25 +386,6 @@ impl ConfigWriter {
         }
     }
 
-    /// Writes the API key secret a Client generated into `[Secrets]`, keeping the rest of the file.
-    /// A Client generates one only while it has none, so this never replaces one a person set
-    /// (ADR-0043).
-    ///
-    /// # Errors
-    /// As [`Self::set`], less the Locale's check.
-    pub fn set_api_key_secret(&self, secret: &SecretString) -> crate::Result<()> {
-        let value = format!("\"{}\"", secret.expose_secret());
-        edit(self.target_file()?, |text| {
-            Some(set_entry(
-                text,
-                SECRETS,
-                SECRETS_HEADER,
-                API_KEY_SECRET,
-                &value,
-            ))
-        })
-    }
-
     /// The file a write goes to, or why there is none.
     fn target_file(&self) -> crate::Result<&Path> {
         self.target.as_deref().ok_or_else(|| {
@@ -614,11 +595,6 @@ fn slug_or(name: &str, fallback: &str) -> String {
     }
 }
 
-/// `[Secrets]` as `normalise_ini` reads it and as it is written, and its one key.
-const SECRETS: &str = "secrets";
-const SECRETS_HEADER: &str = "Secrets";
-const API_KEY_SECRET: &str = "api_key_secret";
-
 /// `text` with `key = value` in the key's section: every line setting the key rewritten in place,
 /// else one line added after the section's last entry, else the section appended. Every other line
 /// is kept as it was.
@@ -806,32 +782,6 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use tempfile::TempDir;
-
-    #[test]
-    fn a_generated_api_key_secret_is_written_under_secrets_and_parses_back() {
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join("personal-ledger.conf");
-        std::fs::write(&path, "# mine\n[General]\ntoasts = false\n").unwrap();
-        let writer = ConfigWriter::new(Some(path.clone()), Overrides::default());
-
-        writer
-            .set_api_key_secret(&SecretString::from("Zm9v-YmFy_YmF6"))
-            .unwrap();
-
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(
-            text,
-            "# mine\n[General]\ntoasts = false\n\n[Secrets]\napi_key_secret = \"Zm9v-YmFy_YmF6\"\n"
-        );
-        let parsed = crate::ledger::parsed_for_test(&text, &[]);
-        assert_eq!(
-            parsed
-                .secrets
-                .api_key_secret()
-                .map(|secret| secret.expose_secret().to_string()),
-            Some("Zm9v-YmFy_YmF6".into())
-        );
-    }
 
     /// The value `writer`'s target file stores for `key`, from [`ConfigWriter::stored_all`].
     fn stored_value(writer: &ConfigWriter, key: ConfigKey) -> Option<ConfigValue> {
@@ -1406,6 +1356,25 @@ back = \"esc\"
                 parsed.ai_assistants_config().enabled(),
                 "the rest still parses"
             );
+        }
+
+        #[test]
+        fn a_keyed_history_at_the_answers_root_reads_back_with_its_blank_paths() {
+            let (_home, _path, writer) = writer();
+            let mut keyed = custom("Rates");
+            if let ConfSourceKind::Custom(custom) = &mut keyed.kind {
+                custom.history = Some(ConfHistory {
+                    request: "/h".into(),
+                    series_path: String::new(),
+                    date_path: String::new(),
+                    price_path: "/{quote}".into(),
+                    shape: ConfHistoryShape::Keyed,
+                });
+            }
+
+            writer.add_price_source(&keyed).unwrap();
+
+            assert_eq!(writer.price_sources().sources, vec![keyed]);
         }
 
         #[test]

@@ -11,11 +11,10 @@ mod frame;
 pub mod general;
 pub mod ledger;
 pub mod logs;
-mod remove_api_keys;
 pub(crate) mod sync_server;
 
 pub use about::{AboutEvent, AboutPresenter, AboutSetup, AboutViewModel};
-pub use backups::{BackupsEvent, BackupsPresenter, BackupsRow, BackupsSetup, BackupsViewModel};
+pub use backups::{BackupsEvent, BackupsPresenter, BackupsRow, BackupsViewModel};
 pub use clear_logs::{ClearLogsEvent, ClearLogsOutcome, ClearLogsPresenter, ClearLogsViewModel};
 pub use device::device_status;
 pub use display::{
@@ -37,8 +36,5 @@ pub use ledger::{
 };
 pub use logs::{
     LogChange, LogListChange, LogRow, LogScroll, LogsEvent, LogsPresenter, LogsSetup, LogsViewModel,
-};
-pub use remove_api_keys::{
-    RemoveApiKeysEvent, RemoveApiKeysOutcome, RemoveApiKeysPresenter, RemoveApiKeysViewModel,
 };
 pub use sync_server::{SyncServerEvent, SyncServerPresenter, SyncServerViewModel};

@@ -545,7 +545,6 @@ mod tests {
                 "payees",
                 "balance-checks",
                 "colour-theme",
-                "backups remove-api-keys",
                 "sync-server sync",
                 "backups create",
                 "logs clear",

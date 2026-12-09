@@ -44,13 +44,6 @@ pub(super) fn page(
             clicks.send(BackupsEvent::ExportLedger),
             cx,
         ))
-        .child(button(
-            "settings-remove-api-keys",
-            model.remove_keys.clone(),
-            false,
-            clicks.send(BackupsEvent::RemoveKeys),
-            cx,
-        ))
         .into_any_element()
 }
 

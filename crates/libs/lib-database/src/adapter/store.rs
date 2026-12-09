@@ -88,8 +88,8 @@ use lib_transactions::{
 };
 use lib_units::fake::InMemoryPorts;
 use lib_units::{
-    BaseUnitRepository, Holding, PortsMut, PriceSourceRepository, UnitHoldings, UnitOpenings,
-    UnitRepository, UnitUsage, UnitUse, UnitsPorts,
+    BaseUnitRepository, Holding, PortsMut, UnitHoldings, UnitOpenings, UnitRepository, UnitUsage,
+    UnitUse, UnitsPorts,
 };
 
 use crate::StoreSource;
@@ -98,7 +98,6 @@ use crate::adapter::assistant_permissions::{
 };
 use crate::adapter::ordered::{Ordered, place_by};
 use crate::adapter::payees::payee_refs;
-use crate::adapter::price_source_keys::{InMemorySealedKeys, PriceSourceKeysStore, SealedKey};
 use crate::adapter::{
     accounts, bills, categories, institutions, inventory, tags, transactions, units,
 };
@@ -532,38 +531,6 @@ impl UnitRepository for RecordingUnits<'_> {
     }
 }
 
-/// The stored Price Sources, each write recorded with the row's image before it.
-struct RecordingPriceSources<'a> {
-    sources: &'a mut dyn PriceSourceRepository,
-    journal: &'a Journal,
-}
-
-impl RecordingPriceSources<'_> {
-    fn record(&self, id: lib_core::PriceSourceId) -> Option<lib_units::PriceSourceRecord> {
-        self.sources
-            .price_source_records()
-            .into_iter()
-            .find(|record| record.id() == id)
-    }
-}
-
-impl PriceSourceRepository for RecordingPriceSources<'_> {
-    fn price_source_records(&self) -> Vec<lib_units::PriceSourceRecord> {
-        self.sources.price_source_records()
-    }
-
-    fn upsert_price_source(&mut self, record: lib_units::PriceSourceRecord) {
-        let before = self.record(record.id());
-        self.journal.record_upsert(before, record.clone());
-        self.sources.upsert_price_source(record);
-    }
-
-    fn delete_price_source(&mut self, id: lib_core::PriceSourceId) {
-        self.journal.record_delete(self.record(id));
-        self.sources.delete_price_source(id);
-    }
-}
-
 /// The base Unit, each change recorded with the base before it.
 struct RecordingBaseUnit<'a> {
     base: &'a mut dyn BaseUnitRepository,
@@ -664,16 +631,14 @@ impl<S: DocumentsStore + ?Sized> DocumentRepository for Recorded<S> {
     }
 }
 
-/// The Units, Price Sources and base Unit ports, wherever they are kept. Usage and holdings are
+/// The Units and base Unit ports, wherever they are kept. Usage and holdings are
 /// other domains', which [`StoredUnitReads`] answers beside them in `StoredUnitsPorts` (#1084).
 pub trait UnitsStore {
     fn units(&self) -> &dyn UnitRepository;
 
-    fn price_sources(&self) -> &dyn PriceSourceRepository;
-
     fn base_unit(&self) -> &dyn BaseUnitRepository;
 
-    /// Lends `write` the three ports, with `usage`, for one Interactor call. A closure rather than
+    /// Lends `write` the two ports, with `usage`, for one Interactor call. A closure rather than
     /// a borrow, so the recorder can lend recording wrappers that live only as long as the call.
     fn write_ports(&mut self, usage: &dyn UnitUsage, write: &mut dyn FnMut(PortsMut<'_>));
 
@@ -698,10 +663,6 @@ impl UnitsStore for UnitsAdapter {
         UnitsAdapter::units(self)
     }
 
-    fn price_sources(&self) -> &dyn PriceSourceRepository {
-        UnitsAdapter::price_sources(self)
-    }
-
     fn base_unit(&self) -> &dyn BaseUnitRepository {
         UnitsAdapter::base_unit(self)
     }
@@ -716,7 +677,7 @@ impl UnitsStore for UnitsAdapter {
 }
 
 impl dyn UnitsStore + '_ {
-    /// Runs `write` on the three ports, with `usage`, returning what it does.
+    /// Runs `write` on the two ports, with `usage`, returning what it does.
     #[expect(
         clippy::expect_used,
         reason = "every store calls `write_ports`' closure exactly once, so `written` is set"
@@ -741,10 +702,6 @@ impl UnitsStore for InMemoryPorts {
         UnitsPorts::units(self)
     }
 
-    fn price_sources(&self) -> &dyn PriceSourceRepository {
-        UnitsPorts::price_sources(self)
-    }
-
     fn base_unit(&self) -> &dyn BaseUnitRepository {
         UnitsPorts::base_unit(self)
     }
@@ -752,7 +709,6 @@ impl UnitsStore for InMemoryPorts {
     fn write_ports(&mut self, usage: &dyn UnitUsage, write: &mut dyn FnMut(PortsMut<'_>)) {
         write(PortsMut {
             units: &mut self.units,
-            price_sources: &mut self.price_sources,
             base_unit: &mut self.base_unit,
             usage,
         });
@@ -828,9 +784,6 @@ pub type SharedUnitsStore = Rc<RefCell<dyn UnitsStore>>;
 
 /// An Institutions store shared by the Institutions module and the Unit Deletion adapter (#902).
 pub type SharedInstitutionsStore = Rc<RefCell<dyn InstitutionsStore>>;
-
-/// The sealed Price Source API keys, shared so a reload of the Units reaches them.
-pub type SharedPriceSourceKeysStore = Rc<RefCell<dyn PriceSourceKeysStore>>;
 
 /// The Ledger store, shared so a reload by [`Domain::Ledger`] reaches it.
 pub type SharedLedgerStore = Rc<RefCell<dyn LedgerStore>>;
@@ -1055,8 +1008,6 @@ impl<S: LedgerStore + ?Sized> Recorded<S> {
 #[derive(Clone)]
 pub struct SharedStores {
     pub units: SharedUnitsStore,
-    /// The Units' sealed API keys, reloaded with them and never journalled, so never undone.
-    pub price_source_keys: SharedPriceSourceKeysStore,
     pub institutions: SharedInstitutionsStore,
     pub accounts: SharedAccountsStore,
     pub categories: SharedCategoriesStore,
@@ -1079,10 +1030,7 @@ impl SharedStores {
     /// Returns the error reading the rows back; memory is left as it was.
     pub fn reload(&self, domain: Domain) -> Result<()> {
         match StoreKey::of(domain) {
-            StoreKey::Units => {
-                self.units.borrow_mut().reload()?;
-                self.price_source_keys.borrow_mut().reload()
-            }
+            StoreKey::Units => self.units.borrow_mut().reload(),
             StoreKey::Institutions => self.institutions.borrow_mut().reload(),
             StoreKey::Accounts => self.accounts.borrow_mut().reload(),
             StoreKey::Categories => self.categories.borrow_mut().reload(),
@@ -1211,43 +1159,17 @@ impl Domain {
     }
 }
 
-/// The keys, noting the Units written on each write but recording no image: a key is never undone
-/// (ADR-0043), so Undo and Redo of a Price Source leave its key as it is.
-impl<S: PriceSourceKeysStore + ?Sized> PriceSourceKeysStore for Recorded<S> {
-    fn sealed(&self) -> Vec<SealedKey> {
-        self.store.store.sealed()
-    }
-
-    fn seal(&mut self, key: SealedKey) {
-        self.store.written.note(self.domain);
-        self.store.store.seal(key);
-    }
-
-    fn delete(&mut self, source: lib_core::PriceSourceId) {
-        self.store.written.note(self.domain);
-        self.store.store.delete(source);
-    }
-
-    fn reload(&mut self) -> Result<()> {
-        self.store.store.reload()
-    }
-}
-
 /// The store, noting its domain written on every mutable access.
 impl<S: UnitsStore + ?Sized> UnitsStore for Recorded<S> {
     fn units(&self) -> &dyn UnitRepository {
         self.store.units()
     }
 
-    fn price_sources(&self) -> &dyn PriceSourceRepository {
-        self.store.price_sources()
-    }
-
     fn base_unit(&self) -> &dyn BaseUnitRepository {
         self.store.base_unit()
     }
 
-    /// Lends `write` recording wrappers around the three ports.
+    /// Lends `write` recording wrappers around the two ports.
     fn write_ports(&mut self, usage: &dyn UnitUsage, write: &mut dyn FnMut(PortsMut<'_>)) {
         let Journaled { written, store } = &mut self.store;
         written.note(self.domain);
@@ -1256,10 +1178,6 @@ impl<S: UnitsStore + ?Sized> UnitsStore for Recorded<S> {
             write(PortsMut {
                 units: &mut RecordingUnits {
                     units: ports.units,
-                    journal,
-                },
-                price_sources: &mut RecordingPriceSources {
-                    sources: ports.price_sources,
                     journal,
                 },
                 base_unit: &mut RecordingBaseUnit {
@@ -3132,8 +3050,6 @@ impl Commit for CountingCommit {
 /// The in-memory stores [`Stores::fake`] bundles, one per persisted domain.
 pub struct FakeStores {
     pub units: InMemoryPorts,
-    /// The sealed API keys: none in the Sample Ledger.
-    pub price_source_keys: InMemorySealedKeys,
     pub institutions: InMemoryInstitutions,
     pub accounts: lib_accounts::fake::InMemoryPorts,
     pub categories: InMemoryCategories,
@@ -3191,7 +3107,6 @@ impl FakeStores {
             .collect();
         Self {
             units,
-            price_source_keys: InMemorySealedKeys::default(),
             institutions: InMemoryInstitutions { institutions },
             accounts,
             categories: InMemoryCategories { categories },
@@ -3232,7 +3147,6 @@ impl From<FakeStores> for crate::StoreParts {
         let fails = &fakes.fails;
         Self {
             units: Box::new(fails.switch(Domain::Units, fakes.units)),
-            price_source_keys: Box::new(fakes.price_source_keys),
             institutions: Box::new(fails.switch(Domain::Institutions, fakes.institutions)),
             accounts: Box::new(fails.switch(Domain::Accounts, fakes.accounts)),
             categories: Box::new(fails.switch(Domain::Categories, fakes.categories)),
@@ -3344,7 +3258,6 @@ mod tests {
     fn the_fake_counts_every_commit_including_one_with_nothing_written() {
         let (stores, count) = Stores::fake(FakeStores {
             units: InMemoryPorts::sample(crate::test_support::fixed_now()),
-            price_source_keys: InMemorySealedKeys::default(),
             institutions: InMemoryInstitutions::sample(),
             accounts: lib_accounts::fake::InMemoryPorts::sample(),
             categories: InMemoryCategories::sample(),

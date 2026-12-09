@@ -1,6 +1,6 @@
 use lib_core::PriceSourceId;
 
-use crate::protocols::{PriceSourceRepository, UnitRepository};
+use crate::protocols::{PriceSourcesFile, UnitRepository};
 use crate::{CustomSource, Error, MANUAL_ENTRY, PriceSourceRecord, Result, built_in};
 
 /// Delete a Custom Price Source. Its Units' links are left as they are: they name a source this
@@ -21,7 +21,7 @@ pub struct PriceSourceDeleted {
 impl DeletePriceSource {
     pub fn run(
         self,
-        price_sources: &mut dyn PriceSourceRepository,
+        price_sources: &dyn PriceSourcesFile,
         units: &dyn UnitRepository,
     ) -> Result<PriceSourceDeleted> {
         let outcome = self.apply(price_sources, units);
@@ -40,7 +40,7 @@ impl DeletePriceSource {
 
     fn apply(
         self,
-        price_sources: &mut dyn PriceSourceRepository,
+        price_sources: &dyn PriceSourcesFile,
         units: &dyn UnitRepository,
     ) -> Result<PriceSourceDeleted> {
         let id = self.0;
@@ -63,7 +63,7 @@ impl DeletePriceSource {
             .iter()
             .filter(|unit| crate::entity::same_name(&unit.link.source, &source.name))
             .count();
-        price_sources.delete_price_source(id);
+        price_sources.remove(id)?;
         Ok(PriceSourceDeleted { source, stranded })
     }
 }
@@ -73,12 +73,12 @@ mod tests {
     use lib_core::UnitId;
 
     use super::*;
-    use crate::fake::InMemoryPorts;
+    use crate::fake::{InMemoryPorts, InMemoryPriceSourcesFile};
     use crate::interactor::{AddPriceSource, EditPriceSource};
     use crate::presenter::test_support;
     use crate::{COINGECKO, Endpoint, FRANKFURTER, PriceSourceAuth, Updates};
 
-    fn add_custom(ports: &mut InMemoryPorts) -> CustomSource {
+    fn add_custom(sources: &InMemoryPriceSourcesFile) -> CustomSource {
         AddPriceSource {
             name: "Broker".into(),
             endpoint: Endpoint {
@@ -92,19 +92,20 @@ mod tests {
             },
             updates: Updates::Daily,
         }
-        .run(&mut ports.price_sources)
+        .run(sources)
         .unwrap()
     }
 
     #[test]
     fn deleting_a_custom_source_leaves_its_units_links_which_read_not_on_this_device() {
         let mut ports = InMemoryPorts::sample(test_support::now());
-        let source = add_custom(&mut ports);
+        let sources = InMemoryPriceSourcesFile::default();
+        let source = add_custom(&sources);
         ports.units.units[1].link.source = "broker".into();
         let btc = ports.units.units[1].clone();
 
         let deleted = DeletePriceSource(source.id)
-            .run(&mut ports.price_sources, &ports.units)
+            .run(&sources, &ports.units)
             .unwrap();
 
         assert_eq!(
@@ -115,19 +116,20 @@ mod tests {
             }
         );
         assert_eq!(ports.units.unit(UnitId::SEED_BTC).unwrap(), btc);
-        let records = ports.price_sources.price_source_records();
+        let records = sources.records();
         assert!(records.is_empty());
         assert!(!crate::price_source_exists(&records, &btc.link.source));
     }
 
     #[test]
     fn deleting_a_custom_source_no_unit_uses_moves_nothing() {
-        let mut ports = InMemoryPorts::sample(test_support::now());
+        let ports = InMemoryPorts::sample(test_support::now());
+        let sources = InMemoryPriceSourcesFile::default();
         let units = ports.units.clone();
-        let source = add_custom(&mut ports);
+        let source = add_custom(&sources);
 
         let deleted = DeletePriceSource(source.id)
-            .run(&mut ports.price_sources, &ports.units)
+            .run(&sources, &ports.units)
             .unwrap();
 
         assert_eq!(deleted.stranded, 0);
@@ -136,16 +138,17 @@ mod tests {
 
     #[test]
     fn deleting_a_built_in_manual_entry_or_a_gone_source_is_refused_and_nothing_is_written() {
-        let mut ports = InMemoryPorts::sample(test_support::now());
+        let ports = InMemoryPorts::sample(test_support::now());
+        let sources = InMemoryPriceSourcesFile::default();
         EditPriceSource {
             id: COINGECKO,
             name: "Coins".into(),
             updates: Updates::Daily,
             endpoint: None,
         }
-        .run(&mut ports.price_sources)
+        .run(&sources)
         .unwrap();
-        let before = ports.clone();
+        let before = sources.clone();
 
         for (id, refusal) in [
             (COINGECKO, Error::DeleteBuiltIn),
@@ -154,10 +157,10 @@ mod tests {
             (PriceSourceId::new(), Error::PriceSourceGone),
         ] {
             assert_eq!(
-                DeletePriceSource(id).run(&mut ports.price_sources, &ports.units),
+                DeletePriceSource(id).run(&sources, &ports.units),
                 Err(refusal)
             );
         }
-        assert_eq!(ports, before);
+        assert_eq!(sources, before);
     }
 }

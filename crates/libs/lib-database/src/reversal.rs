@@ -46,7 +46,7 @@ use lib_budgets::Budget;
 use lib_categories::Category;
 use lib_core::{
     AccountId, BillPlanId, BudgetId, CategoryId, DocumentId, DocumentTypeId, InstitutionId, ItemId,
-    LocationId, PayeeId, PriceSourceId, RowID, TagId, TransactionId, UnitId,
+    LocationId, PayeeId, RowID, TagId, TransactionId, UnitId,
 };
 use lib_documents::Document;
 use lib_documents::types::DocumentTypeRow;
@@ -56,7 +56,7 @@ use lib_payees::Payee;
 use lib_shell::Step;
 use lib_tags::Tag;
 use lib_transactions::Transaction;
-use lib_units::{PriceSourceRecord, UnitRow, UnitUse};
+use lib_units::{UnitRow, UnitUse};
 
 use crate::Domain;
 use crate::adapter::assistant_permissions::StoredPermission;
@@ -305,7 +305,7 @@ macro_rules! row_images {
 }
 
 row_images! {
-    // Units and Price Sources are written through the store's ports, lent for one write.
+    // Units are written through the store's ports, lent for one write.
     Unit(UnitRow) by UnitId = |row| row.id, "Unit" {
         fn held(stores: &SharedStores, id: UnitId) -> Option<Self> {
             stores.units.borrow().units().unit(id)
@@ -323,35 +323,6 @@ row_images! {
                 .units
                 .borrow_mut()
                 .split_write(&UnitUse::default(), |ports| ports.units.delete_unit(id));
-        }
-    };
-    PriceSource(PriceSourceRecord) by PriceSourceId = |row| row.id(), "Price Source" {
-        fn held(stores: &SharedStores, id: PriceSourceId) -> Option<Self> {
-            stores
-                .units
-                .borrow()
-                .price_sources()
-                .price_source_records()
-                .into_iter()
-                .find(|record| record.id() == id)
-        }
-
-        fn put(stores: &SharedStores, row: Self) {
-            stores
-                .units
-                .borrow_mut()
-                .split_write(&UnitUse::default(), |ports| {
-                    ports.price_sources.upsert_price_source(row);
-                });
-        }
-
-        fn remove(stores: &SharedStores, id: PriceSourceId) {
-            stores
-                .units
-                .borrow_mut()
-                .split_write(&UnitUse::default(), |ports| {
-                    ports.price_sources.delete_price_source(id);
-                });
         }
     };
     Institution(Institution) by InstitutionId = |row| row.id, "Institution"
@@ -519,7 +490,7 @@ impl RowImage {
     /// The store the row is kept in.
     pub fn domain(&self) -> Domain {
         match self {
-            Self::Unit(..) | Self::PriceSource(..) | Self::BaseUnit(..) => Domain::Units,
+            Self::Unit(..) | Self::BaseUnit(..) => Domain::Units,
             Self::Ledger(..) => Domain::Ledger,
             Self::Order(domain, ..) => *domain,
             Self::Institution(..) => Domain::Institutions,

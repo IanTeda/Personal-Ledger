@@ -30,28 +30,26 @@ pub mod summary;
 pub use crate::device::{ChangeLog, DeviceFile, DevicePorts, snapshot};
 pub use crate::error::{Error, Result};
 pub use crate::interactor::{
-    ChooseBaseUnit, RemoveApiKeys, RemoveSetting, RenameLedger, RestoreSetting, RestoreSettings,
-    Restored, SetFinancialYearStart, SetLedgerOwner, WriteSetting,
+    ChooseBaseUnit, RemoveSetting, RenameLedger, RestoreSetting, RestoreSettings, Restored,
+    SetFinancialYearStart, SetLedgerOwner, WriteSetting,
 };
 pub use crate::log::{LogLevel, LogLine, LogsLevel};
 pub use crate::page::{ScopeFacts, ScopeGroup, SettingsPage};
 pub use crate::presenter::{
     AboutEvent, AboutPresenter, AboutSetup, AboutViewModel, BackupsEvent, BackupsPresenter,
-    BackupsRow, BackupsSetup, BackupsViewModel, BaseUnitView, Breadcrumb, ClearLogsEvent,
-    ClearLogsOutcome, ClearLogsPresenter, ClearLogsViewModel, DataFolderOutcome, DisplayEvent,
-    DisplayField, DisplayOutput, DisplayPresenter, DisplaySettings, DisplaySetup, DisplayViewModel,
-    GeneralEvent, GeneralField, GeneralPresenter, GeneralSettings, GeneralSetup, GeneralViewModel,
-    IndexGroup, IndexRow, LedgerEvent, LedgerField, LedgerPresenter, LedgerSetup, LedgerViewModel,
-    LocaleLine, LogChange, LogListChange, LogRow, LogScroll, LogsEvent, LogsPresenter, LogsSetup,
-    LogsViewModel, PickerGroup, PickerRow, PickerView, RemoveApiKeysEvent, RemoveApiKeysOutcome,
-    RemoveApiKeysPresenter, RemoveApiKeysViewModel, SettingsFocus, SettingsFrameEvent,
+    BackupsRow, BackupsViewModel, BaseUnitView, Breadcrumb, ClearLogsEvent, ClearLogsOutcome,
+    ClearLogsPresenter, ClearLogsViewModel, DataFolderOutcome, DisplayEvent, DisplayField,
+    DisplayOutput, DisplayPresenter, DisplaySettings, DisplaySetup, DisplayViewModel, GeneralEvent,
+    GeneralField, GeneralPresenter, GeneralSettings, GeneralSetup, GeneralViewModel, IndexGroup,
+    IndexRow, LedgerEvent, LedgerField, LedgerPresenter, LedgerSetup, LedgerViewModel, LocaleLine,
+    LogChange, LogListChange, LogRow, LogScroll, LogsEvent, LogsPresenter, LogsSetup,
+    LogsViewModel, PickerGroup, PickerRow, PickerView, SettingsFocus, SettingsFrameEvent,
     SettingsFramePresenter, SettingsFrameSetup, SettingsFrameViewModel, SyncServerEvent,
     SyncServerPresenter, SyncServerViewModel, device_status,
 };
 pub use crate::protocols::{
-    ApiKeys, BackupsRouter, ColourChoice, DeviceAnswer, DeviceRefusal, DeviceRouter,
-    DeviceSnapshot, HeadlineAmount, KeyState, LedgerCounts, LedgerFigures, LedgerPreferences,
-    LedgerReads, LedgerRouter, LedgerSummaries, LogsRouter, SettingsLedger, SettingsRouter,
-    TracingLog,
+    BackupsRouter, ColourChoice, DeviceAnswer, DeviceRefusal, DeviceRouter, DeviceSnapshot,
+    HeadlineAmount, KeyState, LedgerCounts, LedgerFigures, LedgerPreferences, LedgerReads,
+    LedgerRouter, LedgerSummaries, LogsRouter, SettingsLedger, SettingsRouter, TracingLog,
 };
 pub use crate::summary::{PageRows, PageSummary, SummaryRow, SummarySources, summarise};

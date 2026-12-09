@@ -545,7 +545,7 @@ mod tests {
         let mut factory = AdapterFactory::new(options);
         let unit = crate::seed::fake_units(1, crate::test_support::fixed_now()).remove(0);
         let unit_id = unit.id;
-        crate::UnitsAdapter::seed(&factory.writer, vec![unit], Vec::new(), UnitId::SEED_AUD)
+        crate::UnitsAdapter::seed(&factory.writer, vec![unit], UnitId::SEED_AUD)
             .expect("the Unit is written");
         let mut budgets = factory.create(sample_budgets());
         let mut joint = budgets.budget(BudgetId::seed(2)).expect("a sample Budget");

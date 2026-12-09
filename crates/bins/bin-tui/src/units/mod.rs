@@ -35,6 +35,8 @@ pub(crate) const SAMPLE_DAY: lib_core::Date = lib_core::Date::ymd(2026, 10, 21);
 #[derive(Clone)]
 pub struct UnitsSetup {
     pub ports: TuiPorts,
+    /// The device's Price Sources and their API keys, in `personal-ledger.conf` (#1855).
+    pub sources: lib_units::SharedPriceSources,
     /// The stores beside the Units, whose rows Settings › Ledger and the base Unit guard count.
     pub stores: SharedStores,
     /// Settings › Ledger's reads and the Ledger's Preferences writes (`LedgerPorts::settings_ledger()`).
@@ -55,21 +57,22 @@ pub struct UnitsSetup {
 }
 
 impl UnitsSetup {
-    /// The Units of the Ledger `stores` hold, dated by `clock`, under `config`'s key bindings, their
-    /// Price Source keys read with `api_key_secret`, with the Ledger's ports they were taken from
+    /// The Units of the Ledger `stores` hold, dated by `clock`, under `config`'s key bindings, on the
+    /// device's Price Sources `sources`, with the Ledger's ports they were taken from
     /// and the writer's failed writes. The stores are shared out here so a clone of them stays
     /// beside the ports, which `LedgerPorts` keeps to itself (#1212).
     pub fn on(
         stores: Stores,
         clock: lib_core::Clock,
         config: &KeyBindingConfig,
-        api_key_secret: lib_database::ApiKeySecret,
+        sources: lib_units::SharedPriceSources,
     ) -> (Self, LedgerPorts, mpsc::Receiver<WriteFailure>) {
         let shared = stores.share();
         let stores = shared.stores.clone();
-        let (ledger, failures) = LedgerPorts::over(shared, api_key_secret);
+        let (ledger, failures) = LedgerPorts::over(shared);
         let setup = Self {
             ports: ledger.units(),
+            sources,
             stores,
             settings: ledger.settings_ledger(),
             commit: ledger.commit(),
@@ -89,7 +92,7 @@ impl UnitsSetup {
             stores,
             lib_core::Clock::fixed(SAMPLE_DAY),
             config,
-            lib_database::ApiKeySecret::in_memory(None),
+            lib_units::fake::no_sources(),
         )
         .0
     }

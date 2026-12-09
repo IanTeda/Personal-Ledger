@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
@@ -20,15 +21,17 @@ use crate::fetching::{
     PriceRequest, PriceResponse, PriceTransport, RequestId, SharedFetching, TransportOutcome,
 };
 use crate::presenter::{LedgerPrices, Received};
-use crate::protocols::{PortsMut, SharedPorts, UnitsDialog, UnitsOutcome, UnitsPorts, UnitsRouter};
+use crate::protocols::{
+    DeviceSource, DeviceSources, PortsMut, PriceSourcesFile, SharedPorts, SharedPriceSources,
+    SourceCatalogue, SourceLayer, UnitsDialog, UnitsOutcome, UnitsPorts, UnitsRouter,
+};
 use crate::{
-    BaseUnitRepository, Error, Holding, KeyState, PriceSourceKeys, PriceSourceRecord,
-    PriceSourceRepository, Result, UnitHoldings, UnitOpenings, UnitRepository, UnitRow, UnitUsage,
-    UnitUse, sample_units,
+    BaseUnitRepository, BuiltInOverride, Error, Holding, PriceSourceRecord, Result, UnitHoldings,
+    UnitOpenings, UnitRepository, UnitRow, UnitUsage, UnitUse, Updates, sample_units,
 };
 #[cfg(test)]
 use crate::{
-    BuiltInOverride, FRANKFURTER, FetchFailure, LastFetch, Precision, PriceLink, UnitKind, Updates,
+    FRANKFURTER, FetchFailure, LastFetch, Precision, PriceLink, UnitKind,
     interactor::{FetchNow, FetchSource},
 };
 
@@ -55,28 +58,6 @@ impl UnitRepository for InMemoryUnits {
 
     fn delete_unit(&mut self, id: UnitId) {
         self.units.retain(|row| row.id != id);
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct InMemoryPriceSources {
-    pub records: Vec<PriceSourceRecord>,
-}
-
-impl PriceSourceRepository for InMemoryPriceSources {
-    fn price_source_records(&self) -> Vec<PriceSourceRecord> {
-        self.records.clone()
-    }
-
-    fn upsert_price_source(&mut self, record: PriceSourceRecord) {
-        match self.records.iter_mut().find(|row| row.id() == record.id()) {
-            Some(row) => *row = record,
-            None => self.records.push(record),
-        }
-    }
-
-    fn delete_price_source(&mut self, id: PriceSourceId) {
-        self.records.retain(|row| row.id() != id);
     }
 }
 
@@ -129,104 +110,259 @@ impl UnitOpenings for InMemoryOpenings {
     }
 }
 
-/// One key as [`InMemoryKeys`] holds it.
-#[derive(Clone)]
-pub enum InMemoryKey {
-    Saved(SecretString),
-    /// Saved with another secret, so it reads as no key.
-    Unreadable,
+/// The device's Price Sources in plain memory: the configuration files are `lib-price-feed`'s, so a
+/// test sets each source's layer, key and the refused files directly. `no_file` stands for a
+/// device with no configuration folder, `refused` for a user's file that fails its check, and
+/// `unwritable` for a file that can't be written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InMemoryPriceSourcesFile {
+    pub device: RefCell<DeviceSources>,
+    pub no_file: bool,
+    pub unwritable: bool,
 }
 
-/// The Price Sources' API keys in plain memory: the adapter's encryption is `lib-database`'s, so
-/// a test sets what this device can read directly. `locked` stands for a Ledger whose keys another
-/// device's secret wrote, `unsaved` for a secret that couldn't be kept.
-#[derive(Clone, Default)]
-pub struct InMemoryKeys {
-    pub keys: HashMap<PriceSourceId, InMemoryKey>,
-    pub locked: bool,
-    pub unsaved: bool,
-}
+impl InMemoryPriceSourcesFile {
+    /// Files holding `records` in the user's own, with no keys.
+    pub fn holding(records: impl IntoIterator<Item = PriceSourceRecord>) -> Self {
+        let file = Self::default();
+        file.device.borrow_mut().sources = records
+            .into_iter()
+            .map(|record| DeviceSource {
+                record,
+                layer: SourceLayer::User,
+                key: None,
+            })
+            .collect();
+        file
+    }
 
-impl InMemoryKeys {
-    /// The keys this device can read, exposed for a test's assertions.
+    /// These files as the Presenters share them, with the handle a test keeps to read them back.
+    pub fn shared(self) -> (Rc<Self>, SharedPriceSources) {
+        let file = Rc::new(self);
+        let shared: SharedPriceSources = file.clone();
+        (file, shared)
+    }
+
+    /// Puts `record` in the user's file directly, replacing the source with its id: a test's set-up,
+    /// which no refusal can stop.
+    pub fn push(&self, record: PriceSourceRecord) {
+        let mut device = self.device.borrow_mut();
+        let id = record.id();
+        match device
+            .sources
+            .iter_mut()
+            .find(|source| source.record.id() == id)
+        {
+            Some(source) => source.record = record,
+            None => device.sources.push(DeviceSource {
+                record,
+                layer: SourceLayer::User,
+                key: None,
+            }),
+        }
+    }
+
+    /// Adds a Custom source to the user's file directly, as [`Self::push`] does, returning it.
+    pub fn add_custom(
+        &self,
+        name: String,
+        endpoint: crate::Endpoint,
+        updates: Updates,
+    ) -> crate::CustomSource {
+        let mut records = Vec::new();
+        let source = crate::add_custom_source(&mut records, name, endpoint, updates);
+        records.into_iter().for_each(|record| self.push(record));
+        source
+    }
+
+    /// Sets source `record` as an Override from `path`, a file above the user's.
+    pub fn override_with(&self, record: PriceSourceRecord, path: impl Into<PathBuf>) {
+        let mut device = self.device.borrow_mut();
+        let id = record.id();
+        device.sources.retain(|source| source.record.id() != id);
+        device.sources.push(DeviceSource {
+            record,
+            layer: SourceLayer::Override(path.into()),
+            key: None,
+        });
+    }
+
+    /// Puts `key` on source `id` directly, as if a file held it: a built-in without a section gets
+    /// one on its defaults.
+    pub fn put_key(&self, id: PriceSourceId, key: &str) {
+        self.ensure_section(id);
+        if let Some(source) = self
+            .device
+            .borrow_mut()
+            .sources
+            .iter_mut()
+            .find(|source| source.record.id() == id)
+        {
+            source.key = Some(SecretString::from(key.to_string()));
+        }
+    }
+
+    /// The keys the files hold, exposed for a test's assertions.
     pub fn exposed(&self) -> HashMap<PriceSourceId, String> {
-        self.keys
+        self.device
+            .borrow()
+            .sources
             .iter()
-            .filter_map(|(id, key)| match key {
-                InMemoryKey::Saved(key) => Some((*id, key.expose_secret().to_string())),
-                InMemoryKey::Unreadable => None,
+            .filter_map(|source| {
+                let key = source.key.as_ref()?;
+                Some((source.record.id(), key.expose_secret().to_string()))
             })
             .collect()
     }
-}
 
-/// Only which sources hold a key, never a key.
-impl std::fmt::Debug for InMemoryKeys {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut sources: Vec<_> = self.keys.keys().collect();
-        sources.sort();
-        f.debug_struct("InMemoryKeys")
-            .field("sources", &sources)
-            .field("locked", &self.locked)
-            .finish_non_exhaustive()
+    /// The sources as the Presenters list them, without the trait in scope.
+    pub fn catalogue(&self) -> SourceCatalogue {
+        PriceSourcesFile::catalogue(self)
     }
-}
 
-/// Equal when the same sources hold the same keys: a fake's, compared only by tests.
-impl PartialEq for InMemoryKeys {
-    fn eq(&self, other: &Self) -> bool {
-        let unreadable = |keys: &Self| {
-            let mut ids: Vec<_> = keys
-                .keys
-                .iter()
-                .filter(|(_, key)| matches!(key, InMemoryKey::Unreadable))
-                .map(|(id, _)| *id)
-                .collect();
-            ids.sort();
-            ids
-        };
-        self.locked == other.locked
-            && self.unsaved == other.unsaved
-            && self.exposed() == other.exposed()
-            && unreadable(self) == unreadable(other)
+    /// The records the files hold, for a test's assertions.
+    pub fn records(&self) -> Vec<PriceSourceRecord> {
+        PriceSourcesFile::price_source_records(self)
     }
-}
 
-impl Eq for InMemoryKeys {}
-
-impl PriceSourceKeys for InMemoryKeys {
-    fn key(&self, source: PriceSourceId) -> Option<SecretString> {
-        match self.keys.get(&source)? {
-            InMemoryKey::Saved(key) => Some(key.clone()),
-            InMemoryKey::Unreadable => None,
+    /// Refuses a write as the adapter does before touching the file.
+    fn writable(&self, id: PriceSourceId) -> Result<()> {
+        if self.no_file {
+            return Err(Error::NoSourcesFile);
         }
-    }
-
-    fn key_state(&self, source: PriceSourceId) -> KeyState {
-        match self.keys.get(&source) {
-            None => KeyState::NotSet,
-            Some(InMemoryKey::Saved(_)) => KeyState::Saved,
-            Some(InMemoryKey::Unreadable) => KeyState::Unreadable,
+        if !self.device.borrow().refused.is_empty() {
+            return Err(Error::SourcesFileRefused);
         }
-    }
-
-    fn can_write(&self) -> bool {
-        !self.locked
-    }
-
-    fn store_key(&mut self, source: PriceSourceId, key: SecretString) -> Result<()> {
-        if self.locked {
-            return Err(Error::KeysLocked);
+        let overridden = self.device.borrow().sources.iter().any(|source| {
+            source.record.id() == id && matches!(source.layer, SourceLayer::Override(_))
+        });
+        if overridden {
+            return Err(Error::SourceOverridden);
         }
-        if self.unsaved {
-            return Err(Error::KeyNotSaved);
+        if self.unwritable {
+            return Err(Error::SourcesNotWritten);
         }
-        self.keys.insert(source, InMemoryKey::Saved(key));
         Ok(())
     }
 
-    fn remove_key(&mut self, source: PriceSourceId) {
-        self.keys.remove(&source);
+    /// Gives built-in `id` a section on its defaults when it has none.
+    fn ensure_section(&self, id: PriceSourceId) {
+        let mut device = self.device.borrow_mut();
+        if device.sources.iter().any(|source| source.record.id() == id) {
+            return;
+        }
+        if let Some(built_in) = crate::built_in(id) {
+            device.sources.push(DeviceSource {
+                record: PriceSourceRecord::BuiltIn(BuiltInOverride {
+                    id,
+                    name: built_in.name.to_string(),
+                    updates: built_in.updates,
+                }),
+                layer: SourceLayer::User,
+                key: None,
+            });
+        }
+    }
+
+    fn user_source(&self, id: PriceSourceId) -> Result<()> {
+        self.device
+            .borrow()
+            .sources
+            .iter()
+            .any(|source| source.record.id() == id && source.layer == SourceLayer::User)
+            .then_some(())
+            .ok_or(Error::PriceSourceGone)
+    }
+}
+
+/// A device holding no Price Sources but the built-ins and Manual entry, shared, for a test that
+/// never reads them back.
+pub fn no_sources() -> SharedPriceSources {
+    Rc::new(InMemoryPriceSourcesFile::default())
+}
+
+impl PriceSourcesFile for InMemoryPriceSourcesFile {
+    fn read(&self) -> DeviceSources {
+        if self.no_file {
+            return DeviceSources::default();
+        }
+        self.device.borrow().clone()
+    }
+
+    fn add(&self, record: &PriceSourceRecord) -> Result<()> {
+        self.writable(record.id())?;
+        let mut device = self.device.borrow_mut();
+        if device
+            .sources
+            .iter()
+            .any(|source| source.record.id() == record.id())
+        {
+            return Err(Error::SourceNameTaken);
+        }
+        device.sources.push(DeviceSource {
+            record: record.clone(),
+            layer: SourceLayer::User,
+            key: None,
+        });
+        Ok(())
+    }
+
+    fn replace(&self, record: &PriceSourceRecord) -> Result<()> {
+        self.writable(record.id())?;
+        self.user_source(record.id())?;
+        if let Some(source) = self
+            .device
+            .borrow_mut()
+            .sources
+            .iter_mut()
+            .find(|source| source.record.id() == record.id())
+        {
+            source.record = record.clone();
+        }
+        Ok(())
+    }
+
+    fn remove(&self, id: PriceSourceId) -> Result<()> {
+        self.writable(id)?;
+        self.user_source(id)?;
+        self.device
+            .borrow_mut()
+            .sources
+            .retain(|source| source.record.id() != id);
+        Ok(())
+    }
+
+    fn set_key(&self, id: PriceSourceId, key: SecretString) -> Result<()> {
+        self.writable(id)?;
+        self.ensure_section(id);
+        self.user_source(id)?;
+        if let Some(source) = self
+            .device
+            .borrow_mut()
+            .sources
+            .iter_mut()
+            .find(|source| source.record.id() == id)
+        {
+            source.key = Some(key);
+        }
+        Ok(())
+    }
+
+    fn remove_key(&self, id: PriceSourceId) -> Result<()> {
+        self.writable(id)?;
+        if crate::built_in(id).is_none() {
+            self.user_source(id)?;
+        }
+        if let Some(source) = self
+            .device
+            .borrow_mut()
+            .sources
+            .iter_mut()
+            .find(|source| source.record.id() == id)
+        {
+            source.key = None;
+        }
+        Ok(())
     }
 }
 
@@ -234,29 +370,26 @@ impl PriceSourceKeys for InMemoryKeys {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InMemoryPorts {
     pub units: InMemoryUnits,
-    pub price_sources: InMemoryPriceSources,
     pub base_unit: InMemoryBaseUnit,
     pub usage: InMemoryUnitUsage,
     pub holdings: InMemoryHoldings,
     pub openings: InMemoryOpenings,
-    pub keys: InMemoryKeys,
 }
 
 impl InMemoryPorts {
-    /// The sample seed: the Sample Ledger's Units (see [`sample_units`]) with aud as the base, no
-    /// stored Price Source rows, and nothing using any Unit. Ids match `lib-database`'s joined Sample Ledger, so its
-    /// Accounts, Bill Plans and Budgets still resolve their Units.
+    /// The sample seed: the Sample Ledger's Units (see [`sample_units`]) with aud as the base and
+    /// nothing using any Unit. Ids match `lib-database`'s joined Sample Ledger, so its Accounts,
+    /// Bill Plans and Budgets still resolve their Units. The device's Price Sources are apart, in
+    /// [`InMemoryPriceSourcesFile`].
     pub fn sample(now: Timestamp) -> Self {
         Self {
             units: InMemoryUnits {
                 units: sample_units(now),
             },
-            price_sources: InMemoryPriceSources::default(),
             base_unit: InMemoryBaseUnit(UnitId::SEED_AUD),
             usage: InMemoryUnitUsage::default(),
             holdings: InMemoryHoldings::default(),
             openings: InMemoryOpenings::default(),
-            keys: InMemoryKeys::default(),
         }
     }
 }
@@ -275,10 +408,6 @@ impl UnitsPorts for InMemoryPorts {
         &self.units
     }
 
-    fn price_sources(&self) -> &dyn PriceSourceRepository {
-        &self.price_sources
-    }
-
     fn base_unit(&self) -> &dyn BaseUnitRepository {
         &self.base_unit
     }
@@ -295,18 +424,9 @@ impl UnitsPorts for InMemoryPorts {
         &self.openings
     }
 
-    fn keys(&self) -> &dyn PriceSourceKeys {
-        &self.keys
-    }
-
-    fn keys_mut(&mut self) -> &mut dyn PriceSourceKeys {
-        &mut self.keys
-    }
-
     fn split_mut(&mut self) -> PortsMut<'_> {
         PortsMut {
             units: &mut self.units,
-            price_sources: &mut self.price_sources,
             base_unit: &mut self.base_unit,
             usage: &self.usage,
         }
@@ -457,6 +577,7 @@ fn read(at: &Mutex<Timestamp>) -> Timestamp {
 pub struct LedgerPricesFixture {
     ports: Rc<RefCell<InMemoryPorts>>,
     shared: SharedPorts,
+    sources: Rc<InMemoryPriceSourcesFile>,
     transport: FakeTransport,
     /// The feed's sending end, `None` once [`Self::hang_up`] drops it.
     feed: Option<Sender<PriceResponse>>,
@@ -474,6 +595,7 @@ impl LedgerPricesFixture {
     /// and the day in UTC until [`Self::set_zone`] moves the zone.
     pub fn new(ports: InMemoryPorts, now: Timestamp) -> Self {
         let (ports, shared) = ports.shared();
+        let sources = Rc::new(InMemoryPriceSourcesFile::default());
         let transport = FakeTransport::default();
         let (feed, responses) = std::sync::mpsc::channel();
         let at = Arc::new(Mutex::new(now));
@@ -487,6 +609,7 @@ impl LedgerPricesFixture {
         };
         let prices = LedgerPrices::unopened(
             shared.clone(),
+            sources.clone(),
             Rc::new(transport.clone()),
             responses,
             clock.clone(),
@@ -495,6 +618,7 @@ impl LedgerPricesFixture {
             prices,
             ports,
             shared,
+            sources,
             transport,
             feed: Some(feed),
             at,
@@ -512,6 +636,16 @@ impl LedgerPricesFixture {
     /// The same ports as the Presenters share them.
     pub fn shared(&self) -> SharedPorts {
         self.shared.clone()
+    }
+
+    /// The device's Price Sources, for a test to arrange or read back.
+    pub fn sources(&self) -> &Rc<InMemoryPriceSourcesFile> {
+        &self.sources
+    }
+
+    /// The same Price Sources as the Presenters share them.
+    pub fn shared_sources(&self) -> SharedPriceSources {
+        self.sources.clone()
     }
 
     pub fn transport(&self) -> &FakeTransport {
@@ -667,15 +801,13 @@ impl LedgerPricesFixture {
 
     /// Overrides Frankfurter's Updates with `updates`.
     pub(crate) fn retime(&self, updates: Updates) {
-        self.ports
-            .borrow_mut()
-            .price_sources
-            .records
-            .push(PriceSourceRecord::BuiltIn(BuiltInOverride {
+        self.sources
+            .add(&PriceSourceRecord::BuiltIn(BuiltInOverride {
                 id: FRANKFURTER,
                 name: "Frankfurter".into(),
                 updates,
-            }));
+            }))
+            .expect("Frankfurter has no section yet");
     }
 
     /// The scheduled check, as the Client's minute timer runs it; returns how many requests it
@@ -714,8 +846,7 @@ impl LedgerPricesFixture {
 
     pub(crate) fn unit_failure(&self, code: &str) -> Option<FetchFailure> {
         let unit = self.unit(code);
-        let ports = self.ports.borrow();
-        let catalogue = ports.source_catalogue();
+        let catalogue = self.sources.catalogue();
         let source = catalogue.linked(&unit.link)?;
         self.fetching()
             .borrow()
@@ -724,8 +855,7 @@ impl LedgerPricesFixture {
     }
 
     pub(crate) fn source_failure(&self, id: PriceSourceId) -> Option<FetchFailure> {
-        let ports = self.ports.borrow();
-        let catalogue = ports.source_catalogue();
+        let catalogue = self.sources.catalogue();
         let source = catalogue.source(id)?;
         self.fetching()
             .borrow()
@@ -846,7 +976,6 @@ mod tests {
             .collect();
         assert_eq!(codes, vec!["AUD", "BTC", "VAS"]);
         assert_eq!(ports.base_unit.base_unit(), UnitId::SEED_AUD);
-        assert!(ports.price_sources.price_source_records().is_empty());
         assert!(!ports.usage.unit_usage(UnitId::SEED_AUD).is_used());
     }
 
@@ -906,8 +1035,8 @@ mod tests {
     }
 
     #[test]
-    fn upserting_a_price_source_replaces_the_row_with_its_id_or_appends_it() {
-        let mut sources = InMemoryPriceSources::default();
+    fn pushing_a_price_source_replaces_the_one_with_its_id_or_appends_it() {
+        let sources = InMemoryPriceSourcesFile::default();
         let record = |name: &str| {
             PriceSourceRecord::BuiltIn(BuiltInOverride {
                 id: COINGECKO,
@@ -915,11 +1044,11 @@ mod tests {
                 updates: Updates::Daily,
             })
         };
-        sources.upsert_price_source(record("Coins"));
-        sources.upsert_price_source(record("Gecko"));
-        assert_eq!(sources.price_source_records(), vec![record("Gecko")]);
+        sources.push(record("Coins"));
+        sources.push(record("Gecko"));
+        assert_eq!(sources.records(), vec![record("Gecko")]);
 
-        sources.delete_price_source(COINGECKO);
-        assert!(sources.price_source_records().is_empty());
+        sources.remove(COINGECKO).expect("the user's own");
+        assert!(sources.records().is_empty());
     }
 }

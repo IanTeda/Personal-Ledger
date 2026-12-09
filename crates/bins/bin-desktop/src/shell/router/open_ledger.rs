@@ -40,10 +40,6 @@ pub struct LedgerFile {
 /// The stores a [`LedgerFile`] holds: unshared for a file the Desktop opened, which only its
 /// `LedgerPorts` ever shares out, or shared out already by a caller keeping its own clone of them
 /// (a test, #1117).
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one per open Ledger, moved once into its ports: boxing saves nothing that matters"
-)]
 enum LedgerStores {
     /// A Ledger file's stores, which `LedgerPorts`' `new` shares out and builds on.
     Unshared(Stores),
@@ -123,13 +119,14 @@ pub struct OpenLedger {
 }
 
 impl OpenLedger {
-    /// Builds everything on `stores` under `keybindings`, dated by `clock`, its Price Source keys
-    /// read with `api_key_secret`, and installs the stores' commit as the one every input ends in. Wires the shared ports first, then the module Setups,
+    /// Builds everything on `stores` under `keybindings`, dated by `clock`, its Units' prices
+    /// fetched from the device's `sources`, and installs the stores' commit as the one every input
+    /// ends in. Wires the shared ports first, then the module Setups,
     /// the Announcer and the Views, and gives `settings` its This Ledger pages.
     pub fn build(
         file: LedgerFile,
         keybindings: &KeyBindingConfig,
-        api_key_secret: &lib_database::ApiKeySecret,
+        sources: &lib_units::SharedPriceSources,
         clock: &lib_core::Clock,
         settings: &Entity<SettingsView>,
         cx: &mut Context<'_, Root>,
@@ -140,12 +137,8 @@ impl OpenLedger {
             writer,
         } = file;
         let (ports, failures) = match stores {
-            LedgerStores::Unshared(stores) => {
-                lib_database::LedgerPorts::new(stores, api_key_secret.clone())
-            }
-            LedgerStores::Shared(shared) => {
-                lib_database::LedgerPorts::over(shared, api_key_secret.clone())
-            }
+            LedgerStores::Unshared(stores) => lib_database::LedgerPorts::new(stores),
+            LedgerStores::Shared(shared) => lib_database::LedgerPorts::over(shared),
         };
         // The stores are the truth: the input door announces what each input wrote through the
         // Announcer, which holds no rows (#1028, #1057, #1081).
@@ -162,6 +155,7 @@ impl OpenLedger {
             Rc::new(std::cell::RefCell::new(
                 lib_units::presenter::LedgerPrices::open(
                     ports.units(),
+                    sources.clone(),
                     feed.transport,
                     feed.responses,
                     clock.clone(),
@@ -172,6 +166,7 @@ impl OpenLedger {
         let price_checks = prices.as_ref().map(|_| Root::check_prices_every_minute(cx));
         let units = crate::units::UnitsSetup::new(
             ports.units(),
+            sources.clone(),
             fetching,
             ports.unit_deletion(),
             dialog_keys.clone(),

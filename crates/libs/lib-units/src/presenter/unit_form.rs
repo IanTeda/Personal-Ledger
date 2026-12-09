@@ -16,7 +16,7 @@ use lib_viper::view::{Choice, DialogFrame, Hint, SelectList, SelectView, TextFie
 
 use super::{UnitChange, UnitsOutcome, cycle, unique_label, uses_text};
 use crate::interactor::{AddUnit, EditUnit};
-use crate::protocols::SharedPorts;
+use crate::protocols::{SharedPorts, SharedPriceSources};
 use crate::{Error, MANUAL_ENTRY, Precision, PrecisionStep, PriceLink, UnitUse, msg};
 
 /// The form's fields, in `Tab` order: the mockup's reading order, Code and Type, Name and
@@ -122,6 +122,8 @@ struct SourceOption {
 
 pub struct UnitFormPresenter {
     ports: SharedPorts,
+    /// The device's Price Sources, which a link must name.
+    device_sources: SharedPriceSources,
     clock: Clock,
     keys: DialogKeys,
     /// The Unit an Edit rewrites; `None` for Add.
@@ -147,8 +149,13 @@ pub struct UnitFormPresenter {
 impl UnitFormPresenter {
     /// An empty Add unit form: the first Kind, on Manual entry, quoted in the base Unit.
     /// `keys` are the Dialog keymap's chords, which its hints show.
-    pub fn add(ports: SharedPorts, clock: Clock, keys: DialogKeys) -> Self {
-        let mut form = Self::blank(ports, clock, keys);
+    pub fn add(
+        ports: SharedPorts,
+        sources: SharedPriceSources,
+        clock: Clock,
+        keys: DialogKeys,
+    ) -> Self {
+        let mut form = Self::blank(ports, sources, clock, keys);
         if let Some(base) = form.base() {
             form.quote.choose_value(&base);
         }
@@ -158,9 +165,15 @@ impl UnitFormPresenter {
     /// The Edit unit form pre-filled from Unit `id`, or `None` when it is gone. Its source isn't
     /// re-filtered: a stored link whose source can't price the stored Kind stays as it was until
     /// Type changes, so opening and saving never rewrites it.
-    pub fn edit(ports: SharedPorts, clock: Clock, id: UnitId, keys: DialogKeys) -> Option<Self> {
+    pub fn edit(
+        ports: SharedPorts,
+        sources: SharedPriceSources,
+        clock: Clock,
+        id: UnitId,
+        keys: DialogKeys,
+    ) -> Option<Self> {
         let unit = ports.borrow().units().unit(id)?;
-        let mut form = Self::blank(ports, clock, keys);
+        let mut form = Self::blank(ports, sources, clock, keys);
         if let Some(quote) = Some(unit.link.quote)
             .filter(|quote| form.quote.options().iter().any(|c| c.value == *quote))
             .or_else(|| form.base())
@@ -173,8 +186,7 @@ impl UnitFormPresenter {
         form.kind.choose_value(&unit.kind);
         form.precision.set_text(unit.precision.to_string());
         let linked = {
-            let ports = form.ports.borrow();
-            let catalogue = ports.source_catalogue();
+            let catalogue = form.device_sources.catalogue();
             catalogue.linked(&unit.link).map(|source| source.id)
         };
         // A link to a source this device lacks keeps its name, marked, as the current choice, an
@@ -197,10 +209,15 @@ impl UnitFormPresenter {
         Some(form)
     }
 
-    fn blank(ports: SharedPorts, clock: Clock, keys: DialogKeys) -> Self {
+    fn blank(
+        ports: SharedPorts,
+        device_sources: SharedPriceSources,
+        clock: Clock,
+        keys: DialogKeys,
+    ) -> Self {
         let (sources, quotes) = {
             let ports = ports.borrow();
-            let catalogue = ports.source_catalogue();
+            let catalogue = device_sources.catalogue();
             let manual = catalogue.manual_name();
             // Manual entry is labelled first so a Custom source named the same takes the suffix.
             let mut seen = vec![manual.to_string()];
@@ -252,6 +269,7 @@ impl UnitFormPresenter {
             .collect();
         let mut form = Self {
             ports,
+            device_sources,
             clock,
             keys,
             editing: None,
@@ -698,7 +716,7 @@ impl UnitFormPresenter {
                     link,
                     created_on: self.clock.now().date_utc(),
                 }
-                .run(ports.units, ports.price_sources)
+                .run(ports.units, &*self.device_sources)
                 .map_err(refusal_text),
                 Some(_) => EditUnit {
                     id,
@@ -708,7 +726,7 @@ impl UnitFormPresenter {
                     precision,
                     link,
                 }
-                .run(ports.units, ports.price_sources)
+                .run(ports.units, &*self.device_sources)
                 .map_err(refusal_text),
             }
         };
@@ -741,7 +759,7 @@ fn refusal_text(refusal: Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{hints, pairs, sample};
+    use super::super::test_support::{hints, pairs, sourced};
     use super::*;
     use crate::fake::{RecordingRouter, RouterCall};
     use crate::{COINGECKO, FRANKFURTER, YAHOO_FINANCE};
@@ -783,8 +801,9 @@ mod tests {
 
     #[test]
     fn a_new_form_is_on_manual_entry_quoted_in_the_base_unit_and_hides_symbol_and_quote() {
-        let (_, ports) = sample();
-        let form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         let view = form.view_model();
 
         assert_eq!(view.frame.title, "Add unit");
@@ -806,8 +825,9 @@ mod tests {
 
     #[test]
     fn its_text_field_follows_the_focus_to_the_symbol_once_it_shows() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         let label = |form: &UnitFormPresenter| form.text_field().map(|field| field.label);
 
         assert_eq!(label(&form).as_deref(), Some("Code"));
@@ -831,8 +851,9 @@ mod tests {
 
     #[test]
     fn the_source_list_holds_only_sources_that_price_the_kind() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
 
         send(&mut form, vec![UnitFormEvent::Kind(UnitKind::Crypto)]);
         assert_eq!(source_labels(&form), ["CoinGecko", "Manual entry"]);
@@ -848,8 +869,9 @@ mod tests {
 
     #[test]
     fn a_fetching_source_shows_symbol_and_quote_and_changing_type_falls_back_to_manual_entry() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         send(
             &mut form,
             vec![
@@ -881,8 +903,9 @@ mod tests {
 
     #[test]
     fn tab_skips_fields_manual_entry_hides_and_wraps() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         send(&mut form, vec![UnitFormEvent::Focus(UnitField::Symbol)]);
         assert!(
             form.view_model().code.focused,
@@ -903,8 +926,9 @@ mod tests {
 
     #[test]
     fn adding_a_unit_saves_its_link_and_closes_with_its_code() {
-        let (ports, shared) = sample();
-        let mut form = UnitFormPresenter::add(shared, form_clock(), DialogKeys::default());
+        let (ports, shared, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(shared, sources.clone(), form_clock(), DialogKeys::default());
 
         let calls = send(
             &mut form,
@@ -941,8 +965,9 @@ mod tests {
 
     #[test]
     fn an_invalid_form_does_not_confirm() {
-        let (ports, shared) = sample();
-        let mut form = UnitFormPresenter::add(shared, form_clock(), DialogKeys::default());
+        let (ports, shared, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(shared, sources.clone(), form_clock(), DialogKeys::default());
 
         let calls = send(
             &mut form,
@@ -960,9 +985,10 @@ mod tests {
 
     #[test]
     fn editing_shows_the_real_usage_counts_and_adding_shows_none() {
-        let (ports, shared) = sample();
+        let (ports, shared, sources) = sourced();
         let form = UnitFormPresenter::edit(
             shared.clone(),
+            sources.clone(),
             form_clock(),
             UnitId::SEED_BTC,
             DialogKeys::default(),
@@ -983,6 +1009,7 @@ mod tests {
         );
         let form = UnitFormPresenter::edit(
             shared.clone(),
+            sources.clone(),
             form_clock(),
             UnitId::SEED_BTC,
             DialogKeys::default(),
@@ -993,7 +1020,7 @@ mod tests {
             Some("Used by 2 accounts, 1 budget.")
         );
         assert_eq!(
-            UnitFormPresenter::add(shared, form_clock(), DialogKeys::default())
+            UnitFormPresenter::add(shared, sources.clone(), form_clock(), DialogKeys::default())
                 .view_model()
                 .usage,
             None
@@ -1002,10 +1029,11 @@ mod tests {
 
     #[test]
     fn editing_prefills_the_row_keeps_an_unfitting_stored_source_and_saves_under_its_id() {
-        let (ports, shared) = sample();
+        let (ports, shared, sources) = sourced();
         ports.borrow_mut().units.units[1].kind = UnitKind::Currency;
         let mut form = UnitFormPresenter::edit(
             shared,
+            sources.clone(),
             form_clock(),
             UnitId::SEED_BTC,
             DialogKeys::default(),
@@ -1045,10 +1073,11 @@ mod tests {
 
     #[test]
     fn editing_a_unit_not_on_this_device_keeps_its_source_marked_as_the_choice_and_its_link() {
-        let (ports, shared) = sample();
+        let (ports, shared, sources) = sourced();
         ports.borrow_mut().units.units[1].link.source = "Broker".into();
         let mut form = UnitFormPresenter::edit(
             shared,
+            sources.clone(),
             form_clock(),
             UnitId::SEED_BTC,
             DialogKeys::default(),
@@ -1081,9 +1110,10 @@ mod tests {
 
     #[test]
     fn a_unit_or_source_removed_under_the_dialog_is_refused_as_text_and_it_stays_open() {
-        let (ports, shared) = sample();
+        let (ports, shared, sources) = sourced();
         let mut edit = UnitFormPresenter::edit(
             shared.clone(),
+            sources.clone(),
             form_clock(),
             UnitId::SEED_VAS,
             DialogKeys::default(),
@@ -1101,9 +1131,10 @@ mod tests {
             endpoint: crate::built_in(YAHOO_FINANCE).unwrap().endpoint.clone(),
             updates: crate::Updates::Daily,
         }
-        .run(&mut ports.borrow_mut().price_sources)
+        .run(&*sources)
         .unwrap();
-        let mut add = UnitFormPresenter::add(shared, form_clock(), DialogKeys::default());
+        let mut add =
+            UnitFormPresenter::add(shared, sources.clone(), form_clock(), DialogKeys::default());
         send(
             &mut add,
             [
@@ -1113,7 +1144,7 @@ mod tests {
             ]
             .concat(),
         );
-        ports.borrow_mut().price_sources.records.clear();
+        sources.device.borrow_mut().sources.clear();
         assert_eq!(send(&mut add, vec![UnitFormEvent::Confirm]), []);
         assert_eq!(
             add.view_model().refusal.as_deref(),
@@ -1123,9 +1154,10 @@ mod tests {
 
     #[test]
     fn a_fetching_source_needs_a_quote_unit_to_be_valid() {
-        let (ports, shared) = sample();
+        let (ports, shared, sources) = sourced();
         ports.borrow_mut().units.units.clear();
-        let mut form = UnitFormPresenter::add(shared, form_clock(), DialogKeys::default());
+        let mut form =
+            UnitFormPresenter::add(shared, sources.clone(), form_clock(), DialogKeys::default());
         send(
             &mut form,
             [
@@ -1146,8 +1178,13 @@ mod tests {
 
     #[test]
     fn a_quote_unit_removed_under_the_dialog_is_refused_as_text_and_nothing_is_written() {
-        let (ports, shared) = sample();
-        let mut add = UnitFormPresenter::add(shared.clone(), form_clock(), DialogKeys::default());
+        let (ports, shared, sources) = sourced();
+        let mut add = UnitFormPresenter::add(
+            shared.clone(),
+            sources.clone(),
+            form_clock(),
+            DialogKeys::default(),
+        );
         send(
             &mut add,
             [
@@ -1158,6 +1195,7 @@ mod tests {
         );
         let mut edit = UnitFormPresenter::edit(
             shared,
+            sources.clone(),
             form_clock(),
             UnitId::SEED_BTC,
             DialogKeys::default(),
@@ -1179,9 +1217,10 @@ mod tests {
 
     #[test]
     fn the_first_unit_on_an_empty_ledger_is_quoted_in_itself() {
-        let (ports, shared) = sample();
+        let (ports, shared, sources) = sourced();
         ports.borrow_mut().units.units.clear();
-        let mut form = UnitFormPresenter::add(shared, form_clock(), DialogKeys::default());
+        let mut form =
+            UnitFormPresenter::add(shared, sources.clone(), form_clock(), DialogKeys::default());
         send(
             &mut form,
             [
@@ -1199,8 +1238,9 @@ mod tests {
 
     #[test]
     fn the_arrow_keys_and_arrows_step_the_precision_which_then_stops_following_the_type() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         send(
             &mut form,
             vec![UnitFormEvent::StepPrecision(PrecisionStep::Up)],
@@ -1228,8 +1268,9 @@ mod tests {
 
     #[test]
     fn a_new_units_precision_follows_its_type_until_one_is_typed() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         assert_eq!(form.view_model().precision.text, "2", "Currency's");
 
         send(&mut form, vec![UnitFormEvent::Kind(UnitKind::Crypto)]);
@@ -1252,9 +1293,10 @@ mod tests {
 
     #[test]
     fn editing_prefills_the_precision_and_a_type_change_keeps_it() {
-        let (_, shared) = sample();
+        let (_, shared, sources) = sourced();
         let mut form = UnitFormPresenter::edit(
             shared,
+            sources.clone(),
             form_clock(),
             UnitId::SEED_AUD,
             DialogKeys::default(),
@@ -1269,8 +1311,9 @@ mod tests {
 
     #[test]
     fn precision_sits_after_name_in_tab_order() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         send(
             &mut form,
             vec![
@@ -1294,9 +1337,10 @@ mod tests {
 
     #[test]
     fn a_precision_outside_0_to_18_does_not_confirm_and_one_inside_is_saved() {
-        let (ports, shared) = sample();
+        let (ports, shared, sources) = sourced();
         let mut form = UnitFormPresenter::edit(
             shared,
+            sources.clone(),
             form_clock(),
             UnitId::SEED_BTC,
             DialogKeys::default(),
@@ -1333,8 +1377,9 @@ mod tests {
 
     #[test]
     fn cancel_closes_with_no_outcome() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         assert_eq!(
             send(&mut form, vec![UnitFormEvent::Cancel]),
             [RouterCall::CloseDialog(None)]
@@ -1343,8 +1388,10 @@ mod tests {
 
     #[test]
     fn the_form_takes_next_field_choose_and_cancel() {
-        let (_, ports) = sample();
-        let view = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default()).view_model();
+        let (_, ports, sources) = sourced();
+        let view =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default())
+                .view_model();
 
         assert_eq!(
             hints(&view.frame),
@@ -1358,8 +1405,9 @@ mod tests {
 
     #[test]
     fn dialog_input_types_into_the_focused_field_and_tab_leaving_a_select_closes_its_list() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         send(
             &mut form,
             vec![
@@ -1388,8 +1436,9 @@ mod tests {
 
     #[test]
     fn dialog_input_steps_an_open_list_and_select_commits_it_rather_than_confirming() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         let before = form.view_model().kind.chosen;
         let calls = send(
             &mut form,
@@ -1408,8 +1457,9 @@ mod tests {
 
     #[test]
     fn a_click_on_a_select_focuses_it_and_a_row_click_picks_with_its_side_effects() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         let crypto = UnitKind::all()
             .iter()
             .position(|kind| *kind == UnitKind::Crypto)
@@ -1448,8 +1498,9 @@ mod tests {
 
     #[test]
     fn a_hidden_select_takes_no_click_and_a_click_away_closes_without_picking() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         send(
             &mut form,
             vec![UnitFormEvent::Select(UnitField::Quote, SelectEvent::Toggle)],
@@ -1474,8 +1525,9 @@ mod tests {
 
     #[test]
     fn leaving_an_open_type_list_commits_it_and_re_filters_the_source() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         send(
             &mut form,
             vec![
@@ -1498,8 +1550,9 @@ mod tests {
 
     #[test]
     fn esc_closes_whichever_select_is_open_and_j_k_step_it_meanwhile() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         send(
             &mut form,
             vec![
@@ -1517,8 +1570,9 @@ mod tests {
 
     #[test]
     fn precision_takes_only_digits_from_a_paste_and_typing() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         let text = |edit| UnitFormEvent::Input(DialogInput::Text(edit));
         send(
             &mut form,
@@ -1535,8 +1589,9 @@ mod tests {
 
     #[test]
     fn a_paste_and_a_selection_replace_reach_each_text_field_the_code_upper_case() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         let text = |edit| UnitFormEvent::Input(DialogInput::Text(edit));
         send(
             &mut form,
@@ -1561,8 +1616,9 @@ mod tests {
 
     #[test]
     fn a_sharp_s_typed_or_pasted_into_the_code_shows_as_two_capitals() {
-        let (_, ports) = sample();
-        let mut form = UnitFormPresenter::add(ports, form_clock(), DialogKeys::default());
+        let (_, ports, sources) = sourced();
+        let mut form =
+            UnitFormPresenter::add(ports, sources.clone(), form_clock(), DialogKeys::default());
         let text = |edit| UnitFormEvent::Input(DialogInput::Text(edit));
         send(
             &mut form,

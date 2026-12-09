@@ -2,8 +2,9 @@
 //! the rule forbids. A variant carries what the Presenter needs for its Message, never English: the
 //! `#[error]` text is for logs, and the person sees the Presenter's `msg::` Message.
 //!
-//! Storage failures aren't here. The ports are infallible (ADR-0046), so a failed write reaches the
-//! person as an error Toast through the writer channel, never through an Interactor.
+//! Ledger storage failures aren't here. The Ledger's ports are infallible (ADR-0046), so a failed
+//! write reaches the person as an error Toast through the writer channel, never through an
+//! Interactor. The device's Price Sources file is not the Ledger, and its failed writes are.
 
 use crate::UnitUse;
 
@@ -64,13 +65,20 @@ pub enum Error {
     /// The Price Source has a round in flight, so asking again sends nothing.
     #[error("the price source already has a round in flight")]
     AlreadyFetching,
-    /// The Ledger's API keys were saved with another device's API key secret, so this device
-    /// writes none until it has the same secret (ADR-0043).
-    #[error("the ledger's api keys were saved with another device's secret")]
-    KeysLocked,
-    /// No API key secret could be made and kept in the configuration, so the key wasn't stored.
-    #[error("no api key secret could be kept for the key")]
-    KeyNotSaved,
+    /// A configuration file above the user's sets the Price Source, an Override, so this device
+    /// never edits or deletes it; the Presenter names the file from the source's layer.
+    #[error("the price source is set by a file above the user's")]
+    SourceOverridden,
+    /// The user's configuration file fails its ownership check, so its Price Sources are neither
+    /// read nor written.
+    #[error("the user's configuration file was refused")]
+    SourcesFileRefused,
+    /// The device has no configuration folder to keep Price Sources in.
+    #[error("the device has no configuration file for price sources")]
+    NoSourcesFile,
+    /// The configuration file couldn't be written.
+    #[error("the configuration file couldn't be written")]
+    SourcesNotWritten,
     /// A Custom Price Source's name is its identity on every device, so no two share one, trimmed
     /// and ignoring case.
     #[error("another custom price source has that name")]

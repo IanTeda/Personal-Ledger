@@ -1,17 +1,13 @@
 //! The Settings › Backups page (ADR-0037's amendment, one folder per page): `lib-settings`'
 //! Backups Presenter is the [`PageView`] the generic `ModulePage` hosts (ADR-0056), drawn
 //! from its view model through `PageClicks` (`render.rs`). Both buttons are permanently out of
-//! scope for this map, so each only says so on the status line, as a Notice. The page also shows
-//! the encryption key's fingerprint and opens the Remove all API keys confirm (`dialogs/`, #1392).
+//! scope for this map, so each only says so on the status line, as a Notice.
 
-pub mod dialogs;
 mod render;
-
-use std::rc::Rc;
 
 use gpui::{AnyElement, Context, Window};
 use lib_database::Domain;
-use lib_settings::{ApiKeys, BackupsPresenter, BackupsSetup, BackupsViewModel};
+use lib_settings::{BackupsPresenter, BackupsViewModel};
 use lib_viper::keymap::KeyBindingConfig;
 
 use crate::announcer::Announcer;
@@ -26,14 +22,13 @@ use crate::shell::view::statusline::{PageStatus, StatusRight};
 /// The Backups page: the Presenter in the generic page Entity.
 pub type BackupsPage = ModulePage<BackupsPresenter>;
 
-/// The page over `keys`, its keys built from `config`.
+/// The page, its keys built from `config`.
 pub fn backups_page(
-    keys: Rc<dyn ApiKeys>,
     config: &KeyBindingConfig,
     announcer: &gpui::Entity<Announcer>,
     cx: &mut Context<'_, BackupsPage>,
 ) -> BackupsPage {
-    let presenter = BackupsPresenter::new(BackupsSetup { keys }, config);
+    let presenter = BackupsPresenter::new(config);
     ModulePage::new(presenter, (), announcer, cx)
 }
 
@@ -79,7 +74,7 @@ impl SettingsPageView for BackupsPresenter {
 impl PageSnapshot for SettingsBackupsSnapshot {
     type Presenter = BackupsPresenter;
 
-    /// The page's rows as drawn: the encryption key's fact is read from the keys port.
+    /// The page's rows as drawn.
     fn read(page: &BackupsPage, _cx: &gpui::App) -> Self {
         let view = page.view_model();
         SettingsBackupsSnapshot {

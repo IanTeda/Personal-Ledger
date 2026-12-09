@@ -692,6 +692,25 @@ pub fn last_fetched(units: &[UnitRow], source: &PriceSource<'_>) -> Option<Times
         .max()
 }
 
+/// A Custom source's id, made from its name: the name is its identity on every device (ADR-0043's
+/// amendment "a Custom source is named"), so the same name, trimmed and ignoring case, is the same
+/// id on every read of the device's configuration files. FNV-1a over the name, kept to a UUIDv8's
+/// layout.
+pub fn custom_source_id(name: &str) -> PriceSourceId {
+    const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+    let hash = name
+        .trim()
+        .to_lowercase()
+        .bytes()
+        .fold(OFFSET, |hash, byte| {
+            (hash ^ u128::from(byte)).wrapping_mul(PRIME)
+        });
+    let version = (hash & !(0xF << 76)) | (0x8 << 76);
+    let variant = (version & !(0b11 << 62)) | (0b10 << 62);
+    PriceSourceId::from_uuid(uuid::Uuid::from_u128(variant))
+}
+
 /// Appends a Custom source and returns it.
 pub fn add_custom_source(
     records: &mut Vec<PriceSourceRecord>,
@@ -700,7 +719,7 @@ pub fn add_custom_source(
     updates: Updates,
 ) -> CustomSource {
     let source = CustomSource {
-        id: PriceSourceId::new(),
+        id: custom_source_id(&name),
         name,
         endpoint,
         updates,

@@ -495,7 +495,9 @@ pub(crate) fn parse(text: &str) -> crate::Result<Vec<ConfPriceSource>> {
             .find(|known| *known == key)
             .ok_or(garbled(number))?;
         let value = unquoted(value).trim();
-        if value.is_empty() || current.fields.contains_key(known) {
+        // A history series or date path may be the answer's root, a blank pointer.
+        let may_be_blank = matches!(known, "history_series_path" | "history_date_path");
+        if (value.is_empty() && !may_be_blank) || current.fields.contains_key(known) {
             return Err(garbled(number));
         }
         // `name` is held trimmed; every value is.
@@ -579,6 +581,16 @@ fn one_line(what: &str, value: &str) -> crate::Result<()> {
     Ok(())
 }
 
+/// Refuses a value that would break its line, letting a blank one through.
+fn no_break(what: &str, value: &str) -> crate::Result<()> {
+    if value.contains(['\n', '\r']) {
+        return Err(crate::Error::Validation(format!(
+            "a Price Source's {what} can't hold a line break"
+        )));
+    }
+    Ok(())
+}
+
 /// Refuses a source the file couldn't hold, before any file is read or written.
 pub(crate) fn validate(source: &ConfPriceSource) -> crate::Result<()> {
     one_line("name", &source.name)?;
@@ -602,8 +614,9 @@ pub(crate) fn validate(source: &ConfPriceSource) -> crate::Result<()> {
         }
         if let Some(history) = &custom.history {
             one_line("history request", &history.request)?;
-            one_line("history series path", &history.series_path)?;
-            one_line("history date path", &history.date_path)?;
+            // A blank pointer is the document's root, as a keyed series' dates are its keys.
+            no_break("history series path", &history.series_path)?;
+            no_break("history date path", &history.date_path)?;
             one_line("history price path", &history.price_path)?;
         }
     }

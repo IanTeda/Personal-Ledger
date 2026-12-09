@@ -266,7 +266,7 @@ pub(crate) fn write_sample_rows(writer: &Writer, today: Date, documents: bool) -
         sqlx::query("PRAGMA defer_foreign_keys = ON")
             .execute(&mut *conn)
             .await?;
-        UnitsAdapter::seed_in(&mut conn, &units.units.units, &units.price_sources.records).await?;
+        UnitsAdapter::seed_in(&mut conn, &units.units.units).await?;
         crate::adapter::ledger::seed_in(&mut conn, &ledger, units.base_unit.0).await?;
         InstitutionsAdapter::seed_in(&mut conn, &institutions).await?;
         AccountsAdapter::seed_in(&mut conn, &accounts).await?;
@@ -695,12 +695,7 @@ fn fake_bill_count(count: u32) -> u32 {
 )]
 pub fn fake(writer: &Writer, clock: &Clock, count: u32) -> Result<()> {
     let today = clock.today();
-    UnitsAdapter::seed(
-        writer,
-        fake_units(count, clock.now()),
-        Vec::new(),
-        UnitId::SEED_AUD,
-    )?;
+    UnitsAdapter::seed(writer, fake_units(count, clock.now()), UnitId::SEED_AUD)?;
     TransactionsAdapter::seed(writer, fake_transactions(count, today))?;
     let bills = fake_bills(fake_bill_count(count), today);
     BillsAdapter::seed(writer, bills.plans, bills.entries)

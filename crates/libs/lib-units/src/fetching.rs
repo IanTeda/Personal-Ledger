@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use lib_core::{Date, PriceSourceId, Timestamp, UnitId};
 
-use crate::protocols::UnitsPorts;
+use crate::protocols::{SharedPriceSources, SourceCatalogue, UnitsPorts};
 
 mod backfill;
 mod call_queue;
@@ -124,6 +124,9 @@ impl SourceSettings {
 /// and Unit's last fetch with its back-off, so closing the Ledger clears every failure. Six parts
 /// hold it, none holding or calling another: every rule spanning two stays a method here.
 pub struct PriceFetching {
+    /// The device's Price Sources and keys, read afresh for each plan (ADR-0043's amendment
+    /// "Price Sources and their API keys belong to the device").
+    sources: SharedPriceSources,
     calls: CallQueue,
     rounds: Rounds,
     last: LastFetches,
@@ -136,8 +139,9 @@ pub struct PriceFetching {
 pub type SharedFetching = Rc<RefCell<PriceFetching>>;
 
 impl PriceFetching {
-    pub(crate) fn new(transport: Rc<dyn PriceTransport>) -> Self {
+    pub(crate) fn new(transport: Rc<dyn PriceTransport>, sources: SharedPriceSources) -> Self {
         Self {
+            sources,
             calls: CallQueue::new(transport),
             rounds: Rounds::default(),
             last: LastFetches::default(),
@@ -147,8 +151,16 @@ impl PriceFetching {
         }
     }
 
-    pub(crate) fn shared(transport: Rc<dyn PriceTransport>) -> SharedFetching {
-        Rc::new(RefCell::new(Self::new(transport)))
+    pub(crate) fn shared(
+        transport: Rc<dyn PriceTransport>,
+        sources: SharedPriceSources,
+    ) -> SharedFetching {
+        Rc::new(RefCell::new(Self::new(transport, sources)))
+    }
+
+    /// The device's Price Sources as they read now.
+    pub(crate) fn catalogue(&self) -> SourceCatalogue {
+        self.sources.catalogue()
     }
 
     /// How many of the rounds' requests are queued or out.
@@ -374,7 +386,7 @@ impl PriceFetching {
         if self.fine_fresh(key, &row.link, now) {
             return;
         }
-        let catalogue = ports.source_catalogue();
+        let catalogue = self.catalogue();
         let Some(source) = catalogue.linked(&row.link) else {
             return;
         };
@@ -385,7 +397,7 @@ impl PriceFetching {
         let Some(quote) = ports.units().unit(row.link.quote) else {
             return;
         };
-        let secret = ports.keys().key(source.id);
+        let secret = catalogue.key(source.id);
         if endpoint.needs_key() && secret.is_none() {
             self.fine_refused(key, row.link.clone(), FetchFailure::KeyMissing);
             return;

@@ -8,7 +8,6 @@ use lib_toast::{Notice, ToastKind};
 
 use crate::fetching::{FetchFailure, FetchOutcome, LastFetch, PriceFetching};
 use crate::msg;
-use crate::protocols::UnitsPorts;
 
 /// The reason's name: `Not found`.
 pub(super) fn failure_name(reason: FetchFailure) -> String {
@@ -65,13 +64,9 @@ fn round_phrase(reason: FetchFailure) -> String {
 
 /// `Waiting for CoinGecko, 40 s…` as an Info Toast, once, when a call a person asked for begins
 /// waiting out a `Retry-After` at `now`; `None` while none does, or once this wait was announced.
-pub(super) fn wait_begun_toast(
-    ports: &dyn UnitsPorts,
-    fetching: &mut PriceFetching,
-    now: Timestamp,
-) -> Option<Notice> {
+pub(super) fn wait_begun_toast(fetching: &mut PriceFetching, now: Timestamp) -> Option<Notice> {
     let (source, seconds) = fetching.wait_begun(now)?;
-    let catalogue = ports.source_catalogue();
+    let catalogue = fetching.catalogue();
     let name = catalogue.source(source)?.name.to_string();
     Some(Notice::Toast(
         ToastKind::Info,

@@ -31,7 +31,7 @@ use crate::fetching::{
 };
 use crate::interactor::{RecordFetchedPrices, RecordPriceHistory};
 use crate::msg;
-use crate::protocols::{SharedPorts, UnitRepository};
+use crate::protocols::{SharedPorts, SharedPriceSources, UnitRepository};
 
 /// What [`LedgerPrices::land_next`] found on the feed's channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,13 +56,15 @@ impl LedgerPrices {
     /// `transport`, whose answers arrive on `responses`, then runs the scheduled check and the
     /// backfill, once. The Client then runs [`Self::check`] every [`PRICE_CHECK`] while the
     /// Ledger stays open.
+    /// `sources` are the device's Price Sources, which the Client holds beside the Ledger.
     pub fn open(
         ports: SharedPorts,
+        sources: SharedPriceSources,
         transport: Rc<dyn PriceTransport>,
         responses: Receiver<PriceResponse>,
         clock: Clock,
     ) -> Self {
-        let mut prices = Self::unopened(ports, transport, responses, clock);
+        let mut prices = Self::unopened(ports, sources, transport, responses, clock);
         prices.check();
         prices.backfill();
         prices
@@ -71,13 +73,14 @@ impl LedgerPrices {
     /// The Ledger's prices before the open check, so a test arranges the Ledger first.
     pub(crate) fn unopened(
         ports: SharedPorts,
+        sources: SharedPriceSources,
         transport: Rc<dyn PriceTransport>,
         responses: Receiver<PriceResponse>,
         clock: Clock,
     ) -> Self {
         Self {
             ports,
-            fetching: PriceFetching::shared(transport),
+            fetching: PriceFetching::shared(transport, sources),
             responses,
             clock,
         }
@@ -115,7 +118,7 @@ impl LedgerPrices {
     pub fn pump(&mut self, router: &mut dyn Notify) {
         let now = self.clock.now();
         self.fetching.borrow_mut().release(now);
-        let toast = wait_begun_toast(&*self.ports.borrow(), &mut self.fetching.borrow_mut(), now);
+        let toast = wait_begun_toast(&mut self.fetching.borrow_mut(), now);
         if let Some(toast) = toast {
             router.notify(toast);
         }
@@ -183,7 +186,7 @@ impl LedgerPrices {
     /// failed. `prices` are the round's prices, as written.
     fn tell(&self, outcome: &RoundOutcome, prices: &[FetchedPrice], router: &mut dyn Notify) {
         let ports = self.ports.borrow();
-        let catalogue = ports.source_catalogue();
+        let catalogue = self.fetching.borrow().catalogue();
         let source = outcome
             .source
             .and_then(|id| catalogue.source(id))
@@ -437,7 +440,6 @@ mod tests {
         use crate::interactor::FetchNow;
         use crate::interactor::TestPriceSource;
         use crate::presenter::price_source_test::PriceSourceTest;
-        use crate::protocols::UnitsPorts;
 
         fn eur_opened() -> LedgerPricesFixture {
             crate::presenter::test_support::locale();
@@ -454,8 +456,7 @@ mod tests {
         /// Tests Frankfurter for EUR as a form does, holding the test so its result stays.
         fn form_test(client: &LedgerPricesFixture) -> PriceSourceTest {
             let endpoint = {
-                let ports = client.ports().borrow();
-                let catalogue = ports.source_catalogue();
+                let catalogue = client.sources().catalogue();
                 catalogue
                     .source(FRANKFURTER)
                     .and_then(|source| source.endpoint().cloned())
@@ -635,10 +636,7 @@ mod tests {
             eur.link.source = "Rates".into();
             let mut client = client(vec![eur]);
             client
-                .ports()
-                .borrow_mut()
-                .price_sources
-                .records
+                .sources()
                 .push(PriceSourceRecord::Custom(CustomSource {
                     id,
                     name: "Rates".into(),
@@ -662,16 +660,9 @@ mod tests {
             assert_eq!(client.source_failure(id), Some(FetchFailure::KeyMissing));
             assert_eq!(client.unit_failure("EUR"), Some(FetchFailure::KeyMissing));
 
-            client
-                .ports()
-                .borrow_mut()
-                .keys
-                .keys
-                .insert(id, crate::fake::InMemoryKey::Saved("k3y".into()));
+            client.sources().put_key(id, "k3y");
             {
-                let ports = client.ports();
-                let ports = ports.borrow();
-                let catalogue = crate::protocols::UnitsPorts::source_catalogue(&*ports);
+                let catalogue = client.sources().catalogue();
                 let source = catalogue.source(id).expect("Rates is stored");
                 client.fetching().borrow_mut().key_stored(&source);
             }
@@ -693,7 +684,7 @@ mod tests {
         }
 
         #[test]
-        fn a_key_that_wont_decrypt_here_reads_as_key_missing_and_coingecko_asks_keyless() {
+        fn a_source_with_no_key_here_reads_as_key_missing_and_coingecko_asks_keyless() {
             let id = PriceSourceId::new();
             let mut eur = currency("EUR");
             eur.link.source = "Rates".into();
@@ -713,23 +704,14 @@ mod tests {
                 batch: None,
                 history: None,
             };
-            let mut ports = client.ports().borrow_mut();
-            ports
-                .price_sources
-                .records
+            client
+                .sources()
                 .push(PriceSourceRecord::Custom(CustomSource {
                     id,
                     name: "Rates".into(),
                     endpoint: keyed,
                     updates: Updates::Hourly,
                 }));
-            for source in [id, crate::COINGECKO] {
-                ports
-                    .keys
-                    .keys
-                    .insert(source, crate::fake::InMemoryKey::Unreadable);
-            }
-            drop(ports);
 
             client.prices().check();
 

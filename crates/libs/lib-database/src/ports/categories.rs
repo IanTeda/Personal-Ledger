@@ -302,9 +302,7 @@ mod tests {
                 .flush()
                 .expect("the writer is running");
             let storage = open_storage(&self.path).expect("the Ledger reopens");
-            LedgerPorts::new(Stores::from(storage), crate::ports::test_support::secret())
-                .0
-                .category_save
+            LedgerPorts::new(Stores::from(storage)).0.category_save
         }
     }
 
@@ -318,8 +316,7 @@ mod tests {
         fn create(&mut self) -> FileSavePorts {
             let storage = open_storage(&self.path).expect("the Ledger opens");
             self.writer = Some(storage.writer.clone());
-            let (ledger, _) =
-                LedgerPorts::new(Stores::from(storage), crate::ports::test_support::secret());
+            let (ledger, _) = LedgerPorts::new(Stores::from(storage));
             self.commit = Some(ledger.commit());
             self.transactions = Some(ledger.stores.transactions.clone());
             FileSavePorts {
@@ -545,10 +542,7 @@ mod tests {
 
     #[test]
     fn the_monthly_budget_reads_as_of_the_day_it_is_given() {
-        let (ledger, _) = LedgerPorts::new(
-            Stores::fake(crate::FakeStores::sample(today())).0,
-            crate::ports::test_support::secret(),
-        );
+        let (ledger, _) = LedgerPorts::new(Stores::fake(crate::FakeStores::sample(today())).0);
         let mut ports = ledger.category_save.clone();
         let categories = lib_categories::sample_categories();
         let october = Date::ymd(2026, 10, 2);

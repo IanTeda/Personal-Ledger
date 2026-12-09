@@ -1302,7 +1302,6 @@ fn a_page_action_opens_its_page_then_runs_on_its_key(app: &mut TestAppContext) {
         .expect("a status message");
     assert!(message.to_lowercase().contains("backup"), "{message}");
     assert_eq!(key_of(&mut ui, "backups create"), "B");
-    assert_eq!(key_of(&mut ui, "backups remove-api-keys"), "x");
     assert_eq!(key_of(&mut ui, "logs clear"), "c");
     assert_eq!(key_of(&mut ui, "sync-server sync"), "s");
 }

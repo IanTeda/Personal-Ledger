@@ -221,7 +221,7 @@ impl PriceSourceTest {
         ports: &dyn UnitsPorts,
         unit: &UnitRow,
     ) -> Option<Notice> {
-        let catalogue = ports.source_catalogue();
+        let catalogue = fetching.borrow().catalogue();
         let source = catalogue.linked(&unit.link)?;
         let endpoint = source.endpoint()?;
         let quote = ports.units().unit(unit.link.quote)?;
@@ -238,7 +238,7 @@ impl PriceSourceTest {
             symbol: unit.link.symbol.clone(),
             quote: quote.id,
             quote_code: quote.code.clone(),
-            key: ports.keys().key(source.id),
+            key: catalogue.key(source.id),
             toast: true,
             unsaved: false,
         };
@@ -716,7 +716,7 @@ mod tests {
         /// No price on EUR, and no fetch held for it or Frankfurter.
         fn wrote_nothing(on: &LedgerPricesFixture, unit: &UnitRow) -> bool {
             let ports = on.ports().borrow();
-            let records = ports.price_sources.records.clone();
+            let records = on.sources().records();
             let source =
                 crate::price_source(&records, "Manual entry", FRANKFURTER).expect("a built-in");
             let fetching = on.fetching().borrow();
@@ -724,7 +724,7 @@ mod tests {
             eur.is_some_and(|eur| eur.prices.is_empty())
                 && fetching.source_fetch(&source).is_none()
                 && fetching.unit_fetch(unit, &source).is_none()
-                && ports.keys.keys.is_empty()
+                && on.sources().exposed().is_empty()
         }
 
         #[test]
@@ -784,28 +784,24 @@ mod tests {
         fn a_source_needing_a_key_this_device_lacks_warns_at_once_and_sends_nothing() {
             let (on, mut unit) = eur();
             let id = PriceSourceId::new();
-            on.ports()
-                .borrow_mut()
-                .price_sources
-                .records
-                .push(PriceSourceRecord::Custom(CustomSource {
-                    id,
-                    name: "Rates".into(),
-                    endpoint: Endpoint {
-                        address: "https://rates.example".into(),
-                        request: "/{symbol}".into(),
-                        price_path: "/rate".into(),
-                        auth: PriceSourceAuth::ApiKey {
-                            placement: KeyPlacement::Header,
-                            name: "x-key".into(),
-                            optional: false,
-                        },
-                        headers: Vec::new().into(),
-                        batch: None,
-                        history: None,
+            on.sources().push(PriceSourceRecord::Custom(CustomSource {
+                id,
+                name: "Rates".into(),
+                endpoint: Endpoint {
+                    address: "https://rates.example".into(),
+                    request: "/{symbol}".into(),
+                    price_path: "/rate".into(),
+                    auth: PriceSourceAuth::ApiKey {
+                        placement: KeyPlacement::Header,
+                        name: "x-key".into(),
+                        optional: false,
                     },
-                    updates: Updates::Hourly,
-                }));
+                    headers: Vec::new().into(),
+                    batch: None,
+                    history: None,
+                },
+                updates: Updates::Hourly,
+            }));
             unit.link.source = "Rates".into();
 
             assert_eq!(

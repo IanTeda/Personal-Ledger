@@ -6,8 +6,13 @@
 //! It knows nothing about providers: the URL, headers and how to read the answer are `lib-units`'.
 //! An API key comes as a `SecretString` and is exposed only here, as it goes into the request, so
 //! no URL or header it is handed and nothing it traces ever holds one (ADR-0043).
+//!
+//! It also answers `lib-units`' `PriceSourcesFile` over `lib-config` as [`ConfPriceSourcesFile`]:
+//! the device's Price Sources and their API keys, kept in `personal-ledger.conf` (ADR-0062's
+//! amendment).
 
 mod error;
+mod sources;
 
 use std::error::Error as _;
 use std::rc::Rc;
@@ -22,6 +27,7 @@ use secrecy::ExposeSecret as _;
 use tokio::runtime::Handle;
 
 pub use error::{Error, Result};
+pub use sources::ConfPriceSourcesFile;
 
 /// How long a request may take, connecting included, before it is given up as timed out.
 pub const TIMEOUT: Duration = Duration::from_secs(20);

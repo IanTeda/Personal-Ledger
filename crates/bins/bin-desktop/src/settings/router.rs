@@ -14,8 +14,7 @@ use gpui::{Context, ScrollHandle};
 use lib_colour_theme::ColourAppearance;
 use lib_settings::{
     BackupsPresenter, ClearLogsPresenter, DisplayOutput, DisplayPresenter, GeneralPresenter,
-    LedgerPresenter, LogListChange, LogScroll, LogsPresenter, RemoveApiKeysPresenter, SettingsPage,
-    SettingsRouter,
+    LedgerPresenter, LogListChange, LogScroll, LogsPresenter, SettingsPage, SettingsRouter,
 };
 use lib_toast::{Notice, Notify};
 
@@ -162,12 +161,6 @@ impl lib_settings::LedgerRouter for PageRouter<'_, '_, LedgerPresenter> {
     fn base_unit_changed(&mut self) {}
 }
 
-/// `impl lib_settings::BackupsRouter` for the Backups page: the Dialog Remove all API keys
-/// opens, which asks first since every key is deleted for good (#1392). It clears the status line
-/// as the page's other Dialogs do.
-impl lib_settings::BackupsRouter for PageRouter<'_, '_, BackupsPresenter> {
-    fn open_remove_api_keys(&mut self, dialog: RemoveApiKeysPresenter) {
-        self.cx.emit(ViewEvent::SetStatus(None));
-        self.open(dialog);
-    }
-}
+/// `impl lib_settings::BackupsRouter` for the Backups page, which opens no Dialog: its Notices
+/// reach the status line through the generic Router's `Notify`.
+impl lib_settings::BackupsRouter for PageRouter<'_, '_, BackupsPresenter> {}

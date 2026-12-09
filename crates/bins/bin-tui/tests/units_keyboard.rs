@@ -486,10 +486,11 @@ fn f_after_a_429_waits_out_its_retry_after_and_a_tick_sends_it_once_the_clock_pa
     assert!(frame.contains("Fetched BTC at 92,568.00 AUD"), "{frame}");
 }
 
-/// Adds ABC on a Custom source sending one header and BHP on Yahoo Finance, both quoted in AUD.
-fn abc_on_a_broker_and_bhp_on_yahoo(fakes: &mut lib_database::FakeStores) {
-    let broker = lib_units::CustomSource {
-        id: lib_core::PriceSourceId::new(),
+/// The device's Broker, a Custom source sending one header, for
+/// [`abc_on_a_broker_and_bhp_on_yahoo`].
+fn broker() -> lib_units::PriceSourceRecord {
+    lib_units::PriceSourceRecord::Custom(lib_units::CustomSource {
+        id: lib_units::custom_source_id("Broker"),
         name: "Broker".into(),
         endpoint: lib_units::Endpoint {
             address: "https://broker.example".to_string().into(),
@@ -505,11 +506,12 @@ fn abc_on_a_broker_and_bhp_on_yahoo(fakes: &mut lib_database::FakeStores) {
             history: None,
         },
         updates: lib_units::Updates::Hourly,
-    };
-    for (code, source, symbol) in [
-        ("ABC", broker.name.as_str(), "ABC"),
-        ("BHP", "yahoo-finance", "BHP.AX"),
-    ] {
+    })
+}
+
+/// Adds ABC on the device's [`broker`] and BHP on Yahoo Finance, both quoted in AUD.
+fn abc_on_a_broker_and_bhp_on_yahoo(fakes: &mut lib_database::FakeStores) {
+    for (code, source, symbol) in [("ABC", "Broker", "ABC"), ("BHP", "yahoo-finance", "BHP.AX")] {
         fakes.units.units.units.push(lib_units::UnitRow::new(
             code.into(),
             code.into(),
@@ -522,19 +524,17 @@ fn abc_on_a_broker_and_bhp_on_yahoo(fakes: &mut lib_database::FakeStores) {
             },
         ));
     }
-    fakes
-        .units
-        .price_sources
-        .records
-        .push(lib_units::PriceSourceRecord::Custom(broker));
 }
 
 #[test]
 fn f_on_a_custom_sources_and_a_yahoo_unit_sends_their_headers_and_writes_their_prices() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
-    let mut shell = common::fetching_shell_with(
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut shell, _) = common::fetching_shell_on_device(
         transport.clone(),
         responses,
+        &dir,
+        &[broker()],
         abc_on_a_broker_and_bhp_on_yahoo,
     );
     // ABC, AUD, BHP, …
@@ -801,7 +801,8 @@ fn f_on_a_price_source_row_fetches_its_units_and_toasts_the_start_then_the_outco
 
 #[test]
 fn coingeckos_edit_dialog_takes_a_masked_demo_key_and_remove_key_clears_it() {
-    let mut shell = shell();
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut shell, conf) = common::device_shell(&dir, &[], "");
     // The sources list by name, so CoinGecko is first.
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
@@ -824,6 +825,11 @@ fn coingeckos_edit_dialog_takes_a_masked_demo_key_and_remove_key_clears_it() {
     press(&mut shell, "Enter");
     let saved = common::screen_sized(&mut shell, 220, 60);
     assert!(saved.contains("Saved"), "{saved}");
+    let written = common::read(&conf);
+    assert!(
+        written.contains("[Price-Source-coingecko]") && written.contains("api_key = \"demo\"\n"),
+        "the key lands in this device's file: {written}"
+    );
 
     press(&mut shell, "e");
     let open = screen(&mut shell);
@@ -839,6 +845,53 @@ fn coingeckos_edit_dialog_takes_a_masked_demo_key_and_remove_key_clears_it() {
 
     let cleared = common::screen_sized(&mut shell, 220, 60);
     assert!(cleared.contains("Not set"), "{cleared}");
+    assert!(
+        !common::read(&conf).contains("api_key"),
+        "{}",
+        common::read(&conf)
+    );
+}
+
+/// A file above the user's setting CoinGecko and a Custom source, Site, as a system file would.
+const ABOVE: &str = "[Price-Source-coingecko]\nname = \"Coins\"\nupdates = daily\n\n\
+                     [Price-Source-site]\nname = \"Site\"\nupdates = daily\n\
+                     address = \"https://site.example\"\nrequest = \"/{symbol}\"\nprice_path = \"/p\"\n";
+
+#[test]
+fn a_source_a_file_above_the_users_sets_refuses_edit_and_delete_naming_the_file() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut shell, conf) = common::device_shell(&dir, &[], ABOVE);
+    run_command(&mut shell, "settings units");
+    // The sources list by name: Coins first.
+    press(&mut shell, "o Tab");
+    let pane = common::screen_sized(&mut shell, 220, 60);
+    assert!(pane.contains("Coins"), "{pane}");
+
+    press(&mut shell, "e Enter");
+    let refused = common::screen_sized(&mut shell, 220, 60);
+    assert_eq!(
+        refused.matches("sets this price source").count(),
+        2,
+        "the key note and Save's refusal name the file:\n{refused}"
+    );
+    press(&mut shell, "Esc");
+
+    // Coins, Frankfurter, Manual entry, then Site.
+    press(&mut shell, "j j j");
+    let pane = common::screen_sized(&mut shell, 220, 60);
+    assert!(
+        pane.contains("Site · custom") || pane.contains("https://site.example"),
+        "{pane}"
+    );
+    press(&mut shell, "d");
+    type_text(&mut shell, "Site");
+    press(&mut shell, "Enter");
+    let refused = common::screen_sized(&mut shell, 220, 60);
+    assert!(
+        refused.contains("Type Site to confirm") && refused.contains("sets this price source"),
+        "Delete is refused, naming the file:\n{refused}"
+    );
+    assert_eq!(common::read(&conf), "", "the user's file is never written");
 }
 
 #[test]
@@ -1115,48 +1168,8 @@ fn a_custom_sources_history_request_is_typed_and_tested_after_its_price() {
 /// by date and AAC on one with no history request, each created three weeks ago. Their codes sort
 /// first, so opening the Units View selects AAA.
 fn custom_units(fakes: &mut lib_database::FakeStores) {
-    let mut source = |name: &str, history: Option<lib_units::HistoryEndpoint>| {
-        lib_units::add_custom_source(
-            &mut fakes.units.price_sources.records,
-            name.into(),
-            lib_units::Endpoint {
-                address: "https://rates.example".to_string().into(),
-                request: "/{symbol}".to_string().into(),
-                price_path: "/price".to_string().into(),
-                auth: lib_units::PriceSourceAuth::None,
-                headers: Vec::new().into(),
-                batch: None,
-                history: history.map(lib_units::HistoryRef::from),
-            },
-            lib_units::Updates::Daily,
-        )
-        .name
-    };
-    let points = source(
-        "Pairs",
-        Some(lib_units::HistoryEndpoint {
-            request: "/pairs/{symbol}?from={from_unix}&to={to_unix}"
-                .to_string()
-                .into(),
-            series_path: "/prices".to_string().into(),
-            date_path: "/0".to_string().into(),
-            price_path: "/1".to_string().into(),
-            shape: lib_units::SeriesShape::Points,
-        }),
-    );
-    let keyed = source(
-        "Keyed",
-        Some(lib_units::HistoryEndpoint {
-            request: "/keyed/{symbol}?from={from}&to={to}".to_string().into(),
-            series_path: "/rates".to_string().into(),
-            date_path: "".into(),
-            price_path: "/{quote}".to_string().into(),
-            shape: lib_units::SeriesShape::Keyed,
-        }),
-    );
-    let plain = source("Plain", None);
     let created = common::TODAY.add_days(-3 * 7);
-    for (code, source) in [("AAA", points), ("AAB", keyed), ("AAC", plain)] {
+    for (code, source) in [("AAA", "Pairs"), ("AAB", "Keyed"), ("AAC", "Plain")] {
         let mut unit = lib_units::UnitRow::new(
             code.into(),
             code.into(),
@@ -1173,10 +1186,63 @@ fn custom_units(fakes: &mut lib_database::FakeStores) {
     }
 }
 
+/// The device's Custom sources [`custom_units`] links to: Pairs, whose history is a list of
+/// `[ms, close]` pairs, Keyed, keyed by date, and Plain, with no history request.
+fn custom_sources() -> Vec<lib_units::PriceSourceRecord> {
+    let mut records = Vec::new();
+    let mut source = |name: &str, history: Option<lib_units::HistoryEndpoint>| {
+        lib_units::add_custom_source(
+            &mut records,
+            name.into(),
+            lib_units::Endpoint {
+                address: "https://rates.example".to_string().into(),
+                request: "/{symbol}".to_string().into(),
+                price_path: "/price".to_string().into(),
+                auth: lib_units::PriceSourceAuth::None,
+                headers: Vec::new().into(),
+                batch: None,
+                history: history.map(lib_units::HistoryRef::from),
+            },
+            lib_units::Updates::Daily,
+        );
+    };
+    source(
+        "Pairs",
+        Some(lib_units::HistoryEndpoint {
+            request: "/pairs/{symbol}?from={from_unix}&to={to_unix}"
+                .to_string()
+                .into(),
+            series_path: "/prices".to_string().into(),
+            date_path: "/0".to_string().into(),
+            price_path: "/1".to_string().into(),
+            shape: lib_units::SeriesShape::Points,
+        }),
+    );
+    source(
+        "Keyed",
+        Some(lib_units::HistoryEndpoint {
+            request: "/keyed/{symbol}?from={from}&to={to}".to_string().into(),
+            series_path: "/rates".to_string().into(),
+            date_path: "".into(),
+            price_path: "/{quote}".to_string().into(),
+            shape: lib_units::SeriesShape::Keyed,
+        }),
+    );
+    source("Plain", None);
+    records
+}
+
 #[test]
 fn a_custom_source_backfills_from_either_shape_and_one_without_a_history_request_says_so() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
-    let mut shell = common::fetching_shell_with(transport.clone(), responses, custom_units);
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut shell, _) = common::fetching_shell_on_device(
+        transport.clone(),
+        responses,
+        &dir,
+        &custom_sources(),
+        custom_units,
+    );
     run_command(&mut shell, "settings units");
     press(&mut shell, "o");
     let history = |path: &str| {
@@ -1329,22 +1395,32 @@ fn btc_on_a_broker_this_device_lacks(fakes: &mut lib_database::FakeStores) {
 }
 
 /// The Units View, fetching through `transport`, with BTC (its source not on this device)
-/// selected.
+/// selected, on a device whose `personal-ledger.conf` in the folder returned holds no source.
+#[expect(
+    clippy::expect_used,
+    reason = "test helper: a temporary directory that can't be made fails the test"
+)]
 fn on_btc_not_on_this_device(
     transport: lib_units::fake::FakeTransport,
     responses: std::sync::mpsc::Receiver<lib_units::PriceResponse>,
-) -> bin_tui::shell::Shell {
-    let mut shell =
-        common::fetching_shell_with(transport, responses, btc_on_a_broker_this_device_lacks);
+) -> (bin_tui::shell::Shell, tempfile::TempDir) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (mut shell, _) = common::fetching_shell_on_device(
+        transport,
+        responses,
+        &dir,
+        &[],
+        btc_on_a_broker_this_device_lacks,
+    );
     run_command(&mut shell, "settings units");
     press(&mut shell, "o j");
-    shell
+    (shell, dir)
 }
 
 #[test]
 fn a_unit_not_on_this_device_reads_so_in_the_table_and_summary_and_is_never_fetched() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
-    let mut shell = on_btc_not_on_this_device(transport.clone(), responses);
+    let (mut shell, _dir) = on_btc_not_on_this_device(transport.clone(), responses);
 
     let frame = large(&mut shell);
     assert!(frame.contains("Broker · not on this device"), "{frame}");
@@ -1364,7 +1440,7 @@ fn a_unit_not_on_this_device_reads_so_in_the_table_and_summary_and_is_never_fetc
 #[test]
 fn p_adds_the_missing_source_under_its_name_and_the_unit_reads_it_and_fetches() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
-    let mut shell = on_btc_not_on_this_device(transport.clone(), responses);
+    let (mut shell, dir) = on_btc_not_on_this_device(transport.clone(), responses);
 
     press(&mut shell, "p");
     let open = large(&mut shell);
@@ -1381,6 +1457,11 @@ fn p_adds_the_missing_source_under_its_name_and_the_unit_reads_it_and_fetches() 
 
     let frame = large(&mut shell);
     assert!(!frame.contains("not on this device"), "{frame}");
+    let conf = common::read(&dir.path().join("personal-ledger.conf"));
+    assert!(
+        conf.contains("[Price-Source-broker]\nname = \"Broker\"\n"),
+        "the source lands in this device's file: {conf}"
+    );
     assert!(
         transport
             .urls()
@@ -1393,7 +1474,7 @@ fn p_adds_the_missing_source_under_its_name_and_the_unit_reads_it_and_fetches() 
 #[test]
 fn cancel_on_add_price_source_leaves_the_unit_not_on_this_device() {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
-    let mut shell = on_btc_not_on_this_device(transport, responses);
+    let (mut shell, _dir) = on_btc_not_on_this_device(transport, responses);
 
     press(&mut shell, "p");
     assert!(large(&mut shell).contains("Add price source"));

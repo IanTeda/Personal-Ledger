@@ -273,7 +273,7 @@ mod tests {
                 link: PriceLink::manual(UnitId::SEED_AUD),
                 created_on: lib_core::Date::ymd(2026, 9, 19),
             }
-            .run(ports.units, ports.price_sources)
+            .run(ports.units, &*lib_units::fake::no_sources())
             .expect("Manual entry exists");
             self.pending.push(AddNote(note));
         }

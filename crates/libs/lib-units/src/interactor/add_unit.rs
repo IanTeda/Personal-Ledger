@@ -1,6 +1,6 @@
 use lib_core::{Date, UnitId};
 
-use crate::protocols::{PriceSourceRepository, UnitRepository};
+use crate::protocols::{PriceSourcesFile, UnitRepository};
 use crate::{Error, Precision, PriceLink, Result, UnitKind, UnitRow, price_source_exists};
 
 /// Add a Unit. The form has already checked the fields, so only a link naming something gone
@@ -23,7 +23,7 @@ impl AddUnit {
     pub fn run(
         self,
         units: &mut dyn UnitRepository,
-        price_sources: &dyn PriceSourceRepository,
+        price_sources: &dyn PriceSourcesFile,
     ) -> Result<UnitRow> {
         let (id, kind) = (self.id, self.kind);
         let outcome = self.apply(units, price_sources);
@@ -37,7 +37,7 @@ impl AddUnit {
     fn apply(
         self,
         units: &mut dyn UnitRepository,
-        price_sources: &dyn PriceSourceRepository,
+        price_sources: &dyn PriceSourcesFile,
     ) -> Result<UnitRow> {
         if !price_source_exists(&price_sources.price_source_records(), &self.link.source) {
             return Err(Error::PriceSourceGone);
@@ -60,7 +60,7 @@ mod tests {
 
     use super::*;
 
-    use crate::fake::InMemoryPorts;
+    use crate::fake::{InMemoryPorts, InMemoryPriceSourcesFile};
     use crate::presenter::test_support;
 
     fn add(link: PriceLink) -> AddUnit {
@@ -78,15 +78,14 @@ mod tests {
     #[test]
     fn adding_a_unit_stores_it_active_with_its_link_and_no_price() {
         let mut ports = InMemoryPorts::sample(test_support::now());
+        let sources = InMemoryPriceSourcesFile::default();
         let link = PriceLink {
             source: "coingecko".into(),
             symbol: "ethereum".into(),
             quote: UnitId::SEED_AUD,
         };
 
-        let added = add(link.clone())
-            .run(&mut ports.units, &ports.price_sources)
-            .unwrap();
+        let added = add(link.clone()).run(&mut ports.units, &sources).unwrap();
 
         assert_eq!(
             (added.code.as_str(), added.name.as_str()),
@@ -102,9 +101,10 @@ mod tests {
     #[test]
     fn adding_a_unit_stores_the_day_it_was_given_as_created_on() {
         let mut ports = InMemoryPorts::sample(test_support::now());
+        let sources = InMemoryPriceSourcesFile::default();
 
         let added = add(PriceLink::manual(UnitId::SEED_AUD))
-            .run(&mut ports.units, &ports.price_sources)
+            .run(&mut ports.units, &sources)
             .unwrap();
 
         assert_eq!(added.created_on, Some(Date::ymd(2026, 9, 19)));
@@ -117,6 +117,7 @@ mod tests {
     #[test]
     fn a_link_to_a_price_source_that_is_gone_is_refused_and_nothing_is_written() {
         let mut ports = InMemoryPorts::sample(test_support::now());
+        let sources = InMemoryPriceSourcesFile::default();
         let before = ports.clone();
         let gone = PriceLink {
             source: "Gone broker".into(),
@@ -125,7 +126,7 @@ mod tests {
         };
 
         assert_eq!(
-            add(gone).run(&mut ports.units, &ports.price_sources),
+            add(gone).run(&mut ports.units, &sources),
             Err(Error::PriceSourceGone)
         );
         assert_eq!(ports, before);
@@ -134,10 +135,11 @@ mod tests {
     #[test]
     fn a_quote_unit_that_is_gone_is_refused_and_nothing_is_written() {
         let mut ports = InMemoryPorts::sample(test_support::now());
+        let sources = InMemoryPriceSourcesFile::default();
         let before = ports.clone();
 
         assert_eq!(
-            add(PriceLink::manual(UnitId::new())).run(&mut ports.units, &ports.price_sources),
+            add(PriceLink::manual(UnitId::new())).run(&mut ports.units, &sources),
             Err(Error::QuoteGone)
         );
         assert_eq!(ports, before);
@@ -146,6 +148,7 @@ mod tests {
     #[test]
     fn a_unit_quoted_in_itself_is_added() {
         let mut ports = InMemoryPorts::sample(test_support::now());
+        let sources = InMemoryPriceSourcesFile::default();
         ports.units.units.clear();
         let id = UnitId::new();
 
@@ -153,7 +156,7 @@ mod tests {
             id,
             ..add(PriceLink::manual(id))
         }
-        .run(&mut ports.units, &ports.price_sources)
+        .run(&mut ports.units, &sources)
         .expect("a Unit may quote itself");
 
         assert_eq!((added.id, added.link.quote), (id, id));

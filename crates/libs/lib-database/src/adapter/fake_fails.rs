@@ -20,7 +20,7 @@ use lib_inventory::InventoryRepository;
 use lib_payees::PayeeRepository;
 use lib_tags::TagRepository;
 use lib_transactions::{Transaction, TransactionRepository};
-use lib_units::{BaseUnitRepository, PortsMut, PriceSourceRepository, UnitRepository, UnitUsage};
+use lib_units::{BaseUnitRepository, PortsMut, UnitRepository, UnitUsage};
 
 use super::ordered::Ordered;
 use super::store::{
@@ -180,10 +180,6 @@ impl<T: Ordered + Clone> Ordered for Switched<T> {
 impl<T: UnitsStore + Clone> UnitsStore for Switched<T> {
     fn units(&self) -> &dyn UnitRepository {
         self.live.units()
-    }
-
-    fn price_sources(&self) -> &dyn PriceSourceRepository {
-        self.live.price_sources()
     }
 
     fn base_unit(&self) -> &dyn BaseUnitRepository {

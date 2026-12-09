@@ -46,7 +46,7 @@ impl FetchNow {
         if !unit.is_active {
             return Err(Error::NotFetched);
         }
-        let catalogue = ports.source_catalogue();
+        let catalogue = fetching.catalogue();
         let source = catalogue.linked(&unit.link).ok_or(Error::PriceSourceGone)?;
         if source.endpoint().is_none() {
             return Err(Error::NotFetched);
@@ -62,7 +62,7 @@ impl FetchNow {
         }];
         // A round of one, asked for, so its outcome is told; a source with a batch request asks
         // through it, as a batch of one.
-        let key = ports.keys().key(source.id);
+        let key = catalogue.key(source.id);
         fetching
             .ask_round(&source, &wanted, key.as_ref(), now)?
             .into_iter()
@@ -102,7 +102,8 @@ mod tests {
         let mut ports = InMemoryPorts::sample(test_support::now());
         let id = eur(&mut ports);
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
 
         let request = FetchNow { id }
             .run(&ports, &mut fetching, test_support::now())
@@ -122,7 +123,8 @@ mod tests {
         let id = eur(&mut ports);
         ports.units.units.last_mut().expect("eur").is_active = false;
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
 
         assert_eq!(
             FetchNow { id }.run(&ports, &mut fetching, test_support::now()),

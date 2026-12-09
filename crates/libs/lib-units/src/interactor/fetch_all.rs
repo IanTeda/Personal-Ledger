@@ -19,8 +19,8 @@ impl FetchAll {
         fetching: &mut PriceFetching,
         now: Timestamp,
     ) -> Vec<(PriceSourceId, Result<usize>)> {
-        let ids: Vec<_> = ports
-            .source_catalogue()
+        let ids: Vec<_> = fetching
+            .catalogue()
             .sources()
             .iter()
             .filter(|source| source.endpoint().is_some())
@@ -66,7 +66,8 @@ mod tests {
             unit("ETH", COINGECKO, "ethereum"),
         ]);
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
         FetchSource { id: FRANKFURTER }
             .run(&ports, &mut fetching, test_support::now())
             .expect("sent");
@@ -104,7 +105,8 @@ mod tests {
             unit("CBA", crate::YAHOO_FINANCE, "CBA.AX"),
         ]);
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
 
         let outcomes = FetchAll.run(&ports, &mut fetching, test_support::now());
 

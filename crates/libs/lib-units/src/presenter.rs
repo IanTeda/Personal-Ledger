@@ -60,7 +60,7 @@ pub use units_pane::{
     PaneGroup, PriceGroup, SourceGroup, UnitGroup, ValueLine, ValuesGroup,
 };
 
-use crate::protocols::UnitsPorts;
+use crate::protocols::{SourceCatalogue, UnitsPorts};
 pub use crate::protocols::{UnitChange, UnitsOutcome};
 use crate::{UnitUse, UnitsDialog, Updates, msg};
 
@@ -160,8 +160,11 @@ fn week_text(week: Date) -> String {
 }
 
 /// The codes of the Units source `id` names, in the Ledger's order.
-fn linked_codes(ports: &dyn UnitsPorts, id: PriceSourceId) -> Vec<String> {
-    let catalogue = ports.source_catalogue();
+fn linked_codes(
+    ports: &dyn UnitsPorts,
+    catalogue: &SourceCatalogue,
+    id: PriceSourceId,
+) -> Vec<String> {
     let Some(source) = catalogue.source(id) else {
         return Vec::new();
     };
@@ -175,8 +178,11 @@ fn linked_codes(ports: &dyn UnitsPorts, id: PriceSourceId) -> Vec<String> {
 }
 
 /// The first Unit, by code, source `id` prices: the one a test of the source asks for.
-fn first_linked(ports: &dyn UnitsPorts, id: PriceSourceId) -> Option<crate::UnitRow> {
-    let catalogue = ports.source_catalogue();
+fn first_linked(
+    ports: &dyn UnitsPorts,
+    catalogue: &SourceCatalogue,
+    id: PriceSourceId,
+) -> Option<crate::UnitRow> {
     let source = catalogue.source(id)?;
     let units = ports.units().units();
     crate::units_by_code(&units)
@@ -303,7 +309,7 @@ pub(crate) mod test_support {
     use lib_viper::dialog::{DialogKeys, dialog_keymap};
     use lib_viper::keymap::KeyBindingConfig;
 
-    use crate::fake::{InMemoryPorts, LedgerPricesFixture};
+    use crate::fake::{InMemoryPorts, InMemoryPriceSourcesFile, LedgerPricesFixture};
     use crate::protocols::SharedPorts;
 
     /// Composes this crate's layer into the process Locale, which every test that reads text
@@ -354,6 +360,17 @@ pub(crate) mod test_support {
     pub fn sample() -> (Rc<RefCell<InMemoryPorts>>, SharedPorts) {
         locale();
         InMemoryPorts::sample(now()).shared()
+    }
+
+    /// The sample seed, shared, with the device's Price Sources beside it, holding none but the
+    /// built-ins and Manual entry: the handles the test reads them back through.
+    pub fn sourced() -> (
+        Rc<RefCell<InMemoryPorts>>,
+        SharedPorts,
+        Rc<InMemoryPriceSourcesFile>,
+    ) {
+        let (ports, shared) = sample();
+        (ports, shared, Rc::new(InMemoryPriceSourcesFile::default()))
     }
 
     /// The sample seed's price fetching on the tests' clock: the fixture every price-fetching

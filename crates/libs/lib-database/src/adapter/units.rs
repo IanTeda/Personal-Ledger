@@ -1,22 +1,20 @@
-//! The Units adapter: `lib-units`' Units, Price Sources and base Unit ports over the `units`,
-//! `unit_prices`, `price_sources` and `ledger` tables, and `lib-transactions`' `TransactionUnits`
-//! read port from the same rows (ADR-0046, #925).
+//! The Units adapter: `lib-units`' Units and base Unit ports over the `units`, `unit_prices` and
+//! `ledger` tables, and `lib-transactions`' `TransactionUnits` read port from the same rows
+//! (ADR-0046, #925).
 //!
 //! It loads every row into memory, blocking, and serves reads from there. A port write changes
 //! memory at once and joins the [`PendingWrites`] every adapter shares, which the bin commits
 //! after each Interactor call, so one call is one transaction whatever domains it writes.
 //!
-//! A built-in Price Source has a row only once a person overrides it, and Manual entry never has
-//! one (ADR-0043), and `units.price_source` names a source by its fixed key or a Custom source's
-//! name, never by a row's id, so it is not a foreign key.
+//! The Price Sources are the device's, in `personal-ledger.conf`, never the Ledger's (#1855):
+//! `units.price_source` names a source by a built-in's fixed key or a Custom source's name, which
+//! a device may not have, so it is not a foreign key.
 
 use std::collections::HashMap;
 
-use lib_core::{Money, PriceSourceId, TimeOfDay, Timestamp, UnitId, UnitKind, UnitRef};
+use lib_core::{Money, TimeOfDay, Timestamp, UnitId, UnitKind, UnitRef};
 use lib_units::{
-    BaseUnitRepository, BuiltInOverride, CustomSource, Endpoint, HistoryEndpoint, HistoryRef,
-    KeyPlacement, PortsMut, Precision, PriceLink, PriceSourceAuth, PriceSourceRecord,
-    PriceSourceRepository, RequestHeader, SeriesShape, UnitRepository, UnitRow, UnitUsage, Updates,
+    BaseUnitRepository, PortsMut, Precision, PriceLink, UnitRepository, UnitRow, UnitUsage,
     WeeklyPrice,
 };
 use sqlx::SqliteConnection;
@@ -28,23 +26,20 @@ use crate::{Error, Result};
 /// One port write, saved in the order it was made.
 #[derive(Debug, Clone)]
 enum UnitsChange {
-    UpsertUnit(UnitRow),
-    DeleteUnit(UnitId),
-    UpsertPriceSource(PriceSourceRecord),
-    DeletePriceSource(PriceSourceId),
-    SetBaseUnit(UnitId),
+    Upsert(UnitRow),
+    Delete(UnitId),
+    SetBase(UnitId),
 }
 
 /// The Units domain, held in memory and saved through the shared writer.
 pub struct UnitsAdapter {
     units: StoredUnits,
-    price_sources: StoredPriceSources,
     base_unit: StoredBaseUnit,
     pending: PendingWrites,
 }
 
 impl UnitsAdapter {
-    /// Loads every Unit, Price Source row and the base Unit through `pending`'s writer, blocking
+    /// Loads every Unit and the base Unit through `pending`'s writer, blocking
     /// until they are read. The adapter's writes join `pending`.
     ///
     /// # Errors
@@ -61,10 +56,6 @@ impl UnitsAdapter {
                 rows: rows.units,
                 pending: pending.clone(),
             },
-            price_sources: StoredPriceSources {
-                rows: rows.records,
-                pending: pending.clone(),
-            },
             base_unit: StoredBaseUnit {
                 id: rows.base_unit,
                 pending: pending.clone(),
@@ -73,7 +64,7 @@ impl UnitsAdapter {
         })
     }
 
-    /// Writes `units`, `records` and `base_unit` in one transaction, blocking until it lands. For
+    /// Writes `units` and `base_unit` in one transaction, blocking until it lands. For
     /// an empty database, before the first [`Self::load`]: a file with no `ledger` row is given one
     /// on `base_unit` with the Sample Ledger's Preferences, since the row holds both. A Ledger
     /// that already has its row keeps it, so seeding again never resets the person's choice.
@@ -83,26 +74,16 @@ impl UnitsAdapter {
     /// # Errors
     /// Returns the error of the write; nothing is written then.
     pub fn seed_from(writer: &Writer, ports: lib_units::fake::InMemoryPorts) -> Result<()> {
-        Self::seed(
-            writer,
-            ports.units.units,
-            ports.price_sources.records,
-            ports.base_unit.0,
-        )
+        Self::seed(writer, ports.units.units, ports.base_unit.0)
     }
 
     /// # Errors
     /// Returns the error of the write; nothing is written then.
     #[tracing::instrument(name = "Seed the Units", level = "debug", skip_all, err)]
-    pub fn seed(
-        writer: &Writer,
-        units: Vec<UnitRow>,
-        records: Vec<PriceSourceRecord>,
-        base_unit: UnitId,
-    ) -> Result<()> {
+    pub fn seed(writer: &Writer, units: Vec<UnitRow>, base_unit: UnitId) -> Result<()> {
         writer.run(move |pool| async move {
             let mut transaction = pool.begin().await?;
-            Self::seed_in(&mut transaction, &units, &records).await?;
+            Self::seed_in(&mut transaction, &units).await?;
             crate::adapter::ledger::seed_in(
                 &mut transaction,
                 &crate::seed::sample_ledger_row(),
@@ -114,26 +95,19 @@ impl UnitsAdapter {
         })
     }
 
-    /// [`Self::seed`]'s Units and Price Sources on `conn`, so a seed of several domains commits
+    /// [`Self::seed`]'s Units on `conn`, so a seed of several domains commits
     /// them in one transaction (#886). It defers `conn`'s foreign keys to the commit. The base
     /// Unit is on the `ledger` row, which the caller writes whole (`adapter::ledger`).
     ///
     /// # Errors
     /// Returns the error of a write.
-    pub(crate) async fn seed_in(
-        conn: &mut SqliteConnection,
-        units: &[UnitRow],
-        records: &[PriceSourceRecord],
-    ) -> Result<()> {
+    pub(crate) async fn seed_in(conn: &mut SqliteConnection, units: &[UnitRow]) -> Result<()> {
         // A seed's Units may quote one listed after them.
         sqlx::query("PRAGMA defer_foreign_keys = ON")
             .execute(&mut *conn)
             .await?;
         for unit in units {
             upsert_unit(conn, unit).await?;
-        }
-        for record in records {
-            upsert_price_source(conn, record).await?;
         }
         Ok(())
     }
@@ -148,7 +122,6 @@ impl UnitsAdapter {
     pub fn reload(&mut self) -> Result<()> {
         let fresh = Self::load(self.pending.clone())?;
         self.units.rows = fresh.units.rows;
-        self.price_sources.rows = fresh.price_sources.rows;
         self.base_unit.id = fresh.base_unit.id;
         self.pending.discard(Domain::Units);
         Ok(())
@@ -156,10 +129,6 @@ impl UnitsAdapter {
 
     pub fn units(&self) -> &dyn UnitRepository {
         &self.units
-    }
-
-    pub fn price_sources(&self) -> &dyn PriceSourceRepository {
-        &self.price_sources
     }
 
     pub fn base_unit(&self) -> &dyn BaseUnitRepository {
@@ -170,7 +139,6 @@ impl UnitsAdapter {
     pub fn split_mut<'a>(&'a mut self, usage: &'a dyn UnitUsage) -> PortsMut<'a> {
         PortsMut {
             units: &mut self.units,
-            price_sources: &mut self.price_sources,
             base_unit: &mut self.base_unit,
             usage,
         }
@@ -206,36 +174,12 @@ impl UnitRepository for StoredUnits {
             }
             None => self.rows.push(unit.clone()),
         }
-        self.pending.push(UnitsChange::UpsertUnit(unit));
+        self.pending.push(UnitsChange::Upsert(unit));
     }
 
     fn delete_unit(&mut self, id: UnitId) {
         self.rows.retain(|row| row.id != id);
-        self.pending.push(UnitsChange::DeleteUnit(id));
-    }
-}
-
-struct StoredPriceSources {
-    rows: Vec<PriceSourceRecord>,
-    pending: PendingWrites,
-}
-
-impl PriceSourceRepository for StoredPriceSources {
-    fn price_source_records(&self) -> Vec<PriceSourceRecord> {
-        self.rows.clone()
-    }
-
-    fn upsert_price_source(&mut self, record: PriceSourceRecord) {
-        match self.rows.iter_mut().find(|row| row.id() == record.id()) {
-            Some(row) => *row = record.clone(),
-            None => self.rows.push(record.clone()),
-        }
-        self.pending.push(UnitsChange::UpsertPriceSource(record));
-    }
-
-    fn delete_price_source(&mut self, id: PriceSourceId) {
-        self.rows.retain(|row| row.id() != id);
-        self.pending.push(UnitsChange::DeletePriceSource(id));
+        self.pending.push(UnitsChange::Delete(id));
     }
 }
 
@@ -251,7 +195,7 @@ impl BaseUnitRepository for StoredBaseUnit {
 
     fn set_base_unit(&mut self, id: UnitId) {
         self.id = id;
-        self.pending.push(UnitsChange::SetBaseUnit(id));
+        self.pending.push(UnitsChange::SetBase(id));
     }
 }
 
@@ -267,23 +211,16 @@ impl Change for UnitsChange {
 
 async fn save(conn: &mut SqliteConnection, change: &UnitsChange) -> Result<()> {
     match change {
-        UnitsChange::UpsertUnit(unit) => upsert_unit(conn, unit).await,
-        UnitsChange::DeleteUnit(id) => {
+        UnitsChange::Upsert(unit) => upsert_unit(conn, unit).await,
+        UnitsChange::Delete(id) => {
             sqlx::query!("DELETE FROM units WHERE id = ?", id)
-                .execute(conn)
-                .await?;
-            Ok(())
-        }
-        UnitsChange::UpsertPriceSource(record) => upsert_price_source(conn, record).await,
-        UnitsChange::DeletePriceSource(id) => {
-            sqlx::query!("DELETE FROM price_sources WHERE id = ?", id)
                 .execute(conn)
                 .await?;
             Ok(())
         }
         // The row is written whole as the Ledger is created, so a base Unit change only updates
         // its own column and leaves the Ledger adapter's alone.
-        UnitsChange::SetBaseUnit(id) => {
+        UnitsChange::SetBase(id) => {
             sqlx::query!("UPDATE ledger SET base_unit_id = ? WHERE id = 1", id)
                 .execute(conn)
                 .await?;
@@ -349,175 +286,9 @@ async fn upsert_unit(conn: &mut SqliteConnection, unit: &UnitRow) -> Result<()> 
     Ok(())
 }
 
-/// A Price Source row's columns. A built-in's endpoint is code, so only a Custom source fills
-/// the endpoint columns.
-struct SourceColumns<'a> {
-    id: PriceSourceId,
-    origin: &'static str,
-    name: &'a str,
-    updates: &'static str,
-    endpoint: Option<&'a Endpoint>,
-}
-
-async fn upsert_price_source(
-    conn: &mut SqliteConnection,
-    record: &PriceSourceRecord,
-) -> Result<()> {
-    let row = match record {
-        PriceSourceRecord::BuiltIn(source) => SourceColumns {
-            id: source.id,
-            origin: BUILT_IN,
-            name: &source.name,
-            updates: updates_str(source.updates),
-            endpoint: None,
-        },
-        PriceSourceRecord::Custom(source) => SourceColumns {
-            id: source.id,
-            origin: CUSTOM,
-            name: &source.name,
-            updates: updates_str(source.updates),
-            endpoint: Some(&source.endpoint),
-        },
-    };
-    let (key_placement, key_name) = match row.endpoint.map(|endpoint| &endpoint.auth) {
-        Some(PriceSourceAuth::ApiKey {
-            placement, name, ..
-        }) => (Some(placement_str(*placement)), Some(name.as_ref())),
-        Some(PriceSourceAuth::None) | None => (None, None),
-    };
-    let address = row.endpoint.map(|endpoint| endpoint.address.as_ref());
-    let request = row.endpoint.map(|endpoint| endpoint.request.as_ref());
-    let price_path = row.endpoint.map(|endpoint| endpoint.price_path.as_ref());
-    let headers = row
-        .endpoint
-        .and_then(|endpoint| headers_column(&endpoint.headers));
-    let history = row
-        .endpoint
-        .and_then(|endpoint| endpoint.history.as_deref());
-    let history_request = history.map(|history| history.request.as_ref());
-    let history_series_path = history.map(|history| history.series_path.as_ref());
-    let history_date_path = history.map(|history| history.date_path.as_ref());
-    let history_price_path = history.map(|history| history.price_path.as_ref());
-    let history_shape = history
-        .map(|history| shape_str(&history.shape))
-        .transpose()?;
-    sqlx::query!(
-        "INSERT INTO price_sources (id, origin, name, updates, address, request, price_path,
-                                    key_placement, key_name, headers, history_request,
-                                    history_series_path, history_date_path, history_price_path,
-                                    history_shape)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET
-             origin = excluded.origin,
-             name = excluded.name,
-             updates = excluded.updates,
-             address = excluded.address,
-             request = excluded.request,
-             price_path = excluded.price_path,
-             key_placement = excluded.key_placement,
-             key_name = excluded.key_name,
-             headers = excluded.headers,
-             history_request = excluded.history_request,
-             history_series_path = excluded.history_series_path,
-             history_date_path = excluded.history_date_path,
-             history_price_path = excluded.history_price_path,
-             history_shape = excluded.history_shape",
-        row.id,
-        row.origin,
-        row.name,
-        row.updates,
-        address,
-        request,
-        price_path,
-        key_placement,
-        key_name,
-        headers,
-        history_request,
-        history_series_path,
-        history_date_path,
-        history_price_path,
-        history_shape,
-    )
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
-/// `headers` as the `headers` column holds them, one `Name: value` per line, or `None` for none.
-fn headers_column(headers: &[RequestHeader]) -> Option<String> {
-    (!headers.is_empty()).then(|| {
-        headers
-            .iter()
-            .map(|header| format!("{}: {}", header.name, header.value))
-            .collect::<Vec<_>>()
-            .join("\n")
-    })
-}
-
-/// The `headers` column of source `id` read back; a line with no `:` refuses only a file edited by
-/// hand.
-fn parse_headers(id: PriceSourceId, column: Option<&str>) -> Result<Vec<RequestHeader>> {
-    column
-        .unwrap_or_default()
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| {
-            let (name, value) = line.split_once(':').ok_or_else(|| {
-                Error::UnitsBuilder(format!("price source {id} has a header with no name"))
-            })?;
-            Ok(RequestHeader {
-                name: name.trim().to_string().into(),
-                value: value.trim().to_string().into(),
-            })
-        })
-        .collect()
-}
-
-/// How the `history_shape` column names a series' shape. Only a built-in, which is never stored,
-/// has columns, so a Custom source holding one refuses as a bug.
-fn shape_str(shape: &SeriesShape) -> Result<&'static str> {
-    match shape {
-        SeriesShape::Points => Ok("points"),
-        SeriesShape::Keyed => Ok("keyed"),
-        SeriesShape::Columns { .. } => Err(Error::Validation(
-            "only a built-in's history has columns".into(),
-        )),
-    }
-}
-
-/// Custom source `id`'s history request read back from its columns, `None` when it has none. The
-/// table's CHECKs keep them whole, so a missing one or an unknown shape refuses only a file
-/// edited by hand.
-fn history_endpoint(
-    id: PriceSourceId,
-    request: Option<String>,
-    series_path: Option<String>,
-    date_path: Option<String>,
-    price_path: Option<String>,
-    shape: Option<&str>,
-) -> Result<Option<HistoryEndpoint>> {
-    let Some(request) = request else {
-        return Ok(None);
-    };
-    let broken = || Error::UnitsBuilder(format!("price source {id} has a broken history request"));
-    let shape = match shape {
-        Some("points") => SeriesShape::Points,
-        Some("keyed") => SeriesShape::Keyed,
-        _ => return Err(broken()),
-    };
-    Ok(Some(HistoryEndpoint {
-        request: request.into(),
-        series_path: series_path.ok_or_else(broken)?.into(),
-        date_path: date_path.ok_or_else(broken)?.into(),
-        price_path: price_path.ok_or_else(broken)?.into(),
-        shape,
-    }))
-}
-
 /// Every row the adapter holds, as read.
 pub(crate) struct Rows {
     pub(crate) units: Vec<UnitRow>,
-    records: Vec<PriceSourceRecord>,
     pub(crate) base_unit: UnitId,
 }
 
@@ -588,73 +359,6 @@ pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Rows> {
     })
     .collect::<Result<Vec<_>>>()?;
 
-    let records = sqlx::query!(
-        r#"SELECT
-               id AS "id!: PriceSourceId",
-               origin,
-               name,
-               updates,
-               address,
-               request,
-               price_path,
-               key_placement,
-               key_name,
-               headers,
-               history_request,
-               history_series_path,
-               history_date_path,
-               history_price_path,
-               history_shape
-           FROM price_sources"#
-    )
-    .fetch_all(&mut *conn)
-    .await?
-    .into_iter()
-    .map(|row| {
-        let updates = parse_updates(&row.updates)?;
-        if row.origin == BUILT_IN {
-            return Ok(PriceSourceRecord::BuiltIn(BuiltInOverride {
-                id: row.id,
-                name: row.name,
-                updates,
-            }));
-        }
-        let auth = match (row.key_placement, row.key_name) {
-            (Some(placement), Some(name)) => PriceSourceAuth::ApiKey {
-                placement: parse_placement(&placement)?,
-                name: name.into(),
-                // A Custom source's key is always needed: only a built-in's may be optional.
-                optional: false,
-            },
-            _ => PriceSourceAuth::None,
-        };
-        let missing =
-            || Error::Validation(format!("Custom Price Source {} has no endpoint", row.id));
-        Ok(PriceSourceRecord::Custom(CustomSource {
-            id: row.id,
-            name: row.name,
-            endpoint: Endpoint {
-                address: row.address.ok_or_else(missing)?.into(),
-                request: row.request.ok_or_else(missing)?.into(),
-                price_path: row.price_path.ok_or_else(missing)?.into(),
-                auth,
-                headers: parse_headers(row.id, row.headers.as_deref())?.into(),
-                batch: None,
-                history: history_endpoint(
-                    row.id,
-                    row.history_request,
-                    row.history_series_path,
-                    row.history_date_path,
-                    row.history_price_path,
-                    row.history_shape.as_deref(),
-                )?
-                .map(HistoryRef::from),
-            },
-            updates,
-        }))
-    })
-    .collect::<Result<_>>()?;
-
     let base_unit = sqlx::query_scalar!(
         r#"SELECT base_unit_id AS "base_unit_id!: UnitId" FROM ledger WHERE id = 1"#
     )
@@ -662,52 +366,7 @@ pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Rows> {
     .await?
     .ok_or_else(|| Error::NotFound("the Ledger has no base Unit; seed it first".into()))?;
 
-    Ok(Rows {
-        units,
-        records,
-        base_unit,
-    })
-}
-
-const BUILT_IN: &str = "built_in";
-const CUSTOM: &str = "custom";
-
-fn updates_str(updates: Updates) -> &'static str {
-    match updates {
-        Updates::Every15Minutes => "every_15_minutes",
-        Updates::Hourly => "hourly",
-        Updates::Daily => "daily",
-        Updates::ManualOnly => "manual_only",
-    }
-}
-
-fn parse_updates(text: &str) -> Result<Updates> {
-    match text {
-        "every_15_minutes" => Ok(Updates::Every15Minutes),
-        "hourly" => Ok(Updates::Hourly),
-        "daily" => Ok(Updates::Daily),
-        "manual_only" => Ok(Updates::ManualOnly),
-        other => Err(Error::Validation(format!(
-            "Unknown Price Source update interval {other}"
-        ))),
-    }
-}
-
-fn placement_str(placement: KeyPlacement) -> &'static str {
-    match placement {
-        KeyPlacement::Param => "param",
-        KeyPlacement::Header => "header",
-    }
-}
-
-fn parse_placement(text: &str) -> Result<KeyPlacement> {
-    match text {
-        "param" => Ok(KeyPlacement::Param),
-        "header" => Ok(KeyPlacement::Header),
-        other => Err(Error::Validation(format!(
-            "Unknown API key placement {other}"
-        ))),
-    }
+    Ok(Rows { units, base_unit })
 }
 
 /// Each Unit as the other modules read it, in the order given: the one mapping from a Unit row to
@@ -798,7 +457,7 @@ mod tests {
                     ..template.clone()
                 })
                 .collect();
-            UnitsAdapter::seed(writer, units, Vec::new(), base).expect("the Units are written");
+            UnitsAdapter::seed(writer, units, base).expect("the Units are written");
         }
         lib_transactions::contract::unit_codes_read_back(&mut TransactionReadsFactory::new(
             options,
@@ -1004,7 +663,7 @@ mod tests {
                 link: PriceLink::manual(UnitId::SEED_AUD),
                 created_on: lib_core::Date::ymd(2026, 9, 19),
             }
-            .run(ports.units, ports.price_sources)
+            .run(ports.units, &*lib_units::fake::no_sources())
             .expect("Manual entry exists");
             pending.commit();
         };
@@ -1043,7 +702,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "migrations/client")]
-    async fn no_table_stores_an_api_key(pool: SqlitePool) {
+    async fn no_table_stores_an_api_key_or_a_price_source(pool: SqlitePool) {
         let columns: Vec<(String, String)> = sqlx::query_as(
             "SELECT m.name, p.name FROM sqlite_master m, pragma_table_info(m.name) p
              WHERE m.type = 'table'",
@@ -1058,33 +717,11 @@ mod tests {
                 "{table}.{column} looks like it holds a key"
             );
         }
-        let price_sources: Vec<&str> = columns
-            .iter()
-            .filter(|(table, _)| table == "price_sources")
-            .map(|(_, column)| column.as_str())
-            .collect();
-        assert_eq!(
-            price_sources,
-            [
-                "id",
-                "origin",
-                "name",
-                "updates",
-                "address",
-                "request",
-                "price_path",
-                "key_placement",
-                "key_name",
-                "headers",
-                "history_request",
-                "history_series_path",
-                "history_date_path",
-                "history_price_path",
-                "history_shape",
-                "created_on",
-                "updated_on"
-            ],
-            "only where a key goes and what it is called"
+        assert!(
+            columns
+                .iter()
+                .all(|(table, _)| !table.starts_with("price_source")),
+            "the Price Sources are the device's, in personal-ledger.conf"
         );
     }
 

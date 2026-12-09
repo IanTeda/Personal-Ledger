@@ -558,11 +558,16 @@ fn a_saved_key_shows_only_as_the_placeholder_and_remove_key_clears_it_on_save(
     add_keyed_source(&mut ui, "broker", "s3cret");
     assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Saved"));
     assert!(
-        ui.conf().contains("[Secrets]\napi_key_secret = "),
-        "the first key generates this device's secret: {}",
+        ui.conf()
+            .contains("[Price-Source-broker]\nname = \"broker\"\n"),
+        "the source lands in this device's file: {}",
         ui.conf()
     );
-    assert!(!ui.conf().contains("s3cret"));
+    assert!(
+        ui.conf().contains("api_key = \"s3cret\"\n"),
+        "{}",
+        ui.conf()
+    );
 
     ui.press("e");
     assert_eq!(ui.dialog(), Some("EditPriceSource"));
@@ -592,13 +597,14 @@ fn a_saved_key_shows_only_as_the_placeholder_and_remove_key_clears_it_on_save(
 
     assert_eq!(ui.dialog(), None);
     assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Not set"));
+    assert!(ui.conf().contains("[Price-Source-broker]"), "{}", ui.conf());
+    assert!(!ui.conf().contains("api_key"), "{}", ui.conf());
 }
 
 #[gpui::test]
 fn blank_keeps_a_saved_key_and_typed_text_replaces_it_masked(app: &mut TestAppContext) {
     let mut ui = on_units_at(app, WindowSize::XLarge);
     add_keyed_source(&mut ui, "broker", "s3cret");
-    let secret = ui.conf();
 
     ui.press("e enter");
     assert_eq!(ui.dialog(), None);
@@ -618,7 +624,8 @@ fn blank_keeps_a_saved_key_and_typed_text_replaces_it_masked(app: &mut TestAppCo
     ui.press("enter");
     assert_eq!(ui.dialog(), None);
     assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Saved"));
-    assert_eq!(ui.conf(), secret, "the secret is generated once");
+    assert!(ui.conf().contains("api_key = \"n3w\"\n"), "{}", ui.conf());
+    assert!(!ui.conf().contains("s3cret"), "replaced, not added");
 }
 
 #[gpui::test]
@@ -655,66 +662,95 @@ fn coingeckos_edit_dialog_takes_its_optional_demo_key(app: &mut TestAppContext) 
 
     assert_eq!(ui.dialog(), None);
     assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Saved"));
+    assert!(
+        ui.conf()
+            .contains("[Price-Source-coingecko]\nname = \"CoinGecko\"\nupdates = every_15_minutes\napi_key = \"CG-demo\"\n"),
+        "a built-in's first key gives it a section on its defaults: {}",
+        ui.conf()
+    );
 }
 
+/// The file above the user's that sets CoinGecko and a Custom source, Site, as an administrator's
+/// system file would.
+const ABOVE: &str = "[Price-Source-coingecko]\nname = \"Coins\"\nupdates = daily\napi_key = \"CG-site\"\n\n\
+                     [Price-Source-site]\nname = \"Site\"\nupdates = daily\n\
+                     address = \"https://site.example\"\nrequest = \"/{symbol}\"\nprice_path = \"/p\"\n";
+
 #[gpui::test]
-fn a_key_another_devices_secret_saved_reads_unreadable_and_its_field_is_off(
+fn a_source_a_file_above_the_users_sets_says_so_and_refuses_edit_and_delete(
     app: &mut TestAppContext,
 ) {
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let path = dir.path().join("ledger.pldb");
-    lib_database::seed::sample_ledger(&path, common::today()).expect("the Ledger is created");
-    let storage = lib_database::open_storage(&path).expect("the Ledger opens");
-    let writer = storage.writer.clone();
-    let (elsewhere, _) = lib_database::LedgerPorts::new(
-        lib_database::Stores::from(storage),
-        lib_database::ApiKeySecret::in_memory(Some("another device's secret".into())),
+    let mut ui = to_units_at(
+        Harness::on_device(
+            app,
+            common::Device {
+                above: ABOVE,
+                ..common::Device::default()
+            },
+        ),
+        WindowSize::XLarge,
     );
-    elsewhere
-        .units()
-        .borrow_mut()
-        .keys_mut()
-        .store_key(lib_units::COINGECKO, "CG-demo".into())
-        .expect("the key is sealed");
-    let _ = elsewhere.commit().commit();
-    writer.flush().expect("the writer is running");
-    drop(elsewhere);
-
-    let storage = lib_database::open_storage(&path).expect("the Ledger opens again");
-    let mut ui = to_units_at(Harness::with_storage(app, storage), WindowSize::XLarge);
     ui.press("tab");
     for _ in 0..5 {
-        if selected(&mut ui) == "CoinGecko" {
+        if selected(&mut ui) == "Coins" {
             break;
         }
         ui.press("j");
     }
-    assert_eq!(
-        api_key_fact(&mut ui).as_deref(),
-        Some("Saved, but can't be read on this device")
+    assert_eq!(selected(&mut ui), "Coins", "the file above names it");
+    assert_eq!(api_key_fact(&mut ui).as_deref(), Some("Saved"));
+    let line = ui
+        .settings::<SettingsUnitsSnapshot>()
+        .price_sources
+        .into_iter()
+        .find(|source| source.name == "Coins")
+        .expect("Coins is listed");
+    let set_by = line.overridden.expect("it says which file sets it");
+    assert!(
+        set_by.starts_with("set by ") && set_by.ends_with("etc/personal-ledger.conf"),
+        "{set_by}"
+    );
+    let above = format!(
+        "{} sets this price source, so it isn't changed here.",
+        set_by.trim_start_matches("set by ")
     );
 
     ui.press("e");
+    assert_eq!(ui.dialog(), Some("EditBuiltInPriceSource"));
     assert_eq!(ui.dialog_value("api_key_enabled").as_deref(), Some("false"));
-    assert_eq!(
-        ui.dialog_value("key_help").as_deref(),
-        Some(""),
-        "no steps for a key that can't be written here"
-    );
     assert_eq!(ui.dialog_value("remove_key").as_deref(), Some(""));
+    assert_eq!(ui.dialog_value("key_note"), Some(above.clone()));
+    ui.press("enter");
     assert_eq!(
-        ui.dialog_value("key_note").as_deref(),
-        Some(
-            "This Ledger's API keys were saved with another device's API key secret. Copy that \
-             secret into this device's settings to change keys here."
-        )
+        ui.dialog(),
+        Some("EditBuiltInPriceSource"),
+        "Save is refused, naming the file"
     );
-    ui.press("tab tab");
-    assert_ne!(
-        ui.dialog_value("field").as_deref(),
-        Some("ApiKey"),
-        "it takes no focus"
+    assert_eq!(ui.dialog_value("refusal"), Some(above));
+    ui.press("escape");
+
+    ui.press("G");
+    for _ in 0..5 {
+        if selected(&mut ui) == "Site" {
+            break;
+        }
+        ui.press("k");
+    }
+    assert_eq!(selected(&mut ui), "Site");
+    ui.press("d");
+    assert_eq!(ui.dialog(), Some("DeletePriceSource"));
+    type_word(&mut ui, "Site");
+    ui.press("enter");
+    assert_eq!(ui.dialog(), Some("DeletePriceSource"), "Delete is refused");
+    let refusal = ui.dialog_value("refusal").unwrap_or_default();
+    assert!(
+        refusal.ends_with(
+            "etc/personal-ledger.conf sets this price source, so it isn't changed here."
+        ),
+        "{refusal}"
     );
+    ui.press("escape");
+    assert_eq!(ui.conf(), "", "the user's file is never written");
 }
 
 #[gpui::test]
@@ -747,6 +783,11 @@ fn a_custom_source_is_deleted_once_its_name_is_typed_back(app: &mut TestAppConte
     ui.press("enter");
     assert_eq!(ui.dialog(), None);
     assert_ne!(selected(&mut ui), "broker");
+    assert!(
+        !ui.conf().contains("[Price-Source-broker]"),
+        "its section leaves this device's file: {}",
+        ui.conf()
+    );
 }
 
 #[gpui::test]
@@ -1683,10 +1724,15 @@ fn f_on_a_frankfurter_unit_asks_the_feed_and_its_answer_writes_the_price_with_a_
     );
 }
 
+/// The device's Price Sources for [`one_unit_on_each_fetching_source`]: [`broker`].
+fn broker_on_the_device() -> Vec<lib_units::PriceSourceRecord> {
+    vec![lib_units::PriceSourceRecord::Custom(broker())]
+}
+
 /// A Custom source sending one fixed header, for [`one_unit_on_each_fetching_source`].
 fn broker() -> lib_units::CustomSource {
     lib_units::CustomSource {
-        id: lib_core::PriceSourceId::new(),
+        id: lib_units::custom_source_id("Broker"),
         name: "Broker".into(),
         endpoint: lib_units::Endpoint {
             address: "https://broker.example".to_string().into(),
@@ -1705,9 +1751,9 @@ fn broker() -> lib_units::CustomSource {
     }
 }
 
-/// Adds ETH on CoinGecko, BHP on Yahoo Finance and ABC on a Custom source with a header, each
-/// quoted in aud and, with BTC, priced as the Ledger opens, so the check on open leaves them
-/// alone. For [`Harness::fetching`].
+/// Adds ETH on CoinGecko, BHP on Yahoo Finance and ABC on [`broker`], a Custom source with a
+/// header the device holds ([`broker_on_the_device`]), each quoted in aud and, with BTC, priced as
+/// the Ledger opens, so the check on open leaves them alone. For [`Harness::fetching_with`].
 #[expect(clippy::expect_used, reason = "the prices are literal decimals")]
 fn one_unit_on_each_fetching_source(fakes: &mut FakeStores) {
     let broker = broker();
@@ -1734,11 +1780,6 @@ fn one_unit_on_each_fetching_source(fakes: &mut FakeStores) {
             },
         ));
     }
-    fakes
-        .units
-        .price_sources
-        .records
-        .push(lib_units::PriceSourceRecord::Custom(broker));
     for unit in &mut fakes.units.units.units {
         unit.record_price("1".parse().expect("a decimal"), common::today(), opened);
     }
@@ -1764,9 +1805,10 @@ fn f_on_a_coingecko_a_yahoo_and_a_custom_sources_unit_sends_their_requests_and_w
     app: &mut TestAppContext,
 ) {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
-    let mut ui = Harness::fetching(
+    let mut ui = Harness::fetching_with(
         app,
         (transport.clone(), responses),
+        broker_on_the_device(),
         one_unit_on_each_fetching_source,
     );
     ui.resize_to(WindowSize::Large);
@@ -1818,9 +1860,10 @@ fn f_after_a_429_waits_out_its_retry_after_with_one_info_toast_then_the_poll_sen
     app: &mut TestAppContext,
 ) {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
-    let mut ui = Harness::fetching(
+    let mut ui = Harness::fetching_with(
         app,
         (transport.clone(), responses),
+        broker_on_the_device(),
         one_unit_on_each_fetching_source,
     );
     ui.resize_to(WindowSize::Large);
@@ -2699,12 +2742,13 @@ fn an_empty_history_opens_the_test_response_by_itself(app: &mut TestAppContext) 
     assert!(ui.is_drawn("price-source-history-response-body"));
 }
 
-/// Adds AAA on a Custom source whose history is a list of `[seconds, close]` pairs, AAB on one
-/// keyed by date and AAC on one with no history request, each created three weeks before today.
-fn custom_units(fakes: &mut FakeStores) {
+/// The device's Custom sources [`custom_units`] links its Units to: Pairs, whose history is a list
+/// of `[seconds, close]` pairs, Keyed, keyed by date, and Plain, with no history request.
+fn custom_sources() -> Vec<lib_units::PriceSourceRecord> {
+    let mut records = Vec::new();
     let mut source = |name: &str, history: Option<lib_units::HistoryEndpoint>| {
         lib_units::add_custom_source(
-            &mut fakes.units.price_sources.records,
+            &mut records,
             name.into(),
             lib_units::Endpoint {
                 address: "https://rates.example".to_string().into(),
@@ -2716,10 +2760,9 @@ fn custom_units(fakes: &mut FakeStores) {
                 history: history.map(lib_units::HistoryRef::from),
             },
             lib_units::Updates::Daily,
-        )
-        .name
+        );
     };
-    let points = source(
+    source(
         "Pairs",
         Some(lib_units::HistoryEndpoint {
             request: "/pairs/{symbol}?from={from_unix}&to={to_unix}"
@@ -2731,7 +2774,7 @@ fn custom_units(fakes: &mut FakeStores) {
             shape: lib_units::SeriesShape::Points,
         }),
     );
-    let keyed = source(
+    source(
         "Keyed",
         Some(lib_units::HistoryEndpoint {
             request: "/keyed/{symbol}?from={from}&to={to}".to_string().into(),
@@ -2741,8 +2784,14 @@ fn custom_units(fakes: &mut FakeStores) {
             shape: lib_units::SeriesShape::Keyed,
         }),
     );
-    let plain = source("Plain", None);
-    for (code, source) in [("AAA", points), ("AAB", keyed), ("AAC", plain)] {
+    source("Plain", None);
+    records
+}
+
+/// Adds AAA on [`custom_sources`]' Pairs, AAB on Keyed and AAC on Plain, each created three weeks
+/// before today.
+fn custom_units(fakes: &mut FakeStores) {
+    for (code, source) in [("AAA", "Pairs"), ("AAB", "Keyed"), ("AAC", "Plain")] {
         let mut unit = lib_units::UnitRow::new(
             code.into(),
             code.into(),
@@ -2779,7 +2828,12 @@ fn a_custom_source_backfills_from_either_shape_and_one_without_a_history_request
     app: &mut TestAppContext,
 ) {
     let (transport, responses) = lib_units::fake::FakeTransport::channel();
-    let mut ui = Harness::fetching(app, (transport.clone(), responses), custom_units);
+    let mut ui = Harness::fetching_with(
+        app,
+        (transport.clone(), responses),
+        custom_sources(),
+        custom_units,
+    );
     ui.resize_to(WindowSize::Large);
     to_units(&mut ui);
     let urls = transport.urls();

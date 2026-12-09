@@ -230,11 +230,92 @@ pub fn fetching_shell_with(
 }
 
 /// As [`fetching_shell_with`], on `clock` in place of [`clock`], for a test that moves time on.
-#[expect(clippy::expect_used, reason = "a literal decimal always parses")]
 pub fn fetching_shell_on(
     clock: lib_core::Clock,
     transport: lib_units::fake::FakeTransport,
     responses: mpsc::Receiver<lib_units::PriceResponse>,
+    arrange: impl FnOnce(&mut FakeStores),
+) -> Shell {
+    fetching_shell_configured(clock, transport, responses, None, arrange)
+}
+
+/// As [`fetching_shell_with`], on a device whose `personal-ledger.conf` in `dir` holds `sources`,
+/// configured before the Ledger opens as `main` does, with the file's path.
+pub fn fetching_shell_on_device(
+    transport: lib_units::fake::FakeTransport,
+    responses: mpsc::Receiver<lib_units::PriceResponse>,
+    dir: &tempfile::TempDir,
+    sources: &[lib_units::PriceSourceRecord],
+    arrange: impl FnOnce(&mut FakeStores),
+) -> (Shell, std::path::PathBuf) {
+    let (writer, path) = device_writer(dir, sources, "");
+    let shell = fetching_shell_configured(clock(), transport, responses, Some(writer), arrange);
+    (shell, path)
+}
+
+/// A `Shell` on the sample seed in memory, on a device whose `personal-ledger.conf` in `dir` holds
+/// `sources`, under a file above it holding `above` (none when empty), as the system file is;
+/// configured before the Ledger opens, as `main` does. Returns the user's file's path.
+pub fn device_shell(
+    dir: &tempfile::TempDir,
+    sources: &[lib_units::PriceSourceRecord],
+    above: &str,
+) -> (Shell, std::path::PathBuf) {
+    let (writer, path) = device_writer(dir, sources, above);
+    let (stores, _) = Stores::fake(FakeStores::sample(TODAY));
+    let shell = cold_shell(None)
+        .with_configuration(&lib_config::Config::default(), writer)
+        .with_open_ledger("test.pldb", stores);
+    (shell, path)
+}
+
+/// The writer of `personal-ledger.conf` in `dir`, which holds `sources`, under a file above it
+/// holding `above` when it isn't empty, each restricted as the ownership check wants.
+#[expect(
+    clippy::expect_used,
+    reason = "test setup: a failed write should fail the test"
+)]
+fn device_writer(
+    dir: &tempfile::TempDir,
+    sources: &[lib_units::PriceSourceRecord],
+    above: &str,
+) -> (lib_config::ConfigWriter, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    // The folder holding Price Sources must be the user's alone, as a configuration folder is.
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
+        .expect("the folder is restricted");
+    let path = dir.path().join("personal-ledger.conf");
+    let writer = if above.is_empty() {
+        lib_config::ConfigWriter::new(Some(path.clone()), lib_config::Overrides::default())
+    } else {
+        let folder = dir.path().join("etc");
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let system = folder.join("personal-ledger.conf");
+        std::fs::write(&system, above).expect("the file above is written");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))
+            .expect("the folder is restricted");
+        std::fs::set_permissions(&system, std::fs::Permissions::from_mode(0o600))
+            .expect("the file is restricted");
+        lib_config::ConfigWriter::with_assistant_files(
+            Some(path.clone()),
+            vec![(system, false), (path.clone(), true)],
+        )
+    };
+    let file = lib_price_feed::ConfPriceSourcesFile::over(writer.clone());
+    for source in sources {
+        lib_units::PriceSourcesFile::add(&file, source).expect("the user's file takes it");
+    }
+    (writer, path)
+}
+
+/// As [`fetching_shell_on`], configured through `writer` before the Ledger opens, when given.
+#[expect(clippy::expect_used, reason = "a literal decimal always parses")]
+fn fetching_shell_configured(
+    clock: lib_core::Clock,
+    transport: lib_units::fake::FakeTransport,
+    responses: mpsc::Receiver<lib_units::PriceResponse>,
+    writer: Option<lib_config::ConfigWriter>,
     arrange: impl FnOnce(&mut FakeStores),
 ) -> Shell {
     // The Shell's Ledger reads its Clock, so the prices are written by it too.
@@ -261,7 +342,12 @@ pub fn fetching_shell_on(
     let (stores, _) = Stores::fake(fakes);
     let responses = std::cell::RefCell::new(Some(responses));
     locale::init_for_tests();
-    build_shell(KeyBindingConfig::default(), Colours::default(), None, clock)
+    let shell = build_shell(KeyBindingConfig::default(), Colours::default(), None, clock);
+    let shell = match writer {
+        Some(writer) => shell.with_configuration(&lib_config::Config::default(), writer),
+        None => shell,
+    };
+    shell
         .with_price_feeds(Rc::new(move || {
             Some(bin_tui::price_feed::Feed {
                 transport: Rc::new(transport.clone()),

@@ -95,7 +95,8 @@ mod tests {
         let eur = unit.id;
         ports.units.units.push(unit);
         let transport = FakeTransport::default();
-        let mut fetching = PriceFetching::new(Rc::new(transport.clone()));
+        let mut fetching =
+            PriceFetching::new(Rc::new(transport.clone()), crate::fake::no_sources());
         FetchNow { id: eur }
             .run(&ports, &mut fetching, at())
             .expect("sent");

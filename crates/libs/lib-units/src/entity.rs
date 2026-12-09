@@ -17,8 +17,8 @@ pub use price_source::{
     Endpoint, FRANKFURTER, HistoryEndpoint, HistoryRef, KeyHelp, KeyPlacement, MANUAL_ENTRY,
     MANUAL_ENTRY_KEY, PriceSource, PriceSourceAuth, PriceSourceRecord, RequestHeader, SeriesShape,
     SourceOrigin, Updates, YAHOO_FINANCE, add_custom_source, built_in, custom_name_refusal,
-    edit_custom_source, last_fetched, linked_source, override_built_in, price_source,
-    price_source_exists, price_sources, remove_custom_source, sources_for_kind,
+    custom_source_id, edit_custom_source, last_fetched, linked_source, override_built_in,
+    price_source, price_source_exists, price_sources, remove_custom_source, sources_for_kind,
 };
 
 /// One Unit. Owned `String` fields, since the Add unit dialog stores what a person typed. `kind` is
