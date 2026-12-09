@@ -1,5 +1,7 @@
 # Price fetching lives in lib-units behind a transport port, and adapter crates hold the I/O
 
+*Where fetching lives is superseded by [ADR-0077](0077-price-sources-and-fetching-are-lib-prices-a-cross-domain-module-over-lib-units.md); the transport port and adapter crates holding the I/O stand.*
+
 Units that price themselves ([CORE: Units price themselves from their Price Sources](https://github.com/IanTeda/Personal-Ledger/issues/1367)) need HTTP, and every feature crate is I/O-free ([viper architecture](../development/viper-architecture.md)). [CORE: which crates own the price fetch port, its HTTP adapter and the API key port](https://github.com/IanTeda/Personal-Ledger/issues/1378) decided that `lib-units` owns every fetching rule and that the HTTP itself runs in a new crate, `lib-price-feed`, the second **adapter crate** after `lib-database`.
 
 - **`lib-units` owns fetching.** Fetching writes only to the Units domain, so it needs no feature crate of its own. The Interactors (scheduled rounds, fetch now, backfill, test, Daily and Hourly requests), a read port for the Accounts' Opened dates (answered by a `Stored…Reads` in `lib-database`) and the transport port all live there.
@@ -43,6 +45,8 @@ Both Clients host fetching through one module, settled by [#1413](https://github
 A Price Source test has one home, settled by [#1414](https://github.com/IanTeda/Personal-Ledger/issues/1414). The presenter module `PriceSourceTest` is the only caller of the `TestPriceSource` Interactor. It owns the test's lifecycle: sending it, the last test's request, dropping that request on a retest or when its form closes, and turning a landed result into the form's view or into the Toast for `t` on a row. The form holds one `PriceSourceTest` and keeps only what depends on its fields: whether a test can run and why not. The Units page's `t` is a one-shot `PriceSourceTest::in_background`. Results are pulled, not pushed: a form's test lands as `Landing::Nothing` and stays held in fetching's `PriceTests` until the form reads it, and only a test answered by a Toast returns `Landing::Test`. Pushing results to the form was rejected because `LedgerPrices` would then have to keep a registry of open forms that nothing else needs. `PriceTests` stays inside fetching, and the facade does not grow.
 
 ## Amendment (2026-12-09): lib-price-feed also answers the device's Price Sources
+
+*Its crate placement is superseded by [ADR-0077](0077-price-sources-and-fetching-are-lib-prices-a-cross-domain-module-over-lib-units.md): Price Sources and fetching move to `lib-prices`, a cross-domain module over `lib-units`, and `lib-price-feed` is renamed `lib-prices-fetch`. The rest stands.*
 
 Decided in [CORE: which crate holds device Price Sources and how the fetch reads them](https://github.com/IanTeda/Personal-Ledger/issues/1848), after [ADR-0043](0043-built-in-price-sources-are-code-referenced-by-id-and-api-keys-sync-encrypted.md)'s 2026-12-09 amendments moved Price Sources and their API keys from the Ledger to `personal-ledger.conf`.
 
