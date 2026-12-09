@@ -50,6 +50,8 @@ pub struct SettingsAssistantsSnapshot {
     /// `This device only`.
     pub reachable: String,
     pub switch_on: bool,
+    /// The note under the switch while an environment variable sets it.
+    pub server_overridden: Option<String>,
     pub server_reason: Option<String>,
     pub no_ledger: Option<String>,
     pub names: Vec<String>,

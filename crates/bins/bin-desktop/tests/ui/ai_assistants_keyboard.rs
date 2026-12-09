@@ -243,6 +243,36 @@ fn s_switches_the_server_on_and_off_saving_the_switch(app: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn an_overridden_switch_shows_its_note_and_s_writes_nothing(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    fakes
+        .switch
+        .override_enabled("PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED");
+    let mut ui = Harness::new(app);
+    ui.resize_to(WindowSize::Large);
+    focused(&mut ui);
+    assert!(
+        page(&mut ui)
+            .server_overridden
+            .is_some_and(|note| note.contains("PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED"))
+    );
+
+    ui.press("s");
+
+    assert!(fakes.switch.written().is_empty());
+    let assistants = page(&mut ui);
+    assert!(!assistants.switch_on);
+    assert_eq!(assistants.server_status, "Off");
+    assert!(
+        ui.toast_texts()
+            .iter()
+            .any(|text| text.contains("PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED")),
+        "{:?}",
+        ui.toast_texts()
+    );
+}
+
+#[gpui::test]
 fn the_palettes_assistants_port_opens_change_port_and_enter_saves_it(app: &mut TestAppContext) {
     let fakes = AssistantFakes::install(app, &[], false);
     let mut ui = Harness::new(app);

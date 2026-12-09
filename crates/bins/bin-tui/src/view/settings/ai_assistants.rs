@@ -138,9 +138,13 @@ impl list::Page for AiAssistantsPage {
         };
         // The MCP server's facts, drawn between the block's rule and its Assistants.
         let mut lead = vec![(view.server.label.clone(), status_cell(&view))];
-        for note in [&view.server.reason, &view.server.no_ledger]
-            .into_iter()
-            .flatten()
+        for note in [
+            &view.server.reason,
+            &view.server.no_ledger,
+            &view.server.server_overridden,
+        ]
+        .into_iter()
+        .flatten()
         {
             lead.push((String::new(), Cell::muted(note.clone())));
         }
@@ -439,6 +443,31 @@ mod tests {
         press(&mut view, KeyCode::Char('s'));
         assert_eq!(fakes.switch.written(), [true, false]);
         assert!(render_at(&view, 96, 30).contains("○ Off"));
+    }
+
+    #[test]
+    fn an_overridden_switch_shows_the_note_and_s_writes_nothing() {
+        let fakes = fakes(Vec::new(), false);
+        fakes
+            .switch
+            .override_enabled("PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED");
+        let mut view = page(&fakes);
+
+        press(&mut view, KeyCode::Char('s'));
+
+        assert!(fakes.switch.written().is_empty());
+        let text = render_at(&view, 120, 30);
+        assert!(
+            text.contains("PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED sets"),
+            "{text}"
+        );
+        assert!(text.contains("○ Off"), "{text}");
+        let toasts = fakes.host.borrow_mut().take_toasts();
+        assert!(
+            toasts.iter().any(|(kind, text)| *kind == ToastKind::Info
+                && text.contains("PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED")),
+            "{toasts:?}"
+        );
     }
 
     #[test]

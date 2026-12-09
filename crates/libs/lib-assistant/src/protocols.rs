@@ -120,6 +120,10 @@ pub trait ServerSwitch {
     /// The flag or environment variable that sets the port above the file, as Settings names it
     /// (`PERSONAL_LEDGER_AI_ASSISTANTS__PORT`), or `None` when a write of the port applies.
     fn port_override(&self) -> Option<String>;
+
+    /// The flag or environment variable that sets whether the server is on above the file
+    /// (`PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED`), or `None` when a write of the switch applies.
+    fn enabled_override(&self) -> Option<String>;
 }
 
 /// The Client's clipboard: Add assistant's one way to hand the token on besides the screen.

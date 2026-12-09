@@ -42,6 +42,24 @@ fn page(ui: &mut Harness<'_>) -> SettingsAssistantsSnapshot {
 }
 
 #[gpui::test]
+fn an_overridden_switch_shows_its_note_and_a_click_writes_nothing(app: &mut TestAppContext) {
+    let fakes = AssistantFakes::install(app, &[], false);
+    fakes
+        .switch
+        .override_enabled("PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED");
+    let mut ui = on_assistants(app);
+    assert!(page(&mut ui).server_overridden.is_some());
+    let _ = ui.bounds("settings-assistants-switch-override");
+
+    ui.click("settings-assistants-switch");
+
+    assert!(fakes.switch.written().is_empty());
+    let assistants = page(&mut ui);
+    assert!(!assistants.switch_on);
+    assert_eq!(assistants.server_status, "Off");
+}
+
+#[gpui::test]
 fn the_switch_turns_the_server_on_and_off(app: &mut TestAppContext) {
     let fakes = AssistantFakes::install(app, &[], false);
     let mut ui = on_assistants(app);

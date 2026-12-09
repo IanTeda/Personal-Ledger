@@ -1435,19 +1435,17 @@ mod tests {
         in_empty_cwd(|| {
             let config = LedgerConfig::parse(Some(&shipped_conf_path())).unwrap();
 
-            // The file sets `log = "debug"`; the built-in default is `INFO`.
+            // The file sets neither, so each keeps its built-in default: a live key here would
+            // outrank the one Settings writes in the user's file.
             assert_eq!(
                 config.logs.log(),
-                lib_tracing::Levels::DEBUG,
-                "[Logs] log did not reach the config"
+                lib_tracing::Levels::INFO,
+                "[Logs] log is set by the shipped file"
             );
-
-            // The file's `data` key is a full path, which no default matches: a `~` is never
-            // expanded, so the shipped file names no home-relative folder.
-            assert_eq!(
+            assert_ne!(
                 config.general.data(),
                 Path::new("/home/ian/Documents/Personal Ledger"),
-                "[General] data did not reach the config"
+                "[General] data is set by the shipped file"
             );
 
             // `file` overrides On start, so the shipped file leaves it commented out.
@@ -1561,6 +1559,30 @@ mod tests {
                 table.iter().any(|(section, _)| section == name),
                 "[{name}] is in the shipped file but not the key table"
             );
+        }
+    }
+
+    /// The shipped file outranks the user's own when a Client runs from the repository root, so
+    /// a live key in it would override what Settings writes: every such key stays commented.
+    #[test]
+    fn shipped_conf_sets_no_key_settings_writes() {
+        let raw = fs::read_to_string(shipped_conf_path()).unwrap();
+        let table = crate::keys::keys();
+        let mut section = String::new();
+        for line in raw.lines() {
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
+            if let Some(name) = section_of(line) {
+                section = name;
+            } else if let Some(key) = key_of(line)
+                && section != "sync_server"
+                && table
+                    .iter()
+                    .any(|(name, keys)| *name == section && keys.contains(&key))
+            {
+                panic!("[{section}] {key} is live in the shipped file; comment it out");
+            }
         }
     }
 

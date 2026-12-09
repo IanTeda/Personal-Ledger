@@ -188,6 +188,7 @@ pub struct RecordingSwitch {
     ports: RefCell<Vec<u16>>,
     fails: Cell<bool>,
     port_override: RefCell<Option<String>>,
+    enabled_override: RefCell<Option<String>>,
 }
 
 impl RecordingSwitch {
@@ -208,6 +209,11 @@ impl RecordingSwitch {
     /// From now on `source`, such as `PERSONAL_LEDGER_AI_ASSISTANTS__PORT`, sets the port.
     pub fn override_port(&self, source: &str) {
         *self.port_override.borrow_mut() = Some(source.to_owned());
+    }
+
+    /// From now on `source`, such as `PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED`, sets the switch.
+    pub fn override_enabled(&self, source: &str) {
+        *self.enabled_override.borrow_mut() = Some(source.to_owned());
     }
 
     fn refused(&self) -> Result<()> {
@@ -233,6 +239,10 @@ impl ServerSwitch for RecordingSwitch {
 
     fn port_override(&self) -> Option<String> {
         self.port_override.borrow().clone()
+    }
+
+    fn enabled_override(&self) -> Option<String> {
+        self.enabled_override.borrow().clone()
     }
 }
 

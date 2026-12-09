@@ -188,6 +188,10 @@ impl ServerSwitch for ConfSwitch {
     fn port_override(&self) -> Option<String> {
         self.0.shadow(ConfigKey::AiAssistantsPort)
     }
+
+    fn enabled_override(&self) -> Option<String> {
+        self.0.shadow(ConfigKey::AiAssistantsEnabled)
+    }
 }
 
 #[cfg(test)]
@@ -276,6 +280,26 @@ mod tests {
         assert_eq!(
             overridden.port_override().as_deref(),
             Some("PERSONAL_LEDGER_AI_ASSISTANTS__PORT")
+        );
+    }
+
+    #[test]
+    fn the_switch_override_is_named_only_while_the_environment_sets_it() {
+        let home = tempfile::tempdir().expect("a temporary directory");
+        let path = home.path().join("personal-ledger.conf");
+        let switch = ConfSwitch::new(ConfigWriter::new(Some(path.clone()), Default::default()));
+        assert_eq!(switch.enabled_override(), None);
+
+        let overridden = ConfSwitch::new(ConfigWriter::new(
+            Some(path),
+            lib_config::Overrides::environment([(
+                "PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED".to_owned(),
+                "false".to_owned(),
+            )]),
+        ));
+        assert_eq!(
+            overridden.enabled_override().as_deref(),
+            Some("PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED")
         );
     }
 

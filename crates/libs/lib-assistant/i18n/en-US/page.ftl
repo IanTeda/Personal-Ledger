@@ -28,6 +28,8 @@ assistant-reachable-note = Assistants on this computer can connect; nothing on y
 assistant-port-label = Port
 assistant-toast-server-on = Assistant server on at 127.0.0.1:{ $port }
 assistant-toast-server-off = Assistant server off
+assistant-server-overridden = { $source } sets whether the server is on until it is unset. Unset it to use the switch here.
+assistant-toast-server-overridden = { $source } sets whether the server is on, so the switch changes nothing. Unset it to change it here.
 assistant-toast-server-failed = The Assistant server isn't running: { $reason }
 assistant-toast-setting-failed = Couldn't save the server switch to the configuration file
 

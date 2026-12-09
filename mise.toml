@@ -40,6 +40,7 @@ run = "bacon"
 
 [tasks.watch-tui]
 description = "Rebuild and rerun the TUI on file changes"
+env = { PERSONAL_LEDGER_LOGS__LOG = "debug" }
 run = "watchexec --restart --watch crates --exts rs,toml,ftl -- cargo run --package bin_tui --bin tui"
 
 
@@ -47,6 +48,7 @@ run = "watchexec --restart --watch crates --exts rs,toml,ftl -- cargo run --pack
 
 [tasks.watch-desktop]
 description = "Rebuild and rerun the desktop GUI on file changes"
+env = { PERSONAL_LEDGER_LOGS__LOG = "debug" }
 run = "bacon desktop"
 
 

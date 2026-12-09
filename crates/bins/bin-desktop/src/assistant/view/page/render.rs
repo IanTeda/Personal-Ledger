@@ -135,6 +135,15 @@ fn server_block(
                 .text_color(color::muted(cx))
                 .child(note)
         }))
+        .children(server.server_overridden.clone().map(|note| {
+            div()
+                .debug_selector(|| "settings-assistants-switch-override".to_string())
+                .mt(px(6.0))
+                .pl(px(172.0))
+                .text_size(px(11.5))
+                .text_color(color::muted(cx))
+                .child(note)
+        }))
         .child(server_row(
             &server.reachable_label,
             div()

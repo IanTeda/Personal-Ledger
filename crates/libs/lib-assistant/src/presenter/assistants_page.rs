@@ -222,6 +222,9 @@ pub struct ServerBlock {
     /// `Address` · the full URL an Assistant pastes, `http://127.0.0.1:7421/mcp`.
     pub address_label: String,
     pub address: String,
+    /// What sets the switch above the file, `PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED`, with the
+    /// note the row draws: the switch writes nothing while it is set.
+    pub server_overridden: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -626,6 +629,14 @@ impl AssistantsPagePresenter {
     /// Writes the switch's new value, then starts or stops the server. A value that won't write
     /// changes nothing.
     fn toggle_server(&mut self, router: &mut dyn AssistantsRouter) {
+        if let Some(source) = self.ports.switch.enabled_override() {
+            self.land(
+                ToastKind::Info,
+                msg::assistant_toast_server_overridden(&source),
+                router,
+            );
+            return;
+        }
         let enabled = !self.enabled;
         let switch = SwitchServer {
             enabled,
@@ -742,6 +753,11 @@ impl AssistantsPagePresenter {
             port: self.ports.port.get().to_string(),
             address_label: msg::assistant_field_address(),
             address: mcp_address(self.ports.port.get()),
+            server_overridden: self
+                .ports
+                .switch
+                .enabled_override()
+                .map(|source| msg::assistant_server_overridden(&source)),
         }
     }
 
@@ -1114,6 +1130,34 @@ mod tests {
                 ToastKind::Success,
                 "Assistant server on at 127.0.0.1:7421".into()
             )]
+        );
+    }
+
+    #[test]
+    fn an_overridden_switch_writes_nothing_and_names_the_source() {
+        let mut page = Page::new(Vec::new(), false);
+        assert_eq!(page.view().server.server_overridden, None);
+        page.fakes
+            .switch
+            .override_enabled("PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED");
+
+        page.send(AssistantsPageEvent::ToggleServer);
+
+        assert_eq!(page.fakes.switch.written(), Vec::<bool>::new());
+        let server = page.view().server;
+        assert_eq!(server.state, ServerState::Off);
+        assert!(!server.switch_on);
+        assert!(
+            server
+                .server_overridden
+                .is_some_and(|note| note.contains("PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED"))
+        );
+        let [Notice::Toast(ToastKind::Info, text)] = page.router.notices.as_slice() else {
+            panic!("one Info Toast: {:?}", page.router.notices);
+        };
+        assert!(
+            text.contains("PERSONAL_LEDGER_AI_ASSISTANTS__ENABLED"),
+            "{text}"
         );
     }
 

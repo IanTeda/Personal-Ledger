@@ -916,7 +916,7 @@ Example Configuration File
 # "/home/ian/Documents/Personal Ledger", or one relative to the folder the Client starts in, such
 # as "./data". A leading `~` is not expanded: it is a shell shorthand, not something every
 # operating system has, so "~/Documents" names a folder called `~` in the working directory.
-data = "/home/ian/Documents/Personal Ledger"
+# data = "/home/ian/Documents/Personal Ledger"
 
 # Optional: a Ledger file to open at start, overriding on_start. Usually left unset, so the
 # Client reopens the last Ledger, or none, as on_start says.
@@ -937,7 +937,7 @@ data = "/home/ian/Documents/Personal Ledger"
 
 # Settings › Logs, read by all three binaries.
 [Logs]
-log = "debug"
+# log = "debug"
 
 # Optional: also write log output to this file, in addition to the console
 # log_file_path = "/var/log/personal-ledger/personal-ledger.log"
@@ -947,17 +947,17 @@ log = "debug"
 # Keyboard navigation keys and key combinations.
 [Keybindings]
 
-super_key = "ctrl"
-back = "esc"
-help = "?"
-open_command_popup = ":"
-move_up = "k"
-move_down = "j"
-select = "enter"
-new = "n"
-delete = "d"
-confirm = "y"
-cancel = "x"
+# super_key = "ctrl"
+# back = "esc"
+# help = "?"
+# open_command_popup = ":"
+# move_up = "k"
+# move_down = "j"
+# select = "enter"
+# new = "n"
+# delete = "d"
+# confirm = "y"
+# cancel = "x"
 
 # Optional: override Colour Roles of the chosen Colour Theme on this Client.
 # A bare [Theme] key applies to both Colour Variants; [Theme.Light] and [Theme.Dark]

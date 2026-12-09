@@ -108,6 +108,7 @@ impl PageSnapshot for SettingsAssistantsSnapshot {
             address: view.server.address.clone(),
             reachable: view.server.reachable.clone(),
             switch_on: view.server.switch_on,
+            server_overridden: view.server.server_overridden.clone(),
             server_reason: view.server.reason.clone(),
             no_ledger: view.server.no_ledger.clone(),
             selected: view
