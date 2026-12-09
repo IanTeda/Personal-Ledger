@@ -85,9 +85,8 @@ impl EditPriceSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{InMemoryPorts, InMemoryPriceSourcesFile};
+    use crate::fake::InMemoryPriceSourcesFile;
     use crate::interactor::AddPriceSource;
-    use crate::presenter::test_support;
     use crate::{COINGECKO, PriceSourceAuth, price_source};
 
     const MANUAL: &str = "Manual entry";
@@ -115,7 +114,6 @@ mod tests {
 
     #[test]
     fn editing_a_custom_source_rewrites_its_updates_and_endpoint() {
-        let _ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
         let added = AddPriceSource {
             name: "My broker".into(),
@@ -141,7 +139,6 @@ mod tests {
 
     #[test]
     fn editing_a_custom_source_without_an_endpoint_keeps_its_endpoint() {
-        let _ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
         let added = AddPriceSource {
             name: "My broker".into(),
@@ -160,7 +157,6 @@ mod tests {
 
     #[test]
     fn editing_a_built_in_stores_only_its_name_and_updates() {
-        let _ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
 
         let written = edit(COINGECKO, None).run(&sources).unwrap();
@@ -182,7 +178,6 @@ mod tests {
 
     #[test]
     fn a_built_ins_endpoint_manual_entry_and_a_gone_source_are_refused_and_nothing_is_written() {
-        let _ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
         let before = sources.clone();
 
@@ -201,7 +196,6 @@ mod tests {
 
     #[test]
     fn a_custom_sources_name_is_fixed_once_added_but_its_case_and_spaces_may_differ() {
-        let _ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
         let added = AddPriceSource {
             name: "Broker".into(),

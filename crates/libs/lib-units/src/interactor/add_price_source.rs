@@ -41,13 +41,11 @@ impl AddPriceSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{InMemoryPorts, InMemoryPriceSourcesFile};
-    use crate::presenter::test_support;
+    use crate::fake::InMemoryPriceSourcesFile;
     use crate::{KeyPlacement, PriceSourceAuth, UnitKind, price_source};
 
     #[test]
     fn adding_a_custom_source_stores_it_for_every_unit_kind() {
-        let _ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
         let endpoint = Endpoint {
             address: "https://broker.example".to_string().into(),
@@ -97,7 +95,6 @@ mod tests {
 
     #[test]
     fn a_name_another_custom_source_has_trimmed_and_ignoring_case_is_refused() {
-        let _ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
         add("Broker").run(&sources).unwrap();
         let before = sources.clone();
@@ -111,7 +108,6 @@ mod tests {
 
     #[test]
     fn a_built_ins_default_name_or_a_links_fixed_key_is_refused() {
-        let _ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
         for name in [
             "CoinGecko",
@@ -131,7 +127,6 @@ mod tests {
 
     #[test]
     fn a_name_is_stored_trimmed() {
-        let _ports = InMemoryPorts::sample(test_support::now());
         let sources = InMemoryPriceSourcesFile::default();
         let added = add("  Broker ").run(&sources).unwrap();
         assert_eq!(added.name, "Broker");
