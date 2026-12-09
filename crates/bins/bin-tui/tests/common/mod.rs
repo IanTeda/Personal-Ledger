@@ -297,7 +297,7 @@ fn device_writer(
             .expect("the folder is restricted");
         std::fs::set_permissions(&system, std::fs::Permissions::from_mode(0o600))
             .expect("the file is restricted");
-        lib_config::ConfigWriter::with_assistant_files(
+        lib_config::ConfigWriter::with_layer_files(
             Some(path.clone()),
             vec![(system, false), (path.clone(), true)],
         )

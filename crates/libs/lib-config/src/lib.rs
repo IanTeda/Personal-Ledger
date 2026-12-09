@@ -47,6 +47,7 @@ mod error;
 mod general;
 pub mod keybindings;
 mod keys;
+mod layers;
 mod ledger;
 mod logs;
 mod overrides;
@@ -90,7 +91,8 @@ pub use overrides::{Overrides, Shadow};
 
 /// The device's AI Assistants as the configuration file layers give them, which `lib-mcp` answers
 /// `lib-assistant`'s `AssistantsFile` port over (ADR-0076).
-pub use assistant_sections::{ConfAssistant, ConfAssistants, ConfRefusal, ConfRefusalKind};
+pub use assistant_sections::{ConfAssistant, ConfAssistants};
+pub use layers::{ConfRefusal, ConfRefusalKind};
 
 /// The device's Price Sources as the configuration file layers give them (ADR-0043).
 pub use price_source_sections::{

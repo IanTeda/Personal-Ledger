@@ -434,7 +434,7 @@ mod tests {
 
         fn empty(&mut self) -> ConfPriceSourcesFile {
             let user = self.path("personal-ledger");
-            ConfPriceSourcesFile::over(ConfigWriter::with_assistant_files(
+            ConfPriceSourcesFile::over(ConfigWriter::with_layer_files(
                 Some(user.clone()),
                 vec![(user, true)],
             ))
@@ -444,11 +444,11 @@ mod tests {
             let user = self.path("personal-ledger");
             let system = self.path("etc");
             // Written as an administrator's file would be, restricted.
-            let writer = ConfigWriter::with_assistant_files(Some(system.clone()), Vec::new());
+            let writer = ConfigWriter::with_layer_files(Some(system.clone()), Vec::new());
             writer
                 .add_price_source(&conf_source(record, None).expect("a written source"))
                 .expect("the system file writes");
-            let file = ConfPriceSourcesFile::over(ConfigWriter::with_assistant_files(
+            let file = ConfPriceSourcesFile::over(ConfigWriter::with_layer_files(
                 Some(user.clone()),
                 vec![(system.clone(), false), (user, true)],
             ));

@@ -41,9 +41,8 @@ use std::path::PathBuf;
 use lib_core::assistant_name::name_key;
 use secrecy::{ExposeSecret, SecretString};
 
-use crate::assistant_sections::{
-    AssistantLayers, ConfRefusal, ConfRefusalKind, read_checked_if, unquoted,
-};
+use crate::assistant_sections::unquoted;
+use crate::layers::{ConfLayers, ConfRefusal, ConfRefusalKind, read_checked_if, refusal_kind};
 use crate::writer::header_name;
 
 /// The normalised prefix of a Price Source section's header, as `normalise_ini` reads it.
@@ -255,26 +254,15 @@ pub struct ConfPriceSources {
     pub refused: Vec<ConfRefusal>,
 }
 
-impl AssistantLayers {
+impl ConfLayers {
     /// Reads every layer afresh for Price Sources, running the ownership check on the user's file
     /// whatever it holds and on every other file that holds one.
     pub(crate) fn read_price_sources(&self) -> ConfPriceSources {
         let mut read = ConfPriceSources::default();
         for (path, user) in self.files() {
-            let text = match read_checked_if(path, *user, is_price_source_header) {
-                Ok(text) => text,
-                Err(error) => {
-                    let kind = refusal_kind(error);
-                    tracing::warn!(path = %path.display(), refusal = ?kind, "Read no Price Sources from a configuration file");
-                    read.refused.push(ConfRefusal {
-                        path: path.clone(),
-                        kind,
-                    });
-                    continue;
-                }
-            };
-            let Some(text) = text else { continue };
-            let sections = match parse(&text) {
+            let sections = match read_checked_if(path, *user, is_price_source_header)
+                .and_then(|text| text.map_or(Ok(Vec::new()), |text| parse(&text)))
+            {
                 Ok(sections) => sections,
                 Err(error) => {
                     let kind = refusal_kind(error);
@@ -301,14 +289,6 @@ impl AssistantLayers {
             }
         }
         read
-    }
-}
-
-/// The refusal a failed read carries.
-fn refusal_kind(error: crate::Error) -> ConfRefusalKind {
-    match error {
-        crate::Error::AssistantFileRefused(kind) => kind,
-        _ => ConfRefusalKind::Unreadable,
     }
 }
 
@@ -715,7 +695,7 @@ mod tests {
 
     fn refusal(text: &str) -> Result<Vec<ConfPriceSource>, ConfRefusalKind> {
         parse(text).map_err(|error| match error {
-            crate::Error::AssistantFileRefused(kind) => kind,
+            crate::Error::FileRefused(kind) => kind,
             other => panic!("parse refuses only as a kind: {other}"),
         })
     }
@@ -859,7 +839,7 @@ mod tests {
                 .replace("hourly", "manual_only"),
         );
 
-        let read = AssistantLayers::new(vec![
+        let read = ConfLayers::new(vec![
             (system.clone(), false),
             (user, true),
             (above.clone(), false),
@@ -887,8 +867,7 @@ mod tests {
         let user = layer(home.path(), "user", CUSTOM);
         let bad = layer(home.path(), "cwd", &format!("{BUILT_IN}colour = red\n"));
 
-        let read =
-            AssistantLayers::new(vec![(user, true), (bad.clone(), false)]).read_price_sources();
+        let read = ConfLayers::new(vec![(user, true), (bad.clone(), false)]).read_price_sources();
 
         assert_eq!(names(&read), [("My feed".into(), ConfUpdates::Daily, None)]);
         assert_eq!(
@@ -912,7 +891,7 @@ mod tests {
             std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
 
-        let read = AssistantLayers::new(vec![(user, true), (loose.clone(), false), (plain, false)])
+        let read = ConfLayers::new(vec![(user, true), (loose.clone(), false), (plain, false)])
             .read_price_sources();
 
         assert_eq!(read.sources.len(), 1);

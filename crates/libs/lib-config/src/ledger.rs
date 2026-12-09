@@ -190,7 +190,7 @@ impl LedgerConfig {
         let mut ledger_config = Self::build(config_builder)?;
         ledger_config.general.resolve_locale(detect_locale)?;
         ledger_config.writer = crate::ConfigWriter::new(user_file, overrides)
-            .with_assistant_layers(crate::assistant_sections::AssistantLayers::new(layers));
+            .with_assistant_layers(crate::layers::ConfLayers::new(layers));
         Ok(ledger_config)
     }
 

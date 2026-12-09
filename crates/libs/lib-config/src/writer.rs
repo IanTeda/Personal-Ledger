@@ -23,7 +23,8 @@ use secrecy::{ExposeSecret as _, SecretString};
 use lib_core::Date;
 use lib_core::assistant_name::name_key;
 
-use crate::assistant_sections::{AssistantLayers, ConfAssistants};
+use crate::assistant_sections::ConfAssistants;
+use crate::layers::ConfLayers;
 use crate::overrides::Overrides;
 use crate::price_source_sections::{self, ConfPriceSource, ConfPriceSources, ConfSourceId};
 use crate::{ConfigKey, ConfigValue};
@@ -38,7 +39,7 @@ pub struct ConfigWriter {
     pub(crate) overrides: Overrides,
     /// Every configuration file an Assistant may come from (ADR-0076), read afresh by
     /// [`Self::assistants`].
-    assistant_layers: AssistantLayers,
+    assistant_layers: ConfLayers,
 }
 
 impl ConfigWriter {
@@ -46,7 +47,7 @@ impl ConfigWriter {
     /// Client's; a test builds one on a temp file.
     pub fn new(target: Option<PathBuf>, overrides: Overrides) -> Self {
         let assistant_layers =
-            AssistantLayers::new(target.iter().map(|user| (user.clone(), true)).collect());
+            ConfLayers::new(target.iter().map(|user| (user.clone(), true)).collect());
         Self {
             target,
             overrides,
@@ -56,15 +57,15 @@ impl ConfigWriter {
 
     /// This writer reading Assistants from `layers`, as the parse found them.
     #[must_use]
-    pub(crate) fn with_assistant_layers(mut self, layers: AssistantLayers) -> Self {
+    pub(crate) fn with_assistant_layers(mut self, layers: ConfLayers) -> Self {
         self.assistant_layers = layers;
         self
     }
 
     /// A writer to `target` whose Assistants come from `files`, lowest first, each with whether it
     /// is `target` itself: for a test that layers its own files.
-    pub fn with_assistant_files(target: Option<PathBuf>, files: Vec<(PathBuf, bool)>) -> Self {
-        Self::new(target, Overrides::default()).with_assistant_layers(AssistantLayers::new(files))
+    pub fn with_layer_files(target: Option<PathBuf>, files: Vec<(PathBuf, bool)>) -> Self {
+        Self::new(target, Overrides::default()).with_assistant_layers(ConfLayers::new(files))
     }
 
     /// The device's Assistants, read afresh from every configuration file layer with the ownership
@@ -1277,7 +1278,7 @@ back = \"esc\"
             let home = TempDir::new().unwrap();
             let path = home.path().join("pl").join("personal-ledger.conf");
             let writer =
-                ConfigWriter::with_assistant_files(Some(path.clone()), vec![(path.clone(), true)]);
+                ConfigWriter::with_layer_files(Some(path.clone()), vec![(path.clone(), true)]);
             (home, path, writer)
         }
 
@@ -1580,7 +1581,7 @@ back = \"esc\"
                 .join("personal-ledger")
                 .join("personal-ledger.conf");
             let writer =
-                ConfigWriter::with_assistant_files(Some(path.clone()), vec![(path.clone(), true)]);
+                ConfigWriter::with_layer_files(Some(path.clone()), vec![(path.clone(), true)]);
             (home, path, writer)
         }
 

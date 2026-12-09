@@ -40,10 +40,10 @@ pub enum Error {
     #[error("the configuration file already holds an assistant of that name")]
     AssistantNameInUse,
 
-    /// A configuration file's Assistants weren't read (ADR-0076): it costs only its Assistants,
+    /// A configuration file's sections weren't read (ADR-0076, ADR-0077): it costs only its sections,
     /// and the reading reports it as a refused file rather than raising it.
-    #[error("the configuration file's assistants weren't read: {0:?}")]
-    AssistantFileRefused(crate::ConfRefusalKind),
+    #[error("the configuration file's sections weren't read: {0:?}")]
+    FileRefused(crate::ConfRefusalKind),
 
     /// The user's file holds no Assistant section of that name.
     #[error("the configuration file holds no assistant of that name")]
@@ -64,7 +64,7 @@ pub enum Error {
 
 impl From<crate::ConfRefusalKind> for Error {
     fn from(kind: crate::ConfRefusalKind) -> Self {
-        Self::AssistantFileRefused(kind)
+        Self::FileRefused(kind)
     }
 }
 

@@ -229,7 +229,7 @@ mod tests {
 
         fn empty(&mut self) -> Self::File {
             let user = self.path("personal-ledger");
-            ConfAssistantsFile::over(ConfigWriter::with_assistant_files(
+            ConfAssistantsFile::over(ConfigWriter::with_layer_files(
                 Some(user.clone()),
                 vec![(user, true)],
             ))
@@ -239,11 +239,11 @@ mod tests {
             let user = self.path("personal-ledger");
             let system = self.path("etc");
             // Written by hand, restricted, as an administrator's file would be.
-            let writer = ConfigWriter::with_assistant_files(Some(system.clone()), Vec::new());
+            let writer = ConfigWriter::with_layer_files(Some(system.clone()), Vec::new());
             writer
                 .add_assistant(name, &"a".repeat(64), "2026-12-01".parse().expect("a date"))
                 .expect("the system file writes");
-            let file = ConfAssistantsFile::over(ConfigWriter::with_assistant_files(
+            let file = ConfAssistantsFile::over(ConfigWriter::with_layer_files(
                 Some(user.clone()),
                 vec![(system.clone(), false), (user, true)],
             ));

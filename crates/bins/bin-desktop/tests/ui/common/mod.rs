@@ -674,7 +674,7 @@ impl<'a> Harness<'a> {
             )
         } else {
             let above_path = restricted(&conf_dir.path().join("etc"), above);
-            lib_config::ConfigWriter::with_assistant_files(
+            lib_config::ConfigWriter::with_layer_files(
                 Some(conf_path.clone()),
                 vec![(above_path, false), (conf_path, true)],
             )
