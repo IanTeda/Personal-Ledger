@@ -113,6 +113,10 @@ impl ChangePortPresenter {
                     false,
                     "Change port is never refused so while it can save: {error:?}"
                 );
+                tracing::error!(
+                    error = ?error,
+                    "Change port was refused with an error it never returns"
+                );
                 msg::assistant_port_write_failed()
             }
         }
