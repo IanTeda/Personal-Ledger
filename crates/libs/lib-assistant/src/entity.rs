@@ -259,12 +259,9 @@ impl AssistantPermission {
     }
 }
 
-/// The key an Assistant's name is matched by, in the conf and in the Ledger alike (ADR-0076): the
-/// name trimmed, then lowercased by Unicode's rules, so " claude code " is "Claude Code" and
-/// "ölbot" is "Ölbot".
-pub fn name_key(name: &str) -> String {
-    name.trim().to_lowercase()
-}
+/// The key an Assistant's name is matched by, from `lib-core` so the conf and the Ledger share one
+/// rule (ADR-0076).
+pub use lib_core::assistant_name::name_key;
 
 /// The `chmod` that restricts a configuration file or its folder to its owner (ADR-0076).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -344,13 +341,6 @@ mod tests {
 
         levels.set("tags", Access::Off);
         assert_eq!(levels, AccessLevels::default());
-    }
-
-    #[test]
-    fn a_names_key_is_trimmed_and_case_folded_beyond_ascii() {
-        assert_eq!(name_key(" Claude Code "), name_key("claude code"));
-        assert_eq!(name_key("Ölbot"), "ölbot");
-        assert_ne!(name_key("Claude Code"), name_key("ClaudeCode"));
     }
 
     #[test]

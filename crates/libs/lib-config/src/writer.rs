@@ -381,7 +381,7 @@ struct Span {
 }
 
 fn assistant_span(text: &str, name: &str) -> Option<Span> {
-    let key = crate::assistant_sections::name_key(name);
+    let key = lib_core::assistant_name::name_key(name);
     let mut open: Option<Span> = None;
     let mut matched = false;
     for (at, line) in text.split_inclusive('\n').enumerate() {
@@ -402,7 +402,7 @@ fn assistant_span(text: &str, name: &str) -> Option<Span> {
             span.end = at + 1;
             if let Some((key_text, value)) = line.trim().split_once('=')
                 && key_text.trim() == "name"
-                && crate::assistant_sections::name_key(crate::assistant_sections::unquoted(value))
+                && lib_core::assistant_name::name_key(crate::assistant_sections::unquoted(value))
                     == key
             {
                 matched = true;

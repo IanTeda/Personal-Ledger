@@ -51,12 +51,6 @@ pub(crate) fn header_name(line: &str) -> Option<String> {
     Some(inner.trim().to_lowercase().replace('-', "_"))
 }
 
-/// The key a name is matched by: trimmed and lower-cased by Unicode's rules, as
-/// `lib_assistant::name_key` matches it.
-pub(crate) fn name_key(name: &str) -> String {
-    name.trim().to_lowercase()
-}
-
 /// Whether `hex` is a token's SHA-256: 64 hex digits.
 pub(crate) fn token_hash(hex: &str) -> bool {
     hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -148,11 +142,11 @@ impl AssistantLayers {
                     created: section.created,
                     source: source.clone(),
                 };
-                let key = name_key(&assistant.name);
+                let key = lib_core::assistant_name::name_key(&assistant.name);
                 match read
                     .assistants
                     .iter_mut()
-                    .find(|kept| name_key(&kept.name) == key)
+                    .find(|kept| lib_core::assistant_name::name_key(&kept.name) == key)
                 {
                     Some(kept) => *kept = assistant,
                     None => read.assistants.push(assistant),
@@ -359,8 +353,11 @@ pub(crate) fn parse(text: &str) -> crate::Result<Vec<Section>> {
             return Ok(());
         };
         let section = entry.finish().ok_or(garbled(opened))?;
-        let key = name_key(&section.name);
-        if sections.iter().any(|kept| name_key(&kept.name) == key) {
+        let key = lib_core::assistant_name::name_key(&section.name);
+        if sections
+            .iter()
+            .any(|kept| lib_core::assistant_name::name_key(&kept.name) == key)
+        {
             return Err(garbled(opened).into());
         }
         sections.push(section);

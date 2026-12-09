@@ -105,6 +105,9 @@ pub use budget_period::{BudgetPeriod, BudgetPeriodError};
 mod url_slug;
 pub use url_slug::{UrlSlug, UrlSlugError};
 
+/// The key an AI Assistant's name is matched by in the conf and the Ledger alike (ADR-0076).
+pub mod assistant_name;
+
 /// Hexadecimal RGB colour type for validated colour values.
 ///
 /// [`HexColor`] guarantees colours remain in canonical `#RRGGBB` format while
