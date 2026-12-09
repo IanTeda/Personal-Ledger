@@ -4,10 +4,10 @@
 
 ## Decision
 
-- **Access is set per Assistant, per domain.** Each Assistant's entry in `assistants.conf` holds one level for each domain that declares Assistant Tools: **Off**, **Read** or **Read & write**. It replaces ADR-0067's single `access` value. The page has no Access row of its own.
+- **Access is set per Assistant, per domain.** Each Assistant's entry in `assistants.conf` holds one level for each domain that declares Assistant Tools: **Off**, **Read** or **Read & write**. It replaces ADR-0067's single `access` value. The page has no Access row of its own. *Amended by [ADR-0076](0076-assistants-are-kept-in-personal-ledger-conf-by-name-and-each-ledger-keeps-its-assistant-permissions.md): the levels live in each Ledger's Assistant Permission, set on Settings › Permissions.*
 - **The list is the domains with an `assistant.rs`** (ADR-0069): today Accounts, Categories, Payees, Tags, Transactions, Budgets and Bills. A domain with no Assistant Tools isn't listed, and giving one an `assistant.rs` adds its row.
 - **Read & write is offered only where the domain declares a write tool.** Elsewhere it's drawn dim. Hovering it on the Desktop shows a tooltip, and choosing it in either Client raises an Info Toast saying Assistants can't change that domain yet.
-- **A new Assistant starts with every domain on Read,** never Read & write. Edit assistant changes the name and the levels without making a new token.
+- **A new Assistant starts with every domain on Read,** never Read & write. *Amended by [ADR-0076](0076-assistants-are-kept-in-personal-ledger-conf-by-name-and-each-ledger-keeps-its-assistant-permissions.md): an Assistant starts Off on every Ledger until that Ledger gives it an Assistant Permission.* Edit assistant changes the name and the levels without making a new token.
 - **The server filters by level.** An Assistant's `tools/list` holds only the tools its levels allow (a domain's read tools at Read, and its write tools too at Read & write). Calling any other tool gets the same "unknown tool" error. A change takes effect on the Assistant's next request, with no reconnect. An Assistant with every domain Off is allowed and sees no tools.
 - **Off hides a domain's tools, not its ids.** Another domain's results can still carry its `RowID`s (a Transaction's Payee id with Payees Off), but never its names or figures. The page says so in one line.
 

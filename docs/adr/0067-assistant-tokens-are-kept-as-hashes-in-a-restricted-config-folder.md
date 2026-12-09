@@ -2,6 +2,8 @@
 
 [ADR-0034](0034-ai-connections-are-per-client-and-assistant-access-starts-read-only.md) put Assistant tokens in the OS keychain. The [Settings › AI Assistants map](https://github.com/IanTeda/Personal-Ledger/issues/1735) dropped the keychain: a token is kept in a config file in a restricted folder, checked to belong to the user running Personal Ledger. Decided in the grilling of [how an Assistant's token is kept](https://github.com/IanTeda/Personal-Ledger/issues/1738), on the findings of [checking a folder and file are restricted to the running user](https://github.com/IanTeda/Personal-Ledger/issues/1737) and [serving MCP over loopback HTTP](https://github.com/IanTeda/Personal-Ledger/issues/1736).
 
+*Superseded by [ADR-0076](0076-assistants-are-kept-in-personal-ledger-conf-by-name-and-each-ledger-keeps-its-assistant-permissions.md), except the token rules (made from the OS random source, shown once, kept only as a SHA-256 hash, replaced at once by Rotate token): Assistants are sections of `personal-ledger.conf`, named, behind the ownership check, and each Ledger keeps its Assistant Permissions.*
+
 ## Decision
 
 - **The Client makes the token, and keeps only its hash.** Create in Add assistant (Desktop 16y, the TUI's overlay) generates `plk_` followed by 32 bytes from the OS random number generator, base64url without padding. The token is shown once, and the bin hashes it with SHA-256 and writes only the hash. The user never types a token. A random 256-bit token needs no salt, and reading the hash gives nothing to log in with.
