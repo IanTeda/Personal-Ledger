@@ -28,6 +28,7 @@ use lib_viper::presenter::{PagePresenter, Presenter};
 use lib_viper::view::{Choice, Hint};
 
 use super::access::{access_summary, approval_label, domain_label, level_label};
+use crate::interactor::{SetApprove, SetLevel};
 use crate::keymap::{
     PERMISSIONS_APPROVE, PERMISSIONS_FOCUS, PERMISSIONS_LEVEL_NEXT, PERMISSIONS_LEVEL_PREV,
     PERMISSIONS_REMOVE, permissions_page_keymap,
@@ -466,11 +467,12 @@ impl PermissionsPagePresenter {
         if current == level {
             return;
         }
-        self.ports
-            .permissions
-            .borrow_mut()
-            .set_level(&row.name, domain, level);
-        tracing::info!(domain, "Set an Assistant's level on the Ledger");
+        SetLevel {
+            name: row.name.clone(),
+            domain: domain.to_owned(),
+            level,
+        }
+        .run(&mut *self.ports.permissions.borrow_mut());
         router.notify(Notice::Changed(msg::assistant_permissions_changed_level(
             &row.name,
             &level_label(level),
@@ -494,11 +496,11 @@ impl PermissionsPagePresenter {
         if current == approve {
             return;
         }
-        self.ports
-            .permissions
-            .borrow_mut()
-            .set_approve(&row.name, approve);
-        tracing::info!("Set an Assistant's Approve changes on the Ledger");
+        SetApprove {
+            name: row.name.clone(),
+            approve,
+        }
+        .run(&mut *self.ports.permissions.borrow_mut());
         router.notify(Notice::Changed(msg::assistant_permissions_changed_approve(
             &row.name,
             &approval_label(approve),

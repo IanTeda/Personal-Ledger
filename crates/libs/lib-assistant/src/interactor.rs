@@ -7,16 +7,22 @@
 mod add_assistant;
 mod change_port;
 mod record_uses;
+mod remove_permission;
 mod revoke_assistant;
 mod rotate_token;
+mod set_approve;
+mod set_level;
 mod start_server;
 mod switch_server;
 
 pub use add_assistant::{AddAssistant, Added};
 pub use change_port::ChangePort;
 pub use record_uses::RecordUses;
+pub use remove_permission::RemovePermission;
 pub use revoke_assistant::RevokeAssistant;
 pub use rotate_token::{RotateToken, Rotated};
+pub use set_approve::SetApprove;
+pub use set_level::SetLevel;
 pub use start_server::{StartServer, Started};
 pub use switch_server::{SwitchServer, Switched};
 

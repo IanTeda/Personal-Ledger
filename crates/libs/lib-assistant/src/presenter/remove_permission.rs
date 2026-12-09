@@ -9,6 +9,7 @@ use lib_viper::keymap::BACK;
 use lib_viper::presenter::{DialogPresenter, Presenter};
 use lib_viper::view::{DialogFrame, DialogHint, Hint};
 
+use crate::interactor::RemovePermission;
 use crate::protocols::{PermissionsOutcome, PermissionsPorts};
 use crate::{msg, name_key};
 
@@ -60,8 +61,10 @@ impl RemovePermissionPresenter {
     }
 
     fn remove(&mut self, router: &mut dyn DialogRouter<PermissionsOutcome>) {
-        self.ports.permissions.borrow_mut().remove(&self.name);
-        tracing::info!("Removed an Assistant's Permission from the Ledger");
+        RemovePermission {
+            name: self.name.clone(),
+        }
+        .run(&mut *self.ports.permissions.borrow_mut());
         router.notify(Notice::Changed(msg::assistant_permissions_changed_removed(
             &self.name,
             &self.ledger(),
