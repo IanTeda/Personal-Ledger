@@ -15,8 +15,10 @@ use crate::entity::{
     Access, Approval, Assistant, AssistantPermission, AssistantSource, DeviceAssistants, TokenHash,
 };
 use crate::fake::{FakeServer, FixedMint};
-use crate::interactor::{AddAssistant, RevokeAssistant, RotateToken};
-use crate::protocols::{AssistantPermissions, AssistantsFile};
+use crate::interactor::{
+    AddAssistant, RemovePermission, RevokeAssistant, RotateToken, SetApprove, SetLevel,
+};
+use crate::protocols::{AssistantDomain, AssistantPermissions, AssistantsFile};
 
 /// Builds the files a check runs on, each of its own.
 pub trait AssistantsFileFactory {
@@ -210,6 +212,39 @@ pub trait PermissionsFactory {
     fn reload(&mut self, permissions: Self::Permissions) -> Self::Permissions;
 }
 
+fn domains() -> Vec<AssistantDomain> {
+    ["tags", "bills", "payees", "accounts"]
+        .into_iter()
+        .map(|key| AssistantDomain {
+            key: key.into(),
+            writes: key == "bills",
+        })
+        .collect()
+}
+
+fn set_level(permissions: &mut impl AssistantPermissions, name: &str, domain: &str, level: Access) {
+    SetLevel {
+        name: name.into(),
+        domain: domain.into(),
+        level,
+    }
+    .run(permissions, &domains())
+    .expect("the contract sets a level the rules allow");
+}
+
+fn set_approve(permissions: &mut impl AssistantPermissions, name: &str, approve: Approval) {
+    SetApprove {
+        name: name.into(),
+        approve,
+    }
+    .run(permissions)
+    .expect("the contract sets Approve changes on a Permission that writes");
+}
+
+fn remove(permissions: &mut impl AssistantPermissions, name: &str) {
+    RemovePermission { name: name.into() }.run(permissions);
+}
+
 /// Runs every Permissions check over Permissions from `factory`.
 pub fn run_permissions(factory: &mut impl PermissionsFactory) {
     a_first_set_creates_the_permission(factory);
@@ -247,7 +282,7 @@ pub fn a_first_set_creates_the_permission(factory: &mut impl PermissionsFactory)
     let mut permissions = factory.empty();
     assert_eq!(permissions.list(), Vec::new(), "a new Ledger has none");
 
-    permissions.set_level("Claude Code", "tags", Access::Read);
+    set_level(&mut permissions, "Claude Code", "tags", Access::Read);
 
     let (_, list) = listed(factory, permissions);
     assert_eq!(
@@ -263,11 +298,12 @@ pub fn a_first_set_creates_the_permission(factory: &mut impl PermissionsFactory)
 
 pub fn each_domains_level_is_kept_and_off_is_absent(factory: &mut impl PermissionsFactory) {
     let mut permissions = factory.empty();
-    permissions.set_level("Claude Code", "tags", Access::Read);
-    permissions.set_level("Claude Code", "bills", Access::ReadWrite);
-    permissions.set_level("Claude Code", "payees", Access::Read);
-    permissions.set_level("Claude Code", "payees", Access::Off);
-    permissions.set_level("Desktop", "accounts", Access::Off);
+    set_level(&mut permissions, "Claude Code", "tags", Access::Read);
+    set_level(&mut permissions, "Claude Code", "bills", Access::ReadWrite);
+    set_level(&mut permissions, "Claude Code", "payees", Access::Read);
+    set_level(&mut permissions, "Claude Code", "payees", Access::Off);
+    set_level(&mut permissions, "Desktop", "accounts", Access::Read);
+    set_level(&mut permissions, "Desktop", "accounts", Access::Off);
 
     let (_, list) = listed(factory, permissions);
     assert_eq!(
@@ -287,22 +323,27 @@ pub fn each_domains_level_is_kept_and_off_is_absent(factory: &mut impl Permissio
 
 pub fn approve_changes_is_kept(factory: &mut impl PermissionsFactory) {
     let mut permissions = factory.empty();
-    permissions.set_approve("Claude Code", Approval::Auto);
+    set_level(&mut permissions, "Claude Code", "bills", Access::ReadWrite);
+    set_approve(&mut permissions, "Claude Code", Approval::Auto);
     let (mut permissions, list) = listed(factory, permissions);
     assert_eq!(
         list,
-        [permission("Claude Code", &[], Approval::Auto, None)],
-        "a first set of Approve changes creates the Permission"
+        [permission(
+            "Claude Code",
+            &[("bills", Access::ReadWrite)],
+            Approval::Auto,
+            None
+        )]
     );
 
-    permissions.set_level("Claude Code", "tags", Access::Read);
-    permissions.set_approve("Claude Code", Approval::Ask);
+    set_level(&mut permissions, "Claude Code", "tags", Access::Read);
+    set_approve(&mut permissions, "Claude Code", Approval::Ask);
     let (_, list) = listed(factory, permissions);
     assert_eq!(
         list,
         [permission(
             "Claude Code",
-            &[("tags", Access::Read)],
+            &[("bills", Access::ReadWrite), ("tags", Access::Read)],
             Approval::Ask,
             None
         )]
@@ -311,14 +352,14 @@ pub fn approve_changes_is_kept(factory: &mut impl PermissionsFactory) {
 
 pub fn remove_takes_the_levels_with_it(factory: &mut impl PermissionsFactory) {
     let mut permissions = factory.empty();
-    permissions.set_level("Claude Code", "tags", Access::Read);
-    permissions.set_level("Claude Code", "bills", Access::ReadWrite);
-    permissions.set_approve("Claude Code", Approval::Auto);
-    permissions.set_level("Desktop", "tags", Access::Read);
+    set_level(&mut permissions, "Claude Code", "tags", Access::Read);
+    set_level(&mut permissions, "Claude Code", "bills", Access::ReadWrite);
+    set_approve(&mut permissions, "Claude Code", Approval::Auto);
+    set_level(&mut permissions, "Desktop", "tags", Access::Read);
     let mut permissions = factory.reload(permissions);
 
-    permissions.remove("Claude Code");
-    permissions.remove("Never added");
+    remove(&mut permissions, "Claude Code");
+    remove(&mut permissions, "Never added");
     let (mut permissions, list) = listed(factory, permissions);
     assert_eq!(
         list,
@@ -330,7 +371,7 @@ pub fn remove_takes_the_levels_with_it(factory: &mut impl PermissionsFactory) {
         )]
     );
 
-    permissions.set_level("Claude Code", "accounts", Access::Read);
+    set_level(&mut permissions, "Claude Code", "accounts", Access::Read);
     let (_, list) = listed(factory, permissions);
     assert_eq!(
         list.first(),
@@ -346,7 +387,7 @@ pub fn remove_takes_the_levels_with_it(factory: &mut impl PermissionsFactory) {
 
 pub fn a_use_sets_last_used_and_never_grants(factory: &mut impl PermissionsFactory) {
     let mut permissions = factory.empty();
-    permissions.set_level("Claude Code", "tags", Access::Read);
+    set_level(&mut permissions, "Claude Code", "tags", Access::Read);
     permissions.record_use("Claude Code", day("2026-12-08"));
     permissions.record_use("Unknown", day("2026-12-08"));
     let (mut permissions, list) = listed(factory, permissions);
@@ -361,7 +402,7 @@ pub fn a_use_sets_last_used_and_never_grants(factory: &mut impl PermissionsFacto
     );
 
     permissions.record_use("Claude Code", day("2026-12-09"));
-    permissions.set_level("Claude Code", "bills", Access::Read);
+    set_level(&mut permissions, "Claude Code", "bills", Access::Read);
     let (_, list) = listed(factory, permissions);
     assert_eq!(
         list.first().and_then(|permission| permission.last_used),
@@ -372,11 +413,16 @@ pub fn a_use_sets_last_used_and_never_grants(factory: &mut impl PermissionsFacto
 
 pub fn names_match_trimmed_and_case_folded(factory: &mut impl PermissionsFactory) {
     let mut permissions = factory.empty();
-    permissions.set_level("Claude Code", "tags", Access::Read);
-    permissions.set_level(" claude code ", "bills", Access::Read);
-    permissions.set_approve("CLAUDE CODE", Approval::Auto);
-    permissions.set_level("Ölbot", "tags", Access::Read);
-    permissions.set_level("ölbot", "payees", Access::Read);
+    set_level(&mut permissions, "Claude Code", "tags", Access::Read);
+    set_level(
+        &mut permissions,
+        " claude code ",
+        "bills",
+        Access::ReadWrite,
+    );
+    set_approve(&mut permissions, "CLAUDE CODE", Approval::Auto);
+    set_level(&mut permissions, "Ölbot", "tags", Access::Read);
+    set_level(&mut permissions, "ölbot", "payees", Access::Read);
     permissions.record_use(" ÖLBOT", day("2026-12-09"));
     let (mut permissions, list) = listed(factory, permissions);
     assert_eq!(
@@ -384,7 +430,7 @@ pub fn names_match_trimmed_and_case_folded(factory: &mut impl PermissionsFactory
         [
             permission(
                 "Claude Code",
-                &[("bills", Access::Read), ("tags", Access::Read)],
+                &[("bills", Access::ReadWrite), ("tags", Access::Read)],
                 Approval::Auto,
                 None
             ),
@@ -398,8 +444,8 @@ pub fn names_match_trimmed_and_case_folded(factory: &mut impl PermissionsFactory
         "one Permission per name, shown as first set"
     );
 
-    permissions.remove(" claude code");
-    permissions.remove("ölbot");
+    remove(&mut permissions, " claude code");
+    remove(&mut permissions, "ölbot");
     let (_, list) = listed(factory, permissions);
     assert_eq!(list, Vec::new());
 }

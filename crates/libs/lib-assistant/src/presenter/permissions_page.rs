@@ -34,7 +34,7 @@ use crate::keymap::{
     PERMISSIONS_REMOVE, permissions_page_keymap,
 };
 use crate::protocols::{PermissionsOutcome, PermissionsPorts, PermissionsRouter};
-use crate::{Access, AccessLevels, Approval, AssistantPermission, msg, name_key};
+use crate::{Access, AccessLevels, Approval, AssistantPermission, Error, msg, name_key};
 
 /// The levels in segment order.
 const LEVELS: [Access; 3] = [Access::Off, Access::Read, Access::ReadWrite];
@@ -474,12 +474,33 @@ impl PermissionsPagePresenter {
         if current == level {
             return;
         }
-        SetLevel {
+        let written = SetLevel {
             name: row.name.clone(),
             domain: domain.to_owned(),
             level,
         }
-        .run(&mut *self.ports.permissions.borrow_mut());
+        .run(
+            &mut *self.ports.permissions.borrow_mut(),
+            &self.ports.domains,
+        );
+        match written {
+            Ok(()) => {}
+            Err(Error::NoWriteTool) => {
+                router.notify(Notice::Toast(
+                    ToastKind::Info,
+                    msg::assistant_no_write(&domain_label(domain)),
+                ));
+                return;
+            }
+            Err(refusal) => {
+                debug_assert!(
+                    false,
+                    "Set level is refused so only by the checks above: {refusal:?}"
+                );
+                tracing::error!(error = ?refusal, "Set level was refused with an error it never returns");
+                return;
+            }
+        }
         router.notify(Notice::Changed(msg::assistant_permissions_changed_level(
             &row.name,
             &level_label(level),
@@ -503,11 +524,26 @@ impl PermissionsPagePresenter {
         if current == approve {
             return;
         }
-        SetApprove {
+        let written = SetApprove {
             name: row.name.clone(),
             approve,
         }
         .run(&mut *self.ports.permissions.borrow_mut());
+        match written {
+            Ok(()) => {}
+            Err(Error::ApproveNeedsWrite) => {
+                router.notify(Notice::Status(msg::assistant_permissions_approve_dim()));
+                return;
+            }
+            Err(refusal) => {
+                debug_assert!(
+                    false,
+                    "Set approve is refused so only by the check above: {refusal:?}"
+                );
+                tracing::error!(error = ?refusal, "Set approve was refused with an error it never returns");
+                return;
+            }
+        }
         router.notify(Notice::Changed(msg::assistant_permissions_changed_approve(
             &row.name,
             &approval_label(approve),

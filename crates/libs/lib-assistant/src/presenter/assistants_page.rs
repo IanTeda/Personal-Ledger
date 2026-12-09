@@ -873,6 +873,9 @@ fn load_error_text(error: &Error) -> String {
         | Error::PortOutOfRange
         | Error::SamePort(_)
         | Error::PortOverridden
+        | Error::UnknownDomain
+        | Error::NoWriteTool
+        | Error::ApproveNeedsWrite
         | Error::PortTaken { .. }) => {
             debug_assert!(false, "a read never refuses so: {error:?}");
             tracing::error!(

@@ -62,6 +62,9 @@ fn refusal_text(error: &Error, name: &str) -> String {
         | Error::PortOutOfRange
         | Error::SamePort(_)
         | Error::PortOverridden
+        | Error::UnknownDomain
+        | Error::NoWriteTool
+        | Error::ApproveNeedsWrite
         | Error::PortTaken { .. }) => {
             debug_assert!(
                 false,

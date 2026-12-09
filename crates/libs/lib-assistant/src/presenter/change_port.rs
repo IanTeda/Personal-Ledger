@@ -108,6 +108,9 @@ impl ChangePortPresenter {
             | Error::NameInUse
             | Error::Overridden { .. }
             | Error::NoFile
+            | Error::UnknownDomain
+            | Error::NoWriteTool
+            | Error::ApproveNeedsWrite
             | Error::Refused(_)) => {
                 debug_assert!(
                     false,

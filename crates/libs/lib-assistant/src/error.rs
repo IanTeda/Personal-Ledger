@@ -39,6 +39,15 @@ pub enum Error {
     /// A flag or `PERSONAL_LEDGER_AI_ASSISTANTS__PORT` sets the port, so the file's is never read.
     #[error("the port is overridden, so it isn't written")]
     PortOverridden,
+    /// Set level was given a domain the Assistant tools don't have.
+    #[error("no assistant tool has that domain")]
+    UnknownDomain,
+    /// Read & write was asked of a domain with no write tool (ADR-0070).
+    #[error("that domain has no write tool")]
+    NoWriteTool,
+    /// Approve changes was set while no domain is on Read & write.
+    #[error("approve changes needs a domain on read & write")]
+    ApproveNeedsWrite,
     /// The server, on, couldn't bind `port`, so it stays on its old one.
     #[error("port {port} couldn't be bound: {reason:?}")]
     PortTaken { port: u16, reason: Reason },
