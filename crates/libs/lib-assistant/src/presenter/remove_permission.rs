@@ -53,13 +53,6 @@ impl RemovePermissionPresenter {
         Some(Self { ports, keys, name })
     }
 
-    fn ledger(&self) -> String {
-        self.ports
-            .ledger
-            .clone()
-            .unwrap_or_else(msg::assistant_permissions_this_ledger)
-    }
-
     fn remove(&mut self, router: &mut dyn DialogRouter<PermissionsOutcome>) {
         RemovePermission {
             name: self.name.clone(),
@@ -67,7 +60,7 @@ impl RemovePermissionPresenter {
         .run(&mut *self.ports.permissions.borrow_mut());
         router.notify(Notice::Changed(msg::assistant_permissions_changed_removed(
             &self.name,
-            &self.ledger(),
+            &self.ports.ledger_name(),
         )));
         router.close(Some(PermissionsOutcome::Removed {
             name: self.name.clone(),
@@ -94,7 +87,7 @@ impl Presenter for RemovePermissionPresenter {
             &[BACK],
             lib_locale::msg::dialog_hint_cancel(),
         )];
-        let ledger = self.ledger();
+        let ledger = self.ports.ledger_name();
         RemovePermissionViewModel {
             frame: DialogFrame {
                 title: msg::assistant_permissions_remove_title(),

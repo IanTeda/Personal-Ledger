@@ -157,6 +157,9 @@ struct Gathered {
     on_device: bool,
 }
 
+/// Every row by name key, as one event or one draw gathers them.
+type Rows = BTreeMap<String, Gathered>;
+
 pub struct PermissionsPagePresenter {
     ports: PermissionsPorts,
     keymap: Keymap<PermissionsPageEvent>,
@@ -210,18 +213,23 @@ impl Presenter for PermissionsPagePresenter {
             PermissionsPageEvent::Level(_) => self.focus == PermissionsFocus::Domains,
             PermissionsPageEvent::Back => self.focus == PermissionsFocus::Domains,
             PermissionsPageEvent::ToggleFocus | PermissionsPageEvent::ToggleApprove => {
-                self.selected_key().is_some()
+                let rows = self.gathered();
+                self.selected_key(&rows).is_some()
             }
-            PermissionsPageEvent::Remove => self.selected_permission().is_some(),
+            PermissionsPageEvent::Remove => {
+                let rows = self.gathered();
+                self.selected_permission(&rows).is_some()
+            }
             _ => true,
         }
     }
 
     fn handle(&mut self, event: PermissionsPageEvent, router: &mut Self::Router<'_>) {
+        let rows = self.gathered();
         match event {
-            PermissionsPageEvent::Move(step) => self.step(step),
+            PermissionsPageEvent::Move(step) => self.step(step, &rows),
             PermissionsPageEvent::Select(key) => {
-                if self.keys().contains(&key) {
+                if rows.contains_key(&key) {
                     self.selected = Some(key);
                     self.focus = PermissionsFocus::Assistants;
                 }
@@ -237,38 +245,43 @@ impl Presenter for PermissionsPagePresenter {
             PermissionsPageEvent::Back => self.focus = PermissionsFocus::Assistants,
             PermissionsPageEvent::Level(towards) => {
                 if let Some(domain) = self.ports.domains.get(self.domain).cloned() {
-                    let level = self.level(&domain.key);
+                    let level = self.level(&domain.key, &rows);
                     let at = LEVELS.iter().position(|kept| *kept == level).unwrap_or(0);
                     let next = LEVELS[step(at, LEVELS.len(), towards)];
-                    self.set_level(&domain.key, next, router);
+                    self.set_level(&domain.key, next, &rows, router);
                 }
             }
             PermissionsPageEvent::SetLevel { domain, level } => {
                 if let Some(at) = self.ports.domains.iter().position(|d| d.key == domain) {
                     self.domain = at;
-                    self.set_level(&domain, level, router);
+                    self.set_level(&domain, level, &rows, router);
                 }
             }
             PermissionsPageEvent::ToggleApprove => {
-                let next = match self.approve() {
+                let next = match self.approve(&rows) {
                     Approval::Ask => Approval::Auto,
                     Approval::Auto => Approval::Ask,
                 };
-                self.set_approve(next, router);
+                self.set_approve(next, &rows, router);
             }
-            PermissionsPageEvent::SetApprove(approve) => self.set_approve(approve, router),
+            PermissionsPageEvent::SetApprove(approve) => {
+                self.set_approve(approve, &rows, router);
+            }
             PermissionsPageEvent::Remove => {
-                if let Some(permission) = self.selected_permission() {
+                if let Some(permission) = self.selected_permission(&rows) {
                     self.open_remove(&permission.name, router);
                 }
             }
             PermissionsPageEvent::RemoveNamed(name) => {
                 let key = name_key(&name);
-                let found = self.gathered().remove(&key).and_then(|row| row.permission);
+                let found = rows
+                    .get(&key)
+                    .and_then(|row| row.permission.as_ref())
+                    .map(|permission| permission.name.clone());
                 match found {
-                    Some(permission) => {
+                    Some(permission_name) => {
                         self.selected = Some(key);
-                        self.open_remove(&permission.name, router);
+                        self.open_remove(&permission_name, router);
                     }
                     None => router.notify(Notice::Status(msg::assistant_no_such_assistant(
                         name.trim(),
@@ -281,7 +294,7 @@ impl Presenter for PermissionsPagePresenter {
                 if let Some(PermissionsOutcome::Removed { name }) = outcome {
                     router.notify(Notice::Toast(
                         ToastKind::Success,
-                        msg::assistant_permissions_toast_removed(&name, &self.ledger_name()),
+                        msg::assistant_permissions_toast_removed(&name, &self.ports.ledger_name()),
                     ));
                 }
             }
@@ -290,7 +303,7 @@ impl Presenter for PermissionsPagePresenter {
 
     fn view_model(&self) -> PermissionsPageViewModel {
         let gathered = self.gathered();
-        let selected = self.selected_key();
+        let selected = self.selected_key(&gathered);
         let rows: Vec<PermissionRow> = gathered
             .iter()
             .map(|(key, row)| self.row(key, row))
@@ -348,7 +361,7 @@ impl PagePresenter for PermissionsPagePresenter {
 impl PermissionsPagePresenter {
     /// Every row by name key: the device's Assistants, then each Permission joined to the one of
     /// its name or added as not on this device.
-    fn gathered(&self) -> BTreeMap<String, Gathered> {
+    fn gathered(&self) -> Rows {
         let mut rows = BTreeMap::new();
         for name in self.device.iter().flatten() {
             rows.insert(
@@ -374,32 +387,27 @@ impl PermissionsPagePresenter {
         rows
     }
 
-    fn keys(&self) -> Vec<String> {
-        self.gathered().into_keys().collect()
-    }
-
     /// The selected row's name key: the stored one while it is listed, else the first.
-    fn selected_key(&self) -> Option<String> {
-        resolve(self.keys(), self.selected.clone())
+    fn selected_key(&self, rows: &Rows) -> Option<String> {
+        resolve(rows.keys().cloned(), self.selected.clone())
     }
 
-    fn selected_row(&self) -> Option<Gathered> {
-        let key = self.selected_key()?;
-        self.gathered().remove(&key)
+    fn selected_row<'r>(&self, rows: &'r Rows) -> Option<&'r Gathered> {
+        rows.get(&self.selected_key(rows)?)
     }
 
-    fn selected_permission(&self) -> Option<AssistantPermission> {
-        self.selected_row()?.permission
+    fn selected_permission<'r>(&self, rows: &'r Rows) -> Option<&'r AssistantPermission> {
+        self.selected_row(rows)?.permission.as_ref()
     }
 
     /// The selected Assistant's level on `domain`, Off with no Permission.
-    fn level(&self, domain: &str) -> Access {
-        self.selected_permission()
+    fn level(&self, domain: &str, rows: &Rows) -> Access {
+        self.selected_permission(rows)
             .map_or(Access::Off, |permission| permission.levels.get(domain))
     }
 
-    fn approve(&self) -> Approval {
-        self.selected_permission()
+    fn approve(&self, rows: &Rows) -> Approval {
+        self.selected_permission(rows)
             .map_or(Approval::Ask, |permission| permission.approve)
     }
 
@@ -419,19 +427,12 @@ impl PermissionsPagePresenter {
             .any(|domain| levels.get(&domain.key) == Access::ReadWrite)
     }
 
-    fn ledger_name(&self) -> String {
-        self.ports
-            .ledger
-            .clone()
-            .unwrap_or_else(msg::assistant_permissions_this_ledger)
-    }
-
-    fn step(&mut self, towards: Step) {
+    fn step(&mut self, towards: Step, rows: &Rows) {
         match self.focus {
             PermissionsFocus::Assistants => {
-                let keys = self.keys();
+                let keys: Vec<String> = rows.keys().cloned().collect();
                 let at = self
-                    .selected_key()
+                    .selected_key(rows)
                     .and_then(|key| keys.iter().position(|listed| *listed == key));
                 if let Some(at) = at {
                     self.selected = keys.get(step(at, keys.len(), towards)).cloned();
@@ -446,8 +447,14 @@ impl PermissionsPagePresenter {
     /// Sets the selected Assistant's level on `domain`, one write named for History. Read & write
     /// on a domain with no write tool raises an Info Toast and changes nothing; the level it
     /// already has writes nothing.
-    fn set_level(&mut self, domain: &str, level: Access, router: &mut dyn PermissionsRouter) {
-        let Some(row) = self.selected_row() else {
+    fn set_level(
+        &mut self,
+        domain: &str,
+        level: Access,
+        rows: &Rows,
+        router: &mut dyn PermissionsRouter,
+    ) {
+        let Some(row) = self.selected_row(rows) else {
             return;
         };
         let Some(listed) = self.ports.domains.iter().find(|d| d.key == domain) else {
@@ -482,8 +489,8 @@ impl PermissionsPagePresenter {
 
     /// Sets the selected Assistant's Approve changes, one write named for History; refused with a
     /// status note while no domain is on Read & write.
-    fn set_approve(&mut self, approve: Approval, router: &mut dyn PermissionsRouter) {
-        let Some(row) = self.selected_row() else {
+    fn set_approve(&mut self, approve: Approval, rows: &Rows, router: &mut dyn PermissionsRouter) {
+        let Some(row) = self.selected_row(rows) else {
             return;
         };
         let (writes, current) = row.permission.as_ref().map_or((false, Approval::Ask), |p| {

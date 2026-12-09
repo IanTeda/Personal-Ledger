@@ -169,6 +169,16 @@ impl list::Page for PermissionsPage {
     }
 }
 
+/// A choice's segment: its label bracketed while chosen, so the choice never rests on colour
+/// (ADR-0034).
+fn segment(label: &str, chosen: bool) -> String {
+    if chosen {
+        format!("[{label}] ")
+    } else {
+        format!(" {label}  ")
+    }
+}
+
 /// The selected Assistant's levels, Approve changes and Remove, a line each.
 fn detail_lines(detail: &PermissionDetail, focused: bool, c: &Colours) -> Vec<Line<'static>> {
     let mut lines = vec![
@@ -192,11 +202,7 @@ fn detail_lines(detail: &PermissionDetail, focused: bool, c: &Colours) -> Vec<Li
             let chosen = choice.value == domain.level;
             let unavailable =
                 domain.no_write.is_some() && choice.value == lib_assistant::Access::ReadWrite;
-            let text = if chosen {
-                format!("[{}] ", choice.label)
-            } else {
-                format!(" {}  ", choice.label)
-            };
+            let text = segment(&choice.label, chosen);
             spans.push(if chosen {
                 Span::styled(text, c.accent())
             } else if unavailable {
@@ -211,11 +217,7 @@ fn detail_lines(detail: &PermissionDetail, focused: bool, c: &Colours) -> Vec<Li
     let mut spans = vec![Span::raw(format!("  {:<DOMAIN_WIDTH$}", approve.label))];
     for choice in &approve.choices {
         let chosen = choice.value == approve.value;
-        let text = if chosen {
-            format!("[{}] ", choice.label)
-        } else {
-            format!(" {}  ", choice.label)
-        };
+        let text = segment(&choice.label, chosen);
         spans.push(if approve.dim {
             Span::styled(text, c.muted())
         } else if chosen {

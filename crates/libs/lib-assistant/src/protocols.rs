@@ -16,6 +16,7 @@ use lib_viper::assistant::{ToolAccess, ToolCall, ToolDescriptor};
 
 use crate::Result;
 use crate::entity::{Access, Approval, AssistantPermission, DeviceAssistants, Token, TokenHash};
+use crate::msg;
 use crate::server::{ServedAssistant, ServerStatus};
 
 /// The device's Assistants (ADR-0076), each an Assistant section of a configuration file. A read
@@ -225,6 +226,14 @@ impl PermissionsPorts {
             domains: Rc::clone(&device.domains),
             ledger,
         }
+    }
+
+    /// The Open Ledger's name as the page and its Dialogs say it: its file name, or "this Ledger"
+    /// with none.
+    pub fn ledger_name(&self) -> String {
+        self.ledger
+            .clone()
+            .unwrap_or_else(msg::assistant_permissions_this_ledger)
     }
 }
 

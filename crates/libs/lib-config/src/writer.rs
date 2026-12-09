@@ -90,11 +90,7 @@ impl ConfigWriter {
                 "an Assistant's name must be one line of text".into(),
             ));
         }
-        if !crate::assistant_sections::token_hash(token_sha256) {
-            return Err(crate::Error::Validation(
-                "an Assistant's token hash must be 64 hex digits".into(),
-            ));
-        }
+        checked_hash(token_sha256)?;
         let path = self.target_file()?;
         let text = read_target(path)?;
         if assistant_span(&text, name).is_some() {
@@ -109,11 +105,7 @@ impl ConfigWriter {
     /// As [`Self::add_assistant`], and [`crate::Error::NoSuchAssistant`] when the file holds no
     /// section for the name.
     pub fn replace_assistant_token(&self, name: &str, token_sha256: &str) -> crate::Result<()> {
-        if !crate::assistant_sections::token_hash(token_sha256) {
-            return Err(crate::Error::Validation(
-                "an Assistant's token hash must be 64 hex digits".into(),
-            ));
-        }
+        checked_hash(token_sha256)?;
         let path = self.target_file()?;
         let text = read_target(path)?;
         let span = assistant_span(&text, name).ok_or(crate::Error::NoSuchAssistant)?;
@@ -378,6 +370,17 @@ fn create_folder(folder: &Path) -> crate::Result<()> {
 struct Span {
     header: usize,
     end: usize,
+}
+
+/// Refuses a token hash that isn't 64 hex digits, before any file is read or written.
+fn checked_hash(token_sha256: &str) -> crate::Result<()> {
+    if crate::assistant_sections::token_hash(token_sha256) {
+        Ok(())
+    } else {
+        Err(crate::Error::Validation(
+            "an Assistant's token hash must be 64 hex digits".into(),
+        ))
+    }
 }
 
 fn assistant_span(text: &str, name: &str) -> Option<Span> {
