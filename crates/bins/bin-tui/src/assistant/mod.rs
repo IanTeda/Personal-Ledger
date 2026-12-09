@@ -15,6 +15,7 @@
 
 mod clipboard;
 mod dialog;
+mod permissions;
 mod router;
 
 use std::path::Path;
@@ -40,6 +41,7 @@ use crate::colours::Colours;
 use crate::keys::chord;
 use crate::view::Action;
 use dialog::Dialog;
+pub use permissions::PermissionsHost;
 
 /// The page Presenter, the Dialog open over it and the Toasts they raised since the Shell last
 /// took them.
@@ -132,6 +134,16 @@ impl AssistantsHost {
             self.docked = docked;
             self.send(AssistantsPageEvent::SetDocked(docked));
         }
+    }
+
+    /// Settings › Permissions' ports over this device's Assistants and the Open Ledger's
+    /// `permissions`, the Ledger named `ledger` in a Toast (#1831).
+    pub fn permissions_ports(
+        &self,
+        permissions: Rc<std::cell::RefCell<dyn lib_assistant::AssistantPermissions>>,
+        ledger: Option<String>,
+    ) -> lib_assistant::PermissionsPorts {
+        lib_assistant::PermissionsPorts::over(&self.ports, permissions, ledger)
     }
 
     /// The page's keymap, which names the keys the pane's buttons do.

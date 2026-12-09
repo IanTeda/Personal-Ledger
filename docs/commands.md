@@ -97,6 +97,7 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:settings payees` | — | who you pay and who pays you | yes |
 | `:settings documents` | — | Document Types and how Documents are filed | yes |
 | `:settings inventory` | — | where your Items are kept | yes |
+| `:settings permissions` | — | what each Assistant may do with this Ledger | yes |
 | `:settings sync-server` | — | the Sync Server's address, access token and status | yes |
 | `:settings backups` | — | back up, export and Git backup | yes |
 | `:settings history` | — | every change to this Ledger, to undo or restore | yes |
@@ -113,6 +114,8 @@ Commands are named by one rule: every Command starts with its group's full plura
 | `:assistants rotate [assistant]` | `r` | rotate an Assistant's token and show the new one once, the selected one by default | no |
 | `:assistants server` | `s` | switch the Assistant server on or off | no |
 | `:assistants port` | — | change the port the Assistant server listens on | no |
+| `:permissions approve` | `a` | switch the selected Assistant between Ask each time and Don't ask on this Ledger | yes |
+| `:permissions remove [assistant]` | `x` | remove an Assistant's Permission from this Ledger, the selected one by default | yes |
 | `:document-types new [name]` | `n` | add a Document Type | yes |
 | `:document-types edit [document-type]` | `e` | edit a Document Type, the selected one by default | yes |
 | `:document-types remove [document-type]` | `x` | remove a Document Type, the selected one by default | yes |

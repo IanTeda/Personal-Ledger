@@ -89,7 +89,7 @@ fn the_page_on_show_survives_leaving_and_returning(app: &mut TestAppContext) {
 }
 
 /// Every page in index order: THIS DEVICE, then THIS LEDGER.
-const PAGES: [&str; 16] = [
+const PAGES: [&str; 17] = [
     "General",
     "Display",
     "AiAssistants",
@@ -104,6 +104,7 @@ const PAGES: [&str; 16] = [
     "Payees",
     "Documents",
     "Inventory",
+    "Permissions",
     "SyncServer",
     "Backups",
 ];
@@ -230,7 +231,7 @@ fn at_medium_brackets_step_through_every_page(app: &mut TestAppContext) {
         "stops at the last page"
     );
     ui.press("[ [");
-    assert_eq!(ui.settings_frame().page, "Inventory");
+    assert_eq!(ui.settings_frame().page, "Permissions");
 }
 
 #[gpui::test]

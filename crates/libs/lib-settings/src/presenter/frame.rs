@@ -1314,7 +1314,7 @@ mod tests {
         let model = frame.view_model();
         assert!(model.index_page);
         assert_eq!(model.breadcrumb, None);
-        assert_eq!(model.index_count, "16 pages");
+        assert_eq!(model.index_count, "17 pages");
         assert_eq!(model.groups[0].scope_line, "5 pages");
 
         send(&mut frame, [E::ClickIndexPage(SettingsPage::Display)]);

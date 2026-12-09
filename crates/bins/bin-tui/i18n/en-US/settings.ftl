@@ -32,6 +32,7 @@ tui-settings-page-tags = Tags
 tui-settings-page-payees = Payees
 tui-settings-page-documents = Documents
 tui-settings-page-inventory = Inventory
+tui-settings-page-permissions = Permissions
 tui-settings-page-sync-server = Sync server
 tui-settings-page-backup = Backup
 tui-settings-page-history = History
@@ -49,6 +50,7 @@ tui-settings-description-tags = free labels across transactions
 tui-settings-description-payees = who you pay, their match rules and default category
 tui-settings-description-documents = document types and their reminders
 tui-settings-description-inventory = locations and their areas
+tui-settings-description-permissions = what each assistant may do with this ledger
 tui-settings-description-ai-assistants = assistants and the server they use
 tui-settings-description-sync-server = server address, status and last sync
 tui-settings-description-backup = local backups, export and Git backup
@@ -640,6 +642,10 @@ tui-settings-scope-ai-assistants-counts = this device · { $assistants ->
     [one] { $assistants } assistant
    *[other] { $assistants } assistants
 }
+
+# Settings › Permissions (TUI-100), whose rows, levels and Dialog are lib-assistant's Messages.
+# `$count` is the page's own `N of M assistants have access`.
+tui-settings-scope-permissions = this ledger · { $count }
 
 # Settings › History (TUI-037). `$count` is the stack's size.
 tui-settings-scope-history-changes = all devices · last 30 days · { $count ->

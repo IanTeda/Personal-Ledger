@@ -10,7 +10,7 @@ use lib_viper::keymap::{
 };
 
 use crate::msg;
-use crate::presenter::AssistantsPageEvent;
+use crate::presenter::{AssistantsPageEvent, PermissionsPageEvent};
 
 /// Revoke the selected Assistant, opening Revoke assistant on it.
 pub const REVOKE: &str = "assistants.revoke";
@@ -137,6 +137,102 @@ fn rotate_named(_command: &'static str, arguments: &[ArgumentValue]) -> Assistan
     }
 }
 
+/// Settings › Permissions: the selected Assistant's Approve changes, Ask each time ⇄ Don't ask.
+pub const PERMISSIONS_APPROVE: &str = "permissions.approve";
+/// Settings › Permissions: Remove from this Ledger on the selected Assistant, or the one named.
+pub const PERMISSIONS_REMOVE: &str = "permissions.remove";
+/// Settings › Permissions: the keyboard between the Assistants and the selected one's domains.
+pub const PERMISSIONS_FOCUS: &str = "permissions.focus";
+/// Settings › Permissions: the focused domain's level one step down or up, on `h`/`l` and the
+/// arrows, as General's and Display's choices step.
+pub const PERMISSIONS_LEVEL_PREV: &str = "permissions.level_prev";
+pub const PERMISSIONS_LEVEL_NEXT: &str = "permissions.level_next";
+pub const PERMISSIONS_LEVEL_LEFT: &str = "permissions.level_left";
+pub const PERMISSIONS_LEVEL_RIGHT: &str = "permissions.level_right";
+
+/// Settings › Permissions' commands (DESKTOP-227, TUI-100): `j`/`k` the Assistant or, after `tab`,
+/// the domain, `←`/`→` the level, `a` Approve changes and `x` Remove from this Ledger.
+pub const PERMISSIONS_PAGE_BINDINGS: &[Binding<PermissionsPageEvent>] = &[
+    Binding::hidden(MOVE_DOWN, "j", PermissionsPageEvent::Move(Step::Next)),
+    Binding::hidden(MOVE_UP, "k", PermissionsPageEvent::Move(Step::Prev)),
+    Binding::hidden(MOVE_FIRST, "g g", PermissionsPageEvent::Move(Step::First)),
+    Binding::hidden(MOVE_LAST, "G", PermissionsPageEvent::Move(Step::Last)),
+    Binding::hidden(
+        HALF_PAGE_DOWN,
+        "ctrl+d",
+        PermissionsPageEvent::Move(Step::HalfPageDown),
+    ),
+    Binding::hidden(
+        HALF_PAGE_UP,
+        "ctrl+u",
+        PermissionsPageEvent::Move(Step::HalfPageUp),
+    ),
+    Binding::hidden(ARROW_DOWN, "down", PermissionsPageEvent::Move(Step::Next)),
+    Binding::hidden(ARROW_UP, "up", PermissionsPageEvent::Move(Step::Prev)),
+    Binding::hidden(HOME, "home", PermissionsPageEvent::Move(Step::First)),
+    Binding::hidden(END, "end", PermissionsPageEvent::Move(Step::Last)),
+    Binding::hidden(
+        PAGE_DOWN,
+        "pagedown",
+        PermissionsPageEvent::Move(Step::HalfPageDown),
+    ),
+    Binding::hidden(
+        PAGE_UP,
+        "pageup",
+        PermissionsPageEvent::Move(Step::HalfPageUp),
+    ),
+    Binding::hidden(PERMISSIONS_FOCUS, "tab", PermissionsPageEvent::ToggleFocus),
+    Binding::hidden(
+        PERMISSIONS_LEVEL_PREV,
+        "h",
+        PermissionsPageEvent::Level(Step::Prev),
+    ),
+    Binding::hidden(
+        PERMISSIONS_LEVEL_NEXT,
+        "l",
+        PermissionsPageEvent::Level(Step::Next),
+    ),
+    Binding::hidden(
+        PERMISSIONS_LEVEL_LEFT,
+        "left",
+        PermissionsPageEvent::Level(Step::Prev),
+    ),
+    Binding::hidden(
+        PERMISSIONS_LEVEL_RIGHT,
+        "right",
+        PermissionsPageEvent::Level(Step::Next),
+    ),
+    Binding::listed(
+        PERMISSIONS_APPROVE,
+        "a",
+        PermissionsPageEvent::ToggleApprove,
+        "permissions approve",
+        msg::assistant_permissions_command_approve,
+    ),
+    Binding::listed_with_argument(
+        PERMISSIONS_REMOVE,
+        "x",
+        PermissionsPageEvent::Remove,
+        remove_named,
+        "permissions remove",
+        msg::assistant_permissions_command_remove,
+        ASSISTANT,
+    ),
+];
+
+/// `permissions remove`: the Assistant named; none, the selected row.
+fn remove_named(_command: &'static str, arguments: &[ArgumentValue]) -> PermissionsPageEvent {
+    match ArgumentValue::first_text(arguments).trim() {
+        "" => PermissionsPageEvent::Remove,
+        name => PermissionsPageEvent::RemoveNamed(name.to_owned()),
+    }
+}
+
+/// Settings › Permissions' keymap under `config`'s overrides.
+pub fn permissions_page_keymap(config: &KeyBindingConfig) -> Keymap<PermissionsPageEvent> {
+    Keymap::new(PERMISSIONS_PAGE_BINDINGS, config)
+}
+
 /// The page's keymap under `config`'s overrides.
 pub fn assistants_page_keymap(config: &KeyBindingConfig) -> Keymap<AssistantsPageEvent> {
     Keymap::new(ASSISTANTS_PAGE_BINDINGS, config)
@@ -211,6 +307,38 @@ mod tests {
         assert_eq!(
             keymap.palette_event(REVOKE, &[]),
             Some(AssistantsPageEvent::Revoke)
+        );
+    }
+
+    #[test]
+    fn permissions_lists_approve_on_a_and_remove_on_x_with_the_assistant_named() {
+        let keymap = permissions_page_keymap(&KeyBindingConfig::default());
+        let listed: Vec<_> = keymap
+            .bindings()
+            .filter_map(|bound| match bound.palette {
+                Palette::Listed { name, .. } => Some((name, bound.chord)),
+                Palette::Hidden => None,
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [("permissions approve", "a"), ("permissions remove", "x")]
+        );
+        assert_eq!(keymap.event("tab"), Some(PermissionsPageEvent::ToggleFocus));
+        assert_eq!(
+            keymap.event("right"),
+            Some(PermissionsPageEvent::Level(Step::Next))
+        );
+        assert_eq!(
+            keymap.palette_event(
+                PERMISSIONS_REMOVE,
+                &[ArgumentValue::Text("Claude Code".into())]
+            ),
+            Some(PermissionsPageEvent::RemoveNamed("Claude Code".into()))
+        );
+        assert_eq!(
+            keymap.palette_event(PERMISSIONS_REMOVE, &[]),
+            Some(PermissionsPageEvent::Remove)
         );
     }
 

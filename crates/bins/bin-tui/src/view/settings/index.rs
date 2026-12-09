@@ -130,7 +130,7 @@ pub(super) fn render(
     }
 }
 
-/// `17 pages`, the heading's right-hand note, which with no `ledger_open` also counts the pages
+/// `18 pages`, the heading's right-hand note, which with no `ledger_open` also counts the pages
 /// that work without one.
 pub(super) fn page_count(ledger_open: bool) -> String {
     let pages =

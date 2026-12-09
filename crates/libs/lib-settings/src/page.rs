@@ -78,6 +78,8 @@ pub enum SettingsPage {
     Payees,
     Documents,
     Inventory,
+    /// `lib-assistant`'s Assistant Permissions on the Open Ledger (#1831, ADR-0076).
+    Permissions,
     SyncServer,
     Backups,
     Logs,
@@ -92,9 +94,9 @@ pub enum SettingsPage {
 impl SettingsPage {
     /// Every page, in index order: the mockups' THIS DEVICE group (`General · Display · AI
     /// assistants · Logs · About`), then THIS LEDGER (`Ledger · Units · Institutions · Accounts ·
-    /// Categories · Tags · Payees · Documents · Inventory · Sync server · Backup`). The mockups'
+    /// Categories · Tags · Payees · Documents · Inventory · Permissions · Sync server · Backup`). The mockups'
     /// History has no page yet.
-    pub const ALL: [SettingsPage; 16] = [
+    pub const ALL: [SettingsPage; 17] = [
         SettingsPage::General,
         SettingsPage::Display,
         SettingsPage::AiAssistants,
@@ -109,6 +111,7 @@ impl SettingsPage {
         SettingsPage::Payees,
         SettingsPage::Documents,
         SettingsPage::Inventory,
+        SettingsPage::Permissions,
         SettingsPage::SyncServer,
         SettingsPage::Backups,
     ];
@@ -129,6 +132,7 @@ impl SettingsPage {
             | Self::Payees
             | Self::Documents
             | Self::Inventory
+            | Self::Permissions
             | Self::SyncServer
             | Self::Backups
             | Self::History => ScopeGroup::ThisLedger,
@@ -155,6 +159,7 @@ impl SettingsPage {
             Self::Payees => msg::settings_section_payees(),
             Self::Documents => msg::settings_section_documents(),
             Self::Inventory => msg::settings_section_inventory(),
+            Self::Permissions => msg::settings_section_permissions(),
             Self::SyncServer => msg::settings_section_sync_server(),
             Self::Backups => msg::settings_section_backups(),
             Self::Logs => msg::settings_section_logs(),
@@ -178,6 +183,7 @@ impl SettingsPage {
             Self::Payees => msg::settings_description_payees(),
             Self::Documents => msg::settings_description_documents(),
             Self::Inventory => msg::settings_description_inventory(),
+            Self::Permissions => msg::settings_description_permissions(),
             Self::SyncServer => msg::settings_description_sync_server(),
             Self::Backups => msg::settings_description_backups(),
             Self::Logs => msg::settings_description_logs(),
@@ -199,7 +205,8 @@ impl SettingsPage {
             | Self::Tags
             | Self::Payees
             | Self::Documents
-            | Self::Inventory => msg::settings_scope_ledger_data(),
+            | Self::Inventory
+            | Self::Permissions => msg::settings_scope_ledger_data(),
             Self::SyncServer => msg::settings_scope_sync_server(),
             Self::Backups => msg::settings_scope_backups(),
             Self::Logs => msg::settings_scope_logs(count(facts.log_capacity)),
@@ -230,6 +237,7 @@ impl SettingsPage {
             Self::Payees => "payees",
             Self::Documents => "documents",
             Self::Inventory => "inventory",
+            Self::Permissions => "permissions",
             Self::SyncServer => "sync-server",
             Self::Backups => "backups",
             Self::Logs => "logs",
@@ -309,6 +317,7 @@ mod tests {
                 "payees",
                 "documents",
                 "inventory",
+                "permissions",
                 "sync-server",
                 "backups",
             ]
@@ -338,7 +347,7 @@ mod tests {
         assert_eq!(ScopeGroup::ThisDevice.scope_line(), "5 pages");
         assert_eq!(
             ScopeGroup::ThisLedger.scope_line(),
-            "11 pages · synced with the Ledger"
+            "12 pages · synced with the Ledger"
         );
     }
 

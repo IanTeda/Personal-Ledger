@@ -39,7 +39,7 @@ use ratatui::{
 };
 use tokio::sync::mpsc;
 
-use crate::assistant::{AssistantsHost, ShellClipboard};
+use crate::assistant::{AssistantsHost, PermissionsHost, ShellClipboard};
 use crate::link::{Outside, System};
 use crate::{
     colours::Colours,
@@ -162,6 +162,9 @@ pub struct Shell {
     /// Settings › AI assistants' page Presenter and the Dialog open over it, held here for the
     /// session since each `:settings` builds a new Settings View (ADR-0068, ADR-0071).
     assistants: Rc<RefCell<AssistantsHost>>,
+    /// Settings › Permissions' page Presenter over the Open Ledger's Assistant Permissions, built
+    /// as a Ledger opens and dropped as it closes (#1831).
+    permissions: Rc<RefCell<Option<PermissionsHost>>>,
     /// The channel the Assistants' server sends each write tool's call on, awaited beside the
     /// terminal's events (ADR-0074). `None` with no server.
     assistant_writes: Option<lib_mcp::WriteCalls>,
@@ -307,6 +310,7 @@ impl Shell {
                 clock.clone(),
                 &keybindings,
             ))),
+            permissions: Rc::default(),
             assistant_writes: None,
             assistant_tools: None,
             assistant_uses: None,
@@ -491,11 +495,22 @@ impl Shell {
     fn tell_assistants(&self) {
         let path = self.ledger.as_ref().map(|ledger| ledger.path.clone());
         self.assistants.borrow_mut().ledger_opened(path.as_deref());
+        let host = self.ledger.as_ref().map(|ledger| {
+            let ports = self
+                .assistants
+                .borrow()
+                .permissions_ports(ledger.ports.assistant_permissions(), Some(ledger.name()));
+            PermissionsHost::new(ports, Rc::clone(&ledger.units.commit), &self.keybindings)
+        });
+        *self.permissions.borrow_mut() = host;
     }
 
     /// Raises the Toasts the Assistants' page Presenters raised since the last call.
     fn raise_assistant_toasts(&mut self) {
-        let toasts = self.assistants.borrow_mut().take_toasts();
+        let mut toasts = self.assistants.borrow_mut().take_toasts();
+        if let Some(host) = self.permissions.borrow_mut().as_mut() {
+            toasts.extend(host.take_toasts());
+        }
         for (kind, text) in toasts {
             self.raise_toast(kind, text);
         }
@@ -1688,6 +1703,15 @@ impl Shell {
                 self.apply(Action::OpenSettingsPage(SettingsPage::AiAssistants));
                 self.assistants.borrow_mut().send(event);
             }
+            Action::RunPermissionsCommand(event) => {
+                if self.ledger.is_none() {
+                    return self.apply(Action::NoLedgerOpen);
+                }
+                self.apply(Action::OpenSettingsPage(SettingsPage::Permissions));
+                if let Some(host) = self.permissions.borrow_mut().as_mut() {
+                    host.send(event);
+                }
+            }
             Action::SetSetting(field, value) => self.set_setting(field, value),
             Action::RunSettingsCommand(command) => {
                 if self.view.id() != ViewId::Settings {
@@ -1762,7 +1786,8 @@ impl Shell {
                     self.logs.clone(),
                     self.clock.clone(),
                 )
-                .with_assistants(Rc::clone(&self.assistants));
+                .with_assistants(Rc::clone(&self.assistants))
+                .with_permissions(Rc::clone(&self.permissions));
                 self.open(if self.ledger.is_some() {
                     settings
                 } else {
@@ -3079,6 +3104,11 @@ fn module_action(
                 .palette_event(command, arguments)?;
             return Some(Action::RunAssistantsCommand(event));
         }
+        lib_settings::SettingsPage::Permissions => {
+            let event = lib_assistant::keymap::permissions_page_keymap(config)
+                .palette_event(command, arguments)?;
+            return Some(Action::RunPermissionsCommand(event));
+        }
         lib_settings::SettingsPage::SyncServer => PageCommand::Sync(
             match settings_keymap::sync_server_keymap(config).event_for(command)? {
                 // Sync now has no run yet: its page's own key says so.
@@ -3552,6 +3582,145 @@ mod tests {
         assert!(shell.assistants.borrow().dialog_open());
         let frame = drawn(&mut shell);
         assert!(frame.contains("Rotate token for Desk?"), "{frame}");
+    }
+
+    /// A Shell on the Sample Ledger as `test.pldb`, whose Claude Code reads every served domain,
+    /// on a device that knows only `names`.
+    fn permissions_shell(names: &[&str]) -> Shell {
+        use lib_assistant::fake::{FakeServer, FixedMint, InMemoryAssistantsFile, RecordingSwitch};
+        crate::locale::init_for_tests();
+        let file = Rc::new(InMemoryAssistantsFile::default());
+        for name in names {
+            lib_assistant::AddAssistant {
+                draft: lib_assistant::AssistantDraft {
+                    name: (*name).into(),
+                    ..lib_assistant::AssistantDraft::default()
+                },
+                today: SAMPLE_DAY,
+            }
+            .run(&*file, &FixedMint([1; 32]), &FakeServer::default())
+            .expect("the in-memory file keeps it");
+        }
+        let hosting = AssistantHosting::detached()
+            .with_file(file)
+            .with_mint(Rc::new(FixedMint([7; 32])))
+            .with_server(Rc::new(FakeServer::default()))
+            .with_writes(lib_mcp::write_channel().1, assistant_tools())
+            .with_switch(Rc::new(RecordingSwitch::default()))
+            .with_enabled(false);
+        let (stores, _) = Stores::fake(lib_database::FakeStores::sample(SAMPLE_DAY));
+        Shell::new(test_clock())
+            .with_assistants(hosting, assistant_tools())
+            .with_open_ledger("test.pldb", stores)
+    }
+
+    /// Settings › Permissions open with the page focused.
+    fn on_permissions(shell: &mut Shell) {
+        let action = ran(shell, "settings permissions").expect("the Command runs");
+        shell.update(action);
+        if !drawn(shell).contains("ON THIS LEDGER") {
+            press(shell, &[KeyCode::Enter]);
+        }
+    }
+
+    /// The Open Ledger's Permissions, as stored.
+    fn stored_permissions(shell: &Shell) -> Vec<lib_assistant::AssistantPermission> {
+        shell
+            .ledger
+            .as_ref()
+            .map(|ledger| ledger.ports.assistant_permissions().borrow().list())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn settings_permissions_lists_the_devices_assistants_and_a_name_it_doesnt_know() {
+        let mut shell = permissions_shell(&["Desk"]);
+        on_permissions(&mut shell);
+
+        let frame = drawn(&mut shell);
+        assert!(
+            row_of(&frame, "Claude Code").contains("not on this device"),
+            "{frame}"
+        );
+        assert!(row_of(&frame, "Desk").contains("no access"), "{frame}");
+        assert!(frame.contains("CLAUDE CODE ON THIS LEDGER"), "{frame}");
+    }
+
+    #[test]
+    fn a_level_set_on_an_assistant_with_no_permission_creates_it() {
+        let mut shell = permissions_shell(&["Claude Code", "Desk"]);
+        on_permissions(&mut shell);
+        assert_eq!(stored_permissions(&shell).len(), 1);
+
+        press(
+            &mut shell,
+            &[KeyCode::Char('j'), KeyCode::Tab, KeyCode::Char('l')],
+        );
+
+        let stored = stored_permissions(&shell);
+        assert_eq!(stored.len(), 2, "Desk has a Permission now");
+        assert!(stored.iter().any(|permission| permission.name == "Desk"));
+        assert!(row_of(&drawn(&mut shell), "Desk").contains("read"));
+    }
+
+    #[test]
+    fn approve_changes_is_refused_until_a_domain_is_read_and_write() {
+        let mut shell = permissions_shell(&["Claude Code"]);
+        on_permissions(&mut shell);
+
+        press(&mut shell, &[KeyCode::Char('a')]);
+        assert!(
+            toasts(&shell)
+                .iter()
+                .any(|(_, text)| text.contains("Read & write")),
+            "{:?}",
+            toasts(&shell)
+        );
+        assert_eq!(
+            stored_permissions(&shell)[0].approve,
+            lib_assistant::Approval::Ask
+        );
+    }
+
+    #[test]
+    fn x_removes_the_selected_permission_through_its_dialog() {
+        let mut shell = permissions_shell(&["Claude Code"]);
+        on_permissions(&mut shell);
+
+        press(&mut shell, &[KeyCode::Char('x')]);
+        let frame = drawn(&mut shell);
+        assert!(frame.contains("Remove"), "{frame}");
+        press(&mut shell, &[KeyCode::Esc]);
+        assert_eq!(stored_permissions(&shell).len(), 1, "Esc keeps it");
+
+        press(&mut shell, &[KeyCode::Char('x'), KeyCode::Enter]);
+        assert!(stored_permissions(&shell).is_empty());
+        assert!(
+            toasts(&shell)
+                .iter()
+                .any(|(_, text)| text == "Removed Claude Code from test.pldb"),
+            "{:?}",
+            toasts(&shell)
+        );
+    }
+
+    #[test]
+    fn the_palettes_permissions_remove_opens_the_dialog_on_the_assistant_named() {
+        let mut shell = permissions_shell(&["Desk"]);
+        let action = ran(&mut shell, "permissions remove claude code").expect("the Command runs");
+        shell.update(action);
+        press(&mut shell, &[KeyCode::Enter]);
+        assert!(stored_permissions(&shell).is_empty());
+    }
+
+    #[test]
+    fn with_no_ledger_open_a_permissions_command_is_refused() {
+        crate::locale::init_for_tests();
+        let mut shell = Shell::new(test_clock());
+        shell.update(Action::RunPermissionsCommand(
+            lib_assistant::presenter::PermissionsPageEvent::Remove,
+        ));
+        assert_ne!(shell.view.id(), ViewId::Settings);
     }
 
     #[test]
@@ -5901,7 +6070,7 @@ mod tests {
         assert_eq!(shell.view.id(), ViewId::Settings);
         let text = drawn(&mut shell);
         assert!(
-            text.contains("17 pages") && !text.contains("Settings ›"),
+            text.contains("18 pages") && !text.contains("Settings ›"),
             "{text}"
         );
         assert_eq!(shell.settings_page.get(), SettingsPage::Backup);

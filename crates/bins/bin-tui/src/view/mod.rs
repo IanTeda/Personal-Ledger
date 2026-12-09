@@ -94,6 +94,9 @@ pub enum Action {
     /// An AI assistants Command run from the palette: opens Settings › AI assistants, then sends
     /// the page the event its key there sends, or the Assistant the Command named.
     RunAssistantsCommand(lib_assistant::presenter::AssistantsPageEvent),
+    /// A Permissions Command run from the palette: opens Settings › Permissions, then sends the
+    /// page the event its key there sends, or the Assistant the Command named (#1831).
+    RunPermissionsCommand(lib_assistant::presenter::PermissionsPageEvent),
     /// `g d` (the `docs/ux/tui-mockups/01-shell/README.md` "Jumps" table's chord), or `Enter` on the command
     /// popup's `dashboard` command — returns to the Dashboard view.
     OpenDashboard,

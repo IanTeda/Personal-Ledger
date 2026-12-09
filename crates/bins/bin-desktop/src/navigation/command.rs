@@ -516,6 +516,7 @@ mod tests {
                 page,
                 SettingsPage::Logs
                     | SettingsPage::AiAssistants
+                    | SettingsPage::Permissions
                     | SettingsPage::Documents
                     | SettingsPage::Inventory
                     | SettingsPage::SyncServer

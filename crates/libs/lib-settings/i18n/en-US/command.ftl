@@ -14,6 +14,7 @@ settings-command-tags = every Tag and how often it's used
 settings-command-payees = who you pay and who pays you
 settings-command-documents = Document Types and how Documents are filed
 settings-command-inventory = where your Items are kept
+settings-command-permissions = what each Assistant may do with this Ledger
 settings-command-sync-server = the Sync Server's address, access token and status
 settings-command-backups = back up, export and Git backup
 settings-command-history = every change to this Ledger, to undo or restore

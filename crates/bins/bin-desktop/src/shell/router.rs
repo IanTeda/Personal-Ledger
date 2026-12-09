@@ -73,9 +73,9 @@ pub use snapshots::{
     SettingsAccountsSnapshot, SettingsAssistantsSnapshot, SettingsBackupsSnapshot,
     SettingsCategoriesSnapshot, SettingsDisplaySnapshot, SettingsDocumentTypesSnapshot,
     SettingsGeneralSnapshot, SettingsInstitutionsSnapshot, SettingsInventorySnapshot,
-    SettingsLedgerSnapshot, SettingsLogsSnapshot, SettingsPayeesSnapshot, SettingsSnapshot,
-    SettingsTagsSnapshot, SettingsUnitsSnapshot, StatusSnapshot, ToastSnapshot, ToastsSnapshot,
-    TransactionsSnapshot, UnitPricesSnapshot,
+    SettingsLedgerSnapshot, SettingsLogsSnapshot, SettingsPayeesSnapshot,
+    SettingsPermissionsSnapshot, SettingsSnapshot, SettingsTagsSnapshot, SettingsUnitsSnapshot,
+    StatusSnapshot, ToastSnapshot, ToastsSnapshot, TransactionsSnapshot, UnitPricesSnapshot,
 };
 pub use write_failures::WRITE_FAILURE_POLL;
 

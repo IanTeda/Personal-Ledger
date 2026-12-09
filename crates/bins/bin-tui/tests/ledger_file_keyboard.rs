@@ -563,7 +563,7 @@ fn start_view_lands_on_each_value_with_a_ledger_open() {
     ledger_file(&path);
     for (view, marker) in [
         (StartView::Dashboard, "NET POSITION"),
-        (StartView::Settings, "17 pages"),
+        (StartView::Settings, "18 pages"),
         (StartView::Noun("units".into()), "UNITS"),
         (StartView::Noun("tags".into()), "tags 3 of"),
         (StartView::Last, "NET POSITION"),

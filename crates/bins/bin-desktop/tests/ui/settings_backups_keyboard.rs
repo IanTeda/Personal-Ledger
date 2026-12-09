@@ -14,7 +14,7 @@ fn on_page(app: &mut TestAppContext) -> Harness<'_> {
 
 fn to_page(mut ui: Harness<'_>) -> Harness<'_> {
     ui.press("g s");
-    ui.press(&["j"; 15].join(" "));
+    ui.press(&["j"; 16].join(" "));
     assert_eq!(ui.settings_frame().page, "Backups");
     ui
 }
@@ -109,7 +109,7 @@ fn the_encryption_key_fact_shows_the_secrets_fingerprint_never_the_secret(
     save_coingeckos_key(&mut ui);
 
     ui.press("escape");
-    ui.press(&["j"; 9].join(" "));
+    ui.press(&["j"; 10].join(" "));
     assert_eq!(ui.settings_frame().page, "Backups");
 
     let fingerprint = encryption_key(&mut ui).expect("the fact is drawn");
@@ -124,7 +124,7 @@ fn removing_all_api_keys_deletes_every_key_so_sources_read_not_set(app: &mut Tes
     save_coingeckos_key(&mut ui);
 
     ui.press("escape");
-    ui.press(&["j"; 9].join(" "));
+    ui.press(&["j"; 10].join(" "));
     assert_eq!(ui.settings_frame().page, "Backups");
     ui.press("l x");
     assert_eq!(ui.dialog(), Some("RemoveApiKeys"));

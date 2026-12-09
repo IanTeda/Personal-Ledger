@@ -28,7 +28,7 @@ fn the_index_groups_this_device_then_this_ledger() {
     press(&mut shell, "g s");
     let frame = screen(&mut shell);
 
-    assert!(frame.contains("17 pages"), "{frame}");
+    assert!(frame.contains("18 pages"), "{frame}");
     // Each page by its description, as its name is drawn elsewhere too.
     let rows: Vec<Option<usize>> = [
         "this device",
@@ -96,7 +96,7 @@ fn with_no_ledger_open_settings_opens_on_general() {
         let frame = screen(&mut shell);
 
         assert!(
-            frame.contains("17 pages \u{b7} 5 without a Ledger"),
+            frame.contains("18 pages \u{b7} 5 without a Ledger"),
             "{keys}:\n{frame}"
         );
         assert!(!hint_bar(&frame).contains(REFUSED), "{keys}:\n{frame}");
@@ -147,7 +147,7 @@ fn with_no_ledger_open_enter_on_a_this_ledger_row_is_refused() {
     let frame = screen(&mut shell);
 
     assert!(hint_bar(&frame).contains(REFUSED), "{frame}");
-    assert!(frame.contains("17 pages"), "left the index:\n{frame}");
+    assert!(frame.contains("18 pages"), "left the index:\n{frame}");
 }
 
 #[test]

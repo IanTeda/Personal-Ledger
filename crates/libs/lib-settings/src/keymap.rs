@@ -101,6 +101,8 @@ pub const OPEN_PAYEES: &str = "settings.open_payees";
 pub const OPEN_DOCUMENTS: &str = "settings.open_documents";
 /// `:settings inventory`: opens the page.
 pub const OPEN_INVENTORY: &str = "settings.open_inventory";
+/// `:settings permissions`: opens the page.
+pub const OPEN_PERMISSIONS: &str = "settings.open_permissions";
 /// `:settings sync-server`: opens the page.
 pub const OPEN_SYNC_SERVER: &str = "settings.open_sync_server";
 /// `:settings backups`: opens the page.
@@ -219,6 +221,13 @@ pub const SETTINGS_PAGE_BINDINGS: &[Binding<SettingsFrameEvent>] = &[
         msg::settings_command_inventory,
     )
     .with_aliases(&["inventory settings"]),
+    Binding::listed(
+        OPEN_PERMISSIONS,
+        "",
+        SettingsFrameEvent::OpenPage(SettingsPage::Permissions),
+        "settings permissions",
+        msg::settings_command_permissions,
+    ),
     Binding::listed(
         OPEN_SYNC_SERVER,
         "",
@@ -719,7 +728,7 @@ mod tests {
         pages.push(SettingsPage::History);
 
         let listed: Vec<_> = keymap.bindings().collect();
-        assert_eq!(listed.len(), 17);
+        assert_eq!(listed.len(), 18);
         for page in pages {
             let name = format!("settings {}", page.id());
             let bound = listed

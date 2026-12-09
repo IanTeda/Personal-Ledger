@@ -169,6 +169,10 @@ pub fn module_pages(config: &KeyBindingConfig) -> Vec<(ModulePage, Vec<PageBindi
             PageBinding::all_of(&lib_assistant::keymap::assistants_page_keymap(config)),
         ),
         (
+            ModulePage::Settings(SettingsPage::Permissions),
+            PageBinding::all_of(&lib_assistant::keymap::permissions_page_keymap(config)),
+        ),
+        (
             ModulePage::Settings(SettingsPage::Logs),
             PageBinding::all_of(&settings_keymap::logs_keymap(config)),
         ),
@@ -245,6 +249,7 @@ fn settings_group(page: SettingsPage) -> CommandGroup {
         SettingsPage::General
         | SettingsPage::Documents
         | SettingsPage::Inventory
+        | SettingsPage::Permissions
         | SettingsPage::Ledger
         | SettingsPage::Display
         | SettingsPage::SyncServer

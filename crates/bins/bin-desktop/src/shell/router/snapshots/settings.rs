@@ -6,6 +6,8 @@ pub use crate::accounts::SettingsAccountsSnapshot;
 #[doc(hidden)]
 pub use crate::assistant::SettingsAssistantsSnapshot;
 #[doc(hidden)]
+pub use crate::assistant::SettingsPermissionsSnapshot;
+#[doc(hidden)]
 pub use crate::document_types::SettingsDocumentTypesSnapshot;
 #[doc(hidden)]
 pub use crate::institutions::SettingsInstitutionsSnapshot;

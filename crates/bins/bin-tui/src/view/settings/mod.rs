@@ -74,6 +74,7 @@ mod list;
 mod logs;
 mod pane;
 mod payees;
+mod permissions;
 mod picker;
 mod sync_server;
 mod tags;
@@ -131,6 +132,7 @@ pub enum SettingsPage {
     Payees,
     Documents,
     Inventory,
+    Permissions,
     SyncServer,
     Backup,
     History,
@@ -152,6 +154,7 @@ impl From<lib_settings::SettingsPage> for SettingsPage {
             Page::Payees => Self::Payees,
             Page::Documents => Self::Documents,
             Page::Inventory => Self::Inventory,
+            Page::Permissions => Self::Permissions,
             Page::SyncServer => Self::SyncServer,
             Page::Backups => Self::Backup,
             Page::Logs => Self::Logs,
@@ -184,7 +187,7 @@ impl Group {
 
 impl SettingsPage {
     /// Every page, in the index's order: this device's, then this ledger's, as the Desktop's.
-    pub const ALL: [SettingsPage; 17] = [
+    pub const ALL: [SettingsPage; 18] = [
         Self::General,
         Self::Display,
         Self::AiAssistants,
@@ -199,6 +202,7 @@ impl SettingsPage {
         Self::Payees,
         Self::Documents,
         Self::Inventory,
+        Self::Permissions,
         Self::SyncServer,
         Self::Backup,
         Self::History,
@@ -231,6 +235,7 @@ impl SettingsPage {
             Self::Payees => msg::tui_settings_page_payees(),
             Self::Documents => msg::tui_settings_page_documents(),
             Self::Inventory => msg::tui_settings_page_inventory(),
+            Self::Permissions => msg::tui_settings_page_permissions(),
             Self::AiAssistants => msg::tui_settings_page_ai_assistants(),
             Self::SyncServer => msg::tui_settings_page_sync_server(),
             Self::Backup => msg::tui_settings_page_backup(),
@@ -254,6 +259,7 @@ impl SettingsPage {
             Self::Payees => msg::tui_settings_description_payees(),
             Self::Documents => msg::tui_settings_description_documents(),
             Self::Inventory => msg::tui_settings_description_inventory(),
+            Self::Permissions => msg::tui_settings_description_permissions(),
             Self::AiAssistants => msg::tui_settings_description_ai_assistants(),
             Self::SyncServer => msg::tui_settings_description_sync_server(),
             Self::Backup => msg::tui_settings_description_backup(),
@@ -292,7 +298,8 @@ impl SettingsPage {
             | Self::Tags
             | Self::Payees
             | Self::Documents
-            | Self::Inventory => msg::tui_settings_scope_ledger_data(),
+            | Self::Inventory
+            | Self::Permissions => msg::tui_settings_scope_ledger_data(),
             Self::AiAssistants => msg::tui_settings_scope_ai_assistants(),
             Self::SyncServer => msg::tui_settings_scope_sync_server(),
             Self::Backup => msg::tui_settings_scope_backup(backup::SIZE),
@@ -319,6 +326,7 @@ impl SettingsPage {
             Self::Payees => "payees",
             Self::Documents => "documents",
             Self::Inventory => "inventory",
+            Self::Permissions => "permissions",
             Self::AiAssistants => "ai-assistants",
             Self::SyncServer => "sync-server",
             Self::Backup => "backup",
@@ -399,6 +407,8 @@ pub struct SettingsView {
     inventory: inventory::InventoryPage,
     /// Settings › AI assistants, on the Shell's one page Presenter (`crate::assistant`).
     ai_assistants: ai_assistants::AiAssistantsPage,
+    /// Settings › Permissions, on the Shell's host for the Open Ledger (`crate::assistant`).
+    permissions: permissions::PermissionsPage,
     history: history::HistoryPage,
     sync_server: sync_server::SyncServerPage,
     backup: backup::BackupPage,
@@ -472,6 +482,7 @@ impl SettingsView {
             ai_assistants: ai_assistants::AiAssistantsPage::new(Rc::new(RefCell::new(
                 AssistantsHost::detached(clock.clone(), &KeyBindingConfig::default()),
             ))),
+            permissions: permissions::PermissionsPage::new(Rc::default()),
             history: history::HistoryPage::new(),
             sync_server: sync_server::SyncServerPage::default(),
             backup: backup::BackupPage::default(),
@@ -484,6 +495,13 @@ impl SettingsView {
     /// detached page a View starts with.
     pub fn with_assistants(mut self, host: Rc<RefCell<AssistantsHost>>) -> Self {
         self.ai_assistants = ai_assistants::AiAssistantsPage::new(host);
+        self
+    }
+
+    /// Hosts Settings › Permissions on `host`, the Shell's for the Open Ledger, read afresh.
+    pub fn with_permissions(mut self, host: permissions::SharedPermissions) -> Self {
+        self.permissions = permissions::PermissionsPage::new(host);
+        self.permissions.reload();
         self
     }
 
@@ -527,6 +545,7 @@ impl SettingsView {
             SettingsPage::Documents => &self.documents,
             SettingsPage::Inventory => &self.inventory,
             SettingsPage::AiAssistants => &self.ai_assistants,
+            SettingsPage::Permissions => &self.permissions,
             SettingsPage::History => &self.history,
             _ => return None,
         })
@@ -541,6 +560,7 @@ impl SettingsView {
             SettingsPage::Documents => &mut self.documents,
             SettingsPage::Inventory => &mut self.inventory,
             SettingsPage::AiAssistants => &mut self.ai_assistants,
+            SettingsPage::Permissions => &mut self.permissions,
             SettingsPage::History => &mut self.history,
             _ => return None,
         })
@@ -740,6 +760,9 @@ impl View for SettingsView {
         if self.ai_assistants.dialog_open() {
             return list::Page::handle_key(&mut self.ai_assistants, key);
         }
+        if self.permissions.dialog_open() {
+            return list::Page::handle_key(&mut self.permissions, key);
+        }
         // A Units Dialog and the Unit prices view take every key, `[`, `]` and `p` included.
         if let Some(page) = self
             .units_page
@@ -836,6 +859,7 @@ impl View for SettingsView {
     /// draws over the frame.
     fn dialog_open(&self) -> bool {
         self.ai_assistants.dialog_open()
+            || self.permissions.dialog_open()
             || self
                 .units_page
                 .as_ref()
@@ -845,6 +869,8 @@ impl View for SettingsView {
     fn render_dialog(&self, frame: &mut Frame<'_>, area: Rect, c: &Colours) {
         if self.ai_assistants.dialog_open() {
             self.ai_assistants.render_dialog(frame, area, c);
+        } else if self.permissions.dialog_open() {
+            self.permissions.render_dialog(frame, area, c);
         } else if let Some(page) = &self.units_page {
             page.render_dialog(frame, area, c);
         }
@@ -870,6 +896,7 @@ impl View for SettingsView {
             .map(units::UnitsPage::take_toasts)
             .unwrap_or_default();
         toasts.extend(self.ai_assistants.take_toasts());
+        toasts.extend(self.permissions.take_toasts());
         toasts.extend(self.logs.take_toasts());
         toasts
     }
@@ -1377,7 +1404,7 @@ mod tests {
             let text = render_at(&at(size, Some(SettingsPage::General)), width, height);
             let heading = text.lines().next().unwrap_or_default();
             assert!(
-                heading.contains("Settings") && heading.contains("17 pages"),
+                heading.contains("Settings") && heading.contains("18 pages"),
                 "{text}"
             );
             assert!(!text.contains("Settings ›"), "{text}");
@@ -1858,7 +1885,7 @@ mod tests {
         crate::locale::init_for_tests();
         let text = render(&SettingsView::new());
         assert!(text.contains("Settings"), "{text}");
-        assert!(text.contains("17 pages"), "{text}");
+        assert!(text.contains("18 pages"), "{text}");
         for page in SettingsPage::ALL {
             let row = text
                 .lines()
@@ -1917,7 +1944,7 @@ mod tests {
             .map(|x| buffer[(x, 0)].symbol())
             .collect();
         assert!(
-            heading.contains("17 pages \u{b7} 5 without a Ledger"),
+            heading.contains("18 pages \u{b7} 5 without a Ledger"),
             "{heading}"
         );
     }

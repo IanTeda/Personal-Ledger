@@ -6,7 +6,7 @@
 //! The page and its Dialogs share them as [`AssistantPorts`] and ask for navigation through
 //! [`AssistantsRouter`].
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -182,6 +182,51 @@ pub struct AssistantPorts {
     /// sets another. Shared by every clone, so the page, its Dialogs and the address Add and
     /// Rotate token show after a change all read the new one.
     pub port: Rc<Cell<u16>>,
+}
+
+/// What Settings › Permissions reads and writes (ADR-0076): the Open Ledger's Assistant
+/// Permissions, and of the device only its Assistants' names and the domains with Assistant Tools,
+/// so a Permission is set on exactly the domains the server serves.
+#[derive(Clone)]
+pub struct PermissionsPorts {
+    pub permissions: Rc<RefCell<dyn AssistantPermissions>>,
+    /// Read for the names of the device's Assistants, never written.
+    pub file: Rc<dyn AssistantsFile>,
+    pub domains: Rc<[AssistantDomain]>,
+    /// The Open Ledger's file name, as Remove from this Ledger names it; `None` for a Ledger with
+    /// no file, which is called "this Ledger".
+    pub ledger: Option<String>,
+}
+
+impl PermissionsPorts {
+    /// The Permissions page's ports over the AI assistants page's `device` ports and the Open
+    /// Ledger's `permissions`, its file named `ledger`.
+    pub fn over(
+        device: &AssistantPorts,
+        permissions: Rc<RefCell<dyn AssistantPermissions>>,
+        ledger: Option<String>,
+    ) -> Self {
+        Self {
+            permissions,
+            file: Rc::clone(&device.file),
+            domains: Rc::clone(&device.domains),
+            ledger,
+        }
+    }
+}
+
+/// What Remove from this Ledger did, handed to the Permissions page as it closes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PermissionsOutcome {
+    /// The Assistant named `name` lost its Permission on this Ledger.
+    Removed { name: String },
+}
+
+/// Navigation out of the Permissions page's Presenter, implemented by each Client.
+pub trait PermissionsRouter: Notify {
+    /// Builds Remove from this Ledger's Presenter on the Assistant named `name` and hosts its
+    /// View. Returns whether it opened: a name with no Permission has nothing to remove.
+    fn open_remove(&mut self, name: &str) -> bool;
 }
 
 /// An AI assistants Dialog, as the page asks the Router to open it.

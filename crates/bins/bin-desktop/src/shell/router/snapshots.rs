@@ -24,8 +24,9 @@ pub use settings::{
     PageSnapshot, SettingsAccountsSnapshot, SettingsAssistantsSnapshot, SettingsBackupsSnapshot,
     SettingsCategoriesSnapshot, SettingsDisplaySnapshot, SettingsDocumentTypesSnapshot,
     SettingsGeneralSnapshot, SettingsInstitutionsSnapshot, SettingsInventorySnapshot,
-    SettingsLedgerSnapshot, SettingsLogsSnapshot, SettingsPayeesSnapshot, SettingsSnapshot,
-    SettingsTagsSnapshot, SettingsUnitsSnapshot, UnitPricesSnapshot,
+    SettingsLedgerSnapshot, SettingsLogsSnapshot, SettingsPayeesSnapshot,
+    SettingsPermissionsSnapshot, SettingsSnapshot, SettingsTagsSnapshot, SettingsUnitsSnapshot,
+    UnitPricesSnapshot,
 };
 pub use status::StatusSnapshot;
 pub use transactions::{ChipSnapshot, ImportRowSnapshot, ImportSnapshot, TransactionsSnapshot};

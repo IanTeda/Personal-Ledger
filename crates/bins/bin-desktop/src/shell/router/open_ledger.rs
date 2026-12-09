@@ -244,6 +244,15 @@ impl OpenLedger {
             categories: categories_setup,
             tags: tags_setup,
             inventory: inventory_setup,
+            permissions: crate::assistant::PermissionsSetup::new(
+                ports.assistant_permissions(),
+                path.as_deref()
+                    .and_then(Path::file_name)
+                    .map(|name| name.to_string_lossy().into_owned()),
+                dialog_keys.clone(),
+                keybindings,
+                cx,
+            ),
             ledger: ports.settings_ledger(),
         };
 

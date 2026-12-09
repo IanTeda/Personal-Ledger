@@ -115,6 +115,21 @@ impl AssistantHosting {
         }
     }
 
+    /// Settings › Permissions' ports over the Open Ledger's `permissions`, its file named `ledger`:
+    /// this hosting's file for the device's Assistants and the domains it serves (ADR-0076).
+    pub fn permissions(
+        &self,
+        permissions: Rc<RefCell<dyn lib_assistant::AssistantPermissions>>,
+        ledger: Option<String>,
+    ) -> lib_assistant::PermissionsPorts {
+        lib_assistant::PermissionsPorts {
+            permissions,
+            file: self.file.clone(),
+            domains: self.domains.clone(),
+            ledger,
+        }
+    }
+
     /// The server the page starts and stops, which the Client also stops as it quits.
     pub fn server(&self) -> Rc<dyn AssistantServer> {
         self.server.clone()

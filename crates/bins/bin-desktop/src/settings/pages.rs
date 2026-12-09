@@ -18,7 +18,9 @@ use lib_viper::keymap::KeyBindingConfig;
 use crate::{
     accounts::{AccountsPage, accounts_page},
     announcer::Announcer,
-    assistant::{AssistantsPage, AssistantsSetup, assistants_page},
+    assistant::{
+        AssistantsPage, AssistantsSetup, PermissionsPage, assistants_page, permissions_page,
+    },
     categories::{CategoriesPage, categories_page},
     dialog_keys::LiveDialogKeys,
     document_types::{DocumentTypesPage, document_types_page},
@@ -72,6 +74,7 @@ pub struct SettingsSetup {
     pub categories: Built<CategoriesPagePresenter>,
     pub tags: Built<TagsPagePresenter>,
     pub inventory: Built<InventoryPagePresenter>,
+    pub permissions: Built<lib_assistant::presenter::PermissionsPagePresenter>,
     pub ledger: lib_settings::SettingsLedger,
 }
 
@@ -104,6 +107,7 @@ pub struct LedgerPages {
     pub payees: Entity<PayeesPage>,
     pub documents: Entity<DocumentTypesPage>,
     pub inventory: Entity<InventoryPage>,
+    pub permissions: Entity<PermissionsPage>,
     pub sync_server: Entity<SyncServerPage>,
     pub backups: Entity<BackupsPage>,
     /// The Open Ledger's counts, which the X-Large index pane quotes for a This Ledger page.
@@ -165,6 +169,7 @@ impl LedgerPages {
             categories,
             tags,
             inventory,
+            permissions,
             ledger,
         } = setup;
         let summaries = CachedCounts::new(ledger.summaries.clone());
@@ -190,6 +195,7 @@ impl LedgerPages {
                 cx,
             ),
             inventory: inventory_page(inventory.0, inventory.1, announcer.clone(), cx),
+            permissions: permissions_page(permissions, announcer, cx),
             sync_server: cx.new(|cx| sync_server_page(config, announcer, cx)),
             backups: cx.new(|cx| backups_page(api_keys, config, announcer, cx)),
         }
@@ -281,6 +287,9 @@ impl SettingsPages {
             }
             SettingsPage::Inventory => {
                 ledger.map(|pages| &pages.inventory as &dyn SettingsPageHandle)
+            }
+            SettingsPage::Permissions => {
+                ledger.map(|pages| &pages.permissions as &dyn SettingsPageHandle)
             }
             SettingsPage::SyncServer => {
                 ledger.map(|pages| &pages.sync_server as &dyn SettingsPageHandle)

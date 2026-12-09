@@ -13,12 +13,16 @@
 
 mod clipboard;
 mod hosting;
+mod permissions;
 mod router;
 mod view;
 
 pub(crate) use clipboard::DesktopClipboard;
 pub use hosting::install;
 pub(crate) use hosting::{hosting, stop, take_used, take_writes};
+pub use permissions::{
+    PermissionsPage, PermissionsSetup, SettingsPermissionsSnapshot, permissions_page,
+};
 pub(crate) use router::assistants_page;
 
 use lib_assistant::presenter::AssistantsPagePresenter;

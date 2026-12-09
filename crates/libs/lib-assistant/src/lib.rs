@@ -38,7 +38,8 @@ pub use interactor::{
 pub use protocols::{
     AssistantChange, AssistantDomain, AssistantPermissions, AssistantPorts, AssistantServer,
     AssistantsDialog, AssistantsFile, AssistantsOutcome, AssistantsRouter, Clipboard,
-    PermissionReader, ServerSwitch, TokenMint,
+    PermissionReader, PermissionsOutcome, PermissionsPorts, PermissionsRouter, ServerSwitch,
+    TokenMint,
 };
 pub use server::{
     Reason, ServedAssistant, ServerStatus, no_permission_message, tool_failure_message,

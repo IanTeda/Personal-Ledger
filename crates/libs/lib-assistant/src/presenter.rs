@@ -16,6 +16,8 @@ mod assistants_dialog;
 mod assistants_page;
 mod assistants_pane;
 mod change_port;
+mod permissions_page;
+mod remove_permission;
 mod revoke_assistant;
 mod rotate_token;
 mod token_step;
@@ -35,6 +37,13 @@ pub use assistants_pane::{
     PaneGroup, ServerGroup,
 };
 pub use change_port::{ChangePortEvent, ChangePortPresenter, ChangePortViewModel};
+pub use permissions_page::{
+    PermissionApprove, PermissionDetail, PermissionDomain, PermissionRow, PermissionsFocus,
+    PermissionsPageEvent, PermissionsPagePresenter, PermissionsPageViewModel,
+};
+pub use remove_permission::{
+    RemovePermissionEvent, RemovePermissionPresenter, RemovePermissionViewModel,
+};
 pub use revoke_assistant::{RevokeAssistantEvent, RevokeAssistantPresenter, RevokeViewModel};
 pub use rotate_token::{RotateTokenEvent, RotateTokenPresenter, RotateTokenViewModel};
 

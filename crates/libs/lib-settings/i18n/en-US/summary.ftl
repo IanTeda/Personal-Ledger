@@ -18,6 +18,7 @@ settings-purpose-categories = The income and expense categories that transaction
 settings-purpose-tags = Free labels you can put on any transaction, whatever its category. Merge or remove the likely duplicates here.
 settings-purpose-payees = Who you pay and who pays you, with the default category and the match rules that file a transaction under each.
 settings-purpose-documents = The document types the library files by, which of them track a date and remind you, and where the files are kept.
+settings-purpose-permissions = What each Assistant on this device, and any other device, may read or change in this Ledger, and whether it asks first.
 settings-purpose-inventory = The locations and areas you keep your belongings in, and the items in them, with their value and depreciation.
 settings-purpose-sync-server = The Sync Server this Ledger syncs through: its address, whether it is connected and when it last synced.
 settings-purpose-backups = Where the Ledger file lives on this computer, when it was last backed up, and exporting it as CSV.

@@ -33,6 +33,8 @@ mod not_yet_built_keyboard;
 mod not_yet_built_mouse;
 mod palette_keyboard;
 mod palette_mouse;
+mod permissions_keyboard;
+mod permissions_mouse;
 mod placeholders_keyboard;
 mod placeholders_mouse;
 mod quit_keyboard;

@@ -872,6 +872,9 @@ mod tests {
             SettingsPage::Payees => found::<PayeesPagePresenter>(view),
             SettingsPage::Documents => found::<DocumentTypesPagePresenter>(view),
             SettingsPage::Inventory => found::<InventoryPagePresenter>(view),
+            SettingsPage::Permissions => {
+                found::<lib_assistant::presenter::PermissionsPagePresenter>(view)
+            }
             SettingsPage::SyncServer => found::<SyncServerPresenter>(view),
             SettingsPage::Backups => found::<BackupsPresenter>(view),
             SettingsPage::Logs => found::<LogsPresenter>(view),
@@ -897,6 +900,17 @@ mod tests {
             categories: crate::categories::CategoriesSetup::sample(&storage, &clock),
             tags: crate::tags::TagsSetup::sample(&storage, &clock),
             inventory: crate::inventory::InventorySetup::sample(&storage),
+            permissions: cx.update(|cx| {
+                crate::assistant::PermissionsSetup::new(
+                    storage.assistant_permissions(),
+                    None,
+                    crate::dialog_keys::LiveDialogKeys::new(lib_viper::dialog::DialogKeys::of(
+                        &lib_shell::dialog_keymap(&KeyBindingConfig::default()),
+                    )),
+                    &KeyBindingConfig::default(),
+                    cx,
+                )
+            }),
             ledger: storage.settings_ledger(),
         };
         let announcer = cx.new(|_| Announcer::default());
