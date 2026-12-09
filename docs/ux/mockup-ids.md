@@ -103,6 +103,9 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | TUI-097 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
 | TUI-098 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
 | TUI-099 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
+| TUI-100 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
+| TUI-101 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
+| TUI-102 | — | `tui-mockups/05-settings/Ledger TUI Settings.dc.html` |
 | DESKTOP-001 | 1a | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-002 | 1b | `desktop-mockups/01-shell/Shell.dc.html` |
 | DESKTOP-003 | 1c | `desktop-mockups/01-shell/Shell.dc.html` |
@@ -314,10 +317,15 @@ Every card in the Desktop and TUI mockups has a product-prefixed ID, so a prompt
 | DESKTOP-216 | — | `desktop-mockups/22-new-ledger/New Ledger.dc.html` |
 | DESKTOP-217 | — | `desktop-mockups/21-command-palette/Command Palette.dc.html` |
 | DESKTOP-218 | 16y·new | `desktop-mockups/16-settings/Settings.dc.html` |
-| DESKTOP-219 | 16y·edit | `desktop-mockups/16-settings/Settings.dc.html` |
+| DESKTOP-219 | 16y·edit | retired: Edit assistant, gone once the levels and Approve changes moved to each Ledger's Permissions and a name is fixed (#1828, ADR-0076) |
 | DESKTOP-220 | 16y·revoke | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-221 | 16y·rotate | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-222 | 16y·rotated | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-223 | 16y·port | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-224 | 16y·port-used | `desktop-mockups/16-settings/Settings.dc.html` |
 | DESKTOP-225 | 16y·port-env | `desktop-mockups/16-settings/Settings.dc.html` |
+| DESKTOP-226 | — | `desktop-mockups/16-settings/Settings.dc.html` |
+| DESKTOP-227 | — | `desktop-mockups/16-settings/Settings.dc.html` |
+| DESKTOP-228 | — | `desktop-mockups/16-settings/Settings.dc.html` |
+| DESKTOP-229 | — | `desktop-mockups/16-settings/Settings.dc.html` |
+| DESKTOP-230 | — | `desktop-mockups/16-settings/Settings.dc.html` |

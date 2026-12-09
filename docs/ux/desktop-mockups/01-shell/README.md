@@ -54,7 +54,7 @@ Frames 1a–1f are drawn at **1280 × 800**, the Large reference frame. The Wind
 
 **Layout**:
 - Primary rail: icon-only, ~48px wide
-- Secondary rail (214px): filter box, `SETTINGS` label, then the settings pages under two headings — THIS DEVICE: General, Display, AI Assistants, Logs, About; THIS LEDGER: Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Sync Server, Backup, History
+- Secondary rail (214px): filter box, `SETTINGS` label, then the settings pages under two headings — THIS DEVICE: General, Display, AI Assistants, Logs, About; THIS LEDGER: Ledger, Units, Institutions, Accounts, Categories, Tags, Payees, Documents, Inventory, Permissions, Sync Server, Backup, History
 - Main pane: the selected settings pane (Display shown)
 
 ### 1d — Command palette
